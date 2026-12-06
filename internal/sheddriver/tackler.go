@@ -156,7 +156,12 @@ func (c *TacklerCall) settleExisting(attempt TacklerAttempt) (TacklerEnvelope, e
 		return TacklerEnvelope{}, fmt.Errorf("%w: attempt %d was applied and the run stopped at the same place", ErrTacklerResumeReturned, attempt.Number)
 	}
 	if _, found, verdictErr := ReadTacklerVerdict(TacklerVerdictPath(attempt.Dir)); found || verdictErr != nil {
-		return c.conclude(attempt)
+		// An owned marker's strand outranks the attempt record's, which a driver that died after the start may hold empty.
+		guid := attempt.StrandGUID
+		if marker, markerFound, markerErr := ReadTacklerMarker(c.deps.MarkerPath); markerErr == nil && markerFound && marker.Attempt == attempt.Number && marker.StrandGUID != "" {
+			guid = marker.StrandGUID
+		}
+		return c.stopAndConclude(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
 	}
 	marker, markerFound, err := ReadTacklerMarker(c.deps.MarkerPath)
 	if err != nil {
@@ -190,11 +195,11 @@ func (c *TacklerCall) settleExisting(attempt TacklerAttempt) (TacklerEnvelope, e
 // guid is the strand a failed wait stops; when it is empty the attached run's own strand is stopped.
 func (c *TacklerCall) attachAndConclude(attempt TacklerAttempt, guid string, remaining time.Duration) (TacklerEnvelope, error) {
 	result, found, err := c.attach(attempt, remaining)
-	if err == nil && !found {
-		return c.conclude(attempt)
-	}
 	if guid == "" {
 		guid = result.StrandGUID
+	}
+	if err == nil && !found {
+		return c.stopAndConclude(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
 	}
 	return c.concludeWait(attempt, result, err, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
 }
@@ -300,7 +305,8 @@ func (c *TacklerCall) recordStartedTackler(attempt TacklerAttempt) error {
 }
 
 // concludeWait concludes attempt after a wait ended with result and waitErr.
-// A verdict on disk wins whatever the wait reported.
+// A verdict on disk wins whatever the wait reported,
+// and the strand is stopped through stop before the verdict is concluded.
 // A timeout extends the deadline by the time a pause covered the run and the time the run waited at usage limits.
 // When that moves it past now, the call attaches again for the remainder.
 // A run that ended on an API error is stopped and reads as a hand-back naming the error.
@@ -308,7 +314,7 @@ func (c *TacklerCall) recordStartedTackler(attempt TacklerAttempt) error {
 func (c *TacklerCall) concludeWait(attempt TacklerAttempt, result shuttleengine.Result, waitErr error, stop func() error, guid string) (TacklerEnvelope, error) {
 	for {
 		if _, found, verdictErr := ReadTacklerVerdict(TacklerVerdictPath(attempt.Dir)); found || verdictErr != nil {
-			return c.conclude(attempt)
+			return c.stopAndConclude(attempt, stop, guid)
 		}
 		switch {
 		case waitErr != nil:
@@ -323,13 +329,13 @@ func (c *TacklerCall) concludeWait(attempt TacklerAttempt, result shuttleengine.
 			}
 			var found bool
 			result, found, waitErr = c.attach(attempt, attempt.Deadline.Sub(c.deps.Now()))
-			if waitErr == nil && !found {
-				return c.conclude(attempt)
-			}
 			if guid == "" {
 				guid = result.StrandGUID
 			}
 			stop = func() error { return c.deps.Shuttle.StopStrand(guid) }
+			if waitErr == nil && !found {
+				return c.stopAndConclude(attempt, stop, guid)
+			}
 		case result.Outcome == shuttleengine.OutcomeAPIError:
 			return c.stopRunAndHandBack(attempt, stop, guid, CauseAPIError, fmt.Sprintf("the tackler's session failed on an API error: %s", result.APIError))
 		case result.Outcome != shuttleengine.OutcomeDone:
@@ -387,6 +393,16 @@ func (c *TacklerCall) stopRunAndHandBack(attempt TacklerAttempt, stop func() err
 		return TacklerEnvelope{}, fmt.Errorf("tackler: stop the tackler strand %s: %w; %s", guid, err, HandBackWayForward)
 	}
 	return c.handBack(attempt, cause, detail)
+}
+
+// stopAndConclude runs stop to end the strand guid names, then concludes attempt from its verdict file.
+// A tackler that wrote its verdict has no work left, and its idle session would otherwise stand until removed by hand.
+// A stop that fails is logged and the verdict still stands, since the strand then stays as it would without the stop.
+func (c *TacklerCall) stopAndConclude(attempt TacklerAttempt, stop func() error, guid string) (TacklerEnvelope, error) {
+	if err := stop(); err != nil {
+		logger.Warn("sheddriver: tackler strand not ended after its verdict", "run", c.in.RunID, "attempt", attempt.Number, "strand", guid, "error", err)
+	}
+	return c.conclude(attempt)
 }
 
 // conclude validates the attempt's verdict file and finishes the call with it.

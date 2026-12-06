@@ -159,6 +159,8 @@
 // so a render failure records no attempt and spends no spawn.
 // Its verdict is `resume`, `hand-back` or `escalate`; a resume is checked against the status and the goto rules.
 // The stop is handed back with the cause when the agent timed out, died, or left no verdict or an unreadable one.
+// Once the call reads a verdict file, it ends the tackler's strand;
+// a strand that fails to end is logged and the verdict stands.
 // The tackler's own hand-back goes to the arbiter before the run's parent where `ArbiterSeam.TakesHandBack` is set.
 // The settlement table must also give lym that call at the run's level.
 // The arbiter is handed the tackler's verdict file, and the question of its hand-on or refusal ends with the tackler's.

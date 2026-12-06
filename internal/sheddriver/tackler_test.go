@@ -23,8 +23,11 @@ type agentFake struct {
 	starts       []shuttleengine.Spec
 	attaches     []shuttleengine.Spec
 	stoppedGUIDs []string
-	runStops     int
-	gates        []shuttleengine.GateSpec
+	// runStops counts the stops made through a started run's own handle.
+	runStops int
+	gates    []shuttleengine.GateSpec
+	// live holds the strands a start opened and no stop has ended yet.
+	live map[string]bool
 
 	startErr   error
 	runGUID    string
@@ -70,6 +73,10 @@ func (f *agentFake) Start(spec shuttleengine.Spec, gate shuttleengine.GateSpec) 
 	}
 	f.starts = append(f.starts, spec)
 	f.gates = append(f.gates, gate)
+	if f.live == nil {
+		f.live = map[string]bool{}
+	}
+	f.live[f.runGUID] = true
 	return &agentFakeRun{fake: f, spec: spec}, nil
 }
 
@@ -84,6 +91,7 @@ func (f *agentFake) AttachIfLive(spec shuttleengine.Spec, gate shuttleengine.Gat
 
 func (f *agentFake) StopStrand(guid string) error {
 	f.stoppedGUIDs = append(f.stoppedGUIDs, guid)
+	delete(f.live, guid)
 	return nil
 }
 
@@ -105,6 +113,7 @@ func (r *agentFakeRun) Wait() (shuttleengine.Result, error) {
 
 func (r *agentFakeRun) Stop() error {
 	r.fake.runStops++
+	delete(r.fake.live, r.fake.runGUID)
 	return nil
 }
 
@@ -256,6 +265,7 @@ const (
 )
 
 // TestTacklerCall_SpawnPath covers the call for a stop no open attempt judged: the budget refusals, what a fresh spawn records before and while the tackler runs, and the three ways a started tackler can end without a verdict.
+// Every call that returns an envelope leaves no started strand live, whether the tackler wrote its verdict or failed.
 func TestTacklerCall_SpawnPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -271,7 +281,6 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 		// wantQuestion is a text the envelope's question holds.
 		wantQuestion string
 		wantStarts   int
-		wantStops    int
 		wantAttach   int
 		// keepsTacklerDir is set for the row that seeds the attempt records it is refused over.
 		keepsTacklerDir bool
@@ -327,14 +336,14 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			setup: func(f *tacklerFixture) {
 				f.fake.waitResult = shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}
 			},
-			wantCause: CauseTimeout, wantVerdict: TacklerVerdictHandBack, wantStarts: 1, wantStops: 1,
+			wantCause: CauseTimeout, wantVerdict: TacklerVerdictHandBack, wantStarts: 1,
 		},
 		{
 			name: "a run ended on an API error stops the strand and reads hand-back",
 			setup: func(f *tacklerFixture) {
 				f.fake.waitResult = shuttleengine.Result{Outcome: shuttleengine.OutcomeAPIError, APIError: "server_error"}
 			},
-			wantCause: CauseAPIError, wantVerdict: TacklerVerdictHandBack, wantQuestion: "server_error", wantStarts: 1, wantStops: 1,
+			wantCause: CauseAPIError, wantVerdict: TacklerVerdictHandBack, wantQuestion: "server_error", wantStarts: 1,
 		},
 		{
 			name: "timeout over a paused window re-attaches with the deadline moved out",
@@ -361,7 +370,7 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 				f.fake.usageWaitErr = errors.New("no run record")
 				f.fake.waitResult = shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}
 			},
-			wantCause: CauseTimeout, wantVerdict: TacklerVerdictHandBack, wantStarts: 1, wantStops: 1,
+			wantCause: CauseTimeout, wantVerdict: TacklerVerdictHandBack, wantStarts: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -417,8 +426,14 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			if !strings.Contains(envelope.Question, tt.wantQuestion) {
 				t.Errorf("envelope question = %q; want it to hold %q", envelope.Question, tt.wantQuestion)
 			}
-			if len(f.fake.starts) != tt.wantStarts || f.fake.runStops != tt.wantStops || len(f.fake.attaches) != tt.wantAttach {
-				t.Errorf("starts, run stops, attaches = %d, %d, %d; want %d, %d, %d", len(f.fake.starts), f.fake.runStops, len(f.fake.attaches), tt.wantStarts, tt.wantStops, tt.wantAttach)
+			if len(f.fake.starts) != tt.wantStarts || len(f.fake.attaches) != tt.wantAttach {
+				t.Errorf("starts, attaches = %d, %d; want %d, %d", len(f.fake.starts), len(f.fake.attaches), tt.wantStarts, tt.wantAttach)
+			}
+			if len(f.fake.live) != 0 {
+				t.Errorf("live strands after the call = %v; want none", f.fake.live)
+			}
+			if stops := f.fake.runStops + len(f.fake.stoppedGUIDs); stops != tt.wantStarts {
+				t.Errorf("stops = %d; want %d, one per started strand", stops, tt.wantStarts)
 			}
 			for i, gate := range f.fake.gates {
 				if len(gate) != 0 {
@@ -534,11 +549,22 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		wantMarker     bool
 	}{
 		{
-			name: "verdict on disk is returned with no start",
+			name: "verdict on disk is returned with no start and its strand ended",
 			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
 				writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
 			},
-			wantAttempt: 1,
+			wantAttempt: 1, wantStopped: []string{"old-guid"},
+		},
+		{
+			name: "verdict on disk with an owned marker ends the marker's strand",
+			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+				writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(time.Minute)}
+				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantAttempt: 1, wantStopped: []string{"marker-guid"},
 		},
 		{
 			name: "live attempt within its deadline is attached for the remaining time",
@@ -548,7 +574,7 @@ func TestTacklerCall_Rerun(t *testing.T) {
 					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
 				}
 			},
-			wantAttempt: 1, wantAttaches: 1, wantTimeout: 5 * time.Minute,
+			wantAttempt: 1, wantAttaches: 1, wantTimeout: 5 * time.Minute, wantStopped: []string{"old-guid"},
 		},
 		{
 			name: "attempt with no live run and no verdict reads hand-back missing",
@@ -556,6 +582,7 @@ func TestTacklerCall_Rerun(t *testing.T) {
 				f.fake.attachFound = false
 			},
 			wantAttempt: 1, wantAttaches: 1, wantTimeout: 5 * time.Minute, wantCause: CauseMissing,
+			wantStopped: []string{"old-guid"},
 		},
 		{
 			name: "marker past its deadline is stopped and reads hand-back timeout",
@@ -595,6 +622,7 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			},
 			deadlinePassed: true,
 			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute, wantMarker: true,
+			wantStopped: []string{"marker-guid"},
 		},
 		{
 			name: "attempt past its deadline with no marker over paused time extends the attempt record only",
@@ -607,6 +635,7 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			},
 			deadlinePassed: true,
 			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute,
+			wantStopped: []string{"old-guid"},
 		},
 		{
 			name: "marker past its deadline with an unreadable pause record still extends by the usage-limit wait",
@@ -624,6 +653,7 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			},
 			deadlinePassed: true,
 			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute, wantMarker: true,
+			wantStopped: []string{"marker-guid"},
 		},
 		{
 			name: "attempt past its deadline with no marker over a long usage-limit wait extends the attempt record only",
@@ -636,6 +666,7 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			},
 			deadlinePassed: true,
 			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute,
+			wantStopped: []string{"old-guid"},
 		},
 		{
 			name: "marker past its deadline with an unreadable usage-limit wait counts it as none and stops",
