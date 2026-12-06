@@ -36,6 +36,10 @@ Read these before you design anything:
 ## Step 2 — Read only the code that places each part
 
 Read the packages and files the Sketch names, enough to say which packages each part changes, roughly how much, and who calls whom.
+For each symbol, key, file or event name a decision adds, renames, moves or reads,
+find where it is defined, called and read, and list every package the part must edit for it:
+the package that holds a name two parts share,
+and each package a seam rule, such as an import direction or an allowlist, forces.
 Read no more of the code than that.
 
 Start with explore subagents.
@@ -52,12 +56,14 @@ Put no design question to the operator before the proposal passes the spec's che
   Merge into one part the work that changes the same packages, or that must run in series anyway.
   Split only where the parts can run in parallel on different packages,
   or where one part would exceed what one run builds:
-  a `darn` part past about 1,500 changed lines, deleted lines left out, or past about eight packages,
-  cut into chained darns wherever a seam holds.
+  a `darn` part past about 2,000 changed lines, tests included and deleted lines left out,
+  or past about eight packages, cut into chained darns wherever a seam holds.
   Weigh each part's fixed run cost against its size, and say in each part's `cost_line` why its split stands.
 - Keep work in one `arras` part only when it shares one interface or data shape that a single plan must fix,
   and name that interface in the part's `cost_line`.
   A part is filed with its decision record, so a part that needs a plan names `arras`, never `tapestry`.
+  Cut an `arras` part past about 4,000 changed lines, tests included and deleted lines left out,
+  at a seam into chained parts; when no seam holds, say why in its `cost_line` and price the cut in `next_best`.
 - A split with more than two `arras` parts is expensive.
   For each, say why it needs its own plan and cannot run as darns,
   and put the cheaper split and its price in `next_best`.
@@ -67,14 +73,19 @@ Put no design question to the operator before the proposal passes the spec's che
   A part's size, the packages it touches or the lines it changes are no reason for `solid`:
   the Sketch's Discussion already reviewed its design.
   Split a part that bundles unrelated changes on different packages instead of raising it to `solid`.
+- Put the docs a part's change makes stale in that part, and the docs on the split's work as a whole in its last code part.
+  File a part that only writes docs only for docs no code part of the split touches.
   A part that only writes docs takes `docs`, and one that only measures or studies takes `research`.
 - Order the parts by what each takes from the others, and keep two parts with no order between them off the same package.
-- Compare each part's packages with the changed paths of every run in flight and with every released task.
+- Compare each part's packages with the changed paths of every run in flight, with every released task,
+  and with the packages of every draft task another raddle run filed, which `lym board raddle <slug>` prints.
   Give the part `depends_on` on each one that changes a package the part changes,
   changes behaviour the part reads, or builds what an open risk of the record names.
   A part that renames or moves names across the repository depends on every released task that is not done.
   Leave an edge out only when the overlap is a few lines that merge by hand,
   or when the other task removes what the part builds on, and tell the operator which and why.
+  A Sketch whose raddle run has filed nothing yet can take no edge:
+  name it and the packages the two share in the part's `cost_line`.
 - Check every task an open risk of the record names against the board and the main branch's history.
   When the risk names a task that has not landed, and a part could break that task or be broken by it,
   put that task in the part's `depends_on` yourself.
@@ -89,6 +100,8 @@ Put no design question to the operator before the proposal passes the spec's che
   It holds no code whose only production caller a later part builds,
   and every criterion and open risk it carries can be observed once it lands.
   Move the code or the criterion to the part that completes it.
+  In the part's `contract.exports`, name the production caller of each symbol, field or flag the part adds:
+  in the part itself or in an earlier one.
 - Map each step and clause of every decision to a part, not only each decision id.
   For a decision that more than one part builds, say in each part's contract which steps it builds.
 - Add no part for work no decision of the record holds,
@@ -103,6 +116,9 @@ Put no design question to the operator before the proposal passes the spec's che
 - Weigh the next-best split too, since the proposal states its cost beside the chosen one.
 - Write each cost line so it says when a cell it rests on reads "too few runs", and never guess a figure for such a cell.
 - The line count a `cost_line` states is the sum of that part's package sizes.
+  A package's size counts every line the part adds or writes anew there:
+  production code, its tests and test data, which land about as many lines as the code,
+  and the lines a move or a rewrite writes anew.
   Count deleted lines apart from changed lines, and moved tests that will be deleted as deleted.
 
 ## Step 4 — Write the proposal
