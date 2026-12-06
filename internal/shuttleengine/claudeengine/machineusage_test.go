@@ -135,6 +135,28 @@ func TestClaude_UsageIsMachineWide(t *testing.T) {
 		}
 	})
 
+	t.Run("InsideAnAreaOnlyTheOwnHubsPerHubRecordIsRead", func(t *testing.T) {
+		t.Parallel()
+
+		engine, ownAccountDir := verbsEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, registeredOneTwo...)
+		engine.areaDir = func(name string) (string, bool, error) { return filepath.Join(engine.home, name), true, nil }
+		otherHub := recordHubs(t, engine, "other")[0]
+		blockedUntil := now.Add(time.Hour)
+		seedHubRecord(t, otherHub, "1", usageRecord{BlockedUntil: blockedUntil})
+		seedHubRecord(t, ownAccountDir, "2", usageRecord{BlockedUntil: blockedUntil})
+
+		usage, err := engine.accountUsage([]numberedAccount{{number: 1}, {number: 2}})
+		if err != nil {
+			t.Fatalf("accountUsage() error: %v", err)
+		}
+		if got := usage["1"].BlockedUntil; !got.IsZero() {
+			t.Errorf("account 1 blocked until %v; want no block, since the other hub's record stays unread", got)
+		}
+		if got := usage["2"].BlockedUntil; !got.Equal(blockedUntil) {
+			t.Errorf("account 2 blocked until %v; want %v from the own hub's record", got, blockedUntil)
+		}
+	})
+
 	t.Run("TheFirstReadTakesTheNewestPerHubReadingOnce", func(t *testing.T) {
 		t.Parallel()
 

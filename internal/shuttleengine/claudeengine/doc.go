@@ -91,6 +91,7 @@
 // It looks in the `usage/<n>.json` an older build kept in the account directory of each hub.
 // Those hubs are the ones the machine's hub record names.
 // Outside an area, no account directory under an area hub is read.
+// Inside an area, only the told worktree's own account directory is, since the area grants no write on another hub's.
 // After that the per-hub readings stay unread, but a per-hub block still counts:
 // an account's block reads as the latest of the machine-wide one and every such hub's.
 // A row or a usage record that names the legacy value `default` reads as none.
