@@ -68,8 +68,14 @@ Once the farm machine answers `ssh <destination>`, `lym gate farm pair` or `lym 
 and so does any gate call that may send tier runs to the farm while no farm is connected, at most once a minute.
 A changed host key, a refused key or a failed start on the farm machine is a refusal naming its cause.
 A start writes the hub's start script into `/var/lib/lymfarm` in the distribution and starts it in a session of its own, as the farm user.
-The script runs the installed `lymfarm`, or else the kept previous one, once its probe passes,
-and otherwise fetches the server from the hub's listener by its SHA-256.
+While no farm server runs there, an installed `lymfarm` of another build than the hub's makes the script fetch the hub's first,
+from the hub's listener by its SHA-256, unless the farm refused that build.
+Once its probe passes, it takes the installed one's place, which is kept as `lymfarm.previous`,
+so a farm whose installed server fails its probe takes a fixed build with no step on the farm machine.
+Otherwise the script runs the installed `lymfarm`, or else the kept previous one, once its probe passes,
+and otherwise fetches the server from the hub's listener.
+A fetched build whose probe fails on the machine stops the script when no installed or previous server exists.
+Each start keeps the hub's `lymfarm` in `.lym/farm/lymfarm-bin/` and removes the builds there that no connected farm runs.
 A start that finds a farm server running hands it the pairing.
 The start's output goes to `/var/lib/lymfarm/start-<hub>.log` in the distribution,
 and a gate call's background start logs to `.lym/farm/start.log` in the hub.

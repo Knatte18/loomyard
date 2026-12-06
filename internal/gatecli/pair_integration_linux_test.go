@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -294,6 +295,57 @@ func TestStartScript(t *testing.T) {
 		}
 	})
 
+	t.Run("AnInstalledServerOfAnotherBuildTakesTheHubsBuildUnlessTheFarmRefusedIt", func(t *testing.T) {
+		reset(t)
+		// An older build whose start probe fails on the machine, which the hub's build passes.
+		older := []byte("#!/bin/sh\necho 'lymfarm: a runner cannot make its namespaces' >&2\nexit " + strconv.Itoa(farmwire.ProbeMachineExit) + "\n")
+		writeExecutable(t, rig.installed(), older)
+		record := filepath.Join(rig.pairing.InstallDir, lymdirs.FarmUpdateRecordName)
+		refused := `{"refused_builds":[{"build":"` + rig.pairing.SHA256 + `","cause":"its start probes fail on this machine"}]}`
+		if err := os.WriteFile(record, []byte(refused), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		script, read := rig.start(t)
+
+		if code, text := waitExit(t, script), read(); code != farmwire.ProbeMachineExit || !strings.Contains(text, "failed a start probe of "+rig.installed()) {
+			t.Errorf("start script with the hub's build refused = exit %d, stderr %q; want exit %d naming the installed server",
+				code, text, farmwire.ProbeMachineExit)
+		}
+
+		if err := os.Remove(record); err != nil {
+			t.Fatal(err)
+		}
+		started, _ := rig.start(t)
+
+		farmkit.WaitState(t, rig.paths, connected)
+		rig.requireInstalled(t)
+		previous := filepath.Join(rig.pairing.InstallDir, lymdirs.FarmPreviousServerName)
+		if data, err := os.ReadFile(previous); err != nil || !bytes.Equal(data, older) {
+			t.Errorf("previous server = %q, %v; want the older build kept", data, err)
+		}
+
+		// Another build lands under the running server, which holds the lock, as an update would leave it.
+		// A rename replaces the running binary, where a write in place fails with text file busy.
+		stub := []byte("#!/bin/sh\necho " + strconv.Itoa(farmwire.HandshakeVersion) + "\n")
+		staged := filepath.Join(rig.pairing.InstallDir, "staged")
+		writeExecutable(t, staged, stub)
+		if err := os.Rename(staged, rig.installed()); err != nil {
+			t.Fatal(err)
+		}
+		third, readThird := rig.start(t)
+		if code := waitExit(t, third); code != 0 {
+			t.Errorf("start script beside a running server = exit %d, stderr %q; want exit 0", code, readThird())
+		}
+		if data, err := os.ReadFile(rig.installed()); err != nil || !bytes.Equal(data, stub) {
+			t.Errorf("installed server = %q, %v; want the stub left in place while a server runs", data, err)
+		}
+		if data, err := os.ReadFile(previous); err != nil || !bytes.Equal(data, older) {
+			t.Errorf("previous server = %q, %v; want the older build still kept", data, err)
+		}
+		stop(t, started)
+	})
+
 	t.Run("ABootstrapAnswerOfAnotherDigestIsDeletedAndNeverExecuted", func(t *testing.T) {
 		reset(t)
 		marker := filepath.Join(t.TempDir(), "executed")
@@ -308,8 +360,13 @@ func TestStartScript(t *testing.T) {
 			t.Errorf("stat of the marker = %v; want the answer never executed", err)
 		}
 		entries, err := os.ReadDir(rig.pairing.InstallDir)
-		if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(rig.script) {
-			t.Errorf("install directory = %v, %v; want the start script alone", entries, err)
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		// The script takes the server's lock before it fetches, which leaves the lock's file.
+		if want := []string{lymdirs.FarmServerLockName, filepath.Base(rig.script)}; err != nil || !slices.Equal(names, want) {
+			t.Errorf("install directory = %q, %v; want %q", names, err, want)
 		}
 	})
 

@@ -47,8 +47,15 @@
 // The token, the digest and the candidate addresses travel only on the SSH connection's stdin, into that start script.
 // The script hands the pairing to the server on stdin.
 // It hands `gate.farm.slots` and its own arguments to the server's probe and serve modes.
-// It runs the installed server, or else the kept previous one, once its probe passes.
-// Otherwise it fetches the server from a candidate by its SHA-256, and runs it once its digest and probe check out.
+// It first fetches the hub's server when the installed one is of another build.
+// It does so only while no server holds the install directory's lock.
+// It never fetches first a build that the farm's update record refused.
+// The fetched server must pass its digest check and its probe.
+// It then takes the installed one's place, and the installed one is kept as the previous one.
+// So a farm whose installed server fails its probe takes a fixed build with no step on the farm machine.
+// Otherwise it runs the installed server, or else the kept previous one, once its probe passes.
+// When it has not fetched yet, it then fetches the server from a candidate by its SHA-256.
+// It runs that server once its digest and probe check out.
 // A farm server already running takes a handed pairing beside its others.
 // It drains instead for a server of another handshake version or of more slots.
 // So hubs that name different slot counts never replace each other's server, and the larger count holds.
@@ -62,6 +69,7 @@
 // It refuses outside every hub, with `gate.farm.enabled` false and while `gate.farm.listen` or `gate.farm.ssh` is empty.
 // It starts the hub's listener first when none runs.
 // It holds the farm directory's start lock, registered as the hub's farm starter.
+// It keeps the hub's farm server build and removes every other kept build but those the connected farms run.
 // A start that finds the lock held answers that another start runs and starts nothing.
 // ssh runs in batch mode with a connect bound, and accepts a host key it has not seen before.
 // A farm machine that does not answer over SSH is a refusal naming the setup script.

@@ -319,8 +319,11 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 
 // startFarmOverSSH starts the farm's server of the hub of location on the farm machine at cfg's SSH destination.
 // It writes the hub's start script there and starts it.
-// The script runs the installed farm server, or fetches this hub's from the listener, and that server dials the listener.
+// The script first installs this hub's farm server from the listener when the installed one is of another build.
+// It skips that for a build the farm refused, and otherwise runs the installed one or fetches this hub's.
+// The server it runs dials the listener.
 // A farm server already running there takes the pairing instead, and the started script ends.
+// It removes the hub's kept farm server builds that neither the start nor a connected farm uses.
 // It starts the hub's listener first when none runs.
 // Unless evenIfConnected is set, it starts nothing while a connected farm offers cfg's slot count or more;
 // set, it hands a connected farm's server the pairing again.
@@ -356,6 +359,15 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 	digest, err := keepFarmServer(binary, farmServerBinDir(location))
 	if err != nil {
 		return "", fmt.Errorf("keep the farm server: %w; way forward: re-run the same command", err)
+	}
+	inUse := []string{digest}
+	if live {
+		for _, farm := range record.Farms {
+			inUse = append(inUse, farm.BuildID)
+		}
+	}
+	if err := pruneFarmServers(farmServerBinDir(location), inUse); err != nil {
+		logger.Warn("gate farm: kept farm server builds that no farm uses stay in the hub", "err", err)
 	}
 	target, err := resolveSSHTarget(ctx, cfg.Farm.SSH)
 	if err != nil {
@@ -403,7 +415,10 @@ func farmStartCmd() *cobra.Command {
 		Short:       "start the farm's server over SSH unless a farm is connected",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `start reaches the farm machine at ` + keyName(gateslot.FarmSSHKey) + ` over SSH as the farm user, writes this hub's start script there and starts it.
-The script runs the installed lymfarm once its probe passes, and otherwise fetches this hub's from the listener by its SHA-256.
+While no farm server runs there, the script first fetches this hub's lymfarm from the listener by its SHA-256
+when the installed one is another build the farm did not refuse, and runs it once its probe passes.
+Otherwise it runs the installed lymfarm once its probe passes, and otherwise fetches this hub's.
+start keeps this hub's lymfarm build, and removes the kept builds that no connected farm runs.
 A farm server already running there takes the pairing beside the ones it serves.
 start first starts the hub's listener when none runs, and starts nothing while a farm is connected,
 unless that farm offers fewer slots than ` + keyName(gateslot.FarmSlotsKey) + ` names:

@@ -721,3 +721,32 @@ func TestFarmCandidates(t *testing.T) {
 		})
 	}
 }
+
+func TestPruneFarmServersKeepsOnlyTheBuildsInUse(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	current, connected, old := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	writing := farmServerKeepPrefix + "123"
+	dir := t.TempDir()
+	for _, name := range []string{current, connected, old, writing} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := pruneFarmServers(dir, []string{current, connected}); err != nil {
+		t.Fatalf("pruneFarmServers() error = %v", err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, entry := range entries {
+		left = append(left, entry.Name())
+	}
+	if want := []string{writing, current, connected}; !slices.Equal(left, want) {
+		t.Errorf("kept builds after pruneFarmServers() = %q; want %q", left, want)
+	}
+}

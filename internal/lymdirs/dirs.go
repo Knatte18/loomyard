@@ -333,6 +333,7 @@ const FarmToolchainStoreLockName = "lymfarm-toolchains-store.lock"
 
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
 // The lock keeps a second server from starting beside it.
+// A start script takes it briefly to replace the installed server while no server runs.
 const FarmServerLockName = "lymfarm.lock"
 
 // FarmServerPidName is the file under the farm's install directory that holds the pid of the farm server's lock holder.
@@ -342,7 +343,8 @@ const FarmServerPidName = "lymfarm.pid"
 // A newly started farm server reaches the running one over it.
 const FarmHandoffSocketName = "handoff.sock"
 
-// FarmPreviousServerName is the file under the farm's install directory that keeps the farm server an update replaced.
+// FarmPreviousServerName is the file under the farm's install directory.
+// It keeps the farm server an update or a start's install replaced.
 // A start script tries it when the installed server fails its probe.
 const FarmPreviousServerName = "lymfarm.previous"
 

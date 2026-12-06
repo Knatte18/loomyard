@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +70,9 @@ const sshFlag = "ssh"
 // listenFlag is the `lym gate farm pair` flag, without its dashes, that names the host the hub's listener serves.
 const listenFlag = "listen"
 
+// farmServerKeepPrefix opens the name of a farm server copy that a keep is still writing into the hub's binary directory.
+const farmServerKeepPrefix = ".keep-"
+
 // farmPairCmd builds `lym gate farm pair`.
 func farmPairCmd() *cobra.Command {
 	var destination, listenHost string
@@ -80,18 +84,19 @@ func farmPairCmd() *cobra.Command {
 --ssh writes ` + keyName(gateslot.FarmSSHKey) + `, the farm machine's SSH destination as the farm user ` + lymdirs.FarmUserName + `, such as ssh://` + lymdirs.FarmUserName + `@farm.lan:2222.
 It refuses a destination that logs in as any other user, root above all.
 --listen names the address of this machine the hub's listener serves, such as its address on a private network.
-A listener on one address is reached there alone, and the farm is told to dial that address alone.
+The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 It writes the farm machine's setup script into the hub's farm directory and names it.
-Run that script on the farm machine, and again after a reboot, after its keeper window was closed, and after a change of ` + keyName(gateslot.FarmPackagesKey) + ` or ` + keyName(gateslot.FarmToolchainsKey) + `.
-It does every step of the farm that needs root there: it installs the OS packages the hub's runs need, creates the farm user,
-its directories and its RAM root, and gives this machine SSH access to its WSL distribution as that user alone, never as root.
-It keeps WSL running while its keeper window is open; nothing starts it at boot or logon.
-It removes every scheduled task an earlier setup registered and names each.
-pair then writes this hub's start script on the farm machine over SSH and starts it, handing a running farm server the pairing again.
+Run that script on the farm machine, and again after a reboot, a closed keeper window or a change of ` + keyName(gateslot.FarmPackagesKey) + ` or ` + keyName(gateslot.FarmToolchainsKey) + `.
+It does every step there that needs root: OS packages, the farm user, its directories and RAM root,
+and SSH access for this machine as that user alone, never as root.
+It keeps WSL running while its keeper window is open, starts nothing at boot or logon, and removes an earlier setup's scheduled tasks.
+pair then writes and starts this hub's start script on the farm machine over SSH, handing a running farm server the pairing again.
 It says which run slot count holds: a running farm server keeps the larger of its own count and the one ` + keyName(gateslot.FarmSlotsKey) + ` names.
-Each start runs the installed lymfarm, or else the kept previous one, once its probe passes, and otherwise fetches it from this hub's listener by its SHA-256.
+While no farm server runs there, a start whose installed lymfarm is another build than this hub's, one the farm did not refuse,
+first fetches this hub's by its SHA-256 and installs and runs it once its probe passes.
+Otherwise it runs the installed lymfarm, or else the kept previous one, once its probe passes, and otherwise fetches this hub's.
 A farm machine that does not answer yet is started by the hub's gate calls once it does.
 A start that fails for another cause is a refusal naming it.`,
 		Args: cobra.NoArgs,
@@ -359,7 +364,7 @@ func keepFarmServer(farmBinary, binDir string) (string, error) {
 		return "", err
 	}
 	// The rename makes the copy appear under its digest only once it is whole.
-	partial, err := os.CreateTemp(binDir, ".keep-*")
+	partial, err := os.CreateTemp(binDir, farmServerKeepPrefix+"*")
 	if err != nil {
 		return "", err
 	}
@@ -374,6 +379,28 @@ func keepFarmServer(farmBinary, binDir string) (string, error) {
 		return "", err
 	}
 	return digest, os.Rename(partial.Name(), filepath.Join(binDir, digest))
+}
+
+// pruneFarmServers removes from binDir every kept farm server binary whose SHA-256 inUse does not name,
+// so the hub keeps only the builds a start sends or a connected farm runs.
+// A copy a keep is still writing stays.
+// It tries every file and returns the errors of those it could not remove.
+func pruneFarmServers(binDir string, inUse []string) error {
+	entries, err := os.ReadDir(binDir)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, farmServerKeepPrefix) || slices.Contains(inUse, name) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(binDir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failed = append(failed, err)
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // pickListenAddress returns the address the listener is to serve, and whether it differs from written.
@@ -529,10 +556,16 @@ func awaitFarmListener(paths farmlisten.Paths, pid int, exited <-chan error, bou
 const startFetchSeconds = 300
 
 // startScriptRun is the start script's logic past the values a pairing fills in.
-// It runs the installed server, or else the previous one, once its probe passes on the pairing's handshake version.
-// Otherwise it fetches the server from the first candidate that answers the bootstrap request.
-// It checks the digest and the probe of what it fetched, and only then installs and runs it.
-// A probe that fails on the machine stops the script before any fetch, and a fetch that fails a check is deleted.
+// It first fetches the pairing's build when the installed server is of another build.
+// It does so only while no server runs, and never for a build the farm's update record refused.
+// A fetched build whose probe passes takes the installed server's place, which is kept as the previous one, and runs.
+// Otherwise it runs the installed server, or else the previous one, once its probe passes.
+// That probe must print the pairing's handshake version.
+// When it has not fetched yet, it then fetches the server from the first candidate that answers the bootstrap request.
+// It installs and runs that server once its probe passes.
+// Every fetch checks the digest of what arrived, and one that fails a check is deleted.
+// An installed or previous server whose probe fails on the machine stops the script before any later fetch.
+// So does a fetched build whose probe fails on the machine when no installed or previous server exists.
 const startScriptRun = `args=(${serve_flags[@]+"${serve_flags[@]}"} "$@")
 partial=
 trap '[ -z "$partial" ] || rm -f "$partial"' EXIT
@@ -545,37 +578,112 @@ stop() {
 
 # probe runs the probe of the binary $1 with the script's arguments.
 # It succeeds when the probe passes and prints the pairing's handshake version.
-# A probe that fails on the machine stops the script.
+# It returns 2 when the probe fails on the machine, and 1 when it fails otherwise.
 probe() {
 	local printed
 	printed=$("$1" "$probe_mode" "${args[@]}")
 	case $? in
 	0) [ "$printed" = "$version" ] ;;
-	"$machine_exit") stop "the machine failed a start probe of $1; way forward: fix each cause named above, then start the farm again" "$machine_exit" ;;
+	"$machine_exit") return 2 ;;
 	*) return 1 ;;
 	esac
 }
 
+# probe_or_stop runs probe on the binary $1, and stops the script when the probe fails on the machine.
+probe_or_stop() {
+	probe "$1"
+	case $? in
+	0) return 0 ;;
+	2) stop "the machine failed a start probe of $1; way forward: fix each cause named above, then start the farm again" "$machine_exit" ;;
+	*) return 1 ;;
+	esac
+}
+
+# fetch fetches the server of the pairing's SHA-256 into the file $partial names, from the first candidate that answers with it.
+# It fails, leaving no fetched file, when no candidate does.
+fetch() {
+	local candidate host port fetched
+	for candidate in "${candidates[@]}"; do
+		host=${candidate%:*}
+		port=${candidate##*:}
+		host=${host#\[}
+		host=${host%\]}
+		partial=$(mktemp "$dir/$fetch_template") || stop "cannot create a file in $dir" 1
+		if timeout "$fetch_seconds" bash -c 'exec 3<>"/dev/tcp/$1/$2" && printf "%s%s\n" "$3" "$4" >&3 && cat <&3' \
+			fetch "$host" "$port" "$request" "$sha256" >"$partial" 2>/dev/null &&
+			read -r fetched _ < <(sha256sum "$partial") && [ "$fetched" = "$sha256" ] && chmod 0700 "$partial"; then
+			return 0
+		fi
+		rm -f "$partial"
+		partial=
+	done
+	return 1
+}
+
+# unlocked runs the command $@ while it holds the server's lock, and fails, running nothing, while a server holds it.
+# A running server starts its runners from the installed path, so the installed server is replaced only under the lock.
+unlocked() {
+	local status=1
+	exec 9>>"$lock" || return 1
+	if flock -n 9; then
+		"$@"
+		status=$?
+	fi
+	exec 9>&-
+	return "$status"
+}
+
+# install_fetched puts the fetched server in the installed server's place, and keeps the installed one as the previous server.
+install_fetched() {
+	if [ -e "$server" ]; then
+		mv -f "$server" "$previous" || return 1
+	fi
+	mv -f "$partial" "$server" && partial=
+}
+
+refused=
+if [ -f "$record" ] && grep -qF "$sha256" "$record"; then
+	refused=1
+fi
+installed=
+if [ -f "$server" ]; then
+	read -r installed _ < <(sha256sum "$server")
+fi
+tried=
+fetched=
+uninstalled=
+if [ "$installed" != "$sha256" ] && [ -z "$refused" ] && unlocked true; then
+	tried=1
+	if fetch; then
+		fetched=1
+		probe "$partial"
+		probed=$?
+		if [ "$probed" = 0 ]; then
+			if unlocked install_fetched; then
+				exec "$server" "$serve_mode" "${args[@]}" <<<"$pairing"
+			fi
+			uninstalled=1
+		elif [ -x "$server" ] || [ -x "$previous" ]; then
+			echo "lymfarm: the farm server of SHA-256 $sha256 failed its start probe, so an installed one starts instead" >&2
+		elif [ "$probed" = 2 ]; then
+			stop "the machine failed a start probe of $partial; way forward: fix each cause named above, then start the farm again" "$machine_exit"
+		fi
+		rm -f "$partial"
+		partial=
+	fi
+fi
+
 for binary in "$server" "$previous"; do
-	if [ -x "$binary" ] && probe "$binary"; then
+	if [ -x "$binary" ] && probe_or_stop "$binary"; then
 		exec "$binary" "$serve_mode" "${args[@]}" <<<"$pairing"
 	fi
 done
 
-for candidate in "${candidates[@]}"; do
-	host=${candidate%:*}
-	port=${candidate##*:}
-	host=${host#\[}
-	host=${host%\]}
-	partial=$(mktemp "$dir/$fetch_template") || stop "cannot create a file in $dir" 1
-	if timeout "$fetch_seconds" bash -c 'exec 3<>"/dev/tcp/$1/$2" && printf "%s%s\n" "$3" "$4" >&3 && cat <&3' \
-		fetch "$host" "$port" "$request" "$sha256" >"$partial" 2>/dev/null &&
-		read -r fetched _ < <(sha256sum "$partial") && [ "$fetched" = "$sha256" ] &&
-		chmod 0700 "$partial" && probe "$partial"; then
-		mv -f "$partial" "$server" && exec "$server" "$serve_mode" "${args[@]}" <<<"$pairing"
-	fi
-	rm -f "$partial"
-done
+if [ -z "$tried" ] && fetch && probe_or_stop "$partial"; then
+	mv -f "$partial" "$server" && exec "$server" "$serve_mode" "${args[@]}" <<<"$pairing"
+fi
+[ -z "$uninstalled" ] || stop "the fetched farm server of SHA-256 $sha256 could not be put in place, and the installed one fails its start probe; way forward: free the install directory of whatever blocks the install, then start the farm again" 1
+[ -z "$fetched" ] || stop "neither the farm server of SHA-256 $sha256 nor an installed one passes its start probe; way forward: fix each cause named above, then start the farm again" 1
 stop "no candidate answered with the farm server of SHA-256 $sha256: ${candidates[*]}; way forward: check that the hub's machine is up and its farm listener runs, which 'lym gate farm pair' there starts, then start the farm again" 1
 `
 
@@ -599,11 +707,14 @@ func renderStartScript(pairing farmwire.Pairing, slots int) string {
 	}
 	values := []string{
 		"#!/usr/bin/env bash",
-		"# Starts the farm server of hub " + pairing.Hub + ", fetching it from the hub when no installed one passes its probe.",
+		"# Starts the farm server of hub " + pairing.Hub + ", first fetching the hub's build when the installed one is another build the farm did not refuse,",
+		"# and otherwise fetching it when no installed one passes its probe.",
 		"set -u",
 		"dir=" + quote(pairing.InstallDir),
 		"server=" + quote(path.Join(pairing.InstallDir, selfexec.FarmBinaryName)),
 		"previous=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousServerName)),
+		"record=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmUpdateRecordName)),
+		"lock=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmServerLockName)),
 		"sha256=" + quote(pairing.SHA256),
 		"version=" + strconv.Itoa(pairing.HandshakeVersion),
 		"request=" + quote(farmwire.BootstrapRequest),
