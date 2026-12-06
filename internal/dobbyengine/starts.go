@@ -310,13 +310,13 @@ func (d *daemon) projectRunGoing(project string, projectOf map[string]string) bo
 }
 
 // runGoing reports whether slug has a run going under this dobby:
-// a listed run that is not done and whose board entry has not ended, or a pass in flight.
+// a listed run that is neither done nor cancelled and whose board entry has not ended, or a pass in flight.
 func (d *daemon) runGoing(slug string) bool {
 	if _, flying := d.flights[slug]; flying {
 		return true
 	}
 	return slices.ContainsFunc(d.runs, func(run RunView) bool {
-		return run.Slug == slug && run.State != runStateDone && !run.EntryEnded
+		return run.Slug == slug && !drivenNoFurther(run) && !run.EntryEnded
 	})
 }
 
@@ -604,10 +604,10 @@ func (d *daemon) planAheadRuns(current State) int {
 }
 
 // countsAhead reports whether run counts against the plan-ahead bound:
-// record does not mark it owned elsewhere, its board entry has not ended,
+// record does not mark it owned elsewhere, it is neither done nor cancelled, its board entry has not ended,
 // and it carries a plan-ahead mark or has a dependency pending.
 func countsAhead(run RunView, record State) bool {
-	return !record.Runs[run.Slug].OwnedElsewhere && !run.EntryEnded && (run.AheadMarked || run.DependencyPending)
+	return !record.Runs[run.Slug].OwnedElsewhere && !drivenNoFurther(run) && !run.EntryEnded && (run.AheadMarked || run.DependencyPending)
 }
 
 // StartAdmission is the answer of Deps.AdmitStart to a start.

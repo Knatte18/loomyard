@@ -129,7 +129,7 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, slugs []stri
 // A counted run is a batten run of the prime whose parent worktree is not geom's and that takes a slot:
 // its entry on the local board at geom.BoardDir is neither done nor gone, it is no pawl run without its landing hold,
 // and the board reads no other machine as its owner.
-// A run in state done takes a slot only while its driver lock is held.
+// A run in state done takes a slot only while its driver lock is held, and one in state cancelled takes none.
 // A parked run takes none while a dependency of its entry is pending.
 // It takes none either once none is pending, while neither its batten nor its child driver lock is held.
 // A run whose seed, parent, status, owner or driver lock does not read is left out, with one Warn.
@@ -169,7 +169,7 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	others := 0
 	for _, run := range runs {
 		entry, onBoard := entryOf[run.slug]
-		if entryEnded(entry, onBoard) || runTakesNoSlot(entry) {
+		if entryEnded(entry, onBoard) || runTakesNoSlot(entry) || run.status.State == shedengine.StateCancelled {
 			continue
 		}
 		if run.status.State == shedengine.StateDone {

@@ -33,8 +33,8 @@ func TestHubSlots(t *testing.T) {
 		members string
 		// primeLayer, when set, is the prime's own beam.yaml.
 		primeLayer string
-		// done puts the run in state done, and driverHeld holds its driver lock.
-		done, driverHeld bool
+		// done puts the run in state done, cancelled in state cancelled with its pair kept, and driverHeld holds its driver lock.
+		done, cancelled, driverHeld bool
 		// parked commits a park mark in the run's pair, and childDriverHeld holds the pair's driver lock.
 		parked, childDriverHeld bool
 		want                    dobbyengine.HubSlots
@@ -75,6 +75,9 @@ func TestHubSlots(t *testing.T) {
 		{name: "ADoneRunHoldingItsDriverLockCounts", dobby: "a-beam", done: true, driverHeld: true,
 			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
 			want:    dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
+		{name: "ACancelledRunWithItsPairKeptIsLeftOut", dobby: "a-beam", cancelled: true,
+			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
+			want:    dobbyengine.HubSlots{MaxRuns: 8}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -87,6 +90,10 @@ func TestHubSlots(t *testing.T) {
 			}
 			if tt.done {
 				files[shedrun.StatusFile(h.Location, "subject")] = `{"state":"done","current_producer":"Land"}`
+			}
+			if tt.cancelled {
+				files[shedrun.StatusFile(h.Location, "subject")] = `{"state":"cancelled","current_producer":"Run-Shed",` +
+					`"cancel":{"remove":false,"finish":{"ended_at":"2026-12-06T09:00:00Z","remove":false}}}`
 			}
 			if tt.primeLayer != "" {
 				files[configengine.ConfigFile(h.Location.AnchorPath(), "beam")] = tt.primeLayer

@@ -26,7 +26,7 @@ type View struct {
 	MaxRuns int `json:"max_runs"`
 	// HubMaxRuns is beam.hub_max_runs, the cap on the runs in flight across the hub; nil when the view read no hub cap.
 	HubMaxRuns *int `json:"hub_max_runs,omitempty"`
-	// Runs are the runs the dobby drives that are not done, by slug.
+	// Runs are the runs the dobby drives that are neither done nor cancelled, by slug.
 	Runs []ViewRun `json:"runs"`
 	// Waiting are the released tasks not yet started, in board order.
 	Waiting []WaitingTask `json:"waiting"`
@@ -141,7 +141,8 @@ type ViewInput struct {
 }
 
 // BuildView returns the View of the dobby in.
-// The runs are the listed ones that are not done; a done run takes a slot only while its driver lock is held.
+// The runs are the listed ones that are neither done nor cancelled.
+// A done run takes a slot only while its driver lock is held, and a cancelled one takes none, its pair kept or not.
 // Each run carries the owed push or the missing code tip its verdict waits on.
 // The kept pairs are those of the listed cancelled runs whose cancel kept a pair that still stands.
 // A task waits while it is released to the worktree and not started.
@@ -162,9 +163,17 @@ func BuildView(in ViewInput) View {
 	}
 	// A done run whose driver lock is held has a pass in flight, which keeps it in the scheduler's list and so in its slot count.
 	// A reader outside the dobby's process cannot tell the dobby's own pass from a hand-run driver, so the count is the closest the held lock gives.
-	slotRuns := slices.DeleteFunc(slices.Clone(in.Runs), func(run RunView) bool { return run.State == runStateDone && !run.DriverLockHeld })
-	runs := slices.DeleteFunc(slices.Clone(in.Runs), func(run RunView) bool { return run.State == runStateDone })
-	slices.SortFunc(runs, func(a, b RunView) int { return strings.Compare(a.Slug, b.Slug) })
+	slotRuns := slices.DeleteFunc(slices.Clone(in.Runs), func(run RunView) bool {
+		return run.State == runStateCancelled || run.State == runStateDone && !run.DriverLockHeld
+	})
+	listed := slices.Clone(in.Runs)
+	slices.SortFunc(listed, func(a, b RunView) int { return strings.Compare(a.Slug, b.Slug) })
+	for _, run := range listed {
+		if keptPair(run) {
+			view.Kept = append(view.Kept, KeptPair{Slug: run.Slug, Since: run.KeptSince})
+		}
+	}
+	runs := slices.DeleteFunc(listed, drivenNoFurther)
 	for _, run := range runs {
 		rs := in.Record.Runs[run.Slug]
 		viewRun := ViewRun{
@@ -181,9 +190,6 @@ func BuildView(in ViewInput) View {
 			viewRun.CodeTipOwed, viewRun.CodeTipMachine = run.Verdict.CodeTip, run.Verdict.CodeTipMachine
 		}
 		view.Runs = append(view.Runs, viewRun)
-		if keptPair(run) {
-			view.Kept = append(view.Kept, KeptPair{Slug: run.Slug, Since: run.KeptSince})
-		}
 	}
 
 	// The driver locks the run views carry stand in for the dobby's own passes in flight, which no reader outside it sees.

@@ -192,6 +192,19 @@ func TestBuildView(t *testing.T) {
 			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{{Slug: "r", State: runStateRunning, Producer: producerRunShed}}, Waiting: []WaitingTask{{Slug: "a", AtMaxRuns: true}}},
 		},
 		{
+			name: "ACancelledRunIsNotListedAndTakesNoSlotWhileItsKeptPairShows",
+			mutate: func(in *ViewInput) {
+				in.Config.MaxRuns = 1
+				kept := runningRun("kept")
+				kept.State, kept.Producer, kept.Run = runStateCancelled, "PR-Review", runfsm.Cancelled
+				kept.PairKept, kept.PairPresent, kept.KeptSince = true, true, exited
+				in.Runs = []RunView{kept}
+				in.Record.Runs = map[string]RunState{"kept": {FullPassOwed: true}}
+				in.Tasks = []TaskView{readyTask("a")}
+			},
+			want: View{Alive: true, MaxRuns: 1, Runs: []ViewRun{}, Waiting: []WaitingTask{{Slug: "a"}}, Kept: []KeptPair{{Slug: "kept", Since: exited}}},
+		},
+		{
 			name: "APawlRunWithoutItsHoldTakesNoSlotAndWithItTakesOne",
 			mutate: func(in *ViewInput) {
 				waiting, holding := runningRun("waiting"), runningRun("holding")

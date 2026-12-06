@@ -78,6 +78,7 @@
 //     A run held by an entry carrying a hold reason, the orch's hold, is never resumed this way.
 //     That includes a hold set and lifted between two ticks, which the pause record's resumed entry shows.
 //   - A done batten run is driven no further and takes no slot under `beam.max_runs`.
+//     Nor is a cancelled one, whether or not its cancel kept its pair: it is owed no pass and leaves the state record.
 //   - A continue pass needs the run at Run-Shed with no full pass owed and no lift to answer.
 //     Every other pass is full.
 //     The state record keeps a full pass owed until one exits 0.
@@ -111,7 +112,8 @@
 //     Its dobby is the one whose beam starts its member tasks, the tasks whose project is that project itself.
 //     While such a project has no run going, its ready tasks go ahead of the release queue, in queue order;
 //     once one of them starts, the project's other tasks keep their places in the queue.
-//     A run going is a listed run of a member task that is not done and whose entry has not ended, or a pass in flight.
+//     A run going is a listed run of a member task that is neither done nor cancelled and whose entry has not ended,
+//     or a pass in flight.
 //     The lane changes only the order: every cap and hold still applies, and an open front task still goes first.
 //   - A fast-lane project runs dry when each of its released tasks waits on a dependency, or it has none.
 //     A run of it going does not hold the notice back, so the orch can propose the next task while the last one runs.
@@ -738,7 +740,7 @@
 //     and the tasks waiting with the reason each waits.
 //     When the hub's slots did not read, each task awaiting a turn waits on that.
 //     A task starting ahead of its dependencies shows them with PlanAhead, ready or held on the plan-ahead bound.
-//     It also carries the kept pairs of cancelled runs and the listed runs that are not done.
+//     It also carries the kept pairs of cancelled runs and the listed runs that are neither done nor cancelled.
 //     Each listed run says whether it asks for a landing notice.
 //   - The view does not read the task-limit hold, and the dobby log records it.
 //

@@ -492,19 +492,22 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		}
 	})
 
-	t.Run("done runs take no slot, get no pass and leave the state record", func(t *testing.T) {
+	t.Run("done and cancelled runs take no slot, get no pass and leave the state record", func(t *testing.T) {
 		t.Parallel()
 		done := func(slug string) RunView {
 			run := runningRun(slug)
 			run.State = runStateDone
 			return run
 		}
-		h := newPassHarness(t, done("x"), done("y"))
+		kept := runningRun("kept")
+		kept.State, kept.Producer, kept.Run = runStateCancelled, "PR-Review", runfsm.Cancelled
+		kept.PairKept, kept.PairPresent = true, true
+		h := newPassHarness(t, done("x"), done("y"), kept)
 		h.fake.maxRuns = 1
 		h.fake.tasks = []TaskView{readyTask("a")}
 		h.d.owesAll = true
 		err := UpdateState(h.d.geom.StatePath, func(s *State) error {
-			s.Runs = map[string]RunState{"x": {FullPassOwed: true}}
+			s.Runs = map[string]RunState{"x": {FullPassOwed: true}, "kept": {FullPassOwed: true}}
 			return nil
 		})
 		if err != nil {
@@ -515,7 +518,7 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 			t.Errorf("passes = %+v; want only the first pass of the ready task", got)
 		}
 		if runs := h.stateRecord().Runs; len(runs) != 0 {
-			t.Errorf("state runs = %+v; want no entry for a done run", runs)
+			t.Errorf("state runs = %+v; want no entry for a done or cancelled run", runs)
 		}
 	})
 

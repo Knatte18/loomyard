@@ -21,6 +21,9 @@ const (
 	runStatePaused = "paused"
 	// runStateDone is the batten status state of a run that finished, which dobby drives no further.
 	runStateDone = "done"
+	// runStateCancelled is the batten status state of a run whose cancel finished.
+	// Dobby drives it no further, whether or not the cancel kept its pair.
+	runStateCancelled = "cancelled"
 	// runStateAwaiting is the batten status state of a run that handed off and waits on an answer.
 	runStateAwaiting = "awaiting"
 	// runStateFailed and runStateBlocked are the batten status states of a run a failure or a block halted.
@@ -128,6 +131,12 @@ func drivable(run RunView) bool {
 	return run.State == runStateRunning
 }
 
+// drivenNoFurther reports whether batten's state ends run for dobby: done, or cancelled whether or not its pair was kept.
+// Such a run is owed no pass and takes no slot under beam.max_runs.
+func drivenNoFurther(run RunView) bool {
+	return run.State == runStateDone || run.State == runStateCancelled
+}
+
 // PassExit is how a `lym batten run` pass ended: its exit code and its last error text.
 type PassExit struct {
 	Code  int
@@ -229,7 +238,7 @@ type passEnd struct {
 // A run batten does not read running gets the full pass its lifted pause episode owes, as planLiftPass decides.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
 // Right after the listing, the bolt-hold entries of the runs the catch-up covers are synced with the hold.
-// A done run is driven no further.
+// A done or cancelled run is driven no further.
 // Unless a pass of it is in flight, it takes no slot, is planned no pass, and its state entry is dropped.
 // It leaves d.busy set while any run is in flight or could be given a pass on the next probe tick.
 func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
@@ -246,7 +255,7 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 	d.syncBoltHold(ctx)
 	runs = slices.DeleteFunc(runs, func(run RunView) bool {
 		_, inFlight := d.flights[run.Slug]
-		return run.State == runStateDone && !inFlight
+		return drivenNoFurther(run) && !inFlight
 	})
 	d.runs = runs
 	if err := d.recordOwed(runs); err != nil {
@@ -440,7 +449,7 @@ func (d *daemon) heartbeat(now time.Time, runs []RunView) {
 	}
 	var items []string
 	for _, run := range runs {
-		if _, inFlight := d.flights[run.Slug]; run.State == runStateDone && !inFlight {
+		if _, inFlight := d.flights[run.Slug]; drivenNoFurther(run) && !inFlight {
 			continue
 		}
 		items = append(items, run.Slug+" "+string(run.Run)+" "+run.Producer)
