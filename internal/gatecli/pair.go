@@ -84,10 +84,11 @@ A listener on one address is reached there alone, and the farm is told to dial t
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 It writes the farm machine's setup script into the hub's farm directory and names it.
-Run that script once on the farm machine, and again after a change of ` + keyName(gateslot.FarmPackagesKey) + ` or ` + keyName(gateslot.FarmToolchainsKey) + `.
+Run that script on the farm machine, and again after a reboot, after its keeper window was closed, and after a change of ` + keyName(gateslot.FarmPackagesKey) + ` or ` + keyName(gateslot.FarmToolchainsKey) + `.
 It does every step of the farm that needs root there: it installs the OS packages the hub's runs need, creates the farm user,
 its directories and its RAM root, and gives this machine SSH access to its WSL distribution as that user alone, never as root.
-It keeps WSL running and runs again at every logon.
+It keeps WSL running while its keeper window is open; nothing starts it at boot or logon.
+It removes every scheduled task an earlier setup registered and names each.
 pair then writes this hub's start script on the farm machine over SSH and starts it, handing a running farm server the pairing again.
 It says which run slot count holds: a running farm server keeps the larger of its own count and the one ` + keyName(gateslot.FarmSlotsKey) + ` names.
 Each start runs the installed lymfarm, or else the kept previous one, once its probe passes, and otherwise fetches it from this hub's listener by its SHA-256.
@@ -278,10 +279,10 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		return refuse("wrote the farm machine's setup script %s, but the farm's start failed: %v", setupScript, err)
 	}
 	farmSlots := farmSlotsLine(cfg.Farm.Slots)
-	if _, err := fmt.Fprintf(out, "Run %s once on the farm machine.\n"+
+	if _, err := fmt.Fprintf(out, "Run %s on the farm machine.\n"+
 		"It asks for administrator rights, installs %s, creates the farm user %s and its RAM root, "+
-		"gives this machine SSH access as that user alone to its WSL distribution on port %s, keeps WSL running and runs again at every logon.\n"+
-		"%s\n%s\n\n", setupScript, strings.Join(packages, ", "), lymdirs.FarmUserName, target.port, farmStart, farmSlots); err != nil {
+		"gives this machine SSH access as that user alone to its WSL distribution on port %s, and keeps WSL running while its window %s is open; a reboot leaves the farm down until the script runs again.\n"+
+		"%s\n%s\n\n", setupScript, strings.Join(packages, ", "), lymdirs.FarmUserName, target.port, farmSetupTitle, farmStart, farmSlots); err != nil {
 		return refuse("print the setup script's path: %v; way forward: re-run the same command", err)
 	}
 	return output.Ok(out, map[string]any{

@@ -536,7 +536,7 @@ func TestRenderFarmSetupScript(t *testing.T) {
 	if strings.Contains(strings.ReplaceAll(script, "\r\n", ""), "\n") {
 		t.Errorf("setup script holds a line feed with no carriage return before it; a batch script needs Windows line endings")
 	}
-	for _, placeholder := range []string{"{port}", "{key}", "{title}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}"} {
+	for _, placeholder := range []string{"{port}", "{key}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}"} {
 		if strings.Contains(script, placeholder) {
 			t.Errorf("setup script keeps the placeholder %s", placeholder)
 		}
@@ -549,9 +549,17 @@ func TestRenderFarmSetupScript(t *testing.T) {
 		",mode=0700,uid=$(id -u lymfarm),gid=$(id -g lymfarm),nosuid,nodev 0 0 >>/etc/fstab",
 		"/var/lib/lymfarm-toolchains",
 		"sed -i '/ lymfarm$/d' /root/.ssh/authorized_keys",
+		"$name=[regex]::Escape('lymfarm-setup.cmd')",
+		"$task.TaskName -eq 'lymfarm SSH'",
+		"Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("setup script lacks %q; want it to hold that step", want)
+		}
+	}
+	for _, startsAtLogon := range []string{" Register-ScheduledTask", "New-ScheduledTaskTrigger", "-AtLogOn", "-AtStartup"} {
+		if strings.Contains(script, startsAtLogon) {
+			t.Errorf("setup script holds %q; want nothing it writes to start the farm at boot or logon", startsAtLogon)
 		}
 	}
 	for _, forbidden := range []string{">>/root/.ssh", ">>~root", ">> /root/.ssh", "-u root -e sh -c \"mkdir -p /root/.ssh"} {

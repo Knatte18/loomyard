@@ -287,7 +287,7 @@ const FarmStartStampName = "start.at"
 const FarmStartLogName = "start.log"
 
 // FarmSetupScriptName is the file under the farm directory that holds the farm machine's setup script.
-// The operator runs it once on the farm machine.
+// The operator runs it on the farm machine, and again after a reboot or a closed keeper window.
 // It sits on the calling machine.
 const FarmSetupScriptName = "lymfarm-setup.cmd"
 

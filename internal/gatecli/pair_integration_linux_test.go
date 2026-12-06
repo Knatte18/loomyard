@@ -473,7 +473,8 @@ func TestFarmPair(t *testing.T) {
 	// The envelope escapes the angle brackets of the destination's placeholder, so the text before it is matched.
 	requireRefusal(t, lym, prime, "pair", "gate.farm.ssh is empty; way forward: run `lym gate farm pair --ssh ssh://lymfarm@")
 	// A destination that logs in as root is refused before pair writes anything, whatever the operator's ssh config says.
-	rootOut, rootCode, rootErr := lymbin.Run(lym, prime, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://root@127.0.0.1:1")
+	_, rootPathEntry := isolatedSSH(t)
+	rootOut, rootCode, rootErr := lymbin.RunWithEnv(lym, prime, []string{rootPathEntry}, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://root@127.0.0.1:1")
 	if rootErr != nil {
 		t.Fatal(rootErr)
 	}
@@ -551,7 +552,7 @@ func TestFarmPair(t *testing.T) {
 	if !strings.Contains(string(script), publicKey+" lymfarm") || !strings.Contains(string(script), `'Port `+sshPort+`\n`) || strings.Contains(string(script), string(token)) {
 		t.Errorf("setup script = %q; want the public key and the SSH port, and no farm token", script)
 	}
-	if !strings.Contains(printed, "Run "+setupScript+" once on the farm machine") ||
+	if !strings.Contains(printed, "Run "+setupScript+" on the farm machine") ||
 		!strings.Contains(printed, "the farm machine does not answer over SSH at "+destination) {
 		t.Errorf("gate farm pair printed %q; want the setup script named and the farm machine found unreachable", printed)
 	}

@@ -25,7 +25,7 @@
 // It returns once that listener is bound.
 // It refuses when the listener cannot bind, exits or records nothing within its start bound.
 // It writes the farm machine's setup script, a Windows batch script, into the hub's farm directory and prints its path.
-// The operator runs that script once on the farm machine.
+// The operator runs that script on the farm machine, and again after a reboot or a closed keeper window.
 // It does there, as root, every step of the farm that needs root, so the hub never logs in as root.
 // It installs sshd, git, tmux and the packages `gate.farm.packages` names.
 // It also installs those of the libraries the toolchains of the hub's farm languages load.
@@ -33,7 +33,9 @@
 // It stops a farm server still running as root and hands that server's install directory to the farm user.
 // It gives this machine's public key restricted SSH access as the farm user alone, on the destination's port.
 // It turns sshd's root login off and removes the key an earlier setup authorized for root.
-// It keeps WSL running under NAT networking, points the port at WSL's current address and runs again at every logon.
+// It keeps WSL running under NAT networking while its keeper window is open.
+// It points the port at WSL's current address.
+// It starts nothing at boot or logon, and unregisters every scheduled task an earlier setup registered.
 // It removes the proxy and firewall rule an earlier port left, and ends saying Ready only when no step failed.
 // pair then starts the farm over SSH as `lym gate farm start` does.
 // While another start holds the start lock, pair waits for it.

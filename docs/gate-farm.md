@@ -30,8 +30,9 @@ It refuses while no identity file `ssh` offers at the destination has a public k
 `ssh-keygen -t ed25519` makes one.
 It also refuses a package of `gate.farm.packages` whose name is no Debian package name, since the script installs it.
 
-Copy the setup script to the farm machine and run it once,
-and again after `gate.farm.packages` or `gate.farm.toolchains` changes and `lym gate farm pair` wrote it anew.
+Copy the setup script to the farm machine and run it,
+and again after a reboot, after its `lymfarm SSH` window was closed,
+and after `gate.farm.packages` or `gate.farm.toolchains` changes and `lym gate farm pair` wrote it anew.
 It asks for administrator rights, and then:
 
 - in `%UserProfile%\.wslconfig`, under `[wsl2]`, adds `networkingMode=nat`, `vmIdleTimeout=-1` and `swap=0` where the key is missing;
@@ -51,11 +52,14 @@ It asks for administrator rights, and then:
 - points the port, on every Windows address, at WSL's current NAT address, and allows it inbound in the Windows firewall,
   removing the proxy and firewall rule an earlier port left;
 - turns hibernation off, which also turns fast startup off;
-- registers itself as the logon task `lymfarm SSH`, so it runs again, elevated, at every logon.
+- unregisters every scheduled task an earlier setup registered, the task `lymfarm SSH` and any task whose action runs a `lymfarm-setup.cmd`,
+  and names each it removed.
 
 It ends with `Ready` when every step succeeded, and otherwise with `Setup failed`, below the messages of the failed step.
 
-Closing the `lymfarm SSH` window stops SSH access until the next logon or the next run of the script.
+The farm runs only while the script's `lymfarm SSH` window is open.
+Nothing the script writes starts the farm at boot or logon:
+closing that window, or a reboot, leaves the farm down until the script runs again.
 The script never holds the farm token, so it may be copied over any channel.
 The key's restriction names no source address with `from=`:
 the port proxy hands sshd every connection from the Windows host's own address, so the hub machine's address never reaches sshd.

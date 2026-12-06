@@ -175,16 +175,21 @@ func sshPublicKey(identityFiles []string, home string) (string, error) {
 		strings.Join(identityFiles, ", "))
 }
 
-// farmSetupTitle names what the setup script creates on the farm machine:
-// its keeper window, logon task and firewall rule.
+// farmSetupTitle names the setup script's keeper window and firewall rule on the farm machine,
+// and the logon task an earlier setup registered, which the script now removes.
 const farmSetupTitle = "lymfarm SSH"
 
 // farmSetupScript is the Windows batch script for the farm machine's WSL distribution.
 // It gives this machine SSH access to that distribution as the unprivileged farm user, and never as root.
 // {port} and {key} stand for the SSH port and this machine's public key, and {title} for farmSetupTitle.
+// {script} stands for the script's own file name.
 // {user}, {install} and {toolchains} stand for the farm user, its install directory and its toolchain parent.
 // {ramroot} and {ramsize} stand for its RAM root and that root's size, and {packages} for the OS packages it installs.
-// It runs elevated, asking for it when it lacks it, and registers itself to run again, elevated, at every logon.
+// It runs elevated, asking for it when it lacks it.
+// The farm runs only while the script's keeper window is open, and nothing the script writes starts it at boot or logon:
+// after a reboot the farm stays down until the operator runs the script again.
+// It unregisters every scheduled task an earlier setup registered, and names each it removed:
+// the task titled farmSetupTitle and any task whose action runs a script of its file name.
 // It keeps the WSL VM up under NAT networking with no swap, turns on systemd and keeps Windows drives and programs out.
 // It does as root, on the farm machine, every step of the farm that needs root.
 // It installs sshd and the packages, and creates the farm user and its directories.
@@ -202,7 +207,8 @@ const farmSetupTitle = "lymfarm SSH"
 const farmSetupScript = `@echo off
 rem Sets this Windows machine up as a gate farm that lym reaches over SSH as the farm user {user} in its WSL distribution on port {port}.
 rem The hub machine's key is never authorized for root; every step that needs root runs here, from this script.
-rem It keeps WSL running and registers itself to run again at every logon, so a reboot needs no click.
+rem It keeps WSL running while its keeper window is open; nothing starts it at boot or logon,
+rem so after a reboot the farm stays down until this script runs again.
 net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath '%~f0'" & exit /b)
 set failed=
 
@@ -233,7 +239,7 @@ wsl -u root -e sh -c "set -e; mkdir -p /etc/ssh/sshd_config.d; printf 'Port {por
 if %errorlevel% neq 0 set failed=1
 
 rem 6. Keep the distribution running in a minimized window titled "{title}", so sshd lives on when this window closes.
-rem    Closing that window stops SSH access until the next logon or the next run of this script.
+rem    Closing that window, or a reboot, stops SSH access until the next run of this script.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $visible=Get-CimInstance Win32_Process -Filter 'Name=''cmd.exe''' | Where-Object { $_.CommandLine -match '{title}' }; if (-not $visible) { Start-Process cmd.exe -ArgumentList '/c title {title} - close this window to stop SSH access to WSL & echo Keeps WSL running so the hub machine reaches sshd on port {port}. & echo Close this window to stop it. & wsl.exe -u root -e sleep infinity' -WindowStyle Minimized; Write-Host 'Started the WSL keeper in the minimized window {title}' } else { Write-Host 'The WSL keeper window {title} is already running' }"
 if %errorlevel% neq 0 set failed=1
 
@@ -246,19 +252,20 @@ rem 8. Keep Windows from writing the VM's memory to disk; turning hibernation of
 powercfg /hibernate off
 if %errorlevel% neq 0 set failed=1
 
-rem 9. Run this script again at every logon, elevated and without the closing pause.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c ""' + '%~f0' + '"" auto'); $t=New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; $p=New-ScheduledTaskPrincipal -UserId $env:USERNAME -RunLevel Highest -LogonType Interactive; Register-ScheduledTask -TaskName '{title}' -Action $a -Trigger $t -Principal $p -Force | Out-Null; Write-Host 'Registered the logon task {title}'"
+rem 9. Remove the scheduled tasks an earlier setup registered to start the farm at logon:
+rem    the task "{title}" and any task whose action runs a {script}.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $name=[regex]::Escape('{script}'); $old=@(Get-ScheduledTask | Where-Object { $task=$_; $task.TaskName -eq '{title}' -or @($task.Actions | Where-Object { ([string]$_.Execute + ' ' + [string]$_.Arguments) -match $name }).Count -gt 0 }); foreach ($task in $old) { Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false; Write-Host ('Removed the scheduled task ' + $task.TaskPath + $task.TaskName) }; if (-not $old) { Write-Host 'No scheduled task of an earlier farm setup to remove' }"
 if %errorlevel% neq 0 set failed=1
 
-if defined failed (echo Setup failed; see the messages above.) else (echo Ready: the hub machine reaches WSL on port {port}.)
-if /i not "%~1"=="auto" pause
+if defined failed (echo Setup failed; see the messages above.) else (echo Ready: the hub machine reaches WSL on port {port} while the window {title} is open.)
+pause
 `
 
 // renderFarmSetupScript returns the setup script for an sshd on port that takes publicKey for the farm user,
 // and that installs packages, with Windows line endings.
 func renderFarmSetupScript(port, publicKey string, packages []string) string {
 	filled := strings.NewReplacer(
-		"{port}", port, "{key}", publicKey, "{title}", farmSetupTitle, "{user}", lymdirs.FarmUserName,
+		"{port}", port, "{key}", publicKey, "{title}", farmSetupTitle, "{script}", lymdirs.FarmSetupScriptName, "{user}", lymdirs.FarmUserName,
 		"{install}", lymdirs.FarmInstallDir, "{toolchains}", lymdirs.FarmToolchainParent,
 		"{ramroot}", lymdirs.FarmRAMRootDir, "{ramsize}", lymdirs.FarmRAMRootSize, "{packages}", strings.Join(packages, " "),
 	).Replace(farmSetupScript)
