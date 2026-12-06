@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -464,6 +465,14 @@ func runFarmStart(ctx context.Context, out io.Writer) int {
 	if cfg.Farm.Listen == "" || cfg.Farm.SSH == "" {
 		return refuse("%s or %s is empty; way forward: run `lym gate farm pair --ssh ssh://%s@<farm machine>:2222` from the prime",
 			keyName(gateslot.FarmListenKey), keyName(gateslot.FarmSSHKey), lymdirs.FarmUserName)
+	}
+	// A live listener needs no start, so a narrowed session may still start the farm's server over SSH.
+	if _, live, err := readListener(farmPaths(location)); err != nil {
+		return refuse("read the farm listener's state: %v; way forward: re-run the same command", err)
+	} else if !live {
+		if err := hubgeom.RefuseHubDaemonFromNarrowedSession("farm listener"); err != nil {
+			return refuse("%v", err)
+		}
 	}
 
 	farmDir := filepath.Dir(farmPaths(location).Lock)

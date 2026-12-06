@@ -61,7 +61,7 @@
 ## Processes and waits
 
 - `PATTERN-child-processes` — Starting or ending a process: logged via `internal/logger`; its starter waits on it, bar a double fork's middle; a run's processes register in and end only via `internal/runproc`, orphans via `EndProcess`; lym named via `selfexec.LymBinary`; only an area supervisor subreaps. — [background](pattern/PATTERN-child-processes.md)
-- `PATTERN-closed-area` — Running a hub in an area: supervisor-booted; one Landlock ruleset per hub bars connects, grants set by `areaengine` from lym geometry and the area file; a task session narrows to its pair only via `lym area session`, minus the hub's tmux socket; host exits are supervisor verbs.
+- `PATTERN-closed-area` — Running a hub in an area: supervisor-booted; one Landlock ruleset per hub bars connects, grants set by `areaengine`; a task session narrows to its pair only via `lym area session`, minus the hub's tmux socket, and starts no hub-wide daemon; host exits are supervisor verbs. — [background](pattern/PATTERN-closed-area.md)
 - `PATTERN-daemon-wakeups` — Waiting: an unbounded wait wakes at most once a second and backs off while idle; a wait an agent blocks on takes its cap from the keep-warm resolver. (test) — [background](pattern/PATTERN-daemon-wakeups.md)
 
 ## Testing

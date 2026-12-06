@@ -22,6 +22,7 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   A pair is owed while either of its branches is ahead of origin, whatever made the commits.
 - Every detached push spawn starts the pusher of its target, or leaves the commit to the one running.
   No spawn pushes in its own process.
+  A start from an area session narrowed to one pair starts only that pair's pusher and the board's, and leaves every other target to the dobby's next tick.
 - A pusher pushes its target at most once per interval in force.
   The interval starts at `fabric.push_interval_s`, doubles on a failed push up to `fabric.push_ceiling_s`,
   and returns to the start once a push lands.

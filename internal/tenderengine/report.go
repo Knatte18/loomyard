@@ -109,11 +109,13 @@ type Deps struct {
 	// BoltHold reads the adopt hold the local Bolt records, which a resume judges; nil reads no hold.
 	BoltHold func() (BoltHoldState, error)
 	// PushPair spawns the detached push of the pair slug names; nil spawns none.
+	// It returns ErrSpawnSkipped when it starts none on purpose.
 	PushPair func(slug string) error
 	// PushOwed reports whether the pair slug names holds commits origin lacks, which a lift then has pushed.
 	// A nil PushOwed reads every pair as owed.
 	PushOwed func(slug string) (bool, error)
 	// PushPrimeRecords spawns the detached push of the prime's records; nil spawns none.
+	// It returns ErrSpawnSkipped when it starts none on purpose.
 	PushPrimeRecords func() error
 	// SyncBoardIfOwed spawns the board sync when the board holds changes a deferred sync left; nil spawns none.
 	SyncBoardIfOwed func() error

@@ -415,6 +415,17 @@ func TestResume(t *testing.T) {
 				t.Errorf("report %+v, err %v; want the push failure under spawn_failed and p1 resumed", report, err)
 			}
 		}},
+		{"a push the seam skips on purpose is listed neither as spawned nor as failed", func(t *testing.T) {
+			e := newEnv(t, newPair("p1"))
+			e.pushPairErr = ErrSpawnSkipped
+			e.seedLive(pauserecord.Entry{Scope: "p1", PausedAt: e.clock.Now(), GraceEnd: e.clock.Now(), Caller: "EXTERNAL"})
+
+			report, err := e.resume("p1")
+
+			if err != nil || !reflect.DeepEqual(report.Spawned, []string{"prime-records", "board-sync"}) || len(report.SpawnFailed) != 0 {
+				t.Errorf("report %+v, err %v; want the skipped pair push in neither list", report, err)
+			}
+		}},
 		{"an owners error spawns no pair push and is listed under spawn_failed", func(t *testing.T) {
 			e := newEnv(t, newPair("p1"))
 			e.ownersErr = errors.New("board unreadable")

@@ -1,5 +1,6 @@
 // areaboot.go tells reed how the tmux server of a hub that runs in a closed area is started.
-// It also refuses the start of such a hub's processes from outside its area.
+// It also refuses the start of such a hub's processes from outside its area,
+// and the start of a hub-wide daemon from a session narrowed to one pair.
 
 package hubgeom
 
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"sync"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -80,9 +82,8 @@ func warnUnusedAreaFile(hubPath string) {
 // It answers nil inside the hub's own area, for a hub with no area, and everywhere but Linux.
 // It fails when it cannot tell whether the hub is an area hub, or read its switch.
 func RefuseSpawnOutsideArea(hubPath string) error {
-	if os.Getenv(areaengine.SessionNarrowedEnv) != "" {
-		return errors.New("hubgeom: a session narrowed to its own folders would start a hub-wide daemon that inherits its domain " +
-			"and cannot reach the hub's tmux socket; way forward: start the daemon from a session that keeps the area's domain")
+	if err := RefuseHubDaemonFromNarrowedSession("hub-wide daemon"); err != nil {
+		return err
 	}
 	inside, outside, err := areaStanding(hubPath)
 	switch {
@@ -101,6 +102,32 @@ func RefuseSpawnOutsideArea(hubPath string) error {
 	return fmt.Errorf("hubgeom: %s is on but the hub at %s has no area file, so no dobby or creel daemon starts for it outside an area; "+
 		"way forward: run `lym area init`, then `lym beam start`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
 		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), hubPath, areaengine.ConfigModule, areaengine.EnabledKey)
+}
+
+// NarrowedSession reports whether this process belongs to an area session narrowed to one task pair.
+// Every process such a session starts inherits its domain.
+// That domain reaches neither the hub's other pairs nor its tmux socket.
+// It answers the slug of the pair, read from the session's strand name, empty when that name does not parse.
+func NarrowedSession() (slug string, narrowed bool) {
+	if os.Getenv(areaengine.SessionNarrowedEnv) == "" {
+		return "", false
+	}
+	name, err := agentname.Parse(os.Getenv(agentname.StrandNameEnv))
+	if err != nil {
+		return "", true
+	}
+	return name.Slug, true
+}
+
+// RefuseHubDaemonFromNarrowedSession refuses the start of the hub-wide daemon named daemon from a narrowed session.
+// The daemon would serve the whole hub from the session's domain, so it answers nil only outside such a session.
+func RefuseHubDaemonFromNarrowedSession(daemon string) error {
+	if _, narrowed := NarrowedSession(); !narrowed {
+		return nil
+	}
+	return fmt.Errorf("hubgeom: this session is narrowed to its own pair, so a %s it started would inherit that domain "+
+		"and reach neither the hub's other pairs nor its tmux socket; "+
+		"way forward: start it from a session that keeps the area's domain, such as the prime's or the orch's", daemon)
 }
 
 // areaStanding answers where this process stands to the area of the hub at hubPath, a canonical path:

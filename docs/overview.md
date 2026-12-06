@@ -1111,7 +1111,8 @@ User-facing modules each get one `lym <module>` namespace:
   The Bolt checkout is granted whole with write, so a narrowed session can still rewrite the hub's config, specs, stencils and board that hub-wide sessions read.
   A strand stored before its hub's area was turned on, or by a binary without the session verb, resumes unnarrowed:
   it keeps the area's whole domain until it is launched afresh.
-  A creel or dobby daemon that finds none running is not started from a narrowed session, which would give it the narrowed domain.
+  A narrowed session starts no hub-wide daemon, which would get the narrowed domain:
+  a creel, dobby or farm listener start refuses, and of the background pushers it starts only its own pair's and the board's, leaving the rest to the dobby's tick.
   Every session of the prime keeps the area's whole domain:
   its verbs create, start, land and remove the hub's task worktrees and act across them, so they need the hub's domain.
   So do the orch, a run's driver, tackler and piecer, webster's Merriam and cold recovery sessions, the weaver's batch session

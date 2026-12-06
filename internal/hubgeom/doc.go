@@ -27,6 +27,9 @@
 // A hub whose switch is off while it has an area file runs with no area, and ReedGeometry logs a warning naming the file.
 // The start of such a hub's dobby or creel daemon from outside the area is refused for the same reason:
 // DobbyStart's spawn refuses it, and RefuseSpawnOutsideArea is the check a daemon spawn runs.
+// A session inside an area may narrow below the hub's domain to its own pair, and NarrowedSession tells whether it did.
+// A hub-wide daemon started from it would serve the whole hub from that narrow domain.
+// RefuseHubDaemonFromNarrowedSession refuses such a start, and RefuseSpawnOutsideArea runs that check first.
 //
 // The Slack tellers place the files of a hub that runs in a closed area in its area state directory.
 // The forwarding file is the one exception, and stays in the hub.

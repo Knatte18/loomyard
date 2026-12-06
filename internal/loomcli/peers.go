@@ -10,6 +10,7 @@
 // It also reports whether the peer holds a decision record and a plan.
 // A peer whose pair, origin record, branch or records cannot be read is still listed.
 // Its reason goes in `unreadable`.
+// An area session narrowed to its own pair reads no other pair, and says so as each peer's one reason.
 // From a task pair the list also carries the commits on the pair's parent branch since the pair forked.
 //
 // The verbs read only the board, the peers' records and git history through `internal/fabricengine`, and write nothing.
@@ -33,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -50,6 +52,13 @@ const (
 
 	peersWayList = `"lym loom peers" lists the in-flight peers`
 )
+
+// peersNarrowedReason is why a session narrowed to its own pair reads nothing of a peer, with the way forward.
+const peersNarrowedReason = "pair: this session is narrowed to its own pair, so it reads no other; " +
+	"way forward: ask a session that keeps the area's domain, such as the orch's"
+
+// errPeersNarrowed is the error a narrowed session's record read returns, carrying peersNarrowedReason.
+var errPeersNarrowed = errors.New(peersNarrowedReason)
 
 // peersNoBoardMessage is the refusal of both verbs in a hub with no board directory.
 const peersNoBoardMessage = "loom: peers: this hub has no board, so no run is in flight beside this one; way forward: nothing to compare, and a standalone run's review stays with its parent"
@@ -202,6 +211,10 @@ func peersShowVerb(out io.Writer, deps peersDeps, slug, record string) int {
 	}
 
 	content, found, err := deps.readRecord(slug, record)
+	if errors.Is(err, errPeersNarrowed) {
+		// The reason carries its own way forward, and the list verb reads no peer from this session either.
+		return refuse("read the %s of %q: %s", record, slug, err)
+	}
 	if err != nil {
 		return refuse("read the %s of %q: %s; way forward: %s", record, slug, err, peersWayList)
 	}
@@ -269,6 +282,7 @@ func peerRecipe(peer *lymcwd.Location, task boardengine.Task) string {
 
 // hubPeersDeps returns the peers group's data sources for the hub at location.
 // They read the hub's board, the pairs' origin records, git history and run records.
+// In an area session narrowed to its own pair they read no peer, whose folders lie outside the session's domain.
 func hubPeersDeps(location *lymcwd.Location) peersDeps {
 	return peersDeps{
 		rows: func(task boardengine.Task) []string {
@@ -303,6 +317,9 @@ func hubPeersDeps(location *lymcwd.Location) peersDeps {
 		},
 		caller: func() (string, error) { return callerSlug(location) },
 		readPeer: func(slug string) peerLine {
+			if _, narrowed := hubgeom.NarrowedSession(); narrowed {
+				return peerLine{Unreadable: []string{peersNarrowedReason}}
+			}
 			return readPeerLine(location, slug)
 		},
 		parentCommits: func() ([]string, error) {
@@ -325,6 +342,9 @@ func hubPeersDeps(location *lymcwd.Location) peersDeps {
 			return pair.CommitLog(base, parent)
 		},
 		readRecord: func(slug, record string) (string, bool, error) {
+			if _, narrowed := hubgeom.NarrowedSession(); narrowed {
+				return "", false, errPeersNarrowed
+			}
 			peer, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(location, slug))
 			if err != nil {
 				return "", false, err

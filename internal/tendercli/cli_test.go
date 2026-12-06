@@ -9,6 +9,7 @@ package tendercli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -29,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/tenderengine"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -633,5 +636,41 @@ func TestNewShuttlePair_TellsTheHubsPauseGeometry(t *testing.T) {
 	want := pauserecord.Geometry{RecordPath: geometry.RecordPath}
 	if got := pair.runner.PauseGeometry(); got != want {
 		t.Errorf("runner PauseGeometry() = %+v; want %+v, the hub's record path with no slug", got, want)
+	}
+}
+
+// TestHubDeps_ANarrowedSessionLeavesOtherTargetsToTheTick covers a session narrowed to another pair.
+// It reads no owed state of this pair and starts neither its pusher nor the prime's.
+// It sets the narrowed-session variables through t.Setenv, so it does not run in parallel.
+func TestHubDeps_ANarrowedSessionLeavesOtherTargetsToTheTick(t *testing.T) {
+	tiergate.Require(t, 1)
+	h := newHub(t)
+	location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(pairSlug))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The pair holds a commit origin lacks, so an owed read that is not skipped answers true.
+	if err := os.WriteFile(filepath.Join(location.WorktreePath(), "owed.txt"), []byte("owed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitkit.Git(t, location.WorktreePath(), "add", "owed.txt")
+	gitkit.Git(t, location.WorktreePath(), "commit", "-m", "owed")
+	t.Setenv(areaengine.SessionNarrowedEnv, "1")
+	t.Setenv(agentname.StrandNameEnv, "ly:other-pair:darn")
+
+	deps, _, err := HubDeps(location, "ly:other-pair:darn")
+	if err != nil {
+		t.Fatalf("HubDeps() = %v; want nil", err)
+	}
+
+	owed, err := deps.PushOwed(pairSlug)
+	if owed || err != nil {
+		t.Errorf("PushOwed(%q) = %v, %v; want false, nil", pairSlug, owed, err)
+	}
+	if err := deps.PushPair(pairSlug); !errors.Is(err, tenderengine.ErrSpawnSkipped) {
+		t.Errorf("PushPair(%q) = %v; want ErrSpawnSkipped", pairSlug, err)
+	}
+	if err := deps.PushPrimeRecords(); !errors.Is(err, tenderengine.ErrSpawnSkipped) {
+		t.Errorf("PushPrimeRecords() = %v; want ErrSpawnSkipped", err)
 	}
 }

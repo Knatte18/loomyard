@@ -268,7 +268,7 @@ func liftEntries(deps Deps, pick func(record *pauserecord.Record) ([]pauserecord
 // It is pushed only when no other machine owns it, it holds commits origin lacks, and the hub still holds it;
 // a pair that is gone had its owed push go with it.
 // An owners reading that fails spawns no pair push, since an owner it cannot read may be another machine.
-// A seam error is recorded under SpawnFailed and never fails the lift.
+// A seam error is recorded under SpawnFailed and never fails the lift, bar ErrSpawnSkipped, which records nothing.
 func spawnOwed(deps Deps, record pauserecord.Record, lifted []pauserecord.Entry, report *ResumeReport) {
 	var slugs []string
 	if deps.PushPair != nil {
@@ -324,8 +324,16 @@ func pairsToPush(deps Deps, record pauserecord.Record, lifted []pauserecord.Entr
 	return slugs
 }
 
+// ErrSpawnSkipped is what a push seam returns when it starts no pusher on purpose, leaving the push to a later tick.
+// A lift lists such a spawn neither as spawned nor as failed.
+var ErrSpawnSkipped = errors.New("tenderengine: the push is left to a later tick")
+
 // recordSpawn adds name to report.Spawned when err is nil, and otherwise a note carrying err under report.SpawnFailed.
+// An err that is ErrSpawnSkipped records nothing.
 func recordSpawn(report *ResumeReport, name, slug string, err error) {
+	if errors.Is(err, ErrSpawnSkipped) {
+		return
+	}
 	if err != nil {
 		report.SpawnFailed = append(report.SpawnFailed, SessionNote{Strand: name, Slug: slug, Reason: err.Error()})
 		return

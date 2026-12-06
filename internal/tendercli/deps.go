@@ -137,13 +137,27 @@ func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []str
 			})
 		},
 		BoltHold: func() (tenderengine.BoltHoldState, error) { return boltHoldState(location.HubPath) },
+		// A narrowed session's domain reaches its own pair and the board, so it starts no other pair's or the prime's pusher.
+		// The dobby's tick starts the rest, and a lift's report lists a skipped push as neither spawned nor failed.
+		// Another pair's owed read is skipped too, since it reads git state outside the domain.
 		PushPair: func(slug string) error {
+			if own, narrowed := hubgeom.NarrowedSession(); narrowed && slug != own {
+				return tenderengine.ErrSpawnSkipped
+			}
 			return fabricengine.SpawnPairPush(pairLocations[slug])
 		},
-		PushOwed: func(slug string) (bool, error) { return fabricengine.RunCommitsAhead(pairLocations[slug]) },
+		PushOwed: func(slug string) (bool, error) {
+			if own, narrowed := hubgeom.NarrowedSession(); narrowed && slug != own {
+				return false, nil
+			}
+			return fabricengine.RunCommitsAhead(pairLocations[slug])
+		},
 		PushPrimeRecords: func() error {
 			if prime == nil {
 				return nil
+			}
+			if _, narrowed := hubgeom.NarrowedSession(); narrowed {
+				return tenderengine.ErrSpawnSkipped
 			}
 			_, err := fabricengine.SpawnStatusPush(prime, "")
 			return err
