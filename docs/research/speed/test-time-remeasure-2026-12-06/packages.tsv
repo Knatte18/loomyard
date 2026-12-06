@@ -1,0 +1,247 @@
+package	tier0_test_s	tier0_wall_s	tier1_test_s	tier1_wall_s	tier2_test_s	tier2_wall_s	wall_s	slot_wait_s	build_share	top_level_tests	builder_calls	slowest
+internal/gatecli	1.54	2.6	126.94	133.2	101.54	105.9	241.7	0.0	4%	196	76	TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks 122.9, TestFarmListenerLifeCycle 88.3, TestFarmListenAuthenticatesTheFarm 85.9
+internal/loomcli	2.33	3.5	28.62	32.7	130.24	137.9	174.1	225.7	7%	411	407	TestLoomFailedReedUpRefuses 47.2, TestSmokeBootstrapLifecycle 45.5, TestFinalizeQueue_LeavesOutAMember 43.2
+cmd/lym	12.96	15.6	36.32	41.2	21.16	25.8	82.6	0.0	14%	102	41	TestTestOnlyCode_EveryProductionFunctionIsReachableFromAMain 14.5, TestAreaHubRefusal 12.4, TestCSharpFixtures_CompileWithDotnet 11.6
+internal/reedcli	1.56	4.0	2.31	5.9	40.62	46.7	56.6	20.1	21%	60	46	TestWatchdogDaemon 14.9, TestSmokeLifecycle 14.8, TestWatchdogReap 12.8
+internal/areacli	-	-	3.65	9.9	30.91	34.3	44.2	0.0	21%	6	2	TestArea 29.4, TestAreaCLI 3.5
+internal/fabriccli	0.24	2.0	40.50	41.9	-	-	43.9	0.0	7%	36	260	TestCommand_CloneAndReconcileOverAClonedHub 22.0, TestCommand_HubMutationScenario 16.5, TestCommand_AdoptRemoteWeftScenario 15.2
+internal/reedengine	0.70	1.7	0.38	0.8	32.24	32.8	35.3	0.0	5%	277	0	TestOwnWindow_RealTmux 22.1, TestWindowOrder_RealTmux 19.8, TestGuardBootSessionLocked 14.6
+internal/battencli	1.07	3.0	29.13	31.6	-	-	34.6	0.0	12%	210	222	TestVerbs_RunFromABeam 7.8, TestHubCatchUp 6.2, TestCancelIntegration_RemoveOfABeamLeavesAPlainProject 6.2
+internal/beamcli	0.26	4.5	21.49	28.4	-	-	32.9	0.0	33%	82	105	TestDobby_ReexecsOntoAReplacedBinary 8.6, TestHubLandDeps_FileTaskReleasesTheTaskAndCodeReviewCapsReadTheHubConfig 7.0, TestDobbyRuns_ReadsTheLandOutcomeTheLandingCommitTheEndedEntryThePairAndTheMotifRecipe 5.1
+internal/pairteardown	0.49	1.5	3.35	4.1	23.95	26.1	31.7	0.0	12%	41	107	TestRun_TeardownScenario 20.2, TestPushRun_HandsOverOnATakeover 11.7, TestReadRunPulled 10.6
+internal/boardengine	2.98	5.3	22.09	25.1	-	-	30.4	0.0	17%	158	222	TestBoltReplayByEntry 5.7, TestWriteAdopt 4.8, TestReconcileOrigin_EndedRuns 2.8
+internal/boardcli	0.50	3.9	13.13	21.8	-	-	25.7	0.0	46%	24	4	TestBoardServeScenario 11.2, TestListedAccountCells 4.2, TestCLI 1.8
+internal/webstercli	0.52	2.1	5.63	9.4	6.38	11.9	23.4	0.0	46%	96	109	TestPersistentPreRunE_PlanDirAnchoredAtSubpath 2.5, TestPersistentPreRunE_BatcherSelection 1.7, TestWire_HubModeStaleStampReconcilesTheHubBase 1.4
+internal/fabricengine	0.07	1.0	18.96	21.5	-	-	22.5	10.1	15%	24	64	TestAdd_WiresAPairAndRollsBackAFailedOne 8.2, TestCloneHub_BuildsAHubFromItsOriginAndReplacesAStandingOne 7.2, TestReconcile_RepairsALocalHubAndSettlesItAgainstOrigin 3.1
+internal/websterengine	8.81	10.6	5.80	9.4	-	-	20.0	0.0	26%	224	222	TestRun_VerifyGate 1.1
+internal/creelcli	0.01	0.9	8.42	11.1	5.63	6.4	18.4	26.2	23%	19	13	TestCreelCLI 6.5, TestSmokeCreelFakeProviderPane 1.8, TestHubDelivery_SkipsAWorktreeThatNoLongerResolves 1.7
+internal/boardengine/boardtest	4.81	6.6	9.44	11.0	-	-	17.6	0.0	19%	4	1	TestSync 9.4, TestConcurrentReadsDuringUpserts 4.8
+internal/configcli	1.13	2.6	12.55	14.2	-	-	16.8	0.0	18%	16	6	TestConfigOverRealHub 6.8, TestConfigWriteRerendersTheBoard 4.8
+internal/configsync	13.22	13.9	-	-	-	-	13.9	0.0	4%	13	0	TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate 3.8, TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate 3.5, TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop 2.3
+internal/hubreconcile	0.20	1.4	11.62	12.3	-	-	13.7	0.0	13%	23	114	TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater 10.2, TestEnsure_MovesTheHubsBeamSettingsIntoThePrime 9.6, TestEnsure_StaleWalk 9.4
+internal/shuttleengine/claudeengine	5.36	6.3	6.42	7.2	-	-	13.5	0.0	12%	198	0	TestRunPluginHook 5.0
+internal/farmserve	0.24	1.0	5.87	10.9	-	-	11.9	0.0	48%	62	6	TestRunSession 5.0, TestRunnerMode 4.7, TestUpdate 2.4
+internal/farmlisten	0.30	1.0	2.81	9.9	-	-	10.9	8.1	71%	18	1	TestServerDialsTheNextCandidateAndFollowsAMovedListener 2.8
+internal/driftcli	0.02	1.3	5.13	9.5	-	-	10.8	0.0	52%	9	12	TestCapture_OutlivesCaller 5.1, TestDrift_RunsInTheAnchoredDirectory 4.1, TestCapture_AfterTheParentMerge 3.5
+internal/burlercli	0.46	2.7	3.94	7.8	-	-	10.5	0.0	58%	19	2	TestValidateReviewVerb_RoundChecks 3.5
+internal/orchcli	1.40	3.7	3.27	6.7	-	-	10.4	16.1	55%	75	33	TestHubOrchs_ListsWiredBeamsAndSkipsUnwiredPairs 1.1
+internal/shedverbs	0.59	1.6	4.80	8.7	-	-	10.3	0.0	47%	96	2	TestLoopIntegration_ArmingRefusalStopsAsBootstrap 4.3
+internal/adoptcli	0.18	2.1	6.10	7.7	-	-	9.8	0.0	35%	25	24	TestAdoptIntegration_SecondCloneTakesOver 6.1, TestCommand_RunsFromABeam 2.6, TestCommand_HereAdoptsTheSubjectOfItsWorktree 2.5
+internal/burlerengine	1.47	4.1	1.91	4.5	-	-	8.6	0.0	60%	66	3	TestEngine_Review_AssistantPromptFollowsItsFan 0.5
+internal/testkit/lymbin	-	-	5.29	8.2	-	-	8.2	0.0	35%	7	0	TestBuild_ProducesExecutableBinary 2.7, TestBuildWithLDFlags_ReachTheBuild 2.3
+internal/lymcwd	3.97	4.2	3.73	4.0	-	-	8.2	0.0	6%	29	7	TestEnforcement_FabricVocabulary 1.6, TestEnforcement_BoltDirNameDeclaredOnce 1.6
+internal/hubforge	-	-	7.39	8.1	-	-	8.1	0.0	8%	14	30	TestCopyRegistered_CopyHoldsTheBuildAndIsolatesWrites 3.7, TestSharedHub_PackedTemplateHoldsNoLooseObject 3.2, TestCopyHub 3.2
+internal/machinecli	0.02	0.7	3.79	7.3	-	-	8.0	0.0	52%	13	6	TestName_SweepsHubs 2.8
+internal/loomshed	0.17	1.3	3.11	6.7	-	-	8.0	2.0	59%	98	63	TestVerifyGate_RoundScenario 2.7
+internal/shuttleparity	2.38	4.2	2.44	3.5	-	-	7.7	2.0	37%	8	2	TestLoomConfigOf_StaleStampReconcilesTheHubBase 1.4, TestProducers_CodexManifestHoldsClaudes 1.2
+internal/landingshed	2.15	2.9	4.02	4.8	-	-	7.7	0.0	19%	124	53	TestFinalize_OverRealHub 2.0, TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory 1.2, TestPRReview_Wait 1.1
+internal/ideengine	0.01	0.9	5.43	6.5	-	-	7.4	2.0	26%	12	49	TestSpawnScenario 2.1, TestCloneReset_CountsTheEditorFilesAsLyms 1.4
+tools/machinecost	0.04	1.7	4.81	5.6	-	-	7.3	0.0	33%	13	0	TestRunProbe_MeasuresEveryPartAndLeavesNoFolders 2.6, TestLinkProbeProgram_EachLinkDiffers 2.5, TestRunProbe_FailedRunLeavesNoFolders 2.2
+internal/loomrecipe	5.38	7.0	-	-	-	-	7.0	0.0	23%	87	0	TestDriftRows_EntryGate 0.5
+internal/testcover	0.01	0.2	3.02	3.3	3.02	3.4	6.9	0.0	12%	29	2	TestRunAlone 3.0
+internal/cleanupcli	0.06	1.2	4.05	5.6	-	-	6.8	0.0	39%	6	30	TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLeftover 4.0, TestCleanupVerb_ScratchSegmentSweepsTheAnchorOfASubpathHub 1.5
+internal/claudecli	0.10	2.7	1.90	4.1	-	-	6.8	0.0	70%	4	2	TestSetPlaceAccount_MovesTheOrchAndKeepsTheTasksAccount 1.9
+internal/hardencli	-	-	4.88	6.1	-	-	6.1	0.0	20%	2	3	TestSandboxVerbs 4.9
+internal/shedcli	0.03	2.1	2.51	3.8	-	-	5.9	0.0	57%	19	10	TestParity_Scenario 2.5, TestShedVerbs_StaleStampReconcilesBeforeALoomRecipeArms 1.4
+internal/areaengine	0.04	0.6	0.02	5.3	-	-	5.9	0.0	98%	25	0	TestProcArea 0.0
+internal/tendercli	0.03	1.2	3.83	4.6	-	-	5.8	0.0	33%	16	10	TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub 1.6
+internal/heddleengine	0.11	0.8	4.01	4.8	-	-	5.6	0.0	26%	21	34	TestCloneAndWire_RendersThePrimeThroughTheHeddleSeam 1.4, TestSeam_PullTakeIn 1.2
+internal/shuttleengine/codexengine	1.56	4.1	0.24	0.9	-	-	5.0	0.0	63%	64	0	TestPrepare_Launch 0.4
+internal/shuttlecli	0.20	1.8	1.57	3.0	-	-	4.8	32.2	63%	43	9	TestCommand_AwaitForksResolvesFromTheRecordsSibling 0.8
+internal/shedengine	0.21	1.2	2.81	3.6	-	-	4.8	2.0	36%	169	77	TestRejectedRecordsPush_ReadsTheTakeover 1.8
+internal/battenshed	1.88	4.4	-	-	-	-	4.4	0.0	57%	111	0	TestNotice_EligibleStopHold 0.2
+internal/hubgeom	0.08	1.0	2.08	2.9	-	-	3.9	0.0	44%	34	31	TestGeometryOverRealHub 1.4
+internal/prreview	0.04	2.0	0.95	1.7	-	-	3.7	0.0	73%	5	20	TestReview_MakesAPairOverTheHeadBranchAndOpensItsAgent 0.9
+internal/gitkit	1.33	1.9	1.50	1.8	-	-	3.7	0.0	23%	13	0	TestCopyRepoCallerSet_LymcwdOnly 1.4
+internal/fronttask	0.04	1.4	1.25	2.3	-	-	3.7	357.1	65%	7	2	TestHubSettleDeps_OwnedHereReadsTheOwnerOnTheHubBoard 1.2, TestHubDeps_FilesAndRemovesOnTheHubBoard 1.1
+internal/arbiterstop	0.05	1.7	1.09	2.0	-	-	3.7	0.0	69%	10	1	TestNewReaders_ReadTheTaskWorktree 1.1
+internal/standalonegeom	0.11	0.8	-	-	0.98	2.8	3.6	10.1	69%	8	0	TestNaming_StandaloneStrandIsShortnameAndRoleWithNoParent 0.9
+cmd/testtiming	0.02	1.3	1.20	2.2	-	-	3.5	116.9	65%	22	1	TestTakeGateSlot 1.2
+internal/planglyph	0.43	1.5	1.07	1.8	-	-	3.3	0.0	54%	98	0	TestGlyphChain_CallerCoverageTyped 0.6
+internal/orchroute	0.02	1.2	0.89	2.1	-	-	3.3	0.0	72%	3	4	TestAsker 0.8
+internal/preflightshed	0.02	0.9	1.56	2.3	-	-	3.2	0.0	50%	11	10	TestPreflight_ReconcileFailureWarnsAndGoesOnToTheCheck 1.5, TestPreflight_StaleStampReconcilesBeforeTheCleanCheck 1.5, TestPreflight_Scenario 1.4
+internal/testkit	2.89	3.1	-	-	-	-	3.1	0.0	6%	6	0	TestGofmt_ModuleFilesAreFormatted 2.8
+internal/runpusher	0.02	0.8	1.52	2.3	-	-	3.1	0.0	50%	13	3	TestNewDeps_WaitWakesOnAPushNowMark 1.5, TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush 1.0
+internal/hibernatecli	0.01	0.8	1.31	2.3	-	-	3.1	98.4	57%	5	2	TestHibernateVerbs_WireTheHub 0.7
+internal/cardverify	0.01	0.6	1.31	2.5	-	-	3.1	4.0	57%	3	0	TestRunner 1.0
+internal/retrocli	0.01	1.0	1.11	1.9	-	-	2.9	0.0	61%	4	12	TestRetro_FilesNothingFromTheIntakeAgentsStrand 0.9
+internal/reportcli	0.02	1.2	0.94	1.7	-	-	2.9	0.0	66%	9	17	TestRepliesVerb 0.8
+internal/orchengine	1.94	2.9	-	-	-	-	2.9	0.0	33%	137	0	TestWatcher_HubPauseInterruptsAtGraceEndHoldsAndQueuesTheResumeLine 0.1
+internal/slackcli	0.10	0.9	0.99	1.9	-	-	2.8	0.0	60%	14	5	TestWorktreeOrch 1.0
+internal/shuttleengine	1.98	2.8	-	-	-	-	2.8	0.0	29%	263	0	TestModelChoiceMappingRule 0.6
+internal/driftengine	0.58	1.5	0.54	1.3	-	-	2.8	8.1	59%	42	0	TestRunCapture 0.5
+internal/preflight	0.03	0.9	1.10	1.8	-	-	2.7	0.0	58%	8	12	TestCheckResolved_LymOwnStateIsExempt 1.1, TestCheckResolved_MissingOptionalJunctionIsAJunctionFault 1.1, TestHealthyHub 1.0
+internal/weaverengine	1.85	2.6	-	-	-	-	2.6	0.0	28%	17	0	TestRun 0.5
+internal/shedadapters	1.81	2.6	-	-	-	-	2.6	0.1	30%	192	0	TestBouncer_SoftCapRule 0.2
+internal/dobbyengine	2.00	2.6	-	-	-	-	2.6	0.0	23%	122	0	TestRun_LockOwnerAndWakeups 1.3
+tools/tokencount	0.10	1.6	0.10	0.9	-	-	2.5	0.0	92%	26	25	TestRunReadsArchivedShedStatus 0.1
+internal/impactset	0.01	0.3	0.14	0.4	0.70	1.8	2.5	0.0	65%	16	11	TestDerive_OverARepository 0.7
+internal/boardserve	1.24	2.5	-	-	-	-	2.5	0.0	50%	4	0	TestServer 0.5
+internal/shedrecipe	0.24	1.3	0.19	1.1	-	-	2.4	0.0	82%	117	8	TestMultiLLMEntry_ConstructionFailures 0.0
+internal/quarrycli	0.04	2.4	-	-	-	-	2.4	0.0	98%	8	0	TestCommand_Glyphs_GoldenAgainstFacade 0.0
+internal/proc	0.69	1.1	0.97	1.3	-	-	2.4	0.0	30%	55	0	TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn 0.8
+internal/gitrepo	0.02	0.4	1.35	2.0	-	-	2.4	0.0	42%	74	274	TestMergePrimitives 0.7
+internal/heddlecli	-	-	1.60	2.3	-	-	2.3	36.1	30%	2	17	TestHeddleCLI 1.1
+internal/weavercli	0.01	0.7	0.80	1.5	-	-	2.2	0.0	63%	3	7	TestResetDepsFor_SeamsResetATaskPairThroughTheHub 0.8
+internal/configreg	1.14	2.2	-	-	-	-	2.2	0.0	48%	25	0	TestKeyNames_StringLiteralsNameEveryConfigKeyWithItsModule 0.6
+internal/buildcache	0.03	0.7	0.15	1.5	-	-	2.2	58.6	91%	4	0	TestTrim 0.0
+internal/testkit/tmuxrec	0.17	0.6	-	-	0.97	1.5	2.1	0.0	45%	10	0	TestRecordings_RealTmux 0.9
+internal/testkit/envkit	1.53	2.1	-	-	-	-	2.1	0.0	27%	6	0	TestSeamMarkers_ReflectiveTestsAreMarked 1.5
+internal/battenrecipe	0.47	2.1	-	-	-	-	2.1	0.0	77%	10	0	TestNew_OnDoneChainAndLoadBearingEdges 0.3
+internal/hubregistry	0.14	1.3	0.03	0.6	-	-	1.9	30.1	90%	8	2	TestLookup 0.1
+internal/claudeimports	0.03	1.8	-	-	-	-	1.8	0.0	98%	3	0	TestExpand 0.0
+internal/loomengine	0.91	1.7	-	-	-	-	1.7	0.0	46%	51	0	TestLoadMotifConfig 0.0
+internal/testkit/tmuxkit	0.04	0.3	0.02	0.5	0.49	0.8	1.6	0.0	65%	27	0	TestAfterRun_ProcessOfAnEarlierRun 0.1
+internal/stencilsource	-	-	0.87	1.6	-	-	1.6	0.0	45%	3	8	TestStencilBaseByStamp 0.8
+internal/stencilcli	-	-	0.84	1.6	-	-	1.6	32.1	47%	2	2	TestStencilCLI_Scenario 0.8
+internal/shuttleengines	0.03	1.0	0.04	0.6	-	-	1.6	0.0	96%	15	0	TestNew 0.0
+internal/idecli	-	-	0.79	1.6	-	-	1.6	0.0	50%	3	2	TestCommand_SpawnScenario 0.8
+internal/termwindow	0.01	0.2	1.01	1.3	-	-	1.5	0.0	31%	5	0	TestAttachLine_EndsOrKeepsTheShellByAttachStatus 1.0
+internal/slackengine	0.87	1.5	-	-	-	-	1.5	0.0	41%	22	0	TestRunRelay 0.5
+internal/shedworktree	-	-	0.69	1.5	-	-	1.5	0.0	54%	2	4	TestArbiterSeam_Changes 0.7
+internal/reportengine	0.14	1.5	-	-	-	-	1.5	0.0	90%	27	0	TestComputeTiming 0.0
+internal/creelengine	0.12	0.7	0.10	0.8	-	-	1.5	0.0	85%	30	0	TestDaemon_Protocol 0.0
+internal/gateslot	0.25	1.0	0.12	0.4	-	-	1.4	0.0	73%	49	0	TestAcquire_HolderProcessDeathFreesSlot 0.1
+internal/gaterun	0.01	0.8	0.24	0.6	-	-	1.4	0.0	82%	14	1	TestRunAttempt 0.2
+internal/failuretrace	0.04	1.4	-	-	-	-	1.4	0.0	97%	4	0	TestNewTracer 0.0
+internal/beamsetting	0.11	1.4	-	-	-	-	1.4	0.0	91%	2	0	TestReadAccount 0.0
+internal/yamlengine	0.09	1.3	-	-	-	-	1.3	0.0	93%	26	0	TestSetValues 0.0
+internal/shedbuild	0.12	1.3	-	-	-	-	1.3	0.0	91%	15	0	TestBuild_Errors 0.0
+internal/shedarbiter	0.34	1.3	-	-	-	-	1.3	0.0	73%	14	0	TestCall_SpawnPath 0.0
+internal/seatengine	0.45	1.3	-	-	-	-	1.3	0.0	65%	29	1	TestEngine_EntryPoints_ReadEngineBlocksForTheGeometrysDefaultEngine 0.1
+internal/cliwire	0.61	1.3	-	-	-	-	1.3	0.0	53%	14	0	TestDeriveCallerSet_CliwireOnly 0.5
+tools/wordswap	0.04	1.2	-	-	-	-	1.2	0.0	96%	4	0	TestProcessFile_DryRunWritesNothing 0.0
+tools/plandag	0.02	1.2	-	-	-	-	1.2	0.1	98%	6	0	TestRun_ExtendsCellsDropExtendsEdges 0.0
+tools/forkaudit	-	-	0.93	1.2	-	-	1.2	16.1	22%	5	10	TestForkauditReport 0.8
+tools/deploy	0.05	0.6	0.36	0.6	-	-	1.2	0.0	66%	12	0	TestBuildCommand_FarmIsStatic 0.3
+internal/twilldirective	0.54	1.2	-	-	-	-	1.2	0.0	54%	4	0	TestDirective_MissingValueNamesTheMarker 0.2
+internal/stopclass	0.69	1.2	-	-	-	-	1.2	0.0	42%	9	0	TestAutonomyLevels_ComparedOnlyInStopclass 0.7
+internal/raddleparser	0.06	1.2	-	-	-	-	1.2	0.0	95%	8	0	TestRecheckBoard 0.0
+internal/hubissues	0.72	1.2	-	-	-	-	1.2	0.0	39%	13	0	TestListOpenIssues_PausedPageGetsItsOwnDeadline 0.7
+internal/dotnetimpact	0.02	0.6	0.11	0.6	-	-	1.2	0.0	89%	8	6	TestDeriveDiff 0.1
+internal/shuttleengine/bashlookup	0.06	1.1	-	-	-	-	1.1	0.0	94%	3	0	TestLineRangeFile 0.0
+internal/shellguard	0.09	0.5	0.27	0.6	-	-	1.1	0.0	67%	8	0	TestRows_PatternsDenyAndAllow 0.0
+internal/pythonimpact	0.08	0.8	0.02	0.3	-	-	1.1	20.2	90%	3	5	TestDeriveDiff 0.0
+internal/hibernateengine	0.09	1.1	-	-	-	-	1.1	0.0	91%	8	0	TestSequence 0.0
+internal/gatefixer	0.10	1.1	-	-	-	-	1.1	0.0	90%	11	0	TestRenderPrompt 0.0
+internal/verifytree	0.01	0.3	0.38	0.7	-	-	1.0	0.0	61%	9	8	TestVerify_PauseHold 0.2
+internal/fslink	0.50	1.0	-	-	-	-	1.0	0.0	50%	8	0	TestFslinkOnly_NoRawLinkCalls 0.5
+internal/dotgit	0.01	0.5	0.13	0.5	-	-	1.0	0.0	85%	7	12	TestListWorktrees_MatchesGitPorcelain 0.1
+internal/testreach	0.09	0.9	-	-	-	-	0.9	0.0	90%	2	0	TestChangedTests 0.0
+internal/planparser	0.11	0.9	-	-	-	-	0.9	0.0	87%	122	0	TestPlanOpScan_RealTreeClean 0.1
+internal/notebooklint	0.01	0.4	0.03	0.5	-	-	0.9	0.0	95%	4	11	TestChangedNotebooks_OverARepository 0.0
+internal/weftname	0.08	0.8	-	-	-	-	0.8	0.0	90%	2	0	TestSiblingPaths 0.0
+internal/verifyrun	0.01	0.2	0.32	0.6	-	-	0.8	4.0	57%	7	0	TestRun_ExpiryKillsBackgroundedDescendant 0.3
+internal/pushledger	0.03	0.8	-	-	-	-	0.8	52.4	96%	7	0	TestUpdate_KeepsTheClearTime 0.0
+internal/mergeresolve	0.16	0.8	-	-	-	-	0.8	0.0	79%	19	0	TestResolve_MergesTheToldTip 0.0
+internal/gitexec	0.01	0.3	0.18	0.5	-	-	0.8	0.0	76%	10	0	TestRun_RemoteBounds 0.1
+internal/entrymerge	0.14	0.8	-	-	-	-	0.8	0.0	83%	2	0	TestTable 0.0
+internal/buildvcs	0.03	0.8	-	-	-	-	0.8	0.0	96%	5	0	TestOfFile 0.0
+internal/buildinfo	0.03	0.8	-	-	-	-	0.8	0.0	96%	3	0	TestLeafInvariant_AllowlistOnly 0.0
+internal/tierlint	0.02	0.4	0.03	0.3	-	-	0.7	0.0	92%	4	7	TestLint_UnreadableChangedFileIsAnError 0.0
+internal/sheddriver	0.37	0.7	-	-	-	-	0.7	0.0	47%	40	0	TestDriveVerb 0.2
+internal/retroengine	0.01	0.7	-	-	-	-	0.7	0.0	98%	5	0	TestSelect 0.0
+internal/intakeagent	0.03	0.7	-	-	-	-	0.7	2.0	96%	5	0	TestStart_RefusesWhileTheRecordNamesALiveStrand 0.0
+internal/frictionengine	0.08	0.7	-	-	-	-	0.7	0.0	88%	16	0	TestReflect_UnusableRecord_DiscardedAndReflectedAgain 0.0
+internal/fabriccore	0.15	0.7	-	-	-	-	0.7	0.0	78%	136	0	TestFabricProduction_ImportsNothingAboveFabric 0.1
+internal/envconfig	0.02	0.7	-	-	-	-	0.7	0.0	97%	4	0	TestSet_MachineLayerTakesAVariable 0.0
+internal/commentlint	0.01	0.2	0.10	0.5	-	-	0.7	0.0	85%	7	10	TestLint_OverARepository 0.1
+internal/batcher	0.11	0.7	-	-	-	-	0.7	0.0	83%	16	0	TestCostBatchifier_OptimalAndFeasible 0.1
+internal/agentname	0.10	0.7	-	-	-	-	0.7	0.0	85%	14	0	TestValidationRejections 0.0
+internal/agentconfig	0.14	0.7	-	-	-	-	0.7	0.0	79%	10	0	TestLoad_RefusesUnusableContent 0.1
+tools/tapestryrename	0.03	0.6	-	-	-	-	0.6	0.0	94%	3	0	TestSubstitute 0.0
+tools/mdreflow	0.04	0.6	-	-	-	-	0.6	0.0	93%	4	0	TestCollapsed 0.0
+tools/codestats	0.03	0.6	-	-	-	-	0.6	0.0	94%	10	0	TestScan_SkipsDirectoryLink 0.0
+internal/testkit/shedcheckkit	0.01	0.6	-	-	-	-	0.6	0.0	97%	4	0	TestFinding_String 0.0
+internal/shedtransient	0.01	0.6	-	-	-	-	0.6	0.0	98%	4	0	TestSpawnRefusedRecently 0.0
+internal/runprofile	0.02	0.6	-	-	-	-	0.6	0.0	97%	11	0	TestTemplateLadder 0.0
+internal/pawlengine	0.03	0.6	-	-	-	-	0.6	0.0	94%	13	0	TestNextAwaitWait 0.0
+internal/pattern	0.09	0.6	-	-	-	-	0.6	0.0	84%	12	0	TestDirective_PerRole 0.0
+internal/partsparser	0.02	0.6	-	-	-	-	0.6	4.0	96%	4	0	TestValidate 0.0
+internal/logger	0.05	0.3	0.05	0.3	-	-	0.6	0.0	83%	36	0	TestWriteDurable_ConcurrentWarnCallsProduceOneFileAndOneTruncationMarker 0.0
+internal/langtable	0.35	0.6	-	-	-	-	0.6	2.0	41%	9	0	TestLanguageLiterals_StayInTheTableAndItsAdapters 0.3
+internal/hubevents	0.03	0.6	-	-	-	-	0.6	0.0	94%	7	0	TestRecorderAppends 0.0
+internal/farmwire	0.07	0.6	-	-	-	-	0.6	0.0	88%	11	0	TestFarmRunRoute 0.1
+internal/envsource	0.06	0.6	-	-	-	-	0.6	0.0	89%	4	0	TestBuild_DotEnvParsing 0.0
+internal/desktophook	0.01	0.2	0.08	0.4	-	-	0.6	0.0	84%	4	0	TestAfterWindow 0.1
+tools/sandbox	0.03	0.5	-	-	-	-	0.5	0.0	93%	29	0	TestRun_RejectsBadInvocation 0.0
+tools/internal/devbin	0.01	0.5	-	-	-	-	0.5	0.0	97%	2	0	TestDevBinPaths_DeriveFromRepoRoot 0.0
+internal/shortcutcli	0.02	0.5	-	-	-	-	0.5	0.0	96%	3	0	TestMount_File 0.0
+internal/selfreportengine	0.05	0.5	-	-	-	-	0.5	0.0	90%	6	0	TestCreateIssue_Success 0.0
+internal/pullrequest	0.02	0.5	-	-	-	-	0.5	115.0	96%	5	0	TestClient_Calls 0.0
+internal/machinename	0.10	0.5	-	-	-	-	0.5	0.0	80%	11	0	TestSoleSource_NoOtherProductionFileReadsTheHostname 0.1
+internal/kwinplace	0.25	0.5	-	-	-	-	0.5	0.0	49%	31	0	TestRunner_ScriptRuns 0.2
+internal/ideconfig	0.05	0.5	-	-	-	-	0.5	0.0	90%	2	0	TestLoadConfig 0.0
+internal/hardenshed	0.02	0.5	-	-	-	-	0.5	0.0	95%	15	0	TestRotate 0.0
+internal/fabriclayout	0.03	0.5	-	-	-	-	0.5	0.0	95%	17	0	TestScopedPathspec 0.0
+internal/durfmt	0.03	0.5	-	-	-	-	0.5	0.0	95%	3	0	TestLeafInvariant_StandardLibraryOnly 0.0
+internal/configengine	0.08	0.5	-	-	-	-	0.5	0.0	83%	23	0	TestLoad_LayerStack 0.0
+tools/retro	-	-	0.09	0.4	-	-	0.4	0.0	78%	2	4	TestRetroScript_WritesTheFiguresOfEachRun 0.1
+tools/godocreflow	0.02	0.4	-	-	-	-	0.4	0.0	95%	6	0	TestSplitSentences 0.0
+internal/toolfloor	0.02	0.4	-	-	-	-	0.4	0.0	94%	4	0	TestLeafInvariant_StandardLibraryOnly 0.0
+internal/testkit/shedfake	0.01	0.4	-	-	-	-	0.4	0.0	97%	10	0	TestShuttle_RunFnReplacesScriptedAnswer 0.0
+internal/stencilstore	0.03	0.4	-	-	-	-	0.4	0.0	93%	23	0	TestValidate 0.0
+internal/statuscommit	0.02	0.4	-	-	-	-	0.4	0.0	95%	7	0	TestNew_OrdinaryPath 0.0
+internal/selfreportcli	0.03	0.4	-	-	-	-	0.4	0.0	92%	4	0	TestRunCreate_Success 0.0
+internal/runfsm	0.01	0.4	-	-	-	-	0.4	0.0	96%	4	0	TestAct 0.0
+internal/reportconfig	0.01	0.4	-	-	-	-	0.4	0.0	97%	2	0	TestLoadConfig 0.0
+internal/pauserecord	0.03	0.4	-	-	-	-	0.4	0.0	93%	16	0	TestNetwork 0.0
+internal/parentlock	0.02	0.4	-	-	-	-	0.4	0.0	94%	25	0	TestTryAcquire_TakesRecordOfDeadOrRecycledOwner 0.0
+internal/parentdirective	0.03	0.4	-	-	-	-	0.4	0.0	92%	6	0	TestDirective_ParentNameRendersParentAndBan 0.0
+internal/operatoragent	0.04	0.4	-	-	-	-	0.4	36.2	91%	2	0	TestSessionSpec 0.0
+internal/modelspec	0.02	0.4	-	-	-	-	0.4	2.0	94%	12	0	TestRegistry_Resolve 0.0
+internal/githubclient	0.05	0.4	-	-	-	-	0.4	0.0	87%	15	0	TestAuthRT_WaitsWhileAPauseCoversTheProcess 0.0
+internal/fsx	0.02	0.4	-	-	-	-	0.4	0.0	94%	5	0	TestNewestModTime 0.0
+internal/friction	0.01	0.4	-	-	-	-	0.4	0.0	96%	7	0	TestNotePath_ReturnsEmpty 0.0
+internal/editdirective	0.05	0.4	-	-	-	-	0.4	0.0	87%	3	0	TestDirective_ReadsTheEnginesCopyWithoutBanner 0.0
+internal/darnengine	0.06	0.4	-	-	-	-	0.4	0.0	84%	8	0	TestDarnSpec_Refusals 0.0
+internal/clihelp	0.01	0.4	-	-	-	-	0.4	12.1	97%	15	0	TestUseReadableOutput 0.0
+internal/vscode	0.01	0.3	-	-	-	-	0.3	0.0	95%	23	0	TestWriteVSCodeConfigCreatesFilesWhenAbsent 0.0
+internal/testkit/tiergate	0.01	0.3	-	-	-	-	0.3	0.0	97%	4	0	TestSelected_ParsesTheVariable 0.0
+internal/testkit/stencilkit	0.03	0.3	-	-	-	-	0.3	0.0	90%	4	0	TestSeed_ReadsBackEveryRegistryName 0.0
+internal/testkit/plankit	0.01	0.3	-	-	-	-	0.3	0.0	96%	5	0	TestRepo_WritesNestedFiles 0.0
+internal/testkit/ghrec	0.01	0.3	-	-	-	-	0.3	0.0	96%	9	0	TestRecordings_Replay 0.0
+internal/tenderengine	0.03	0.3	-	-	-	-	0.3	0.0	89%	8	0	TestResume 0.0
+internal/summaryparser	0.01	0.3	-	-	-	-	0.3	0.0	96%	10	0	TestValidateDescription_ForbiddenTerms 0.0
+internal/statuspane	0.01	0.3	-	-	-	-	0.3	0.0	97%	6	0	TestSidecar_RoundTrip 0.0
+internal/shell	0.01	0.3	-	-	-	-	0.3	0.0	96%	18	0	TestShell_WithEnv 0.0
+internal/shedrun	0.02	0.3	-	-	-	-	0.3	0.0	92%	37	0	TestExpectedSessionTime 0.0
+internal/segmentcolor	0.01	0.3	-	-	-	-	0.3	0.0	96%	5	0	TestParseColor 0.0
+internal/samplerengine	0.02	0.3	-	-	-	-	0.3	0.0	93%	5	0	TestLoadConfig 0.0
+internal/runplan	0.01	0.3	-	-	-	-	0.3	0.0	96%	15	0	TestReport_JournalAndReadsAreOptional 0.0
+internal/output	0.01	0.3	-	-	-	-	0.3	0.0	95%	8	0	TestOk_EmitsValidJSON 0.0
+internal/lock	0.06	0.3	-	-	-	-	0.3	0.0	80%	9	0	TestAcquireWriteLockWithin 0.1
+internal/lenses	0.07	0.3	-	-	-	-	0.3	0.0	75%	7	0	TestLoad 0.0
+internal/landingqueue	0.01	0.3	-	-	-	-	0.3	0.0	96%	3	0	TestStore_Entries 0.0
+internal/haltnote	0.05	0.3	-	-	-	-	0.3	0.0	84%	5	0	TestSoleParser_NoOtherProductionFileSpellsTheNoteTitle 0.0
+internal/fswatch	0.01	0.3	-	-	-	-	0.3	0.0	96%	6	0	TestWatch_NoNamesDeliversEveryEntry 0.0
+internal/fabricvocab	0.02	0.3	-	-	-	-	0.3	0.0	93%	2	0	TestLeafInvariant_AllowlistOnly 0.0
+internal/discussionparser	0.02	0.3	-	-	-	-	0.3	0.0	93%	42	0	TestWriteCarryOver_SplicesEntries 0.0
+internal/testkit/shuttlefake	0.01	0.2	-	-	-	-	0.2	0.0	95%	10	0	TestReed_StrandLivenessAcrossAddAndRemove 0.0
+internal/testkit/scankit	0.01	0.2	-	-	-	-	0.2	0.0	95%	13	0	TestRoot_HasGoMod 0.0
+internal/testkit/permkit	0.01	0.2	-	-	-	-	0.2	0.0	95%	2	0	TestChmod_SetsTheModeAndRestoresItAtCleanup 0.0
+internal/testkit/logcapture	0.01	0.2	-	-	-	-	0.2	0.0	95%	6	0	TestCapture_CapturesWarnButNotInfo 0.0
+internal/testkit/locationkit	0.01	0.2	-	-	-	-	0.2	0.0	95%	3	0	TestLocation_CarriesToldFields 0.0
+internal/testkit/llmkit	0.01	0.2	-	-	-	-	0.2	0.0	94%	2	0	TestClaude 0.0
+internal/testkit/kdekit	0.01	0.2	-	-	-	-	0.2	0.0	95%	3	0	TestContract_RecordingMatchesTheLiveSession 0.0
+internal/testkit/fabrickit	0.01	0.2	-	-	-	-	0.2	0.0	93%	2	0	TestBuilder 0.0
+internal/testkit/envelope	0.01	0.2	-	-	-	-	0.2	0.0	96%	7	0	TestRequireErr 0.0
+internal/stencil	0.01	0.2	-	-	-	-	0.2	0.0	96%	5	0	TestIncludeNames 0.0
+internal/state	0.01	0.2	-	-	-	-	0.2	0.0	92%	10	0	TestWriters_CreateAbsentLockDirectory 0.0
+internal/standalonestate	0.01	0.2	-	-	-	-	0.2	0.0	95%	9	0	TestUserConfigDir 0.0
+internal/sleepjournal	0.01	0.2	-	-	-	-	0.2	0.0	95%	3	0	TestParse 0.0
+internal/selfexec	0.01	0.2	-	-	-	-	0.2	0.0	94%	6	0	TestWatcher_Check 0.0
+internal/secretpath	0.01	0.2	-	-	-	-	0.2	0.0	96%	5	0	TestMatcher_Match 0.0
+internal/runproc	0.02	0.2	-	-	-	-	0.2	0.0	89%	7	0	TestRegisterAndList 0.0
+internal/reviewbudget	0.01	0.2	-	-	-	-	0.2	0.0	95%	4	0	TestCheckResolved 0.0
+internal/reedengine/render	0.01	0.2	-	-	-	-	0.2	54.5	94%	3	0	TestDisplayDecodesRetiredKeysIgnored 0.0
+internal/lymtemp	0.01	0.2	-	-	-	-	0.2	0.0	93%	10	0	TestResolveRootPath 0.0
+internal/loggerconfig	0.01	0.2	-	-	-	-	0.2	0.0	95%	4	0	TestLoad_InvalidValueErrorsNamingKey 0.0
+internal/lensreport	0.01	0.2	-	-	-	-	0.2	0.0	95%	6	0	TestPath_NamesOneLensReportTheNameTestAccepts 0.0
+internal/languageconfig	0.01	0.2	-	-	-	-	0.2	0.0	95%	4	0	TestLoad_InvalidFailsNamingKey 0.0
+internal/landingwait	0.01	0.2	-	-	-	-	0.2	0.0	94%	3	0	TestParse 0.0
+internal/helpcli	0.01	0.2	-	-	-	-	0.2	0.1	96%	2	0	TestHelpCommand_Behaviors 0.0
+internal/gitrepo/internal/gitoracle	0.01	0.2	-	-	-	-	0.2	0.0	95%	2	0	TestLeafInvariant_AllowlistOnly 0.0
+internal/desktoplauncher	0.01	0.2	-	-	-	-	0.2	0.0	95%	6	0	TestFreedesktopDesktopDir_ReadsUserDirsOrFallsBackToHome 0.0
+internal/creelconfig	0.01	0.2	-	-	-	-	0.2	0.0	96%	2	0	TestLoadConfig 0.0
+internal/consoletitle	0.01	0.2	-	-	-	-	0.2	0.0	95%	4	0	TestTitle 0.0
