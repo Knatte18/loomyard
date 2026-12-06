@@ -1,5 +1,5 @@
 // overview.go renders HEDDLE.md at the Bolt checkout's root for a reader.
-// It shows every entry heddle holds, by the place it lands in.
+// It shows every entry heddle holds once, under the places it lands in.
 
 package heddleengine
 
@@ -53,11 +53,20 @@ var overviewGroups = []overviewGroup{
 	{heading: "From lym", collapsed: true, holds: func(entry LayeredEntry) bool { return entry.Layer == LayerShipped && !entry.Overridden }},
 }
 
-// overviewPlace is one place entries land in: a file target, a JSON-object target or a prompt target.
-// It holds the entries that reach the place in render order.
+// overviewPlace is the set of places a group of entries land in together:
+// file targets, JSON-object targets or prompt targets.
+// It holds the targets in table order and their rows in the target table.
+// It also holds the entries that reach exactly those targets, in render order.
 type overviewPlace struct {
-	target  Target
-	entries []LayeredEntry
+	targets   []Target
+	tableRows []int
+	entries   []LayeredEntry
+}
+
+// object reports whether the place's entries each hold one JSON object rather than text:
+// every target of the place is a JSON-object target.
+func (place overviewPlace) object() bool {
+	return !slices.ContainsFunc(place.targets, func(target Target) bool { return !target.JSONObject })
 }
 
 // RenderOverview rewrites OverviewFileName in the Bolt checkout boltDir from what heddle holds there now.
@@ -88,7 +97,8 @@ func RenderOverview(boltDir string) (bool, error) {
 }
 
 // overviewText renders the overview of layers.
-// A table of every entry by the place it lands in comes first, then a section per place in table order.
+// A table of every entry by the places it lands in comes first, then a section per place set in table order.
+// Each entry shows once, in one row and one section, however many files or prompts it reaches.
 // A text or prompt place shows its entries by source group;
 // a JSON-object place shows the object its entries fold to, each key marked with the entries that set it.
 // A place no entry reaches is left out, and the layers' warnings show as notes under the intro.
@@ -104,12 +114,12 @@ func overviewText(layers Layers) string {
 	out.WriteString("\n## At a glance\n\n| Lands in | Source | Entry | What it does |\n|---|---|---|---|\n")
 	for _, place := range places {
 		for _, entry := range place.entries {
-			fmt.Fprintf(&out, "| %s | %s | `%s` | %s |\n", placeTitle(place.target), entrySource(entry), entry.Slug, tableCell(entrySummary(place.target, entry)))
+			fmt.Fprintf(&out, "| %s | %s | `%s` | %s |\n", placeTitle(place.targets), entrySource(entry), entry.Slug, tableCell(entrySummary(place.object(), entry)))
 		}
 	}
 	for _, place := range places {
-		fmt.Fprintf(&out, "\n## %s\n\n%s\n", placeTitle(place.target), placeReach(place.target))
-		if place.target.JSONObject {
+		fmt.Fprintf(&out, "\n## %s\n\n%s\n", placeTitle(place.targets), placeReach(place.targets, place.object()))
+		if place.object() {
 			out.WriteString(objectPlaceText(place))
 			continue
 		}
@@ -118,34 +128,69 @@ func overviewText(layers Layers) string {
 	return out.String()
 }
 
-// overviewPlaces returns every target that owns a file or a prompt, in table order, with the entries that reach it.
-// A shared target is no place of its own: its entries show under each place it renders into.
-// A target no entry reaches is left out.
+// overviewPlaces groups entries by the set of file and prompt targets each reaches.
+// A shared target counts as the targets it renders into.
+// The groups come in table order of their targets, a group whose targets begin another's sorting first,
+// so a file's own entries come just before the entries it shares with a later file.
+// An entry that reaches no such target is left out.
 func overviewPlaces(entries []LayeredEntry) []overviewPlace {
 	var places []overviewPlace
-	for _, target := range targetTable {
-		if len(target.RendersInto) > 0 {
+	for _, entry := range entries {
+		rows := reachedTableRows(entry.Targets)
+		if len(rows) == 0 {
 			continue
 		}
-		place := overviewPlace{target: target}
-		for _, entry := range entries {
-			if reachesFileTarget(target.Name, entry.Targets) {
-				place.entries = append(place.entries, entry)
+		index := slices.IndexFunc(places, func(place overviewPlace) bool { return slices.Equal(place.tableRows, rows) })
+		if index < 0 {
+			place := overviewPlace{tableRows: rows}
+			for _, row := range rows {
+				place.targets = append(place.targets, targetTable[row])
 			}
-		}
-		if len(place.entries) > 0 {
 			places = append(places, place)
+			index = len(places) - 1
 		}
+		places[index].entries = append(places[index].entries, entry)
 	}
+	slices.SortStableFunc(places, func(a, b overviewPlace) int { return slices.Compare(a.tableRows, b.tableRows) })
 	return places
 }
 
-// placeTitle names where target's entries land: its file, or the sessions whose system prompt it reaches.
-func placeTitle(target Target) string {
-	if target.Delivery == DeliveryPrompt {
-		return "System prompt of " + promptReach(target)
+// reachedTableRows returns the target table's rows, in order, that an entry aimed at targets renders into.
+// A shared target's row is never among them: its entries reach the rows it renders into.
+func reachedTableRows(targets []string) []int {
+	var rows []int
+	for row, target := range targetTable {
+		if len(target.RendersInto) == 0 && reachesFileTarget(target.Name, targets) {
+			rows = append(rows, row)
+		}
 	}
-	return "`" + target.File + "`"
+	return rows
+}
+
+// placeTitle names where entries aimed at targets land: their files, then the sessions whose system prompt they reach.
+// Two files read as "`CLAUDE.local.md` and `AGENTS.override.md`".
+func placeTitle(targets []Target) string {
+	var parts, sessions []string
+	for _, target := range targets {
+		if target.Delivery == DeliveryPrompt {
+			sessions = append(sessions, promptReach(target))
+			continue
+		}
+		parts = append(parts, "`"+target.File+"`")
+	}
+	if len(sessions) > 0 {
+		parts = append(parts, "system prompt of "+joinedList(sessions))
+	}
+	title := joinedList(parts)
+	return strings.ToUpper(title[:1]) + title[1:]
+}
+
+// joinedList joins items as prose, such as "a, b and c".
+func joinedList(items []string) string {
+	if len(items) == 1 {
+		return items[0]
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
 // promptReach names the sessions the prompt target reaches, such as "every orch session".
@@ -160,14 +205,35 @@ func promptReach(target Target) string {
 	return reached + " session"
 }
 
-// placeReach says how target delivers its entries.
-func placeReach(target Target) string {
+// placeReach says how targets deliver their entries, one line per distinct way, a file's before a prompt's.
+// object says the place folds its entries to one JSON object, which the reach then announces.
+func placeReach(targets []Target, object bool) string {
+	var lines, sessions []string
+	for _, target := range targets {
+		if target.Delivery == DeliveryPrompt {
+			sessions = append(sessions, promptReach(target))
+			continue
+		}
+		if line := fileReach(target, object); !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	if len(sessions) > 0 {
+		lines = append(lines, "Appended to the system prompt of "+joinedList(sessions)+" at its launch.")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// fileReach says how the file target delivers its entries.
+// A JSON-object target announces the object that follows only when object is set.
+func fileReach(target Target, object bool) string {
 	switch {
-	case target.Delivery == DeliveryPrompt:
-		return "Appended to the system prompt of " + promptReach(target) + " at its launch."
 	case target.JSONObject:
-		return "Merged into the file at every worktree's anchor; a key the file holds that heddle never set stays.\n" +
-			"What heddle merges in, with the entry that sets each key:"
+		line := "Merged into the file at every worktree's anchor; a key the file holds that heddle never set stays."
+		if object {
+			line += "\nWhat heddle merges in, with the entry that sets each key:"
+		}
+		return line
 	case target.Skill != "":
 		return "Rendered at every worktree's anchor as the `" + target.Skill + "` skill, which a session loads by that name."
 	}
@@ -196,11 +262,11 @@ func plainSource(entry LayeredEntry) string {
 	return "lym"
 }
 
-// entrySummary returns one line saying what entry does at target.
-// A JSON-object target's entry is summed up by the keys it sets.
+// entrySummary returns one line saying what entry does.
+// An entry holding a JSON object, as object says, is summed up by the keys it sets.
 // A text entry is summed up by its first heading, or its first line when it has no heading.
-func entrySummary(target Target, entry LayeredEntry) string {
-	if target.JSONObject {
+func entrySummary(object bool, entry LayeredEntry) string {
+	if object {
 		object, ok := decodeObject(entry.Text)
 		if !ok {
 			return "holds no JSON object"
@@ -248,7 +314,7 @@ func textPlaceText(place overviewPlace) string {
 			block := fenced("markdown", strings.Trim(entry.Text, "\n"))
 			if group.collapsed {
 				fmt.Fprintf(&out, "\n<details>\n<summary><code>%s</code> — %s</summary>\n\n%s\n</details>\n",
-					html.EscapeString(entry.Slug), html.EscapeString(entrySummary(place.target, entry)), block)
+					html.EscapeString(entry.Slug), html.EscapeString(entrySummary(place.object(), entry)), block)
 				continue
 			}
 			fmt.Fprintf(&out, "\n#### `%s`\n\n%s", entry.Slug, block)
@@ -262,7 +328,7 @@ func textPlaceText(place overviewPlace) string {
 // Keys come in the order their first entry sets them, an entry's own keys sorted.
 // An entry whose text holds no JSON object is left out of the object and named in a note.
 func objectPlaceText(place overviewPlace) string {
-	folded, _, _, warnings := foldObjects(place.target, place.entries)
+	folded, _, _, warnings := foldObjects(place.targets[0], place.entries)
 	var keys []string
 	setters := map[string][]string{}
 	for _, entry := range place.entries {

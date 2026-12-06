@@ -39,6 +39,7 @@
 // A repository entry aimed at the target adds a rule of the hub's own.
 //
 // RenderOverview writes HEDDLE.md at the Bolt checkout's root, beside heddle.json.
+// It shows each entry once: an entry that reaches several files or prompts has one row and one section naming them all.
 // It holds no state of its own: every `lym heddle` write, Bolt replay and hub config reconcile renders it afresh.
 //
 // A prompt target is read as passages appended to a session's system prompt, the shipped ones first.

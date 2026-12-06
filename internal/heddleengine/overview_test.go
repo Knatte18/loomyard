@@ -24,8 +24,11 @@ func readOverview(t *testing.T, bolt string) string {
 // TestRenderOverview pins the overview's table and its sections by the place entries land in.
 // The store holds text entries aimed at claude-file, at the shared agents-file and at orch-prompt.
 // It also holds a claude-settings entry and one whose text is no object.
-// It pins a table row per entry and place, the repository's texts in full, and lym's own folded under a summary.
-// It pins a shared entry under each file it renders into, the widened fence of a backtick run and an escaped table pipe.
+// It also holds an agents-prompt entry, which reaches the prompts of two engines.
+// It pins a table row per entry, the repository's texts in full, and lym's own folded under a summary.
+// It pins a shared entry shown once, in one row and one section naming every file or prompt it reaches.
+// That section comes just after the first file's own.
+// It pins the widened fence of a backtick run and an escaped table pipe.
 // It pins the settings object with its setters marked and a note for the entry that holds no object.
 // It pins a place no entry reaches left out, and a second call changing nothing.
 func TestRenderOverview(t *testing.T) {
@@ -40,6 +43,7 @@ func TestRenderOverview(t *testing.T) {
 		entryFor("fenced-rules", "Use ```go fences | always.", 30, "claude-file"),
 		entryFor("loose-settings", "not json", 40, "claude-settings"),
 		entryFor("orch-notes", "# Orch notes\n\nStay calm.", 50, OrchPromptTarget),
+		entryFor("prompt-notes", "Mind the prompt.", 60, agentsPromptTarget),
 	}})
 
 	changed, err := RenderOverview(bolt)
@@ -53,31 +57,40 @@ func TestRenderOverview(t *testing.T) {
 	}
 	for _, want := range []string{
 		"| `CLAUDE.local.md` | **repo** | `house-rules` | Be kind. |\n",
-		"| `CLAUDE.local.md` | **repo** | `shared-rules` | Be brief. |\n",
-		"| `AGENTS.override.md` | **repo** | `shared-rules` | Be brief. |\n",
+		"| `CLAUDE.local.md` and `AGENTS.override.md` | **repo** | `shared-rules` | Be brief. |\n",
 		"| `CLAUDE.local.md` | **repo** | `fenced-rules` | Use ```go fences \\| always. |\n",
 		"| `.claude/settings.local.json` | **repo** | `my-settings` | `model` |\n",
 		"| `.claude/settings.local.json` | **repo** | `loose-settings` | holds no JSON object |\n",
 		"| `.claude/settings.local.json` | derived | `" + AgentDefaultsSlug + "` | `effortLevel`, `env` |\n",
 		"| System prompt of every orch session | **repo** | `orch-notes` | Orch notes |\n",
+		"| System prompt of every claude session and every codex session | **repo** | `prompt-notes` | Mind the prompt. |\n",
 		"## `CLAUDE.local.md`\n\nRendered at every worktree's anchor.\n\n### From this repository\n\n" +
 			"#### `house-rules`\n\n```markdown\nBe kind.\n```\n\n" +
-			"#### `shared-rules`\n\n```markdown\nBe brief.\n```\n\n" +
-			"#### `fenced-rules`\n\n````markdown\nUse ```go fences | always.\n````\n\n### From lym\n",
-		"\n<details>\n<summary><code>" + shipped.Slug + "</code> — ",
-		"## `AGENTS.override.md`\n\nRendered at every worktree's anchor.\n\n### From this repository\n\n" +
+			"#### `fenced-rules`\n\n````markdown\nUse ```go fences | always.\n````\n\n" +
+			"## `CLAUDE.local.md` and `AGENTS.override.md`\n\nRendered at every worktree's anchor.\n\n### From this repository\n\n" +
 			"#### `shared-rules`\n\n```markdown\nBe brief.\n```\n\n### From lym\n",
+		"\n<details>\n<summary><code>" + shipped.Slug + "</code> — ",
 		"\nNote: the text of entry \"loose-settings\" holds no JSON object",
 		"\n\n  // my-settings (repo)\n  \"model\": \"opus\"\n}\n```\n",
 		"## System prompt of every orch session\n\nAppended to the system prompt of every orch session at its launch.\n\n" +
 			"### From this repository\n\n#### `orch-notes`\n\n```markdown\n# Orch notes\n\nStay calm.\n```\n",
+		"## System prompt of every claude session and every codex session\n\n" +
+			"Appended to the system prompt of every claude session and every codex session at its launch.\n\n" +
+			"### From this repository\n\n#### `prompt-notes`\n\n```markdown\nMind the prompt.\n```\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("overview lacks %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "System prompt of every claude session") {
-		t.Errorf("overview shows the claude-prompt place, which no entry reaches:\n%s", text)
+	for _, once := range []string{"#### `shared-rules`", "| `shared-rules` |", "<code>" + shipped.Slug + "</code>", "| `" + shipped.Slug + "` |"} {
+		if got := strings.Count(text, once); got != 1 {
+			t.Errorf("overview holds %q %d times; want once:\n%s", once, got, text)
+		}
+	}
+	for _, absent := range []string{"## `AGENTS.override.md`\n", "## System prompt of every claude session\n"} {
+		if strings.Contains(text, absent) {
+			t.Errorf("overview shows %q, a place only shared entries reach or none does:\n%s", absent, text)
+		}
 	}
 
 	if changed, err := RenderOverview(bolt); err != nil || changed {
