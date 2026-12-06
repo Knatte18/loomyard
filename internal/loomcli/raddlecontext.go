@@ -1,5 +1,5 @@
 // raddlecontext.go builds the board context that a raddle check reads.
-// The context holds the run's Sketch, the board's entries, the raddle store's slugs,
+// The context holds the run's Sketch, the board's entries with the paths their work changes, the raddle store's slugs,
 // and the board's type and module labels.
 // It also holds the run profiles and the live PATTERN.md entries.
 
@@ -10,12 +10,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -28,6 +30,9 @@ import (
 // The Sketch is the run's own entry, whose slug is the worktree's.
 // Its module labels are the entry's labels that are not type labels.
 // Entries holds every entry of the hub's board and Store the slugs the raddle store holds.
+// An open task other than the run's own carries the paths its work changes:
+// the files its run in flight changed since it forked, and the packages its part lists in a stored proposal.
+// A run whose changes cannot be read, such as one on another machine, adds no paths and is logged.
 // TypeLabels holds the board config's type labels, and LabelVocabulary its module labels.
 // Profiles names the profiles that hold a block for each recipe a part may name.
 // LivePattern answers from the worktree's PATTERN.md, and a worktree with none holds no live entry.
@@ -84,6 +89,7 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 			return fabricengine.ValidatePairSlug(slug, fabricConfig.Dirs())
 		},
 	}
+	storedPackages := storedPartPackages(boardDir, store, sketch)
 	found := false
 	for _, task := range tasks {
 		if task.Slug == sketch {
@@ -94,13 +100,25 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 				}
 			}
 		}
-		board.Entries = append(board.Entries, raddleparser.BoardEntry{
-			Slug:    task.Slug,
-			Kind:    task.Kind,
-			Labels:  task.Labels,
-			Open:    !boardengine.IsDoneStatus(task.Status),
-			Revised: revisedStamp(task.Revised),
-		})
+		entry := raddleparser.BoardEntry{
+			Slug:      task.Slug,
+			Kind:      task.Kind,
+			Labels:    task.Labels,
+			Open:      !boardengine.IsDoneStatus(task.Status),
+			Revised:   revisedStamp(task.Revised),
+			DependsOn: task.DependsOn,
+		}
+		if entry.Open && task.Kind == boardengine.KindTask && task.Slug != sketch {
+			entry.Paths = storedPackages(task.Slug)
+			if boardengine.RunHolds(task) {
+				line := readPeerLine(location, task.Slug)
+				if len(line.Unreadable) > 0 {
+					logger.Warn("loomcli: read a run in flight's changed paths", "slug", task.Slug, "unreadable", line.Unreadable)
+				}
+				entry.Paths = append(entry.Paths, line.ChangedPaths...)
+			}
+		}
+		board.Entries = append(board.Entries, entry)
 	}
 	if !found {
 		return raddleparser.BoardContext{}, fmt.Errorf("the board holds no entry for the run's Sketch %q; way forward: restore the entry with \"lym board upsert\", then run the check again", sketch)
@@ -115,6 +133,57 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 		slices.Sort(board.Profiles[recipe])
 	}
 	return board, nil
+}
+
+// storedPartPackages returns a reader of the package paths a filed slug's part lists in its Sketch's stored proposal.
+// The reader answers none for a slug the raddle store holds as no other Sketch's filed part.
+// It also answers none for a stored proposal it cannot read or parse, which it logs.
+// It reads each Sketch's proposal once.
+func storedPartPackages(boardDir string, store boardengine.RaddleStore, sketch string) func(slug string) []string {
+	proposals := map[string]*raddleparser.Proposal{}
+	return func(slug string) []string {
+		entry, held := store.Holds(slug)
+		if !held || entry.Sketch == slug || entry.Sketch == sketch {
+			return nil
+		}
+		proposal, read := proposals[entry.Sketch]
+		if !read {
+			proposal = readStoredProposal(boardDir, entry.Sketch)
+			proposals[entry.Sketch] = proposal
+		}
+		if proposal == nil {
+			return nil
+		}
+		for _, part := range proposal.Parts {
+			if part.Slug != slug {
+				continue
+			}
+			paths := make([]string, len(part.Packages))
+			for i, pkg := range part.Packages {
+				paths[i] = pkg.Path
+			}
+			return paths
+		}
+		return nil
+	}
+}
+
+// readStoredProposal returns the approved proposal the raddle store keeps for the Sketch.
+// It returns nil when the proposal cannot be read or parsed.
+// A proposal an older build wrote can hold keys the parser no longer knows, so a failure is logged and not returned.
+func readStoredProposal(boardDir, sketch string) *raddleparser.Proposal {
+	path := filepath.Join(boardDir, filepath.FromSlash(boardengine.RaddleProposalRel(sketch)))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		logger.Warn("loomcli: read a stored raddle proposal", "path", path, "error", err)
+		return nil
+	}
+	proposal, err := raddleparser.Parse(data)
+	if err != nil {
+		logger.Warn("loomcli: parse a stored raddle proposal", "path", path, "error", err)
+		return nil
+	}
+	return &proposal
 }
 
 // revisedStamp renders a board entry's revised time as RFC 3339, empty for an entry that records none.

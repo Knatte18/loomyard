@@ -33,10 +33,12 @@ type PartSplice struct {
 
 // SectionBullets returns the top-level bullets of the record's `## <heading>` section, in order.
 // The heading is given without its `## `.
-// A bullet is its text without the marker, followed by its continuation lines, each trimmed and joined by a newline;
-// a continuation line follows it with no blank line between.
-// It is either indented, or unindented and none of these: an ATX heading, a thematic break, a blockquote,
+// A bullet is its text without the marker, followed by its continuation lines, each trimmed and joined by a newline.
+// A continuation line that follows with no blank line between is indented or a lazy unindented line.
+// An unindented line is none of these: an ATX heading, a thematic break, a blockquote,
 // or the start of an HTML block that can interrupt a paragraph.
+// An indented line after blank lines continues the bullet too, as markdown reads a list item's later paragraph;
+// the blank lines before it read as one empty line of the bullet.
 // A bullet inside a fenced block is not read.
 // Neither is a bullet inside a `<!-- lym:carry-over … -->` block of the `## Open risks` section.
 // A record without the section returns none.
@@ -52,11 +54,14 @@ func SectionBullets(record []byte, heading string) []string {
 
 	var bullets []string
 	var current []string
+	// afterBlank is set while blank lines follow the current bullet.
+	afterBlank := false
 	flush := func() {
 		if current != nil {
 			bullets = append(bullets, strings.Join(current, "\n"))
 			current = nil
 		}
+		afterBlank = false
 	}
 	for i := first; i < end; i++ {
 		line := strings.TrimRight(lines[i], " \t\r")
@@ -66,7 +71,12 @@ func SectionBullets(record []byte, heading string) []string {
 		case isBulletLine(line):
 			flush()
 			current = []string{bulletBody(line)}
-		case current != nil && continuesItem(line):
+		case current != nil && line == "":
+			afterBlank = true
+		case current != nil && afterBlank && (line[0] == ' ' || line[0] == '\t'):
+			current = append(current, "", strings.TrimSpace(line))
+			afterBlank = false
+		case current != nil && !afterBlank && continuesItem(line):
 			current = append(current, strings.TrimSpace(line))
 		default:
 			flush()
@@ -226,17 +236,19 @@ func listedPatternBullets(content string, ids []string) ([]string, error) {
 	return bullets, nil
 }
 
-// renderBullets renders each text as a bullet, with its continuation lines indented.
+// renderBullets renders each text as a bullet, with its continuation lines indented and its empty lines left blank.
 // Each bullet follows the previous one with no blank line between.
 func renderBullets(texts []string) string {
 	var rendered []string
 	for _, text := range texts {
-		first, rest, _ := strings.Cut(text, "\n")
-		bullet := "- " + first
-		if rest != "" {
-			bullet += "\n  " + strings.ReplaceAll(rest, "\n", "\n  ")
+		lines := strings.Split(text, "\n")
+		lines[0] = "- " + lines[0]
+		for i := 1; i < len(lines); i++ {
+			if lines[i] != "" {
+				lines[i] = "  " + lines[i]
+			}
 		}
-		rendered = append(rendered, bullet)
+		rendered = append(rendered, strings.Join(lines, "\n"))
 	}
 	return strings.Join(rendered, "\n")
 }

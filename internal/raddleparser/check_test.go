@@ -56,6 +56,7 @@ func TestCheck(t *testing.T) {
 		{"DecisionUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].Decisions = append(p.Parts[0].Decisions, "D9") }, []string{CheckDecisionUnknown}},
 		{"CriterionUncarried", func(p *Proposal, _ *BoardContext) { p.Parts[1].Criteria = nil }, []string{CheckCriteriaMissDecision, CheckCriterionUncarried}},
 		{"CriterionUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].Criteria = append(p.Parts[0].Criteria, "D1: invented.") }, []string{CheckCriterionUnknown}},
+		{"CriterionCutShort", func(p *Proposal, _ *BoardContext) { p.Parts[0].Criteria = []string{"D1: first"} }, []string{CheckCriterionCut, CheckCriterionUncarried}},
 		{"RiskUncarried", func(p *Proposal, _ *BoardContext) { p.Parts[1].OpenRisks = nil }, []string{CheckRiskUncarried}},
 		{"RiskUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].OpenRisks = append(p.Parts[0].OpenRisks, "Risk nine") }, []string{CheckRiskUnknown}},
 		{"SettledRiskPasses", func(p *Proposal, _ *BoardContext) { settleRiskOnDoneTask(p) }, nil},
@@ -101,6 +102,33 @@ func TestCheck(t *testing.T) {
 			dependOnGoneEntry(p)
 			b.Filing = true
 		}, nil},
+		{"DependsOnALandedTask", func(p *Proposal, _ *BoardContext) { p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "done-task") }, []string{CheckDependsLanded}},
+		{"OpenTaskChangesAPartsPackageWithNoEdge", func(_ *Proposal, b *BoardContext) {
+			b.Entries = append(b.Entries, BoardEntry{Slug: "draft-elsewhere", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/b"}})
+		}, []string{CheckDependsMissing}},
+		{"RunInFlightChangesAPartsPackageWithNoEdge", func(_ *Proposal, b *BoardContext) {
+			b.Entries[slices.IndexFunc(b.Entries, func(entry BoardEntry) bool { return entry.Slug == "peer-run" })].Paths = []string{"internal/a/a.go"}
+		}, []string{CheckDependsMissing}},
+		{"EdgeThroughAnEarlierPartPasses", func(p *Proposal, b *BoardContext) {
+			b.Entries = append(b.Entries, BoardEntry{Slug: "draft-elsewhere", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/a", "internal/b"}})
+			p.Parts[0].DependsOn = []string{"draft-elsewhere"}
+		}, nil},
+		{"EdgeThroughABoardTasksOwnEdgePasses", func(p *Proposal, b *BoardContext) {
+			b.Entries = append(b.Entries,
+				BoardEntry{Slug: "draft-elsewhere", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/a"}},
+				BoardEntry{Slug: "gate-task", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, DependsOn: []string{"draft-elsewhere"}})
+			p.Parts[0].DependsOn = []string{"gate-task"}
+		}, nil},
+		{"OverlapNamedInTheCostLinePasses", func(p *Proposal, b *BoardContext) {
+			b.Entries = append(b.Entries, BoardEntry{Slug: "draft-elsewhere", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/b/b.go"}})
+			p.Parts[1].CostLine += "; draft-elsewhere's overlap is a few lines that merge by hand"
+		}, nil},
+		{"EdgeChecksSkippedWhileFiling", func(p *Proposal, b *BoardContext) {
+			p.Parts[0].CostLine = "about 12 changed lines"
+			b.Entries = append(b.Entries, BoardEntry{Slug: "draft-elsewhere", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/b"}})
+			p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "done-task")
+			b.Filing = true
+		}, nil},
 		{"PackagesSharedWithNoPathBetween", func(p *Proposal, _ *BoardContext) {
 			p.Parts[1].DependsOn = nil
 			p.Parts[1].Packages = p.Parts[0].Packages
@@ -111,6 +139,18 @@ func TestCheck(t *testing.T) {
 			p.Parts[0].Recipe = RecipeDarn
 			p.Parts[0].Profile = "quick"
 		}, nil},
+		{"DarnPartPastTheSizeCut", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Recipe = RecipeDarn
+			p.Parts[0].Profile = "quick"
+			p.Parts[0].Packages = []Package{{Path: "internal/a", Size: 1500}, {Path: "internal/a2", Size: 501}}
+			p.Parts[0].CostLine = "2,001 changed lines"
+		}, []string{CheckDarnOverSize}},
+		{"ArrasPartPastTheDarnCutPasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Packages = []Package{{Path: "internal/a", Size: 3000}}
+			p.Parts[0].CostLine = "3000 changed lines"
+		}, nil},
+		{"CostLineStatesAnotherSum", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "about 12 changed lines" }, []string{CheckCostLineSum}},
+		{"CostLineStatesNoLineCount", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "0.1 hundred lines" }, []string{CheckCostLineSum}},
 		{"ProfileUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "ghost" }, []string{CheckProfileUnknown}},
 		{"PartTypedSketch", func(p *Proposal, _ *BoardContext) { p.Parts[0].Type = TypeSketch }, []string{CheckTypeInvalid}},
 		{"PartWithNoModuleLabel", func(p *Proposal, _ *BoardContext) { p.Parts[0].Labels = nil }, []string{CheckLabelsMissing}},
@@ -128,7 +168,7 @@ func TestCheck(t *testing.T) {
 		}, []string{CheckSlugTaken}},
 		{"SlugEqualToTheSketchs", func(p *Proposal, _ *BoardContext) { p.Parts[1].Slug = "sketch-x" }, []string{CheckSlugSketch}},
 		{"SlugFiledTwice", func(p *Proposal, _ *BoardContext) {
-			p.Parts = append(p.Parts, Part{Slug: "part-b", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard", Packages: []Package{{Path: "internal/c", Size: 1}}})
+			p.Parts = append(p.Parts, Part{Slug: "part-b", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard", Packages: []Package{{Path: "internal/c", Size: 1}}, CostLine: "1 changed lines"})
 		}, []string{CheckSlugDuplicate}},
 		{"SlugTheBoardRefuses", func(p *Proposal, _ *BoardContext) { p.Parts[1].Slug = refusedSlug }, []string{CheckSlugInvalid}},
 		{"ProjectSlugTheBoardRefuses", func(p *Proposal, _ *BoardContext) {

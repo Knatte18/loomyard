@@ -49,13 +49,13 @@ func validProposal() Proposal {
 				Slug: "part-a", Title: "Part A", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard",
 				Decisions: []string{"D1"}, Packages: []Package{{Path: "internal/a", Size: 10}},
 				OpenRisks: []string{"Risk one"}, Criteria: []string{"D1: first holds."}, PatternChanges: []string{"PATTERN-a"},
-				CostLine: "one tapestry part",
+				CostLine: "about 10 changed lines in one package",
 			},
 			{
 				Slug: "part-b", Title: "Part B", Type: "feature", Labels: []string{"mod-b"}, Recipe: RecipeArras, Profile: "standard",
 				Decisions: []string{"D2"}, Packages: []Package{{Path: "internal/b", Size: 10}}, DependsOn: []string{"part-a"},
 				OpenRisks: []string{riskOnDoneTask}, Criteria: []string{"D2: second holds."}, PatternChanges: []string{"PATTERN-b"},
-				CostLine: "one tapestry part",
+				CostLine: "about 10 changed lines in one package",
 			},
 		},
 		Cost: Cost{Line: "two tapestry parts", NextBest: NextBest{Split: "one part", Line: "one tapestry part"}},
@@ -67,6 +67,7 @@ const riskOnDoneTask = "Risk two waits on `done-task`."
 
 // validBoard returns a board context in which the fixture proposal passes.
 // The Sketch is the run's own entry, the other open entry is weighed, and done-task has landed.
+// The run in flight peer-run changes a package no part lists.
 func validBoard() BoardContext {
 	return BoardContext{
 		Sketch:       "sketch-x",
@@ -76,6 +77,7 @@ func validBoard() BoardContext {
 			{Slug: "sketch-x", Kind: KindTask, Labels: []string{"mod-a", "sketch"}, Open: true, Revised: "2026-11-01T09:00:00Z"},
 			{Slug: "other-open", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Revised: "2026-11-01T10:00:00Z"},
 			{Slug: "done-task", Kind: KindTask, Labels: []string{"mod-a"}, Open: false, Revised: "2026-11-01T11:00:00Z"},
+			{Slug: "peer-run", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/z/z.go", "internal/a/sub/x.go"}},
 		},
 		TypeLabels:      []string{"feature", "fix", "sketch"},
 		LabelVocabulary: []string{"mod-a", "mod-b", "mod-z"},

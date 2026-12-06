@@ -1,5 +1,5 @@
 // raddlefile_test.go — the board writes of a raddle run:
-// FileRaddle's one write with the raddle store, and EndRaddleEntry.
+// FileRaddle's one write with the raddle store, the merge rule over its filed parts, and EndRaddleEntry.
 
 package boardengine
 
@@ -398,6 +398,90 @@ func TestFileRaddle(t *testing.T) {
 			t.Errorf("waiter depends_on = %v; want [plan], left as it was", got)
 		}
 	})
+}
+
+// TestMergeKeepsFiledDecisionIDs covers the merge rule over a Sketch's filed parts:
+// a merge that removes a part passes only while each decision id of its record stays in a record the merge keeps.
+func TestMergeKeepsFiledDecisionIDs(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	record := func(ids ...string) []byte {
+		text := "## Decisions\n"
+		for _, id := range ids {
+			text += "\n### " + id + " — Call\n\nThe call.\n"
+		}
+		return []byte(text)
+	}
+	part := func(slug string, ids ...string) RaddleEntry {
+		filed := raddlePart(slug)
+		filed.Record = record(ids...)
+		return filed
+	}
+
+	tests := []struct {
+		name  string
+		parts []RaddleEntry
+		// setup, when set, writes the board once the parts are filed.
+		setup       func(t *testing.T, b *Board)
+		removeSlugs []string
+		// wantLost is the decision id the refusal names, empty when the merge passes.
+		wantLost string
+	}{
+		{name: "KeptRecordLacksTheRemovedPartsDecision", parts: []RaddleEntry{part("plan-a", "D1"), part("plan-b", "D2")}, removeSlugs: []string{"plan-b"}, wantLost: "D2"},
+		{name: "AnotherFiledPartHoldsTheRemovedDecision", parts: []RaddleEntry{part("plan-a", "D1"), part("plan-b", "D2"), part("plan-c", "D2")}, removeSlugs: []string{"plan-b"}},
+		{name: "SiblingRemovedInTheSameMergeHoldsNothing", parts: []RaddleEntry{part("plan-a", "D1"), part("plan-b", "D2"), part("plan-c", "D2")}, removeSlugs: []string{"plan-b", "plan-c"}, wantLost: "D2"},
+		{
+			name: "KeptRecordStoredWithTheRemovedDecision", parts: []RaddleEntry{part("plan-a", "D1"), part("plan-b", "D2")}, removeSlugs: []string{"plan-b"},
+			setup: func(t *testing.T, b *Board) {
+				if err := b.StoreDecisionRecord("plan-a", record("D1", "D2")); err != nil {
+					t.Fatalf("StoreDecisionRecord() error = %v; want nil", err)
+				}
+			},
+		},
+		{
+			name: "AnEntryNoSketchFiledMerges", parts: []RaddleEntry{part("plan-a", "D1")}, removeSlugs: []string{"loose"},
+			setup: func(t *testing.T, b *Board) {
+				upsertForRaddle(t, b, map[string]any{"slug": "loose", "title": "Loose", "kind": "task", "labels": []string{"bug"}})
+				if err := b.StoreDecisionRecord("loose", record("D7")); err != nil {
+					t.Fatalf("StoreDecisionRecord() error = %v; want nil", err)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b, _ := newRaddleTestBoard(t)
+			run := startRaddleRun(t, b, "plan", "")
+			filing := RaddleFiling{
+				Sketch: "plan", Created: run.Created, Hash: "hash-1", RunEntry: "plan", Parts: tt.parts,
+				Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
+				Check: func([]Task, RaddleStore) error { return nil },
+			}
+			if err := b.FileRaddle(filing); err != nil {
+				t.Fatalf("FileRaddle() error = %v; want nil", err)
+			}
+			if tt.setup != nil {
+				tt.setup(t, b)
+			}
+
+			_, _, err := b.MergeTasks(tt.removeSlugs, map[string]any{"slug": "plan-a"}, nil)
+
+			if tt.wantLost == "" {
+				if err != nil {
+					t.Errorf("MergeTasks(%v into plan-a) error = %v; want nil", tt.removeSlugs, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "holds its "+tt.wantLost+";") || !strings.Contains(err.Error(), "--record-file") {
+				t.Errorf("MergeTasks(%v into plan-a) error = %v; want a refusal naming %s and the record upsert", tt.removeSlugs, err, tt.wantLost)
+			}
+			if _, found, _ := b.GetTask(tt.removeSlugs[0]); !found {
+				t.Errorf("GetTask(%q) found = false after a refused merge; want the entry kept", tt.removeSlugs[0])
+			}
+		})
+	}
 }
 
 func TestHoldsRaddleFiling(t *testing.T) {

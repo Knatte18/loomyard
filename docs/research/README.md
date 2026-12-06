@@ -331,7 +331,7 @@ and leaves the rest of the report as it was.
 - [raddle-split-quality.md](raddle/raddle-split-quality.md) — what operators, orchs and the split perch revised in raddle splits, and the stencil changes that follow.
   Outcome: the proposed stencil and rubric changes were taken in (`9acc400f8`), and the size and `solid` rules were later tightened toward fewer, larger parts (`8c2df4358`, `raddle-and-lens-cost`).
 - [raddle-stencil-tune.md](raddle/raddle-stencil-tune.md) — every raddle split's faults before and after filing, the stencil passage behind each, what would stop each, what a second review seat must check, and two trial calls of the tuned stencil.
-  Outcome: the six stencil changes were taken into `contracts/stencils/raddle/raddle-template-agent.md` (`raddle-stencil-tune`); the second review seat it specifies is not built.
+  Outcome: the six stencil changes were taken into `contracts/stencils/raddle/raddle-template-agent.md` (`raddle-stencil-tune`); the mechanical checks were built into `internal/raddleparser` and `lym board merge` (`raddle-proposal-checks`); the second review seat it specifies is not built.
 
 ## reed — panes and Claude Code hooks
 

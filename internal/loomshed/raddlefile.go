@@ -507,7 +507,7 @@ func raddleProjectLabels(parts []raddleparser.Part) []string {
 func raddleBoardEntries(tasks []boardengine.Task) []raddleparser.BoardEntry {
 	entries := make([]raddleparser.BoardEntry, len(tasks))
 	for i, task := range tasks {
-		entries[i] = raddleparser.BoardEntry{Slug: task.Slug, Kind: task.Kind, Labels: task.Labels, Open: !boardengine.IsDoneStatus(task.Status)}
+		entries[i] = raddleparser.BoardEntry{Slug: task.Slug, Kind: task.Kind, Labels: task.Labels, Open: !boardengine.IsDoneStatus(task.Status), DependsOn: task.DependsOn}
 		if !task.Revised.IsZero() {
 			entries[i].Revised = task.Revised.UTC().Format(time.RFC3339)
 		}

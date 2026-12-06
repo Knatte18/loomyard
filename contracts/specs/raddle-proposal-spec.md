@@ -58,6 +58,7 @@ A part holds:
   The Sketch's own record keeps its bullets.
 - `expected_cost_usd` — a number, or null when a cell the figure rests on reads "too few runs".
 - `cost_line` — one line saying what the figure rests on and why the part's split stands.
+  It states the sum of the part's package sizes as `<N> changed lines`, `N` in digits with or without thousands commas.
 
 `cost` holds:
 
@@ -82,6 +83,7 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `criterion-uncarried`, `risk-uncarried` — an Acceptance criterion or Open risk bullet of the record that no part carries;
   an Open risk bullet `settled_risks` lists is exempt.
 - `criterion-unknown`, `risk-unknown` — a bullet a part carries that the record does not hold.
+- `criterion-cut`, `risk-cut` — a carried text that is only the start of a record bullet, such as one that stops before the bullet's later paragraph; it is reported instead of `criterion-unknown` or `risk-unknown`.
 - `risk-settled-invalid` — a `settled_risks` entry whose `risk` is no Open risks bullet of the record or is carried by a part too,
   whose `landed` is empty or lists a slug the bullet does not set in backticks,
   or whose bullet sets in backticks a task or project open on the board, the run's own entry aside.
@@ -96,6 +98,11 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `board-unchecked` — an open task or project, other than the run's own entry, that carries a module label the Sketch carries and is absent from `board_checked`.
 - `depends-cycle` — a cycle in `depends_on`.
 - `depends-unknown` — a `depends_on` that names no part, no board entry and no `board_checked` entry; a `board_checked` entry that is gone from the board passes as landed.
+- `depends-landed` — a `depends_on` that names a task or project done on the board.
+- `depends-missing` — a part that lists a package an open task on the board also changes, when no `depends_on` path from the part reaches that task, a path through a board task's own `depends_on` included, and the part's `cost_line` does not name its slug.
+  A task changes the files its run in flight has changed since it forked, and the packages its part lists in another Sketch's approved proposal in the raddle store, a draft's included.
+  A file changes a package when it lies directly in the package's directory.
+  The run's own entry is never weighed.
 - `packages-shared` — two parts with no `depends_on` path between them that list a common package.
 - `recipe-invalid` — a recipe that is neither `arras` nor `darn`; for a part naming `tapestry` the finding names `arras` as the recipe of a part filed from a Sketch.
 - `profile-unknown` — a profile that `profiles.yaml` does not hold, or holds without a block for the part's recipe.
@@ -109,6 +116,10 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `slug-invalid` — a filed slug the board's slug rules refuse: one over the board's slug length limit, the reserved `root`, or one the pair slug rule refuses, which `lym board` writes and pair creation apply; its way forward is a slug the board admits.
 - `shape-invalid` — a `tapestry` shape with other than one part or with a part that does not build every decision, a `project` or `beam` shape with no project, or another shape with one.
 - `cost-missing` — a missing proposal cost line or next-best cost line.
+- `cost-line-sum` — a part whose `cost_line` states no `<N> changed lines` equal to the sum of its package sizes.
+- `darn-over-size` — a `darn` part whose package sizes sum past 2,000 changed lines.
+
+Raddle-File runs every check but `depends-landed`, `depends-missing` and `cost-line-sum`, which weigh the board and the cost line as the approval saw them.
 
 The re-check against the board runs at `raddle-approve` and in Raddle-File, which runs it before its first step and again inside its board write.
 It passes only when it names none of these failures:
@@ -152,7 +163,7 @@ Auto mode files with no approval match.
       "criteria": ["D1 and D2: every session leaves one record file"],
       "pattern_changes": [],
       "expected_cost_usd": null,
-      "cost_line": "the arras cell reads too few runs; one part, since the work changes a single package"
+      "cost_line": "the arras cell reads too few runs; 120 changed lines in one part, since the work changes a single package"
     }
   ],
   "cost": {

@@ -58,6 +58,8 @@ Decision: late.
 
 - Risk one
   continues here.
+
+  A later paragraph of risk one.
 - Risk two
 
 <!-- lym:carry-over code -->
@@ -77,7 +79,7 @@ for every call.
 - §PATTERN-two§ — changes: Two rule.
 `)
 
-// TestSectionBullets covers plain bullets and their indented and unindented continuation lines.
+// TestSectionBullets covers plain bullets and their continuation lines, indented, unindented and after a blank line.
 // It covers a fenced bullet, a carry-over block and an absent heading.
 // It covers each kind of unindented line that ends a bullet: heading, thematic break, blockquote and HTML block.
 // It also covers lines that only resemble a heading or an HTML block, which continue the bullet.
@@ -94,6 +96,8 @@ func TestSectionBullets(t *testing.T) {
 		{"PlainBullets", "## Open risks\n\n- a\n- b\n\n## Acceptance criteria\n\n- c\n", "Open risks", []string{"a", "b"}},
 		{"ContinuationLines", "## Open risks\n\n- a\n  more\n  - nested\n- b\n", "Open risks", []string{"a\nmore\n- nested", "b"}},
 		{"UnindentedContinuationLine", "## Acceptance criteria\n\n- D6: the client attaches\nonly inside the area.\n- D7: b\n", "Acceptance criteria", []string{"D6: the client attaches\nonly inside the area.", "D7: b"}},
+		{"IndentedParagraphAfterBlankLinesContinues", "## Open risks\n\n- a\n  - nested\n\n\n  later\n- b\n", "Open risks", []string{"a\n- nested\n\nlater", "b"}},
+		{"UnindentedLineAfterABlankLineEndsBullet", "## Open risks\n\n- a\n\nprose\n- b\n", "Open risks", []string{"a", "b"}},
 		{"IssueNumberContinues", "## Open risks\n\n- a\n#123 b\n- c\n", "Open risks", []string{"a\n#123 b", "c"}},
 		{"PlaceholderContinues", "## Open risks\n\n- a\n<slug> b\n- c\n", "Open risks", []string{"a\n<slug> b", "c"}},
 		{"HeadingEndsBullet", "## Open risks\n\n- a\n### Note\n- b\n", "Open risks", []string{"a", "b"}},
@@ -175,7 +179,7 @@ func TestSplicePart(t *testing.T) {
 		Goal:           "Build the first part.",
 		Scope:          "Only the first part.",
 		Decisions:      []string{"D1", "D3"},
-		OpenRisks:      []string{"Risk one\ncontinues here."},
+		OpenRisks:      []string{"Risk one\ncontinues here.\n\nA later paragraph of risk one."},
 		Criteria:       []string{"D1: first holds\nfor every call.", "D3: third holds."},
 		PatternChanges: []string{"PATTERN-two"},
 	}

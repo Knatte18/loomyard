@@ -7,6 +7,7 @@ by: raddle-stencil-tune, darn writer on claude-opus-5-5
 status: acted-on
 outcome: >-
   the six stencil changes were taken into `contracts/stencils/raddle/raddle-template-agent.md` (`raddle-stencil-tune`);
+  the mechanical checks were built into `internal/raddleparser` and `lym board merge` (`raddle-proposal-checks`);
   the second review seat it specifies is not built.
 ```
 

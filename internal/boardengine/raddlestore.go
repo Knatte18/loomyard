@@ -1,5 +1,6 @@
 // raddlestore.go holds the raddle store on the Bolt: one directory per Sketch a raddle run filed.
 // Its store.json records what the run filed, and the reads here answer which slugs the store holds.
+// It also holds the merge rule that keeps every decision id of a Sketch's filed parts in some part's record.
 
 package boardengine
 
@@ -11,7 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/discussionparser"
 )
 
 const (
@@ -78,6 +82,69 @@ func (b *Board) RaddleProposal(slug string) ([]byte, bool, error) {
 		return nil, false, fmt.Errorf("read the approved proposal of Sketch %q: %w", entry.Sketch, err)
 	}
 	return proposal, true, nil
+}
+
+// checkMergeKeepsDecisionIDs refuses a merge into kept that would lose a decision id of a removed filed entry.
+// The removed entry is open and filed by a Sketch, and the id is lost when no record the merge keeps holds it.
+// A kept record is kept's own, or that of another entry the Sketch filed that the merge leaves on the board.
+// The removed entry loses its record file in the merge, so its decisions would reach no run.
+func (s *Store) checkMergeKeepsDecisionIDs(removeSlugs []string, kept string) error {
+	store, err := ReadRaddleStore(s.boardDir)
+	if err != nil {
+		return err
+	}
+	for _, slug := range removeSlugs {
+		task, found := s.GetTask(slug)
+		entry, filed := store.Holds(slug)
+		if slug == kept || !found || isDone(task) || !filed || entry.Sketch == slug {
+			continue
+		}
+		ids, err := s.recordDecisionIDs(slug)
+		if err != nil {
+			return err
+		}
+		var held []string
+		for _, holder := range append([]string{kept}, entry.Filed...) {
+			if holder != kept && slices.Contains(removeSlugs, holder) {
+				continue
+			}
+			holderIDs, err := s.recordDecisionIDs(holder)
+			if err != nil {
+				return err
+			}
+			held = append(held, holderIDs...)
+		}
+		var lost []string
+		for _, id := range ids {
+			if !slices.Contains(held, id) {
+				lost = append(lost, id)
+			}
+		}
+		if len(lost) > 0 {
+			return fmt.Errorf("the merge removes %q, which the Sketch %q filed, and no decision record the merge keeps holds its %s; "+
+				"way forward: store a decision record that holds them on an entry the merge keeps, "+
+				"with `lym board upsert '{\"slug\":\"<slug>\"}' --record-file <record.md>`, then merge again",
+				slug, entry.Sketch, strings.Join(lost, ", "))
+		}
+	}
+	return nil
+}
+
+// recordDecisionIDs returns the decision ids of the entry slug's decision record.
+// An entry that is not on the board, is not flagged discussed or has no record file holds none.
+func (s *Store) recordDecisionIDs(slug string) ([]string, error) {
+	task, found := s.GetTask(slug)
+	if !found || !task.Discussed {
+		return nil, nil
+	}
+	record, err := os.ReadFile(filepath.Join(s.boardDir, DecisionFileName(slug)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the decision record of %q: %w", slug, err)
+	}
+	return discussionparser.DecisionIDs(record), nil
 }
 
 // RaddleStoreDir returns the store directory of the Sketch sketch under boardDir.

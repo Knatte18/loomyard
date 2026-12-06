@@ -448,6 +448,11 @@
 // A board commit from a machine that had not yet pulled the store can land an entry under a held slug on origin;
 // only a raddle entry is caught, by batten's start guard.
 //
+// Board.MergeTasks refuses a merge that removes an open entry a Sketch filed while losing a decision id of its record.
+// Such an id is lost when no record of an entry the Sketch filed and the merge leaves on the board holds it.
+// The entry the merge keeps counts as one, whatever Sketch filed it.
+// The decision ids are read through internal/discussionparser.
+//
 // A raddle run writes the board through these Board methods, each one write under the board lock.
 // FileRaddle files a Sketch's approved entries.
 // It writes nothing when its done marker is present.

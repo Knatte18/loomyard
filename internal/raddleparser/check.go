@@ -5,8 +5,10 @@ package raddleparser
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
@@ -18,8 +20,10 @@ const (
 	CheckDecisionUnknown        = "decision-unknown"
 	CheckCriterionUncarried     = "criterion-uncarried"
 	CheckCriterionUnknown       = "criterion-unknown"
+	CheckCriterionCut           = "criterion-cut"
 	CheckRiskUncarried          = "risk-uncarried"
 	CheckRiskUnknown            = "risk-unknown"
+	CheckRiskCut                = "risk-cut"
 	CheckRiskSettledInvalid     = "risk-settled-invalid"
 	CheckPatternUncarried       = "pattern-uncarried"
 	CheckPatternShared          = "pattern-shared"
@@ -32,6 +36,8 @@ const (
 	CheckBoardUnchecked         = "board-unchecked"
 	CheckDependsCycle           = "depends-cycle"
 	CheckDependsUnknown         = "depends-unknown"
+	CheckDependsLanded          = "depends-landed"
+	CheckDependsMissing         = "depends-missing"
 	CheckPackagesShared         = "packages-shared"
 	CheckRecipeInvalid          = "recipe-invalid"
 	CheckProfileUnknown         = "profile-unknown"
@@ -45,8 +51,16 @@ const (
 	CheckSlugInvalid            = "slug-invalid"
 	CheckShapeInvalid           = "shape-invalid"
 	CheckCostMissing            = "cost-missing"
+	CheckCostLineSum            = "cost-line-sum"
+	CheckDarnOverSize           = "darn-over-size"
 	CheckRevisedMoved           = "revised-moved"
 )
+
+// darnSizeCut is the most changed lines a darn part's package sizes may sum to: about what one darn run builds.
+const darnSizeCut = 2000
+
+// changedLinesPattern matches a line count a cost line states, such as `1,440 changed lines`.
+var changedLinesPattern = regexp.MustCompile(`\b(\d{1,3}(?:,\d{3})+|\d+)\s+changed lines\b`)
 
 // The board entry kinds the checks count as work another proposal could collide with.
 const (
@@ -75,12 +89,17 @@ type Finding struct {
 // Kind is the entry's kind, such as task or project.
 // Open is false for a done entry.
 // Revised is the entry's `revised` stamp in RFC 3339.
+// Paths are the repository paths the entry's work changes, each a file or a package directory:
+// the files its run in flight has changed, and the packages its part lists in an approved raddle proposal.
+// DependsOn are the slugs the entry depends on.
 type BoardEntry struct {
-	Slug    string
-	Kind    string
-	Labels  []string
-	Open    bool
-	Revised string
+	Slug      string
+	Kind      string
+	Labels    []string
+	Open      bool
+	Revised   string
+	Paths     []string
+	DependsOn []string
 }
 
 // BoardContext is what the checks read of the board, built by the caller.
@@ -91,6 +110,7 @@ type BoardEntry struct {
 // LabelVocabulary holds the board's module labels, the configured labels that are not type labels.
 // Profiles maps each part recipe to the profiles of `profiles.yaml` that hold a block for it.
 // Filing is true at Raddle-File's run, where a dependency on an entry gone from the board is dropped.
+// A filing run skips the edge checks and the cost-line sum check, which the approval already weighed.
 // LivePattern reports whether the run's PATTERN.md holds the entry id.
 // ValidateSlug returns the refusal of a filed slug by the board's slug rules and the pair slug rule.
 // It returns nil for a slug they admit, and a nil ValidateSlug checks nothing.
@@ -129,11 +149,13 @@ func Check(p Proposal, record []byte, board BoardContext) []Finding {
 		findings = append(findings, Finding{Check: CheckBoardUnchecked, Detail: fmt.Sprintf("the open entry %q carries a module label of the Sketch and is not in board_checked", slug)})
 	}
 	findings = append(findings, c.dependencies()...)
+	findings = append(findings, c.missingDependencies()...)
 	findings = append(findings, c.sharedPackages()...)
 	findings = append(findings, c.vocabulary()...)
 	findings = append(findings, c.slugs()...)
 	findings = append(findings, c.shape()...)
 	findings = append(findings, c.costLines()...)
+	findings = append(findings, c.partSizes()...)
 	return findings
 }
 
@@ -151,6 +173,7 @@ func partBuilds(parts []Part, id string) bool {
 }
 
 // coverage reports the decisions, criteria, risks and PATTERN changes the parts leave out or invent.
+// A carried text that is only the start of a record bullet is reported as cut short instead of invented.
 // A risk the proposal lists as settled is never reported as left out.
 // It also reports a PATTERN change that more than one part carries.
 func (c *checker) coverage() []Finding {
@@ -173,12 +196,12 @@ func (c *checker) coverage() []Finding {
 		return slices.ContainsFunc(c.proposal.SettledRisks, func(risk SettledRisk) bool { return risk.Risk == bullet })
 	}
 	carried := []struct {
-		section, uncarried, unknown string
-		texts                       func(Part) []string
-		exempt                      func(string) bool
+		section, uncarried, unknown, cut string
+		texts                            func(Part) []string
+		exempt                           func(string) bool
 	}{
-		{sectionCriteria, CheckCriterionUncarried, CheckCriterionUnknown, func(part Part) []string { return part.Criteria }, func(string) bool { return false }},
-		{sectionOpenRisks, CheckRiskUncarried, CheckRiskUnknown, func(part Part) []string { return part.OpenRisks }, settled},
+		{sectionCriteria, CheckCriterionUncarried, CheckCriterionUnknown, CheckCriterionCut, func(part Part) []string { return part.Criteria }, func(string) bool { return false }},
+		{sectionOpenRisks, CheckRiskUncarried, CheckRiskUnknown, CheckRiskCut, func(part Part) []string { return part.OpenRisks }, settled},
 	}
 	for _, kind := range carried {
 		bullets := discussionparser.SectionBullets(c.record, kind.section)
@@ -192,9 +215,15 @@ func (c *checker) coverage() []Finding {
 		}
 		for _, part := range parts {
 			for _, text := range kind.texts(part) {
-				if !slices.Contains(bullets, text) {
-					findings = append(findings, Finding{Check: kind.unknown, Part: part.Slug, Detail: fmt.Sprintf("carries %q, which is no %s bullet of the decision record", text, kind.section)})
+				if slices.Contains(bullets, text) {
+					continue
 				}
+				whole := slices.IndexFunc(bullets, func(bullet string) bool { return text != "" && strings.HasPrefix(bullet, text) })
+				if whole >= 0 {
+					findings = append(findings, Finding{Check: kind.cut, Part: part.Slug, Detail: fmt.Sprintf("carries %q, only the start of the %s bullet %q; way forward: carry the bullet whole, as the decision record holds it, then run lym loom raddle-propose again", text, kind.section, bullets[whole])})
+					continue
+				}
+				findings = append(findings, Finding{Check: kind.unknown, Part: part.Slug, Detail: fmt.Sprintf("carries %q, which is no %s bullet of the decision record", text, kind.section)})
 			}
 		}
 	}
@@ -350,19 +379,25 @@ func (c *checker) criteriaNameDecisions() []Finding {
 }
 
 // reachable returns the slugs that slug depends on, directly or through a chain of depends_on entries.
+// The chain runs through the proposal's parts, and through the board's entries for a slug that names no part.
 func (c *checker) reachable(slug string) map[string]bool {
 	seen := map[string]bool{}
 	var visit func(string)
 	visit = func(from string) {
-		for _, part := range c.proposal.Parts {
-			if part.Slug != from {
-				continue
-			}
-			for _, dep := range part.DependsOn {
-				if !seen[dep] {
-					seen[dep] = true
-					visit(dep)
+		var deps []string
+		if c.isPart(from) {
+			for _, part := range c.proposal.Parts {
+				if part.Slug == from {
+					deps = append(deps, part.DependsOn...)
 				}
+			}
+		} else if entry := slices.IndexFunc(c.board.Entries, func(entry BoardEntry) bool { return entry.Slug == from }); entry >= 0 {
+			deps = c.board.Entries[entry].DependsOn
+		}
+		for _, dep := range deps {
+			if !seen[dep] {
+				seen[dep] = true
+				visit(dep)
 			}
 		}
 	}
@@ -392,6 +427,8 @@ func uncheckedEntries(p Proposal, board BoardContext) []string {
 
 // dependencies reports a depends_on cycle and a depends_on that names no part, no board entry and no board_checked entry.
 // A board_checked entry gone from the board passes as landed, whether or not the run is filing.
+// Outside a filing run it also reports a depends_on on a task or project that is done on the board.
+// An edge to landed work holds nothing back.
 func (c *checker) dependencies() []Finding {
 	var findings []Finding
 	parts := c.proposal.Parts
@@ -441,10 +478,66 @@ func (c *checker) dependencies() []Finding {
 			case isPart:
 			case entry < 0 && !checked:
 				findings = append(findings, Finding{Check: CheckDependsUnknown, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, which is no part, no board entry and no board_checked entry", dep)})
+			case entry >= 0 && !c.board.Filing && landed(c.board.Entries[entry]):
+				findings = append(findings, Finding{Check: CheckDependsLanded, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, which is done on the board; way forward: drop %q from depends_on, then run lym loom raddle-propose again", dep, dep)})
 			}
 		}
 	}
 	return findings
+}
+
+// landed reports whether entry is a task or project that is done.
+func landed(entry BoardEntry) bool {
+	return !entry.Open && (entry.Kind == KindTask || entry.Kind == KindProject)
+}
+
+// missingDependencies reports a part that shares a package with an open task it has no depends_on path to.
+// The task's paths are the files its run in flight changed and the packages its approved raddle part lists.
+// A part whose cost_line names the task's slug passes: the line says why no edge is kept.
+// The run's own entry is never weighed, and a filing run reports nothing.
+func (c *checker) missingDependencies() []Finding {
+	if c.board.Filing {
+		return nil
+	}
+	var findings []Finding
+	for _, part := range c.proposal.Parts {
+		reachable := c.reachable(part.Slug)
+		for _, entry := range c.board.Entries {
+			if !entry.Open || entry.Kind != KindTask || entry.Slug == c.board.Entry || c.isPart(entry.Slug) ||
+				reachable[entry.Slug] || slugNamed(part.CostLine, entry.Slug) {
+				continue
+			}
+			if pkg, shared := sharedPackage(part.Packages, entry.Paths); shared {
+				findings = append(findings, Finding{Check: CheckDependsMissing, Part: part.Slug, Detail: fmt.Sprintf("changes the package %s, which the open task %q also changes, and no depends_on path reaches %q; way forward: add %q to depends_on, or name %q in the part's cost_line with why no edge is kept, then run lym loom raddle-propose again", pkg, entry.Slug, entry.Slug, entry.Slug, entry.Slug)})
+			}
+		}
+	}
+	return findings
+}
+
+// isPart reports whether slug is the slug of a part of the proposal.
+func (c *checker) isPart(slug string) bool {
+	return slices.ContainsFunc(c.proposal.Parts, func(part Part) bool { return part.Slug == slug })
+}
+
+// sharedPackage returns the first of packages that one of paths falls in, and whether there is one.
+// A path falls in a package when it is the package's directory or a file directly inside it.
+func sharedPackage(packages []Package, paths []string) (string, bool) {
+	for _, pkg := range packages {
+		dir := path.Clean(pkg.Path)
+		for _, changed := range paths {
+			changed = path.Clean(changed)
+			if changed == dir || path.Dir(changed) == dir {
+				return dir, true
+			}
+		}
+	}
+	return "", false
+}
+
+// slugNamed reports whether text names slug as a whole word, bounded by no letter, digit or hyphen.
+func slugNamed(text, slug string) bool {
+	return regexp.MustCompile(`(^|[^A-Za-z0-9-])` + regexp.QuoteMeta(slug) + `($|[^A-Za-z0-9-])`).MatchString(text)
 }
 
 // sharedPackages reports two parts with no depends_on path between them that list a common package.
@@ -597,6 +690,37 @@ func (c *checker) costLines() []Finding {
 	}
 	if strings.TrimSpace(c.proposal.Cost.NextBest.Line) == "" {
 		findings = append(findings, Finding{Check: CheckCostMissing, Detail: "the next-best split's cost line is missing"})
+	}
+	return findings
+}
+
+// partSizes reports a part whose cost_line states no `<N> changed lines` equal to the sum of its package sizes.
+// A filing run skips that report, since a proposal approved with another cost_line form must still file.
+// It also reports a darn part whose package sizes sum past the darn size cut.
+func (c *checker) partSizes() []Finding {
+	var findings []Finding
+	for _, part := range c.proposal.Parts {
+		sum := 0
+		for _, pkg := range part.Packages {
+			sum += pkg.Size
+		}
+		var stated []string
+		statesSum := false
+		for _, match := range changedLinesPattern.FindAllStringSubmatch(part.CostLine, -1) {
+			stated = append(stated, match[1])
+			count, err := strconv.Atoi(strings.ReplaceAll(match[1], ",", ""))
+			statesSum = statesSum || (err == nil && count == sum)
+		}
+		switch {
+		case statesSum, c.board.Filing:
+		case len(stated) == 0:
+			findings = append(findings, Finding{Check: CheckCostLineSum, Part: part.Slug, Detail: fmt.Sprintf("the cost_line states no line count in the form \"<N> changed lines\"; way forward: state the sum of the part's package sizes as \"%d changed lines\", then run lym loom raddle-propose again", sum)})
+		default:
+			findings = append(findings, Finding{Check: CheckCostLineSum, Part: part.Slug, Detail: fmt.Sprintf("the cost_line states %s changed lines, and the part's package sizes sum to %d; way forward: state the sum as \"%d changed lines\", or correct the package sizes, then run lym loom raddle-propose again", strings.Join(stated, " and "), sum, sum)})
+		}
+		if part.Recipe == RecipeDarn && sum > darnSizeCut {
+			findings = append(findings, Finding{Check: CheckDarnOverSize, Part: part.Slug, Detail: fmt.Sprintf("the darn part's package sizes sum to %d changed lines, past the darn cut of %d; way forward: cut the part at a seam into chained darns, or make it an arras part when no seam holds, then run lym loom raddle-propose again", sum, darnSizeCut)})
+		}
 	}
 	return findings
 }

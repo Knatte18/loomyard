@@ -402,9 +402,15 @@ func RemoveCommand(slug string) string {
 // setStatus carries the pre-resolved task selector and status value;
 // pass nil to skip the status step.
 // A status update that targets a missing task fails the entire merge, and the in-memory mutation is discarded.
+// A merge that would leave a decision id of a removed raddle part in no part's record is refused.
 // It also returns the siblings the merge created.
 func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatus *MergeStatusUpdate) (Task, []Sibling, error) {
 	result, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
+		if kept, ok := upsert["slug"].(string); ok {
+			if err := store.checkMergeKeepsDecisionIDs(removeSlugs, kept); err != nil {
+				return nil, err
+			}
+		}
 		task, err := store.MergeTasks(removeSlugs, upsert, setStatus)
 		return mergeResult{task: task}, err
 	})
