@@ -10,6 +10,8 @@ outcome: >-
   `internal/beamcli`'s tier1 serial phase was cut by running its slowest serial tests in parallel and folding tests that each built a hub into subtests over shared rigs,
   but its tier1 total moved within the spread of a shared host and the full rewrite the study proposes is not built;
   `internal/boardengine`'s owner and hold decisions are tested at tier0, and its tier1 tests share hubs in parallel;
+  `internal/configsync`'s tier0 time was cut: the run-profile key move reads the registry once and parses a block's keys only when it holds an old one,
+  and its hub base file decisions are tested as rows over bytes (`ts-configsync`);
   no other ranked package has been acted on yet.
 ```
 

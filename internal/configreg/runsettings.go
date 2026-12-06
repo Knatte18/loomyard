@@ -275,34 +275,83 @@ func LayerRunSettings(profileName string, profile, settings map[string]any) (map
 	return documents, nil
 }
 
-// MoveSettings moves the old keys of one module-keyed settings object in document.
+// MoveSettings moves the old keys of one module-keyed settings object in document, as SettingsMover.Move does.
+// It reads the registry's move tables for this one call.
+func MoveSettings(document []byte, prefix []string) ([]byte, []string, error) {
+	return NewSettingsMover().Move(document, prefix)
+}
+
+// SettingsMover moves the old keys of module-keyed settings objects with the registry's move tables read once.
+// Reading the registry costs more than moving one object.
+// A caller moving many objects of one document so builds one mover and calls Move per object.
+type SettingsMover struct {
+	// crossMoves holds every registered module's cross-module moves, in registry order.
+	crossMoves []ownedCrossMove
+	// ownMoves holds the moved keys of each registered module that has any, in registry order.
+	ownMoves []moduleMoves
+}
+
+// ownedCrossMove is one cross-module move with the name of the module that took the keys over.
+type ownedCrossMove struct {
+	owner string
+	move  configengine.CrossMove
+}
+
+// moduleMoves is one module's table of old key paths to new ones.
+type moduleMoves struct {
+	module string
+	moves  map[string]string
+}
+
+// NewSettingsMover reads every registered module's move tables.
+func NewSettingsMover() *SettingsMover {
+	mover := &SettingsMover{}
+	for _, module := range Modules() {
+		spec := module.Spec()
+		for _, move := range spec.CrossMoves {
+			mover.crossMoves = append(mover.crossMoves, ownedCrossMove{owner: module.Name, move: move})
+		}
+		if len(spec.MovedKeys) > 0 {
+			mover.ownMoves = append(mover.ownMoves, moduleMoves{module: module.Name, moves: spec.MovedKeys})
+		}
+	}
+	return mover
+}
+
+// Move moves the old keys of one module-keyed settings object in document.
 // The keys another module's cross-module table names move first, leaf by leaf, into the module that owns them;
 // then each module's own moved keys move within it, so a flat name the first step carried is nested.
 // prefix holds one key per level leading to the object, and an empty prefix names the document root.
 // It returns the moved bytes and one line per change, naming both full names.
 // Comments and every key it does not move are kept, and a document with no old key comes back unchanged.
-func MoveSettings(document []byte, prefix []string) ([]byte, []string, error) {
-	crossMoves, err := crossMoveTable(document, prefix)
+func (s *SettingsMover) Move(document []byte, prefix []string) ([]byte, []string, error) {
+	object, probed := objectAt(document, prefix)
+	crossMoves, err := s.crossMoveTable(document, prefix, object, probed)
 	if err != nil {
 		return nil, nil, fmt.Errorf("expand the cross-module moves: %w", err)
 	}
-	document, changes, err := yamlengine.MoveKeys(document, prefix, crossMoves)
-	if err != nil {
-		return nil, nil, fmt.Errorf("move the keys other modules took: %w", err)
+	var lines []string
+	if len(crossMoves) > 0 {
+		var changes []yamlengine.Move
+		document, changes, err = yamlengine.MoveKeys(document, prefix, crossMoves)
+		if err != nil {
+			return nil, nil, fmt.Errorf("move the keys other modules took: %w", err)
+		}
+		lines = moveLines(changes, func(path string) string { return path })
+		// The step can bring a module into the object, so its own moves are judged against the moved document.
+		object, probed = objectAt(document, prefix)
 	}
-	lines := moveLines(changes, func(path string) string { return path })
-	for _, module := range Modules() {
-		moves := module.Spec().MovedKeys
-		if len(moves) == 0 {
+	for _, own := range s.ownMoves {
+		if probed && !holdsOldKey(valueAt(object, own.module), own.moves) {
 			continue
 		}
-		under := append(slices.Clone(prefix), module.Name)
-		moved, changes, err := yamlengine.MoveKeys(document, under, moves)
+		under := append(slices.Clone(prefix), own.module)
+		moved, changes, err := yamlengine.MoveKeys(document, under, own.moves)
 		if err != nil {
-			return nil, nil, fmt.Errorf("move the old keys of %s: %w", module.Name, err)
+			return nil, nil, fmt.Errorf("move the old keys of %s: %w", own.module, err)
 		}
 		document = moved
-		lines = append(lines, moveLines(changes, func(path string) string { return configengine.KeyName(module.Name, path) })...)
+		lines = append(lines, moveLines(changes, func(path string) string { return configengine.KeyName(own.module, path) })...)
 	}
 	return document, lines, nil
 }
@@ -312,18 +361,77 @@ func MoveSettings(document []byte, prefix []string) ([]byte, []string, error) {
 // Each CrossMoves entry expands its old area, `<entry.Module>[.<entry.Key>]`, to the leaves document holds under it;
 // each leaf maps to the same leaf under the new area, `<module>[.<entry.Path>]`.
 // The table's keys are relative to prefix, so it passes to yamlengine.MoveKeys unchanged.
-func crossMoveTable(document []byte, prefix []string) (map[string]string, error) {
+// When probed is set, object is the mapping at prefix, nil for none, and an area it lacks is passed over unexpanded.
+func (s *SettingsMover) crossMoveTable(document []byte, prefix []string, object *yaml.Node, probed bool) (map[string]string, error) {
 	table := map[string]string{}
-	for _, module := range Modules() {
-		for _, move := range module.Spec().CrossMoves {
-			leaves, err := yamlengine.AreaLeafMoves(document, prefix, dottedPath(move.Module, move.Key), dottedPath(module.Name, move.Path), move.ScalarLeaf)
-			if err != nil {
-				return nil, err
-			}
-			maps.Copy(table, leaves)
+	for _, owned := range s.crossMoves {
+		area := dottedPath(owned.move.Module, owned.move.Key)
+		if probed && valueAt(object, area) == nil {
+			continue
 		}
+		leaves, err := yamlengine.AreaLeafMoves(document, prefix, area, dottedPath(owned.owner, owned.move.Path), owned.move.ScalarLeaf)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(table, leaves)
 	}
 	return table, nil
+}
+
+// objectAt returns the mapping at prefix of document, nil when the document holds no mapping there.
+// probed is false when the document does not parse or its top level is no mapping:
+// the caller then skips no move, so the move reports that failure itself.
+func objectAt(document []byte, prefix []string) (object *yaml.Node, probed bool) {
+	var root yaml.Node
+	if yaml.Unmarshal(document, &root) != nil {
+		return nil, false
+	}
+	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 {
+		return nil, true
+	}
+	object = root.Content[0]
+	if object.Kind != yaml.MappingNode {
+		return nil, false
+	}
+	for _, key := range prefix {
+		object = childAt(object, key)
+		if object == nil || object.Kind != yaml.MappingNode {
+			return nil, true
+		}
+	}
+	return object, true
+}
+
+// holdsOldKey reports whether module, a module's object, holds one of the old dotted paths moves names.
+func holdsOldKey(module *yaml.Node, moves map[string]string) bool {
+	for old := range moves {
+		if valueAt(module, old) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// valueAt returns the value at the dotted path under mapping, nil when a step is absent or no mapping.
+func valueAt(mapping *yaml.Node, path string) *yaml.Node {
+	node := mapping
+	for _, key := range strings.Split(path, ".") {
+		if node == nil || node.Kind != yaml.MappingNode {
+			return nil
+		}
+		node = childAt(node, key)
+	}
+	return node
+}
+
+// childAt returns the value of key in mapping, a key that may hold dots, nil when mapping lacks it.
+func childAt(mapping *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+	return nil
 }
 
 // dottedPath joins the non-empty segments with dots.

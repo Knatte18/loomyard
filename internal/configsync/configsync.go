@@ -26,9 +26,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -545,181 +543,61 @@ func ReconcileHubWideAt(boardDir, primeBaseDir string, opts HubWideOptions) ([]R
 	}
 
 	for _, m := range configreg.Modules() {
-		cfgPath := configengine.ConfigFile(boardDir, m.Name)
-
-		existing, err := pending.read(cfgPath)
-		fileAbsent := os.IsNotExist(err)
-		if err != nil && !fileAbsent {
-			return nil, &FileError{Module: m.Name, Path: cfgPath, Err: fmt.Errorf("read config for %s: %w", m.Name, err)}
+		in, err := readHubBaseFile(m, boardDir, primeBaseDir, pending, opts.SeedDefaults)
+		if err != nil {
+			return nil, err
 		}
-
-		if !m.HubWide && fileAbsent && !opts.SeedDefaults {
-			results = append(results, Result{Module: m.Name, Layer: configengine.LayerDefault})
-			continue
+		outcome, err := decideHubBaseFile(m, boardDir, primeBaseDir, in, opts.PruneUnknown, opts.SeedDefaults)
+		if err != nil {
+			return nil, err
 		}
-
-		seed := SeedHub
-		if fileAbsent {
-			existing = nil
-			seed = SeedTemplate
-			if len(m.OpenMaps) > 0 || m.SeedsFromPrime || !m.HubWide {
-				if prime := primeConfig(primeBaseDir, m.Name); prime != nil {
-					existing = prime
-					seed = SeedPrime
-				}
-			}
-		}
-
-		var templateBase []byte
-		templateBasePresent := false
-		if m.SeedOnly {
-			if templateBase, templateBasePresent, err = readTemplateBase(m, boardDir); err != nil {
-				return nil, err
-			}
-		}
-
-		var added, removed, updated, differs, keptExtra, dropped, preserved, moved []string
-		var mergedBytes []byte
-		var reconcileErr error
-		changed := fileAbsent
-		switch {
-		case m.SeedOnly:
-			// An absent seed-only file with no prime copy is the template verbatim;
-			// a present file or prime copy follows the template.
-			mergedBytes = existing
-			if mergedBytes == nil {
-				mergedBytes = []byte(m.Template())
-				added, reconcileErr = yamlengine.MissingKeys(mergedBytes, nil)
-				break
-			}
-			// moveBlocks moves the old keys of every second-level mapping, one line per change naming its block.
-			// A document that is no mapping comes back unchanged, for the follow to report.
-			moveBlocks := func(document []byte) ([]byte, []string, error) {
-				var tops map[string]yaml.Node
-				if yaml.Unmarshal(document, &tops) != nil {
-					return document, nil, nil
-				}
-				var lines []string
-				for _, top := range slices.Sorted(maps.Keys(tops)) {
-					node := tops[top]
-					var blocks map[string]yaml.Node
-					if node.Kind != yaml.MappingNode || node.Decode(&blocks) != nil {
-						continue
-					}
-					for _, second := range slices.Sorted(maps.Keys(blocks)) {
-						block := top + "." + second
-						moved, blockLines, err := configreg.MoveSettings(document, []string{top, second})
-						if err != nil {
-							return nil, nil, fmt.Errorf("%s: %w", block, err)
-						}
-						document = moved
-						for _, line := range blockLines {
-							lines = append(lines, fmt.Sprintf("%s.yaml %s %s", m.Name, block, line))
-						}
-					}
-				}
-				return document, lines, nil
-			}
-			base := templateBase
-			if m.RunSettingsBlocks && !fileAbsent {
-				// The base moves too, so the follow compares file, base and template at the new paths.
-				if templateBasePresent {
-					var baseErr error
-					if base, _, baseErr = moveBlocks(templateBase); baseErr != nil {
-						reconcileErr = &FileError{Module: m.Name, Path: configengine.TemplateBaseFile(boardDir, m.Name), Err: baseErr}
-						break
-					}
-				}
-				if mergedBytes, moved, reconcileErr = moveBlocks(mergedBytes); reconcileErr != nil {
-					break
-				}
-			}
-			var follow yamlengine.FollowReport
-			mergedBytes, follow, reconcileErr = yamlengine.FollowTemplate(base, []byte(m.Template()), mergedBytes, templateBasePresent && !fileAbsent)
-			if errors.Is(reconcileErr, yamlengine.ErrInvalidBase) {
-				reconcileErr = &FileError{Module: m.Name, Path: configengine.TemplateBaseFile(boardDir, m.Name), Err: fmt.Errorf("%w; delete it, and the next reconcile treats %s.yaml as having no base", reconcileErr, m.Name)}
-			}
-			added, updated, removed, differs = follow.Added, follow.Updated, follow.Removed, follow.Differs
-			changed = changed || follow.Changed() || len(moved) > 0
-		case fileAbsent:
-			if seed == SeedPrime {
-				var seeded []byte
-				seeded, moved, reconcileErr = moveOldKeys(m, cfgPath, existing)
-				var moveErr *FileError
-				if errors.As(reconcileErr, &moveErr) {
-					moveErr.Path = configengine.ConfigFile(primeBaseDir, m.Name)
-				}
-				if reconcileErr == nil {
-					mergedBytes, reconcileErr = sparseSeed(m, seeded)
-					if reconcileErr != nil {
-						reconcileErr = primeSeedError(m, primeBaseDir, reconcileErr)
-					}
-				}
-			} else {
-				mergedBytes = []byte(configengine.SparseBaseHeader)
-			}
-		default:
-			mergedBytes, moved, reconcileErr = moveOldKeys(m, cfgPath, existing)
-			var template []byte
-			if reconcileErr == nil {
-				template, reconcileErr = effectiveTemplateOf(m, mergedBytes, true, cfgPath)
-			}
-			if reconcileErr == nil {
-				mergedBytes, removed, keptExtra, preserved, reconcileErr = pruneSparse(m, template, mergedBytes, opts.PruneUnknown)
-			}
-			changed = len(removed) > 0 || len(moved) > 0
-			if reconcileErr == nil && len(m.PerNameMaps) > 0 {
-				mergedBytes, dropped, reconcileErr = yamlengine.DropTemplateEqualNames(template, mergedBytes, m.PerNameMaps)
-				changed = changed || len(dropped) > 0
-			}
-		}
-		if reconcileErr != nil {
-			var fileErr *FileError
-			if errors.As(reconcileErr, &fileErr) {
-				return nil, fileErr
-			}
-			return nil, &FileError{Module: m.Name, Path: cfgPath, Err: fmt.Errorf("reconcile %s: %w", m.Name, reconcileErr)}
-		}
-
-		result := Result{
-			Module:    m.Name,
-			Added:     added,
-			Removed:   removed,
-			Updated:   updated,
-			Differs:   differs,
-			KeptExtra: keptExtra,
-			Dropped:   dropped,
-			Preserved: preserved,
-			Moved:     moved,
-			Seed:      seed,
-			Layer:     configengine.LayerDefault,
-		}
-
-		if opts.Apply && changed {
-			if !m.SeedOnly && len(bytes.TrimSpace(mergedBytes)) == 0 {
-				mergedBytes = []byte(configengine.SparseBaseHeader)
-			}
+		result := outcome.result
+		if opts.Apply && outcome.file != nil {
+			cfgPath := configengine.ConfigFile(boardDir, m.Name)
 			if err := os.MkdirAll(configengine.ConfigDir(boardDir), 0o755); err != nil {
 				return nil, &FileError{Module: m.Name, Path: cfgPath, Err: fmt.Errorf("mkdir config dir for %s: %w", m.Name, err)}
 			}
-			if err := fsx.AtomicWriteBytes(cfgPath, mergedBytes); err != nil {
+			if err := fsx.AtomicWriteBytes(cfgPath, outcome.file); err != nil {
 				return nil, &FileError{Module: m.Name, Path: cfgPath, Err: fmt.Errorf("write config for %s: %w", m.Name, err)}
 			}
 			result.Applied = true
 		}
-		if wantBase := templateBaseContent(m); opts.Apply && m.SeedOnly && !(templateBasePresent && bytes.Equal(templateBase, wantBase)) {
+		if opts.Apply && outcome.templateBase != nil {
 			basePath := configengine.TemplateBaseFile(boardDir, m.Name)
 			if err := os.MkdirAll(configengine.ConfigDir(boardDir), 0o755); err != nil {
 				return nil, &FileError{Module: m.Name, Path: basePath, Err: fmt.Errorf("mkdir config dir for the template base of %s: %w", m.Name, err)}
 			}
-			if err := fsx.AtomicWriteBytes(basePath, wantBase); err != nil {
+			if err := fsx.AtomicWriteBytes(basePath, outcome.templateBase); err != nil {
 				return nil, &FileError{Module: m.Name, Path: basePath, Err: fmt.Errorf("write the template base of %s: %w", m.Name, err)}
 			}
 			result.WroteTemplateBase = true
 		}
-
 		results = append(results, result)
 	}
-
 	return results, nil
+}
+
+// readHubBaseFile reads what the decision on m's base file under boardDir needs, the board file through pending.
+// The prime's copy is read only for an absent board file, and the template base only for a seed-only module.
+// An absent per-worktree file without seedDefaults is left unread beyond the board file, since nothing seeds it.
+func readHubBaseFile(m configreg.Module, boardDir, primeBaseDir string, pending pendingFiles, seedDefaults bool) (hubBaseFile, error) {
+	cfgPath := configengine.ConfigFile(boardDir, m.Name)
+	existing, err := pending.read(cfgPath)
+	absent := os.IsNotExist(err)
+	if err != nil && !absent {
+		return hubBaseFile{}, &FileError{Module: m.Name, Path: cfgPath, Err: fmt.Errorf("read config for %s: %w", m.Name, err)}
+	}
+	in := hubBaseFile{existing: existing, present: !absent}
+	if !m.HubWide && absent && !seedDefaults {
+		return in, nil
+	}
+	if absent {
+		in.prime = primeConfig(primeBaseDir, m.Name)
+	}
+	if m.SeedOnly {
+		if in.templateBase, in.templateBasePresent, err = readTemplateBase(m, boardDir); err != nil {
+			return hubBaseFile{}, err
+		}
+	}
+	return in, nil
 }

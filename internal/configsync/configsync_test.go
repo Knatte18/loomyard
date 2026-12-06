@@ -442,11 +442,11 @@ func TestReconcileAll_Idempotent(t *testing.T) {
 	}
 }
 
-// TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate pins where each hub-wide module's reconcile starts from:
+// TestDecideHubBaseFile_SeedsFromHubPrimeOrTemplate pins where each module's hub base file decision starts from:
 // a present hub file is never replaced;
 // an absent board.yaml or landing.yaml is seeded from the prime's copy when it has one,
 // and an absent fabric.yaml never reads the prime.
-func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
+func TestDecideHubBaseFile_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 	tiergate.Require(t, 0)
 	const primeBoard = "types:\n  spike: A time-boxed investigation\nlabels:\n  area-x: Area X\n"
 	const hubBoard = "readme: README.md\ndesign_prefix: design-\ntypes:\n  bug: Hub bug\nlabels: {}\n"
@@ -471,7 +471,7 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		primeFile    string
 		seedDefaults bool
 		pruneUnknown bool
-		// wantNoFile pins that the file is still absent after an apply.
+		// wantNoFile pins that the decision writes no file.
 		wantNoFile   bool
 		wantSeed     string
 		wantContains []string
@@ -486,10 +486,7 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		// wantDropped and wantNotDropped are names the applied result's Dropped must and must not hold.
 		wantDropped    []string
 		wantNotDropped []string
-		// loadUnchanged pins that lenses.Load over the board dir resolves the same before the dry run and after the apply.
-		loadUnchanged bool
-		// wantFileError means both the dry run and the apply return a *FileError naming the module;
-		// the hub file's bytes stay as they were.
+		// wantFileError means the decision fails with a *FileError naming the module.
 		wantFileError bool
 		// wantMoved is the number of lines the applied result's Moved holds; a second apply moves nothing.
 		wantMoved int
@@ -501,7 +498,6 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 			wantSeed:       SeedHub,
 			wantDropped:    []string{"lenses.concurrency"},
 			wantNotDropped: []string{"lenses.error-handling"},
-			loadUnchanged:  true,
 		},
 		{
 			name:         "lenses default absent is seeded from a prime holding lens_set and drops the layer-equal lens",
@@ -729,118 +725,78 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			boardDir := t.TempDir()
-			primeDir := t.TempDir()
-			writeModuleFile(t, boardDir, tt.module, tt.hubFile)
-			writeModuleFile(t, primeDir, tt.module, tt.primeFile)
-			if tt.withTemplateBase {
-				m, ok := configreg.Lookup(tt.module)
-				if !ok {
-					t.Fatalf("module %q is not registered", tt.module)
-				}
-				basePath := configengine.TemplateBaseFile(boardDir, tt.module)
-				if err := os.MkdirAll(filepath.Dir(basePath), 0o755); err != nil {
-					t.Fatalf("mkdir for the template base: %v", err)
-				}
-				if err := os.WriteFile(basePath, templateBaseContent(m), 0o644); err != nil {
-					t.Fatalf("write the template base: %v", err)
-				}
+			m := lookupModule(t, tt.module)
+			in := hubBaseFile{}
+			if tt.hubFile != "" {
+				in.existing, in.present = []byte(tt.hubFile), true
 			}
-			hubPath := configengine.ConfigFile(boardDir, tt.module)
-			options := HubWideOptions{SeedDefaults: tt.seedDefaults, PruneUnknown: tt.pruneUnknown}
-			var loadedBefore lenses.Config
-			if tt.loadUnchanged {
-				loadedBefore = loadLensesAt(t, configengine.Dirs{Board: boardDir})
+			if tt.primeFile != "" {
+				in.prime = []byte(tt.primeFile)
+			}
+			if tt.withTemplateBase {
+				in.templateBase, in.templateBasePresent = templateBaseContent(m), true
 			}
 
+			outcome, err := decideHubBaseFile(m, testBoardDir, testPrimeDir, in, tt.pruneUnknown, tt.seedDefaults)
 			if tt.wantFileError {
-				for _, apply := range []bool{false, true} {
-					options.Apply = apply
-					_, err := ReconcileHubWideAt(boardDir, primeDir, options)
-					var fileErr *FileError
-					if !errors.As(err, &fileErr) || fileErr.Module != tt.module {
-						t.Errorf("ReconcileHubWideAt(apply=%v) error = %v; want a *FileError naming module %q", apply, err, tt.module)
-					}
-				}
-				if got, err := os.ReadFile(hubPath); err != nil || string(got) != tt.hubFile {
-					t.Errorf("hub file = %q, %v after the refused reconcile; want %q unchanged", got, err, tt.hubFile)
+				var fileErr *FileError
+				if !errors.As(err, &fileErr) || fileErr.Module != tt.module {
+					t.Errorf("decideHubBaseFile() error = %v; want a *FileError naming module %q", err, tt.module)
 				}
 				return
 			}
-
-			dry, err := ReconcileHubWideAt(boardDir, primeDir, options)
 			if err != nil {
-				t.Fatalf("ReconcileHubWideAt(dry): %v", err)
+				t.Fatalf("decideHubBaseFile() error = %v", err)
 			}
-			dryResult := findResult(dry, tt.module)
-			if dryResult == nil || dryResult.Seed != tt.wantSeed || dryResult.Applied || dryResult.Layer != configengine.LayerDefault {
-				t.Errorf("dry-run result = %+v; want Seed %q, Layer default and Applied false", dryResult, tt.wantSeed)
+			result := outcome.result
+			if result.Seed != tt.wantSeed || result.Layer != configengine.LayerDefault {
+				t.Errorf("result = %+v; want Seed %q and Layer default", result, tt.wantSeed)
 			}
-			if tt.hubFile == "" {
-				if _, err := os.Stat(hubPath); !os.IsNotExist(err) {
-					t.Errorf("hub file written on a dry run (stat err = %v)", err)
-				}
+			if tt.wantAdded != nil && !slices.Equal(sortedCopy(result.Added), tt.wantAdded) {
+				t.Errorf("Added = %v; want %v", result.Added, tt.wantAdded)
 			}
-
-			options.Apply = true
-			applied, err := ReconcileHubWideAt(boardDir, primeDir, options)
-			if err != nil {
-				t.Fatalf("ReconcileHubWideAt(apply): %v", err)
-			}
-			appliedResult := findResult(applied, tt.module)
-			if appliedResult == nil || appliedResult.Seed != tt.wantSeed {
-				t.Fatalf("applied result = %+v; want Seed %q", appliedResult, tt.wantSeed)
-			}
-			if tt.wantAdded != nil && !slices.Equal(sortedCopy(appliedResult.Added), tt.wantAdded) {
-				t.Errorf("applied Added = %v; want %v", appliedResult.Added, tt.wantAdded)
-			}
-			if len(appliedResult.Moved) != tt.wantMoved {
-				t.Errorf("applied Moved = %q; want %d lines", appliedResult.Moved, tt.wantMoved)
+			if len(result.Moved) != tt.wantMoved {
+				t.Errorf("Moved = %q; want %d lines", result.Moved, tt.wantMoved)
 			}
 			if tt.wantMoved > 0 {
-				second, err := ReconcileHubWideAt(boardDir, primeDir, options)
+				again, err := decideHubBaseFile(m, testBoardDir, testPrimeDir, appliedHubBase(in, outcome), tt.pruneUnknown, tt.seedDefaults)
 				if err != nil {
-					t.Fatalf("ReconcileHubWideAt(second apply): %v", err)
+					t.Fatalf("decideHubBaseFile() over the applied file: %v", err)
 				}
-				if r := findResult(second, tt.module); r == nil || r.Applied || len(r.Moved) > 0 {
-					t.Errorf("second apply result = %+v; want nothing moved or written", r)
+				if again.file != nil || len(again.result.Moved) > 0 {
+					t.Errorf("second decision = %+v, file %q; want nothing moved or written", again.result, again.file)
 				}
 			}
 			for _, name := range tt.wantAddedHas {
-				if !slices.Contains(appliedResult.Added, name) {
-					t.Errorf("applied Added = %v; want it to contain %q", appliedResult.Added, name)
+				if !slices.Contains(result.Added, name) {
+					t.Errorf("Added = %v; want it to contain %q", result.Added, name)
 				}
 			}
-			if tt.wantKeptExtra != nil && !slices.Equal(sortedCopy(appliedResult.KeptExtra), tt.wantKeptExtra) {
-				t.Errorf("applied KeptExtra = %v; want %v", appliedResult.KeptExtra, tt.wantKeptExtra)
+			if tt.wantKeptExtra != nil && !slices.Equal(sortedCopy(result.KeptExtra), tt.wantKeptExtra) {
+				t.Errorf("KeptExtra = %v; want %v", result.KeptExtra, tt.wantKeptExtra)
 			}
-			if tt.module == "profiles" && !appliedResult.WroteTemplateBase {
-				t.Errorf("applied WroteTemplateBase = false; want the template base written beside a board that held none")
+			if tt.module == runprofile.ModuleName && outcome.templateBase == nil {
+				t.Errorf("template base unwritten; want it written beside a board that held none")
 			}
 			for _, name := range tt.wantDropped {
-				if !slices.Contains(appliedResult.Dropped, name) {
-					t.Errorf("applied Dropped = %v; want it to contain %q", appliedResult.Dropped, name)
+				if !slices.Contains(result.Dropped, name) {
+					t.Errorf("Dropped = %v; want it to contain %q", result.Dropped, name)
 				}
 			}
 			for _, name := range tt.wantNotDropped {
-				if slices.Contains(appliedResult.Dropped, name) {
-					t.Errorf("applied Dropped = %v; want it not to contain %q", appliedResult.Dropped, name)
-				}
-			}
-			if tt.loadUnchanged {
-				if loadedAfter := loadLensesAt(t, configengine.Dirs{Board: boardDir}); !reflect.DeepEqual(loadedAfter, loadedBefore) {
-					t.Errorf("lenses.Load after the apply differs from before: got %+v; want %+v", loadedAfter, loadedBefore)
+				if slices.Contains(result.Dropped, name) {
+					t.Errorf("Dropped = %v; want it not to contain %q", result.Dropped, name)
 				}
 			}
 			if tt.wantNoFile {
-				if _, err := os.Stat(hubPath); !os.IsNotExist(err) {
-					t.Errorf("default written without SeedDefaults (stat err = %v)", err)
+				if outcome.file != nil {
+					t.Errorf("file = %q; want the default left unwritten without SeedDefaults", outcome.file)
 				}
 				return
 			}
-			got, err := os.ReadFile(hubPath)
-			if err != nil {
-				t.Fatalf("read hub file: %v", err)
+			got := outcome.file
+			if got == nil {
+				got = in.existing
 			}
 			for _, want := range tt.wantContains {
 				if !strings.Contains(string(got), want) {
@@ -856,11 +812,127 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 	}
 }
 
-// TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate pins how a present profiles.yaml follows its template.
+// TestReconcileHubWideAt_WritesOnlyOnApply pins what the hub-wide reconcile reads and writes around its decisions.
+// A dry run writes nothing.
+// An apply seeds an absent file from the prime's copy and writes each changed file and an absent template base.
+// It leaves an absent repo default absent without SeedDefaults.
+// A second apply writes nothing, and a lens file under a lens_set loads the same throughout.
+// An unreadable template base fails both runs, naming the base.
+func TestReconcileHubWideAt_WritesOnlyOnApply(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	lensesCSharpPick := lensSetFixture(t, "csharp", map[string]string{
+		"concurrency":    loadLensesWith(t, "lens_set: csharp\n").Lenses["concurrency"],
+		"error-handling": loadLensesWith(t, "").Lenses["error-handling"],
+	})
+	profiles := lookupModule(t, runprofile.ModuleName)
+
+	t.Run("a dry run writes nothing and an apply writes once", func(t *testing.T) {
+		t.Parallel()
+		boardDir, primeDir := t.TempDir(), t.TempDir()
+		writeModuleFile(t, boardDir, "lenses", lensesCSharpPick)
+		writeModuleFile(t, boardDir, "loom", "code_max_bounces: 2\n")
+		writeModuleFile(t, primeDir, "board", "labels:\n  area-x: Area X\n")
+		writeModuleFile(t, primeDir, "beam", "max_runs: 5\n")
+		lensesBefore := loadLensesAt(t, configengine.Dirs{Board: boardDir})
+		before := snapshotFiles(t, boardDir)
+
+		dry, err := ReconcileHubWideAt(boardDir, primeDir, HubWideOptions{})
+		if err != nil {
+			t.Fatalf("ReconcileHubWideAt(dry) error = %v", err)
+		}
+		if after := snapshotFiles(t, boardDir); !reflect.DeepEqual(after, before) {
+			t.Errorf("a dry run changed files: before %v, after %v", before, after)
+		}
+		for _, result := range dry {
+			if result.Applied || result.WroteTemplateBase {
+				t.Errorf("dry-run result = %+v; want nothing applied", result)
+			}
+		}
+		if board := findResult(dry, "board"); board == nil || board.Seed != SeedPrime {
+			t.Errorf("dry-run board result = %+v; want Seed %q", board, SeedPrime)
+		}
+
+		applied, err := ReconcileHubWideAt(boardDir, primeDir, HubWideOptions{Apply: true})
+		if err != nil {
+			t.Fatalf("ReconcileHubWideAt(apply) error = %v", err)
+		}
+		for _, module := range []string{"board", "lenses", "loom", runprofile.ModuleName} {
+			if result := findResult(applied, module); result == nil || !result.Applied {
+				t.Errorf("applied %s result = %+v; want Applied", module, result)
+			}
+		}
+		if result := findResult(applied, runprofile.ModuleName); result == nil || !result.WroteTemplateBase {
+			t.Errorf("applied profiles result = %+v; want WroteTemplateBase", result)
+		}
+		if result := findResult(applied, "beam"); result == nil || result.Applied {
+			t.Errorf("applied beam result = %+v; want one that wrote nothing", result)
+		}
+		wantFiles := map[string]string{
+			configengine.ConfigFile(boardDir, "beam"):                      "",
+			configengine.ConfigFile(boardDir, "board"):                     "labels:\n  area-x: Area X\n",
+			configengine.ConfigFile(boardDir, "loom"):                      "code:\n    max_bounces: 2\n",
+			configengine.ConfigFile(boardDir, runprofile.ModuleName):       runprofile.ConfigTemplate(),
+			configengine.TemplateBaseFile(boardDir, runprofile.ModuleName): string(templateBaseContent(profiles)),
+		}
+		for path, want := range wantFiles {
+			got, err := os.ReadFile(path)
+			if want == "" {
+				if !os.IsNotExist(err) {
+					t.Errorf("%s = %q, %v; want it absent", path, got, err)
+				}
+				continue
+			}
+			if err != nil || string(got) != want {
+				t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+			}
+		}
+		if lensesAfter := loadLensesAt(t, configengine.Dirs{Board: boardDir}); !reflect.DeepEqual(lensesAfter, lensesBefore) {
+			t.Errorf("lenses.Load after the apply = %+v; want %+v as before", lensesAfter, lensesBefore)
+		}
+
+		afterFirst := snapshotFiles(t, boardDir)
+		second, err := ReconcileHubWideAt(boardDir, primeDir, HubWideOptions{Apply: true})
+		if err != nil {
+			t.Fatalf("second ReconcileHubWideAt(apply) error = %v", err)
+		}
+		for _, result := range second {
+			if result.Applied || result.WroteTemplateBase {
+				t.Errorf("second apply result = %+v; want nothing written", result)
+			}
+		}
+		if afterSecond := snapshotFiles(t, boardDir); !reflect.DeepEqual(afterSecond, afterFirst) {
+			t.Errorf("a second apply changed files: first %v, second %v", afterFirst, afterSecond)
+		}
+	})
+
+	t.Run("an unreadable template base fails naming the base", func(t *testing.T) {
+		t.Parallel()
+		boardDir := t.TempDir()
+		hubFile := runprofile.ConfigTemplate()
+		writeModuleFile(t, boardDir, runprofile.ModuleName, hubFile)
+		basePath := configengine.TemplateBaseFile(boardDir, runprofile.ModuleName)
+		if err := os.Mkdir(basePath, 0o755); err != nil {
+			t.Fatalf("make the template base a directory: %v", err)
+		}
+		for _, apply := range []bool{false, true} {
+			_, err := ReconcileHubWideAt(boardDir, "", HubWideOptions{Apply: apply})
+			var fileErr *FileError
+			if !errors.As(err, &fileErr) || fileErr.Path != basePath || !strings.Contains(err.Error(), "read the template base") {
+				t.Errorf("ReconcileHubWideAt(apply=%v) error = %v; want a *FileError naming %s", apply, err, basePath)
+			}
+		}
+		if got, err := os.ReadFile(configengine.ConfigFile(boardDir, runprofile.ModuleName)); err != nil || string(got) != hubFile {
+			t.Errorf("hub file = %q, %v after the failed runs; want it untouched", got, err)
+		}
+	})
+}
+
+// TestDecideHubBaseFile_SeedOnlyFileFollowsItsTemplate pins how a present profiles.yaml follows its template.
 // The reference is the template base beside the hub file:
 // a key left at the base's value takes the template's change; a key the operator set or removed stays;
-// a dry run writes nothing; an apply writes an absent or stale base and leaves nothing for the next apply.
-func TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
+// the decision writes an absent or stale base and leaves nothing for the next reconcile.
+func TestDecideHubBaseFile_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
@@ -918,22 +990,15 @@ func TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				boardDir := t.TempDir()
-				writeModuleFile(t, boardDir, runprofile.ModuleName, tt.hubFile)
-				if err := os.WriteFile(configengine.TemplateBaseFile(boardDir, runprofile.ModuleName), []byte(flat), 0o644); err != nil {
-					t.Fatalf("write the template base: %v", err)
-				}
-				results, err := ReconcileHubWideAt(boardDir, "", HubWideOptions{Apply: true})
+				in := hubBaseFile{existing: []byte(tt.hubFile), present: true, templateBase: []byte(flat), templateBasePresent: true}
+				outcome, err := decideHubBaseFile(m, testBoardDir, "", in, false, false)
 				if err != nil {
-					t.Fatalf("ReconcileHubWideAt(): %v", err)
+					t.Fatalf("decideHubBaseFile(): %v", err)
 				}
-				if result := findResult(results, runprofile.ModuleName); result == nil || !result.Applied || len(result.Moved) == 0 {
-					t.Errorf("result = %+v; want the file written with its moves listed", result)
+				if outcome.file == nil || len(outcome.result.Moved) == 0 {
+					t.Fatalf("decision = %+v, file %q; want the file written with its moves listed", outcome.result, outcome.file)
 				}
-				got, err := os.ReadFile(configengine.ConfigFile(boardDir, runprofile.ModuleName))
-				if err != nil {
-					t.Fatalf("read the hub file: %v", err)
-				}
+				got := outcome.file
 				var value any
 				if err := yaml.Unmarshal(got, &value); err != nil {
 					t.Fatalf("parse the hub file: %v", err)
@@ -960,10 +1025,7 @@ func TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 		hubFile string
 		// baseFile is the template base beside the hub file; empty leaves it absent.
 		baseFile string
-		// baseIsDir makes the template base a directory, so reading it fails.
-		baseIsDir bool
-		// wantBaseError, when set, expects both runs to fail with a FileError naming the template base;
-		// the error holds this text, and the hub file stays untouched.
+		// wantBaseError, when set, expects the decision to fail with a FileError naming the template base and holding this text.
 		wantBaseError string
 		// wantAdded nil skips the Added check, and wantAddedHas lists paths Added must hold.
 		wantAdded     []string
@@ -1043,131 +1105,90 @@ func TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 			baseFile:      "- not\n- a mapping\n",
 			wantBaseError: "delete it",
 		},
-		{
-			name:          "an unreadable template base fails naming the base",
-			hubFile:       template,
-			baseIsDir:     true,
-			wantBaseError: "read the template base",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			boardDir := t.TempDir()
-			writeModuleFile(t, boardDir, runprofile.ModuleName, tt.hubFile)
-			hubPath := configengine.ConfigFile(boardDir, runprofile.ModuleName)
-			basePath := configengine.TemplateBaseFile(boardDir, runprofile.ModuleName)
+			in := hubBaseFile{existing: []byte(tt.hubFile), present: true}
 			if tt.baseFile != "" {
-				if err := os.WriteFile(basePath, []byte(tt.baseFile), 0o644); err != nil {
-					t.Fatalf("write the template base: %v", err)
-				}
+				in.templateBase, in.templateBasePresent = []byte(tt.baseFile), true
 			}
-			if tt.baseIsDir {
-				if err := os.Mkdir(basePath, 0o755); err != nil {
-					t.Fatalf("make the template base a directory: %v", err)
-				}
-			}
+			outcome, err := decideHubBaseFile(m, testBoardDir, "", in, false, false)
 			if tt.wantBaseError != "" {
-				for _, apply := range []bool{false, true} {
-					_, err := ReconcileHubWideAt(boardDir, "", HubWideOptions{Apply: apply})
-					var fileErr *FileError
-					if !errors.As(err, &fileErr) || fileErr.Path != basePath || !strings.Contains(err.Error(), tt.wantBaseError) {
-						t.Errorf("ReconcileHubWideAt(apply=%v) error = %v; want a *FileError naming %s and holding %q", apply, err, basePath, tt.wantBaseError)
-					}
-				}
-				if hub, err := os.ReadFile(hubPath); err != nil || string(hub) != tt.hubFile {
-					t.Errorf("hub file = %q, %v after the failed runs; want it untouched", hub, err)
+				basePath := configengine.TemplateBaseFile(testBoardDir, runprofile.ModuleName)
+				var fileErr *FileError
+				if !errors.As(err, &fileErr) || fileErr.Path != basePath || !strings.Contains(err.Error(), tt.wantBaseError) {
+					t.Errorf("decideHubBaseFile() error = %v; want a *FileError naming %s and holding %q", err, basePath, tt.wantBaseError)
 				}
 				return
 			}
-
-			for _, apply := range []bool{false, true} {
-				results, err := ReconcileHubWideAt(boardDir, "", HubWideOptions{Apply: apply})
-				if err != nil {
-					t.Fatalf("ReconcileHubWideAt(apply=%v): %v", apply, err)
-				}
-				result := findResult(results, runprofile.ModuleName)
-				if result == nil {
-					t.Fatalf("ReconcileHubWideAt(apply=%v) holds no profiles result", apply)
-				}
-				if tt.wantAdded != nil && !slices.Equal(result.Added, tt.wantAdded) {
-					t.Errorf("apply=%v Added = %q; want %q", apply, result.Added, tt.wantAdded)
-				}
-				for _, path := range tt.wantAddedHas {
-					if !slices.Contains(result.Added, path) {
-						t.Errorf("apply=%v Added = %q; want it to hold %q", apply, result.Added, path)
-					}
-				}
-				for _, field := range []struct {
-					name      string
-					got, want []string
-				}{
-					{"Updated", result.Updated, tt.wantUpdated},
-					{"Removed", result.Removed, tt.wantRemoved},
-					{"Differs", result.Differs, tt.wantDiffers},
-				} {
-					if !slices.Equal(field.got, field.want) {
-						t.Errorf("apply=%v %s = %q; want %q", apply, field.name, field.got, field.want)
-					}
-				}
-
-				hub, err := os.ReadFile(hubPath)
-				if err != nil {
-					t.Fatalf("read the hub file: %v", err)
-				}
-				base, baseErr := os.ReadFile(basePath)
-				if !apply {
-					if string(hub) != tt.hubFile {
-						t.Errorf("hub file after the dry run = %q; want it unwritten", hub)
-					}
-					if (tt.baseFile == "") != os.IsNotExist(baseErr) || (tt.baseFile != "" && string(base) != tt.baseFile) {
-						t.Errorf("template base after the dry run = %q, %v; want it unwritten", base, baseErr)
-					}
-					continue
-				}
-				if result.Applied != tt.wantRewritten {
-					t.Errorf("Applied = %v; want %v", result.Applied, tt.wantRewritten)
-				}
-				if wantBase := tt.baseFile != currentBase; result.WroteTemplateBase != wantBase {
-					t.Errorf("WroteTemplateBase = %v; want %v", result.WroteTemplateBase, wantBase)
-				}
-				if string(base) != currentBase {
-					t.Errorf("template base after the apply = %q, %v; want the header over the running template", base, baseErr)
-				}
-				if !tt.wantRewritten && string(hub) != tt.hubFile {
-					t.Errorf("hub file = %q; want it left as the operator holds it", hub)
-				}
-				for _, want := range tt.wantContains {
-					if !strings.Contains(string(hub), want) {
-						t.Errorf("hub file = %q; want it to contain %q", hub, want)
-					}
-				}
-				for _, absent := range tt.wantAbsent {
-					if strings.Contains(string(hub), absent) {
-						t.Errorf("hub file = %q; want it not to contain %q", hub, absent)
-					}
-				}
-			}
-
-			again, err := ReconcileHubWideAt(boardDir, "", HubWideOptions{Apply: true})
 			if err != nil {
-				t.Fatalf("second ReconcileHubWideAt: %v", err)
+				t.Fatalf("decideHubBaseFile(): %v", err)
 			}
-			if r := findResult(again, runprofile.ModuleName); r == nil || r.Applied || r.WroteTemplateBase || len(r.Added)+len(r.Updated)+len(r.Removed)+len(r.Differs) > 0 {
-				t.Errorf("second apply result = %+v; want nothing written or reported, since the base now records the template", r)
+			result := outcome.result
+			if tt.wantAdded != nil && !slices.Equal(result.Added, tt.wantAdded) {
+				t.Errorf("Added = %q; want %q", result.Added, tt.wantAdded)
+			}
+			for _, path := range tt.wantAddedHas {
+				if !slices.Contains(result.Added, path) {
+					t.Errorf("Added = %q; want it to hold %q", result.Added, path)
+				}
+			}
+			for _, field := range []struct {
+				name      string
+				got, want []string
+			}{
+				{"Updated", result.Updated, tt.wantUpdated},
+				{"Removed", result.Removed, tt.wantRemoved},
+				{"Differs", result.Differs, tt.wantDiffers},
+			} {
+				if !slices.Equal(field.got, field.want) {
+					t.Errorf("%s = %q; want %q", field.name, field.got, field.want)
+				}
+			}
+			if rewritten := outcome.file != nil; rewritten != tt.wantRewritten {
+				t.Errorf("file rewritten = %v; want %v", rewritten, tt.wantRewritten)
+			}
+			if wantBase := tt.baseFile != currentBase; (outcome.templateBase != nil) != wantBase {
+				t.Errorf("template base written = %v; want %v", outcome.templateBase != nil, wantBase)
+			}
+			if outcome.templateBase != nil && string(outcome.templateBase) != currentBase {
+				t.Errorf("template base = %q; want the header over the running template", outcome.templateBase)
+			}
+			hub := tt.hubFile
+			if outcome.file != nil {
+				hub = string(outcome.file)
+			}
+			for _, want := range tt.wantContains {
+				if !strings.Contains(hub, want) {
+					t.Errorf("hub file = %q; want it to contain %q", hub, want)
+				}
+			}
+			for _, absent := range tt.wantAbsent {
+				if strings.Contains(hub, absent) {
+					t.Errorf("hub file = %q; want it not to contain %q", hub, absent)
+				}
+			}
+
+			again, err := decideHubBaseFile(m, testBoardDir, "", appliedHubBase(in, outcome), false, false)
+			if err != nil {
+				t.Fatalf("decideHubBaseFile() over the applied file: %v", err)
+			}
+			if r := again.result; again.file != nil || again.templateBase != nil || len(r.Added)+len(r.Updated)+len(r.Removed)+len(r.Differs) > 0 {
+				t.Errorf("second decision = %+v; want nothing written or reported, since the base now records the template", r)
 			}
 		})
 	}
 }
 
-// TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop pins a hub's upgrade past a recipe's dropped blocks.
+// TestDecideHubBaseFile_ProfilesStillLoadAfterARecipesBlocksDrop pins a hub's upgrade past a recipe's dropped blocks.
 // The recipe is pawl or the retired arras recipe.
 // Its profiles.yaml and template base hold a template that still covered the recipe, with an operator's default for it.
 // The follow and then the module's pending reinterpretations leave a file that loads.
 // The default stays only while the profile it names keeps a block for the recipe.
 // A hub that never dropped the retired arras blocks keeps the arras blocks the follow wrote.
 // Those blocks belong to the recipe once named jacquard.
-func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.T) {
+func TestDecideHubBaseFile_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
@@ -1247,18 +1268,14 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			boardDir := t.TempDir()
-			writeModuleFile(t, boardDir, runprofile.ModuleName, tt.hubFile)
-			if err := os.WriteFile(configengine.TemplateBaseFile(boardDir, runprofile.ModuleName), []byte(tt.older), 0o644); err != nil {
-				t.Fatalf("write the template base: %v", err)
-			}
-			if _, err := ReconcileHubWideAt(boardDir, "", HubWideOptions{Apply: true}); err != nil {
-				t.Fatalf("ReconcileHubWideAt(): %v", err)
-			}
-			hubPath := configengine.ConfigFile(boardDir, runprofile.ModuleName)
-			hub, err := os.ReadFile(hubPath)
+			in := hubBaseFile{existing: []byte(tt.hubFile), present: true, templateBase: []byte(tt.older), templateBasePresent: true}
+			outcome, err := decideHubBaseFile(m, testBoardDir, "", in, false, false)
 			if err != nil {
-				t.Fatalf("read the hub file: %v", err)
+				t.Fatalf("decideHubBaseFile(): %v", err)
+			}
+			hub := in.existing
+			if outcome.file != nil {
+				hub = outcome.file
 			}
 			var lines []string
 			for _, change := range m.Reinterpretations {
@@ -1274,6 +1291,7 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.
 			if !slices.EqualFunc(lines, tt.wantLines, strings.HasPrefix) {
 				t.Errorf("reinterpretation lines = %q; want lines opening %q", lines, tt.wantLines)
 			}
+			boardDir := t.TempDir()
 			writeModuleFile(t, boardDir, runprofile.ModuleName, string(hub))
 			profiles, err := runprofile.Load(configengine.Dirs{Board: boardDir})
 			if err != nil {
@@ -1703,6 +1721,34 @@ func TestReconcileAll_MovesAcrossModules(t *testing.T) {
 	}
 }
 
+// The board and prime dirs a decision names its files by; it reads neither.
+const (
+	testBoardDir = "/hub/board"
+	testPrimeDir = "/hub/prime"
+)
+
+// lookupModule returns the registered module named name.
+func lookupModule(t *testing.T, name string) configreg.Module {
+	t.Helper()
+	m, ok := configreg.Lookup(name)
+	if !ok {
+		t.Fatalf("module %q is not registered", name)
+	}
+	return m
+}
+
+// appliedHubBase returns what the next reconcile reads once an apply wrote outcome over in.
+func appliedHubBase(in hubBaseFile, outcome hubBaseOutcome) hubBaseFile {
+	next := in
+	if outcome.file != nil {
+		next.existing, next.present, next.prime = outcome.file, true, nil
+	}
+	if outcome.templateBase != nil {
+		next.templateBase, next.templateBasePresent = outcome.templateBase, true
+	}
+	return next
+}
+
 // findResult returns the Result for the named module, or nil if absent.
 func findResult(results []Result, module string) *Result {
 	for i := range results {
@@ -1923,11 +1969,11 @@ func TestReconcileAll_HubWideModuleHasNoWorktreeResult(t *testing.T) {
 	}
 }
 
-// TestReconcileHubWideAt_PrunesUnknownKeysOnlyWhenAsked pins that a present board file keeps a key the template lacks.
+// TestDecideHubBaseFile_PrunesUnknownKeysOnlyWhenAsked pins that a present board file keeps a key the template lacks.
 // That holds for a retired key as for any other: it stays and is reported preserved unless PruneUnknown is set.
 //
-//testtiming:keep pins the exact Preserved and Removed lists and the unchanged dry-run bytes of a kept unknown key, which the seed tests never assert
-func TestReconcileHubWideAt_PrunesUnknownKeysOnlyWhenAsked(t *testing.T) {
+//testtiming:keep pins the exact Preserved and Removed lists of a kept unknown key, which the seed tests never assert
+func TestDecideHubBaseFile_PrunesUnknownKeysOnlyWhenAsked(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
@@ -1963,33 +2009,26 @@ func TestReconcileHubWideAt_PrunesUnknownKeysOnlyWhenAsked(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			boardDir := t.TempDir()
-			writeModuleFile(t, boardDir, tt.module, tt.content)
-			path := configengine.ConfigFile(boardDir, tt.module)
+			path := configengine.ConfigFile(testBoardDir, tt.module)
 			var wantMoved []string
 			for _, line := range tt.wantMoved {
 				wantMoved = append(wantMoved, path+" "+line)
 			}
-			for _, apply := range []bool{false, true} {
-				results, err := ReconcileHubWideAt(boardDir, "", HubWideOptions{Apply: apply, PruneUnknown: tt.pruneUnknown})
-				if err != nil {
-					t.Fatalf("ReconcileHubWideAt(apply %v): %v", apply, err)
-				}
-				result := findResult(results, tt.module)
-				if result == nil {
-					t.Fatalf("ReconcileHubWideAt(apply %v) returned no %s result", apply, tt.module)
-				}
-				if result.Applied != (apply && tt.wantApplied) || !slices.Equal(result.Removed, tt.wantRemoved) || !slices.Equal(result.Preserved, tt.wantPreserved) || !slices.Equal(result.Moved, wantMoved) {
-					t.Errorf("apply %v: result = %+v; want Applied %v, Removed %v, Preserved %v, Moved %q", apply, result, apply && tt.wantApplied, tt.wantRemoved, tt.wantPreserved, wantMoved)
-				}
-				if !apply {
-					if got, _ := os.ReadFile(path); string(got) != tt.content {
-						t.Errorf("dry run changed %s to %q; want %q", path, got, tt.content)
-					}
-				}
+			in := hubBaseFile{existing: []byte(tt.content), present: true}
+			outcome, err := decideHubBaseFile(lookupModule(t, tt.module), testBoardDir, "", in, tt.pruneUnknown, false)
+			if err != nil {
+				t.Fatalf("decideHubBaseFile(): %v", err)
 			}
-			if got, err := os.ReadFile(path); err != nil || string(got) != tt.wantFile {
-				t.Errorf("%s = %q, %v; want %q", path, got, err, tt.wantFile)
+			result := outcome.result
+			if written := outcome.file != nil; written != tt.wantApplied || !slices.Equal(result.Removed, tt.wantRemoved) || !slices.Equal(result.Preserved, tt.wantPreserved) || !slices.Equal(result.Moved, wantMoved) {
+				t.Errorf("result = %+v, written %v; want written %v, Removed %v, Preserved %v, Moved %q", result, written, tt.wantApplied, tt.wantRemoved, tt.wantPreserved, wantMoved)
+			}
+			got := tt.content
+			if outcome.file != nil {
+				got = string(outcome.file)
+			}
+			if got != tt.wantFile {
+				t.Errorf("%s = %q; want %q", path, got, tt.wantFile)
 			}
 		})
 	}

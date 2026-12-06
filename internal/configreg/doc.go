@@ -22,6 +22,7 @@
 // They still load from the hub layers.
 // PrepareRunSettings refuses a moved key by both its old and its new full name.
 // MoveSettings moves the old keys of such an object, and MoveRunSettings those of one decoded from JSON.
+// A SettingsMover reads the registry's move tables once, for a caller that moves many objects of one document.
 // The RunSettingsBlocks flag marks the run-profile module, whose file holds one object per profile and recipe.
 //
 // # Cross-module names
