@@ -44,7 +44,8 @@
 // A session inside an area may narrow below the hub's domain to the folders its role needs.
 // NarrowsToPair tells from the session's strand name whether it does.
 // A session of a task worktree narrows to its pair.
-// A session of the prime keeps the hub's domain, since it has no task pair to narrow to.
+// A session of the prime keeps the hub's domain.
+// Its verbs create, start, land and remove the hub's task worktrees and act across them, so they need it.
 // So does a session of a role the caller names hub-wide:
 // the orchestrator, the roles that drive a run or repair its drive, and the roles that start a fixer strand.
 // SessionRuleset is the pure ruleset of a narrowed session.

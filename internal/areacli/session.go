@@ -94,7 +94,8 @@ func runSession(ctx context.Context, line string) (int, error) {
 // hubWideRoles are the roles whose sessions keep the hub's whole domain.
 // The orchestrator acts across the hub's worktrees.
 // Every other role here starts strands through the hub's tmux server.
-// A session of the prime keeps the hub's domain too, since it has no task pair to narrow to.
+// A session of the prime keeps the hub's domain too.
+// Its verbs create, start, land and remove the hub's task worktrees and act across them.
 // A narrowed session is never granted that server's socket.
 // The driver, the tackler and the piecer drive a run or repair its drive.
 // Webster's Merriam and cold recovery sessions and the weaver's batch session reach the card gate's cold fixer.

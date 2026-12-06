@@ -26,7 +26,8 @@ const SessionNarrowedEnv = "LYM_AREA_NARROWED"
 
 // NarrowsToPair reports whether the session whose strand is named strandName narrows its domain to its pair.
 // A session of a task worktree, whose name carries the task's slug, narrows.
-// A session of the prime, whose name carries no slug, keeps the hub's domain, since it has no task pair to narrow to.
+// A session of the prime, whose name carries no slug, keeps the hub's domain.
+// Its verbs create, start, land and remove the hub's task worktrees and act across them, so they need the hub's domain.
 // So does a session whose role, or a numbered form of it, is one of hubWideRoles.
 // hubWideRoles are the roles whose sessions act across the hub's worktrees.
 // They also include the roles that start strands through the hub's tmux server.
@@ -58,8 +59,9 @@ type SessionPlaces struct {
 	Worktree string
 	// Records is the records worktree of the session's pair.
 	Records string
-	// Bolt is the hub's Bolt checkout: the board, the specs, the hub's config and its machine-local state.
-	// It is granted whole with write, so a narrowed session can rewrite what hub-wide sessions load from it.
+	// Bolt is the hub's Bolt checkout: the board, the specs, the stencils, the hub's config and its machine-local state.
+	// It is granted whole with write.
+	// A narrowed session can still rewrite the config, stencils, specs and board that hub-wide sessions read from it.
 	Bolt string
 	// AreaRoot is the area's temp root, whose grant the session's domain leaves out.
 	// It holds the hub's tmux socket directory and the temp files of every session.

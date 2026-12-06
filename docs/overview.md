@@ -1098,9 +1098,11 @@ User-facing modules each get one `lym <module>` namespace:
   with a connect grant on the hub's farm directory and a write grant on the area's temp directory, which every session of the area shares.
   It reaches neither another task's worktree nor the hub's tmux socket, so it starts no pane.
   The Bolt checkout is granted whole with write, so a narrowed session can still rewrite the hub's config, specs, stencils and board that hub-wide sessions read.
-  A strand launched before its hub's area was on, or by a binary without the session verb, resumes with the area's whole domain until it is launched afresh.
+  A strand stored before its hub's area was turned on, or by a binary without the session verb, resumes unnarrowed:
+  it keeps the area's whole domain until it is launched afresh.
   A creel or dobby daemon that finds none running is not started from a narrowed session, which would give it the narrowed domain.
-  Every session of the prime keeps the area's whole domain, since it has no task pair to narrow to.
+  Every session of the prime keeps the area's whole domain:
+  its verbs create, start, land and remove the hub's task worktrees and act across them, so they need the hub's domain.
   So do the orch, a run's driver, tackler and piecer, webster's Merriam and cold recovery sessions, the weaver's batch session
   and the two gate fixers, since each starts strands through the hub's tmux server.
   Inside an area, batten's Land row records the landed commit as a pending deploy through the supervisor
