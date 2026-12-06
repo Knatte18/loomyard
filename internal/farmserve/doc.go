@@ -268,6 +268,7 @@
 // A step that fails ends the runner before any command.
 // When the kernel refuses the runner a user namespace of its own, its namespaces sit in the server's.
 // Only a server that holds the capabilities can make them there, as a test's server does.
+// A start that fails there too reports both starts' errors.
 // In the test-only mode each read-only path the test names is first bound onto itself, standing in for a disk mount.
 // The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.

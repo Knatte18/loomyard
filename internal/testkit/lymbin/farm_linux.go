@@ -1,4 +1,5 @@
 // farm_linux.go starts a farm server, or its start script, in a user and mount namespace mapped to the test's uid.
+// It also starts one as the test's own user with no capability.
 
 package lymbin
 
@@ -29,20 +30,40 @@ const farmPipeWaitDelay = 10 * time.Second
 // The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
 func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
 	tb.Helper()
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdin = bytes.NewReader(stdin)
-	cmd.Stderr = stderr
-	cmd.WaitDelay = farmPipeWaitDelay
-	cmd.SysProcAttr = &syscall.SysProcAttr{
+	return startFarmProcess(tb, argv, stdin, stderr, &syscall.SysProcAttr{
 		Setsid:      true,
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
 		GidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
 		// A non-zero uid loses every other capability at its first exec.
 		AmbientCaps: []uintptr{unix.CAP_SYS_ADMIN, unix.CAP_NET_ADMIN, unix.CAP_SYS_RESOURCE},
-	}
+	})
+}
+
+// StartUnprivilegedFarm starts argv, a built farm server or its start script, with stdin fed to it.
+// Its stderr goes to stderr.
+// The process runs in a new session, so it has no controlling terminal.
+// It runs as the test's own user in the test's namespaces and holds no capability.
+// That is how a farm machine's unprivileged farm user starts its server.
+// The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
+func StartUnprivilegedFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
+	tb.Helper()
+	return startFarmProcess(tb, argv, stdin, stderr, &syscall.SysProcAttr{Setsid: true})
+}
+
+// startFarmProcess starts argv with attributes, stdin fed to it and its stderr in stderr, and ends it at cleanup.
+func startFarmProcess(tb testing.TB, argv []string, stdin []byte, stderr io.Writer, attributes *syscall.SysProcAttr) *exec.Cmd {
+	tb.Helper()
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin = bytes.NewReader(stdin)
+	cmd.Stderr = stderr
+	cmd.WaitDelay = farmPipeWaitDelay
+	cmd.SysProcAttr = attributes
 	if err := cmd.Start(); err != nil {
-		tb.Fatalf("lymbin: start %v; the test needs a host that allows an unprivileged user namespace: %v", argv, err)
+		if attributes.Cloneflags&syscall.CLONE_NEWUSER != 0 {
+			tb.Fatalf("lymbin: start %v; the test needs a host that allows an unprivileged user namespace: %v", argv, err)
+		}
+		tb.Fatalf("lymbin: start %v: %v", argv, err)
 	}
 	logger.Info("lymbin: started a farm process", "argv", argv, "pid", cmd.Process.Pid)
 	endFarmOnCleanup(tb, cmd)

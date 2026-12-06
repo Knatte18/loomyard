@@ -117,13 +117,17 @@ func (l launch) probeArgs() []string {
 // That user namespace is what lets a server without root make them.
 // When the kernel refuses that process a user namespace of its own, start is called again with nested unset,
 // so the namespaces sit in the server's user namespace, which succeeds only where the server holds the capabilities.
+// When that start fails too, the error names both starts' errors and wraps each, so neither cause is lost.
 func (l launch) startInNamespaces(start func(nested bool) error) error {
-	err := start(true)
-	if err != nil && refusesUserNamespace(err) {
-		logger.Warn("farmserve: a runner's own user namespace was refused, so its namespaces sit in the server's", "err", err)
-		err = start(false)
+	nestedErr := start(true)
+	if nestedErr == nil || !refusesUserNamespace(nestedErr) {
+		return nestedErr
 	}
-	return err
+	logger.Warn("farmserve: a runner's own user namespace was refused, so its namespaces sit in the server's", "err", nestedErr)
+	if err := start(false); err != nil {
+		return fmt.Errorf("in a user namespace of its own: %w; in the server's user namespace: %w", nestedErr, err)
+	}
+	return nil
 }
 
 // modeArgs returns the mode word and the flags of the runner mode, which name the mount steps.

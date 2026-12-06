@@ -96,41 +96,53 @@ func TestStartProbes(t *testing.T) {
 		flags []string
 		// wantCause is part of the line naming why the machine is refused; empty for a machine that passes.
 		wantCause string
+		// unprivileged runs the probe as the test's own user with no capability, as a farm machine runs it.
+		unprivileged bool
 	}{
-		{"SeptimsSetupPasses", farmkit.ProbeFlags(t), ""},
+		{"SeptimsSetupPasses", farmkit.ProbeFlags(t), "", false},
+		{name: "SeptimsSetupPassesForAServerWithNoCapability", flags: farmkit.ProbeFlags(t), unprivileged: true},
 		{
 			"AListedSwapRefuses",
 			append(farmkit.ProbeFlags(t), "-test-swaps", recordings.NeveSwaps),
 			"lists the swap /swapfile",
+			false,
 		},
 		{
 			"AMissingWSLSettingsFileRefuses",
 			append(farmkit.ProbeFlags(t), "-test-wsl-conf", filepath.Join(t.TempDir(), "wsl.conf")),
 			"lacks [interop] enabled=false",
+			false,
 		},
 		{
 			"AClosedPortConnectThatHangsRefuses",
 			append(farmkit.ProbeFlags(t), "-test-closed-port", hangingAddress(t), "-test-refuse-within", "100ms"),
 			"was not refused within 100ms",
+			false,
 		},
 		{
 			"AClosedPortThatAcceptsRefuses",
 			append(farmkit.ProbeFlags(t), "-test-closed-port", listeningAddress(t)),
 			"was accepted",
+			false,
 		},
 		{
 			"ANamespaceStepThatFailsRefuses",
 			append(farmkit.ProbeFlags(t), "-test-read-only", filepath.Join(t.TempDir(), "missing")),
 			"a runner's namespaces, mount steps or seccomp filter failed",
+			false,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			testFlags := append([]string{"-test-root", t.TempDir()}, tt.flags...)
+			start := lymbin.StartFarm
+			if tt.unprivileged {
+				start = lymbin.StartUnprivilegedFarm
+			}
 			var probeOutput bytes.Buffer
 			// The shell sends the probe mode's standard output to its standard error, which the buffer takes.
-			probe := lymbin.StartFarm(t,
+			probe := start(t,
 				append([]string{"bash", "-c", `exec "$@" >&2`, "bash", binary, "--probe"}, testFlags...), nil, &probeOutput)
 			code := farmExit(t, probe)
 

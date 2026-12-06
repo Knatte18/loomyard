@@ -189,11 +189,12 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
   None imports `internal/hubforge`, `internal/testkit/lymbin`, `internal/testkit/tmuxkit` or `internal/testkit/llmkit`.
   - `internal/testkit/lymbin` is exempt from the `os/exec` ban alone.
     The exemption covers `go build` of `./cmd/lym` and of `./cmd/lymfarm`, running the built `lym` under group kill,
-    and starting a built `lymfarm` or its start script in an unprivileged user and mount namespace, ended at cleanup.
+    and starting a built `lymfarm` or its start script, ended at cleanup:
+    in an unprivileged user and mount namespace, or as the test's own user with no capability.
     It builds `lym` at most once per test binary and per ldflags, or returns the binary `gateslot.PrebuiltLymEnv` names.
     It builds `lymfarm` at most once per test binary.
     A gate run builds the `lym` binary once for every package of a tagged run.
-    A test starts a farm server or its start script only through `lymbin.StartFarm`.
+    A test starts a farm server or its start script only through `lymbin.StartFarm` or `lymbin.StartUnprivilegedFarm`.
     A `farmserve` test may start the runner mode `lymfarm run` from `lymbin.BuildFarm` itself,
     or through the `runSession` under test, and ends it at cleanup.
     Banning its import keeps the kit-on-kit exemption from handing another kit a transitive `go build`.
