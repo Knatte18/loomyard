@@ -14,9 +14,7 @@
 // The test lives in this package because it reuses the fixtures the package's smoke tests already build:
 // the hub fixture, the tmux skip, the reed engine probe, and the hermetic git TestMain.
 //
-// The build tag excludes this file from untagged runs and from the repo-wide done gate.
-// Its only automatic guard is a compile check under the tag: `go test -tags tmux -run '^$' ./internal/loomcli/...`.
-// An operator runs the test by hand against a real substrate.
+// The scenario runs on a pair of the flow hub.
 
 package loomcli
 
@@ -33,10 +31,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // gateRepromptReadEngine is a shuttleengine.Engine that launches a shell script in place of a re-prompted agent.
@@ -110,7 +108,7 @@ func (e *gateRepromptReadEngine) ComposeSend(text string) []shuttleengine.PaneIn
 	return []shuttleengine.PaneInput{{Text: text, Submit: true}}
 }
 
-// TestSmokeGate_RepromptsThroughARealPaneAndFixesTheArtifact proves that a real agent fixes its artifact.
+// runGateReprompt proves that a real agent fixes its artifact.
 // The agent is re-prompted through a real pane after an invalid first attempt, and the row reports Done.
 //
 // It runs loomshed.NewDiscussionGate over a real shuttleengine.Runner's RunGated.
@@ -118,12 +116,8 @@ func (e *gateRepromptReadEngine) ComposeSend(text string) []shuttleengine.PaneIn
 // It asserts the run reaches shuttleengine.OutcomeDone with a passed gate.
 // It also asserts that the gate's reported Attempts is at least 1.
 // The artifact on disk must also pass the same gate closure afterwards.
-func TestSmokeGate_RepromptsThroughARealPaneAndFixesTheArtifact(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
-	t.Parallel()
-	_, loc, worktree, _ := newWiredPairFixture(t)
-	registerBootstrapTeardown(t, loc, worktree)
+func runGateReprompt(t *testing.T, _ string, loc *lymcwd.Location, worktree string) {
+	registerPairTeardown(t, loc, worktree)
 
 	reedEngine := probeReedEngine(t, loc)
 	if _, err := reedEngine.Up(); err != nil {

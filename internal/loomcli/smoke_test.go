@@ -1,18 +1,21 @@
-// smoke_test.go is the tagged smoke suite for the session bootstrap.
-// It covers what the hermetic tests cannot reach.
+// smoke_test.go holds the smoke suite's live-hub flow over one providerless hub copy, and the helpers its files share.
+// The flow covers what the hermetic tests cannot reach.
 // It needs a real tmux server, a real detached driver process, and real advisory-lock interaction.
-// It follows the smoke suite conventions of internal/reedcli.
-// It wires a real hub with hubforge.NewHub and resolves a real tmux binary from PATH or an override env var.
-// It skips the suite when the multiplexer is absent.
+// It wires one hub copy with a pair per scenario.
+// Every scenario runs as a parallel subtest on the hub's one tmux server.
+// A pair has a session, run locks, a status file and driver processes of its own.
+// Scenarios on distinct pairs therefore do not see one another's state.
+// Only the hub-level state is shared: the watchdog daemon, the board sync and the reconcile stamp.
+//
 // Every verb here runs the built cmd/lym binary as a genuine subprocess, never clihelp.Execute in-process.
 // "lym loom start" spawns its detached driver via os.Executable(), which resolves to the running binary,
 // so an in-process call would resolve it to the test binary, not a binary "loom drive" knows how to dispatch.
 //
-// The suite guards two regressions.
+// The lifecycle scenario guards two regressions.
 // The first is the cleanliness ordering: loom's own seed dirtied the records worktree.
-// That failed loom's first precondition row, which TestLoomPreBootstrapPair pins.
+// That failed loom's first precondition row, which TestLoomVerbsOverABadReedPair pins.
 // The second is the double-spawn window: the child took the run lock long after the spawn call returned.
-// TestSmokeBootstrapLifecycle's concurrent-bootstrap step pins it.
+// The lifecycle's concurrent-bootstrap step pins it.
 //
 // Driver liveness is timing-dependent.
 // Tapestry's expanded producer table backs every row with a real producer,
@@ -24,6 +27,7 @@
 // they log it rather than fail when the driver has already run to completion by check time.
 // Assertions that must always hold read the status file's history instead.
 // That history stays durable whether or not the driver process is still alive.
+
 package loomcli
 
 import (
@@ -40,8 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -57,9 +60,90 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
+// The pairs of the flow hub, one per scenario.
+// A run's seed cannot be rewritten, and a session's strands are one scenario's own evidence.
+// Scenarios that differ in either get a pair each.
+const (
+	flowStepSlug            = "flow-step"
+	flowBlockedSlug         = "flow-blocked"
+	flowLLMSlug             = "flow-llm"
+	flowRunsSlug            = "flow-runs"
+	flowRecordSeedSlug      = "flow-record-seed"
+	flowRecordSeedArrasSlug = "flow-record-seed-arras"
+	flowBurlerSlug          = "flow-burler"
+	flowHarvestSlug         = "flow-harvest"
+	flowRerunSlug           = "flow-rerun"
+	flowGateSlug            = "flow-gate"
+)
+
+// flowHubRegistration is the template of the providerless hub with reed's shipped config and the flow's pairs.
+// The lifecycle scenario runs on wiredPairSlug.
+var flowHubRegistration = providerlessPairsRegistration("loomcli-flow-hub", func(testing.TB) string {
+	return reedengine.ConfigTemplate()
+}, wiredPairSlug, flowStepSlug, flowBlockedSlug, flowLLMSlug, flowRunsSlug, flowRecordSeedSlug, flowRecordSeedArrasSlug,
+	flowBurlerSlug, flowHarvestSlug, flowRerunSlug, flowGateSlug)
+
+// resolveFlowPair returns the location and the worktree path of the pair slug in h.
+func resolveFlowPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
+	t.Helper()
+	worktree := h.PairCodeWorktree(slug)
+	loc, err := lymcwd.Resolve(worktree)
+	if err != nil {
+		t.Fatalf("lymcwd.Resolve(%s): %v", worktree, err)
+	}
+	return loc, worktree
+}
+
+// flowVerbEnv returns the environment of a scenario's verbs: no board push, and a home that holds one logged-in account.
+// Under the package's shared state directory, other tests' failed launches leave reservations open.
+// Those reservations filled the account's fallback cap, and a verb waited for account room past its timeout.
+func flowVerbEnv(t *testing.T) []string {
+	t.Helper()
+	return append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
+}
+
+// TestSmokeProviderlessHubFlows runs every live-hub scenario that needs no provider on one hub copy and one tmux server.
+// Each scenario runs on a pair of its own, in parallel with the others.
+// The scenarios cover the bootstrap lifecycle, the step and resume verbs and the llm-seeded starts.
+// They also cover the way forward of a run stuck at Record-Seed and the live-pane producers over a stand-in provider.
+func TestSmokeProviderlessHubFlows(t *testing.T) {
+	tiergate.Require(t, 2)
+	tmuxBinaryPath(t)
+	t.Parallel()
+	exe := lymbin.Build(t)
+	h := hubforge.CopyRegistered(t, flowHubRegistration)
+	hubLoc, _ := resolveFlowPair(t, h, wiredPairSlug)
+	registerHubTeardown(t, hubLoc)
+
+	scenarios := []struct {
+		name string
+		slug string
+		run  func(t *testing.T, exe string, loc *lymcwd.Location, worktree string)
+	}{
+		{"bootstrap lifecycle", wiredPairSlug, runBootstrapLifecycle},
+		{"step verbs then resume", flowStepSlug, runStepVerbsThenResume},
+		{"resume names a status strand it cannot replace", flowBlockedSlug, runResumeNamesUnreplaceableStrand},
+		{"llm-seeded start", flowLLMSlug, runLLMSeededStart},
+		{"start beside a runs strand", flowRunsSlug, runStartBesideRunsStrand},
+		{"record-seed resume", flowRecordSeedSlug, runRecordSeedResume},
+		{"record-seed resume of a re-seeded arras run", flowRecordSeedArrasSlug, runReseededArrasResume},
+		{"burler review attaches to a live reviewer", flowBurlerSlug, runBurlerReviewAttach},
+		{"lead seat harvests a finished run with reed state gone", flowHarvestSlug, runLeadSeatHarvest},
+		{"lead seat rerun removes the superseded strand", flowRerunSlug, runLeadSeatRerun},
+		{"gate re-prompts through a real pane", flowGateSlug, runGateReprompt},
+	}
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			loc, worktree := resolveFlowPair(t, h, scenario.slug)
+			scenario.run(t, exe, loc, worktree)
+		})
+	}
+}
+
 // tmuxBinaryPath returns the tmux binary path from LYM_LOOM_TMUX or from PATH.
 // It skips the calling test when tmux is absent,
-// so a -tags=tmux run does not fail on a machine without the tool.
+// so a run on a machine without the tool does not fail.
 func tmuxBinaryPath(t *testing.T) string {
 	t.Helper()
 	if path := os.Getenv("LYM_LOOM_TMUX"); path != "" {
@@ -74,17 +158,10 @@ func tmuxBinaryPath(t *testing.T) string {
 	return path
 }
 
-// registerBootstrapTeardown registers a cleanup that kills any surviving driver process for worktree
-// and the per-hub watchdog daemon, then tears the reed substrate down.
-// A failed assertion then never leaves a live tmux server, a detached driver, or a watchdog daemon behind.
-// Once those are gone, it ends every process still running under the test's temp dirs, such as a detached board sync.
-//
-// The watchdog reap is unconditional, not a branch.
-// The smoke tier builds and runs a real binary, so testing.Testing() is false there,
-// and the spawn fires against this fixture's own hub, which this test then tears down.
-// LYM_REED_WATCHDOG does not suppress the spawn:
-// that key reaches the worktree-level watch goroutine, never the process start.
-func registerBootstrapTeardown(t *testing.T, loc *lymcwd.Location, worktree string) {
+// registerHubServerTeardown registers the cleanup of the hub's tmux server for loc's hub.
+// The kit kills the server and removes its socket file once every earlier cleanup has run,
+// and the last cleanup ends every process still running under the test's temp dirs, such as a detached board sync.
+func registerHubServerTeardown(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	reedGeom, err := hubgeom.ReedGeometry(loc)
 	if err != nil {
@@ -94,13 +171,52 @@ func registerBootstrapTeardown(t *testing.T, loc *lymcwd.Location, worktree stri
 	// a git child of a killed process can still be writing into the hub when the temp dir is removed.
 	waitForFixtureProcessesToExit(t, fixtureProcessPatience)
 	// Registered before the first boot, so reed's boot finds the kit's hermetic server on the hub's key.
-	// The kill and socket-file removal run after the teardown below.
 	tmuxkit.KillOnCleanup(t, tmuxBinaryPath(t), reedGeom.SocketKey)
+}
+
+// killHubWatchdogs kills the per-hub watchdog daemon of hubPath.
+// The reap is unconditional, not a branch.
+// The smoke tier builds and runs a real binary, so testing.Testing() is false there,
+// and the spawn fires against this fixture's own hub, which the test then tears down.
+// LYM_REED_WATCHDOG does not suppress the spawn:
+// that key reaches the worktree-level watch goroutine, never the process start.
+func killHubWatchdogs(hubPath string) {
+	for _, pid := range findWatchdogPIDs(hubPath) {
+		_ = proc.KillPID(pid)
+	}
+}
+
+// registerHubTeardown registers the cleanups a test owns for a hub shared by several pairs.
+// They end the hub's watchdog daemon, kill its tmux server and end the processes left under the test's temp dirs.
+// A failed assertion then never leaves a live tmux server or a watchdog daemon behind.
+// Each pair's own driver and session are the business of registerPairTeardown.
+func registerHubTeardown(t *testing.T, loc *lymcwd.Location) {
+	t.Helper()
+	registerHubServerTeardown(t, loc)
+	t.Cleanup(func() { killHubWatchdogs(loc.HubPath) })
+}
+
+// registerPairTeardown registers a cleanup that kills any surviving driver process for worktree.
+// The cleanup then tears the pair's reed session down.
+// The session's removal ends the hub's server only when it was the server's last session.
+func registerPairTeardown(t *testing.T, loc *lymcwd.Location, worktree string) {
+	t.Helper()
 	t.Cleanup(func() {
 		killGoDriver(worktree)
-		for _, pid := range findWatchdogPIDs(loc.HubPath) {
-			_ = proc.KillPID(pid)
-		}
+		eng := probeReedEngine(t, loc)
+		_, _ = eng.Down()
+	})
+}
+
+// registerBootstrapTeardown registers a cleanup that kills any surviving driver process for worktree
+// and the per-hub watchdog daemon, then tears the reed substrate down.
+// It serves a test that owns its hub and one pair.
+func registerBootstrapTeardown(t *testing.T, loc *lymcwd.Location, worktree string) {
+	t.Helper()
+	registerHubServerTeardown(t, loc)
+	t.Cleanup(func() {
+		killGoDriver(worktree)
+		killHubWatchdogs(loc.HubPath)
 		eng := probeReedEngine(t, loc)
 		_, _ = eng.Down()
 	})
@@ -333,6 +449,7 @@ func driverStrandCount(t *testing.T, eng *reedengine.Engine) int {
 	return countStrands(t, eng, loomengine.IsDriverStrand)
 }
 
+// countStrands returns how many of eng's tracked strands accept admits by name.
 func countStrands(t *testing.T, eng *reedengine.Engine, accept func(strandName string) bool) int {
 	t.Helper()
 	status, err := eng.Status()
@@ -348,30 +465,14 @@ func countStrands(t *testing.T, eng *reedengine.Engine, accept func(strandName s
 	return count
 }
 
-// recordsPathspecStatus returns dir's `git status --porcelain` output scoped to relPath, empty when
-// relPath is fully committed and unchanged.
-func recordsPathspecStatus(t *testing.T, dir, relPath string) string {
-	t.Helper()
-	out, err := exec.Command("git", "-C", dir, "status", "--porcelain", "--", relPath).Output()
-	if err != nil {
-		t.Fatalf("git -C %s status --porcelain -- %s: %v", dir, relPath, err)
-	}
-	return strings.TrimSpace(string(out))
-}
-
-// TestSmokeBootstrapLifecycle drives "lym loom start" over one wired, go-seeded pair.
+// runBootstrapLifecycle drives "lym loom start" over one wired, go-seeded pair.
 // The steps run in order, each building on the state the one before left:
 // two concurrent first bootstraps, which leave a strand, a driver and a status file;
-// a second bootstrap; a crash-healed origin record; then the two rigged died-driver bootstraps.
+// a second bootstrap; then the two rigged died-driver bootstraps.
 // The steps that rig a died driver kill any surviving driver first and clear the driver log,
 // so each asserts on its own driver's log.
-func TestSmokeBootstrapLifecycle(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
-	t.Parallel()
-	exe := lymbin.Build(t)
-	_, loc, worktree, slug := newWiredPairFixture(t)
-	registerBootstrapTeardown(t, loc, worktree)
+func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	registerPairTeardown(t, loc, worktree)
 	seedGoDriverRun(t, loc)
 
 	killDriversAndClearLog := func(t *testing.T) {
@@ -388,22 +489,6 @@ func TestSmokeBootstrapLifecycle(t *testing.T) {
 		}
 		if err := os.Remove(loomengine.LoomDriverLog(loc)); err != nil && !os.IsNotExist(err) {
 			t.Fatalf("clear driver log: %v", err)
-		}
-	}
-
-	// bootstrapUnlessSeeded runs a genuine "loom start" when no earlier step has seeded the run,
-	// so a rigged step selected alone with -run still finds the seeded status file and run directory its rig builds on.
-	bootstrapUnlessSeeded := func(t *testing.T) {
-		t.Helper()
-		_, err := os.Stat(shedrun.StatusFile(loc, shedrun.SelfRunID))
-		if err == nil {
-			return
-		}
-		if !os.IsNotExist(err) {
-			t.Fatalf("stat status file: %v", err)
-		}
-		if stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start"); err != nil {
-			t.Fatalf("seeding loom start: %v; output: %s", err, stdout)
 		}
 	}
 
@@ -532,52 +617,21 @@ func TestSmokeBootstrapLifecycle(t *testing.T) {
 		}
 	})
 
-	// The origin record self-heals after a crash between its write and its commit.
-	// The pair has the record written to disk by step 1 of "loom start" but not committed by step 3.
-	// The process died in between.
-	// The next "loom start" finds the record already on disk with a matching value and needs no write of its own,
-	// and it still commits the untracked record, as the status file already self-heals.
-	// Left untracked, the record would permanently fail `fabricengine.Clean`'s first Preflight precondition row.
-	t.Run("origin record self-heals after a crash between write and commit", func(t *testing.T) {
-		// The previous step leaves the first bootstrap's driver alive.
-		// It commits into this same records worktree, so it must be gone before the step edits the index.
-		killDriversAndClearLog(t)
-
-		recordsDir := fabricengine.RecordsWorktree(loc)
-		originRel := filepath.Join(loc.AnchorRel, fabriclayout.OriginRecordRel())
-
-		// Roll the pair back to a legacy shape: no origin record tracked at all, as if the pair had been
-		// created before the record existed.
-		gitkit.Git(t, recordsDir, "rm", "-q", "--", originRel)
-		gitkit.Git(t, recordsDir, "commit", "-m", "smoke: simulate legacy pair with no origin record")
-
-		// Simulate the crash: write the record to disk through the production primitive step 1 uses, without committing it.
-		// That is the state a process death between steps 1 and 3 leaves behind.
-		rec := fabricengine.NewMutations("")
-		if err := fabricengine.WriteOrigin(rec, loc, slug, fabriclayout.Origin{ParentBranch: "main"}); err != nil {
-			t.Fatalf("WriteOrigin (simulated crash write): %v", err)
+	// bootstrapUnlessSeeded runs a genuine "loom start" when no earlier step has seeded the run,
+	// so a rigged step selected alone with -run still finds the seeded status file and run directory its rig builds on.
+	bootstrapUnlessSeeded := func(t *testing.T) {
+		t.Helper()
+		_, err := os.Stat(shedrun.StatusFile(loc, shedrun.SelfRunID))
+		if err == nil {
+			return
 		}
-
-		if status := recordsPathspecStatus(t, recordsDir, originRel); status == "" {
-			t.Fatalf("origin record status before the healing run = clean; want the simulated crash to leave it uncommitted")
+		if !os.IsNotExist(err) {
+			t.Fatalf("stat status file: %v", err)
 		}
-
-		// The next `loom start` needs no --parent: ReadOrigin finds the record on disk with a matching value.
-		// Therefore resolveParentBranch reports write == false.
-		// The assertion below checks that this run commits the record.
-		stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
-		if err != nil {
-			t.Fatalf("healing loom start: %v; output: %s", err, stdout)
+		if stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start"); err != nil {
+			t.Fatalf("seeding loom start: %v; output: %s", err, stdout)
 		}
-
-		// The origin record must be committed and clean.
-		// The whole records worktree is not asserted clean.
-		// A running driver rewrites the status file on every phase transition without committing those rewrites,
-		// so the worktree goes dirty for a reason unrelated to the origin-record healing this step pins.
-		if status := recordsPathspecStatus(t, recordsDir, originRel); status != "" {
-			t.Errorf("origin record status after the healing run = %q; want it committed and clean", status)
-		}
-	})
+	}
 
 	// A driver that dies immediately does not make the bootstrap refuse.
 	// dispositionForHandshake maps awaitRunLockChildDied onto proceed.

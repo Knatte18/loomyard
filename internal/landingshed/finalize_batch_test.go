@@ -202,6 +202,9 @@ func TestJudgeBatchGate_VerdictPerResult(t *testing.T) {
 	}{
 		{"Passed", verifytree.Result{}, "", batchGatePassed},
 		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, "crashed", batchGateUnjudged},
+		{"MemoryPressure", verifytree.Result{MemoryPressure: true}, "memory", batchGateUnjudged},
+		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, "refused", batchGateUnjudged},
+		{"MemoryPressureBesideOtherFailures", verifytree.Result{MemoryPressure: true, OtherFailuresStand: true}, "memory", batchGateUnjudged},
 		{"UnjudgedBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, "crashed", batchGateUnjudged},
 		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, "over budget", batchGateBudgetOnly},
 		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "failed", batchGateBlames},

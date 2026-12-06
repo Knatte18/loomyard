@@ -1,5 +1,5 @@
-// smoke_recordseedresume_test.go follows the ways forward of a run Stuck at Record-Seed through `lym loom resume`.
-// It runs on a wired hub with a working reed config and a real tmux server,
+// smoke_recordseedresume_test.go holds the flow scenarios that follow the ways forward of a run Stuck at Record-Seed.
+// Each runs on a pair of the flow hub, with a working reed config and a real tmux server,
 // so the driver the verbs put to work runs Discussion-Write against the providerless shuttle config.
 
 package loomcli
@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // discussionRowPatience bounds the wait for a driver to show Discussion-Write running.
@@ -52,84 +51,86 @@ func reseedAsTapestry(t *testing.T, loc *lymcwd.Location) {
 	seedGoRun(t, loc, shedrun.RecipeTapestry)
 }
 
-// TestRecordSeedStuck_ResumeRunsDiscussion follows each way forward of a run Stuck at Record-Seed to its last verb.
-// A tapestry run is moved onto Discussion-Write with goto and resumed, which spawns its driver.
-// An arras run in a pair batten did not make is re-seeded as tapestry, moved the same way and started.
-// That start puts the driver to work on Discussion-Write, so the resume is a no-op success over a running run.
-// Each run ends with Discussion-Write running.
-func TestRecordSeedStuck_ResumeRunsDiscussion(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
-	t.Parallel()
+// recordSeedWayForward is one way forward of a run Stuck at Record-Seed.
+type recordSeedWayForward struct {
+	// slug is the pair's run slug.
+	slug string
+	// recipe is the recipe the run is seeded with when it goes Stuck.
+	recipe string
+	// reseed, when set, changes the seed before the goto.
+	reseed func(t *testing.T, loc *lymcwd.Location)
+	// beforeResume are the loom verbs run between the goto and the resume.
+	beforeResume []string
+	// wantResumeMessage is the message of the resume's success envelope.
+	wantResumeMessage string
+}
 
-	exe := lymbin.Build(t)
-
-	tests := []struct {
-		name string
-		// recipe is the recipe the run is seeded with when it goes Stuck.
-		recipe string
-		// reseed, when set, changes the seed before the goto.
-		reseed func(t *testing.T, loc *lymcwd.Location)
-		// beforeResume are the loom verbs run between the goto and the resume.
-		beforeResume []string
-		// wantResumeMessage is the message of the resume's success envelope.
-		wantResumeMessage string
-	}{
-		{name: "Tapestry", recipe: shedrun.RecipeTapestry, wantResumeMessage: "a Go driver was spawned"},
-		{
-			name:              "ReseededArras",
-			recipe:            shedrun.RecipeArras,
-			reseed:            reseedAsTapestry,
-			beforeResume:      []string{"start"},
-			wantResumeMessage: "the run is already running",
-		},
+// follow runs the way forward to its last verb: the run is moved onto Discussion-Write with goto and resumed.
+// The run ends with Discussion-Write running.
+func (w recordSeedWayForward) follow(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	// The Discussion-Write launch runs on auto and fails at once with no logged-in account,
+	// so the verbs run in a home that holds one, never the home of the machine running the test.
+	// The home is made before the teardown is registered,
+	// so its removal runs after the teardown stops the processes writing there.
+	verbEnv := flowVerbEnv(t)
+	registerPairTeardown(t, loc, worktree)
+	holdDiscussionWriteRunning(t, loc)
+	plantStuckAtRecordSeed(t, loc, w.slug, seedGoRun(t, loc, w.recipe))
+	if w.reseed != nil {
+		w.reseed(t, loc)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			_, loc, worktree, slug := newWiredPairFixture(t)
-			// The Discussion-Write launch runs on auto and fails at once with no logged-in account,
-			// so the verbs run in a home that holds one, never the home of the machine running the test.
-			// The home is made before the teardown is registered,
-			// so its removal runs after the teardown stops the processes writing there.
-			verbEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
-			registerBootstrapTeardown(t, loc, worktree)
-			holdDiscussionWriteRunning(t, loc)
-			plantStuckAtRecordSeed(t, loc, slug, seedGoRun(t, loc, tt.recipe))
-			if tt.reseed != nil {
-				tt.reseed(t, loc)
-			}
-			// runVerb returns stdout alone, where the verb prints its envelope.
-			// A verb may log a warning to stderr, such as a pane it could not give a memory cap.
-			// Stderr therefore reaches only the failure messages.
-			runVerb := func(args ...string) (stdout, stderr string, code int) {
-				t.Helper()
-				stdout, stderr, code, err := lymbin.RunWithEnvSplit(exe, worktree, verbEnv, lymVerbTimeout, args...)
-				if err != nil {
-					t.Fatalf("lym %s: %v; stdout: %s; stderr: %s", strings.Join(args, " "), err, stdout, stderr)
-				}
-				return stdout, stderr, code
-			}
-
-			if stdout, stderr, code := runVerb("loom", "goto", "--to", loomshed.NameDiscussionWrite); code != 0 {
-				t.Fatalf("lym loom goto --to %s exit = %d; want 0; stdout: %s; stderr: %s", loomshed.NameDiscussionWrite, code, stdout, stderr)
-			}
-			for _, verb := range tt.beforeResume {
-				if stdout, stderr, code := runVerb("loom", verb); code != 0 {
-					t.Fatalf("lym loom %s exit = %d; want 0; stdout: %s; stderr: %s", verb, code, stdout, stderr)
-				}
-				// The driver the verb spawned enters the row first, so the resume finds a running run.
-				waitForCurrentProducer(t, loc, loomshed.NameDiscussionWrite, discussionRowPatience)
-			}
-			stdout, stderr, code := runVerb("loom", "resume")
-
-			if code != 0 {
-				t.Fatalf("lym loom resume exit = %d; want 0; stdout: %s; stderr: %s", code, stdout, stderr)
-			}
-			if got := decodeEnvelope(t, []byte(stdout))["message"]; got != tt.wantResumeMessage {
-				t.Errorf("lym loom resume message = %q; want %q; stderr: %s", got, tt.wantResumeMessage, stderr)
-			}
-			waitForCurrentProducer(t, loc, loomshed.NameDiscussionWrite, discussionRowPatience)
-		})
+	// runVerb returns stdout alone, where the verb prints its envelope.
+	// A verb may log a warning to stderr, such as a pane it could not give a memory cap.
+	// Stderr therefore reaches only the failure messages.
+	runVerb := func(args ...string) (stdout, stderr string, code int) {
+		t.Helper()
+		stdout, stderr, code, err := lymbin.RunWithEnvSplit(exe, worktree, verbEnv, lymVerbTimeout, args...)
+		if err != nil {
+			t.Fatalf("lym %s: %v; stdout: %s; stderr: %s", strings.Join(args, " "), err, stdout, stderr)
+		}
+		return stdout, stderr, code
 	}
+
+	if stdout, stderr, code := runVerb("loom", "goto", "--to", loomshed.NameDiscussionWrite); code != 0 {
+		t.Fatalf("lym loom goto --to %s exit = %d; want 0; stdout: %s; stderr: %s", loomshed.NameDiscussionWrite, code, stdout, stderr)
+	}
+	for _, verb := range w.beforeResume {
+		if stdout, stderr, code := runVerb("loom", verb); code != 0 {
+			t.Fatalf("lym loom %s exit = %d; want 0; stdout: %s; stderr: %s", verb, code, stdout, stderr)
+		}
+		// The driver the verb spawned enters the row first, so the resume finds a running run.
+		waitForCurrentProducer(t, loc, loomshed.NameDiscussionWrite, discussionRowPatience)
+	}
+	stdout, stderr, code := runVerb("loom", "resume")
+
+	if code != 0 {
+		t.Fatalf("lym loom resume exit = %d; want 0; stdout: %s; stderr: %s", code, stdout, stderr)
+	}
+	if got := decodeEnvelope(t, []byte(stdout))["message"]; got != w.wantResumeMessage {
+		t.Errorf("lym loom resume message = %q; want %q; stderr: %s", got, w.wantResumeMessage, stderr)
+	}
+	waitForCurrentProducer(t, loc, loomshed.NameDiscussionWrite, discussionRowPatience)
+}
+
+// runRecordSeedResume follows the way forward of a tapestry run Stuck at Record-Seed.
+// The resume spawns the driver.
+func runRecordSeedResume(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	recordSeedWayForward{
+		slug:              flowRecordSeedSlug,
+		recipe:            shedrun.RecipeTapestry,
+		wantResumeMessage: "a Go driver was spawned",
+	}.follow(t, exe, loc, worktree)
+}
+
+// runReseededArrasResume follows the way forward of an arras run Stuck at Record-Seed in a pair batten did not make.
+// The run is re-seeded as tapestry and started, which puts the driver to work on Discussion-Write,
+// so the resume is a no-op success over a running run.
+func runReseededArrasResume(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	recordSeedWayForward{
+		slug:              flowRecordSeedArrasSlug,
+		recipe:            shedrun.RecipeArras,
+		reseed:            reseedAsTapestry,
+		beforeResume:      []string{"start"},
+		wantResumeMessage: "the run is already running",
+	}.follow(t, exe, loc, worktree)
 }

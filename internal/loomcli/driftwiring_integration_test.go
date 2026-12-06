@@ -27,9 +27,39 @@ import (
 // Each declared command records its working directory, which must be the anchored directory for a step with no dir.
 // For a step with dir `backend`, it must be the worktree root joined with that dir.
 // A relative dir joined onto the anchored directory instead names a directory that does not exist, so the run is refused.
+// The rows run in order over one hub, each rewriting the drift config, so they are not parallel.
 func TestDriftDeps_RunWhereTheStepsDirResolves(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
+	anchor := filepath.Join(h.PairCodeWorktree(hubforge.TemplatePairSlug), "backend")
+	loc, err := lymcwd.Resolve(anchor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loc.AnchorPath() != anchor || loc.AnchorPath() == loc.WorktreePath() {
+		t.Fatalf("anchored path = %q, worktree = %q; want an anchor below the worktree root", loc.AnchorPath(), loc.WorktreePath())
+	}
+	driftFile := configengine.ConfigFile(h.BoardDir(), "drift")
+	if err := os.MkdirAll(filepath.Dir(driftFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "env"), []byte("vars:\n  DRIFT_MODULE: from-env-module\n  DRIFT_OWN: from-env-module\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	statusPath, statusLockPath := shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID)
+	if err := os.MkdirAll(filepath.Dir(statusLockPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	baseline := shedengine.Status{CurrentProducer: "Drift-Baseline", State: shedengine.StateRunning}
+	if err := state.WriteJSON(statusPath, statusLockPath, baseline); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(anchor)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	rows := []struct {
 		name string
@@ -41,18 +71,6 @@ func TestDriftDeps_RunWhereTheStepsDirResolves(t *testing.T) {
 	}
 	for _, tt := range rows {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
-			anchor := filepath.Join(h.PairCodeWorktree(hubforge.TemplatePairSlug), "backend")
-			loc, err := lymcwd.Resolve(anchor)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if loc.AnchorPath() != anchor || loc.AnchorPath() == loc.WorktreePath() {
-				t.Fatalf("anchored path = %q, worktree = %q; want an anchor below the worktree root", loc.AnchorPath(), loc.WorktreePath())
-			}
-
 			cwds := filepath.Join(t.TempDir(), "cwds")
 			envs := filepath.Join(filepath.Dir(cwds), "envs")
 			driftYAML := fmt.Sprintf(`capture:
@@ -69,23 +87,7 @@ compare:
     DRIFT_OWN: from-step
 %s  timeout_min: 1
 `, cwds, envs, tt.dirLine, cwds, envs, tt.dirLine)
-			driftFile := configengine.ConfigFile(h.BoardDir(), "drift")
-			if err := os.MkdirAll(filepath.Dir(driftFile), 0o755); err != nil {
-				t.Fatal(err)
-			}
 			if err := os.WriteFile(driftFile, []byte(driftYAML), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "env"), []byte("vars:\n  DRIFT_MODULE: from-env-module\n  DRIFT_OWN: from-env-module\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-
-			statusPath, statusLockPath := shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID)
-			if err := os.MkdirAll(filepath.Dir(statusLockPath), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			baseline := shedengine.Status{CurrentProducer: "Drift-Baseline", State: shedengine.StateRunning}
-			if err := state.WriteJSON(statusPath, statusLockPath, baseline); err != nil {
 				t.Fatal(err)
 			}
 
@@ -99,10 +101,6 @@ compare:
 				t.Fatalf("Compare() = %+v, %v; want a passed compare", result, err)
 			}
 
-			want, err := filepath.EvalSymlinks(anchor)
-			if err != nil {
-				t.Fatal(err)
-			}
 			data, err := os.ReadFile(cwds)
 			if err != nil {
 				t.Fatal(err)

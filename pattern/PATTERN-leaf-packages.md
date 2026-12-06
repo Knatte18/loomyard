@@ -180,6 +180,11 @@ It holds the stop classes and the one settlement table that decides who settles 
 no other package decides who settles a stop class.
 It also holds the autonomy levels, the action rows and the alias reader of a stamped level.
 
+## `internal/loomcore`
+
+Imports only the standard library and does no I/O.
+It holds the loom verbs' decisions as functions from plain facts; the verb that reads the hub hands them in.
+
 ## `internal/runfsm`
 
 Imports only the standard library and `internal/shedengine`, for the record type.

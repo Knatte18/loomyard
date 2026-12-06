@@ -39,7 +39,7 @@ func TestHubPeersDeps_OverRealHub(t *testing.T) {
 
 	h := hubforge.CopyHub(t, pairHubShape)
 	const caller = hubforge.TemplatePairSlug
-	for _, slug := range []string{"peer", "no-origin", "seeded-darn", "seeded-empty"} {
+	for _, slug := range []string{"peer", "no-origin"} {
 		hubforge.AddPair(t, h, slug)
 	}
 
@@ -77,23 +77,20 @@ func TestHubPeersDeps_OverRealHub(t *testing.T) {
 	if err := os.WriteFile(recordPath, []byte("# Decision record\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", recordPath, err)
 	}
+	noOriginPeer, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("no-origin"))
+	if err != nil {
+		t.Fatalf("lymcwd.ResolveWorktree(no-origin) error = %v; want nil", err)
+	}
+	if err := shedrun.WriteSeed(noOriginPeer, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeDarn, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatalf("write the darn seed: %v", err)
+	}
 	if err := os.Remove(fabricengine.OriginRecordPathFor(h.Location, "no-origin")); err != nil {
 		t.Fatalf("remove the origin record of no-origin: %v", err)
 	}
 
-	darnPeer, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("seeded-darn"))
-	if err != nil {
-		t.Fatalf("lymcwd.ResolveWorktree(seeded-darn) error = %v; want nil", err)
-	}
-	if err := shedrun.WriteSeed(darnPeer, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeDarn, Driver: shedrun.DriverGo}); err != nil {
-		t.Fatalf("write the darn seed: %v", err)
-	}
-	emptyPeer, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("seeded-empty"))
-	if err != nil {
-		t.Fatalf("lymcwd.ResolveWorktree(seeded-empty) error = %v; want nil", err)
-	}
 	// WriteSeed refuses an empty recipe, so the seed an older lym wrote with none is written by hand.
-	emptySeedPath := shedrun.SeedFile(emptyPeer, shedrun.SelfRunID)
+	// The peer's own recipe then reads as tapestry, the recipe its board entry names too.
+	emptySeedPath := shedrun.SeedFile(peerLocation, shedrun.SelfRunID)
 	if err := os.MkdirAll(filepath.Dir(emptySeedPath), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(emptySeedPath), err)
 	}
@@ -169,19 +166,19 @@ func TestHubPeersDeps_OverRealHub(t *testing.T) {
 		}
 	})
 
+	// The choice among a seed, a project entry and the board's recipe is a table of internal/loomcore.
+	// These rows pin the seed read from a real worktree, and the entry's recipe where the worktree is not on this machine.
 	t.Run("rows read each peer against its own recipe", func(t *testing.T) {
 		tests := []struct {
 			name       string
 			task       boardengine.Task
 			wantRecipe string
 		}{
-			{"a seed recording darn", boardengine.Task{Slug: "seeded-darn"}, shedrun.RecipeDarn},
+			{"a seed recording darn", boardengine.Task{Slug: "no-origin"}, shedrun.RecipeDarn},
 			// The seed wins over the board entry's recipe field,
 			// and an empty seed recipe reads as tapestry.
-			{"a seed recording no recipe", boardengine.Task{Slug: "seeded-empty", Recipe: shedrun.RecipeDarn}, shedrun.RecipeTapestry},
-			{"no worktree on this machine, a project entry", boardengine.Task{Slug: "off-project", Kind: boardengine.KindProject}, shedrun.RecipePawl},
-			{"no worktree on this machine, a darn entry", boardengine.Task{Slug: "off-darn", Recipe: shedrun.RecipeDarn}, shedrun.RecipeDarn},
-			{"no worktree on this machine, an entry with no recipe", boardengine.Task{Slug: "off-plain"}, shedrun.RecipeTapestry},
+			{"a seed recording no recipe", boardengine.Task{Slug: "peer", Recipe: shedrun.RecipeDarn}, shedrun.RecipeTapestry},
+			{"no worktree on this machine", boardengine.Task{Slug: "ghost", Recipe: shedrun.RecipeDarn}, shedrun.RecipeDarn},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

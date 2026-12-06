@@ -20,8 +20,9 @@ type runsHubKey struct {
 	worked bool
 }
 
-// leftOutMemberSlugs are the batch members, after the leader and `three`, that the leave-out batch test leaves out.
-var leftOutMemberSlugs = []string{
+// plainPushRunSlugs are the run names that TestParentPush_PlainRunsOnThePrime takes its runs from.
+// They follow `one` and `three`.
+var plainPushRunSlugs = []string{
 	"ended", "foreign", "fixed", "ruled", "unjudged", "paused", "moved", "orphan", "homeless", "behind", "requested",
 }
 
@@ -30,17 +31,9 @@ var runsHubStartStates = []struct {
 	slugs  []string
 	worked bool
 }{
-	{[]string{"one"}, true},
-	{[]string{"one", "two"}, true},
-	{[]string{"one", "two", "three"}, true},
 	{[]string{"one", "two", "three", "four"}, true},
-	{[]string{"one", "three"}, true},
-	{[]string{"one", "paused", "moved", "decided", "five", "six"}, true},
-	{append([]string{"one", "three"}, leftOutMemberSlugs...), true},
-	{[]string{"one"}, false},
+	{append([]string{"one", "three"}, plainPushRunSlugs...), true},
 	{[]string{"one", "two"}, false},
-	{[]string{"one", "other"}, false},
-	{[]string{"one", "two", "three"}, false},
 }
 
 // runsHubRegistrations holds the one registration of each start state in runsHubStartStates.

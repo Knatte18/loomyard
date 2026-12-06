@@ -5,9 +5,11 @@ package loomcli
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -97,8 +99,52 @@ func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location 
 	seedLandingConfig(t, loc.AnchorPath(), "")
 	// stencilstore.Read hard-errors on a missing file,
 	// so the stencils the Spec closures read are seeded into the hub's stencils directory.
-	stencilkit.SeedInto(t, fabriclayout.StencilsDir(hub))
+	seedStencilCopies(t, fabriclayout.StencilsDir(hub))
 	return loc
+}
+
+// stencilTemplate holds the files a production stencil reconcile writes, read once per test binary.
+// The key is the path relative to the stencils directory.
+var stencilTemplate struct {
+	once  sync.Once
+	files map[string][]byte
+	err   error
+}
+
+// seedStencilCopies gives dir the files a production stencil reconcile writes.
+// The reconcile runs once per test binary, in the first caller's temporary directory, and the files are kept in memory.
+// Every later call writes those files into its own dir, so a test may rewrite its copy without touching another's.
+func seedStencilCopies(t *testing.T, dir string) {
+	t.Helper()
+	stencilTemplate.once.Do(func() {
+		source := t.TempDir()
+		stencilkit.SeedInto(t, source)
+		stencilTemplate.files = map[string][]byte{}
+		stencilTemplate.err = filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			rel, err := filepath.Rel(source, path)
+			if err != nil {
+				return err
+			}
+			content, err := os.ReadFile(path)
+			stencilTemplate.files[rel] = content
+			return err
+		})
+	})
+	if stencilTemplate.err != nil || len(stencilTemplate.files) == 0 {
+		t.Fatalf("read the seeded stencils = %d files, %v; want the files and nil", len(stencilTemplate.files), stencilTemplate.err)
+	}
+	for rel, content := range stencilTemplate.files {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
+		}
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
+		}
+	}
 }
 
 // hubLocationAt returns a Location whose anchor is anchorPath.

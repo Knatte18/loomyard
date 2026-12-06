@@ -5,6 +5,7 @@
 // It also drives the goto guard that refuses Ahead-Check once the code branch holds a commit of its own.
 // It drives Dependency-Await's drift re-capture after the merge, as far as Drift-Await counting it.
 // It drives the goto of a parked run and the start of a --resume-parked pass, driven by the dobby or not.
+// Each test shares one hub over its steps, which run in order and so are not parallel.
 // This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
 // so this file adds no TestMain.
 
@@ -119,6 +120,22 @@ func newAwaitHub(t *testing.T) *awaitHub {
 	}
 }
 
+// steps returns the function that runs one step of a test over the hub as a subtest, in order.
+// A step's failures name the subtest, and a failed step ends the test since the steps after it read what it left.
+// The hub's helpers fail through the subtest's own T while the step runs.
+func (a *awaitHub) steps(t *testing.T) func(name string, body func(t *testing.T)) {
+	return func(name string, body func(t *testing.T)) {
+		t.Helper()
+		if !t.Run(name, func(sub *testing.T) {
+			a.t = sub
+			defer func() { a.t = t }()
+			body(sub)
+		}) {
+			t.FailNow()
+		}
+	}
+}
+
 // row builds the named row in phase through the DependencyAwait registry entry, over the run's real deps.
 func (a *awaitHub) row(name, phase string) shedengine.ShedProducer {
 	a.t.Helper()
@@ -208,20 +225,48 @@ func (a *awaitHub) mergeRecordPath() string {
 	return landingshed.MergeRecordPath(loomengine.LoomScratchDir(a.location))
 }
 
+// forkFromUnpushedParentCommit commits on the local parent branch without a push and fast-forwards the task to it.
+// It returns that commit.
+func (a *awaitHub) forkFromUnpushedParentCommit() string {
+	a.t.Helper()
+	tip := gitkit.CommitFile(a.t, a.h.PrimeWorktree(), "unpushed.txt", "unpushed\n", "a commit origin lacks")
+	gitkit.Git(a.t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "merge", "-q", "--ff-only", a.parentBranch)
+	return tip
+}
+
+// returnCodeBranchesTo moves the task branch and the local parent branch back to rev and removes the dirt file.
+// Each refusal step arranges work of its own over the hub and calls this to leave the hub as it found it.
+func (a *awaitHub) returnCodeBranchesTo(rev string) {
+	a.t.Helper()
+	if err := os.Remove(filepath.Join(a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "dirt.txt")); err != nil && !os.IsNotExist(err) {
+		a.t.Fatalf("remove the uncommitted file: %v", err)
+	}
+	gitkit.Git(a.t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "reset", "-q", "--hard", rev)
+	gitkit.Git(a.t, a.h.PrimeWorktree(), "reset", "-q", "--hard", rev)
+}
+
 // TestAheadAwait_OverRealHub drives the rows on the DependencyAwait engine from a wait verdict to a settled record.
 // A wait verdict parks with its mark committed once.
-// It merges the parent's upstream tip once the dependency lands, with the local parent branch behind origin.
+// Once the dependency lands, a merge of the task's own work is refused for each kind of work, leaving the hub untouched.
+// The goto guard reads the code branch while it holds a commit of its own.
+// The row then merges the parent's upstream tip, with the local parent branch behind origin.
 // The capture's branch point is then the merged tip, which Drift-Baseline's capture check admits.
 // A later Dependency-Await on the settled record merges nothing again.
-// The subtests share one hub in order, so they are not parallel.
+// The start of a --resume-parked pass ends the flow.
 func TestAheadAwait_OverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	a := newAwaitHub(t)
+	step := a.steps(t)
 	aheadAwait := a.row(loomshed.NameAheadAwait, loomshed.DependencyAwaitBeforePlan)
+	guardCLI := &loomCLI{
+		location:       a.location,
+		parentCodeDirt: func() (string, []string, bool, error) { return "", nil, false, nil },
+	}
+	guard := guardCLI.settledGuard()
 
-	t.Run("no record, then an ahead verdict, is Done at once with nothing committed", func(t *testing.T) {
+	step("no record, then an ahead verdict, is Done at once with nothing committed", func(t *testing.T) {
 		before := a.recordsHead()
 		if outcome, _ := a.call(aheadAwait); outcome != shedengine.Done {
 			t.Errorf("Call() with no record = %v; want Done", outcome)
@@ -237,7 +282,10 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 
 	a.seedRecord(loomshed.AheadVerdictWait)
 	var parkCommit string
-	t.Run("a wait verdict parks with its mark committed once", func(t *testing.T) {
+	step("a wait verdict parks with its mark committed once", func(t *testing.T) {
+		if refusal, err := guard(loomshed.NameAheadCheck); refusal != "" || err != nil {
+			t.Errorf("guard(Ahead-Check) with no own commit = %q, %v; want admitted", refusal, err)
+		}
 		if outcome, _ := a.call(aheadAwait); outcome != shedengine.Yield {
 			t.Fatalf("Call() = %v; want Yield", outcome)
 		}
@@ -259,7 +307,93 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 	landed := gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "landed.txt", "landed\n", "the dependency landed")
 	a.land()
 
-	t.Run("once the dependency lands it merges the upstream tip and settles", func(t *testing.T) {
+	// Each refusal names its kind of work and its way forward.
+	// Each leaves the task head, the merge record and the plan-ahead record's merge marks untouched.
+	refusals := []struct {
+		name string
+		// arrange leaves the task holding work of its own.
+		// It returns the substrings of the reason that only the arranged hub gives.
+		arrange func() []string
+		want    []string
+	}{
+		{
+			name: "an uncommitted file in the task worktree",
+			arrange: func() []string {
+				path := filepath.Join(a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "dirt.txt")
+				if err := os.WriteFile(path, []byte("dirt\n"), 0o644); err != nil {
+					a.t.Fatalf("write the uncommitted file: %v", err)
+				}
+				return nil
+			},
+			want: []string{"uncommitted changes before the merge-in", "dirt.txt", "remove them from the task worktree", "lym loom resume"},
+		},
+		{
+			name: "a commit of the task branch, which the goto guard reads as well",
+			arrange: func() []string {
+				gitkit.CommitFile(a.t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "own.txt", "own\n", "the task's own work")
+				refusal, err := guard(loomshed.NameAheadCheck)
+				if err != nil || !strings.Contains(refusal, "lym loom goto --to "+loomshed.NamePlanWrite) || !strings.Contains(refusal, "lym loom resume") {
+					a.t.Errorf("guard(Ahead-Check) with an own commit = %q, %v; want a refusal naming the goto to %s and the resume", refusal, err, loomshed.NamePlanWrite)
+				}
+				if refusal, err := guard(loomshed.NamePlanWrite); refusal != "" || err != nil {
+					a.t.Errorf("guard(Plan-Write) = %q, %v; want admitted", refusal, err)
+				}
+				return nil
+			},
+			want: []string{"which parent branch", "move them off the task branch", "lym loom resume"},
+		},
+		{
+			name: "a hand commit of the local parent",
+			arrange: func() []string {
+				a.forkFromUnpushedParentCommit()
+				return nil
+			},
+			want: []string{"which its upstream lacks", "push those commits of parent branch", "lym loom resume"},
+		},
+		{
+			name: "an owed landing with a failed push record",
+			arrange: func() []string {
+				tip := a.forkFromUnpushedParentCommit()
+				now := time.Now()
+				landing := pushledger.Landing{Run: "landed-run", Tip: tip, ParentBranch: a.parentBranch, At: now}
+				if err := runpusher.RecordLanding(runpusher.LandingTarget(a.h.Location), landing, now); err != nil {
+					a.t.Fatalf("record the owed landing: %v", err)
+				}
+				failure := fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: a.h.PrimeWorktree(), Branch: a.parentBranch, Prime: true, Class: fabriclayout.PushFailureTransport}
+				if err := fabricengine.RecordPushFailure(a.h.Path, failure, now); err != nil {
+					a.t.Fatalf("record the failed push: %v", err)
+				}
+				return []string{fabricengine.FailedPushWayForward(failure)}
+			},
+			want: []string{"forked from the owed landing", "lym loom resume"},
+		},
+	}
+	for _, tt := range refusals {
+		step("a merge is refused over "+tt.name, func(t *testing.T) {
+			arranged := tt.arrange()
+			head := a.taskHead()
+
+			outcome, pointer := a.call(a.row(loomshed.NameAheadAwait, loomshed.DependencyAwaitBeforePlan))
+
+			if outcome != shedengine.Stuck {
+				t.Fatalf("Call() = %v; want Stuck", outcome)
+			}
+			for _, want := range append(arranged, tt.want...) {
+				if !strings.Contains(pointer.Reason, want) {
+					t.Errorf("Stuck reason = %q; want it to hold %q", pointer.Reason, want)
+				}
+			}
+			if record := a.record(); record.MergedTip != "" || record.Merged || record.Settled || a.taskHead() != head {
+				t.Errorf("plan-ahead record = %+v at task head %s; want no merge marks at %s", record, a.taskHead(), head)
+			}
+			if _, err := os.Stat(a.mergeRecordPath()); !os.IsNotExist(err) {
+				t.Errorf("stat the merge record = %v; want none written", err)
+			}
+			a.returnCodeBranchesTo(forkPoint)
+		})
+	}
+
+	step("once the dependency lands it merges the upstream tip and settles", func(t *testing.T) {
 		if outcome, pointer := a.call(aheadAwait); outcome != shedengine.Done {
 			t.Fatalf("Call() = %v (%s); want Done", outcome, pointer.Reason)
 		}
@@ -297,7 +431,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("the branch point is the merged tip, which the capture check admits", func(t *testing.T) {
+	step("the branch point is the merged tip, which the capture check admits", func(t *testing.T) {
 		base, err := pairMergeBase(a.location)()
 		if err != nil || base != landed {
 			t.Fatalf("pairMergeBase() = %s, %v; want the merged tip %s", base, err, landed)
@@ -308,14 +442,14 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("the goto guard admits Ahead-Check over the merged upstream commits", func(t *testing.T) {
+	step("the goto guard admits Ahead-Check over the merged upstream commits", func(t *testing.T) {
 		refusal, err := aheadCheckGotoGuard(codeBranchHoldsOwnCommit(a.location))(loomshed.NameAheadCheck)
 		if refusal != "" || err != nil {
 			t.Errorf("guard(Ahead-Check) after the merge = %q, %v; want admitted", refusal, err)
 		}
 	})
 
-	t.Run("a later Dependency-Await on the settled record merges nothing again", func(t *testing.T) {
+	step("a later Dependency-Await on the settled record merges nothing again", func(t *testing.T) {
 		before, _, err := landingshed.ReadMergeRecord(a.mergeRecordPath())
 		if err != nil {
 			t.Fatalf("ReadMergeRecord() error = %v", err)
@@ -329,62 +463,147 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 			t.Errorf("merge record = %+v, %v at head %s; want %+v unchanged at %s", after, err, a.taskHead(), before, head)
 		}
 	})
+
+	// The flag is the dobby's own.
+	// A run the dobby does not drive is refused naming the flag and the parked run's way forward,
+	// and the receiver does not set the park aside.
+	// A run the dobby drives sets the park aside; another machine owns it here, so the start ends at the next refusal.
+	resumeParked := []struct {
+		name             string
+		driven           bool
+		wantErr          []string
+		wantResumeParked bool
+	}{
+		{
+			name:    "a run the dobby does not drive is refused",
+			wantErr: []string{"--resume-parked is the dobby's own flag", "way forward: wait for the owner machine's dobby to resume it"},
+		},
+		{
+			name:             "a run the dobby drives sets the park aside",
+			driven:           true,
+			wantErr:          []string{`owned by machine "elsewhere"`},
+			wantResumeParked: true,
+		},
+	}
+	for _, tt := range resumeParked {
+		step("a start with --resume-parked: "+tt.name, func(t *testing.T) {
+			if tt.driven {
+				prime := a.prime()
+				geometry, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
+				if err != nil {
+					t.Fatalf("hubgeom.DobbyGeometry() error = %v", err)
+				}
+				if err := dobbyengine.UpdateState(geometry.StatePath, func(dobby *dobbyengine.State) error {
+					dobby.Runs = map[string]dobbyengine.RunState{seedSlug(a.location.WorktreeName): {}}
+					return nil
+				}); err != nil {
+					t.Fatalf("dobbyengine.UpdateState() error = %v", err)
+				}
+			}
+			c := &loomCLI{
+				location:  a.location,
+				runID:     shedrun.SelfRunID,
+				shedPaths: shedbuild.ShedPaths{StatusPath: shedrun.StatusFile(a.location, shedrun.SelfRunID)},
+				ownerOf: func(*lymcwd.Location, string) (ownerVerdict, error) {
+					return ownerVerdict{Owner: "elsewhere", Elsewhere: true}, nil
+				},
+			}
+			ctx, _ := clihelp.NewExitContext(context.Background())
+			var out bytes.Buffer
+			cmd := c.startCmd()
+			cmd.SetContext(ctx)
+			cmd.SetOut(&out)
+			if err := cmd.Flags().Set(shedrun.ResumeParkedFlag, "true"); err != nil {
+				t.Fatalf("set --%s: %v", shedrun.ResumeParkedFlag, err)
+			}
+
+			_ = cmd.RunE(cmd, nil)
+
+			var envelope struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+				t.Fatalf("decode envelope %q: %v", out.String(), err)
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(envelope.Error, want) {
+					t.Errorf("refusal error = %q; want it to carry %q", envelope.Error, want)
+				}
+			}
+			if c.resumeParked != tt.wantResumeParked {
+				t.Errorf("resumeParked = %v; want %v", c.resumeParked, tt.wantResumeParked)
+			}
+		})
+	}
 }
 
 // TestRecapture_OverRealHub drives the drift re-capture over the loom wiring.
 // It runs on the tree Dependency-Await's merge left, with the local parent branch behind origin.
 // The capture passes both through the detached child and in this process.
 // Drift-Await then counts it, since its head is HEAD.
+// The first merge runs over a merge record that holds an aligned tip, which the merge keeps beside its merged tip.
+// The steps share one hub in order, so they are not parallel.
 func TestRecapture_OverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	for _, tt := range []struct {
+	a := newAwaitHub(t)
+	step := a.steps(t)
+	driftFile := configengine.ConfigFile(a.h.BoardDir(), "drift")
+	if err := os.MkdirAll(filepath.Dir(driftFile), 0o755); err != nil {
+		t.Fatalf("make the config directory: %v", err)
+	}
+	driftYAML := "enabled: true\ncapture:\n  command: 'mkdir -p {baseline_dir} && echo ok > {baseline_dir}/profile.txt'\n  timeout_min: 1\n"
+	if err := os.WriteFile(driftFile, []byte(driftYAML), 0o644); err != nil {
+		t.Fatalf("write the drift config: %v", err)
+	}
+	if err := shedrun.WriteSeed(a.location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatalf("write the run's seed: %v", err)
+	}
+	statusPath, statusLockPath := shedrun.StatusFile(a.location, shedrun.SelfRunID), shedrun.StatusLock(a.location, shedrun.SelfRunID)
+	standAt := func(t *testing.T, row string) {
+		t.Helper()
+		status := shedengine.Status{CurrentProducer: row, State: shedengine.StateRunning}
+		if err := state.WriteJSON(statusPath, statusLockPath, status); err != nil {
+			t.Fatalf("write the run's status file: %v", err)
+		}
+	}
+	paths := driftengine.NewPaths(a.location.AnchorPath())
+	err := driftengine.UpdateScope(paths, func(driftengine.ScopeRecord, bool) (driftengine.ScopeRecord, error) {
+		return driftengine.ScopeRecord{Scope: driftengine.ScopeFull, Diff: driftengine.DiffLines}, nil
+	})
+	if err != nil {
+		t.Fatalf("write the scope record: %v", err)
+	}
+	localParent := gitkit.RevParse(t, a.h.PrimeWorktree(), "refs/heads/"+a.parentBranch)
+
+	for i, tt := range []struct {
 		name     string
 		detached bool
 	}{
 		{name: "through the detached child", detached: true},
 		{name: "in this process, once a detached start is refused breakaway"},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			a := newAwaitHub(t)
-			driftFile := configengine.ConfigFile(a.h.BoardDir(), "drift")
-			if err := os.MkdirAll(filepath.Dir(driftFile), 0o755); err != nil {
-				t.Fatalf("make the config directory: %v", err)
-			}
-			driftYAML := "enabled: true\ncapture:\n  command: 'mkdir -p {baseline_dir} && echo ok > {baseline_dir}/profile.txt'\n  timeout_min: 1\n"
-			if err := os.WriteFile(driftFile, []byte(driftYAML), 0o644); err != nil {
-				t.Fatalf("write the drift config: %v", err)
-			}
-			if err := shedrun.WriteSeed(a.location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverGo}); err != nil {
-				t.Fatalf("write the run's seed: %v", err)
-			}
-			statusPath, statusLockPath := shedrun.StatusFile(a.location, shedrun.SelfRunID), shedrun.StatusLock(a.location, shedrun.SelfRunID)
-			standAt := func(row string) {
-				t.Helper()
-				status := shedengine.Status{CurrentProducer: row, State: shedengine.StateRunning}
-				if err := state.WriteJSON(statusPath, statusLockPath, status); err != nil {
-					t.Fatalf("write the run's status file: %v", err)
+		step(tt.name, func(t *testing.T) {
+			standAt(t, loomshed.NameDependencyAwait)
+			if i == 0 {
+				if err := landingshed.WriteMergeRecord(a.mergeRecordPath(), landingshed.MergeRecord{AlignedTip: "earlier"}); err != nil {
+					t.Fatalf("WriteMergeRecord() error = %v", err)
 				}
 			}
-			standAt(loomshed.NameDependencyAwait)
-			paths := driftengine.NewPaths(a.location.AnchorPath())
-			err := driftengine.UpdateScope(paths, func(driftengine.ScopeRecord, bool) (driftengine.ScopeRecord, error) {
-				return driftengine.ScopeRecord{Scope: driftengine.ScopeFull, Diff: driftengine.DiffLines}, nil
-			})
-			if err != nil {
-				t.Fatalf("write the scope record: %v", err)
-			}
-
-			forkPoint := a.taskHead()
-			landed := gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "landed.txt", "landed\n", "the dependency landed")
+			landed := gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "landed"+string(rune('a'+i))+".txt", "landed\n", "the dependency landed")
 			tip, reason, err := landingshed.MergeParent(context.Background(), a.landing(), loomshed.NameDependencyAwait)
 			if tip != landed || reason != "" || err != nil {
 				t.Fatalf("MergeParent() = %q, %q, %v; want the tip %s", tip, reason, err, landed)
 			}
-			if local := gitkit.RevParse(t, a.h.PrimeWorktree(), "refs/heads/"+a.parentBranch); local != forkPoint {
-				t.Fatalf("local parent = %s; want it left behind origin at %s", local, forkPoint)
+			if local := gitkit.RevParse(t, a.h.PrimeWorktree(), "refs/heads/"+a.parentBranch); local != localParent {
+				t.Fatalf("local parent = %s; want it left behind origin at %s", local, localParent)
+			}
+			if i == 0 {
+				record, _, err := landingshed.ReadMergeRecord(a.mergeRecordPath())
+				if err != nil || record.AlignedTip != "earlier" || record.MergedTip != landed {
+					t.Errorf("merge record = %+v, %v; want the earlier aligned tip kept beside the merged tip %s", record, err, landed)
+				}
 			}
 
 			deps := driftDeps(a.location, statusPath, statusLockPath, driftTables{runID: shedrun.SelfRunID})
@@ -407,170 +626,12 @@ func TestRecapture_OverRealHub(t *testing.T) {
 			if err != nil || !found || capture.State != driftengine.CapturePassed || capture.Head != a.taskHead() || capture.Head != landed {
 				t.Errorf("capture record = %+v, %v, %v; want a pass at HEAD, the merged tip %s", capture, found, err, landed)
 			}
-			standAt(loomshed.NameDriftAwait)
+			standAt(t, loomshed.NameDriftAwait)
 			outcome, pointer, err := driftengine.NewDriftAwait(loomshed.NameDriftAwait, deps).Call(context.Background())
 			if err != nil || outcome != shedengine.Done {
 				t.Errorf("Drift-Await Call() = %v (%s), %v; want Done", outcome, pointer.Reason, err)
 			}
 		})
-	}
-}
-
-// TestMergeParent_KeepsTheEarlierAlignedTip drives the merge alone over a merge record that holds an aligned tip.
-func TestMergeParent_KeepsTheEarlierAlignedTip(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	a := newAwaitHub(t)
-	if err := landingshed.WriteMergeRecord(a.mergeRecordPath(), landingshed.MergeRecord{AlignedTip: "earlier"}); err != nil {
-		t.Fatalf("WriteMergeRecord() error = %v", err)
-	}
-	landed := gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "landed.txt", "landed\n", "the dependency landed")
-
-	tip, reason, err := landingshed.MergeParent(context.Background(), a.landing(), loomshed.NameAheadAwait)
-
-	if tip != landed || reason != "" || err != nil {
-		t.Fatalf("MergeParent() = %q, %q, %v; want the tip %s", tip, reason, err, landed)
-	}
-	record, _, err := landingshed.ReadMergeRecord(a.mergeRecordPath())
-	if err != nil || record.AlignedTip != "earlier" || record.MergedTip != landed {
-		t.Errorf("merge record = %+v, %v; want the earlier aligned tip kept beside the merged tip %s", record, err, landed)
-	}
-}
-
-// TestAheadAwait_RefusesAMergeOfTheTasksOwnWork drives the refusals of a merge of the task's own work.
-// Each is a task head that is not an ancestor of the parent's upstream tip, or a task worktree with uncommitted changes.
-// Each refusal names its kind of work and its way forward.
-// Each refusal leaves the task head, the merge record and the plan-ahead record's merge marks untouched.
-func TestAheadAwait_RefusesAMergeOfTheTasksOwnWork(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// arrange leaves the task holding work of its own.
-		// It returns the substrings of the reason that only the arranged hub gives.
-		arrange func(a *awaitHub) []string
-		want    []string
-	}{
-		{
-			name: "a commit of the task branch",
-			arrange: func(a *awaitHub) []string {
-				gitkit.CommitFile(a.t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "own.txt", "own\n", "the task's own work")
-				return nil
-			},
-			want: []string{"which parent branch", "move them off the task branch", "lym loom resume"},
-		},
-		{
-			name: "an owed landing with a failed push record",
-			arrange: func(a *awaitHub) []string {
-				tip := a.forkFromUnpushedParentCommit()
-				now := time.Now()
-				landing := pushledger.Landing{Run: "landed-run", Tip: tip, ParentBranch: a.parentBranch, At: now}
-				if err := runpusher.RecordLanding(runpusher.LandingTarget(a.h.Location), landing, now); err != nil {
-					a.t.Fatalf("record the owed landing: %v", err)
-				}
-				failure := fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: a.h.PrimeWorktree(), Branch: a.parentBranch, Prime: true, Class: fabriclayout.PushFailureTransport}
-				if err := fabricengine.RecordPushFailure(a.h.Path, failure, now); err != nil {
-					a.t.Fatalf("record the failed push: %v", err)
-				}
-				return []string{fabricengine.FailedPushWayForward(failure)}
-			},
-			want: []string{"forked from the owed landing", "lym loom resume"},
-		},
-		{
-			name: "a hand commit of the local parent",
-			arrange: func(a *awaitHub) []string {
-				a.forkFromUnpushedParentCommit()
-				return nil
-			},
-			want: []string{"which its upstream lacks", "push those commits of parent branch", "lym loom resume"},
-		},
-		{
-			name: "a commit of the task branch over a hand commit of the local parent",
-			arrange: func(a *awaitHub) []string {
-				a.forkFromUnpushedParentCommit()
-				gitkit.CommitFile(a.t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "own.txt", "own\n", "the task's own work")
-				return nil
-			},
-			want: []string{"move them off the task branch", "which its upstream lacks", "push those commits of parent branch"},
-		},
-		{
-			name: "an uncommitted file in the task worktree",
-			arrange: func(a *awaitHub) []string {
-				path := filepath.Join(a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "dirt.txt")
-				if err := os.WriteFile(path, []byte("dirt\n"), 0o644); err != nil {
-					a.t.Fatalf("write the uncommitted file: %v", err)
-				}
-				return nil
-			},
-			want: []string{"uncommitted changes before the merge-in", "dirt.txt", "remove them from the task worktree", "lym loom resume"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			a := newAwaitHub(t)
-			a.seedRecord(loomshed.AheadVerdictWait)
-			a.land()
-			arranged := tt.arrange(a)
-			gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "landed.txt", "landed\n", "the dependency landed")
-			head := a.taskHead()
-
-			outcome, pointer := a.call(a.row(loomshed.NameAheadAwait, loomshed.DependencyAwaitBeforePlan))
-
-			if outcome != shedengine.Stuck {
-				t.Fatalf("Call() = %v; want Stuck", outcome)
-			}
-			for _, want := range append(arranged, tt.want...) {
-				if !strings.Contains(pointer.Reason, want) {
-					t.Errorf("Stuck reason = %q; want it to hold %q", pointer.Reason, want)
-				}
-			}
-			if record := a.record(); record.MergedTip != "" || record.Merged || record.Settled || a.taskHead() != head {
-				t.Errorf("plan-ahead record = %+v at task head %s; want no merge marks at %s", record, a.taskHead(), head)
-			}
-			if _, err := os.Stat(a.mergeRecordPath()); !os.IsNotExist(err) {
-				t.Errorf("stat the merge record = %v; want none written", err)
-			}
-		})
-	}
-}
-
-// forkFromUnpushedParentCommit commits on the local parent branch without a push and fast-forwards the task to it.
-// It returns that commit.
-func (a *awaitHub) forkFromUnpushedParentCommit() string {
-	a.t.Helper()
-	tip := gitkit.CommitFile(a.t, a.h.PrimeWorktree(), "unpushed.txt", "unpushed\n", "a commit origin lacks")
-	gitkit.Git(a.t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "merge", "-q", "--ff-only", a.parentBranch)
-	return tip
-}
-
-// TestAheadCheckGotoGuard_RefusesOnceTheCodeBranchHoldsItsOwnCommit drives the run's whole goto guard.
-// The guard reads the run's real code branch.
-// A branch with no commit of its own admits a goto to Ahead-Check; one with a commit refuses it, naming the way forward.
-// A goto to any other row is admitted either way.
-func TestAheadCheckGotoGuard_RefusesOnceTheCodeBranchHoldsItsOwnCommit(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	a := newAwaitHub(t)
-	c := &loomCLI{
-		location:       a.location,
-		parentCodeDirt: func() (string, []string, bool, error) { return "", nil, false, nil },
-	}
-	guard := c.settledGuard()
-
-	if refusal, err := guard(loomshed.NameAheadCheck); refusal != "" || err != nil {
-		t.Errorf("guard(Ahead-Check) with no own commit = %q, %v; want admitted", refusal, err)
-	}
-	gitkit.CommitFile(t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), filepath.Join("own.txt"), "own\n", "the task's own work")
-	refusal, err := guard(loomshed.NameAheadCheck)
-	if err != nil || !strings.Contains(refusal, "lym loom goto --to "+loomshed.NamePlanWrite) || !strings.Contains(refusal, "lym loom resume") {
-		t.Errorf("guard(Ahead-Check) with an own commit = %q, %v; want a refusal naming the goto to %s and the resume", refusal, err, loomshed.NamePlanWrite)
-	}
-	if refusal, err := guard(loomshed.NamePlanWrite); refusal != "" || err != nil {
-		t.Errorf("guard(Plan-Write) = %q, %v; want admitted", refusal, err)
 	}
 }
 
@@ -672,6 +733,8 @@ func (a *awaitHub) committedRecord() loomshed.PlanAheadRecord {
 // A running run with no park mark, and a parked one whose driver lock or batten run lock is held, are refused as running.
 // A clear that fails on a plan-ahead record that does not decode fails the goto with the move already written.
 // Its way forward names the record's path and a goto to Ahead-Check after the record's removal, never the same goto.
+// The cases run in order over one hub, each starting from a committed record with no park mark and no merged tip;
+// the case that corrupts the working record is last.
 func TestParkedGoto_OverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -840,34 +903,18 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantParked: loomshed.NameAheadAwait,
 		},
 	}
+	a := newAwaitHub(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			a := newAwaitHub(t)
-			c := &loomCLI{
-				location: a.location,
-				runID:    shedrun.SelfRunID,
-				recipe:   shedrun.RecipeArras,
-				shedPaths: shedbuild.ShedPaths{
-					StatusPath:     shedrun.StatusFile(a.location, shedrun.SelfRunID),
-					StatusLockPath: shedrun.StatusLock(a.location, shedrun.SelfRunID),
-					LockPath:       shedrun.RunLock(a.location, shedrun.SelfRunID),
-				},
-				parentCodeDirt: func() (string, []string, bool, error) { return "", nil, false, nil },
-				endFixers:      func() error { return nil },
-				retireRuns:     func() (int, error) { return 0, nil },
-			}
-			if err := c.loadRouting(); err != nil {
-				t.Fatalf("loadRouting() error = %v", err)
-			}
+			a.t = t
+			defer func() { a.t = nil }()
+			a.commitParkedRecord("", "")
+			c := a.gotoCLI()
 			from := tt.from
 			if from == "" {
 				from = shedengine.StateRunning
 			}
-			status := shedengine.Status{CurrentProducer: tt.row, State: from}
-			if err := state.WriteJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, status); err != nil {
-				t.Fatalf("write the run's status file: %v", err)
-			}
+			a.writeStatus(tt.row, from)
 			tt.arrange(a)
 			spec := c.specFor("goto")
 			admitted := spec.GotoAdmitted
@@ -893,9 +940,9 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 					t.Errorf("RunGoto() error = %v; want it to carry %q", err, want)
 				}
 			}
-			moved, _, readErr := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
-			if readErr != nil || moved.State != tt.wantState || moved.CurrentProducer != tt.target {
-				t.Errorf("status = %q at %q, %v; want %q at %q", moved.State, moved.CurrentProducer, readErr, tt.wantState, tt.target)
+			moved := a.readStatus()
+			if moved.State != tt.wantState || moved.CurrentProducer != tt.target {
+				t.Errorf("status = %q at %q; want %q at %q", moved.State, moved.CurrentProducer, tt.wantState, tt.target)
 			}
 			committed := a.committedRecord()
 			if committed.Parked != tt.wantParked || committed.Merged != tt.wantMerged || committed.Settled != tt.wantSettled {
@@ -911,86 +958,6 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 				if err != nil || !strings.Contains(string(data), tt.wantKept) {
 					t.Errorf("committed record = %s, %v; want it to keep %q", data, err, tt.wantKept)
 				}
-			}
-		})
-	}
-}
-
-// TestStart_ResumeParkedSetsTheParkAsideOnlyForADrivenRun drives `lym loom start --resume-parked`.
-// The flag is the dobby's own.
-// A run the dobby does not drive is refused naming the flag and the parked run's way forward,
-// and the receiver does not set the park aside.
-// A run the dobby drives sets the park aside; another machine owns it here, so the start ends at the next refusal.
-func TestStart_ResumeParkedSetsTheParkAsideOnlyForADrivenRun(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	tests := []struct {
-		name             string
-		driven           bool
-		wantErr          []string
-		wantResumeParked bool
-	}{
-		{
-			name:    "a run the dobby does not drive is refused",
-			wantErr: []string{"--resume-parked is the dobby's own flag", "way forward: wait for the owner machine's dobby to resume it"},
-		},
-		{
-			name:             "a run the dobby drives sets the park aside",
-			driven:           true,
-			wantErr:          []string{`owned by machine "elsewhere"`},
-			wantResumeParked: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			a := newAwaitHub(t)
-			if tt.driven {
-				prime := a.prime()
-				geometry, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
-				if err != nil {
-					t.Fatalf("hubgeom.DobbyGeometry() error = %v", err)
-				}
-				if err := dobbyengine.UpdateState(geometry.StatePath, func(dobby *dobbyengine.State) error {
-					dobby.Runs = map[string]dobbyengine.RunState{seedSlug(a.location.WorktreeName): {}}
-					return nil
-				}); err != nil {
-					t.Fatalf("dobbyengine.UpdateState() error = %v", err)
-				}
-			}
-			c := &loomCLI{
-				location:  a.location,
-				runID:     shedrun.SelfRunID,
-				shedPaths: shedbuild.ShedPaths{StatusPath: shedrun.StatusFile(a.location, shedrun.SelfRunID)},
-				ownerOf: func(*lymcwd.Location, string) (ownerVerdict, error) {
-					return ownerVerdict{Owner: "elsewhere", Elsewhere: true}, nil
-				},
-			}
-			ctx, _ := clihelp.NewExitContext(context.Background())
-			var out bytes.Buffer
-			cmd := c.startCmd()
-			cmd.SetContext(ctx)
-			cmd.SetOut(&out)
-			if err := cmd.Flags().Set(shedrun.ResumeParkedFlag, "true"); err != nil {
-				t.Fatalf("set --%s: %v", shedrun.ResumeParkedFlag, err)
-			}
-
-			_ = cmd.RunE(cmd, nil)
-
-			var envelope struct {
-				Error string `json:"error"`
-			}
-			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-				t.Fatalf("decode envelope %q: %v", out.String(), err)
-			}
-			for _, want := range tt.wantErr {
-				if !strings.Contains(envelope.Error, want) {
-					t.Errorf("refusal error = %q; want it to carry %q", envelope.Error, want)
-				}
-			}
-			if c.resumeParked != tt.wantResumeParked {
-				t.Errorf("resumeParked = %v; want %v", c.resumeParked, tt.wantResumeParked)
 			}
 		})
 	}

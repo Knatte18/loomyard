@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -121,7 +122,14 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 	driver := resolveSeedDriver(existingSeed, seedFound, sheddriver.ResolveDriverKind(shedConfig, sheddriver.Override{}))
 	if err := shedrun.WriteSeed(c.location, shedrun.SelfRunID, loomSeedFor(seedRecipe, parent, driver)); err != nil {
 		if errors.Is(err, shedrun.ErrDisagreeingSeed) {
-			err = disagreeingSeedRefusal(shedrun.SeedFile(c.location, shedrun.SelfRunID), existingSeed, parent)
+			err = loomcore.DisagreeingSeedRefusal(shedrun.ErrDisagreeingSeed, loomcore.DisagreeingSeed{
+				SeedPath:    shedrun.SeedFile(c.location, shedrun.SelfRunID),
+				Recipe:      existingSeed.Recipe,
+				Driver:      existingSeed.Driver,
+				Params:      existingSeed.Params,
+				Parent:      parent,
+				ParentParam: loomshed.SeedParentParam,
+			})
 		}
 		return "", "", bootstrapStageSeed, err
 	}
@@ -259,16 +267,6 @@ func runUsageRecord(recipe string, entry boardengine.Task, found bool, defaultPr
 	return record
 }
 
-// disagreeingSeedRefusal renders the refusal for an existing seed at seedPath.
-// The seed's recipe, driver or params differ from what the bootstrap writes for the recorded parent.
-// It wraps shedrun.ErrDisagreeingSeed.
-// Its way forward clears the one file and re-seeds with the existing recipe, driver and recorded parent.
-// Following it therefore cannot loop on the same refusal.
-func disagreeingSeedRefusal(seedPath string, existing shedrun.Seed, parent string) error {
-	return fmt.Errorf("%w: loom: the seed at %s records recipe %q, driver %q and params %v, which disagree with the recorded parent branch %q; way forward: rm '%s', then lym shed seed self --recipe %s --driver %s --param %s=%s",
-		shedrun.ErrDisagreeingSeed, seedPath, existing.Recipe, existing.Driver, existing.Params, parent, seedPath, existing.Recipe, existing.Driver, loomshed.SeedParentParam, parent)
-}
-
 // refuseMissingStoredRecord refuses the first start of the run of slug when a needed stored record is missing.
 // It is missing when the recipe builds only from a stored decision record and the board entry holds none.
 // An entry the board lacks holds none, so it is refused too.
@@ -276,29 +274,24 @@ func disagreeingSeedRefusal(seedPath string, existing shedrun.Seed, parent strin
 // A recipe that writes a record of its own passes too.
 // driver and parent are the run's recorded driver and parent branch, which the re-seed of the way forward keeps.
 func (c *loomCLI) refuseMissingStoredRecord(slug, recipe, driver, parent string) error {
-	const wayForward = "way forward: fix the cause it names, then run the verb again"
-	if _, err := os.Stat(c.shedPaths.StatusPath); !errors.Is(err, fs.ErrNotExist) {
+	facts := loomcore.StoredRecordFacts{
+		NoRecordRefusal: noStoredRecordStartRefusal(slug, shedrun.SeedFile(c.location, shedrun.SelfRunID), driver, parent),
+	}
+	_, statErr := os.Stat(c.shedPaths.StatusPath)
+	facts.StatusExists = statErr == nil
+	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+		facts.StatusProbeErr = statErr
+	}
+	facts.NeedsRecord, facts.NeedsRecordErr = loomrecipe.NeedsStoredRecord(recipe)
+	if facts.ReadsBoard() {
+		board, err := boardengine.OpenHub(c.location.HubPath)
 		if err != nil {
-			return fmt.Errorf("loom: probe the run's status file: %w; %s", err, wayForward)
+			facts.BoardOpenErr = err
+		} else {
+			_, facts.RecordFound, facts.RecordReadErr = board.DecisionRecord(slug)
 		}
-		return nil
 	}
-	needs, err := loomrecipe.NeedsStoredRecord(recipe)
-	if err != nil || !needs {
-		return err
-	}
-	board, err := boardengine.OpenHub(c.location.HubPath)
-	if err != nil {
-		return fmt.Errorf("loom: open the board to read the entry's stored decision record: %w; %s", err, wayForward)
-	}
-	_, found, err := board.DecisionRecord(slug)
-	if err != nil {
-		return fmt.Errorf("loom: read the entry's stored decision record: %w; %s", err, wayForward)
-	}
-	if found {
-		return nil
-	}
-	return noStoredRecordStartRefusal(slug, shedrun.SeedFile(c.location, shedrun.SelfRunID), driver, parent)
+	return loomcore.StoredRecordStartRefusal(facts)
 }
 
 // noStoredRecordStartRefusal renders the refusal of a first start that lacks a stored record.

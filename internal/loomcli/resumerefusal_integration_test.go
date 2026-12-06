@@ -1,19 +1,19 @@
-// smoke_resumearming_test.go pins what `loom resume` does past the reed config load, after a hub reconcile.
-// It runs on a hub whose reed config is good and whose tmux key is registered with the kit.
-// The reconcile half refuses at reed's config load before any server could start.
-// The integration tier pins it.
+// resumerefusal_integration_test.go pins what `loom resume` does past the reed config load, after a hub reconcile.
+// It runs git and the built lym but no tmux server: a resume with no live driver refuses before it brings reed up.
+// The reconcile half, which refuses at reed's config load, is pinned by TestLoomVerbsOverABadReedPair.
 
 package loomcli
 
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -22,14 +22,13 @@ import (
 // It then gets past the reed config load.
 // The stamp exists afterwards, and the verb reaches the run's own state.
 // It refuses over the missing driver with the way forward, never over a config.
-// A refused resume brings no reed session up, so reed reports no session on the registered hub key.
+// A refused resume brings no reed session up, so reed's state file for the pair is never written.
 func TestLoomResumeReconcilesThenRefusesWithoutLiveDriver(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
+	tiergate.Require(t, 1)
 	t.Parallel()
 	exe := lymbin.Build(t)
 	_, loc, worktree, slug := newWiredPairFixture(t)
-	registerBootstrapTeardown(t, loc, worktree)
+	waitForFixtureProcessesToExit(t, fixtureProcessPatience)
 	seedGoDriverRun(t, loc)
 	seedAndCommitStatus(t, loc, slug)
 	deleteBoardLensesDefault(t, loc)
@@ -49,7 +48,8 @@ func TestLoomResumeReconcilesThenRefusesWithoutLiveDriver(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reed geometry: %v", err)
 	}
-	if _, statusErr := probeReedEngine(t, loc).Status(); !errors.Is(statusErr, reedengine.ErrNoSession) {
-		t.Errorf("reed status on key %q after loom resume = %v; want reed's no-session refusal: a refused resume never brings reed up", reedGeom.SocketKey, statusErr)
+	reedStatePath := filepath.Join(reedGeom.AnchorPath, lymdirs.DotLymDirName, "reed.json")
+	if _, statErr := os.Stat(reedStatePath); !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("reed state file %s after loom resume: stat error = %v; want it absent: a refused resume never brings reed up", reedStatePath, statErr)
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -302,61 +303,14 @@ func TestWire_DarnRecipe(t *testing.T) {
 		}
 	})
 
-	t.Run("the writer's prompt drops its gate runs only for a pair run whose gate_fixer holds a model-spec", func(t *testing.T) {
+	t.Run("the writer's Step 4 list follows the hub's gate config, its fixer and its pair slug", func(t *testing.T) {
 		t.Parallel()
 
+		// The writer's prompt drops its gate runs only for a pair run whose gate_fixer holds a model-spec.
 		const (
 			gatedNoGateStep = "3. Run no `lym gate test` yourself"
 			ungatedTestStep = "3. Test with `lym gate test` after the last edit of each commit"
 		)
-		tests := []struct {
-			name      string
-			pair      bool
-			gateFixer string
-			wantGated bool
-		}{
-			{name: "pair slug and a fixer", pair: true, gateFixer: "sonnet[medium]", wantGated: true},
-			{name: "pair slug and an empty fixer", pair: true, gateFixer: ""},
-			{name: "no pair slug and a fixer", pair: false, gateFixer: "sonnet[medium]"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				loc := hubLocation(t, "pair", ".")
-				seedDarnHubConfig(t, loc.HubPath, "3", "gate_fixer: sonnet[medium]", fmt.Sprintf("gate_fixer: %q", tt.gateFixer))
-				writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
-				if tt.pair {
-					recordPath := fabricengine.OriginRecordPath(loc)
-					if err := os.MkdirAll(filepath.Dir(recordPath), 0o755); err != nil {
-						t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(recordPath), err)
-					}
-					if err := os.WriteFile(recordPath, []byte("{}"), 0o644); err != nil {
-						t.Fatalf("WriteFile(%q) = %v; want nil", recordPath, err)
-					}
-				}
-				c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
-				if err := c.wire(loc, loc.AnchorPath()); err != nil {
-					t.Fatalf("wire() = %v; want nil", err)
-				}
-				table, err := c.env.DarnTable(loomshed.DarnTold{})
-				if err != nil {
-					t.Fatalf("c.env.DarnTable() = _, %v; want nil", err)
-				}
-				step := table.Values["make_change"]
-				wantStep, absentStep := ungatedTestStep, gatedNoGateStep
-				if tt.wantGated {
-					wantStep, absentStep = gatedNoGateStep, ungatedTestStep
-				}
-				if !strings.Contains(step, wantStep) || strings.Contains(step, absentStep) {
-					t.Errorf("Step 4 list = %q; want it to hold %q and not %q", step, wantStep, absentStep)
-				}
-			})
-		}
-	})
-
-	t.Run("the writer's measuring call follows the hub's gate config", func(t *testing.T) {
-		t.Parallel()
-
 		tests := []struct {
 			name       string
 			gateConfig string
@@ -364,14 +318,27 @@ func TestWire_DarnRecipe(t *testing.T) {
 			fixerOff bool
 			// omitGateConfig leaves the hub with no gate.yaml.
 			omitGateConfig bool
-			wantCall       string
+			// omitOriginRecord leaves the run with no pair slug.
+			omitOriginRecord bool
+			// wantInStep and wantNotInStep are texts the Step 4 list holds and lacks.
+			wantInStep    []string
+			wantNotInStep []string
 			// wantErr is a part of the error the table build fails with, empty for a table that builds.
 			wantErr string
 		}{
 			{
-				name:       "a darn-write tier that takes no {args} still builds the table of an ungated writer",
-				gateConfig: strings.Replace(gateConfigWithTwoTiers(), `  tier0: {command: "go test -json {targets} {args}"`, `  tier0: {command: "go test -json {targets}"`, 1),
-				fixerOff:   true,
+				name:          "a darn-write tier that takes no {args} still builds the table of an ungated writer",
+				gateConfig:    strings.Replace(gateConfigWithTwoTiers(), `  tier0: {command: "go test -json {targets} {args}"`, `  tier0: {command: "go test -json {targets}"`, 1),
+				fixerOff:      true,
+				wantInStep:    []string{ungatedTestStep},
+				wantNotInStep: []string{gatedNoGateStep},
+			},
+			{
+				name:             "a run with no pair slug and a fixer stays ungated",
+				gateConfig:       gateConfigWithTwoTiers(),
+				omitOriginRecord: true,
+				wantInStep:       []string{ungatedTestStep},
+				wantNotInStep:    []string{gatedNoGateStep},
 			},
 			{
 				name:           "an absent gate.yaml fails the table of a gated writer",
@@ -384,14 +351,15 @@ func TestWire_DarnRecipe(t *testing.T) {
 				wantErr:    "gates.darn-write lists tier0, whose command holds no {args}",
 			},
 			{
-				name:       "a darn-write tier that takes targets names the target",
-				gateConfig: gateConfigWithTwoTiers(),
-				wantCall:   "lym gate test --gate darn-write <its package or test project> -- <args>",
+				name:          "a darn-write tier that takes targets names the target, and a pair run with a fixer drops its own gate runs",
+				gateConfig:    gateConfigWithTwoTiers(),
+				wantInStep:    []string{"`lym gate test --gate darn-write <its package or test project> -- <args>`", gatedNoGateStep},
+				wantNotInStep: []string{ungatedTestStep},
 			},
 			{
 				name:       "a darn-write tier that takes no targets names none",
 				gateConfig: strings.Replace(gateConfigWithTwoTiers(), `  tier0: {command: "go test -json {targets} {args}"`, `  tier0: {command: "dotnet test All.sln {args}"`, 1),
-				wantCall:   "lym gate test --gate darn-write -- <args>",
+				wantInStep: []string{"`lym gate test --gate darn-write -- <args>`"},
 			},
 			{
 				name:       "a darn-write key that lists an undeclared tier fails the table",
@@ -411,12 +379,14 @@ func TestWire_DarnRecipe(t *testing.T) {
 				if !tt.omitGateConfig {
 					writeHubGateConfig(t, loc.HubPath, tt.gateConfig)
 				}
-				recordPath := fabricengine.OriginRecordPath(loc)
-				if err := os.MkdirAll(filepath.Dir(recordPath), 0o755); err != nil {
-					t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(recordPath), err)
-				}
-				if err := os.WriteFile(recordPath, []byte("{}"), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", recordPath, err)
+				if !tt.omitOriginRecord {
+					recordPath := fabricengine.OriginRecordPath(loc)
+					if err := os.MkdirAll(filepath.Dir(recordPath), 0o755); err != nil {
+						t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(recordPath), err)
+					}
+					if err := os.WriteFile(recordPath, []byte("{}"), 0o644); err != nil {
+						t.Fatalf("WriteFile(%q) = %v; want nil", recordPath, err)
+					}
 				}
 				c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 				if err := c.wire(loc, loc.AnchorPath()); err != nil {
@@ -435,14 +405,15 @@ func TestWire_DarnRecipe(t *testing.T) {
 					t.Fatalf("c.env.DarnTable() = _, %v; want nil", err)
 				}
 				step := table.Values["make_change"]
-				if tt.fixerOff {
-					if !strings.Contains(step, "3. Test with `lym gate test` after the last edit of each commit") {
-						t.Errorf("Step 4 list = %q; want the ungated test step", step)
+				for _, want := range tt.wantInStep {
+					if !strings.Contains(step, want) {
+						t.Errorf("Step 4 list = %q; want it to hold %q", step, want)
 					}
-					return
 				}
-				if !strings.Contains(step, "`"+tt.wantCall+"`") {
-					t.Errorf("Step 4 list = %q; want it to run the measuring call `%s`", step, tt.wantCall)
+				for _, absent := range tt.wantNotInStep {
+					if strings.Contains(step, absent) {
+						t.Errorf("Step 4 list = %q; want it not to hold %q", step, absent)
+					}
 				}
 			})
 		}
@@ -469,7 +440,7 @@ func TestWire_DarnRecipe(t *testing.T) {
 		}
 	})
 
-	t.Run("a loom seed fills the record seams and leaves the darn seams nil", func(t *testing.T) {
+	t.Run("a loom seed fills the record seams, leaves the darn seams nil and reads the merge base only over a recorded parent branch", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
@@ -482,11 +453,8 @@ func TestWire_DarnRecipe(t *testing.T) {
 		if c.env.DarnTable != nil || c.env.Darn.Commit != nil || c.env.VerifyMergeBase != nil || c.env.VerifyTreeScope != nil || c.env.DarnVerifyAttempts != 0 {
 			t.Errorf("a loom seed filled a darn seam: DarnTable nil = %v, Darn.Commit nil = %v, VerifyMergeBase nil = %v, VerifyTreeScope nil = %v, DarnVerifyAttempts = %d", c.env.DarnTable == nil, c.env.Darn.Commit == nil, c.env.VerifyMergeBase == nil, c.env.VerifyTreeScope == nil, c.env.DarnVerifyAttempts)
 		}
-	})
 
-	t.Run("a loom seed over a recorded parent branch gets the merge base reader in the round form", func(t *testing.T) {
-		t.Parallel()
-		loc := hubLocation(t, "pair", ".")
+		// The same hub, now with an origin record: the merge base reader is told, in the round form.
 		recordPath := fabricengine.OriginRecordPath(loc)
 		if err := os.MkdirAll(filepath.Dir(recordPath), 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(recordPath), err)
@@ -494,21 +462,28 @@ func TestWire_DarnRecipe(t *testing.T) {
 		if err := os.WriteFile(recordPath, []byte("{}"), 0o644); err != nil {
 			t.Fatalf("WriteFile(%q) = %v; want nil", recordPath, err)
 		}
-		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
-		if err := c.wire(loc, loc.AnchorPath()); err != nil {
-			t.Fatalf("wire() = %v; want nil", err)
+		recorded := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
+		if err := recorded.wire(loc, loc.AnchorPath()); err != nil {
+			t.Fatalf("wire() over an origin record = %v; want nil", err)
 		}
-		if c.env.VerifyMergeBase == nil || c.env.VerifyTreeScope != nil {
-			t.Errorf("a loom seed over an origin record: VerifyMergeBase nil = %v, VerifyTreeScope nil = %v; want the reader set and the round form", c.env.VerifyMergeBase == nil, c.env.VerifyTreeScope == nil)
+		if recorded.env.VerifyMergeBase == nil || recorded.env.VerifyTreeScope != nil {
+			t.Errorf("a loom seed over an origin record: VerifyMergeBase nil = %v, VerifyTreeScope nil = %v; want the reader set and the round form", recorded.env.VerifyMergeBase == nil, recorded.env.VerifyTreeScope == nil)
 		}
 	})
 
-	t.Run("a malformed tree key names the editor way forward in place of the hub config one", func(t *testing.T) {
+	t.Run("a darn.yaml refusal names the hub config way forward, or the editor one for a malformed tree key", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
-		seedDarnHubConfig(t, loc.HubPath, "3", "tree_scope: {}", `tree_scope: {"./tools": ""}`)
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 		err := c.wire(loc, loc.AnchorPath())
+		if err == nil || !strings.HasSuffix(err.Error(), hubConfigWayForward) {
+			t.Errorf("wire() with no darn.yaml error = %v; want it to end with %q", err, hubConfigWayForward)
+		}
+
+		// The same hub, now with a darn.yaml holding a malformed tree key.
+		seedDarnHubConfig(t, loc.HubPath, "3", "tree_scope: {}", `tree_scope: {"./tools": ""}`)
+		malformed := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
+		err = malformed.wire(loc, loc.AnchorPath())
 		if err == nil {
 			t.Fatal("wire() of a darn seed with a malformed tree key = nil; want a refusal")
 		}
@@ -519,16 +494,6 @@ func TestWire_DarnRecipe(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), hubConfigWayForward) {
 			t.Errorf("wire() error = %q; want no hub config way forward, which cannot clear the key", err.Error())
-		}
-	})
-
-	t.Run("an absent darn.yaml names the hub config way forward", func(t *testing.T) {
-		t.Parallel()
-		loc := hubLocation(t, "pair", ".")
-		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
-		err := c.wire(loc, loc.AnchorPath())
-		if err == nil || !strings.HasSuffix(err.Error(), hubConfigWayForward) {
-			t.Errorf("wire() error = %v; want it to end with %q", err, hubConfigWayForward)
 		}
 	})
 }
@@ -684,22 +649,17 @@ func TestWire_DriftExpectPlanReading(t *testing.T) {
 		{name: "darn", recipe: shedrun.RecipeDarn},
 		{name: "tapestry", recipe: shedrun.RecipeTapestry, wantHasDir: true},
 	}
+	// One hub serves every recipe, which wire reads without writing, so the rows run in turn.
+	loc := hubLocation(t, "pair", ".")
+	seedDarnHubConfig(t, loc.HubPath, "3")
+	writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
+	boardConfigDir := filepath.Join(fabriclayout.BoardDir(loc.HubPath), "_lym", "config")
+	if err := os.WriteFile(filepath.Join(boardConfigDir, "drift.yaml"), []byte(driftengine.ConfigTemplate()), 0o644); err != nil {
+		t.Fatalf("WriteFile drift.yaml = %v; want nil", err)
+	}
+	writeSamplerConfig(t, loc.HubPath, samplerengine.ConfigTemplate())
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loc := hubLocation(t, "pair", ".")
-			seedDarnHubConfig(t, loc.HubPath, "3")
-			writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
-			boardConfigDir := filepath.Join(fabriclayout.BoardDir(loc.HubPath), "_lym", "config")
-			if err := os.WriteFile(filepath.Join(boardConfigDir, "drift.yaml"), []byte(driftengine.ConfigTemplate()), 0o644); err != nil {
-				t.Fatalf("WriteFile drift.yaml = %v; want nil", err)
-			}
-			if tt.recipe == shedrun.RecipeSampler {
-				samplerPath := configengine.ConfigFile(fabriclayout.BoardDir(loc.HubPath), "sampler")
-				if err := os.WriteFile(samplerPath, []byte(samplerengine.ConfigTemplate()), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", samplerPath, err)
-				}
-			}
 			c := &loomCLI{runID: shedrun.SelfRunID, recipe: tt.recipe}
 			if err := c.wire(loc, loc.AnchorPath()); err != nil {
 				t.Fatalf("wire() = %v; want nil", err)
@@ -903,7 +863,7 @@ func TestDarnDeps_LatestOutcomeNamesTheRowsFindingsFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	loc := hubLocation(t, "pair", ".")
+	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 	statusPath, statusLock := shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID)
 	if err := os.MkdirAll(filepath.Dir(statusLock), 0o755); err != nil {
 		t.Fatal(err)

@@ -28,13 +28,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -99,13 +99,7 @@ type peersDeps struct {
 // It returns 0 when status is no run status or its producer names no row.
 func recipeRow(status *string, rows []string) int {
 	producer, ok := boardengine.RunStatusProducer(status)
-	if !ok {
-		return 0
-	}
-	if index := slices.Index(rows, producer); index >= 0 {
-		return index + 1
-	}
-	return 0
+	return loomcore.ProducerRow(producer, ok, rows)
 }
 
 // runStatusTasks returns the tasks whose run holds the entry, in board order.
@@ -264,20 +258,18 @@ func recordExists(path string) (bool, error) {
 // A cli package never imports another, so this rule is restated here rather than shared.
 // A nil peer is a worktree that is not on this machine.
 func peerRecipe(peer *lymcwd.Location, task boardengine.Task) string {
-	recipe := task.Recipe
-	if task.Kind == boardengine.KindProject {
-		recipe = shedrun.RecipePawl
+	facts := loomcore.PeerRecipeFacts{
+		DefaultRecipe: shedrun.RecipeTapestry,
+		ProjectRecipe: shedrun.RecipePawl,
+		TaskRecipe:    task.Recipe,
+		ProjectEntry:  task.Kind == boardengine.KindProject,
 	}
 	if peer != nil {
 		if seed, found, err := shedrun.ReadSeed(peer, shedrun.SelfRunID); err == nil && found {
-			recipe = seed.Recipe
+			facts.SeedFound, facts.SeedRecipe = true, seed.Recipe
 		}
 	}
-	if recipe == "" {
-		return shedrun.RecipeTapestry
-	}
-
-	return recipe
+	return loomcore.PeerRecipe(facts)
 }
 
 // hubPeersDeps returns the peers group's data sources for the hub at location.

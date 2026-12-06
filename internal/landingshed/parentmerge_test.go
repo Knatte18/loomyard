@@ -57,6 +57,44 @@ func TestBranchPoint(t *testing.T) {
 	}
 }
 
+// TestHeadAheadWording pins how the refusal groups the commits a task head holds and the parent's upstream tip lacks.
+// A commit the local parent lacks is the task branch's own.
+// One it holds is an owed landing only with an owed way forward.
+func TestHeadAheadWording(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const (
+		base   = "the task head is not an ancestor of the parent's upstream tip tip1, so the parent cannot be merged in without a merge of the task's own work"
+		resume = `then run "lym loom resume" in the task worktree`
+		own    = "; the task branch task holds a1 first; a2 second, which parent branch main lacks; way forward: move them off the task branch, keeping them on another branch, " + resume
+		owed   = "; the task forked from the owed landing b1 third, which parent branch main holds and its upstream lacks; way forward: run the recorded step, " + resume
+		other  = "; parent branch main holds b1 third, which its upstream lacks; way forward: push those commits of parent branch main to its upstream, or move them off it, " + resume
+	)
+	ownCommits := []landingshed.AheadCommit{{Line: "a1 first"}, {Line: "a2 second"}}
+	parentCommit := landingshed.AheadCommit{Line: "b1 third", InParent: true}
+	tests := []struct {
+		name           string
+		commits        []landingshed.AheadCommit
+		owedWayForward string
+		want           string
+	}{
+		{"CommitsOfTheTaskBranchAlone", ownCommits, "", base + own},
+		{"AParentCommitWithNoOwedLandingIsItsOwnKind", []landingshed.AheadCommit{parentCommit}, "", base + other},
+		{"AParentCommitUnderAnOwedLandingNamesItsWayForward", []landingshed.AheadCommit{parentCommit}, "run the recorded step", base + owed},
+		{"OwnCommitsOverAParentCommitNameBothKinds", append(append([]landingshed.AheadCommit{}, ownCommits...), parentCommit), "", base + own + other},
+		{"OwnCommitsOverAnOwedLandingNameBothKinds", append(append([]landingshed.AheadCommit{}, ownCommits...), parentCommit), "run the recorded step", base + own + owed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := landingshed.HeadAheadWording("task", "main", "tip1", tt.commits, tt.owedWayForward); got != tt.want {
+				t.Errorf("HeadAheadWording() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestSetAlignedTip pins that the aligned tip is set with every other field kept, and that an absent record is refused.
 func TestSetAlignedTip(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -113,37 +113,57 @@ func headAheadReason(deps Deps, producer, tip string) (string, error) {
 		return "", err
 	}
 	parentRef := "refs/heads/" + deps.ParentBranch
-	var own, owed, other []string
-	for _, commit := range commits {
+	ahead := make([]AheadCommit, len(commits))
+	for i, commit := range commits {
 		sha, _, _ := strings.Cut(commit, " ")
 		inParent, err := deps.IsAncestor(sha, parentRef)
 		if err != nil {
 			return "", fmt.Errorf("landingshed: %s: test whether parent branch %q holds %s: %w", producer, deps.ParentBranch, sha, err)
 		}
+		ahead[i] = AheadCommit{Line: commit, InParent: inParent}
+	}
+	return HeadAheadWording(deps.TaskBranch, deps.ParentBranch, tip, ahead, owedWayForward), nil
+}
+
+// AheadCommit is a commit the task head holds and the parent's upstream tip lacks.
+type AheadCommit struct {
+	// Line names the commit by its sha and subject.
+	Line string
+	// InParent reports whether the local parent branch holds the commit.
+	InParent bool
+}
+
+// HeadAheadWording words the refusal of a merge of the parent's upstream tip into a task whose head is not its ancestor.
+// It groups commits by kind, each with its way forward.
+// A commit the local parent lacks is the task branch's own.
+// A commit the local parent holds is an owed landing when owedWayForward is not empty, and its own kind otherwise.
+func HeadAheadWording(taskBranch, parentBranch, tip string, commits []AheadCommit, owedWayForward string) string {
+	var own, owed, other []string
+	for _, commit := range commits {
 		switch {
-		case !inParent:
-			own = append(own, commit)
+		case !commit.InParent:
+			own = append(own, commit.Line)
 		case owedWayForward != "":
-			owed = append(owed, commit)
+			owed = append(owed, commit.Line)
 		default:
-			other = append(other, commit)
+			other = append(other, commit.Line)
 		}
 	}
 
 	parts := []string{fmt.Sprintf("the task head is not an ancestor of the parent's upstream tip %s, so the parent cannot be merged in without a merge of the task's own work", tip)}
 	if len(own) > 0 {
 		parts = append(parts, fmt.Sprintf("the task branch %s holds %s, which parent branch %s lacks; way forward: move them off the task branch, keeping them on another branch, then run \"lym loom resume\" in the task worktree",
-			deps.TaskBranch, strings.Join(own, "; "), deps.ParentBranch))
+			taskBranch, strings.Join(own, "; "), parentBranch))
 	}
 	if len(owed) > 0 {
 		parts = append(parts, fmt.Sprintf("the task forked from the owed landing %s, which parent branch %s holds and its upstream lacks; way forward: %s, then run \"lym loom resume\" in the task worktree",
-			strings.Join(owed, "; "), deps.ParentBranch, owedWayForward))
+			strings.Join(owed, "; "), parentBranch, owedWayForward))
 	}
 	if len(other) > 0 {
 		parts = append(parts, fmt.Sprintf("parent branch %s holds %s, which its upstream lacks; way forward: push those commits of parent branch %s to its upstream, or move them off it, then run \"lym loom resume\" in the task worktree",
-			deps.ParentBranch, strings.Join(other, "; "), deps.ParentBranch))
+			parentBranch, strings.Join(other, "; "), parentBranch))
 	}
-	return strings.Join(parts, "; "), nil
+	return strings.Join(parts, "; ")
 }
 
 // owedLandingWayForward returns the way forward of the parent's owed landing push, as its failed push record words it.

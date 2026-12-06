@@ -1,14 +1,12 @@
-// arrasrecord_integration_test.go drives loom's verbs over real hub pairs.
-// Each pair's run builds from a stored decision record.
-// It pins the first start's refusal of an entry that holds none, the decision verbs' Record-Seed path,
-// and the Record-Seed Stuck recoveries up to the start that commits a re-seed.
-// No behavior here reaches a tmux server: every start that passes its bootstrap refuses at reed Up.
+// arrasrecord_integration_test.go holds the helpers that plant a run's decision record state on a hub pair.
+// It also drives the decision verbs' Record-Seed path over a real hub copy.
+// TestLoomVerbsOverABadReedPair uses the helpers for the first start's stored-record check.
+// It uses them for the Record-Seed Stuck recoveries too.
 
 package loomcli
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,17 +16,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
-	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -79,181 +74,20 @@ func readRunStatus(t *testing.T, loc *lymcwd.Location) shedengine.Status {
 	return status
 }
 
-// TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly pins the first start's check of an arras run's stored record.
-// An arrasentry with none is refused before any status file is written, naming both ways forward.
-// A board that does not read is refused there too, with its own way forward.
-// An entry with a stored record, an undiscussed tapestry entry and a start over an existing status file pass the check,
-// so each goes on to refuse at reed Up instead.
-func TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	exe := lymbin.Build(t)
-	slug := badReedUpSlug
-	refusal := loomrecipe.NoStoredRecordRefusal(slug)
-
-	t.Run("NoStoredRecordRefusesTheFirstStart", func(t *testing.T) {
-		t.Parallel()
-		loc, worktree := newBadReedUpFixture(t, func(*testing.T, *lymcwd.Location) {})
-		parent := seedGoRun(t, loc, shedrun.RecipeArras)
-
-		out, code := runLymVerb(t, exe, worktree, "loom", "start")
-
-		if code != 1 {
-			t.Fatalf("lym loom start exit = %d; want 1; output: %s", code, out)
-		}
-		// The commands are quoted in the message, so they are matched after the envelope's JSON escaping is decoded.
-		message := envelope.RequireErr(t, out, refusal).Error
-		for _, want := range []string{
-			`"lym batten cancel ` + slug + ` --remove"`,
-			`"rm '` + shedrun.SeedFile(loc, shedrun.SelfRunID) + `'"`,
-			`"lym shed seed self --recipe tapestry --driver go --param parent=` + parent + `"`,
-		} {
-			if !strings.Contains(message, want) {
-				t.Errorf("lym loom start error lacks %q; error: %s", want, message)
-			}
-		}
-		if _, err := os.Stat(shedrun.StatusFile(loc, shedrun.SelfRunID)); !os.IsNotExist(err) {
-			t.Errorf("status file after the refused start: stat err %v; want none written", err)
-		}
-	})
-
-	t.Run("UnreadableBoardRefusesNamingTheWayForward", func(t *testing.T) {
-		t.Parallel()
-		loc, worktree := newBadReedUpFixture(t, func(t *testing.T, loc *lymcwd.Location) {
-			seedGoRun(t, loc, shedrun.RecipeArras)
-			path := filepath.Join(fabriclayout.BoardDir(loc.HubPath), "board.json")
-			if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
-				t.Fatalf("write the unparsable board: %v", err)
-			}
-		})
-
-		out, code := runLymVerb(t, exe, worktree, "loom", "start")
-
-		if code != 1 {
-			t.Fatalf("lym loom start exit = %d; want 1; output: %s", code, out)
-		}
-		// The hub reconcile logs a warning about the same board ahead of the envelope, which is the last line.
-		lines := strings.Split(strings.TrimSpace(out), "\n")
-		message := envelope.RequireErr(t, lines[len(lines)-1], "loom: read the entry's stored decision record: ").Error
-		if want := "; way forward: fix the cause it names, then run the verb again"; !strings.HasSuffix(message, want) {
-			t.Errorf("lym loom start error does not end in %q; error: %s", want, message)
-		}
-		if _, err := os.Stat(shedrun.StatusFile(loc, shedrun.SelfRunID)); !os.IsNotExist(err) {
-			t.Errorf("status file after the refused start: stat err %v; want none written", err)
-		}
-	})
-
-	passes := []struct {
-		name  string
-		setup func(t *testing.T, loc *lymcwd.Location)
-	}{
-		{"StoredRecordPassesTheCheck", func(t *testing.T, loc *lymcwd.Location) {
-			seedGoRun(t, loc, shedrun.RecipeArras)
-			upsertBoardEntry(t, loc, slug, loomshed.BoardRecord("The approved goal."))
-		}},
-		{"UndiscussedTapestryEntryPassesTheCheck", func(t *testing.T, loc *lymcwd.Location) {
-			seedGoRun(t, loc, shedrun.RecipeTapestry)
-			upsertBoardEntry(t, loc, slug, nil)
-		}},
-		{"StartOverAnExistingStatusFilePassesTheCheck", func(t *testing.T, loc *lymcwd.Location) {
-			seedGoRun(t, loc, shedrun.RecipeArras)
-			seedAndCommitStatus(t, loc, slug)
-		}},
-	}
-	for _, tt := range passes {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loc, worktree := newBadReedUpFixture(t, tt.setup)
-
-			out, code := runLymVerb(t, exe, worktree, "loom", "start")
-
-			if code != 1 {
-				t.Fatalf("lym loom start exit = %d; want 1 at reed Up; output: %s", code, out)
-			}
-			if strings.Contains(out, refusal) {
-				t.Errorf("lym loom start refused for a missing stored record; want the check passed; output: %s", out)
-			}
-			if _, err := os.Stat(shedrun.StatusFile(loc, shedrun.SelfRunID)); err != nil {
-				t.Errorf("status file after a start past the check: %v; want it seeded", err)
-			}
-		})
-	}
-}
-
-// TestRecordSeedStuck_RecoveriesMoveTheRunOntoDiscussion follows the ways forward of a run Stuck at Record-Seed.
-// A tapestry run moves onto Discussion-Write with goto, where its resume runs Discussion.
-// An arrasrun in a pair batten did not make is re-seeded as tapestry and moved the same way,
-// and its next start commits the new seed while the run stays at Discussion-Write.
-// The resume that drives Discussion needs a tmux server, so this stops at the row the resume runs.
-func TestRecordSeedStuck_RecoveriesMoveTheRunOntoDiscussion(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	exe := lymbin.Build(t)
-	slug := badReedUpSlug
-
-	requireAtDiscussionWrite := func(t *testing.T, loc *lymcwd.Location) {
-		t.Helper()
-		if got := readRunStatus(t, loc).CurrentProducer; got != loomshed.NameDiscussionWrite {
-			t.Errorf("current row = %q; want %q", got, loomshed.NameDiscussionWrite)
-		}
-	}
-
-	t.Run("Tapestry", func(t *testing.T) {
-		t.Parallel()
-		loc, worktree := newBadReedUpFixture(t, func(*testing.T, *lymcwd.Location) {})
-		parent := seedGoRun(t, loc, shedrun.RecipeTapestry)
-		plantStuckAtRecordSeed(t, loc, slug, parent)
-
-		out, code := runLymVerb(t, exe, worktree, "loom", "goto", "--to", loomshed.NameDiscussionWrite)
-
-		if code != 0 {
-			t.Fatalf("lym loom goto --to %s exit = %d; want 0; output: %s", loomshed.NameDiscussionWrite, code, out)
-		}
-		requireAtDiscussionWrite(t, loc)
-	})
-
-	t.Run("ReseededArras", func(t *testing.T) {
-		t.Parallel()
-		loc, worktree := newBadReedUpFixture(t, func(*testing.T, *lymcwd.Location) {})
-		parent := seedGoRun(t, loc, shedrun.RecipeArras)
-		plantStuckAtRecordSeed(t, loc, slug, parent)
-
-		if err := os.Remove(shedrun.SeedFile(loc, shedrun.SelfRunID)); err != nil {
-			t.Fatalf("remove the arras seed: %v", err)
-		}
-		seedGoRun(t, loc, shedrun.RecipeTapestry)
-		out, code := runLymVerb(t, exe, worktree, "loom", "goto", "--to", loomshed.NameDiscussionWrite)
-		if code != 0 {
-			t.Fatalf("lym loom goto --to %s exit = %d; want 0; output: %s", loomshed.NameDiscussionWrite, code, out)
-		}
-		out, code = runLymVerb(t, exe, worktree, "loom", "start")
-
-		if code != 1 {
-			t.Fatalf("lym loom start exit = %d; want 1 at reed Up; output: %s", code, out)
-		}
-		committed, found, err := fabricengine.CommittedAnchoredFile(loc, shedrun.SeedRel(loc, shedrun.SelfRunID))
-		if err != nil || !found {
-			t.Fatalf("read the committed seed: found=%v err=%v", found, err)
-		}
-		var seed shedrun.Seed
-		if err := json.Unmarshal(committed, &seed); err != nil {
-			t.Fatalf("decode the committed seed %q: %v", committed, err)
-		}
-		if seed.Recipe != shedrun.RecipeTapestry {
-			t.Errorf("committed seed recipe = %q; want %q", seed.Recipe, shedrun.RecipeTapestry)
-		}
-		requireAtDiscussionWrite(t, loc)
-	})
-}
-
 // TestDecisionAdd_ArrasRunTakesTheRecordSeedPath drives `decision add` on an arras run before and past Record-Seed.
 // Before it, a run with no record is sent to resume; past it, an uncommitted record is sent to the Record-Seed goto.
+// The rows share one hub copy and run in order.
 // It runs without t.Parallel: the strand environment variable is process-global.
 func TestDecisionAdd_ArrasRunTakesTheRecordSeedPath(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
+
+	hub := hubforge.CopyHub(t, pairHubShape)
+	pair, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
+	if err != nil {
+		t.Fatalf("resolve the pair: %v", err)
+	}
+	seedGoRun(t, pair, shedrun.RecipeArras)
 
 	tests := []struct {
 		name string
@@ -267,12 +101,6 @@ func TestDecisionAdd_ArrasRunTakesTheRecordSeedPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			hub := hubforge.CopyHub(t, pairHubShape)
-			pair, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
-			if err != nil {
-				t.Fatalf("resolve the pair: %v", err)
-			}
-			seedGoRun(t, pair, shedrun.RecipeArras)
 			writeRunStatus(t, pair, shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: tt.row})
 			if tt.writeRecord {
 				record := runRecordOf(pair, shedrun.RecipeArras)

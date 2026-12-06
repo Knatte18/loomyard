@@ -231,6 +231,49 @@ func (b chainBisection) landable() int {
 	return b.passing
 }
 
+// leadFacts is what has been read about a run to decide whether it may lead a batch before its fixer record is read.
+// A field not yet read holds its zero value, which is never a reason to lead.
+type leadFacts struct {
+	action queueAction
+	// memberSeams marks that the seams to build the other runs' seams are wired.
+	memberSeams bool
+	lockHeld    bool
+	// landsAtOnce marks a landing that takes a pull request.
+	landsAtOnce bool
+	// dropsBeamRecord marks a landing that drops a pull request.
+	dropsBeamRecord bool
+	// preVerifyStands marks that this pass's pre-verify still stands, so the run lands alone on that pass.
+	preVerifyStands bool
+}
+
+// mayLead reports whether the facts leave the run able to lead a batch.
+// Only a run with a queue entry that has no outcome or has failed leads one.
+// It needs the member seams and the parent lock, and leads for no landing that takes or drops a pull request.
+// A run whose pre-verify still stands does not lead.
+func (f leadFacts) mayLead() bool {
+	if f.action != queueLead && f.action != queueAlone {
+		return false
+	}
+	return f.memberSeams && f.lockHeld && !f.landsAtOnce && !f.dropsBeamRecord && !f.preVerifyStands
+}
+
+// leadDecision is whether a run that may lead a batch does, and whether its queue outcome is cleared for it.
+type leadDecision struct {
+	leads         bool
+	clearsOutcome bool
+}
+
+// decideLead decides whether a run that may lead a batch does, from its queue action and its fixer record.
+// A run with no fixer change in its current Finalize entry leads when its entry has no outcome.
+// A run with a fixer change leads only when this pass's pre-verify judged it at the task head.
+// Its outcome is then cleared.
+func decideLead(action queueAction, fixerChange, judgedAtTaskHead bool) leadDecision {
+	if !fixerChange {
+		return leadDecision{leads: action == queueLead}
+	}
+	return leadDecision{leads: judgedAtTaskHead, clearsOutcome: judgedAtTaskHead}
+}
+
 // leadsBatch reports whether the run, holding the parent lock, leads a batch of the queued runs.
 // A run whose entry has no outcome leads one when its current Finalize entry holds no fixer change.
 // A run whose entry holds a fixer change leads one only when this pass's pre-verify passed at the task head.
@@ -239,28 +282,109 @@ func (b chainBisection) landable() int {
 // No run leads with no member seams or no lock held, nor for a landing that takes or drops a pull request.
 // Nor does a run whose pre-verify still stands, which lands alone on that pass.
 func (fz *Finalize) leadsBatch(action queueAction, landing prLanding, parent parentMerger) (bool, error) {
-	if action != queueLead && action != queueAlone {
+	facts := leadFacts{
+		action:          action,
+		memberSeams:     fz.deps.MemberDeps != nil,
+		lockHeld:        fz.lockHeld,
+		landsAtOnce:     landing.atOnce,
+		dropsBeamRecord: landing.dropBeamRecord,
+	}
+	if !facts.mayLead() {
 		return false, nil
 	}
-	if fz.deps.MemberDeps == nil || !fz.lockHeld || landing.atOnce || landing.dropBeamRecord || fz.preVerifiedStands(parent) {
+	facts.preVerifyStands = fz.preVerifiedStands(parent)
+	if !facts.mayLead() {
 		return false, nil
 	}
 	changed, err := fz.holdsFixerChange()
 	if err != nil {
 		return false, err
 	}
-	if !changed {
-		return action == queueLead, nil
+	judged := false
+	if changed {
+		if judged, err = fz.preVerifiedAtTaskHead(); err != nil {
+			return false, err
+		}
 	}
-	judged, err := fz.preVerifiedAtTaskHead()
-	if err != nil || !judged {
-		return false, err
+	decision := decideLead(action, changed, judged)
+	if decision.clearsOutcome {
+		if err := fz.deps.Queue.SetOutcome(fz.deps.Slug, "", ""); err != nil {
+			return false, fmt.Errorf("landingshed: %s: clear the queue outcome of a run whose fixer change a gate pass judged: %w", finalizeName, err)
+		}
+		logger.Info("landingshed: the run's fixer change passed its pre-verify, so it leads a batch with its commit as the first suspect", "producer", finalizeName, "head", fz.preVerified.taskHead)
 	}
-	if err := fz.deps.Queue.SetOutcome(fz.deps.Slug, "", ""); err != nil {
-		return false, fmt.Errorf("landingshed: %s: clear the queue outcome of a run whose fixer change a gate pass judged: %w", finalizeName, err)
+	return decision.leads, nil
+}
+
+// chainFacts is which runs of a built landing chain the chain left out, by slug.
+type chainFacts struct {
+	// conflicted are the runs whose work does not merge onto the chain.
+	conflicted []string
+	// held are the runs whose work the chain's base already holds.
+	held []string
+}
+
+// chainLeaderFate is what a built chain leaves the leading run.
+type chainLeaderFate int
+
+const (
+	// chainLeaderLeads is a leader the chain holds, which goes on to gate it.
+	chainLeaderLeads chainLeaderFate = iota
+	// chainLeaderConflicted is a leader whose work does not merge onto the chain, so it has no chain to lead.
+	chainLeaderConflicted
+	// chainLeaderHeld is a leader whose work the base already holds, so it lands as a held run.
+	chainLeaderHeld
+)
+
+// leaderFate returns what the chain leaves the leading run named leader.
+func (c chainFacts) leaderFate(leader string) chainLeaderFate {
+	switch {
+	case slices.Contains(c.conflicted, leader):
+		return chainLeaderConflicted
+	case slices.Contains(c.held, leader):
+		return chainLeaderHeld
 	}
-	logger.Info("landingshed: the run's fixer change passed its pre-verify, so it leads a batch with its commit as the first suspect", "producer", finalizeName, "head", fz.preVerified.taskHead)
-	return true, nil
+	return chainLeaderLeads
+}
+
+// memberFate reports what the batch does with the run slug the chain left out:
+// whether it gets the conflict outcome, and whether the next build of the chain drops it.
+func (c chainFacts) memberFate(slug string) (setsConflict, leftOut bool) {
+	setsConflict = slices.Contains(c.conflicted, slug)
+	return setsConflict, setsConflict || slices.Contains(c.held, slug)
+}
+
+// batchStep is what leadBatch does once a bisection of a failed chain has returned.
+type batchStep int
+
+const (
+	// batchStepGiveUp gives up the batch, and the leader lands alone.
+	batchStepGiveUp batchStep = iota
+	// batchStepEnd ends the call with the bisection's ending.
+	batchStepEnd
+	// batchStepRebuild builds the chain again, for a bisection that moved nothing.
+	batchStepRebuild
+)
+
+// stepAfterBisection picks the step after a bisection.
+// It reads whether the bisection gave the batch up, whether it ended the call and whether it freed the parent lock.
+func stepAfterBisection(givenUp, ended, lockFreed bool) batchStep {
+	switch {
+	case givenUp:
+		return batchStepGiveUp
+	case ended || lockFreed:
+		return batchStepEnd
+	}
+	return batchStepRebuild
+}
+
+// markRecords returns the records commit a batch's move mark holds for a run:
+// the one read for the landing, or the one the run's queue entry names when that read failed.
+func markRecords(read string, readFailed bool, entryRecords string) string {
+	if readFailed {
+		return entryRecords
+	}
+	return read
 }
 
 // freeLeaderLock frees the parent lock a leading run holds, for a pass that lands nothing.
@@ -316,23 +440,22 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 		}
 		// The caller's own link leaves it with no chain to lead, and sets no outcome on its entry,
 		// but a fixer change it holds is kept out of other batches.
-		if slices.Contains(chain.Conflicted, leader) {
+		left := chainFacts{conflicted: chain.Conflicted, held: chain.Held}
+		switch left.leaderFate(leader) {
+		case chainLeaderConflicted:
 			return true, fz.freeLeaderLock(ctx)
-		}
-		if slices.Contains(chain.Held, leader) {
+		case chainLeaderHeld:
 			return true, fz.landHeld(ctx, notice)
 		}
 		for i := range members {
 			slug := members[i].entry.Slug
-			if slices.Contains(chain.Conflicted, slug) {
+			setsConflict, leftOut := left.memberFate(slug)
+			if setsConflict {
 				if err := fz.deps.Queue.SetOutcome(slug, landingqueue.OutcomeConflict, ""); err != nil {
 					return failed("set the conflict outcome of "+slug, err)
 				}
-				members[i].leftOut = true
 			}
-			if slices.Contains(chain.Held, slug) {
-				members[i].leftOut = true
-			}
+			members[i].leftOut = members[i].leftOut || leftOut
 		}
 		if len(chain.Commits) < 2 {
 			return false, nil
@@ -350,11 +473,11 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 			return false, nil
 		case batchGateBlames:
 			end, givenUp := fz.bisectBatch(ctx, parent, base, chain.Commits, members, result, notice)
-			if givenUp {
-				return false, nil
-			}
 			// A bisection that ends nothing and freed no lock moved nothing, so the chain is built again.
-			if end != nil || fz.lockFreed {
+			switch stepAfterBisection(givenUp, end != nil, fz.lockFreed) {
+			case batchStepGiveUp:
+				return false, nil
+			case batchStepEnd:
 				return true, end
 			}
 			continue
@@ -774,8 +897,8 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 		}
 		if err != nil {
 			logger.Warn("landingshed: read the records commit to hold failed, so the landing holds the one its entry names", "producer", finalizeName, "slug", link.Slug, "cause", err)
-			records = member.entry.RecordsHead
 		}
+		records = markRecords(records, err != nil, member.entry.RecordsHead)
 		mark.Members = append(mark.Members, landingqueue.MarkMember{Slug: link.Slug, Commit: link.Commit, TaskHead: member.entry.TaskHead, Records: records})
 	}
 	if err := fz.deps.Queue.WriteMark(mark); err != nil {

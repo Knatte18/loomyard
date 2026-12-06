@@ -83,6 +83,13 @@ const wiredPairSlug = "loom-smoke-task"
 // and the reed config reedConfig returns.
 // AddPair writes and commits the pair's origin record, so a copy's first "loom start" call needs no --parent flag.
 func providerlessPairRegistration(key string, reedConfig func(testing.TB) string) *hubforge.Registration {
+	return providerlessPairsRegistration(key, reedConfig, wiredPairSlug)
+}
+
+// providerlessPairsRegistration returns the template of a real fabric hub that holds one pair for each of slugs.
+// It carries the config and the origin records providerlessPairRegistration describes.
+// The pairs are added serially while the template is built, so a copy's tests never add a pair concurrently.
+func providerlessPairsRegistration(key string, reedConfig func(testing.TB) string, slugs ...string) *hubforge.Registration {
 	return &hubforge.Registration{
 		Key:  key,
 		Base: hubforge.Shape{Anchor: "."},
@@ -94,9 +101,22 @@ func providerlessPairRegistration(key string, reedConfig func(testing.TB) string
 				"shuttle": providerlessShuttleConfig(),
 				"webster": websterengine.ConfigTemplate(),
 			})
-			hubforge.AddPair(tb, h, wiredPairSlug)
+			for _, slug := range slugs {
+				hubforge.AddPair(tb, h, slug)
+			}
 		},
 	}
+}
+
+// recordsPathspecStatus returns dir's `git status --porcelain` output scoped to relPath.
+// It is empty when relPath is fully committed and unchanged.
+func recordsPathspecStatus(t *testing.T, dir, relPath string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "status", "--porcelain", "--", relPath).Output()
+	if err != nil {
+		t.Fatalf("git -C %s status --porcelain -- %s: %v", dir, relPath, err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // wiredPairRegistration is the template of a hub with reed's shipped config and the pair wiredPairSlug.

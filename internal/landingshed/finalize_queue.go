@@ -84,6 +84,49 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 	return nil
 }
 
+// outcomeFacts is what has been read about a run's queue entry and the parent branch to pick what the run does.
+// A field not yet read holds its zero value.
+type outcomeFacts struct {
+	// found marks a queue entry for the run.
+	found bool
+	// held marks that the parent branch already holds the run's work.
+	held bool
+	// outcome is the outcome the run's entry holds, empty for none.
+	outcome landingqueue.Outcome
+	// commitOnParent marks that the parent holds the commit a landed outcome names.
+	commitOnParent bool
+}
+
+// asksCommitOnParent reports whether the pick needs commitOnParent read:
+// only a landed outcome the parent's held work does not already settle depends on it.
+func (f outcomeFacts) asksCommitOnParent() bool {
+	return f.found && !f.held && f.outcome == landingqueue.OutcomeLanded
+}
+
+// decideQueueAction picks what a run does with its queue entry, from the facts read about the entry and the parent.
+// clearOutcome reports that the entry's landed outcome names a commit the parent no longer holds,
+// so the outcome is to be cleared and the run leads again.
+func decideQueueAction(facts outcomeFacts) (action queueAction, clearOutcome bool) {
+	switch {
+	case !facts.found:
+		return queueOff, false
+	case facts.held:
+		return queueHeld, false
+	}
+	switch facts.outcome {
+	case landingqueue.OutcomeFailed:
+		return queueAlone, false
+	case landingqueue.OutcomeConflict:
+		return queueMergeFirst, false
+	case landingqueue.OutcomeLanded:
+		if facts.commitOnParent {
+			return queueHeld, false
+		}
+		return queueLead, true
+	}
+	return queueLead, false
+}
+
 // actOnOutcome reads whether the parent holds the run's work and the run's queue entry, and picks what the run does.
 // It is called under the parent lock.
 // A landed outcome whose commit the parent no longer holds is cleared from the entry.
@@ -98,34 +141,28 @@ func (fz *Finalize) actOnOutcome(ctx context.Context) (queueAction, *ending) {
 	if err != nil {
 		return failed("read the queue entry", err)
 	}
-	if !found {
-		return queueOff, nil
+	facts := outcomeFacts{found: found, outcome: entry.Outcome}
+	if found {
+		held, err := fz.parentHoldsWork()
+		if err != nil {
+			return queueOff, halt(ctx, finalizeName, ownerHoldsReadReason(err))
+		}
+		facts.held = held
 	}
-	held, err := fz.parentHoldsWork()
-	if err != nil {
-		return queueOff, halt(ctx, finalizeName, ownerHoldsReadReason(err))
-	}
-	if held {
-		return queueHeld, nil
-	}
-	switch entry.Outcome {
-	case landingqueue.OutcomeFailed:
-		return queueAlone, nil
-	case landingqueue.OutcomeConflict:
-		return queueMergeFirst, nil
-	case landingqueue.OutcomeLanded:
+	if facts.asksCommitOnParent() {
 		onParent, err := fz.deps.IsAncestor(entry.Commit, "refs/heads/"+fz.deps.ParentBranch)
 		if err != nil {
 			return failed("test whether the parent holds the landing commit", err)
 		}
-		if onParent {
-			return queueHeld, nil
-		}
+		facts.commitOnParent = onParent
+	}
+	action, clearOutcome := decideQueueAction(facts)
+	if clearOutcome {
 		if err := fz.deps.Queue.SetOutcome(fz.deps.Slug, "", ""); err != nil {
 			return failed("clear the queue outcome", err)
 		}
 	}
-	return queueLead, nil
+	return action, nil
 }
 
 // landHeld finishes the landing of a run whose work the parent branch already holds, under the parent lock.

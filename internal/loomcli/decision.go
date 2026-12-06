@@ -2022,30 +2022,6 @@ func onChain(chain []hubgeom.Parent, name string) bool {
 	return slices.ContainsFunc(chain, func(orch hubgeom.Parent) bool { return orch.Name == name })
 }
 
-// decisionReceivers returns the strand names of the live shuttle runs a decision on target's record reaches.
-// A project record reaches the beam's own runs and the runs of every member pair under the beam.
-// Every member works under the project's scope, so the project record reaches their runs too.
-// Any other record reaches target's own runs.
-// runStrands reads the live strand names of one worktree.
-func decisionReceivers(target *lymcwd.Location, record runRecord, runStrands func(*lymcwd.Location) ([]string, error)) ([]string, error) {
-	strands, err := runStrands(target)
-	if err != nil || !record.project {
-		return strands, err
-	}
-	pairs, err := memberPairs(target, seedSlug(target.WorktreeName))
-	if err != nil {
-		return nil, err
-	}
-	for _, pair := range pairs {
-		member, err := runStrands(pair)
-		if err != nil {
-			return nil, err
-		}
-		strands = append(strands, member...)
-	}
-	return strands, nil
-}
-
 // liveRunStrands returns the strand names of the live shuttle runs of target's worktree, read through the registered engines.
 // A running run whose waiting process is gone is not live.
 func liveRunStrands(target *lymcwd.Location) ([]string, error) {

@@ -1,5 +1,5 @@
-// landlocally_integration_test.go drives a local landing over a hubforge hub with bare origins:
-// the seam that records it, and Finalize through landingDeps.
+// landlocally_integration_test.go drives local landings over one hubforge hub with bare origins:
+// Finalize through landingDeps, the seam that records a landing, and the parent's push state.
 
 package loomcli
 
@@ -102,23 +102,136 @@ func (f *parentFixture) requireTrailerMerge(slug string) {
 	}
 }
 
-func TestLandingDeps_LocalLanding(t *testing.T) {
+// landingOf returns the standing landing of the run slug on the prime's ledger entry.
+func (f *parentFixture) landingOf(slug string) pushledger.Landing {
+	f.t.Helper()
+	for _, landing := range f.entry(pushledger.LandingKey).Landings {
+		if landing.Run == slug {
+			return landing
+		}
+	}
+	f.t.Fatalf("landings = %+v; want one of run %s", f.entry(pushledger.LandingKey).Landings, slug)
+	return pushledger.Landing{}
+}
+
+// TestLocalLanding_FlowOverOneHub lands four runs on the prime in sequence over one hub.
+// It drives Finalize's local landings, the seam that records a landing, the push of the parent and its state.
+// The steps share the hub and run in order, so they are not parallel.
+func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("MergesRecordsTheLandingAndPushesNothing", func(t *testing.T) {
-		t.Parallel()
-		f := newRunsFixture(t, true, "one")
+	f := newRunsFixture(t, true, "one", "two", "three", "four")
+	target := runpusher.LandingTarget(f.h.Location)
+	tips, records := map[string]string{}, map[string]string{}
+	step := func(name string, body func(t *testing.T)) {
+		t.Helper()
+		if !t.Run(name, func(t *testing.T) {
+			f.t = t
+			body(t)
+		}) {
+			t.FailNow()
+		}
+	}
+
+	step("TheTaskHeadReadsTheBranchWhileDetached", func(t *testing.T) {
+		_, deps := f.finalize("four", true)
+		worktree := f.h.PairCodeWorktree("four")
+		tip := gitkit.RevParse(t, worktree, "HEAD")
+		gitkit.Git(t, worktree, "checkout", "-q", "--detach", tip+"^1")
+
+		if got, err := deps.TaskHead(); err != nil || got != tip {
+			t.Errorf("TaskHead() = %q, %v; want the branch tip %s", got, err, tip)
+		}
+		gitkit.Git(t, worktree, "checkout", "-q", f.branches["four"])
+	})
+
+	step("ADetachedTaskWorktreeIsRestoredOrNamedInItsRefusal", func(t *testing.T) {
+		pair := f.atFinalize("four")
+		head := gitkit.RevParse(t, pair.WorktreePath(), "HEAD")
+		gitkit.Git(t, pair.WorktreePath(), "checkout", "-q", "--detach")
+		stencilkit.SeedInto(t, fabriclayout.StencilsDir(pair.HubPath))
+		stray := filepath.Join(pair.WorktreePath(), "stray.txt")
+		shedAt := func(row string) *shedengine.Shed {
+			t.Helper()
+			status := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: row}
+			if err := state.WriteJSON(shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), status); err != nil {
+				t.Fatalf("write the run status: %v", err)
+			}
+			c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
+			if err := c.wire(pair, pair.AnchorPath()); err != nil {
+				t.Fatalf("wire() = %v; want nil", err)
+			}
+			c.location = pair
+			if err := c.wireLanding(); err != nil {
+				t.Fatalf("wireLanding() = %v; want nil", err)
+			}
+			shed, err := c.newShed()
+			if err != nil {
+				t.Fatalf("newShed() = %v; want nil", err)
+			}
+			return shed
+		}
+		requireRefusal := func(when string, err error, wants ...string) {
+			t.Helper()
+			if err == nil {
+				t.Errorf("Restore() %s = nil; want a refusal", when)
+				return
+			}
+			for _, want := range wants {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("Restore() %s = %q; want it to hold %q", when, err, want)
+				}
+			}
+		}
+
+		requireRefusal("with no marker", shedAt("Parent-Align").Restore(), head, "lym loom resume")
+
+		if err := fabricengine.WriteDetachMarker(pair, f.branches["four"]); err != nil {
+			t.Fatalf("WriteDetachMarker: %v", err)
+		}
+		if err := os.WriteFile(stray, []byte("stray\n"), 0o644); err != nil {
+			t.Fatalf("write a stray file: %v", err)
+		}
+		requireRefusal("with a dirty worktree", shedAt("Parent-Align").Restore(), "stray.txt", "lym loom resume")
+		if err := shedAt("Finalize").Restore(); err != nil {
+			t.Errorf("Restore() at Finalize with a dirty worktree = %v; want it left to the row", err)
+		}
+
+		if err := os.Remove(stray); err != nil {
+			t.Fatalf("remove the stray file: %v", err)
+		}
+		if err := shedAt("Parent-Align").Restore(); err != nil {
+			t.Fatalf("Restore() of a clean marked worktree = %v; want nil", err)
+		}
+		if got := gitkit.CurrentBranch(t, pair.WorktreePath()); got != f.branches["four"] {
+			t.Errorf("branch = %q; want %q", got, f.branches["four"])
+		}
+		if got := gitkit.RevParse(t, pair.WorktreePath(), "HEAD"); got != head {
+			t.Errorf("task branch = %s; want it unchanged at %s", got, head)
+		}
+		if _, stands, err := fabricengine.ReadDetachMarker(pair); err != nil || stands {
+			t.Errorf("detach marker stands = %v, %v; want it gone", stands, err)
+		}
+	})
+
+	step("AFirstLandingWithoutSquashIsATrailerMergeAndPushesNothing", func(t *testing.T) {
 		originCode := f.originTip(f.branch)
 		originRecords := gitkit.Git(t, f.h.RecordsBare, "for-each-ref", "refs/heads")
 
-		deps := f.requireLands("one", true)
+		deps := f.requireLands("one", false)
 
+		// The task branch holds all of the parent, so a plain merge of it would fast-forward and commit nothing.
+		f.requireTrailerMerge("one")
+		tips["one"] = f.primeHead()
+		records["one"] = gitkit.RevParse(t, f.h.PairRecordsSibling("one"), "HEAD")
 		entry := f.entry(pushledger.LandingKey)
-		records := gitkit.RevParse(t, f.h.PairRecordsSibling("one"), "HEAD")
-		if len(entry.Landings) != 1 || entry.Landings[0].Run != "one" || entry.Landings[0].Tip != f.primeHead() ||
-			entry.Landings[0].RecordsCommit != records || entry.Landings[0].ParentBranch != f.branch {
-			t.Errorf("landings = %+v; want one of run one at %s holding %s", entry.Landings, f.primeHead(), records)
+		if len(entry.Landings) != 1 || entry.Landings[0].Run != "one" || entry.Landings[0].Tip != tips["one"] ||
+			entry.Landings[0].RecordsCommit != records["one"] || entry.Landings[0].ParentBranch != f.branch {
+			t.Errorf("landings = %+v; want one of run one at %s holding %s", entry.Landings, tips["one"], records["one"])
+		}
+		if !entry.PushNow {
+			t.Error("landing key is not marked to push now; want the recorded landing to wake the pusher")
 		}
 		if got := f.originTip(f.branch); got != originCode {
 			t.Errorf("origin parent branch = %s; want it unchanged at %s", got, originCode)
@@ -132,20 +245,13 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 		if got, err := deps.ParentPushState(); err != nil || got != (landingshed.ParentPush{Owed: true}) {
 			t.Errorf("ParentPushState() = %+v, %v; want owed and not refused", got, err)
 		}
-		refusal := fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: f.h.PrimeWorktree(), Branch: f.branch, Prime: true, Class: fabriclayout.PushFailureHeldBack, WayForward: "run the recorded step"}
-		if err := fabricengine.RecordPushFailure(f.h.Path, refusal, time.Now()); err != nil {
-			t.Fatalf("RecordPushFailure: %v", err)
-		}
-		want := landingshed.ParentPush{Owed: true, Refused: true, WayForward: "run the recorded step"}
-		if got, err := deps.ParentPushState(); err != nil || got != want {
-			t.Errorf("ParentPushState() = %+v, %v; want %+v", got, err, want)
+		if got, err := deps.ParentAheadByOwed(); err != nil || !got {
+			t.Errorf("ParentAheadByOwed() = %v, %v; want true with the landing's tip owed", got, err)
 		}
 	})
 
-	t.Run("AnUnreachableOriginIsATransientStopAndLandsOnceOriginAnswers", func(t *testing.T) {
-		t.Parallel()
-		f := newRunsFixture(t, true, "one")
-		fz, _ := f.finalize("one", true)
+	step("AnUnreachableOriginIsATransientStopAndTheLandingLandsOnceOriginAnswers", func(t *testing.T) {
+		fz, _ := f.finalize("two", true)
 		before := f.primeHead()
 		repos := []string{f.h.PrimeWorktree(), f.h.PrimeRecords()}
 		urls := make([]string, len(repos))
@@ -161,115 +267,133 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 		if outcome != "" || shedengine.TransientOf(err) != shedengine.TransientGitTransport {
 			t.Fatalf("Call() = %q, %v; want a git-transport transient stop", outcome, err)
 		}
-		if f.primeHead() != before || len(f.entry(pushledger.LandingKey).Landings) != 0 {
+		if f.primeHead() != before || len(f.entry(pushledger.LandingKey).Landings) != 1 {
 			t.Errorf("prime head = %s, landings = %+v; want nothing merged or recorded", f.primeHead(), f.entry(pushledger.LandingKey).Landings)
 		}
 		for i, repo := range repos {
 			gitkit.Git(t, repo, "remote", "set-url", "origin", urls[i])
 		}
+		// With the parent ahead by the first landing's owed tip, the second lands on it.
 		if outcome, pointer, err := fz.Call(context.Background()); err != nil || outcome != shedengine.Done {
 			t.Fatalf("Call() with origin back = %q, %+v, %v; want Done", outcome, pointer, err)
 		}
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 1 || landings[0].Tip != f.primeHead() {
-			t.Errorf("landings = %+v; want the one landing at %s", landings, f.primeHead())
+		tips["two"] = f.primeHead()
+		records["two"] = gitkit.RevParse(t, f.h.PairRecordsSibling("two"), "HEAD")
+		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 2 || landings[1].Run != "two" || landings[1].Tip != tips["two"] {
+			t.Errorf("landings = %+v; want one and then two at %s", landings, tips["two"])
 		}
 	})
 
-	t.Run("AResumeOverAParentHoldingTheWorkRecordsItsHead", func(t *testing.T) {
-		t.Parallel()
-		f := newRunsFixture(t, false, "one")
-		tip := f.merge("one", f.h.PrimeWorktree())
+	step("AResumeOverAParentHoldingTheWorkRecordsItsHead", func(t *testing.T) {
+		tips["three"] = f.merge("three", f.h.PrimeWorktree())
 
-		f.requireLands("one", true)
+		f.requireLands("three", true)
 
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 1 || landings[0].Tip != tip || f.primeHead() != tip {
-			t.Errorf("landings = %+v, prime head = %s; want one at %s with nothing new merged", landings, f.primeHead(), tip)
+		records["three"] = gitkit.RevParse(t, f.h.PairRecordsSibling("three"), "HEAD")
+		if landing := f.landingOf("three"); landing.Tip != tips["three"] || f.primeHead() != tips["three"] {
+			t.Errorf("landing = %+v, prime head = %s; want one at %s with nothing new merged", landing, f.primeHead(), tips["three"])
 		}
 	})
 
-	t.Run("AParentAheadByARecordedTipTakesAnotherLanding", func(t *testing.T) {
-		t.Parallel()
-		f := newRunsFixture(t, true, "one", "two")
-		f.requireLands("one", true)
+	step("ALandLocallyCallWaitsForThePairPushLockAndKeepsTheHeldRecords", func(t *testing.T) {
+		pair := f.location("three")
+		recordsDir := f.h.PairRecordsSibling("three")
+		// A status that differs from the committed one gives the call a records commit to make.
+		status := shedengine.Status{State: shedengine.StatePaused, CurrentProducer: "Finalize"}
+		if err := state.WriteJSON(shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), status); err != nil {
+			t.Fatalf("write the run status: %v", err)
+		}
+		before := gitkit.RevParse(t, recordsDir, "HEAD")
 
-		f.requireLands("two", true)
+		release, err := fabricengine.HoldPairPushLock(pair)
+		if err != nil {
+			t.Fatalf("HoldPairPushLock: %v", err)
+		}
+		landed := make(chan error, 1)
+		go func() { landed <- landLocally(pair, "three")(tips["three"]) }()
+		// Nothing signals a blocked lock wait, so a short wait gives a call that ignores the lock time to commit.
+		select {
+		case err := <-landed:
+			release()
+			t.Fatalf("landLocally() returned %v with the push lock held; want it to wait", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		if got := gitkit.RevParse(t, recordsDir, "HEAD"); got != before {
+			t.Errorf("records head = %s with the push lock held; want no commit past %s", got, before)
+		}
+		release()
+		if err := <-landed; err != nil {
+			t.Fatalf("landLocally() = %v; want nil", err)
+		}
 
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 2 || landings[1].Run != "two" || landings[1].Tip != f.primeHead() {
-			t.Errorf("landings = %+v; want one and then two at %s", landings, f.primeHead())
+		if got := gitkit.Git(t, recordsDir, "log", "-1", "--format=%s"); got != "loom: status checkpoint for three" {
+			t.Errorf("records head subject = %q; want the status checkpoint", got)
+		}
+		if landing := f.landingOf("three"); landing.Tip != tips["three"] || landing.RecordsCommit != records["three"] {
+			t.Errorf("landing = %+v; want the landing at %s still holding %s", landing, tips["three"], records["three"])
+		}
+		if got := f.pairEntry("three"); !got.PushNow || got.Slug != "three" || got.Worktree != pair.WorktreePath() {
+			t.Errorf("pair entry = %+v; want it marked to push now, naming the pair", got)
+		}
+
+		if _, err := pairteardown.PushRun(f.h.Location, pair, "three", pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, InsidePair: true}); err != nil {
+			t.Fatalf("PushRun() = %v; want nil", err)
+		}
+		recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(f.branches["three"])
+		if got, want := gitkit.RevParse(t, f.h.RecordsBare, recordsRef), gitkit.RevParse(t, recordsDir, records["three"]+"~1"); got != want {
+			t.Errorf("origin records tip = %s; want %s, short of the held records commit", got, want)
+		}
+
+		// The prime records no parent pair, so a landing recorded from it has nowhere to go.
+		if err := landLocally(f.h.Location, "none")(tips["three"]); err == nil || !strings.Contains(err.Error(), "way forward:") {
+			t.Errorf("landLocally() from the prime = %v; want a refusal naming a way forward", err)
 		}
 	})
 
-	t.Run("AnUnrecordedCommitBelowTheOwedTipIsStuck", func(t *testing.T) {
-		t.Parallel()
-		f := newRunsFixture(t, false, "one", "two")
-		f.work("two")
-		gitkit.CommitFile(t, f.h.PrimeWorktree(), "stray.txt", "stray\n", "an unrecorded commit")
-		f.land("one", runpusher.LandingTarget(f.h.Location))
-		before := f.primeHead()
-
-		fz, _ := f.finalize("two", true)
-		outcome, pointer, err := fz.Call(context.Background())
-
-		if err != nil || outcome != shedengine.Stuck || !strings.Contains(pointer.Reason, "is ahead of its upstream") {
-			t.Errorf("Call() = %q, %+v, %v; want Stuck on the parent ahead of its upstream", outcome, pointer, err)
+	step("AChainOfOwnTipsReadsAsOwedUntilTheParentPushes", func(t *testing.T) {
+		pairTwo := f.location("two")
+		for _, slug := range []string{"one", "two", "three"} {
+			landing := f.landingOf(slug)
+			if landing.Tip != tips[slug] || landing.RecordsCommit != records[slug] || landing.ParentBranch != f.branch {
+				t.Errorf("landing = %+v; want run %s at its own tip %s holding %s on %s", landing, slug, tips[slug], records[slug], f.branch)
+			}
 		}
-		if f.primeHead() != before {
-			t.Errorf("prime head = %s; want it unmoved at %s", f.primeHead(), before)
+		if got, err := parentAheadByOwed(f.location("one"))(); err != nil || !got {
+			t.Errorf("parentAheadByOwed() with every landing commit recorded = %v, %v; want true", got, err)
 		}
-	})
 
-	t.Run("WithoutSquashEveryLandingIsAMergeCommitCarryingTheTrailer", func(t *testing.T) {
-		t.Parallel()
-		// The task branch holds all of the parent, so a plain merge of it would fast-forward and commit nothing.
-		f := newRunsFixture(t, true, "one", "two")
+		// A records commit of run two past the one its landing holds is not sent while the landing stands.
+		if _, err := pairteardown.PushRun(f.h.Location, pairTwo, "two", pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, InsidePair: true}); err != nil {
+			t.Fatalf("PushRun(two) = %v; want nil", err)
+		}
+		gitkit.CommitFile(t, f.h.PairRecordsSibling("two"), "later.txt", "later\n", "records after the held one")
+		if ahead, err := fabricengine.RunCommitsAhead(pairTwo); err != nil || ahead {
+			t.Errorf("RunCommitsAhead(two) with its landing standing = %v, %v; want false", ahead, err)
+		}
 
-		f.requireLands("one", false)
-		f.requireTrailerMerge("one")
-		f.requireLands("two", false)
-		f.requireTrailerMerge("two")
-
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 2 || landings[1].Tip != f.primeHead() {
-			t.Errorf("landings = %+v; want both recorded, the second at %s", landings, f.primeHead())
+		f.pass(target)
+		if left := f.entry(pushledger.LandingKey).Landings; len(left) != 0 {
+			t.Fatalf("landings after the parent's push = %+v; want none", left)
+		}
+		if ahead, err := fabricengine.RunCommitsAhead(pairTwo); err != nil || !ahead {
+			t.Errorf("RunCommitsAhead(two) after the parent's push = %v, %v; want true", ahead, err)
 		}
 	})
-}
 
-// TestLandingDeps_ParentPushState runs Finalize through landingDeps while the parent branch owes or refuses a push.
-// A landing through GitHub waits or halts without merging there, and a local landing lands.
-func TestLandingDeps_ParentPushState(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	// setup builds a hub with the run one at Finalize and a second run other, whose landing the parent can owe.
-	setup := func(t *testing.T) (*parentFixture, landingshed.Deps, *prkit.API) {
+	// github builds the deps of run four's landing with GitHub answering through api.
+	api := &prkit.API{}
+	githubOrigin := func() (landingshed.Origin, error) {
+		return landingshed.Origin{URL: "https://github.com/acme/widgets.git", Upstream: true}, nil
+	}
+	github := func(t *testing.T, trail bool) landingshed.Deps {
 		t.Helper()
-		f := newRunsFixture(t, false, "one", "other")
-		f.work("one")
-		_, deps := f.finalize("one", true)
-		api := &prkit.API{}
+		_, deps := f.finalize("four", true)
 		deps.PullRequest.API = func(string) (pullrequest.API, error) { return api, nil }
-		return f, deps, api
-	}
-	onGitHub := func(deps *landingshed.Deps) {
-		deps.PullRequest.Origin = func() (landingshed.Origin, error) {
-			return landingshed.Origin{URL: "https://github.com/acme/widgets.git", Upstream: true}, nil
+		deps.PullRequest.Origin = githubOrigin
+		if trail {
+			deps.PullRequest.Mode = func() (string, error) { return "trail", nil }
 		}
-	}
-	trail := func(deps *landingshed.Deps) {
-		onGitHub(deps)
-		deps.PullRequest.Mode = func() (string, error) { return "trail", nil }
-	}
-	recorded := func(t *testing.T, deps *landingshed.Deps, api *prkit.API) {
-		t.Helper()
-		onGitHub(deps)
-		api.Script(prkit.MethodStatus, prkit.Answer{Status: pullrequest.Status{State: pullrequest.StateOpen}})
-		record := pullrequest.Record{Number: 7, URL: "https://github.com/acme/widgets/pull/7"}
-		if err := pullrequest.WriteRecord(deps.PullRequest.RecordPath, deps.PullRequest.RecordLockPath, record); err != nil {
-			t.Fatalf("WriteRecord: %v", err)
-		}
-		if err := deps.PullRequest.CommitRecord(); err != nil {
-			t.Fatalf("CommitRecord: %v", err)
-		}
+		return deps
 	}
 	call := func(t *testing.T, deps landingshed.Deps) (shedengine.Outcome, shedengine.OutputPointer, error) {
 		t.Helper()
@@ -279,7 +403,8 @@ func TestLandingDeps_ParentPushState(t *testing.T) {
 		}
 		return fz.Call(context.Background())
 	}
-	requireUntouchedGitHub := func(t *testing.T, api *prkit.API, methods ...string) {
+	// A call that stopped before the lock never reached the pull-request step, which asks GitHub under the lock.
+	requireUntouchedGitHub := func(t *testing.T, methods ...string) {
 		t.Helper()
 		for _, method := range methods {
 			if calls := api.Calls(method); len(calls) != 0 {
@@ -287,48 +412,94 @@ func TestLandingDeps_ParentPushState(t *testing.T) {
 			}
 		}
 	}
+	beforeLock := []string{prkit.MethodStatus, prkit.MethodCreate, prkit.MethodMerge}
 	requireWaits := func(t *testing.T, outcome shedengine.Outcome, err error) {
 		t.Helper()
 		if outcome != "" || shedengine.TransientOf(err) != shedengine.TransientGitTransport {
 			t.Errorf("Call() = %q, %v; want a git-transport transient stop", outcome, err)
 		}
 	}
-	// A call that stopped before the lock never reached the pull-request step, which asks GitHub under the lock.
-	beforeLock := []string{prkit.MethodStatus, prkit.MethodCreate, prkit.MethodMerge}
 
-	for name, arrange := range map[string]func(*testing.T, *landingshed.Deps, *prkit.API){
-		"ARecordedPullRequestWaitsForTheOwedPushBeforeTheLock": recorded,
-		"ATrailLandingWithNoRecordWaitsForTheOwedPushBeforeTheLock": func(_ *testing.T, deps *landingshed.Deps, _ *prkit.API) {
-			trail(deps)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f, deps, api := setup(t)
-			arrange(t, &deps, api)
-			f.land("other", runpusher.LandingTarget(f.h.Location))
-			before := f.primeHead()
-
-			outcome, _, err := call(t, deps)
-
-			requireWaits(t, outcome, err)
-			requireUntouchedGitHub(t, api, beforeLock...)
-			if f.primeHead() != before {
-				t.Errorf("prime head = %s; want it unmoved at %s", f.primeHead(), before)
+	step("ALandingRecordedUnderTheLockStopsBeforeTheGitHubMergeAndFreesTheLock", func(t *testing.T) {
+		deps := github(t, true)
+		// The pull-request step opens the GitHub client under the parent lock, so the landings are made there:
+		// a commit no landing records, then the tip of a recorded one above it.
+		deps.PullRequest.API = func(string) (pullrequest.API, error) {
+			gitkit.CommitFile(t, f.h.PrimeWorktree(), "stray.txt", "stray\n", "an unrecorded commit")
+			owed := gitkit.CommitFile(t, f.h.PrimeWorktree(), "owed.txt", "owed\n", "a commit whose landing is owed")
+			now := time.Now()
+			if err := runpusher.RecordLanding(target, pushledger.Landing{Run: "phantom", Tip: owed, ParentBranch: f.branch, At: now}, now); err != nil {
+				t.Fatalf("RecordLanding: %v", err)
 			}
-		})
-	}
+			return api, nil
+		}
 
-	t.Run("ARefusedPushHaltsNamingItsWayForwardAndTheResume", func(t *testing.T) {
-		t.Parallel()
-		f, deps, api := setup(t)
-		recorded(t, &deps, api)
-		f.land("other", runpusher.LandingTarget(f.h.Location))
+		outcome, _, err := call(t, deps)
+
+		requireWaits(t, outcome, err)
+		requireUntouchedGitHub(t, prkit.MethodCreate, prkit.MethodMerge)
+		if _, held, err := deps.Lock.Store.Read(f.branch); err != nil || held {
+			t.Errorf("parent lock held = %v, %v; want it released", held, err)
+		}
+		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 1 || landings[0].Run != "phantom" {
+			t.Errorf("landings = %+v; want that of run phantom alone", landings)
+		}
+	})
+
+	step("ATrailLandingWithNoRecordWaitsForTheOwedPushBeforeTheLock", func(t *testing.T) {
+		before := f.primeHead()
+
+		outcome, _, err := call(t, github(t, true))
+
+		requireWaits(t, outcome, err)
+		requireUntouchedGitHub(t, beforeLock...)
+		if f.primeHead() != before {
+			t.Errorf("prime head = %s; want it unmoved at %s", f.primeHead(), before)
+		}
+	})
+
+	step("AnUnrecordedCommitBelowTheOwedTipIsStuckOnALocalLanding", func(t *testing.T) {
+		before := f.primeHead()
+		fz, deps := f.finalize("four", true)
+
+		outcome, pointer, err := fz.Call(context.Background())
+
+		if err != nil || outcome != shedengine.Stuck || !strings.Contains(pointer.Reason, "is ahead of its upstream") {
+			t.Errorf("Call() = %q, %+v, %v; want Stuck on the parent ahead of its upstream", outcome, pointer, err)
+		}
+		if f.primeHead() != before {
+			t.Errorf("prime head = %s; want it unmoved at %s", f.primeHead(), before)
+		}
+		if got, err := deps.ParentPushState(); err != nil || got != (landingshed.ParentPush{Owed: true}) {
+			t.Errorf("ParentPushState() = %+v, %v; want owed and not refused", got, err)
+		}
+	})
+
+	step("ARecordedPullRequestWaitsForTheOwedPushAndARefusedPushHaltsNamingItsWayForward", func(t *testing.T) {
+		before := f.primeHead()
+		deps := github(t, false)
+		api.Script(prkit.MethodStatus, prkit.Answer{Status: pullrequest.Status{State: pullrequest.StateOpen}})
+		record := pullrequest.Record{Number: 7, URL: "https://github.com/acme/widgets/pull/7"}
+		if err := pullrequest.WriteRecord(deps.PullRequest.RecordPath, deps.PullRequest.RecordLockPath, record); err != nil {
+			t.Fatalf("WriteRecord: %v", err)
+		}
+		if err := deps.PullRequest.CommitRecord(); err != nil {
+			t.Fatalf("CommitRecord: %v", err)
+		}
+
+		outcome, _, err := call(t, deps)
+
+		requireWaits(t, outcome, err)
+		requireUntouchedGitHub(t, beforeLock...)
+
 		refusal := fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: f.h.PrimeWorktree(), Branch: f.branch, Prime: true, Class: fabriclayout.PushFailureHeldBack, WayForward: "run the recorded step"}
 		if err := fabricengine.RecordPushFailure(f.h.Path, refusal, time.Now()); err != nil {
 			t.Fatalf("RecordPushFailure: %v", err)
 		}
-		before := f.primeHead()
+		want := landingshed.ParentPush{Owed: true, Refused: true, WayForward: "run the recorded step"}
+		if got, err := deps.ParentPushState(); err != nil || got != want {
+			t.Errorf("ParentPushState() = %+v, %v; want %+v", got, err, want)
+		}
 
 		outcome, pointer, err := call(t, deps)
 
@@ -338,284 +509,9 @@ func TestLandingDeps_ParentPushState(t *testing.T) {
 		if !strings.Contains(pointer.Reason, "run the recorded step") || !strings.HasSuffix(pointer.Reason, "run `lym loom resume` in the task worktree") {
 			t.Errorf("reason = %q; want the recorded way forward, ending in the resume", pointer.Reason)
 		}
-		requireUntouchedGitHub(t, api, beforeLock...)
+		requireUntouchedGitHub(t, beforeLock...)
 		if f.primeHead() != before {
 			t.Errorf("prime head = %s; want it unmoved at %s", f.primeHead(), before)
 		}
 	})
-
-	t.Run("ALandingRecordedUnderTheLockStopsBeforeTheGitHubMergeAndFreesTheLock", func(t *testing.T) {
-		t.Parallel()
-		f, deps, api := setup(t)
-		trail(&deps)
-		// The pull-request step opens the GitHub client under the parent lock, so the landing is recorded there.
-		deps.PullRequest.API = func(string) (pullrequest.API, error) {
-			f.land("other", runpusher.LandingTarget(f.h.Location))
-			return api, nil
-		}
-
-		outcome, _, err := call(t, deps)
-
-		requireWaits(t, outcome, err)
-		requireUntouchedGitHub(t, api, prkit.MethodCreate, prkit.MethodMerge)
-		if _, held, err := deps.Lock.Store.Read(f.branch); err != nil || held {
-			t.Errorf("parent lock held = %v, %v; want it released", held, err)
-		}
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 1 || landings[0].Run != "other" {
-			t.Errorf("landings = %+v; want that of run other alone", landings)
-		}
-	})
-
-	t.Run("ALocalLandingLandsOnAnOwedParent", func(t *testing.T) {
-		t.Parallel()
-		f, deps, api := setup(t)
-		f.land("other", runpusher.LandingTarget(f.h.Location))
-
-		outcome, pointer, err := call(t, deps)
-
-		if err != nil || outcome != shedengine.Done {
-			t.Fatalf("Call() = %q, %+v, %v; want Done", outcome, pointer, err)
-		}
-		requireUntouchedGitHub(t, api, beforeLock...)
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 2 || landings[1].Run != "one" {
-			t.Errorf("landings = %+v; want other and then one", landings)
-		}
-	})
-}
-
-func TestLandLocally(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	f := newRunsFixture(t, false, "one")
-	pair := f.atFinalize("one")
-	tip := f.merge("one", f.h.PrimeWorktree())
-	recordsDir := f.h.PairRecordsSibling("one")
-	before := gitkit.RevParse(t, recordsDir, "HEAD")
-
-	release, err := fabricengine.HoldPairPushLock(pair)
-	if err != nil {
-		t.Fatalf("HoldPairPushLock: %v", err)
-	}
-	landed := make(chan error, 1)
-	go func() { landed <- landLocally(pair, "one")(tip) }()
-	// Nothing signals a blocked lock wait, so a short wait gives a call that ignores the lock time to commit.
-	select {
-	case err := <-landed:
-		release()
-		t.Fatalf("landLocally() returned %v with the push lock held; want it to wait", err)
-	case <-time.After(300 * time.Millisecond):
-	}
-	if got := gitkit.RevParse(t, recordsDir, "HEAD"); got != before {
-		t.Errorf("records head = %s with the push lock held; want no commit past %s", got, before)
-	}
-	release()
-	if err := <-landed; err != nil {
-		t.Fatalf("landLocally() = %v; want nil", err)
-	}
-
-	records := gitkit.RevParse(t, recordsDir, "HEAD")
-	if got := gitkit.Git(t, recordsDir, "log", "-1", "--format=%s"); got != "loom: status checkpoint for one" {
-		t.Errorf("records head subject = %q; want the status checkpoint", got)
-	}
-	entry := f.entry(pushledger.LandingKey)
-	if len(entry.Landings) != 1 || entry.Landings[0].Tip != tip || entry.Landings[0].RecordsCommit != records || !entry.PushNow {
-		t.Errorf("landing entry = %+v; want the landing at %s holding %s, marked to push now", entry, tip, records)
-	}
-	if got := f.pairEntry("one"); !got.PushNow || got.Slug != "one" || got.Worktree != pair.WorktreePath() {
-		t.Errorf("pair entry = %+v; want it marked to push now, naming the pair", got)
-	}
-
-	// A resume records the landing again over a newer records commit, and the first stays the held one.
-	gitkit.CommitFile(t, recordsDir, "resumed.txt", "resumed\n", "a records commit of a resume")
-	if err := landLocally(pair, "one")(tip); err != nil {
-		t.Fatalf("landLocally() again = %v; want nil", err)
-	}
-	if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 1 || landings[0].RecordsCommit != records {
-		t.Errorf("landings after the second record = %+v; want one still holding %s", landings, records)
-	}
-
-	if _, err := pairteardown.PushRun(f.h.Location, pair, "one", pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, InsidePair: true}); err != nil {
-		t.Fatalf("PushRun() = %v; want nil", err)
-	}
-	recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(f.branches["one"])
-	if got, want := gitkit.RevParse(t, f.h.RecordsBare, recordsRef), gitkit.RevParse(t, recordsDir, records+"~1"); got != want {
-		t.Errorf("origin records tip = %s; want %s, short of the status commit", got, want)
-	}
-
-	// The prime records no parent pair, so a landing recorded from it has nowhere to go.
-	if err := landLocally(f.h.Location, "none")(tip); err == nil || !strings.Contains(err.Error(), "way forward:") {
-		t.Errorf("landLocally() from the prime = %v; want a refusal naming a way forward", err)
-	}
-}
-
-// TestLandingDeps_TaskHeadReadsTheBranchWhileDetached pins that the task head is the task branch's tip.
-// That holds whatever commit the worktree is detached at.
-func TestLandingDeps_TaskHeadReadsTheBranchWhileDetached(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	f := newRunsFixture(t, true, "one")
-	_, deps := f.finalize("one", true)
-	worktree := f.h.PairCodeWorktree("one")
-	tip := gitkit.RevParse(t, worktree, "HEAD")
-	gitkit.Git(t, worktree, "checkout", "-q", "--detach", tip+"^1")
-
-	if got, err := deps.TaskHead(); err != nil || got != tip {
-		t.Errorf("TaskHead() = %q, %v; want the branch tip %s", got, err, tip)
-	}
-}
-
-// TestNewShed_RestoresADetachedTaskWorktree runs the built shed's restore over a task pair left detached.
-func TestNewShed_RestoresADetachedTaskWorktree(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	// detach leaves the pair of the run one detached at its head, with its status at row, and returns the head.
-	detach := func(t *testing.T, row string, marked, dirty bool) (*parentFixture, *shedengine.Shed, string) {
-		t.Helper()
-		f := newRunsFixture(t, true, "one")
-		pair := f.atFinalize("one")
-		status := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: row}
-		if err := state.WriteJSON(shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), status); err != nil {
-			t.Fatalf("write the run status: %v", err)
-		}
-		head := gitkit.RevParse(t, pair.WorktreePath(), "HEAD")
-		gitkit.Git(t, pair.WorktreePath(), "checkout", "-q", "--detach")
-		if marked {
-			if err := fabricengine.WriteDetachMarker(pair, f.branches["one"]); err != nil {
-				t.Fatalf("WriteDetachMarker: %v", err)
-			}
-		}
-		if dirty {
-			if err := os.WriteFile(filepath.Join(pair.WorktreePath(), "stray.txt"), []byte("stray\n"), 0o644); err != nil {
-				t.Fatalf("write a stray file: %v", err)
-			}
-		}
-		stencilkit.SeedInto(t, fabriclayout.StencilsDir(pair.HubPath))
-		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
-		if err := c.wire(pair, pair.AnchorPath()); err != nil {
-			t.Fatalf("wire() = %v; want nil", err)
-		}
-		c.location = pair
-		if err := c.wireLanding(); err != nil {
-			t.Fatalf("wireLanding() = %v; want nil", err)
-		}
-		shed, err := c.newShed()
-		if err != nil {
-			t.Fatalf("newShed() = %v; want nil", err)
-		}
-		return f, shed, head
-	}
-
-	t.Run("ACleanMarkedWorktreeIsBackOnItsBranch", func(t *testing.T) {
-		t.Parallel()
-		f, shed, head := detach(t, "Parent-Align", true, false)
-		pair := f.location("one")
-
-		if err := shed.Restore(); err != nil {
-			t.Fatalf("Restore() = %v; want nil", err)
-		}
-
-		if got := gitkit.CurrentBranch(t, pair.WorktreePath()); got != f.branches["one"] {
-			t.Errorf("branch = %q; want %q", got, f.branches["one"])
-		}
-		if got := gitkit.RevParse(t, pair.WorktreePath(), "HEAD"); got != head {
-			t.Errorf("task branch = %s; want it unchanged at %s", got, head)
-		}
-		if _, stands, err := fabricengine.ReadDetachMarker(pair); err != nil || stands {
-			t.Errorf("detach marker stands = %v, %v; want it gone", stands, err)
-		}
-	})
-
-	for _, tt := range []struct {
-		name, row     string
-		marked, dirty bool
-		wants         func(head string) []string
-	}{
-		{"ADirtyWorktreeNamesItsPaths", "Parent-Align", true, true, func(string) []string { return []string{"stray.txt", "lym loom resume"} }},
-		{"AWorktreeWithNoMarkerNamesItsCommit", "Parent-Align", false, false, func(head string) []string { return []string{head, "lym loom resume"} }},
-		{"ADirtyWorktreeAtFinalizeIsLeftToTheRow", "Finalize", true, true, func(string) []string { return nil }},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			_, shed, head := detach(t, tt.row, tt.marked, tt.dirty)
-
-			err := shed.Restore()
-
-			wants := tt.wants(head)
-			if (err == nil) != (len(wants) == 0) {
-				t.Fatalf("Restore() = %v; want an error = %v", err, len(wants) != 0)
-			}
-			for _, want := range wants {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("Restore() = %q; want it to hold %q", err, want)
-				}
-			}
-		})
-	}
-}
-
-// TestWriteLedgerLanding_AChainOfOwnTipsReadsAsOwed lands three runs on the prime as a chain of landing commits.
-// Each run's ledger landing carries its own landing commit, and a run recorded again keeps that tip.
-func TestWriteLedgerLanding_AChainOfOwnTipsReadsAsOwed(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	slugs := []string{"one", "two", "three"}
-	f := newRunsFixture(t, false, slugs...)
-	tips, records := map[string]string{}, map[string]string{}
-	for _, slug := range slugs {
-		tips[slug] = f.merge(slug, f.h.PrimeWorktree())
-		records[slug] = gitkit.CommitFile(t, f.h.PairRecordsSibling(slug), "finalize.txt", slug+"\n", "finalize records")
-	}
-	target := runpusher.LandingTarget(f.h.Location)
-	pairOne := f.location("one")
-	aheadByOwed := parentAheadByOwed(pairOne)
-	requireAheadByOwed := func(when string, want bool) {
-		t.Helper()
-		if got, err := aheadByOwed(); err != nil || got != want {
-			t.Errorf("parentAheadByOwed() %s = %v, %v; want %v", when, got, err, want)
-		}
-	}
-	for _, slug := range slugs {
-		if err := writeLedgerLanding(target, f.branch, slug, tips[slug], records[slug]); err != nil {
-			t.Fatalf("writeLedgerLanding(%s) = %v; want nil", slug, err)
-		}
-	}
-	requireAheadByOwed("with every landing commit recorded", true)
-
-	f.atFinalize("one")
-	if err := landLocally(pairOne, "one")(tips["one"]); err != nil {
-		t.Fatalf("landLocally(one) = %v; want nil", err)
-	}
-	requireAheadByOwed("after run one is recorded again", true)
-
-	// A records commit of run two past the one its landing holds is not sent while the landing stands.
-	pairTwo := f.location("two")
-	if _, err := pairteardown.PushRun(f.h.Location, pairTwo, "two", pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, InsidePair: true}); err != nil {
-		t.Fatalf("PushRun(two) = %v; want nil", err)
-	}
-	gitkit.CommitFile(t, f.h.PairRecordsSibling("two"), "later.txt", "later\n", "records after the held one")
-	if ahead, err := fabricengine.RunCommitsAhead(pairTwo); err != nil || ahead {
-		t.Errorf("RunCommitsAhead(two) with its landing standing = %v, %v; want false", ahead, err)
-	}
-
-	landings := f.entry(pushledger.LandingKey).Landings
-	if len(landings) != len(slugs) {
-		t.Fatalf("landings = %+v; want one per run", landings)
-	}
-	for _, landing := range landings {
-		if landing.Tip != tips[landing.Run] || landing.RecordsCommit != records[landing.Run] || landing.ParentBranch != f.branch {
-			t.Errorf("landing = %+v; want run %s at its own tip %s holding %s on %s", landing, landing.Run, tips[landing.Run], records[landing.Run], f.branch)
-		}
-	}
-
-	f.pass(target)
-	if left := f.entry(pushledger.LandingKey).Landings; len(left) != 0 {
-		t.Fatalf("landings after the parent's push = %+v; want none", left)
-	}
-	if ahead, err := fabricengine.RunCommitsAhead(pairTwo); err != nil || !ahead {
-		t.Errorf("RunCommitsAhead(two) after the parent's push = %v, %v; want true", ahead, err)
-	}
 }

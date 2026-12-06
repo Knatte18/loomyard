@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -334,23 +335,26 @@ func replacedDecisionRecord(location *lymcwd.Location, recordPath string) func(s
 		if err != nil {
 			return nil, false, err
 		}
-		for _, commit := range commits {
-			if path, _, ok := parseRecordReplaced(commit.Value); !ok || path != rel {
+		replaces := make([]loomcore.ReplaceCommit, len(commits))
+		for i, commit := range commits {
+			path, _, ok := parseRecordReplaced(commit.Value)
+			replaces[i] = loomcore.ReplaceCommit{SHA: commit.SHA, NamesRecord: ok && path == rel, AfterSince: true}
+			if !replaces[i].NamesRecord {
 				continue
 			}
 			if sinceHead != "" {
-				after, err := fabricengine.RecordsCommitIsAfter(location, sinceHead, commit.SHA)
-				if err != nil {
+				if replaces[i].AfterSince, err = fabricengine.RecordsCommitIsAfter(location, sinceHead, commit.SHA); err != nil {
 					return nil, false, err
 				}
-				// Commits come newest first, so every older replace is before the snapshot too.
-				if !after {
-					return nil, false, nil
-				}
 			}
-			return fabricengine.AnchoredFileAt(location, commit.SHA, rel)
+			// Only the newest commit naming the record decides, so no older one is checked.
+			break
 		}
-		return nil, false, nil
+		sha, found := loomcore.NewestReplacedRecordCommit(replaces)
+		if !found {
+			return nil, false, nil
+		}
+		return fabricengine.AnchoredFileAt(location, sha, rel)
 	}
 }
 

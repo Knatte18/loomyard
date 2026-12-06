@@ -17,6 +17,7 @@
 //
 // It lives in this package rather than in internal/shedadapters because everything it needs already exists here:
 // the hub fixture, the tmux skip, the reed engine probe, and the hermetic git TestMain.
+// Each scenario is a function that the flow hub's test runs on a pair of its own.
 
 package loomcli
 
@@ -33,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -42,7 +44,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // shellLaunchEngine is a shuttleengine.Engine that launches a plain shell script instead of a provider session.
@@ -144,17 +145,13 @@ func (r probingHalfRunner) probe(outputPath string) (burlerengine.LiveHalf, erro
 	return burlerengine.LiveHalf{State: burlerengine.HalfLive, Handle: run}, nil
 }
 
-// TestSmokeBurlerReview_AttachesToALiveReviewerInsteadOfRespawning starts one real, live shuttle run.
+// runBurlerReviewAttach starts one real, live shuttle run.
 // The run declares a round's review as its output.
 // It then calls BurlerReviewProducer.Call against the same run directory.
 // It asserts it resumed that run rather than starting a second reviewer.
 // It also asserts the live run's own artifact was left where it wrote it and that the accepted review was recorded.
-func TestSmokeBurlerReview_AttachesToALiveReviewerInsteadOfRespawning(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
-	t.Parallel()
-	_, loc, worktree, _ := newWiredPairFixture(t)
-	registerBootstrapTeardown(t, loc, worktree)
+func runBurlerReviewAttach(t *testing.T, _ string, loc *lymcwd.Location, worktree string) {
+	registerPairTeardown(t, loc, worktree)
 
 	reedEngine := probeReedEngine(t, loc)
 	if _, err := reedEngine.Up(); err != nil {
@@ -278,11 +275,11 @@ func newLeadSeatProducer(t *testing.T, reedGeom reedengine.Geometry, runner *shu
 	return shedadapters.NewMultiLLMProducerSourced("Discussion-Write", func() (seatengine.Table, error) { return table, nil }, seats, nil, nil)
 }
 
-// TestSmokeLeadSeat_HarvestsAFinishedRunWithReedStateGone guards the harvest of a finished run whose reed state is gone.
+// runLeadSeatHarvest guards the harvest of a finished run whose reed state is gone.
 // Attach's reed-state gates must consult the run's file contract before refusing,
 // so a producer whose agent already finished advances instead of hard-failing the step.
 //
-// It is a smoke test on top of internal/shuttleengine's hermetic coverage.
+// It runs on top of internal/shuttleengine's hermetic coverage.
 // The defect's cost shows only at the composed layer.
 // An unreadable strand table makes Attach return an error, which is a real problem worth reporting.
 // The seat producer turns that error into a hard Shed step failure over work already finished on disk.
@@ -293,12 +290,8 @@ func newLeadSeatProducer(t *testing.T, reedGeom reedengine.Geometry, runner *shu
 // Everything Attach reads is genuine.
 // It reads a real run.json written by a real Start, real output files, and reed's own state file.
 // No provider subprocess is spawned.
-func TestSmokeLeadSeat_HarvestsAFinishedRunWithReedStateGone(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
-	t.Parallel()
-	_, loc, worktree, _ := newWiredPairFixture(t)
-	registerBootstrapTeardown(t, loc, worktree)
+func runLeadSeatHarvest(t *testing.T, _ string, loc *lymcwd.Location, worktree string) {
+	registerPairTeardown(t, loc, worktree)
 
 	reedEngine := probeReedEngine(t, loc)
 	if _, err := reedEngine.Up(); err != nil {
@@ -342,7 +335,7 @@ func TestSmokeLeadSeat_HarvestsAFinishedRunWithReedStateGone(t *testing.T) {
 	// Now take reed's strand table away under the still-"running" record.
 	// It is the state a `git clean -xdf` of `.lym` leaves, which the Durable-vs-Ephemeral State Invariant sanctions.
 	// It is also the state reed's own documented remedy for a corrupt state file leaves.
-	// Restored on cleanup so registerBootstrapTeardown's own Down() can still find the session it has to tear down.
+	// Restored on cleanup so registerPairTeardown's own Down() can still find the session it has to tear down.
 	dotLymDir := filepath.Join(reedGeom.AnchorPath, lymdirs.DotLymDirName)
 	reedStatePath := filepath.Join(dotLymDir, "reed.json")
 	savedReedState, err := os.ReadFile(reedStatePath)
@@ -382,19 +375,15 @@ func TestSmokeLeadSeat_HarvestsAFinishedRunWithReedStateGone(t *testing.T) {
 	}
 }
 
-// TestSmokeLeadSeat_RerunRemovesTheSupersededStrand guards re-running a producer over a halted run.
+// runLeadSeatRerun guards re-running a producer over a halted run.
 // The earlier run's record sits at a terminal outcome with its shell strand still live,
 // and the producer's fresh run must not start beside it.
 // A live strand with other output files, standing in for another producer's agent, survives.
 // It takes the role "other", because the seat engine refuses a lead whose strand name another live strand holds.
 //
 // The test uses a stub Engine, the real Runner, reed session and tmux panes.
-func TestSmokeLeadSeat_RerunRemovesTheSupersededStrand(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
-	t.Parallel()
-	_, loc, worktree, _ := newWiredPairFixture(t)
-	registerBootstrapTeardown(t, loc, worktree)
+func runLeadSeatRerun(t *testing.T, _ string, loc *lymcwd.Location, worktree string) {
+	registerPairTeardown(t, loc, worktree)
 
 	reedEngine := probeReedEngine(t, loc)
 	if _, err := reedEngine.Up(); err != nil {

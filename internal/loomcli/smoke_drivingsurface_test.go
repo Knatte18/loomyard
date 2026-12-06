@@ -1,23 +1,26 @@
-// smoke_drivingsurface_test.go pins the live-substrate properties behind a run's driving surface.
-// On the start side, an llm-seeded start keeps exactly one status strand.
+// smoke_drivingsurface_test.go holds the flow scenarios for a run's driving surface on a live tmux substrate.
 // On the step side, "lym loom step" and "lym shed step" bring reed up.
 // They never add, replace or remove a status strand, whatever driver the run was seeded with.
-// A start re-arms the session's follow state and selects the run's relevant window,
-// and a resume leaves a follow-off session off and replaces a stale status strand with a live one.
+// The first step of a run is also the genuine first seed:
+// it clears the friction notes an earlier task left, and it records the handoff voucher.
+// A re-entry step keeps the notes written during the task and commits them.
+// A resume leaves a follow-off session off and replaces a stale status strand with a live one.
 // A resume that cannot replace the strand still spawns the driver and names the failure in its envelope.
+// On the start side, an llm-seeded start keeps exactly one status strand and re-arms the session's follow state.
 // A start puts the status strand in the overview window after the runs strand.
 // It replaces an own-window status strand that an older build left.
-// ensureStatusStrand's branches are pinned at Tier 1 through resolveStatusStrandAction.
-// Only a real tmux server can show the step's effect on reed's strand table.
-// A step leaves the table without a status strand, and it leaves a pre-existing one alone.
+// The branches of ensureStatusStrand are pinned at tier0 through resolveStatusStrandAction.
+// Only a real tmux server can show a step's effect on reed's strand table.
 //
-// Zero real LLM subprocesses: the fixtures are reused from smoke_helpers_test.go,
-// and the shuttle config is the providerless one,
+// Zero real LLM subprocesses: the scenarios run on the flow hub's providerless shuttle config,
 // so the producer a step reaches bounces at launch rather than starting a provider.
+
 package loomcli
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,15 +28,18 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/consoletitle"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/statuspane"
-	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // verbSmokeTimeout bounds one step or `start` invocation.
@@ -107,140 +113,157 @@ func statusStrandPane(t *testing.T, eng *reedengine.Engine) string {
 	return strandPane(t, eng, statusStrandDisplayName)
 }
 
-// TestSmokeStatusStrandAcrossDriverSeeds drives the step verbs and an llm-seeded start over one pair per driver seed.
-// It then drives a start over a pair whose session holds a runs strand.
-// A run's seed cannot be rewritten to the other driver, so each driver gets its own pair.
-// Each scenario runs on a hub and pair of its own, so the scenarios run in parallel.
-// The steps of one pair share its reed session and run in order.
-// The step that adds a status strand builds on the reed session that the step before it brought up,
-// and the strand it adds stays for the steps after it.
-// A scenario's verbs share one logged-in home and state directory of their own.
-// Under the package's shared state directory, other tests' failed launches leave reservations open.
-// Those reservations filled the account's fallback cap, and a verb waited for account room past its timeout.
-func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
-	t.Parallel()
-	exe := lymbin.Build(t)
+// plantFrictionNote writes a friction note named name into loc's friction directory and returns its path.
+// It builds the path through the production accessor, never a hand-built literal.
+// It creates the directory if it is absent.
+func plantFrictionNote(t *testing.T, loc *lymcwd.Location, name string) string {
+	t.Helper()
+	path := filepath.Join(loomengine.LoomFrictionDir(loc), name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("create friction directory: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("# a friction note\n"), 0o644); err != nil {
+		t.Fatalf("write friction note: %v", err)
+	}
+	return path
+}
 
-	scenarioEnv := func(t *testing.T) []string {
-		t.Helper()
-		return append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
+// requireNoStatusStrandAfter runs the verb args in worktree and fails the test unless reed is up with no status strand.
+func requireNoStatusStrandAfter(t *testing.T, exe string, loc *lymcwd.Location, worktree string, env []string, verb string, args ...string) {
+	t.Helper()
+	out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, args...)
+	if err != nil {
+		t.Fatalf("lym %s: %v; output: %s", verb, err, out)
 	}
 
-	requireNoStatusStrandAfter := func(t *testing.T, loc *lymcwd.Location, worktree string, env []string, verb string, args ...string) {
-		t.Helper()
-		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, args...)
+	eng := probeReedEngine(t, loc)
+	if _, err := eng.Status(); err != nil {
+		t.Fatalf("reed status after %s: %v; want reed up; output: %s", verb, err, out)
+	}
+	if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 0 {
+		t.Errorf("status strands after %s = %d; want 0", verb, count)
+	}
+}
+
+// runStepVerbsThenResume drives the step verbs and a resume over one go-seeded pair, in this order:
+// a genuine first step, a re-entry step beside a pre-existing status strand, a shed step, then a resume.
+// Each step builds on the state the one before left.
+//
+// The wiring guards of the friction clear and the handoff voucher need the real verb:
+// each helper is unit-tested, and a helper that nothing calls stays green over an orphan.
+// The driving verb is `lym loom step` rather than `lym loom start`, because `step` spawns no driver.
+// `start` delegates to `run`, which calls friction.EnsureDir itself,
+// and that call would mask an unwired clear behind a directory that exists anyway.
+func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	env := flowVerbEnv(t)
+	registerPairTeardown(t, loc, worktree)
+	seedGoDriverRun(t, loc)
+
+	// The stale note is committed, as a beam pawl run's halt note is in the fabric its task runs branch from,
+	// so the first seed's clear must commit its deletion or Preflight refuses the dirty worktree.
+	stalePath := plantFrictionNote(t, loc, "left-over-from-an-earlier-task.md")
+	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), loc, []string{loomengine.LoomFrictionDirRel()}, "test: commit an inherited friction note", fabricengine.SyncOptions{}); err != nil {
+		t.Fatalf("commit the inherited friction note: %v", err)
+	}
+
+	// The first step is a genuine first seed.
+	// It dispatches Preflight, a pure-Go row, and nothing else.
+	// Without the voucher, a completed step leaves state running with a live history and a free run lock.
+	// That state is byte-identical to a mid-run driver death.
+	// The next `lym loom run` with Tier 2 on then writes a spurious crash-resume note for a task in which nothing crashed.
+	t.Run("first step clears friction notes, adds no status strand and records a handoff voucher", func(t *testing.T) {
+		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "loom step", "loom", "step")
+
+		if _, statErr := os.Stat(stalePath); !os.IsNotExist(statErr) {
+			t.Errorf("stale friction note still present after a genuine first seed (stat err=%v); want it cleared -- a fresh task must not inherit an earlier one's notes", statErr)
+		}
+		frictionDir := loomengine.LoomFrictionDir(loc)
+		if info, statErr := os.Stat(frictionDir); statErr != nil || !info.IsDir() {
+			t.Errorf("friction directory %q after first seed: stat err=%v; want it recreated as a directory", frictionDir, statErr)
+		}
+		persisted, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID))
+		if err != nil || !found {
+			t.Fatalf("read persisted status after step: found=%v err=%v", found, err)
+		}
+		if persisted.State == shedengine.StateBlocked || persisted.State == shedengine.StateFailed {
+			t.Errorf("status after the first step = %s (error %q, history %+v); want Preflight to pass over the committed clear of an inherited note", persisted.State, persisted.Error, persisted.History)
+		}
+
+		voucher, found, err := state.ReadJSON[handoffVoucher](loomengine.LoomHandoffVoucher(loc), loomengine.LoomHandoffVoucherLock(loc))
 		if err != nil {
-			t.Fatalf("lym %s: %v; output: %s", verb, err, out)
+			t.Fatalf("read handoff voucher: %v", err)
 		}
-
-		eng := probeReedEngine(t, loc)
-		if _, err := eng.Status(); err != nil {
-			t.Fatalf("reed status after %s: %v; want reed up; output: %s", verb, err, out)
+		if !found {
+			t.Fatalf("no handoff voucher at %s after a completed step; want one matching the persisted status -- without it the next run files a spurious crash-resume", loomengine.LoomHandoffVoucher(loc))
 		}
-		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 0 {
-			t.Errorf("status strands after %s = %d; want 0", verb, count)
+		if voucher.HistoryLength != len(persisted.History) || voucher.State != string(persisted.State) {
+			t.Errorf("handoff voucher = {history %d, state %q}; want {history %d, state %q} to match the persisted status",
+				voucher.HistoryLength, voucher.State, len(persisted.History), persisted.State)
 		}
-	}
-
-	t.Run("go driver", func(t *testing.T) {
-		t.Parallel()
-		_, loc, worktree, _ := newWiredPairFixture(t)
-		env := scenarioEnv(t)
-		registerBootstrapTeardown(t, loc, worktree)
-		seedGoDriverRun(t, loc)
-
-		t.Run("loom step adds no status strand", func(t *testing.T) {
-			requireNoStatusStrandAfter(t, loc, worktree, env, "loom step", "loom", "step")
-		})
-
-		t.Run("shed step adds no status strand", func(t *testing.T) {
-			requireNoStatusStrandAfter(t, loc, worktree, env, "shed step", "shed", "step")
-		})
-
-		t.Run("loom step leaves a pre-existing status strand untouched", func(t *testing.T) {
-			eng := probeReedEngine(t, loc)
-			if _, err := eng.Up(); err != nil {
-				t.Fatalf("reed up: %v", err)
-			}
-			added, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry))
-			if err != nil {
-				t.Fatalf("add status strand: %v", err)
-			}
-
-			out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "step")
-			if err != nil {
-				t.Fatalf("lym loom step: %v; output: %s", err, out)
-			}
-
-			strands := statusStrands(t, eng)
-			if len(strands) != 1 || strands[0].GUID != added.GUID {
-				t.Errorf("status strands after step = %+v; want exactly %s, the one added before the step", strands, added.GUID)
-			}
-		})
-
-		// The step subtests leave the go-seeded run halted with no driver, so a resume takes the wake path and spawns one.
-		t.Run("loom resume leaves a follow-off session off", func(t *testing.T) {
-			eng := probeReedEngine(t, loc)
-			setFollow(t, eng, "off")
-			current := "=" + eng.SessionName() + ":"
-			// The viewer sits on the shell window, which outlives the resume.
-			// The resume replaces the status strand added above, so that strand's window does not.
-			if out, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "select-window", "-t", current+"shell").CombinedOutput(); err != nil {
-				t.Fatalf("select the shell window: %v; output: %s", err, out)
-			}
-			before := windowID(t, eng, current)
-			stale := statusStrands(t, eng)
-			if len(stale) != 1 {
-				t.Fatalf("status strands before the resume = %+v; want the one added above", stale)
-			}
-
-			out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "resume")
-			if err != nil || exit != 0 {
-				t.Fatalf("lym loom resume: exit %d, err %v; output: %s", exit, err, out)
-			}
-			if !strings.Contains(out, "a Go driver was spawned") {
-				t.Fatalf("lym loom resume output = %s; want the Go driver spawn, which proves the wake path rather than an early refusal", out)
-			}
-
-			if got := readFollow(t, eng); got != "off" {
-				t.Errorf("@lym_follow after the resume = %q; want off", got)
-			}
-			if got := windowID(t, eng, current); got != before {
-				t.Errorf("current window after the resume = %s; want %s left as it was", got, before)
-			}
-			restored := statusStrands(t, eng)
-			if len(restored) != 1 || !restored[0].Live || restored[0].GUID == stale[0].GUID {
-				t.Errorf("status strands after the resume = %+v; want one live strand replacing %s; output: %s", restored, stale[0].GUID, out)
-			}
-		})
 	})
 
-	t.Run("resume names a status strand it cannot replace and still spawns the driver", func(t *testing.T) {
-		t.Parallel()
-		_, loc, worktree, _ := newWiredPairFixture(t)
-		env := scenarioEnv(t)
-		registerBootstrapTeardown(t, loc, worktree)
-		seedGoDriverRun(t, loc)
-		// Three steps leave the run halted with no driver; one alone leaves it running.
-		for range 3 {
-			requireNoStatusStrandAfter(t, loc, worktree, env, "loom step", "loom", "step")
+	var addedGUID string
+	assertOnlyAddedStrand := func(t *testing.T, eng *reedengine.Engine, after string) {
+		t.Helper()
+		strands := statusStrands(t, eng)
+		if len(strands) != 1 || strands[0].GUID != addedGUID {
+			t.Errorf("status strands after %s = %+v; want exactly %s, the one added before the step", after, strands, addedGUID)
 		}
+	}
 
+	// The second step is an ErrSeedExists re-entry over the same task.
+	// A resume's notes are the ones most worth reading, so this branch must leave them exactly where they are.
+	// A status strand added beforehand must survive the step untouched.
+	t.Run("re-entry step keeps friction notes and leaves a pre-existing status strand untouched", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
-		stale, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry))
+		if _, err := eng.Up(); err != nil {
+			t.Fatalf("reed up: %v", err)
+		}
+		added, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry))
 		if err != nil {
 			t.Fatalf("add status strand: %v", err)
 		}
-		// reed refuses to replace a strand with children.
-		if _, err := eng.AddStrand(reedengine.AddSpec{
-			NameOverride: "status-child",
-			Parent:       stale.GUID,
-			Cmd:          "sleep 3600",
-			Display:      render.Display{Anchor: render.AnchorOwnWindow},
-		}); err != nil {
-			t.Fatalf("add a child of the status strand: %v", err)
+		addedGUID = added.GUID
+
+		resumePath := plantFrictionNote(t, loc, "written-during-this-task.md")
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "step")
+		if err != nil {
+			t.Fatalf("second loom step: %v; output: %s", err, out)
+		}
+
+		if _, statErr := os.Stat(resumePath); statErr != nil {
+			t.Errorf("friction note written during this task is gone after a re-entry (stat err=%v); want it kept -- only a genuine first seed clears", statErr)
+		}
+		resumeSpec := filepath.Join(loc.AnchorRel, loomengine.LoomFrictionDirRel(), filepath.Base(resumePath))
+		if tracked := gitkit.LsFiles(t, fabricengine.RecordsWorktree(loc), "--", resumeSpec); len(tracked) != 1 {
+			t.Errorf("tracked entries for the resume note %s after a re-entry = %v; want it committed by the bootstrap's commit step", resumeSpec, tracked)
+		}
+		assertOnlyAddedStrand(t, eng, "loom step")
+	})
+
+	t.Run("shed step adds no status strand beside a pre-existing one", func(t *testing.T) {
+		eng := probeReedEngine(t, loc)
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "shed", "step")
+		if err != nil {
+			t.Fatalf("lym shed step: %v; output: %s", err, out)
+		}
+		assertOnlyAddedStrand(t, eng, "shed step")
+	})
+
+	// The step subtests leave the go-seeded run halted with no driver, so a resume takes the wake path and spawns one.
+	t.Run("loom resume leaves a follow-off session off and replaces a stale status strand", func(t *testing.T) {
+		eng := probeReedEngine(t, loc)
+		setFollow(t, eng, "off")
+		current := "=" + eng.SessionName() + ":"
+		// The viewer sits on the shell window, which outlives the resume.
+		// The resume replaces the status strand added above, so that strand's window does not.
+		if out, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "select-window", "-t", current+"shell").CombinedOutput(); err != nil {
+			t.Fatalf("select the shell window: %v; output: %s", err, out)
+		}
+		before := windowID(t, eng, current)
+		stale := statusStrands(t, eng)
+		if len(stale) != 1 {
+			t.Fatalf("status strands before the resume = %+v; want the one added above", stale)
 		}
 
 		out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "resume")
@@ -248,47 +271,88 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 			t.Fatalf("lym loom resume: exit %d, err %v; output: %s", exit, err, out)
 		}
 		if !strings.Contains(out, "a Go driver was spawned") {
-			t.Errorf("lym loom resume output = %s; want the Go driver spawn", out)
+			t.Fatalf("lym loom resume output = %s; want the Go driver spawn, which proves the wake path rather than an early refusal", out)
 		}
-		if !strings.Contains(out, `"status_pane"`) || !strings.Contains(out, errStatusStrandNotReplaced.Error()) {
-			t.Errorf("lym loom resume output = %s; want status_pane naming %q", out, errStatusStrandNotReplaced)
+
+		if got := readFollow(t, eng); got != "off" {
+			t.Errorf("@lym_follow after the resume = %q; want off", got)
+		}
+		if got := windowID(t, eng, current); got != before {
+			t.Errorf("current window after the resume = %s; want %s left as it was", got, before)
+		}
+		restored := statusStrands(t, eng)
+		if len(restored) != 1 || !restored[0].Live || restored[0].GUID == stale[0].GUID {
+			t.Errorf("status strands after the resume = %+v; want one live strand replacing %s; output: %s", restored, stale[0].GUID, out)
 		}
 	})
+}
 
-	// A beam's session holds a runs strand in its first overview window.
-	// An older build may have left the status strand in a window of its own, with a sidecar naming another build.
-	// A start puts the status strand into the overview window after the runs strand.
-	t.Run("start beside a runs strand puts an own-window status strand into the overview window after it", func(t *testing.T) {
-		t.Parallel()
-		_, loc, worktree, _ := newWiredPairFixture(t)
-		env := scenarioEnv(t)
-		registerBootstrapTeardown(t, loc, worktree)
-		seedLLMDriver(t, loc)
+// runResumeNamesUnreplaceableStrand drives a resume over a halted go-seeded run whose stale status strand has a child.
+// Reed refuses to replace a strand with children, so the resume still spawns the driver and names the failure.
+func runResumeNamesUnreplaceableStrand(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	env := flowVerbEnv(t)
+	registerPairTeardown(t, loc, worktree)
+	seedGoDriverRun(t, loc)
+	// Three steps leave the run halted with no driver; one alone leaves it running.
+	for range 3 {
+		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "loom step", "loom", "step")
+	}
 
+	eng := probeReedEngine(t, loc)
+	stale, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry))
+	if err != nil {
+		t.Fatalf("add status strand: %v", err)
+	}
+	if _, err := eng.AddStrand(reedengine.AddSpec{
+		NameOverride: "status-child",
+		Parent:       stale.GUID,
+		Cmd:          "sleep 3600",
+		Display:      render.Display{Anchor: render.AnchorOwnWindow},
+	}); err != nil {
+		t.Fatalf("add a child of the status strand: %v", err)
+	}
+
+	out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "resume")
+	if err != nil || exit != 0 {
+		t.Fatalf("lym loom resume: exit %d, err %v; output: %s", exit, err, out)
+	}
+	if !strings.Contains(out, "a Go driver was spawned") {
+		t.Errorf("lym loom resume output = %s; want the Go driver spawn", out)
+	}
+	if !strings.Contains(out, `"status_pane"`) || !strings.Contains(out, errStatusStrandNotReplaced.Error()) {
+		t.Errorf("lym loom resume output = %s; want status_pane naming %q", out, errStatusStrandNotReplaced)
+	}
+}
+
+// runLLMSeededStart drives a step and an llm-seeded start over one pair.
+// A step adds no status strand whatever driver the run was seeded with.
+// A start ensures the status strand before the driver spawn, and the providerless launch failure is ignored.
+func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	env := flowVerbEnv(t)
+	registerPairTeardown(t, loc, worktree)
+	seedLLMDriver(t, loc)
+
+	t.Run("loom step adds no status strand", func(t *testing.T) {
+		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "loom step", "loom", "step")
+	})
+
+	t.Run("shed step adds no status strand", func(t *testing.T) {
+		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "shed step", "shed", "step")
+	})
+
+	t.Run("start leaves exactly one status strand", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
 		if _, err := eng.Up(); err != nil {
 			t.Fatalf("reed up: %v", err)
 		}
-		runsSpec := reedengine.AddSpec{
-			NameOverride: orchcli.RunsStrandName,
-			Cmd:          "sleep 3600",
-			Display:      render.Display{Anchor: render.AnchorOverview, Order: orchcli.RunsStrandOrder, Title: "beam: smoke"},
+		if _, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry)); err != nil {
+			t.Fatalf("add status strand: %v", err)
 		}
-		if _, err := eng.AddStrand(runsSpec); err != nil {
-			t.Fatalf("add runs strand: %v", err)
+		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
+			t.Fatalf("status strands before start = %d; want 1", count)
 		}
-		older, err := eng.AddStrand(reedengine.AddSpec{
-			NameOverride: statusStrandDisplayName,
-			Cmd:          "sleep 3600",
-			Display:      render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true},
-		})
-		if err != nil {
-			t.Fatalf("add the older status strand: %v", err)
-		}
-		olderBuild := statuspane.BuildIdentity{Path: "/older/lym", Size: 9, ModTime: 9}
-		if err := statuspane.WriteSidecar(statusSidecarPath(loc), older.GUID, olderBuild); err != nil {
-			t.Fatalf("write the status sidecar: %v", err)
-		}
+		// A second run in a reused pair starts over a session whose viewer turned follow off.
+		setFollow(t, eng, "off")
 
 		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
 		if err != nil {
@@ -296,98 +360,98 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 		}
 
 		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
-			t.Fatalf("status strands after the start = %d; want 1; output: %s", count, out)
+			t.Errorf("status strands after an llm-seeded start = %d; want 1; output: %s", count, out)
 		}
-		status, err := eng.Status()
-		if err != nil {
-			t.Fatalf("reed status: %v", err)
+		if got := readFollow(t, eng); got != "on" {
+			t.Errorf("@lym_follow after the start = %q; want on; output: %s", got, out)
 		}
-		for _, s := range status.Strands {
-			if agentname.Matches(s.Name, statusStrandDisplayName) && s.GUID == older.GUID {
-				t.Errorf("status strand guid = %s, the older strand's; want it replaced; output: %s", s.GUID, out)
-			}
-		}
-		statusPane := statusStrandPane(t, eng)
-		statusWindow := windowID(t, eng, statusPane)
-		runsPane := strandPane(t, eng, orchcli.RunsStrandName)
-		if statusWindow == windowID(t, eng, runsPane) {
-			t.Errorf("status strand window = %s, the runs strand's window; want a window of its own; output: %s", statusWindow, out)
-		}
-		display := func(pane, format string) string {
-			t.Helper()
-			shown, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", pane, format).Output()
-			if err != nil {
-				t.Fatalf("read %s of %s: %v", format, pane, err)
-			}
-			return strings.TrimSpace(string(shown))
-		}
-		if got := display(statusPane, "#{@lym_overview}"); got != "1" {
-			t.Errorf("status window @lym_overview = %q; want 1; output: %s", got, out)
-		}
-		wantName := consoletitle.Title("", hubforge.TestShortname, "", shedrun.RecipeTapestry)
-		if got := display(statusPane, "#{window_name}"); got != wantName {
-			t.Errorf("status window name = %q; want %q, the hub shortname and the seeded recipe; output: %s", got, wantName, out)
-		}
-		statusIndex, err := strconv.Atoi(display(statusPane, "#{window_index}"))
-		if err != nil {
-			t.Fatalf("status window index: %v", err)
-		}
-		runsIndex, err := strconv.Atoi(display(runsPane, "#{window_index}"))
-		if err != nil {
-			t.Fatalf("runs window index: %v", err)
-		}
-		if statusIndex != runsIndex+1 {
-			t.Errorf("status window index = %d; want %d, one above the runs window; output: %s", statusIndex, runsIndex+1, out)
+		// The providerless driver launch leaves no live agent, so the relevant window is the overview holding the status strand.
+		if got, want := windowID(t, eng, "="+eng.SessionName()+":"), windowID(t, eng, statusStrandPane(t, eng)); got != want {
+			t.Errorf("current window after the start = %s; want the status strand's window %s; output: %s", got, want, out)
 		}
 	})
+}
 
-	t.Run("llm driver", func(t *testing.T) {
-		t.Parallel()
-		_, loc, worktree, _ := newWiredPairFixture(t)
-		env := scenarioEnv(t)
-		registerBootstrapTeardown(t, loc, worktree)
-		seedLLMDriver(t, loc)
+// runStartBesideRunsStrand drives an llm-seeded start over a session with a runs strand in its overview window.
+// An older build may have left the status strand in a window of its own, with a sidecar naming another build.
+// A start puts the status strand into the overview window after the runs strand.
+func runStartBesideRunsStrand(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+	env := flowVerbEnv(t)
+	registerPairTeardown(t, loc, worktree)
+	seedLLMDriver(t, loc)
 
-		t.Run("loom step adds no status strand", func(t *testing.T) {
-			requireNoStatusStrandAfter(t, loc, worktree, env, "loom step", "loom", "step")
-		})
-
-		t.Run("shed step adds no status strand", func(t *testing.T) {
-			requireNoStatusStrandAfter(t, loc, worktree, env, "shed step", "shed", "step")
-		})
-
-		// An llm-seeded start ensures the status strand, like a go-seeded one.
-		// The providerless shuttle config makes the driver launch fail, which the step ignores.
-		// The status strand is ensured before the driver spawn.
-		t.Run("start leaves exactly one status strand", func(t *testing.T) {
-			eng := probeReedEngine(t, loc)
-			if _, err := eng.Up(); err != nil {
-				t.Fatalf("reed up: %v", err)
-			}
-			if _, err := eng.AddStrand(statusStrandAddSpec("sleep 3600", shedrun.RecipeTapestry)); err != nil {
-				t.Fatalf("add status strand: %v", err)
-			}
-			if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
-				t.Fatalf("status strands before start = %d; want 1", count)
-			}
-			// A second run in a reused pair starts over a session whose viewer turned follow off.
-			setFollow(t, eng, "off")
-
-			out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
-			if err != nil {
-				t.Fatalf("lym loom start: %v; output: %s", err, out)
-			}
-
-			if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
-				t.Errorf("status strands after an llm-seeded start = %d; want 1; output: %s", count, out)
-			}
-			if got := readFollow(t, eng); got != "on" {
-				t.Errorf("@lym_follow after the start = %q; want on; output: %s", got, out)
-			}
-			// The providerless driver launch leaves no live agent, so the relevant window is the overview holding the status strand.
-			if got, want := windowID(t, eng, "="+eng.SessionName()+":"), windowID(t, eng, statusStrandPane(t, eng)); got != want {
-				t.Errorf("current window after the start = %s; want the status strand's window %s; output: %s", got, want, out)
-			}
-		})
+	eng := probeReedEngine(t, loc)
+	if _, err := eng.Up(); err != nil {
+		t.Fatalf("reed up: %v", err)
+	}
+	runsSpec := reedengine.AddSpec{
+		NameOverride: orchcli.RunsStrandName,
+		Cmd:          "sleep 3600",
+		Display:      render.Display{Anchor: render.AnchorOverview, Order: orchcli.RunsStrandOrder, Title: "beam: smoke"},
+	}
+	if _, err := eng.AddStrand(runsSpec); err != nil {
+		t.Fatalf("add runs strand: %v", err)
+	}
+	older, err := eng.AddStrand(reedengine.AddSpec{
+		NameOverride: statusStrandDisplayName,
+		Cmd:          "sleep 3600",
+		Display:      render.Display{Anchor: render.AnchorOwnWindow, KeepViewer: true},
 	})
+	if err != nil {
+		t.Fatalf("add the older status strand: %v", err)
+	}
+	olderBuild := statuspane.BuildIdentity{Path: "/older/lym", Size: 9, ModTime: 9}
+	if err := statuspane.WriteSidecar(statusSidecarPath(loc), older.GUID, olderBuild); err != nil {
+		t.Fatalf("write the status sidecar: %v", err)
+	}
+
+	out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
+	if err != nil {
+		t.Fatalf("lym loom start: %v; output: %s", err, out)
+	}
+
+	if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
+		t.Fatalf("status strands after the start = %d; want 1; output: %s", count, out)
+	}
+	status, err := eng.Status()
+	if err != nil {
+		t.Fatalf("reed status: %v", err)
+	}
+	for _, s := range status.Strands {
+		if agentname.Matches(s.Name, statusStrandDisplayName) && s.GUID == older.GUID {
+			t.Errorf("status strand guid = %s, the older strand's; want it replaced; output: %s", s.GUID, out)
+		}
+	}
+	statusPane := statusStrandPane(t, eng)
+	statusWindow := windowID(t, eng, statusPane)
+	runsPane := strandPane(t, eng, orchcli.RunsStrandName)
+	if statusWindow == windowID(t, eng, runsPane) {
+		t.Errorf("status strand window = %s, the runs strand's window; want a window of its own; output: %s", statusWindow, out)
+	}
+	display := func(pane, format string) string {
+		t.Helper()
+		shown, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", pane, format).Output()
+		if err != nil {
+			t.Fatalf("read %s of %s: %v", format, pane, err)
+		}
+		return strings.TrimSpace(string(shown))
+	}
+	if got := display(statusPane, "#{@lym_overview}"); got != "1" {
+		t.Errorf("status window @lym_overview = %q; want 1; output: %s", got, out)
+	}
+	wantName := consoletitle.Title("", hubforge.TestShortname, "", shedrun.RecipeTapestry)
+	if got := display(statusPane, "#{window_name}"); got != wantName {
+		t.Errorf("status window name = %q; want %q, the hub shortname and the seeded recipe; output: %s", got, wantName, out)
+	}
+	statusIndex, err := strconv.Atoi(display(statusPane, "#{window_index}"))
+	if err != nil {
+		t.Fatalf("status window index: %v", err)
+	}
+	runsIndex, err := strconv.Atoi(display(runsPane, "#{window_index}"))
+	if err != nil {
+		t.Fatalf("runs window index: %v", err)
+	}
+	if statusIndex != runsIndex+1 {
+		t.Errorf("status window index = %d; want %d, one above the runs window; output: %s", statusIndex, runsIndex+1, out)
+	}
 }

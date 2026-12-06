@@ -528,18 +528,7 @@ func TestWire_DefaultConfig(t *testing.T) {
 			t.Errorf("lead.Outputs = %v; want %v", lead.Outputs, wantOutputs)
 		}
 
-		// The fixture hub records no shortname, so the wired parent is empty;
-		// the geometry supplies the parent and shortname instead.
-		prompts, err := seatengine.Prompts(seatengine.Geometry{
-			WorktreeRoot: loc.WorktreePath(),
-			AnchorPath:   loc.AnchorPath(),
-			StencilsDir:  fabriclayout.StencilsDir(loc.HubPath),
-			// Every seat's edit directive is its engine's copy, so a seat naming no engine needs a default.
-			DefaultEngine: "claude",
-			ParentName:    "hub:orch",
-			Shortname:     "hub",
-			Slug:          "pair",
-		}, table)
+		prompts, err := seatengine.Prompts(leadPromptGeometry(loc), table)
 		if err != nil {
 			t.Fatalf("seatengine.Prompts() = %v; want nil", err)
 		}
@@ -549,6 +538,32 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 		if strings.Contains(prompt, "{{") {
 			t.Errorf("lead prompt contains an unrendered {{ marker: %q", prompt)
+		}
+	})
+
+	// The run's plan-ahead record stands unmerged, so the wired Plan-Write lead prompt names the snapshot directory.
+	t.Run("plan table names the ahead snapshots", func(t *testing.T) {
+		snapshotDir := loomengine.AheadSnapshotDir(loomengine.AheadSnapshotsDir(loc), "dependency")
+		if err := os.MkdirAll(snapshotDir, 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) = %v; want nil", snapshotDir, err)
+		}
+		err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(loc), loomengine.PlanAheadRecordLockPath(loc), func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
+			return loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictAhead}, nil
+		})
+		if err != nil {
+			t.Fatalf("UpdatePlanAhead() = %v; want nil", err)
+		}
+
+		table, err := c.env.PlanTable()
+		if err != nil {
+			t.Fatalf("c.env.PlanTable() = %v; want nil", err)
+		}
+		prompts, err := seatengine.Prompts(leadPromptGeometry(loc), table)
+		if err != nil {
+			t.Fatalf("seatengine.Prompts() = %v; want nil", err)
+		}
+		if want := "- `" + snapshotDir + "`"; !strings.Contains(prompts[""], want) {
+			t.Errorf("lead prompt lacks the snapshot directory bullet %q", want)
 		}
 	})
 
@@ -673,33 +688,11 @@ func TestWire_DefaultConfig(t *testing.T) {
 	})
 }
 
-// TestWire_PlanTableNamesTheAheadSnapshots asserts the wired Plan-Write lead prompt names the snapshot directory.
-// The run's plan-ahead record stands unmerged.
-func TestWire_PlanTableNamesTheAheadSnapshots(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	loc := hubLocation(t, "pair", ".")
-	c := &loomCLI{runID: shedrun.SelfRunID}
-	if err := c.wire(loc, loc.AnchorPath()); err != nil {
-		t.Fatalf("wire() = %v; want nil", err)
-	}
-	snapshotDir := loomengine.AheadSnapshotDir(loomengine.AheadSnapshotsDir(loc), "dependency")
-	if err := os.MkdirAll(snapshotDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", snapshotDir, err)
-	}
-	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(loc), loomengine.PlanAheadRecordLockPath(loc), func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
-		return loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictAhead}, nil
-	})
-	if err != nil {
-		t.Fatalf("UpdatePlanAhead() = %v; want nil", err)
-	}
-
-	table, err := c.env.PlanTable()
-	if err != nil {
-		t.Fatalf("c.env.PlanTable() = %v; want nil", err)
-	}
-	prompts, err := seatengine.Prompts(seatengine.Geometry{
+// leadPromptGeometry returns the geometry the wired lead prompts render against.
+// The fixture hub records no shortname, so the wired parent is empty and the geometry supplies the parent and shortname.
+// Every seat's edit directive is its engine's copy, so a seat naming no engine needs a default.
+func leadPromptGeometry(loc *lymcwd.Location) seatengine.Geometry {
+	return seatengine.Geometry{
 		WorktreeRoot:  loc.WorktreePath(),
 		AnchorPath:    loc.AnchorPath(),
 		StencilsDir:   fabriclayout.StencilsDir(loc.HubPath),
@@ -707,53 +700,75 @@ func TestWire_PlanTableNamesTheAheadSnapshots(t *testing.T) {
 		ParentName:    "hub:orch",
 		Shortname:     "hub",
 		Slug:          "pair",
-	}, table)
-	if err != nil {
-		t.Fatalf("seatengine.Prompts() = %v; want nil", err)
-	}
-	if want := "- `" + snapshotDir + "`"; !strings.Contains(prompts[""], want) {
-		t.Errorf("lead prompt lacks the snapshot directory bullet %q", want)
 	}
 }
 
-// TestWire_DiscussionTableEvaluatesToExpectedShape evaluates c.env.DiscussionTable().
-// It runs for both motif.discussion.interactive values.
-// It asserts the table's settings and the lead's seat.
-// It asserts that the lead prompt names the parent and carries no unrendered marker.
-// It then asserts the table's seats and fork authorization.
-// It does so under the motif.discussion.advisors and motif.discussion.lenses keys.
+// TestWire_DiscussionTableEvaluatesToExpectedShape evaluates c.env.DiscussionTable() over one wire per row.
+// A row pinning the shape asserts the table's settings, the lead's seat,
+// and that the lead prompt names the parent and carries no unrendered marker.
+// The motif.discussion.interactive value and the motif.discussion.advisors and motif.discussion.lenses keys vary by row.
+// The advisors and lenses keys decide the table's seats and whether its lead may fork.
+// The template's lens fan authorizes the lead's forks and no advisor's;
+// each configured advisor adds a seat named by its entry, and an empty lens key keeps the lead from forking.
 func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	const advisorEntries = `[{name: critic, model: "sonnet[low]"}, {name: skeptic, model: "opus[high]"}]`
 	tests := []struct {
-		name                  string
-		discussionInteractive bool
+		name        string
+		interactive bool
+		values      map[string]string
+		// pinShape asserts the table's settings, lead seat and rendered lead prompt.
+		pinShape bool
+		// wantSeats is the table's seat names; nil leaves the seats and forks unasserted.
+		wantSeats []string
+		wantForks bool
 	}{
-		{"Autonomous", false},
-		{"Interactive", true},
+		{name: "AutonomousTemplateLensFanAuthorizesTheLeadsForks", pinShape: true, wantSeats: []string{""}, wantForks: true},
+		{name: "Interactive", interactive: true, pinShape: true},
+		{name: "AdvisorsAddASeatEachAndTheLeadAloneForks", values: map[string]string{"discussion.advisors": advisorEntries}, wantSeats: []string{"", "critic", "skeptic"}, wantForks: true},
+		{name: "EmptyLensKeyKeepsTheLeadFromForking", values: map[string]string{"discussion.lenses": `""`}, wantSeats: []string{""}},
+		{name: "AdvisorsWithoutLensesNeverFork", values: map[string]string{"discussion.advisors": advisorEntries, "discussion.lenses": `""`}, wantSeats: []string{"", "critic", "skeptic"}},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
-			if tt.discussionInteractive {
+			if tt.interactive {
 				seedLoomConfigWithInteractive(t, loc.AnchorPath(), true)
+			}
+			if tt.values != nil {
+				seedLoomConfigWithKeys(t, loc.AnchorPath(), tt.values)
 			}
 
 			c := &loomCLI{runID: shedrun.SelfRunID}
 			if err := c.wire(loc, loc.AnchorPath()); err != nil {
 				t.Fatalf("wire() = %v; want nil", err)
 			}
-
 			table, err := c.env.DiscussionTable()
 			if err != nil {
 				t.Fatalf("c.env.DiscussionTable() = %v; want nil", err)
 			}
 
-			if table.Interactive != tt.discussionInteractive {
-				t.Errorf("table.Interactive = %v; want %v", table.Interactive, tt.discussionInteractive)
+			if tt.wantSeats != nil {
+				var seatNames []string
+				for index, seat := range table.Seats {
+					seatNames = append(seatNames, seat.Name)
+					if wantFork := index == 0 && tt.wantForks; seat.ForkSubagents != wantFork {
+						t.Errorf("seat %q ForkSubagents = %v; want %v", seat.Name, seat.ForkSubagents, wantFork)
+					}
+				}
+				if !slices.Equal(seatNames, tt.wantSeats) {
+					t.Errorf("table seats = %q; want %q", seatNames, tt.wantSeats)
+				}
+			}
+			if !tt.pinShape {
+				return
+			}
+
+			if table.Interactive != tt.interactive {
+				t.Errorf("table.Interactive = %v; want %v", table.Interactive, tt.interactive)
 			}
 			if table.RolePrefix != "discussion" {
 				t.Errorf("table.RolePrefix = %q; want %q", table.RolePrefix, "discussion")
@@ -781,74 +796,17 @@ func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 				t.Errorf("table has %d seats; want the lead alone under the template's empty advisors", len(table.Seats))
 			}
 
-			// The fixture hub records no shortname, so the wired parent is empty;
-			// the geometry supplies the parent and shortname instead.
-			const parentName = "hub:orch"
-			prompts, err := seatengine.Prompts(seatengine.Geometry{
-				WorktreeRoot: loc.WorktreePath(),
-				AnchorPath:   loc.AnchorPath(),
-				StencilsDir:  fabriclayout.StencilsDir(loc.HubPath),
-				// Every seat's edit directive is its engine's copy, so a seat naming no engine needs a default.
-				DefaultEngine: "claude",
-				ParentName:    parentName,
-				Shortname:     "hub",
-				Slug:          "pair",
-			}, table)
+			geometry := leadPromptGeometry(loc)
+			prompts, err := seatengine.Prompts(geometry, table)
 			if err != nil {
 				t.Fatalf("seatengine.Prompts() = %v; want nil", err)
 			}
 			chairPrompt := prompts[""]
-			if !strings.Contains(chairPrompt, "## Your parent") || !strings.Contains(chairPrompt, parentName) {
-				t.Errorf("chair prompt does not name the parent %q under its parent directive", parentName)
+			if !strings.Contains(chairPrompt, "## Your parent") || !strings.Contains(chairPrompt, geometry.ParentName) {
+				t.Errorf("chair prompt does not name the parent %q under its parent directive", geometry.ParentName)
 			}
 			if strings.Contains(chairPrompt, "{{") {
 				t.Errorf("chair prompt contains an unrendered {{ marker: %q", chairPrompt)
-			}
-		})
-	}
-
-	// The motif.discussion.advisors and motif.discussion.lenses keys decide the wired table's seats.
-	// They also decide whether its lead may fork.
-	// The template's lens fan authorizes the lead's forks and no advisor's;
-	// each configured advisor adds a seat named by its entry, and an empty lens key keeps the lead from forking.
-	const advisorEntries = `[{name: critic, model: "sonnet[low]"}, {name: skeptic, model: "opus[high]"}]`
-	keyTests := []struct {
-		name      string
-		values    map[string]string
-		wantSeats []string
-		wantForks bool
-	}{
-		{"TemplateLensFanAuthorizesTheLeadsForks", nil, []string{""}, true},
-		{"AdvisorsAddASeatEachAndTheLeadAloneForks", map[string]string{"discussion.advisors": advisorEntries}, []string{"", "critic", "skeptic"}, true},
-		{"EmptyLensKeyKeepsTheLeadFromForking", map[string]string{"discussion.lenses": `""`}, []string{""}, false},
-		{"AdvisorsWithoutLensesNeverFork", map[string]string{"discussion.advisors": advisorEntries, "discussion.lenses": `""`}, []string{"", "critic", "skeptic"}, false},
-	}
-	for _, tt := range keyTests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loc := hubLocation(t, "pair", ".")
-			if tt.values != nil {
-				seedLoomConfigWithKeys(t, loc.AnchorPath(), tt.values)
-			}
-
-			c := &loomCLI{runID: shedrun.SelfRunID}
-			if err := c.wire(loc, loc.AnchorPath()); err != nil {
-				t.Fatalf("wire() = %v; want nil", err)
-			}
-			table, err := c.env.DiscussionTable()
-			if err != nil {
-				t.Fatalf("c.env.DiscussionTable() = %v; want nil", err)
-			}
-
-			var seatNames []string
-			for index, seat := range table.Seats {
-				seatNames = append(seatNames, seat.Name)
-				if wantFork := index == 0 && tt.wantForks; seat.ForkSubagents != wantFork {
-					t.Errorf("seat %q ForkSubagents = %v; want %v", seat.Name, seat.ForkSubagents, wantFork)
-				}
-			}
-			if !slices.Equal(seatNames, tt.wantSeats) {
-				t.Errorf("table seats = %q; want %q", seatNames, tt.wantSeats)
 			}
 		})
 	}
@@ -1018,6 +976,7 @@ func TestWire_FrictionDirFillsBurlerAndWebster(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
 			seedLoomConfigWithFriction(t, loc.AnchorPath(), tt.friction)
 
@@ -1287,65 +1246,28 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	// A keep-warm cap below the default await cap changes the room the assistant's bound is capped to,
 	// so the bound proves the resolver's cap reaches it.
 	// The bound is loom.review.timeout_min less shuttle's start allowance less that cap.
+	// A chair runs as its segment's prefixed role,
+	// so a claude.keep_warm_cap_roles entry for code-burler-review caps Code-Review's assistant alone,
+	// and the bare burler-review entry caps none.
+	// The role cap sits below the global one, so the role entry wins whether the resolver overrides or takes the lower.
 	// The cap is looked up under the chair's strand name, which needs the hub's shortname record.
-	cappedLoc := hubLocation(t, "pair", ".")
-	if err := fabricengine.WriteShortname(fabriclayout.BoardDir(cappedLoc.HubPath), "tst"); err != nil {
+	// The same hub holds an origin record, so its run is a pair run for the drift rows below.
+	pairLoc := hubLocation(t, "pair", ".")
+	if err := fabricengine.WriteShortname(fabriclayout.BoardDir(pairLoc.HubPath), "tst"); err != nil {
 		t.Fatalf("WriteShortname() = %v; want nil", err)
 	}
-	seedLoomConfigWithKeys(t, cappedLoc.AnchorPath(), map[string]string{"review.timeout_min": "10", "review.assist_reviewer_timeout_min": "60"})
+	seedLoomConfigWithKeys(t, pairLoc.AnchorPath(), map[string]string{"review.timeout_min": "10", "review.assist_reviewer_timeout_min": "60"})
 	keepWarmCap := 2 * time.Minute
+	codeRoleCap := 90 * time.Second
+	bareRoleCap := time.Minute
 	claudeConfig := strings.Replace(claudeengine.ConfigTemplate(), "keep_warm_cap: 250s", "keep_warm_cap: "+keepWarmCap.String(), 1)
-	if !strings.Contains(claudeConfig, "keep_warm_cap: "+keepWarmCap.String()) {
-		t.Fatalf("claude config template no longer holds the keep_warm_cap: 250s line the fixture rewrites")
+	claudeConfig = strings.Replace(claudeConfig, "keep_warm_cap_roles: {}", "keep_warm_cap_roles: {code-burler-review: "+codeRoleCap.String()+", burler-review: "+bareRoleCap.String()+"}", 1)
+	if !strings.Contains(claudeConfig, "keep_warm_cap: "+keepWarmCap.String()) || !strings.Contains(claudeConfig, "code-burler-review") {
+		t.Fatalf("claude config template no longer holds the keep_warm_cap: 250s and keep_warm_cap_roles: {} lines the fixture rewrites")
 	}
-	claudePath := configengine.ConfigFile(fabriclayout.BoardDir(cappedLoc.HubPath), "claude")
+	claudePath := configengine.ConfigFile(fabriclayout.BoardDir(pairLoc.HubPath), "claude")
 	if err := os.WriteFile(claudePath, []byte(claudeConfig), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", claudePath, err)
-	}
-	capped := &loomCLI{runID: shedrun.SelfRunID}
-	if err := capped.wire(cappedLoc, cappedLoc.AnchorPath()); err != nil {
-		t.Fatalf("wire() with a keep-warm cap = %v; want nil", err)
-	}
-	shuttleCfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(cappedLoc), "shuttle")
-	if err != nil {
-		t.Fatalf("shuttleengine.LoadConfig() = _, %v; want nil", err)
-	}
-	wantCappedTimeout := 10*time.Minute - shuttleCfg.StartAllowance() - keepWarmCap
-	if got := capped.env.Segments["Code-Review"].Assist; got.Timeout != wantCappedTimeout || got.SkipReason != "" {
-		t.Errorf("Segments[Code-Review].Assist timeout %v skip reason %q; want %v and none", got.Timeout, got.SkipReason, wantCappedTimeout)
-	}
-
-	// A chair runs as its segment's prefixed role.
-	// So a claude.keep_warm_cap_roles entry for code-burler-review caps Code-Review's assistant alone,
-	// and the bare burler-review entry caps none.
-	roleLoc := hubLocation(t, "pair", ".")
-	if err := fabricengine.WriteShortname(fabriclayout.BoardDir(roleLoc.HubPath), "tst"); err != nil {
-		t.Fatalf("WriteShortname() = %v; want nil", err)
-	}
-	seedLoomConfigWithKeys(t, roleLoc.AnchorPath(), map[string]string{"review.timeout_min": "10", "review.assist_reviewer_timeout_min": "60"})
-	codeRoleCap := 3 * time.Minute
-	roleClaudeConfig := strings.Replace(claudeengine.ConfigTemplate(), "keep_warm_cap_roles: {}", "keep_warm_cap_roles: {code-burler-review: "+codeRoleCap.String()+", burler-review: "+keepWarmCap.String()+"}", 1)
-	if !strings.Contains(roleClaudeConfig, "code-burler-review") {
-		t.Fatalf("claude config template no longer holds the keep_warm_cap_roles: {} text the fixture rewrites")
-	}
-	roleClaudePath := configengine.ConfigFile(fabriclayout.BoardDir(roleLoc.HubPath), "claude")
-	if err := os.WriteFile(roleClaudePath, []byte(roleClaudeConfig), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", roleClaudePath, err)
-	}
-	roled := &loomCLI{runID: shedrun.SelfRunID}
-	if err := roled.wire(roleLoc, roleLoc.AnchorPath()); err != nil {
-		t.Fatalf("wire() with a per-role keep-warm cap = %v; want nil", err)
-	}
-	defaultKeepWarmCap := 250 * time.Second
-	wantRoleTimeouts := map[string]time.Duration{
-		"Discussion-Review": 10*time.Minute - shuttleCfg.StartAllowance() - defaultKeepWarmCap,
-		"Plan-Review":       10*time.Minute - shuttleCfg.StartAllowance() - defaultKeepWarmCap,
-		"Code-Review":       10*time.Minute - shuttleCfg.StartAllowance() - codeRoleCap,
-	}
-	for segment, want := range wantRoleTimeouts {
-		if got := roled.env.Segments[segment].Assist; got.Timeout != want || got.SkipReason != "" {
-			t.Errorf("Segments[%s].Assist timeout %v skip reason %q; want %v and none", segment, got.Timeout, got.SkipReason, want)
-		}
 	}
 
 	// The drift rows list the range from the review base the Code-Review rubric reads.
@@ -1353,7 +1275,6 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	if c.env.ReviewBase != nil || c.env.Drift.ReviewBase != nil {
 		t.Errorf("a standalone run: Env.ReviewBase nil = %v, Drift.ReviewBase nil = %v; want both nil", c.env.ReviewBase == nil, c.env.Drift.ReviewBase == nil)
 	}
-	pairLoc := hubLocation(t, "pair", ".")
 	recordPath := fabricengine.OriginRecordPath(pairLoc)
 	if err := os.MkdirAll(filepath.Dir(recordPath), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(recordPath), err)
@@ -1364,6 +1285,20 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	paired := &loomCLI{runID: shedrun.SelfRunID}
 	if err := paired.wire(pairLoc, pairLoc.AnchorPath()); err != nil {
 		t.Fatalf("wire() over an origin record = %v; want nil", err)
+	}
+	shuttleCfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(pairLoc), "shuttle")
+	if err != nil {
+		t.Fatalf("shuttleengine.LoadConfig() = _, %v; want nil", err)
+	}
+	wantAssistTimeouts := map[string]time.Duration{
+		"Discussion-Review": 10*time.Minute - shuttleCfg.StartAllowance() - keepWarmCap,
+		"Plan-Review":       10*time.Minute - shuttleCfg.StartAllowance() - keepWarmCap,
+		"Code-Review":       10*time.Minute - shuttleCfg.StartAllowance() - codeRoleCap,
+	}
+	for segment, want := range wantAssistTimeouts {
+		if got := paired.env.Segments[segment].Assist; got.Timeout != want || got.SkipReason != "" {
+			t.Errorf("Segments[%s].Assist timeout %v skip reason %q; want %v and none", segment, got.Timeout, got.SkipReason, want)
+		}
 	}
 	if paired.env.ReviewBase == nil || paired.env.Drift.ReviewBase == nil {
 		t.Fatalf("a pair run: Env.ReviewBase nil = %v, Drift.ReviewBase nil = %v; want both set", paired.env.ReviewBase == nil, paired.env.Drift.ReviewBase == nil)

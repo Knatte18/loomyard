@@ -351,6 +351,7 @@ github.com/Knatte18/loomyard/
 ├── internal/seatengine/          the seat runner: starts, joins, probes, resumes and stops a chair and its advisors over shuttle, each seat in its own strand
 ├── internal/shedadapters/        the Shed engine adapters (Webster, Weaver, the Burler review and fix row producers, MultiLLMProducer, and the Bouncer) over shuttle/websterengine/burlerengine/seatengine
 ├── internal/loomcli/             loom's cobra module: the session bootstrap, arming `internal/shedverbs`' generic status and pause verb bodies, and mounting `internal/sheddriver` for `lym loom drive`
+├── internal/loomcore/            the `lym loom` verbs' decisions as functions from plain facts, with no git, process or file I/O, tested as table rows at tier0
 ├── internal/loomshed/            loom's own row-name constants and producer constructors over `shedengine`
 ├── internal/loomrecipe/          assembles the `*shedengine.Shed` of the tapestry, arras, darn, pawl, sampler, motif and raddle recipes from their embedded files, and expands tapestry's `Motif` block from motif, the recipe that makes a sketch, the decision record, and tapestry's `Arras` block from arras, the rows after Discussion
 ├── internal/shedrecipe/          the engine registry — the name to `ShedProducer`-constructor mapping a recipe loader resolves each row's `Engine` against

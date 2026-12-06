@@ -278,10 +278,7 @@ func settleOnOrigin(t Target, deps Deps) (unsettled, err error) {
 			if err := p.HoldPair(landing.Run, landing.RecordsCommit); err != nil {
 				return nil, err
 			}
-			err := updateEntry(t, deps, func(entry *pushledger.Entry) {
-				entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == landing.Run })
-				oweHandOver(entry, landing.Run, owner)
-			})
+			err := updateEntry(t, deps, func(entry *pushledger.Entry) { settleLandingOwedElsewhere(entry, landing.Run, owner) })
 			if err != nil {
 				return nil, err
 			}
@@ -306,6 +303,25 @@ func settleOnOrigin(t Target, deps Deps) (unsettled, err error) {
 		}
 	}
 	return errors.Join(pending...), nil
+}
+
+// settleLandingOwedElsewhere removes the landing of run, which origin holds, and owes its hand-over to owner.
+func settleLandingOwedElsewhere(entry *pushledger.Entry, run, owner string) {
+	entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == run })
+	oweHandOver(entry, run, owner)
+}
+
+// dropLanding removes landing from the entry and records its tip as dropped.
+// A run owned elsewhere, owner not empty, is left owing its hand-over.
+func dropLanding(entry *pushledger.Entry, landing pushledger.Landing, owner string) {
+	entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == landing.Run })
+	if entry.Dropped == nil {
+		entry.Dropped = map[string]string{}
+	}
+	entry.Dropped[landing.Run] = landing.Tip
+	if owner != "" {
+		oweHandOver(entry, landing.Run, owner)
+	}
 }
 
 func oweHandOver(entry *pushledger.Entry, run, owner string) {
@@ -346,16 +362,7 @@ func dropLandedElsewhere(t Target, deps Deps) error {
 		if err := p.HoldPair(landing.Run, landing.RecordsCommit); err != nil {
 			return err
 		}
-		err = updateEntry(t, deps, func(entry *pushledger.Entry) {
-			entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == landing.Run })
-			if entry.Dropped == nil {
-				entry.Dropped = map[string]string{}
-			}
-			entry.Dropped[landing.Run] = landing.Tip
-			if owner != "" {
-				oweHandOver(entry, landing.Run, owner)
-			}
-		})
+		err = updateEntry(t, deps, func(entry *pushledger.Entry) { dropLanding(entry, landing, owner) })
 		if err != nil {
 			return err
 		}
@@ -389,7 +396,7 @@ func payOwedSteps(t Target, deps Deps) (held refusal, err error) {
 			return held, err
 		}
 		if !alone {
-			held.add(droppedRefusal(p, run, commit))
+			held.add(droppedRefusal(p.PushStep, run, commit))
 			continue
 		}
 		if err := p.ResetToOrigin(head); err != nil {
@@ -425,9 +432,9 @@ func payOwedSteps(t Target, deps Deps) (held refusal, err error) {
 	return held, nil
 }
 
-func droppedRefusal(p ParentDeps, run, commit string) (reason, wayForward string) {
+func droppedRefusal(pushStep, run, commit string) (reason, wayForward string) {
 	return fmt.Sprintf("dropped landing commit %s of run %s stands on the parent among other local commits, and origin holds its work already", commit, run),
-		fmt.Sprintf("rebase the parent's worktree to drop %s, then run %s", commit, p.PushStep)
+		fmt.Sprintf("rebase the parent's worktree to drop %s, then run %s", commit, pushStep)
 }
 
 // settleLandings fetches the parent and then settles and drops the landings origin already answers.
@@ -454,6 +461,8 @@ func settleLandings(t Target, deps Deps) (held refusal, unsettled, err error) {
 // blocker is a commit no parent push may carry, with why and the way forward.
 type blocker struct {
 	commit, reason, wayForward string
+	// elsewhere is set when another machine owns the run whose landing this is.
+	elsewhere bool
 }
 
 // unrecordedBlockers returns the landing commits of runs still at their Finalize that no landing records.
@@ -523,12 +532,8 @@ func pushParent(t Target, deps Deps) (held refusal, pushed bool, err error) {
 		owners[landing.Run] = [2]string{owner, subject}
 	}
 	if parentOwner != "" {
-		subject := t.Slug
-		if t.Kind == KindLanding {
-			subject = "root"
-		}
-		held.add(fmt.Sprintf("the parent is owned by machine %q", parentOwner),
-			fmt.Sprintf("run `lym adopt %s` on this machine, then run %s", subject, p.PushStep))
+		reason, wayForward := parentOwnedRefusal(t, parentOwner, p.PushStep)
+		held.add(reason, wayForward)
 		return held, false, nil
 	}
 	if len(landings) == 0 {
@@ -538,68 +543,115 @@ func pushParent(t Target, deps Deps) (held refusal, pushed bool, err error) {
 		return held, false, nil
 	}
 
-	elsewhere := map[string]bool{}
 	for _, landing := range landings {
-		owner, subject := owners[landing.Run][0], owners[landing.Run][1]
-		if owner == "" {
-			continue
+		if owner, subject := owners[landing.Run][0], owners[landing.Run][1]; owner != "" {
+			blockers = append(blockers, ownerBlocker(landing, owner, subject, p.PushStep))
 		}
-		elsewhere[landing.Tip] = true
-		blockers = append(blockers, blocker{
-			commit:     landing.Tip,
-			reason:     fmt.Sprintf("the landed run %s is owned by machine %q", landing.Run, owner),
-			wayForward: fmt.Sprintf("run `lym adopt %s` on this machine, then run %s, or leave the run to its owner", subject, p.PushStep),
-		})
 	}
 	for _, commit := range slices.Sorted(maps.Values(entry.Dropped)) {
-		reason, wayForward := droppedRefusal(p, droppedRun(entry, commit), commit)
+		reason, wayForward := droppedRefusal(p.PushStep, droppedRun(entry, commit), commit)
 		blockers = append(blockers, blocker{commit: commit, reason: reason, wayForward: wayForward})
 	}
 
-	allowed, wholeHeld := "", false
+	candidates := make([]pushCandidate, 0, len(landings))
 	for _, landing := range landings {
+		candidate := pushCandidate{run: landing.Run, tip: landing.Tip}
 		onOrigin, err := p.OriginHolds(landing.Tip)
 		if err != nil {
 			return held, false, err
 		}
-		// A landing origin holds waits on its settle alone, and a push of its tip behind origin's would be refused.
-		if onOrigin {
-			continue
-		}
-		carried, err := p.Carries("", landing.Tip)
-		if err != nil {
-			return held, false, err
-		}
-		// A push by SHA would put a commit the parent no longer holds onto origin.
-		if !carried {
-			held.add(fmt.Sprintf("landing commit %s of run %s was removed from the parent", landing.Tip, landing.Run),
-				fmt.Sprintf("run `git merge --no-ff %s` in the parent's worktree, then run %s", landing.Tip, p.PushStep))
-			continue
-		}
-		blocked := false
-		for _, b := range blockers {
-			carries, err := p.Carries(landing.Tip, b.commit)
+		candidate.onOrigin = onOrigin
+		if !onOrigin {
+			carried, err := p.Carries("", landing.Tip)
 			if err != nil {
 				return held, false, err
 			}
-			if !carries {
-				continue
+			candidate.carried = carried
+			if carried {
+				for _, b := range blockers {
+					carries, err := p.Carries(landing.Tip, b.commit)
+					if err != nil {
+						return held, false, err
+					}
+					if carries {
+						candidate.blockedBy = append(candidate.blockedBy, b)
+					}
+				}
 			}
-			blocked = true
-			held.add(b.reason, b.wayForward)
-			wholeHeld = wholeHeld || (t.Kind != KindLanding && elsewhere[b.commit])
 		}
-		if !blocked {
-			allowed = landing.Tip
-		}
+		candidates = append(candidates, candidate)
 	}
-	if allowed == "" || wholeHeld {
+	held, allowed := decideParentPush(t.Kind, p.PushStep, candidates)
+	if allowed == "" {
 		return held, false, nil
 	}
 	if err := p.PushTip(allowed); err != nil {
 		return held, false, err
 	}
 	return held, true, nil
+}
+
+// pushCandidate is what the parent push knows of one standing landing when it decides what to push.
+type pushCandidate struct {
+	run, tip string
+	// onOrigin is set when origin's parent already holds tip.
+	// Such a landing waits on its settle alone, and a push of its tip behind origin's would be refused.
+	onOrigin bool
+	// carried is set when the parent's head still holds tip.
+	carried bool
+	// blockedBy lists the blockers whose commit tip carries.
+	blockedBy []blocker
+}
+
+// decideParentPush returns the newest tip nothing holds back, "" when none may be pushed, and what holds the rest back.
+// candidates come oldest first.
+// A beam parent's one push carries every landing, so another machine's run among the blockers holds the whole push back.
+func decideParentPush(kind TargetKind, pushStep string, candidates []pushCandidate) (held refusal, tip string) {
+	wholeHeld := false
+	for _, candidate := range candidates {
+		if candidate.onOrigin {
+			continue
+		}
+		// A push by SHA would put a commit the parent no longer holds onto origin.
+		if !candidate.carried {
+			held.add(fmt.Sprintf("landing commit %s of run %s was removed from the parent", candidate.tip, candidate.run),
+				fmt.Sprintf("run `git merge --no-ff %s` in the parent's worktree, then run %s", candidate.tip, pushStep))
+			continue
+		}
+		for _, b := range candidate.blockedBy {
+			held.add(b.reason, b.wayForward)
+			wholeHeld = wholeHeld || (kind != KindLanding && b.elsewhere)
+		}
+		if len(candidate.blockedBy) == 0 {
+			tip = candidate.tip
+		}
+	}
+	if wholeHeld {
+		tip = ""
+	}
+	return held, tip
+}
+
+// parentOwnedRefusal returns the refusal of a parent push whose parent another machine owns.
+// The way forward adopts the subject of t, the root for the landing target.
+func parentOwnedRefusal(t Target, owner, pushStep string) (reason, wayForward string) {
+	subject := t.Slug
+	if t.Kind == KindLanding {
+		subject = "root"
+	}
+	return fmt.Sprintf("the parent is owned by machine %q", owner),
+		fmt.Sprintf("run `lym adopt %s` on this machine, then run %s", subject, pushStep)
+}
+
+// ownerBlocker is the blocker of a landing whose run another machine owns.
+// subject is what `lym adopt` takes to move the run here.
+func ownerBlocker(landing pushledger.Landing, owner, subject, pushStep string) blocker {
+	return blocker{
+		commit:     landing.Tip,
+		reason:     fmt.Sprintf("the landed run %s is owned by machine %q", landing.Run, owner),
+		wayForward: fmt.Sprintf("run `lym adopt %s` on this machine, then run %s, or leave the run to its owner", subject, pushStep),
+		elsewhere:  true,
+	}
 }
 
 func droppedRun(entry pushledger.Entry, commit string) string {

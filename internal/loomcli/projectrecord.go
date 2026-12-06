@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -221,21 +222,13 @@ func memberPairs(location *lymcwd.Location, slug string) ([]*lymcwd.Location, er
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(blockers.Members)+len(blockers.ChildPairs))
+	members := make([]loomcore.BeamMember, 0, len(blockers.Members))
 	for _, member := range blockers.Members {
-		if member.HasPair {
-			names = append(names, member.Slug)
-		}
+		members = append(members, loomcore.BeamMember{Slug: member.Slug, HasPair: member.HasPair})
 	}
-	names = append(names, blockers.ChildPairs...)
 
 	var pairs []*lymcwd.Location
-	seen := map[string]bool{}
-	for _, name := range names {
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
+	for _, name := range loomcore.MemberPairNames(members, blockers.ChildPairs) {
 		pair, err := lymcwd.NamedWorktree(location.HubPath, name)
 		if err != nil {
 			return nil, err
@@ -246,6 +239,33 @@ func memberPairs(location *lymcwd.Location, slug string) ([]*lymcwd.Location, er
 		pairs = append(pairs, pair)
 	}
 	return pairs, nil
+}
+
+// decisionReceivers returns the strand names of the live shuttle runs a decision on target's record reaches.
+// runStrands reads the live strand names of one worktree.
+// The worktrees reached are those loomcore.ReceiverWorktrees chooses.
+func decisionReceivers(target *lymcwd.Location, record runRecord, runStrands func(*lymcwd.Location) ([]string, error)) ([]string, error) {
+	worktrees := map[string]*lymcwd.Location{target.WorktreeName: target}
+	var members []string
+	if record.project {
+		pairs, err := memberPairs(target, seedSlug(target.WorktreeName))
+		if err != nil {
+			return nil, err
+		}
+		for _, pair := range pairs {
+			worktrees[pair.WorktreeName] = pair
+			members = append(members, pair.WorktreeName)
+		}
+	}
+	var strands []string
+	for _, name := range loomcore.ReceiverWorktrees(target.WorktreeName, record.project, members) {
+		read, err := runStrands(worktrees[name])
+		if err != nil {
+			return nil, err
+		}
+		strands = append(strands, read...)
+	}
+	return strands, nil
 }
 
 // withProjectDirective fills table's project directive from the project records that bind the pair's run.

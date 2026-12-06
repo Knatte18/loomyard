@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -1194,22 +1195,21 @@ func writeLedgerLanding(parent runpusher.Target, branch, slug, tip, records stri
 }
 
 // oldestHeldRecords returns the records commit a new landing of the run slug on parent must hold.
-// A standing landing of the run may already hold a commit that origin lacks and that records descends from.
-// That commit is returned, since a push stopping short of records alone would send it.
-// Otherwise records is returned.
+// It reads the git facts of the run's standing landing and leaves the choice to loomcore.OldestHeldRecords.
 func oldestHeldRecords(l *lymcwd.Location, slug string, parent runpusher.Target, records string) (string, error) {
 	entry, _, err := pushledger.Read(l.HubPath, parentLedgerKey(parent))
 	if err != nil {
 		return "", err
 	}
-	at := slices.IndexFunc(entry.Landings, func(landing pushledger.Landing) bool { return landing.Run == slug })
-	if at < 0 || entry.Landings[at].RecordsCommit == "" {
+	facts := loomcore.HeldRecordsFacts{Records: records}
+	if at := slices.IndexFunc(entry.Landings, func(landing pushledger.Landing) bool { return landing.Run == slug }); at >= 0 {
+		facts.Earlier = entry.Landings[at].RecordsCommit
+	}
+	if facts.Earlier == "" {
 		return records, nil
 	}
-	earlier := entry.Landings[at].RecordsCommit
 	repo := gitrepo.New(fabricengine.RecordsWorktree(l))
-	descends, err := repo.IsAncestor(earlier, records)
-	if err != nil || !descends {
+	if facts.EarlierIsAncestorOfRecords, err = repo.IsAncestor(facts.Earlier, records); err != nil || !facts.EarlierIsAncestorOfRecords {
 		return records, err
 	}
 	branch, err := repo.CurrentBranch()
@@ -1220,13 +1220,13 @@ func oldestHeldRecords(l *lymcwd.Location, slug string, parent runpusher.Target,
 	if err != nil {
 		return "", err
 	}
+	facts.UpstreamTracked = tracked
 	if tracked {
-		onOrigin, err := repo.IsAncestor(earlier, upstream)
-		if err != nil || onOrigin {
+		if facts.EarlierOnOrigin, err = repo.IsAncestor(facts.Earlier, upstream); err != nil {
 			return records, err
 		}
 	}
-	return earlier, nil
+	return loomcore.OldestHeldRecords(facts), nil
 }
 
 // parentAheadByOwed returns the seam that reads the parent branch of the run of l.

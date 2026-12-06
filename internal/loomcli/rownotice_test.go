@@ -178,24 +178,25 @@ func TestNewShed_WrapsTheRowsNotifyParentOnNames(t *testing.T) {
 		{"RecipeRow", func(rows []string) []string { return rows[:1] }, true, false},
 		{"UnknownRow", func([]string) []string { return []string{"No-Such-Row"} }, false, true},
 	}
+	// One wire serves every row: each row sets the receiver's notify_parent_on and builds the shed afresh.
+	// The rows share that receiver, so they run in turn.
+	loc := hubLocation(t, "pair", ".")
+	c := &loomCLI{runID: shedrun.SelfRunID}
+	if err := c.wire(loc, loc.AnchorPath()); err != nil {
+		t.Fatalf("wire() = %v; want nil", err)
+	}
+	// The landing deps are filled at arm time, after wire(); the ParentAlign and Finalize rows refuse to build without them.
+	c.env.Landing = envkit.LandingDeps(t, t.TempDir())
+	plain, err := c.newShed()
+	if err != nil {
+		t.Fatalf("newShed() with no notify_parent_on = %v; want nil", err)
+	}
+	rows := make([]string, len(plain.Producers))
+	for i, def := range plain.Producers {
+		rows[i] = def.Name
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loc := hubLocation(t, "pair", ".")
-			c := &loomCLI{runID: shedrun.SelfRunID}
-			if err := c.wire(loc, loc.AnchorPath()); err != nil {
-				t.Fatalf("wire() = %v; want nil", err)
-			}
-			// The landing deps are filled at arm time, after wire(); the ParentAlign and Finalize rows refuse to build without them.
-			c.env.Landing = envkit.LandingDeps(t, t.TempDir())
-			plain, err := c.newShed()
-			if err != nil {
-				t.Fatalf("newShed() with no notify_parent_on = %v; want nil", err)
-			}
-			rows := make([]string, len(plain.Producers))
-			for i, def := range plain.Producers {
-				rows[i] = def.Name
-			}
 			watched := tt.pick(rows)
 			c.cfg.NotifyParentOn = watched
 
