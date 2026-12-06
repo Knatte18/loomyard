@@ -330,7 +330,7 @@ func (e *Engine) concludeFix(p *Profile, opts RunOpts, digest string, seats seat
 	case runErr == nil:
 	case errors.Is(runErr, seatengine.ErrSeatNotStopped):
 		return base, fmt.Errorf("%w: %w", ErrHalfNotStopped, runErr)
-	case errors.Is(runErr, shuttleengine.ErrNotStarted):
+	case errors.Is(runErr, shuttleengine.ErrNotStarted) && !errors.Is(runErr, shuttleengine.ErrSetupScreen):
 		return FixResult{Outcome: shuttleengine.OutcomeDied, FixerReportPath: p.FixerReportPath, Fix: Half{StartError: runErr.Error()}, NotStarted: true}, nil
 	case p.FixFan != "" && errors.Is(runErr, shuttleengine.ErrRequirementsUnmet):
 		return FixResult{}, twillEngineRefusal(opts, runErr)

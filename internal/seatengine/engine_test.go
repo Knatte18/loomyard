@@ -6,6 +6,7 @@ package seatengine
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -261,8 +262,13 @@ func TestEngine_Run_AdvisorStartFailureIsRecordedAndNamedToTheChair(t *testing.T
 		unmetKey    bool
 		wantError   string
 		wantStopped int
+		// wantSetupScreen is whether the failed advisor's result says its provider showed the setup screen.
+		wantSetupScreen bool
 	}{
 		{name: "a start error", shuttle: func(f *fakeShuttle) { f.startErrs = map[string]error{advisorRole: errors.New("no pane")} }, wantError: "no pane"},
+		{name: "a start error on the provider's setup screen", shuttle: func(f *fakeShuttle) {
+			f.startErrs = map[string]error{advisorRole: fmt.Errorf("login screen: %w", shuttleengine.ErrSetupScreen)}
+		}, wantError: "login screen", wantSetupScreen: true},
 		{name: "a held strand name", shuttle: func(f *fakeShuttle) { f.strandNames = map[string]string{advisorRole: "ly:task:multi-advisor-1-2"} }, wantError: `lym reed remove --name ly:task:multi-advisor-1"`, wantStopped: 1},
 		{name: "an unmet requirement names the advisor's model key", shuttle: func(*fakeShuttle) {}, unmetKey: true, wantError: `engine "fake"`},
 	}
@@ -300,6 +306,9 @@ func TestEngine_Run_AdvisorStartFailureIsRecordedAndNamedToTheChair(t *testing.T
 			}
 			if got := end.result.Advisors[0]; !strings.Contains(got.StartError, tt.wantError) || got.StrandGUID != "" || !got.Notified {
 				t.Errorf("failed advisor result = %+v, want the start error %q, no strand and Notified", got, tt.wantError)
+			}
+			if got := end.result.Advisors[0].SetupScreen; got != tt.wantSetupScreen {
+				t.Errorf("failed advisor SetupScreen = %v, want %v", got, tt.wantSetupScreen)
 			}
 			if tt.unmetKey {
 				if got, want := end.result.Advisors[0].StartError, "the model of "+advisorName(1)+" in loom.discussion_advisors"; !strings.Contains(got, want) {

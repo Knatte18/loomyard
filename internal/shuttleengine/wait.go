@@ -877,25 +877,22 @@ func (run *Run) awaitStartup(eventsProof bool) (Result, error) {
 // It calls run.finalize(outcome), which persists RunState.Outcome and logs "run finished".
 // It skips the gate and cleanup, since outcome is never OutcomeDone here.
 // It removes the strand, trying up to startupRemoveAttempts times with a doubling run-clock wait.
-// Spec.KeepPane does not apply here.
-// It governs retention of a completed run's pane, and a provider that never came up leaves no pane worth keeping.
+// Spec.KeepPane does not apply here, since a provider that never came up leaves no pane worth keeping.
 // It leaves the run directory in place, so the capture file, prompt.md, settings.json and events.jsonl stay findable.
 // The Warn names the run dir, strand guid and outcome, as the Live-Substrate Spawn Observability invariant requires.
 //
-// The returned error wraps ErrNotStarted.
+// The returned error wraps ErrNotStarted; a setup screen's error leads with that screen and the engine's way forward.
 // It names the run dir, the strand guid, the outcome, whether the capture was saved, and whether the strand was removed.
 // When removal failed, the error carries reed's own error text and an operator remedy:
 // a strand that abandonStartup could not remove is the one residual an operator must clear by hand.
 //
-// When cause is nil and the run never started, the error also carries a reason.
-// The reason is a missing session-start line, when the last startup probe recorded one for holding back a ready pane.
+// When cause is nil and the run never started, it also names a missing session-start line the last probe recorded.
 // The error ends with the last startup capture's excerpt under three conditions.
 // The cause is nil.
 // The provider never reached StartupReady (run.state.Started is false).
 // A startup capture was recorded.
 // The excerpt is the capture's last lines and, for a capture longer than one tail, its first lines before them.
-// Other teardowns leave the excerpt out.
-// Their cause already carries a screen or a mechanism failure.
+// Other teardowns leave the excerpt out, since their cause already carries a screen or a mechanism failure.
 // A pane that died after it was ready has the ready screen as its last capture.
 func (run *Run) abandonStartup(outcome Outcome, cause error) (Result, error) {
 	captureNote := "no pane capture was saved"
@@ -919,7 +916,7 @@ func (run *Run) abandonStartup(outcome Outcome, cause error) (Result, error) {
 	}
 
 	format := "shuttle: start: %w — run dir %s, strand %q, outcome %q; %s; %s"
-	args := []any{ErrNotStarted, run.runDir, run.state.StrandGUID, string(outcome), captureNote, removeNote}
+	args := []any{run.notStartedError(cause), run.runDir, run.state.StrandGUID, string(outcome), captureNote, removeNote}
 	if cause == nil {
 		logger.Warn("shuttle: provider never became ready; strand torn down", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "outcome", string(outcome))
 	} else {
@@ -1519,6 +1516,7 @@ func allOutputFilesExist(files []string) bool {
 // This check runs before the started short-circuit, so startup is covered too.
 // A gone session returns OutcomeDone when every output file exists and OutcomeDied otherwise, as a dead pane does.
 // The wait's own startup probe already runs at least one dismissal gap apart, so the throttle never holds a dismissal there.
+// A setup screen ends the start at once as died, since no key a run sends answers it.
 //
 // For a record with `RecordsSessionStarts`, a ready pane marks the run started only once the events file also holds a session-start line.
 // Until then the tick stays not started, records the reason on the run for the teardown, and answers as a still-booting pane does.
@@ -1618,6 +1616,9 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 		*started = true
 		run.markStarted()
 		return "", nil
+	case StartupSetup:
+		run.startupSetupShown = true
+		return run.classifyDeadlineExpiry(OutcomeDied), nil
 	case StartupTrustPrompt:
 		now := run.clock.Now()
 		if run.dismissed && now.Sub(run.dismissedAt) < dismissalGap(run.runner.cfg) {
@@ -1637,8 +1638,7 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 			logger.Info("shuttle: dismissed startup gate", "strandGUID", run.state.StrandGUID, "inputs", len(inputs))
 		}
 	}
-	// StartupPending and an uncleared trust prompt both mean still not ready.
-	// Both share the one deadline that governs the whole startup window.
+	// A pending pane and an uncleared trust prompt share the one deadline of the whole startup window.
 	return run.classifyStartupWindow(startupDeadline), nil
 }
 

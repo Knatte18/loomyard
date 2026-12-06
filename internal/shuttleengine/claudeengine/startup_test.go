@@ -191,6 +191,31 @@ func TestStartup_Classification(t *testing.T) {
 			capture: readPaneFixture(t, "pane-rewind-picker.txt"),
 			want:    shuttleengine.StartupReady,
 		},
+		{
+			// Recorded from a live pane: Claude Code 2.1.337 on a config directory whose onboarding was never done.
+			// The picker's caret is the ready marker, so read as ready a run would type its prompt into the picker.
+			name:    "first-run theme picker is a setup screen",
+			capture: readPaneFixture(t, "pane-first-run-theme.txt"),
+			want:    shuttleengine.StartupSetup,
+		},
+		{
+			// Rebuilt from Claude Code's login method picker, not recorded.
+			name:    "login method picker is a setup screen",
+			capture: "Select login method:\n\n ❯ 1. Claude account with subscription · Pro, Max, Team, or Enterprise\n\n   2. Anthropic Console account · API usage billing",
+			want:    shuttleengine.StartupSetup,
+		},
+		{
+			// Transcript prose sits above the input box, where a first-run heading does not count.
+			name:    "ready agent prose quoting a first-run heading",
+			capture: "● The picker reads: Choose the text style that looks best with your terminal.\n\n" + IdleInputBoxFixture,
+			want:    shuttleengine.StartupReady,
+		},
+		{
+			// A capture with no input box drawn, such as a frame before the box renders, whose text quotes a heading.
+			name:    "a quoted first-run heading with no box and no caret below it is pending",
+			capture: "● The picker reads: Choose the text style that looks best with your terminal.\n",
+			want:    shuttleengine.StartupPending,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

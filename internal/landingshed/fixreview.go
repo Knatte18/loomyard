@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -226,7 +225,7 @@ func runFixReview(deps Deps, gate verifyGate, row string, entry int, baseline, h
 
 	result, runErr := deps.FixerSeats.Run(table)
 	if cause := startFailure(result, runErr); cause != nil {
-		return fixReviewOutcome{}, shedengine.MarkTransient(shedengine.TransientAgentStart, fmt.Errorf("landingshed: %s: the fix review session did not start: %w", row, cause))
+		return fixReviewOutcome{}, markStartFailure(cause, fmt.Errorf("landingshed: %s: the fix review session did not start: %w", row, cause))
 	}
 	if runErr != nil {
 		return fixReviewOutcome{}, fmt.Errorf("landingshed: %s: run the fix review session: %w", row, runErr)

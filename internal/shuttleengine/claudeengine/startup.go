@@ -28,8 +28,9 @@ var startupGateNeedles = append([]string{filesInThisFolderNeedle}, gateAcceptNee
 // It never appears on an accepting-option line, so it marks the surrounding text, not one of the two options.
 const filesInThisFolderNeedle = "filesinthisfolder"
 
-// Startup classifies the pane's rendered content during launch as StartupTrustPrompt, StartupReady or StartupPending.
-// Gates are checked first, because a gate's own selection caret draws the "❯" that the ready check reads.
+// Startup classifies the pane's rendered content during launch.
+// It answers StartupSetup, StartupTrustPrompt, StartupReady or StartupPending.
+// A first-run screen and the gates are checked first, because their carets draw the "❯" that the ready check reads.
 // Ready markers, the input "❯" or the footer hint "shortcuts", give StartupReady; otherwise the pane is booting.
 //
 // A needle alone does not make a gate, since its phrases are ordinary English that an agent's transcript can contain.
@@ -47,6 +48,9 @@ const filesInThisFolderNeedle = "filesinthisfolder"
 // The heuristics were verified against a live claude TUI:
 // docs/research/reed/reed-hooks-exploration.md and reedcli's `dismissTrust`.
 func (c *Claude) Startup(capture string) shuttleengine.StartupState {
+	if setupScreenShown(capture) {
+		return shuttleengine.StartupSetup
+	}
 	normalized := normalizeCapture(capture)
 	if containsAnyNeedle(normalized, startupGateNeedles) && gateIsRendered(capture) {
 		return shuttleengine.StartupTrustPrompt
@@ -55,6 +59,40 @@ func (c *Claude) Startup(capture string) shuttleengine.StartupState {
 		return shuttleengine.StartupReady
 	}
 	return shuttleengine.StartupPending
+}
+
+// setupScreenNeedles are the whitespace-stripped, lowercased headings of Claude Code's first-run screens:
+// the theme picker that opens its onboarding, and the login method picker.
+// A config directory whose onboarding is not done, or that holds no login, opens on one of them.
+var setupScreenNeedles = []string{"choosethetextstyle", "selectloginmethod"}
+
+// setupScreenShown reports whether capture shows a first-run screen, not prose that quotes its heading.
+// A heading counts only below the last input-box rule:
+// a first-run screen draws no input box, and a healthy pane's transcript sits above its box.
+// It also needs a selection caret on a line below the heading, as both pickers draw beside their options.
+// A start that sees a setup screen ends at once, and a capture drawn before the box renders carries no caret.
+func setupScreenShown(capture string) bool {
+	lines := strings.Split(capture, "\n")
+	belowBox := 0
+	for i, line := range lines {
+		if isBoxRule(line) {
+			belowBox = i + 1
+		}
+	}
+	var seen strings.Builder
+	for i := belowBox; i < len(lines); i++ {
+		seen.WriteString(normalizeCapture(lines[i]))
+		if !containsAnyNeedle(seen.String(), setupScreenNeedles) {
+			continue
+		}
+		for _, below := range lines[i+1:] {
+			if strings.Contains(below, gateCaretMarker) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 // gateAcceptAdjacencyLines bounds how far, in lines either way, the accepting option may sit from the last caret.

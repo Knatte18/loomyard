@@ -215,7 +215,7 @@ func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, ca
 		if err := WriteFixerAttempts(attemptsPath, original); err != nil {
 			return fixerOutcome{}, session.rec, err
 		}
-		return fixerOutcome{}, original, shedengine.MarkTransient(shedengine.TransientAgentStart, fmt.Errorf("landingshed: %s: the fixer session did not start: %w", f.row, cause))
+		return fixerOutcome{}, original, markStartFailure(cause, fmt.Errorf("landingshed: %s: the fixer session did not start: %w", f.row, cause))
 	}
 	if runErr != nil {
 		return fixerOutcome{}, session.rec, fmt.Errorf("landingshed: %s: run the fixer session: %w", f.row, runErr)
@@ -332,14 +332,26 @@ func sessionRef(chair shuttleengine.Result) string {
 }
 
 // startFailure returns why a seat run's chair session did not start, or nil when it started.
+// A session that ended on its provider's setup screen returns an error that matches shuttleengine.ErrSetupScreen.
 func startFailure(result seatengine.Result, runErr error) error {
 	switch {
 	case runErr != nil && errors.Is(runErr, shuttleengine.ErrNotStarted):
 		return runErr
+	case runErr == nil && result.Chair.NotStarted && result.Chair.SetupScreen:
+		return fmt.Errorf("%w: %s", shuttleengine.ErrSetupScreen, result.Chair.StartError)
 	case runErr == nil && result.Chair.NotStarted:
 		return errors.New(result.Chair.StartError)
 	}
 	return nil
+}
+
+// markStartFailure marks err, the error of a session that did not start for cause, as a transient agent start.
+// A session that ended on its provider's setup screen stays unmarked, since only the operator clears that screen.
+func markStartFailure(cause, err error) error {
+	if errors.Is(cause, shuttleengine.ErrSetupScreen) {
+		return err
+	}
+	return shedengine.MarkTransient(shedengine.TransientAgentStart, err)
 }
 
 // fixerSession is the state one fixer run shares with the gate closure the seat run calls after each turn.

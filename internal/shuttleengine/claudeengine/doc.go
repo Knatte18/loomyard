@@ -20,6 +20,10 @@
 // The classifier locates the option line with the helper TrustDismissSequence uses,
 // so it never names a gate the dismissal would then have to walk blind.
 //
+// Claude Code's first-run screens, the onboarding theme picker and the login method picker, classify as StartupSetup.
+// Their heading counts only below the last input-box rule, so transcript prose that quotes one never does.
+// No key a run sends answers such a screen; SetupWayForward names `lym claude login` for the run's account.
+//
 // A Stop line whose turn ended with background work still running becomes EventWaiting,
 // and its Event.Outstanding lists that work as provider-neutral shuttleengine.BackgroundTask values.
 // The Stop payload's background_tasks list is authoritative when present, even empty;
@@ -236,6 +240,10 @@
 // The transcript reader and the user-setup source read only those area directories there.
 // They never read `~/.claude` or the env module's value.
 // The area's directories hold their own logins and plugins.
+// Whether an account holds a login is judged by its area directory there,
+// and a refusal's way forward runs `lym claude login` in a shell of the area, which `lym reed attach` opens.
+// A launch there first marks Claude Code's onboarding done in the directory's `.claude.json`,
+// so a session never opens on Claude Code's theme picker.
 // An engine told no worktree launches on `auto` over every registered account.
 // With none holding a login it refuses, naming `lym claude account register` and `lym claude login`.
 // A strand relaunched from its stored line keeps the account it launched under.

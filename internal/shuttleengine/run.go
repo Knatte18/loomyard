@@ -271,6 +271,9 @@ type Result struct {
 	// it is false on every other return, including a died or timeout outcome reached in Wait.
 	// RunGated folds that branch into (result, nil), so this field tells a never-ready start from a run that died.
 	NotStarted bool
+	// SetupScreen is true only on a NotStarted result whose start error matched ErrSetupScreen.
+	// Such a start ended on the provider's first-run setup or login screen.
+	SetupScreen bool
 	// StartError is the text of the error that start returned on the not-started branch.
 	// It names the cause and ends with the pane's last lines; it is empty on every other return.
 	StartError string
@@ -371,12 +374,12 @@ type Run struct {
 	pauseReadError string
 	// clock is the time seam for tests.
 	clock Clock
-	// lastStartupCapture is the last successful pane capture the startup step took, empty until the first one.
-	// checkLivenessTick, called from awaitStartup or Wait, takes the capture.
-	// On a not-ready teardown (abandonStartup) it is saved to startupCaptureFileName in the run directory.
+	// lastStartupCapture is the last successful pane capture checkLivenessTick took at startup, empty until the first one.
 	// A prompt delivery that fails after the skills replaces it with the pane at the failure.
-	// It is the diagnosis artifact a later operator or attach reads.
+	// A not-ready teardown saves it to startupCaptureFileName in the run directory, for a later operator or attach to read.
 	lastStartupCapture string
+	// startupSetupShown is true once a startup probe classified the pane as the provider's setup screen.
+	startupSetupShown bool
 	// startupStrandRemoved is true once abandonStartup has removed the strand, which is what lets start launch the run again.
 	startupStrandRemoved bool
 	// sessionLiveness is the per-wait state of sessionGone, reset at the entry of Wait and awaitStartup.
@@ -696,13 +699,6 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 // startRetryDelay is the wait before a start attempt that gave up is launched again.
 // It gives a transient host condition a moment to clear.
 const startRetryDelay = 5 * time.Second
-
-// startRetryable reports whether a start attempt that ended with result may be launched again:
-// its provider died before it took its first input and the teardown removed its strand.
-// A fresh launch then never leaves two agents for one start.
-func (run *Run) startRetryable(result Result) bool {
-	return result.Outcome == OutcomeDied && run.startupStrandRemoved
-}
 
 // launch makes one attempt to start a run.
 // It creates a run directory, prepares the engine's launch, and registers the strand with reed.
@@ -1257,6 +1253,7 @@ func (r *Runner) RunGated(spec Spec, gate GateSpec) (Result, error) {
 	run, result, err := r.start(spec, gate)
 	if errors.Is(err, ErrNotStarted) {
 		result.NotStarted = true
+		result.SetupScreen = errors.Is(err, ErrSetupScreen)
 		result.StartError = err.Error()
 		return result, nil
 	}

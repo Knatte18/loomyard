@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -87,8 +88,11 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		// accountPlugins gives account 2's directory a plugins file and a global CLAUDE.md.
 		// The engine then has no config directory of its own.
 		accountPlugins bool
-		// inArea makes the engine run inside a closed area whose directory is /h/.lym/area.
+		// inArea makes the engine run inside a closed area whose directory is AREA, a temp directory.
+		// The area's directories claude, claude-1 and claude-2 then hold a login.
 		inArea bool
+		// areaWithoutLogin lists the area directories that hold no login.
+		areaWithoutLogin []string
 		// wantDir is the directory both lines export, under HOME; empty means both lines unset the variable.
 		wantDir string
 		// wantRecord is the account.json the launch writes; HOME stands for the engine's home directory.
@@ -161,11 +165,16 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		},
 		{
 			name: "InsideAnAreaTheDefaultAccountExportsTheAreasDirectoryEvenWhenTheEnvModuleSetsAnother", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "A", Letter: "A", Account: "1"}, oneOnDefault: true, env: envVars, inArea: true,
-			wantDir: "/h/.lym/area/claude", wantRecord: launchedAccount{ConfigDir: "/h/.lym/area/claude", Account: "1"}, wantStatusLine: "1",
+			wantDir: "AREA/claude", wantRecord: launchedAccount{ConfigDir: "AREA/claude", Account: "1"}, wantStatusLine: "1",
 		},
 		{
 			name: "InsideAnAreaANumberedAccountExportsItsOwnAreaDirectory", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}, inArea: true,
-			wantDir: "/h/.lym/area/claude-2", wantRecord: launchedAccount{ConfigDir: "/h/.lym/area/claude-2", Account: "2"}, wantStatusLine: "2",
+			wantDir: "AREA/claude-2", wantRecord: launchedAccount{ConfigDir: "AREA/claude-2", Account: "2"}, wantStatusLine: "2",
+		},
+		{
+			// The account's home directory holds a login, which no session inside the area reads.
+			name: "InsideAnAreaALetterWhoseAreaDirectoryHoldsNoLoginIsRefusedNamingTheLoginStepInTheArea", registered: registeredOneTwo, worktree: &task, setting: "B", inArea: true, areaWithoutLogin: []string{"claude-2"},
+			wantErr: []string{"account B, number 2 on this machine, has no login in", "`lym claude login B` in a shell of the hub's area, which `lym reed attach` opens from a host shell in the worktree"},
 		},
 	}
 	for _, tt := range tests {
@@ -182,11 +191,17 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 				}
 			}
 			engine, board := engineWithAccounts(t, tt.machine, worktree, tt.registered...)
+			areaRoot := t.TempDir()
 			if tt.inArea {
-				engine.areaDir = func(name string) (string, bool, error) { return "/h/.lym/area/" + name, true, nil }
+				engine.areaDir = func(name string) (string, bool, error) { return filepath.Join(areaRoot, name), true, nil }
+				for _, name := range []string{"claude", "claude-1", "claude-2"} {
+					if !slices.Contains(tt.areaWithoutLogin, name) {
+						writeClaudeLayer(t, filepath.Join(areaRoot, name, credentialsFileName), "{}")
+					}
+				}
 			}
 			home := engine.home
-			underHome := func(text string) string { return strings.ReplaceAll(text, "HOME", home) }
+			underHome := func(text string) string { return strings.NewReplacer("HOME", home, "AREA", areaRoot).Replace(text) }
 			writeClaudeLayer(t, configengine.MachineFile(board, "claude"), underHome(tt.machine))
 			if tt.env != "" {
 				writeClaudeLayer(t, configengine.ConfigFile(board, "env"), underHome(tt.env))
@@ -263,6 +278,14 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			if err != nil || !found || got != wantRecord {
 				t.Errorf("account.json = %+v, found %v, err %v; want %+v", got, found, err, wantRecord)
 			}
+			if tt.inArea {
+				stateFile := filepath.Join(underHome(tt.wantDir), claudeStateFileName)
+				data, err := os.ReadFile(stateFile)
+				var fields map[string]any
+				if err != nil || json.Unmarshal(data, &fields) != nil || fields[onboardingDoneKey] != true {
+					t.Errorf("%s = %q, err %v; want %s set to true", stateFile, data, err, onboardingDoneKey)
+				}
+			}
 			settings, err := os.ReadFile(filepath.Join(runDir, settingsFileName))
 			if err != nil {
 				t.Fatalf("read settings.json: %v", err)
@@ -297,6 +320,97 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 				if wantFile := filepath.Join(numberedConfigDir(home, 2), instructionFileName); err != nil || !strings.Contains(string(manifest), wantFile) {
 					t.Errorf("manifest = %q, err %v; want it to list the exported account's %s", manifest, err, wantFile)
 				}
+			}
+		})
+	}
+}
+
+// TestMarkOnboardingDone pins the seed of Claude Code's state file:
+// the onboarding key is set to true beside every key the file holds, and a file that already sets it is left as it is.
+func TestMarkOnboardingDone(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		existing string
+		want     map[string]any
+		// untouched asserts the file's bytes stay existing's.
+		untouched bool
+		// wantErr asserts the seed refuses with a way forward and leaves the file's bytes as existing.
+		wantErr bool
+	}{
+		{name: "AFileWithOtherKeysKeepsThem", existing: `{"userID":"u","projects":{"/p":{}}}`,
+			want: map[string]any{"hasCompletedOnboarding": true, "userID": "u", "projects": map[string]any{"/p": map[string]any{}}}},
+		{name: "AFileThatSetsTheKeyFalseGetsItSetTrue", existing: `{"hasCompletedOnboarding":false,"theme":"dark"}`,
+			want: map[string]any{"hasCompletedOnboarding": true, "theme": "dark"}},
+		{name: "AFileThatAlreadySetsTheKeyIsLeftAsItIs", existing: "{\"theme\": \"dark\", \"hasCompletedOnboarding\": true}\n",
+			want: map[string]any{"hasCompletedOnboarding": true, "theme": "dark"}, untouched: true},
+		{name: "AMalformedFileIsRefusedWithAWayForwardAndLeftAsItIs", existing: `{not json`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, claudeStateFileName)
+			writeClaudeLayer(t, path, tt.existing)
+
+			err := markOnboardingDone(dir)
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "way forward: repair or remove "+path) {
+					t.Errorf("markOnboardingDone() = %v; want a refusal holding a way forward naming %s", err, path)
+				}
+				if data, readErr := os.ReadFile(path); readErr != nil || string(data) != tt.existing {
+					t.Errorf("state file = %q, err %v; want it untouched, %q", data, readErr, tt.existing)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("markOnboardingDone() = %v; want nil", err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read the state file: %v", err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("state file = %s, err %v; want %v", data, err, tt.want)
+			}
+			if tt.untouched && string(data) != tt.existing {
+				t.Errorf("state file = %q; want it untouched, %q", data, tt.existing)
+			}
+		})
+	}
+}
+
+// TestSetupWayForward pins the step a setup screen's error names:
+// the login verb for the account the run launched under, and a placeholder for a run with no record.
+func TestSetupWayForward(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const lead = "finish Claude's first-run setup and `/login` on the run's account with "
+	tests := []struct {
+		name string
+		// record is the run directory's account.json; nil writes none.
+		record *launchedAccount
+		want   string
+	}{
+		{name: "OutsideAnAreaItNamesTheLoginVerbForTheRunsAccount", record: &launchedAccount{ConfigDir: "/c", Account: "2"},
+			want: lead + "`lym claude login 2`"},
+		{name: "ARunWithNoRecordNamesAPlaceholderAccount", want: lead + "`lym claude login <account>`"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			runDir := t.TempDir()
+			if tt.record != nil {
+				if err := writeLaunchedAccount(runDir, *tt.record); err != nil {
+					t.Fatalf("write account.json: %v", err)
+				}
+			}
+			if got := (&Claude{}).SetupWayForward(runDir); got != tt.want {
+				t.Errorf("SetupWayForward() = %q; want %q", got, tt.want)
 			}
 		})
 	}

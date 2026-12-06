@@ -77,6 +77,7 @@ var negativeVerdictMarkers = map[string]bool{
 //   - checkLivenessTick [OutcomeDied] — the dead-pane branch, the gone-session branch, and the untracked
 //     strand of a handle that Stop marked.
 //     Each is guarded by the allOutputFilesExist call directly above it.
+//     The fourth is the first-run setup screen's answer, routed through classifyDeadlineExpiry.
 //   - checkLivenessTick [errStrandNotTracked] and [errStrandPaneBindingCleared] — the two
 //     mechanism-failure sentinels, each guarded by the allOutputFilesExist call directly above it.
 //   - checkLivenessTick [Errorf] — the per-tick reed.Status error. It is not itself a finalization:
@@ -143,7 +144,7 @@ var auditedNegativeVerdictReturns = map[string]int{
 	"handleGatedBoundary [Errorf]":                    1,
 	"Wait [OutcomeTimeout]":                           1,
 	"checkLivenessTick [Errorf]":                      1,
-	"checkLivenessTick [OutcomeDied]":                 3,
+	"checkLivenessTick [OutcomeDied]":                 4,
 	"checkLivenessTick [errStrandNotTracked]":         1,
 	"checkLivenessTick [errStrandPaneBindingCleared]": 1,
 	"classifyStartupWindow [OutcomeDied]":             1,

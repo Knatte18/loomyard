@@ -215,9 +215,9 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 		logger.Warn("shedadapters: chair died or timed out", "producer", p.name, "engine", multiLLMEngineLabel, "sessionID", chair.SessionID, "strandGUID", chair.StrandGUID, "runDir", chair.RunDir, "outcome", chair.Outcome)
 		if chair.NotStarted {
 			if chair.StartError != "" {
-				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w: %s", p.name, multiLLMEngineLabel, chair.Outcome, shuttleengine.ErrNotStarted, chair.StartError)
+				return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w: %s", p.name, multiLLMEngineLabel, chair.Outcome, chair.NotStartedCause(), chair.StartError)
 			}
-			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w", p.name, multiLLMEngineLabel, chair.Outcome, shuttleengine.ErrNotStarted)
+			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w", p.name, multiLLMEngineLabel, chair.Outcome, chair.NotStartedCause())
 		}
 		if chair.Outcome == shuttleengine.OutcomeDied {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w", p.name, multiLLMEngineLabel, chair.Outcome, diedError(chair))
@@ -284,6 +284,7 @@ func timeoutDetail(run shuttleengine.Result, seatTimeout, tableTimeout time.Dura
 // writerExit maps a writer seat that ended the step onto the producer contract.
 // The seat's name is also the name of its part.
 // A start failure wraps shuttleengine.ErrNotStarted.
+// It wraps shuttleengine.ErrSetupScreen too when the provider showed its setup screen.
 // A died run or a wait error wraps shuttleengine.ErrAgentDied and names the writer;
 // a run whose session died stalled on an API error also wraps shuttleengine.ErrAgentDiedOnAPIError with the error's text.
 // A timeout, a failed gate, an Accept error, and a writer lost at resume with its outputs missing are Stuck.
@@ -306,7 +307,7 @@ func (p *MultiLLMProducer) writerExit(ctx context.Context, table seatengine.Tabl
 
 	switch {
 	case seat.StartError != "":
-		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %s did not start: %w: %s; %s", p.name, multiLLMEngineLabel, label, shuttleengine.ErrNotStarted, seat.StartError, writerResumeWayForward)
+		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %s did not start: %w: %s; %s", p.name, multiLLMEngineLabel, label, shuttleengine.Result{SetupScreen: seat.SetupScreen}.NotStartedCause(), seat.StartError, writerResumeWayForward)
 	case seat.Outcome == shuttleengine.OutcomeDied || seat.WaitErr != nil:
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %s ended without finishing (outcome %q, wait error %v): %w; %s", p.name, multiLLMEngineLabel, label, seat.Outcome, seat.WaitErr, diedError(seat.Result), writerResumeWayForward)
 	case seat.Outcome == shuttleengine.OutcomeTimeout:

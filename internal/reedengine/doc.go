@@ -30,6 +30,10 @@
 // BootArea starts the server alone: the boot holds the worktree's op lock,
 // so a callback that waited for a session of that worktree would wait on its own caller.
 // A server that answers there with no session is never reaped as stale.
+// A session of such a hub starts every pane's shell with no startup file, through the flag noStartupFileFlags names:
+// the area grants no read on the home folder those files live in, and a shell with no such flag starts as it is.
+// The wrapper tmux runs that line through reads no startup file under bash, unless BASH_ENV names one.
+// Under zsh it still reads `~/.zshenv`, and under fish it still reads `config.fish`.
 //
 // # Invariants
 //

@@ -116,8 +116,8 @@ func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error)
 	now := c.now()
 	chosen, _, ok := nextAutoPick(orderCandidates(forecasts, activeLaunch{}, pacing, now), now)
 	if !ok {
-		return shuttleengine.AccountPick{}, fmt.Errorf("claudeengine: %s resolves to no account, since no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with `lym claude login <letter>`, or register one with `lym claude account register <n>`",
-			beamsetting.AccountAuto, letters.hubLettersText(accounts))
+		return shuttleengine.AccountPick{}, fmt.Errorf("claudeengine: %s resolves to no account, since no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with %s, or register one with `lym claude account register <n>`",
+			beamsetting.AccountAuto, letters.hubLettersText(accounts), c.loginStep("<letter>"))
 	}
 	return shuttleengine.AccountPick{Letter: letterOf[chosen.account.number], Number: chosen.account.number}, nil
 }

@@ -286,6 +286,9 @@
 // readiness plus dismissal of any one-time startup gate, through the Engine seam.
 // No caller outside this package probes readiness or plays gate keys.
 // A not-ready provider is torn down and reported as ErrNotStarted from StartGated.
+// A provider on its first-run setup or login screen is torn down at once and never launched again;
+// its error matches ErrSetupScreen beside ErrNotStarted, and Result.SetupScreen marks the result RunGated returns for it.
+// The error names the screen and, from an engine that is a SetupScreenGuide, the operator's step that clears it.
 // A start that died with its strand removed is launched again in a fresh run directory.
 // This repeats up to shuttle.start_retries times.
 // A timed-out start and any failure before the strand registered are never launched again.

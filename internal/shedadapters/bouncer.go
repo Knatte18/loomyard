@@ -1055,9 +1055,9 @@ func (b *Bouncer) recordPass(round int, seed bool, result shuttleengine.Result) 
 func judgeDiedError(producer string, result shuttleengine.Result) error {
 	switch {
 	case result.NotStarted && result.StartError != "":
-		return fmt.Errorf("shedadapters: %s (%s): judge run outcome %s: %w: %s", producer, bouncerEngineLabel, result.Outcome, shuttleengine.ErrNotStarted, result.StartError)
+		return fmt.Errorf("shedadapters: %s (%s): judge run outcome %s: %w: %s", producer, bouncerEngineLabel, result.Outcome, result.NotStartedCause(), result.StartError)
 	case result.NotStarted:
-		return fmt.Errorf("shedadapters: %s (%s): judge run outcome %s: %w", producer, bouncerEngineLabel, result.Outcome, shuttleengine.ErrNotStarted)
+		return fmt.Errorf("shedadapters: %s (%s): judge run outcome %s: %w", producer, bouncerEngineLabel, result.Outcome, result.NotStartedCause())
 	}
 	return fmt.Errorf("shedadapters: %s (%s): judge run outcome %s: %w", producer, bouncerEngineLabel, result.Outcome, shuttleengine.ErrAgentDied)
 }

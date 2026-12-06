@@ -443,6 +443,14 @@ func (e *fakeEngine) Startup(capture string) StartupState {
 	return next
 }
 
+// fakeSetupWayForward is the step the fake names for its setup screen.
+const fakeSetupWayForward = "finish the fake provider's setup"
+
+// SetupWayForward names fakeSetupWayForward, so a test finds the engine's step in a setup screen's error.
+func (e *fakeEngine) SetupWayForward(string) string { return fakeSetupWayForward }
+
+var _ SetupScreenGuide = (*fakeEngine)(nil)
+
 // InterruptSequence returns the fixed single-Escape interrupt choreography.
 // It is not scripted, so a test can assert against it directly.
 func (e *fakeEngine) InterruptSequence() []PaneInput {

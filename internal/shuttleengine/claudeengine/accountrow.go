@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -208,7 +209,7 @@ func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, v
 	if !registered {
 		return accountRow{}, nil, c.unregisteredRefusal(accounts, choice)
 	}
-	if err := checkLogin(account, choice.letter); err != nil {
+	if err := c.checkLogin(account, choice.letter); err != nil {
 		return accountRow{}, nil, err
 	}
 	return accountRow{Value: value, Letter: choice.letter, Account: account.id()}, nil, nil
@@ -263,8 +264,8 @@ func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap, session 
 
 // noLoginRefusal refuses the told worktree's auto setting, since no account the hub's letters map to holds a login.
 func (c *Claude) noLoginRefusal(accounts []numberedAccount, letters letterMap) error {
-	return fmt.Errorf("claudeengine: worktree %q runs on %s, but no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with `lym claude login <letter>`, or register one with `lym claude account register <n>`",
-		c.worktree.Name, beamsetting.AccountAuto, letters.hubLettersText(accounts))
+	return fmt.Errorf("claudeengine: worktree %q runs on %s, but no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with %s, or register one with `lym claude account register <n>`",
+		c.worktree.Name, beamsetting.AccountAuto, letters.hubLettersText(accounts), c.loginStep("<letter>"))
 }
 
 // toldCandidates returns the accounts the told worktree's account setting resolves to, and each one's letter by number.
@@ -293,25 +294,36 @@ func (c *Claude) toldCandidates(accounts []numberedAccount, letters letterMap) (
 	if !registered {
 		return nil, nil, false, c.unregisteredRefusal(accounts, choice)
 	}
-	if err := checkLogin(account, choice.letter); err != nil {
+	if err := c.checkLogin(account, choice.letter); err != nil {
 		return nil, nil, false, err
 	}
 	return []numberedAccount{account}, map[int]string{account.number: choice.letter}, false, nil
 }
 
+// loginStep returns the step that logs in to account, a hub letter or a number, as a way forward names it.
+// Inside a closed area an account's login lives in the area's own config directory,
+// so the step runs in a shell of the area, which `lym reed attach` opens from a host shell in the worktree.
+func (c *Claude) loginStep(account string) string {
+	// An area directory that does not resolve still reports the process inside, which is all the step reads.
+	if _, inside, _ := c.areaConfigDir(defaultAreaAccount); inside {
+		return fmt.Sprintf("`lym claude login %s` in a shell of the hub's area, which `lym reed attach` opens from a host shell in the worktree", account)
+	}
+	return fmt.Sprintf("`lym claude login %s`", account)
+}
+
 // checkLogin refuses an account whose directory holds no login, naming the directory.
 // letter is the hub letter the account was reached by, empty for an account named by its number;
 // a refusal of a letter also names the map that moves the letter to another account.
-func checkLogin(account numberedAccount, letter string) error {
+func (c *Claude) checkLogin(account numberedAccount, letter string) error {
 	if loggedIn(runtime.GOOS, account) {
 		return nil
 	}
 	if letter != "" {
-		return fmt.Errorf("claudeengine: account %s, number %d on this machine, has no login in %s; way forward: log in with `lym claude login %s`, or %s",
-			letter, account.number, account.configDir, letter, mapWayForward(letter))
+		return fmt.Errorf("claudeengine: account %s, number %d on this machine, has no login in %s; way forward: log in with %s, or %s",
+			letter, account.number, account.configDir, c.loginStep(letter), mapWayForward(letter))
 	}
-	return fmt.Errorf("claudeengine: account %d has no login in %s; way forward: log in with `lym claude login %d`, or move to another account",
-		account.number, account.configDir, account.number)
+	return fmt.Errorf("claudeengine: account %d has no login in %s; way forward: log in with %s, or move to another account",
+		account.number, account.configDir, c.loginStep(strconv.Itoa(account.number)))
 }
 
 // unregisteredRefusal refuses the letter of choice for the told worktree, since the machine does not register its number.
@@ -328,8 +340,8 @@ func (c *Claude) unregisteredRefusal(accounts []numberedAccount, choice accountC
 		move = fmt.Sprintf("set %s in the worktree's beam.yaml to another value with `lym config beam --set %s=<value>`",
 			accountSettingKeyName, beamsetting.AccountKey)
 	}
-	return fmt.Errorf("claudeengine: account %s of worktree %q maps to number %d, which this machine does not register; %s; way forward: register %d with `"+accountRegisterCommand+"` and log in with `lym claude login %s`, %s, or %s",
-		choice.letter, c.worktree.Name, choice.number, registeredNumbersText(accounts), choice.number, choice.number, choice.letter, mapWayForward(choice.letter), move)
+	return fmt.Errorf("claudeengine: account %s of worktree %q maps to number %d, which this machine does not register; %s; way forward: register %d with `"+accountRegisterCommand+"` and log in with %s, %s, or %s",
+		choice.letter, c.worktree.Name, choice.number, registeredNumbersText(accounts), choice.number, choice.number, c.loginStep(choice.letter), mapWayForward(choice.letter), move)
 }
 
 // accountSetting returns the told worktree's account setting given its pin, "" for none.

@@ -163,6 +163,10 @@ func abandon(deps Deps, guid string, cause error) error {
 }
 
 // markTransient marks err as an agent start failure a single re-run may clear.
+// A start that ended on its provider's setup screen stays unmarked: only the operator clears that screen.
 func markTransient(err error) error {
+	if errors.Is(err, shuttleengine.ErrSetupScreen) {
+		return err
+	}
 	return shedengine.MarkTransient(shedengine.TransientAgentStart, err)
 }

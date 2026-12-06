@@ -4,8 +4,10 @@
 package claudeengine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -227,8 +229,8 @@ func (c *Claude) unboundAccount(session activeLaunch) (numberedAccount, pickReco
 		now:        now,
 	})
 	if !ok {
-		return numberedAccount{}, pickRecord{}, fmt.Errorf("claudeengine: a launch with no worktree account runs on %s over every registered account, but no account registered on this machine holds a login; %s; way forward: register one with `lym claude account register <n>` and log in to it with `lym claude login <n>`",
-			beamsetting.AccountAuto, registeredNumbersText(accounts))
+		return numberedAccount{}, pickRecord{}, fmt.Errorf("claudeengine: a launch with no worktree account runs on %s over every registered account, but no account registered on this machine holds a login; %s; way forward: register one with `lym claude account register <n>` and log in to it with %s",
+			beamsetting.AccountAuto, registeredNumbersText(accounts), c.loginStep("<n>"))
 	}
 	return chosen.account, newPickRecord(order, chosen.account.number, session, now), nil
 }
@@ -253,41 +255,105 @@ func (c *Claude) areaConfigDir(number int) (dir string, inside bool, err error) 
 	return dir, inside, nil
 }
 
+// accountConfigDir returns the config directory a session on account number reads, and whether it lies in a closed area.
+// Outside every area it is the number's `~/.claude-account<n>` under home.
+// Inside one it is the area's directory of the account, the default account's for a number on the default directory.
+func (c *Claude) accountConfigDir(home string, number int) (dir string, inArea bool, err error) {
+	dir = numberedConfigDir(home, number)
+	areaNumber := number
+	if canonicalConfigDir(dir) == canonicalConfigDir(filepath.Join(home, claudeConfigDirName)) {
+		areaNumber = defaultAreaAccount
+	}
+	areaDir, inside, err := c.areaConfigDir(areaNumber)
+	if err != nil || !inside {
+		return dir, false, err
+	}
+	return areaDir, true, nil
+}
+
 // accountLaunch returns what a launch on account number does with CLAUDE_CONFIG_DIR, and the account to record.
 // The launch exports the number's `~/.claude-account<n>`, expanded.
 // A number whose directory resolves to the default one unsets the variable instead.
 // Inside a closed area every number exports its directory under the area's own, the default account's included,
 // and the launch exports Claude Code's temp directory at the area's temp root.
+// There it first marks Claude Code's onboarding done in that directory.
 func (c *Claude) accountLaunch(number int) (accountEnv, launchedAccount, error) {
 	home, err := c.homeDir()
 	if err != nil {
 		return accountEnv{}, launchedAccount{}, fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)
 	}
-	defaultDir := filepath.Join(home, claudeConfigDirName)
-	dir := numberedConfigDir(home, number)
-	launched := launchedAccount{ConfigDir: dir, Account: strconv.Itoa(number)}
-	onDefault := canonicalConfigDir(dir) == canonicalConfigDir(defaultDir)
-	areaNumber := number
-	if onDefault {
-		areaNumber = defaultAreaAccount
-	}
-	areaConfig, inside, err := c.areaConfigDir(areaNumber)
+	dir, inArea, err := c.accountConfigDir(home, number)
 	if err != nil {
 		return accountEnv{}, launchedAccount{}, err
 	}
-	if inside {
+	launched := launchedAccount{ConfigDir: dir, Account: strconv.Itoa(number)}
+	if inArea {
+		if err := markOnboardingDone(dir); err != nil {
+			return accountEnv{}, launchedAccount{}, err
+		}
 		root, err := lymtemp.ProcessRoot()
 		if err != nil {
 			return accountEnv{}, launchedAccount{}, fmt.Errorf("claudeengine: open the temp root for Claude Code's temp directory: %w", err)
 		}
-		launched.ConfigDir = areaConfig
-		return accountEnv{dir: areaConfig, tmpDir: root.Path()}, launched, nil
+		return accountEnv{dir: dir, tmpDir: root.Path()}, launched, nil
 	}
-	if onDefault {
+	defaultDir := filepath.Join(home, claudeConfigDirName)
+	if canonicalConfigDir(dir) == canonicalConfigDir(defaultDir) {
 		launched.ConfigDir = defaultDir
 		return accountEnv{unset: true}, launched, nil
 	}
 	return accountEnv{dir: dir}, launched, nil
+}
+
+// claudeStateFileName is Claude Code's own state file in a config directory.
+const claudeStateFileName = ".claude.json"
+
+// onboardingDoneKey is the key of Claude Code's state file that marks its first-run setup done.
+const onboardingDoneKey = "hasCompletedOnboarding"
+
+// markOnboardingDone sets onboardingDoneKey to true in the state file of the config directory dir.
+// It creates dir, at mode 0o700, and the file when absent, and keeps every other key of a file it rewrites.
+// It leaves a file that already sets the key to true untouched.
+// It refuses a file that is not valid JSON, leaving it as it is and naming the step that repairs it.
+// Claude Code opens a directory whose onboarding is not done on its theme picker, which no run answers,
+// and an area's config directory starts empty.
+func markOnboardingDone(dir string) error {
+	path := filepath.Join(dir, claudeStateFileName)
+	current, _, err := state.ReadJSON[map[string]json.RawMessage](path, lockPathOf(path))
+	if errors.Is(err, state.ErrDecode) {
+		return fmt.Errorf("claudeengine: Claude Code's state file %s is not valid JSON: %w; way forward: repair or remove %s, which Claude Code rebuilds, then run the step again", path, err, path)
+	}
+	if err != nil {
+		return fmt.Errorf("claudeengine: read Claude Code's state file %s: %w", path, err)
+	}
+	if string(current[onboardingDoneKey]) == "true" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("claudeengine: create the Claude config directory %s: %w", dir, err)
+	}
+	err = state.UpdateJSON(path, lockPathOf(path), func(fields map[string]json.RawMessage, _ bool) (map[string]json.RawMessage, error) {
+		if fields == nil {
+			fields = map[string]json.RawMessage{}
+		}
+		fields[onboardingDoneKey] = json.RawMessage("true")
+		return fields, nil
+	})
+	if err != nil {
+		return fmt.Errorf("claudeengine: mark Claude Code's onboarding done in %s: %w", path, err)
+	}
+	return nil
+}
+
+// SetupWayForward implements shuttleengine.SetupScreenGuide.
+// It names `lym claude login` for the account the run directory's record names, and for `<account>` with no record:
+// that verb opens Claude on the account's config directory, where the operator finishes its first-run setup and logs in.
+func (c *Claude) SetupWayForward(runDir string) string {
+	account := "<account>"
+	if launched, found, err := readLaunchedAccount(runDir); err == nil && found && launched.Account != "" {
+		account = launched.Account
+	}
+	return "finish Claude's first-run setup and `/login` on the run's account with " + c.loginStep(account)
 }
 
 // rowConfigDir returns the config directory of the account the told worktree's row names, without writing.

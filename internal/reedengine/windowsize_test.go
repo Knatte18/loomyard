@@ -126,6 +126,41 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 		}
 	})
 
+	t.Run("AnAreaSessionStartsItsShellWithNoStartupFile", func(t *testing.T) {
+		tests := []struct {
+			name        string
+			shell       string
+			inArea      bool
+			wantCommand string
+		}{
+			{"BashInAnArea", "/usr/bin/bash", true, "/usr/bin/bash --norc"},
+			{"ZshInAnArea", "/usr/bin/zsh", true, "/usr/bin/zsh --no-rcs"},
+			{"FishInAnArea", "/usr/bin/fish", true, "/usr/bin/fish --no-config"},
+			{"AShellWithNoSuchFlagInAnArea", "/bin/sh", true, "/bin/sh"},
+			{"BashOutsideAnArea", "/usr/bin/bash", false, "/usr/bin/bash"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				e := newTestEngine(t)
+				if tt.inArea {
+					e.geom.BootArea = func() error { return nil }
+				}
+				fake := installFakeTmux(t, e)
+
+				e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), tt.shell)
+				var got []string
+				for _, call := range fake.ArgvFor("set-option") {
+					if slices.Contains(call, "default-command") {
+						got = append(got, call[len(call)-1])
+					}
+				}
+				if want := []string{tt.wantCommand}; !slices.Equal(got, want) {
+					t.Errorf("pinGeometryOptionsLocked default-command pins = %q, want %q", got, want)
+				}
+			})
+		}
+	})
+
 	t.Run("BindingsAreIssuedAfterTheOptionPins", func(t *testing.T) {
 		e := newTestEngine(t)
 		fake := installFakeTmux(t, e)

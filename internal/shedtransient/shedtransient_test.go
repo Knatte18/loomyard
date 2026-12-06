@@ -57,6 +57,8 @@ func TestClassAndMark(t *testing.T) {
 		before func()
 	}{
 		{name: "not started wrapped twice", err: notStarted, want: shedengine.TransientAgentStart},
+		{name: "not started on the setup screen is no transient", err: errors.Join(shuttleengine.ErrNotStarted, shuttleengine.ErrSetupScreen)},
+		{name: "a setup-screen fixer spawn is no transient", err: fmt.Errorf("webster: %w", errors.Join(shuttleengine.ErrNotStarted, shuttleengine.ErrSetupScreen, websterengine.ErrFixerFork))},
 		{name: "strand lost", err: strandLost, want: shedengine.TransientStrandLost},
 		{name: "fixer spawn failed", err: fixerFork, want: shedengine.TransientFixerFork},
 		{name: "fixer spawn the start seam marked", err: shedengine.MarkTransient(shedengine.TransientAgentStart, fixerFork), want: shedengine.TransientFixerFork},

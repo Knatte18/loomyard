@@ -1095,6 +1095,11 @@ User-facing modules each get one `lym <module>` namespace:
   and connect on the ssh agent's socket `SSH_AUTH_SOCK` names when the area starts, which the area's environment carries,
   so a session reserves its account and git pushes to an ssh origin;
   a session inside logs in to Claude through the area's own config directories, under the hub.
+  A launch there marks Claude's first-run setup done in its directory and judges the account's login by that directory;
+  with none it refuses, naming `lym claude login` in a shell of the area that `lym reed attach` opens,
+  and a pane's shell inside starts with its flag that skips the startup file, since the home folder that holds them is not granted;
+  the area contract names what zsh and fish still read.
+  [area-contract.md](area-contract.md) walks through an area hub's first boot.
   `tmux` names the tmux binary, `shortname` and `repository` name the hub,
   and `deploy` and `deploy_branch` hold its deploy setting and the branch a deploy takes.
   `window_placement` is `off`, `same` or `next`, `same` when absent, and places the windows the supervisor opens;

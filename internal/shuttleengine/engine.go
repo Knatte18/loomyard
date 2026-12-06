@@ -142,7 +142,16 @@ const (
 	// StartupTrustPrompt: the provider shows its one-time trust-this-folder gate;
 	// the gate must be dismissed before the provider becomes ready.
 	StartupTrustPrompt
+	// StartupSetup: the provider shows its first-run setup or login screen, which only the operator answers;
+	// the start ends at once with an error matching ErrSetupScreen and is not launched again.
+	StartupSetup
 )
+
+// SetupScreenGuide is an Engine that names the operator's step for its setup screen.
+type SetupScreenGuide interface {
+	// SetupWayForward returns the step that clears the setup screen a run met, for the run whose directory is runDir.
+	SetupWayForward(runDir string) string
+}
 
 // Engine is the interface every LLM adapter implements, so the run loop can drive any provider identically.
 // Only internal/shuttleengines constructs or imports implementations of it.

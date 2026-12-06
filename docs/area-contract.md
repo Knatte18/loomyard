@@ -42,6 +42,10 @@ The Claude account folder is the one exception:
 lym outside the area reads its records to pick an account, and runs nothing from them.
 Nothing grants the user's own Claude folders, `~/.claude` and `~/.claude-account<n>`:
 an agent session inside logs in and keeps its settings in the area's own Claude folders, under the hub.
+A terminal pane's shell inside starts with no startup file: bash with `--norc`, zsh with `--no-rcs`, fish with `--no-config`.
+Those files live in the home folder, which no grant covers, and one may export a token the area keeps out.
+tmux starts that line through the configured shell with `-c`, which bash reads no startup file for unless `BASH_ENV` names one;
+zsh still reads `~/.zshenv` and fish its `config.fish` there.
 
 The grants of the known hosts file, the Claude account folder and the ssh agent's socket below are derived, as the hub folder's are;
 none comes from the area file.
@@ -63,6 +67,20 @@ It keeps every grant the hub's domain has outside the hub.
 It cannot reach another task's worktree, and cannot start a terminal pane, whose process would run outside its narrower domain.
 A session of the project's main checkout, and of a few roles that act across tasks, keeps the hub's whole domain;
 `contract.session.hub_wide_roles` names those roles.
+
+### First boot
+
+The area's own Claude folders start empty: no login, and no record of Claude's first-run setup.
+lym marks that setup done in a folder when a session first launches on its account, so no session opens on Claude's theme picker.
+Logging in is the operator's one step, since no grant reaches the logins in the user's own Claude folders.
+A launch on an account whose area folder holds no login is refused, naming the account and this step:
+
+1. With the area started, run `lym reed attach` from a shell outside the area, in a worktree of the hub.
+2. In the attached session's shell window, run `lym claude login <account>` with the letter or number the refusal names.
+3. Type `/login` in the Claude session it opens, finish the login in the browser, and quit Claude.
+4. Detach, and run `lym beam start` again from the host shell.
+
+A session that still meets Claude's first-run or login screen ends at once, and its error names the same step for its account.
 
 ## Outside: the exits
 

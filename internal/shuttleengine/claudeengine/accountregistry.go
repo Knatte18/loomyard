@@ -166,7 +166,11 @@ func (c *Claude) registeredAccounts() ([]numberedAccount, error) {
 	}
 	accounts := make([]numberedAccount, 0, len(numbers))
 	for _, number := range numbers {
-		accounts = append(accounts, numberedAccount{number: number, configDir: numberedConfigDir(home, number)})
+		dir, _, err := c.accountConfigDir(home, number)
+		if err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, numberedAccount{number: number, configDir: dir})
 	}
 	return accounts, nil
 }
@@ -295,7 +299,7 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 			number, registeredNumbersText(accounts), number)
 	}
 	if requireLogin {
-		if err := checkLogin(account, ""); err != nil {
+		if err := c.checkLogin(account, ""); err != nil {
 			return shuttleengine.OperatorLaunch{}, err
 		}
 	}

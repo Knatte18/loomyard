@@ -19,7 +19,10 @@ import (
 const spawnRefusalWindow = 2 * time.Minute
 
 // Class returns the transient class of err, or the empty class when err is nil or not transient.
-// A fixer whose spawn failed is matched first.
+// A start that ended on its provider's setup screen is matched first and is no transient:
+// only the operator clears that screen.
+// An error that reaches Class already marked is the marker's to keep clear of a setup-screen start.
+// A fixer whose spawn failed is matched next.
 // The seam such a fixer starts through marks the same error as a never-ready start.
 // For every other error a mark already on err wins, so a class set closer to the failure is never overridden.
 // Otherwise err is matched in this order:
@@ -29,6 +32,9 @@ const spawnRefusalWindow = 2 * time.Minute
 //   - a transient GitHub API failure.
 func Class(err error) shedengine.TransientClass {
 	if err == nil {
+		return ""
+	}
+	if errors.Is(err, shuttleengine.ErrSetupScreen) {
 		return ""
 	}
 	if errors.Is(err, websterengine.ErrFixerFork) {

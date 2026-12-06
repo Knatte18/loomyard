@@ -526,10 +526,12 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 		// wantErr is a substring of the error, and "" means a Stuck outcome.
 		wantErr            string
 		wantNotStarted     bool
+		wantSetupScreen    bool
 		wantDied           bool
 		wantDiedOnAPIError bool
 	}{
 		{name: "a start failure", seat: seatengine.SeatResult{StartError: "no pane"}, wantErr: label + " did not start", wantNotStarted: true},
+		{name: "a start failure on the setup screen", seat: seatengine.SeatResult{StartError: "setup screen", SetupScreen: true}, wantErr: label + " did not start", wantNotStarted: true, wantSetupScreen: true},
 		{name: "a died run", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDied}, wantErr: label + " ended without finishing", wantDied: true},
 		{
 			name: "a died run in an API-error stall names the error",
@@ -617,6 +619,9 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 				}
 				if errors.Is(err, shuttleengine.ErrNotStarted) != tt.wantNotStarted || errors.Is(err, shuttleengine.ErrAgentDied) != tt.wantDied {
 					t.Errorf("Call() error = %v, want wrapping ErrNotStarted = %v and ErrAgentDied = %v", err, tt.wantNotStarted, tt.wantDied)
+				}
+				if errors.Is(err, shuttleengine.ErrSetupScreen) != tt.wantSetupScreen {
+					t.Errorf("Call() error = %v, want wrapping ErrSetupScreen = %v", err, tt.wantSetupScreen)
 				}
 				if errors.Is(err, shuttleengine.ErrAgentDiedOnAPIError) != tt.wantDiedOnAPIError {
 					t.Errorf("Call() error = %v, want wrapping ErrAgentDiedOnAPIError = %v", err, tt.wantDiedOnAPIError)

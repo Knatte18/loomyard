@@ -277,7 +277,7 @@ func (e *Engine) concludeReview(p *Profile, opts RunOpts, seats seatengine.Resul
 	case runErr == nil:
 	case errors.Is(runErr, seatengine.ErrSeatNotStopped):
 		return reviewResultOf(p, reviewer), fmt.Errorf("%w: %w", ErrHalfNotStopped, runErr)
-	case errors.Is(runErr, shuttleengine.ErrNotStarted):
+	case errors.Is(runErr, shuttleengine.ErrNotStarted) && !errors.Is(runErr, shuttleengine.ErrSetupScreen):
 		result := reviewResultOf(p, shuttleengine.Result{Outcome: shuttleengine.OutcomeDied})
 		result.Review = Half{StartError: runErr.Error()}
 		result.NotStarted = true

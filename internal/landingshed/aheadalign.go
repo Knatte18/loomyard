@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"gopkg.in/yaml.v3"
 )
@@ -317,7 +316,7 @@ func RunAheadAlign(ctx context.Context, deps Deps, in AheadAlignInputs) (AheadAl
 		if err := WriteFixerAttempts(attemptsPath, original); err != nil {
 			return AheadAlignOutcome{}, err
 		}
-		return AheadAlignOutcome{}, shedengine.MarkTransient(shedengine.TransientAgentStart, fmt.Errorf("landingshed: %s: the ahead-align fixer session did not start: %w", in.Row, cause))
+		return AheadAlignOutcome{}, markStartFailure(cause, fmt.Errorf("landingshed: %s: the ahead-align fixer session did not start: %w", in.Row, cause))
 	}
 	if runErr != nil {
 		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: run the ahead-align fixer session: %w", in.Row, runErr)

@@ -458,6 +458,8 @@ func TestStartup_PaneNotLiveMidStartup(t *testing.T) {
 // A start whose provider died before it was ready is launched again in a fresh run directory.
 // It is launched again only when the teardown removed its strand.
 // With the retry off, a timed-out start, or a strand the teardown could not remove, the start fails after one launch.
+// A start on the provider's setup screen fails at its first probe and is not launched again.
+// Its error names the screen and the engine's step.
 // When every launch fails, the returned error is the last attempt's.
 // The waits run on the run clock:
 // startRetryDelay between launches; 1 s then 2 s between the removal tries of a strand that will not go.
@@ -481,7 +483,16 @@ func TestStartup_DiedStartLaunchesAgain(t *testing.T) {
 		wantRetryWaits int
 		// wantRemoveWaits lists the run clock's sleeps between removal tries, in order.
 		wantRemoveWaits []time.Duration
+		// wantErrTexts lists texts the start error holds.
+		wantErrTexts []string
+		// wantNoSleep asserts the run clock never sleeps, so the start ended at its first probe.
+		wantNoSleep bool
+		// wantSetupScreen asserts the start error matches ErrSetupScreen.
+		wantSetupScreen bool
 	}{
+		{name: "a start on the provider's setup screen ends at once and is not launched again", retries: 1, statusQueue: []reedengine.StatusResult{live},
+			script: []StartupState{StartupSetup}, wantErr: true, wantLaunches: 1, wantDied: 1, wantNoSleep: true, wantSetupScreen: true,
+			wantErrTexts: []string{"shuttle: the provider shows its first-run setup or login screen, which no run answers; way forward: " + fakeSetupWayForward}},
 		{name: "a died start launches again and returns the ready run", retries: 1, statusQueue: []reedengine.StatusResult{live, dead, live},
 			script: []StartupState{StartupPending, StartupReady}, wantLaunches: 2, wantDied: 1, wantRetryWaits: 1},
 		{name: "with the retry off a died start fails after one launch", retries: 0, statusQueue: []reedengine.StatusResult{live, dead, live},
@@ -521,6 +532,9 @@ func TestStartup_DiedStartLaunchesAgain(t *testing.T) {
 			} else if err != nil || run == nil {
 				t.Fatalf("StartGated() = %v, %v; want the ready run", run, err)
 			}
+			if got := errors.Is(err, ErrSetupScreen); got != tt.wantSetupScreen {
+				t.Errorf("errors.Is(StartGated() error, ErrSetupScreen) = %v; want %v", got, tt.wantSetupScreen)
+			}
 			if got := len(reed.AddStrandCalls); got != tt.wantLaunches {
 				t.Errorf("AddStrand calls = %d; want %d", got, tt.wantLaunches)
 			}
@@ -549,6 +563,14 @@ func TestStartup_DiedStartLaunchesAgain(t *testing.T) {
 				if named != 1 {
 					t.Errorf("StartGated() error = %v; want it to name exactly one run directory, the last attempt's", err)
 				}
+				for _, want := range tt.wantErrTexts {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("StartGated() error = %v; want it to hold %q", err, want)
+					}
+				}
+			}
+			if tt.wantNoSleep && len(clock.sleeps) != 0 {
+				t.Errorf("run clock sleeps = %v; want none", clock.sleeps)
 			}
 			retryWaits := 0
 			for _, d := range clock.sleeps {
@@ -1298,7 +1320,18 @@ func TestStartup_RunGatedMappings(t *testing.T) {
 		wantOutcome    Outcome
 		wantNotStarted bool
 		wantStartError bool
+		// wantSetupScreen asserts the result is marked as ended on the provider's setup screen.
+		wantSetupScreen bool
 	}{
+		{
+			name:            "a start on the setup screen is a died result marked as such with a nil error",
+			status:          []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%1", Live: true}}}},
+			script:          []StartupState{StartupSetup},
+			wantOutcome:     OutcomeDied,
+			wantNotStarted:  true,
+			wantStartError:  true,
+			wantSetupScreen: true,
+		},
 		{
 			name: "not-ready start is a died result with a nil error",
 			status: []reedengine.StatusResult{
@@ -1352,7 +1385,10 @@ func TestStartup_RunGatedMappings(t *testing.T) {
 			if result.NotStarted != tt.wantNotStarted {
 				t.Errorf("RunGated() NotStarted = %v; want %v", result.NotStarted, tt.wantNotStarted)
 			}
-			if (result.StartError != "") != tt.wantStartError || (tt.wantStartError && !strings.Contains(result.StartError, ErrNotStarted.Error())) {
+			if result.SetupScreen != tt.wantSetupScreen {
+				t.Errorf("RunGated() SetupScreen = %v; want %v", result.SetupScreen, tt.wantSetupScreen)
+			}
+			if (result.StartError != "") != tt.wantStartError || (tt.wantStartError && !tt.wantSetupScreen && !strings.Contains(result.StartError, ErrNotStarted.Error())) {
 				t.Errorf("RunGated() StartError = %q; want non-empty and containing %q: %v", result.StartError, ErrNotStarted.Error(), tt.wantStartError)
 			}
 			if result.StrandGUID != "strand-1" || result.RunDir == "" || result.SessionID == "" {

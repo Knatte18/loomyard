@@ -24,17 +24,30 @@ func ResolveShellPath(shell string) (string, error) {
 	return path, nil
 }
 
+// noStartupFileFlags maps a shell's executable name to the flag that starts it interactive with no startup file read.
+// A closed area grants no read on the home folder that holds those files,
+// and a startup file may export a token the area's environment keeps out.
+// tmux starts the line through the configured shell with `-c`, and bash reads no startup file for that.
+// A file that BASH_ENV names is the exception.
+// Under zsh the wrapper still reads `~/.zshenv`, and under fish it still reads `config.fish`.
+var noStartupFileFlags = map[string]string{"bash": "--norc", "zsh": "--no-rcs", "fish": "--no-config"}
+
 // shellOptionArgvs returns the two session-scoped pins that make tmux start a pane's shell without the login flag.
-// They set `default-shell` and `default-command` to the same shellPath.
+// They set `default-shell` to shellPath and `default-command` to the line that starts it.
+// The line is shellPath, followed by the shell's noStartupFileFlags entry when noStartupFiles is set and it has one.
 // They are never global, because one server serves every worktree of the hub.
 // An empty shellPath yields no pins.
-func shellOptionArgvs(target, shellPath string) [][]string {
+func shellOptionArgvs(target, shellPath string, noStartupFiles bool) [][]string {
 	if shellPath == "" {
 		return nil
 	}
+	command := shellPath
+	if flag, known := noStartupFileFlags[shellBaseName(shellPath)]; noStartupFiles && known {
+		command += " " + flag
+	}
 	return [][]string{
 		{"set-option", "-t", target, "default-shell", shellPath},
-		{"set-option", "-t", target, "default-command", shellPath},
+		{"set-option", "-t", target, "default-command", command},
 	}
 }
 
@@ -61,6 +74,7 @@ func statusFormatPinArgvs() [][]string {
 
 // pinGeometryOptionsLocked pins the three-line status bar and this session's window to "window-size latest".
 // It pins the session shell options when shellPath is non-empty.
+// In a hub that runs in a closed area those options start the shell with no startup file.
 // It also marks a prime session with "@lym_prime_session", which line 2 of the bar lists first.
 // It re-renders the button row.
 // A config edit or a pair marked a beam after boot reaches a live session at its next attach.
@@ -106,7 +120,7 @@ func (e *Engine) pinGeometryOptionsLocked(target, shellPath string) {
 		logger.Warn("reed: failed to pin window-size latest", "socket", e.Socket(), "session", e.SessionName(), "option", "window-size", "err", err)
 	}
 
-	for _, argv := range shellOptionArgvs(target, shellPath) {
+	for _, argv := range shellOptionArgvs(target, shellPath, e.geom.BootArea != nil) {
 		if err := e.tmux.run(argv...); err != nil {
 			logger.Warn("reed: failed to pin a session shell option", "socket", e.Socket(), "session", e.SessionName(), "option", argv[3], "err", err)
 		}

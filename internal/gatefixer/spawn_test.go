@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -93,17 +94,28 @@ func TestSpawnOrAttach(t *testing.T) {
 		arrange     func(t *testing.T, fx *fixture)
 		wantStopped bool
 		wantText    string
+		// wantClass is the transient class the error carries.
+		wantClass shedengine.TransientClass
 	}{
 		{
-			name:     "StartFailureSavesAndStopsNothing",
-			arrange:  func(_ *testing.T, fx *fixture) { fx.starter.err = errors.New("provider never ready") },
-			wantText: "provider never ready",
+			name:      "StartFailureSavesAndStopsNothing",
+			arrange:   func(_ *testing.T, fx *fixture) { fx.starter.err = errors.New("provider never ready") },
+			wantText:  "provider never ready",
+			wantClass: shedengine.TransientAgentStart,
+		},
+		{
+			name: "SetupScreenStartIsNoTransient",
+			arrange: func(_ *testing.T, fx *fixture) {
+				fx.starter.err = errors.Join(shuttleengine.ErrNotStarted, shuttleengine.ErrSetupScreen)
+			},
+			wantText: "first-run setup",
 		},
 		{
 			name:        "UnresolvedRunStopsTheStrand",
 			arrange:     func(t *testing.T, fx *fixture) { fx.deps.ShuttleCfg.RunDir = t.TempDir() },
 			wantStopped: true,
 			wantText:    "resolve the spawned",
+			wantClass:   shedengine.TransientAgentStart,
 		},
 		{
 			name: "FailedRegistrationStopsTheStrand",
@@ -112,12 +124,14 @@ func TestSpawnOrAttach(t *testing.T) {
 			},
 			wantStopped: true,
 			wantText:    "no pane",
+			wantClass:   shedengine.TransientAgentStart,
 		},
 		{
 			name:        "FailedSaveStopsTheStrand",
 			arrange:     func(_ *testing.T, fx *fixture) { fx.store.saveErr = errors.New("disk full") },
 			wantStopped: true,
 			wantText:    "disk full",
+			wantClass:   shedengine.TransientAgentStart,
 		},
 	}
 	for _, tt := range failures {
@@ -133,8 +147,8 @@ func TestSpawnOrAttach(t *testing.T) {
 			if !strings.Contains(err.Error(), tt.wantText) {
 				t.Errorf("SpawnOrAttach() error = %q; want it to contain %q", err, tt.wantText)
 			}
-			if class := shedengine.TransientOf(err); class != shedengine.TransientAgentStart {
-				t.Errorf("transient class = %q; want %q", class, shedengine.TransientAgentStart)
+			if class := shedengine.TransientOf(err); class != tt.wantClass {
+				t.Errorf("transient class = %q; want %q", class, tt.wantClass)
 			}
 			wantStops := 0
 			if tt.wantStopped {

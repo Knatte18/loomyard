@@ -22,6 +22,7 @@ var ErrSeatNotStopped = errors.New("seatengine: a seat could not be stopped")
 // SeatResult is what one seat's run came to, a seat after the lead.
 // Name is the seat's name in the table.
 // StrandGUID and RunDir are empty for a seat that never started, and StartError then holds why.
+// SetupScreen is true for a seat whose start failed because its provider showed its first-run setup or login screen.
 // Outcome is the seat's own terminal outcome, empty while it has none.
 // Result is its terminal shuttle result, zero while it has none, and WaitErr is its wait's error.
 // AcceptErr is the error its Accept hook returned.
@@ -36,6 +37,7 @@ type SeatResult struct {
 	StrandGUID       string
 	RunDir           string
 	StartError       string
+	SetupScreen      bool
 	Outcome          shuttleengine.Outcome
 	Result           shuttleengine.Result
 	WaitErr          error
@@ -84,12 +86,14 @@ type seatRun struct {
 
 	mu         sync.Mutex
 	startError string
-	outcome    shuttleengine.Outcome
-	terminal   shuttleengine.Result
-	waitErr    error
-	acceptErr  error
-	endedStep  bool
-	notice     string
+	// setupScreen is set with startError when the start failed on the provider's setup screen.
+	setupScreen bool
+	outcome     shuttleengine.Outcome
+	terminal    shuttleengine.Result
+	waitErr     error
+	acceptErr   error
+	endedStep   bool
+	notice      string
 	// stopping is set before the engine stops the seat, so an assistant's end marker reads stopped.
 	stopping bool
 }
@@ -225,7 +229,7 @@ func (r *seatRun) result(sender *noticeSender) SeatResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	result := SeatResult{
-		Name: r.seat.Name, StartError: r.startError, Outcome: r.outcome,
+		Name: r.seat.Name, StartError: r.startError, SetupScreen: r.setupScreen, Outcome: r.outcome,
 		Result: r.terminal, WaitErr: r.waitErr, AcceptErr: r.acceptErr, EndedStep: r.endedStep,
 		Writer: r.seat.Writer, Outputs: r.outputs, GateFindingsPath: r.seat.GateFindingsPath,
 		Assistant: r.seat.Assistant, EndMarker: r.endMarker,
@@ -318,7 +322,7 @@ func (e *Engine) Run(table Table) (Result, error) {
 				advisors = append(advisors, e.notStarted(seat, name, err.Error()))
 				continue
 			}
-			failed := &seatRun{seat: seat, name: name, outputs: e.absolute(seat.Outputs), startError: err.Error()}
+			failed := &seatRun{seat: seat, name: name, outputs: e.absolute(seat.Outputs), startError: err.Error(), setupScreen: errors.Is(err, shuttleengine.ErrSetupScreen)}
 			advisors = append(advisors, failed)
 			if seat.endsStep() {
 				ender.end(failed)

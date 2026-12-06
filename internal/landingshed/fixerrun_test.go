@@ -707,6 +707,21 @@ func TestFixerRun_Outcomes(t *testing.T) {
 		}
 	})
 
+	t.Run("a start that ended on the setup screen leaves the record as it was and returns an unmarked error", func(t *testing.T) {
+		t.Parallel()
+		fx := newFixerRunFixture(t)
+		fx.seats.startErr = fmt.Errorf("seat chair: %w", errors.Join(shuttleengine.ErrNotStarted, shuttleengine.ErrSetupScreen))
+		start := FixerAttempts{Entry: 1, Spent: 1, Baseline: "b0"}
+
+		_, rec, err := fx.execute(t, start)
+		if !errors.Is(err, shuttleengine.ErrSetupScreen) || shedengine.TransientOf(err) != "" {
+			t.Fatalf("run() error = %v; want an unmarked error matching ErrSetupScreen", err)
+		}
+		if !reflect.DeepEqual(rec, start) {
+			t.Errorf("run() record = %+v; want it as it was, %+v", rec, start)
+		}
+	})
+
 	t.Run("an error that is no failed start keeps the turn spent", func(t *testing.T) {
 		t.Parallel()
 		fx := newFixerRunFixture(t)
