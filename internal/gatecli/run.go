@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -213,7 +214,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.request.runsLive = request.noCarry || request.copies > 0 || (request.gate != "" && !cfg.Gates[request.gate].Reuses())
 
 	// A plain worktree's tiers run on this machine, so its call starts no farm listener.
-	if inHub && plainRoot == "" && cfg.Farm.Enabled && cfg.Farm.Listen != "" {
+	if farmcore.MayStartListener(farmcore.ListenerFacts{InHub: inHub, Plain: plainRoot != "", FarmEnabled: cfg.Farm.Enabled, ListenSet: cfg.Farm.Listen != ""}) {
 		exe.placeOn = gateHost(location, request)
 		if exe.placeOn != beamsetting.GateHostLocal {
 			if err := ensureFarmListener(location); err != nil {

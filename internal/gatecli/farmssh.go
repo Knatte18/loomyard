@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -53,9 +54,6 @@ const sshStartBound = 2 * time.Minute
 
 // sshUnreachableExit is ssh's exit code when it reaches no shell on the destination.
 const sshUnreachableExit = 255
-
-// farmStartRetry is how long a gate call leaves the farm's server unstarted after an earlier gate call started it.
-const farmStartRetry = time.Minute
 
 // farmStartLogCap is the size in bytes past which a background start empties the start log before it writes to it.
 const farmStartLogCap int64 = 1 << 20
@@ -501,14 +499,6 @@ func runFarmStart(ctx context.Context, out io.Writer) int {
 	return output.Ok(out, map[string]any{"started": true, "outcome": outcome})
 }
 
-// farmStartDue reports whether a gate call starts the farm's server over SSH.
-// The listener that wrote record must be live and hold no farm.
-// It must neither drain nor expect a lost farm to dial again.
-// The last start, at last, must lie farmStartRetry or more before now.
-func farmStartDue(record farmlisten.State, live bool, last, now time.Time) bool {
-	return live && len(record.Farms) == 0 && !record.Draining && !record.Redialing(now) && now.Sub(last) >= farmStartRetry
-}
-
 // farmStartStamp returns the start stamp in the farm directory of paths.
 // Its modification time is when a gate call last started the farm's server.
 func farmStartStamp(paths farmlisten.Paths) string {
@@ -525,8 +515,10 @@ func lastFarmStart(paths farmlisten.Paths) time.Time {
 	return info.ModTime()
 }
 
-// startFarmInBackground starts `lym gate farm start` detached when cfg names an SSH destination and farmStartDue holds.
-// It touches the start stamp first, so the gate calls of the next farmStartRetry start none.
+// startFarmInBackground starts `lym gate farm start` detached when cfg names an SSH destination and a start is due.
+// A start is due while the listener is live with no farm, neither draining nor expecting a lost farm to dial again,
+// and no gate call started the server within the start retry span.
+// It touches the start stamp first, so the gate calls of the next retry span start none.
 // The start's output goes to the start log in the hub's farm directory, emptied first once it passes farmStartLogCap.
 func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error {
 	if cfg.Farm.SSH == "" {
@@ -540,7 +532,11 @@ func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error
 	farmDir := filepath.Dir(paths.Lock)
 	stamp := farmStartStamp(paths)
 	now := time.Now()
-	if !farmStartDue(record, live, lastFarmStart(paths), now) {
+	due := farmcore.StartDue(farmcore.StartFacts{
+		Live: live, FarmConnected: len(record.Farms) > 0, Draining: record.Draining, Redialing: record.Redialing(now),
+		SinceLastStart: now.Sub(lastFarmStart(paths)),
+	})
+	if !due {
 		return nil
 	}
 	if err := os.WriteFile(stamp, nil, 0o600); err != nil {

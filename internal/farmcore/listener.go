@@ -1,0 +1,183 @@
+// listener.go decides the farm listener's life.
+// It decides whether a gate call may start the listener or the farm's server.
+// It also decides whether the listen verb serves and whether a running listener drains.
+
+package farmcore
+
+import "time"
+
+// StartRetry is how long a gate call leaves the farm's server unstarted after an earlier gate call started it.
+const StartRetry = time.Minute
+
+// ListenerFacts are the facts about a gate call that MayStartListener reads.
+type ListenerFacts struct {
+	// InHub says the call runs in a hub.
+	InHub bool
+	// Plain says the call runs in a plain git worktree of a hub's repository, whose tier runs stay on this machine.
+	Plain bool
+	// FarmEnabled says the hub's farm is turned on.
+	FarmEnabled bool
+	// ListenSet says this machine names a listen address.
+	ListenSet bool
+}
+
+// MayStartListener reports whether a gate call may start the hub's farm listener.
+// Only a call in a hub's own worktree with the farm turned on and paired may.
+func MayStartListener(facts ListenerFacts) bool {
+	return facts.InHub && !facts.Plain && facts.FarmEnabled && facts.ListenSet
+}
+
+// StartFacts are the facts about the farm listener and the last start of the farm's server that StartDue reads.
+type StartFacts struct {
+	// Live says the listener is running and bound.
+	Live bool
+	// FarmConnected says a farm is connected to it.
+	FarmConnected bool
+	// Draining says it drains.
+	Draining bool
+	// Redialing says it expects a farm it lost to dial again.
+	Redialing bool
+	// SinceLastStart is how long ago a gate call last started the farm's server.
+	SinceLastStart time.Duration
+}
+
+// StartDue reports whether a gate call starts the farm's server over SSH.
+// The listener must be live with no farm, neither draining nor expecting a lost farm to dial again,
+// and the last start must lie StartRetry or more back.
+func StartDue(facts StartFacts) bool {
+	return facts.Live && !facts.FarmConnected && !facts.Draining && !facts.Redialing && facts.SinceLastStart >= StartRetry
+}
+
+// TokenState is what a read of the hub's farm token found.
+type TokenState int
+
+// The states of a farm token read.
+const (
+	// TokenValid is a file that holds a token.
+	TokenValid TokenState = iota
+	// TokenUnreadable is a file that cannot be read, a missing one among them.
+	TokenUnreadable
+	// TokenInvalid is a file that holds no token.
+	TokenInvalid
+)
+
+// ListenFacts are the facts about the hub that ListenRefusal reads.
+type ListenFacts struct {
+	// InHub says the working directory lies in a hub; the other facts are read only when it does.
+	InHub bool
+	// ConfigEmpty says a gate config file is empty, as while it is being written.
+	ConfigEmpty bool
+	// FarmEnabled says the hub's farm is turned on.
+	FarmEnabled bool
+	// ListenSet says this machine names a listen address.
+	ListenSet bool
+	// Token is what the read of the hub's farm token found.
+	Token TokenState
+}
+
+// ListenBar names why `lym gate farm listen` does not serve.
+type ListenBar int
+
+// The listen bars, in the order ListenRefusal checks them.
+const (
+	// ListenServes lets the listener serve.
+	ListenServes ListenBar = iota
+	// ListenOutsideHub says the working directory lies in no hub.
+	ListenOutsideHub
+	// ListenConfigEmpty says a gate config file is empty.
+	ListenConfigEmpty
+	// ListenFarmOff says the hub's farm is turned off.
+	ListenFarmOff
+	// ListenUnpaired says this machine names no listen address, which a pairing writes.
+	ListenUnpaired
+	// ListenTokenUnreadable says the farm token cannot be read.
+	ListenTokenUnreadable
+	// ListenTokenInvalid says the farm token's file holds no token.
+	ListenTokenInvalid
+)
+
+// ListenRefusal returns why `lym gate farm listen` does not serve, or ListenServes when it does.
+// It serves only in a hub whose gate config is whole, with the farm turned on and paired and the token readable.
+// An empty config file loads as its template, which reads as the farm off, so it refuses rather than serve that.
+func ListenRefusal(facts ListenFacts) ListenBar {
+	switch {
+	case !facts.InHub:
+		return ListenOutsideHub
+	case facts.ConfigEmpty:
+		return ListenConfigEmpty
+	case !facts.FarmEnabled:
+		return ListenFarmOff
+	case !facts.ListenSet:
+		return ListenUnpaired
+	case facts.Token == TokenUnreadable:
+		return ListenTokenUnreadable
+	case facts.Token == TokenInvalid:
+		return ListenTokenInvalid
+	}
+	return ListenServes
+}
+
+// Toolchain is a toolchain the listener provisions the farm with: its language and the version its command prints.
+type Toolchain struct {
+	Language string
+	Version  string
+}
+
+// DrainFacts are the facts about a running listener and the hub as it reads now that ListenerDrain reads.
+type DrainFacts struct {
+	// Replaced says the listener's lym binary changed on disk.
+	Replaced bool
+	// FarmEnabled says the hub's farm is turned on now.
+	FarmEnabled bool
+	// Listen is the listen address the config names now, and Bound the one the listener serves.
+	Listen, Bound string
+	// BoundTokenDigest is the digest of the token the listener serves, and TokenDigest that of the one on disk now.
+	BoundTokenDigest, TokenDigest string
+	// Provisioned is the toolchain the listener provisions; one of no version was not read as it started.
+	Provisioned Toolchain
+	// Anchor is the toolchain the hub's anchor worktree resolves to now; one of no language is not read yet.
+	Anchor Toolchain
+}
+
+// Drain names why a running farm listener drains.
+type Drain int
+
+// The drains, in the order ListenerDrain checks them.
+const (
+	// DrainNone keeps the listener serving.
+	DrainNone Drain = iota
+	// DrainReplaced says the listener's lym binary was replaced.
+	DrainReplaced
+	// DrainFarmOff says the hub's farm was turned off.
+	DrainFarmOff
+	// DrainListenMoved says the config names another listen address.
+	DrainListenMoved
+	// DrainTokenChanged says the farm token changed.
+	DrainTokenChanged
+	// DrainToolchainUnread says the anchor worktree resolves a toolchain the listener did not read as it started.
+	DrainToolchainUnread
+	// DrainToolchainMoved says the anchor worktree resolves its toolchain to another version than the one provisioned.
+	DrainToolchainMoved
+)
+
+// ListenerDrain returns why a running farm listener drains, or DrainNone when it keeps serving.
+// It drains once anything it serves under changes: its binary, the farm's config, the token,
+// or the toolchain the hub's anchor worktree resolves to.
+// An anchor toolchain not read yet drains nothing.
+func ListenerDrain(facts DrainFacts) Drain {
+	switch {
+	case facts.Replaced:
+		return DrainReplaced
+	case !facts.FarmEnabled:
+		return DrainFarmOff
+	case facts.Listen != facts.Bound:
+		return DrainListenMoved
+	case facts.TokenDigest != facts.BoundTokenDigest:
+		return DrainTokenChanged
+	case facts.Anchor.Language != "" && facts.Anchor != facts.Provisioned && facts.Provisioned.Version == "":
+		return DrainToolchainUnread
+	case facts.Anchor.Language != "" && facts.Anchor != facts.Provisioned:
+		return DrainToolchainMoved
+	}
+	return DrainNone
+}

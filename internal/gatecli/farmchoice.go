@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -25,7 +26,7 @@ import (
 const choiceInterval = time.Second
 
 // farmExpectBound bounds a run's wait for a farm expected to dial: the longest span in which one is expected.
-const farmExpectBound = max(farmlisten.RedialGrace, farmlisten.FirstDialGrace, farmStartRetry)
+const farmExpectBound = max(farmlisten.RedialGrace, farmlisten.FirstDialGrace, farmcore.StartRetry)
 
 // placement is where a tier run got its slots, or why it got none.
 type placement struct {

@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
@@ -101,13 +102,13 @@ func (l listenerLeaser) Farm() (farmView, error) {
 // record is that listener's state.
 // A listener that has held no farm since it started less than farmlisten.FirstDialGrace before now awaits its first dial:
 // a farm server whose earlier listener ended, as a replaced lym binary ends it, dials the new one.
-// A start of the farm's server over SSH less than farmStartRetry before now awaits the server it started.
+// A start of the farm's server over SSH less than the start retry span before now awaits the server it started.
 // That server dials once its start probe passes, and a start that failed leaves the wait to run out.
 func awaitedDial(paths farmlisten.Paths, record farmlisten.State, now time.Time) string {
 	if record.AwaitsFirstDial(now) {
 		return fmt.Sprintf("the farm listener started at %s, and no farm has dialled it yet", record.Started.Format(time.RFC3339))
 	}
-	if started := lastFarmStart(paths); now.Sub(started) < farmStartRetry {
+	if started := lastFarmStart(paths); now.Sub(started) < farmcore.StartRetry {
 		return fmt.Sprintf("a start of the farm's server over SSH began at %s, and no farm has dialled since", started.Format(time.RFC3339))
 	}
 	return ""
@@ -139,62 +140,71 @@ func farmLanguage(cfg gateslot.Config) farmwire.Language {
 	return farmwire.Language(cfg.Language().Gate.FarmLanguage)
 }
 
-// farmBar returns why run may not go to the farm under cfg, or "" when it may.
-// Both farm keys must be set, and the hub's scoper must name a farm language.
-// The call must take slots of its own in a hub and run no copies.
-// The tier must count with `go-json`, or with `vstest`.
-// A vstest tier must ask for no TRX results file, which the farm would keep.
-// It must also run at most one invocation, since the farm counts the output of every invocation together.
-// A `results: junit` tier of the pytest counter must run at most one invocation too, since one file holds one run.
-// It must have no memory cap, and it must run a test: a run of the shared build alone stays local.
-// A tier kept off the farm goes only when the call's own --host names the farm, or the call is an upkeep call with none.
-// The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
-// Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
-// Nor may it run in a plain git worktree of a hub's repository.
-// A call whose host is local never goes.
-// Nor does one whose worktree names dependencies of the hub's farm language that no farm run can be sent.
+// farmBar returns why run may not go to the farm under cfg, as the cause a call prints and records, or "" when it may.
+// It reads the call's and the tier's facts for the farm's placement rules and names the bar they find.
+// With no bar there, a run still stays when no farm run can be sent the dependencies its worktree names.
 // A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
 // Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 	tier := tierName(run.number)
-	switch {
-	case !cfg.Farm.Enabled:
+	bar := farmcore.RunBar(farmcore.RunFacts{
+		FarmEnabled:  cfg.Farm.Enabled,
+		ListenSet:    cfg.Farm.Listen != "",
+		FarmLanguage: farmLanguage(cfg) != "",
+		HostLocal:    e.placeOn == beamsetting.GateHostLocal,
+		Overlay:      slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }),
+		Checkout:     e.request.checkoutRoot != "",
+		Plain:        e.plain,
+		InHub:        e.pool != nil,
+		Inherited:    e.inherited,
+		Copies:       e.request.copies != 0,
+		VSTest:       run.tier.Counter == counterVSTest,
+		ResultsFile:  run.tier.Results != "",
+		JUnitResults: run.tier.Results == gateslot.ResultsJUnit,
+		Invocations:  len(run.invocations),
+		BuildOnly:    run.buildOnly,
+		MemoryCap:    run.tier.MemoryMB != 0,
+		KeptOffFarm:  run.tier.NoFarm,
+		FarmAsked:    e.request.host == beamsetting.GateHostFarm || upkeepOnFarm(e.request),
+	})
+	switch bar {
+	case farmcore.BarNone:
+		return e.dependencyCause()
+	case farmcore.BarFarmOff:
 		return keyName(gateslot.FarmEnabledKey) + " is false"
-	case cfg.Farm.Listen == "":
+	case farmcore.BarNoListen:
 		return keyName(gateslot.FarmListenKey) + " is empty"
-	case farmLanguage(cfg) == "":
+	case farmcore.BarNoFarmLanguage:
 		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", cfg.Scoper)
-	case e.placeOn == beamsetting.GateHostLocal:
+	case farmcore.BarHostLocal:
 		return "the call's host is local"
-	case slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }):
+	case farmcore.BarOverlay:
 		return "the call holds an -overlay flag, whose files are on this machine alone"
-	case e.request.checkoutRoot != "":
+	case farmcore.BarCheckout:
 		return "the call runs on a temp checkout, which only this machine holds"
-	case e.plain:
+	case farmcore.BarPlainWorktree:
 		return "the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine"
-	case e.pool == nil:
+	case farmcore.BarOutsideHub:
 		return "the call runs outside a hub"
-	case e.inherited:
+	case farmcore.BarInheritedSlot:
 		return "the call runs inside the slot an enclosing gate run holds"
-	case e.request.copies != 0:
+	case farmcore.BarCopies:
 		return "the call runs --copies"
-	case run.tier.Counter == counterVSTest && run.tier.Results != "":
+	case farmcore.BarResultsFile:
 		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which the farm would keep"
-	case run.tier.Counter == counterVSTest && len(run.invocations) > 1:
+	case farmcore.BarCountedInvocations:
 		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", len(run.invocations))
-	case run.tier.Results == gateslot.ResultsJUnit && len(run.invocations) > 1:
+	case farmcore.BarResultsInvocations:
 		return fmt.Sprintf("the run has %d invocations, and one results file would hold the runs of every invocation", len(run.invocations))
-	case run.buildOnly:
+	case farmcore.BarBuildOnly:
 		return "the run builds only, since its scope selected no test class, and the build alone runs on this machine"
-	case run.tier.MemoryMB != 0:
+	case farmcore.BarMemoryCap:
 		return tierKeyName(tier, tierMemoryMBLeaf) + " is set, and a tier with a memory cap runs on this machine alone"
-	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm && !upkeepOnFarm(e.request):
+	case farmcore.BarKeptOffFarm:
 		return fmt.Sprintf("%s is false, which only the call's own --%s %s, or the %q gate key with no --%s, overrides",
 			tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm, gateslot.UpkeepGateKey, hostFlag)
-	case e.dependencyCause() != "":
-		return e.dependencyCause()
 	}
-	return ""
+	panic(fmt.Sprintf("gate test: farm bar %d has no cause", bar))
 }
 
 // upkeepOnFarm reports whether request is an upkeep call that names no host.

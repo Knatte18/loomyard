@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -197,7 +198,7 @@ func TestListenerLeaserFarm_ACallThatAsksForTheFarmAwaitsAnExpectedDial(t *testi
 		{"AFreshListenerAwaitsItsFirstDial", true, 0, 0, "the farm listener started at", true},
 		{"ACallThatDoesNotAskForTheFarmFindsNoFarm", false, 0, time.Second, "no farm is connected", false},
 		{"ARecentStartOverSSHIsAwaited", true, farmlisten.FirstDialGrace, time.Second, "a start of the farm's server over SSH began at", true},
-		{"AStartARetryAgoIsNotAwaited", true, farmlisten.FirstDialGrace, farmStartRetry, "no farm is connected", false},
+		{"AStartARetryAgoIsNotAwaited", true, farmlisten.FirstDialGrace, farmcore.StartRetry, "no farm is connected", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -629,37 +630,6 @@ func TestFarmSetupPackages(t *testing.T) {
 			}
 			if err != nil || !slices.Equal(got, tt.want) {
 				t.Errorf("farmSetupPackages() = %q, %v; want %q", got, err, tt.want)
-			}
-		})
-	}
-}
-
-func TestFarmStartDue(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	longAgo := now.Add(-farmStartRetry)
-	connected := []farmlisten.Farm{{Machine: "septim"}}
-	tests := []struct {
-		name   string
-		record farmlisten.State
-		live   bool
-		last   time.Time
-		want   bool
-	}{
-		{"NoFarmAndNoEarlierStart", farmlisten.State{}, true, time.Time{}, true},
-		{"NoFarmAndAStartARetryAgo", farmlisten.State{}, true, longAgo, true},
-		{"NoFarmAndARecentStart", farmlisten.State{}, true, now.Add(-time.Second), false},
-		{"AConnectedFarm", farmlisten.State{Farms: connected}, true, time.Time{}, false},
-		{"AListenerThatIsNotLive", farmlisten.State{}, false, time.Time{}, false},
-		{"ADrainingListener", farmlisten.State{Draining: true}, true, time.Time{}, false},
-		{"ALostFarmThatRedials", farmlisten.State{Lost: &farmlisten.LostFarm{Machine: "septim", At: now.Add(-time.Second)}}, true, time.Time{}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := farmStartDue(tt.record, tt.live, tt.last, now); got != tt.want {
-				t.Errorf("farmStartDue() = %v; want %v", got, tt.want)
 			}
 		})
 	}

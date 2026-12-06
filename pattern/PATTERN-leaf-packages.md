@@ -185,6 +185,13 @@ It also holds the autonomy levels, the action rows and the alias reader of a sta
 Imports only the standard library and does no I/O.
 It holds the loom verbs' decisions as functions from plain facts; the verb that reads the hub hands them in.
 
+## `internal/farmcore`
+
+Imports only the standard library and does no I/O.
+It holds the hub side's gate farm decisions as functions from plain facts: a tier run's placement bar,
+the listener's and the farm server's starts, the listen verb's refusals and the listener's drain.
+`internal/gatecli` reads the hub, hands the facts in and renders the result.
+
 ## `internal/runfsm`
 
 Imports only the standard library and `internal/shedengine`, for the record type.

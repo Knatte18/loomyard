@@ -19,6 +19,8 @@ outcome: >-
   the single scenarios it left to a split were split:
   `internal/pairteardown`'s tier2 `TestRun_TeardownScenario` into three tests over their own hubs with its claim reads at tier0,
   and `internal/boardcli`'s tier1 `TestBoardServeScenario`, whose serve step waited out the server's lock wait, into a tier0 test and one tier1 test;
+  `internal/gatecli`'s farm decisions were moved to `internal/farmcore` and tested at tier0, and its farm integration tests share one live farm,
+  but its tier1 and tier2 times did not fall, as its non-farm integration tests are not rewritten;
   no other ranked package has been acted on yet.
 ```
 

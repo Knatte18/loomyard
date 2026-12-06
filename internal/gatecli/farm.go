@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -95,31 +96,41 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v; way forward: re-run the same command", err))
 	}
-	if !inHub {
-		return output.Err(out, fmt.Sprintf("gate farm listen: no hub contains %s; way forward: run it from a directory inside the hub's worktrees", cwd))
-	}
-	dirs := configDirs(location, true)
-	cfg, err := gateslot.LoadConfig(dirs)
-	if err != nil {
-		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err))
-	}
-	// An empty file loads as the template, which reads as the farm off.
-	if file, empty := emptyGateConfigFile(dirs); empty {
-		return output.Err(out, fmt.Sprintf("gate farm listen: %s is empty, as while it is being written; way forward: re-run the same command, and when it stays empty write a key or a comment line into it", file))
-	}
-	if !cfg.Farm.Enabled {
-		return output.Err(out, fmt.Sprintf("gate farm listen: %s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause))
+	facts := farmcore.ListenFacts{InHub: inHub}
+	var dirs configengine.Dirs
+	var cfg gateslot.Config
+	var emptyFile string
+	var token []byte
+	var unreadable *fs.PathError
+	if inHub {
+		dirs = configDirs(location, true)
+		if cfg, err = gateslot.LoadConfig(dirs); err != nil {
+			return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err))
+		}
+		emptyFile, facts.ConfigEmpty = emptyGateConfigFile(dirs)
+		facts.FarmEnabled, facts.ListenSet = cfg.Farm.Enabled, cfg.Farm.Listen != ""
+		token, err = readFarmToken(farmTokenPath(location))
+		switch {
+		case errors.As(err, &unreadable):
+			facts.Token = farmcore.TokenUnreadable
+		case err != nil:
+			facts.Token = farmcore.TokenInvalid
+		}
 	}
 	unpaired := "; way forward: run `lym gate farm pair` from the prime, which writes both " + keyName(gateslot.FarmListenKey) + " and the hub's farm token"
-	if cfg.Farm.Listen == "" {
+	switch farmcore.ListenRefusal(facts) {
+	case farmcore.ListenServes:
+	case farmcore.ListenOutsideHub:
+		return output.Err(out, fmt.Sprintf("gate farm listen: no hub contains %s; way forward: run it from a directory inside the hub's worktrees", cwd))
+	case farmcore.ListenConfigEmpty:
+		return output.Err(out, fmt.Sprintf("gate farm listen: %s is empty, as while it is being written; way forward: re-run the same command, and when it stays empty write a key or a comment line into it", emptyFile))
+	case farmcore.ListenFarmOff:
+		return output.Err(out, fmt.Sprintf("gate farm listen: %s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause))
+	case farmcore.ListenUnpaired:
 		return output.Err(out, "gate farm listen: "+keyName(gateslot.FarmListenKey)+" is empty"+unpaired)
-	}
-	token, err := readFarmToken(farmTokenPath(location))
-	var unreadable *fs.PathError
-	switch {
-	case errors.As(err, &unreadable):
+	case farmcore.ListenTokenUnreadable:
 		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's farm token: %v%s", unreadable, unpaired))
-	case err != nil:
+	case farmcore.ListenTokenInvalid:
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -261,7 +272,7 @@ func rereadListenerConfig(dirs configengine.Dirs, last gateslot.Config) gateslot
 // Each read starts the toolchain's programs.
 const anchorToolchainRecheck = time.Minute
 
-// listenerDrainCause reports whether a running farm listener must drain, and why.
+// listenerDrainCause reports whether a running farm listener must drain, and the cause its state record names.
 // replaced says its binary changed on disk.
 // cfg is the gate config as it reads now, and bound is the address the listener serves.
 // The digests are of the token it serves and of the one on disk now.
@@ -269,23 +280,31 @@ const anchorToolchainRecheck = time.Minute
 // An anchor toolchain of no language is one not read yet, which drains nothing.
 func listenerDrainCause(replaced bool, cfg gateslot.Config, bound string, boundTokenDigest string, tokenDigest string,
 	provisioned, anchor farmwire.Toolchain) (bool, string) {
-	switch {
-	case replaced:
+	drain := farmcore.ListenerDrain(farmcore.DrainFacts{
+		Replaced: replaced, FarmEnabled: cfg.Farm.Enabled, Listen: cfg.Farm.Listen, Bound: bound,
+		BoundTokenDigest: boundTokenDigest, TokenDigest: tokenDigest,
+		Provisioned: farmcore.Toolchain{Language: string(provisioned.Language), Version: provisioned.Version},
+		Anchor:      farmcore.Toolchain{Language: string(anchor.Language), Version: anchor.Version},
+	})
+	switch drain {
+	case farmcore.DrainNone:
+		return false, ""
+	case farmcore.DrainReplaced:
 		return true, "the lym binary was replaced"
-	case !cfg.Farm.Enabled:
+	case farmcore.DrainFarmOff:
 		return true, keyName(gateslot.FarmEnabledKey) + " is false"
-	case cfg.Farm.Listen != bound:
+	case farmcore.DrainListenMoved:
 		return true, keyName(gateslot.FarmListenKey) + " is no longer " + bound
-	case tokenDigest != boundTokenDigest:
+	case farmcore.DrainTokenChanged:
 		return true, "the farm token in " + filepath.Join(lymdirs.DotLymDirName, lymdirs.FarmDirName, lymdirs.FarmTokenFileName) + " changed"
-	case anchor.Language != "" && anchor != provisioned && provisioned.Version == "":
+	case farmcore.DrainToolchainUnread:
 		return true, fmt.Sprintf("the hub's anchor worktree now resolves its %s toolchain to %s, which the listener did not read as it started",
 			anchor.Language, anchor.Version)
-	case anchor.Language != "" && anchor != provisioned:
+	case farmcore.DrainToolchainMoved:
 		return true, fmt.Sprintf("the hub's anchor worktree now resolves its %s toolchain to %s, not to the %q the listener provisions",
 			anchor.Language, anchor.Version, provisioned.Version)
 	}
-	return false, ""
+	panic(fmt.Sprintf("gate farm listen: drain %d has no cause", drain))
 }
 
 // farmCandidates returns the addresses a farm may dial this machine's listener at, which serves listen.

@@ -215,6 +215,12 @@ func (c *flipConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
+// TestFarmListenAuthenticatesTheFarm serves one listener and has it hold the farm that proves the hub's token.
+// Before it, the listen verb refuses outside a hub, with the farm off and with no listen address.
+// It also refuses with no token, with a truncated token and with a non-hex token.
+// It shuts out a farm of another token, a client that reflects its own proof and a frame with a flipped byte.
+// No side's output names a token.
+// A held port then refuses the listener and shows its cause.
 func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -237,20 +243,18 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 
 	token := strings.Repeat("11", 32)
 	wrongToken := strings.Repeat("22", 32)
-	changedToken := strings.Repeat("33", 32)
-	writeToken := func(value string) {
-		path := farmTokenPath(h.Location)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	tokenPath := farmTokenPath(h.Location)
+	if err := os.MkdirAll(filepath.Dir(tokenPath), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	// A truncated token and one that is not hex.
 	for _, corrupt := range []string{"11", strings.Repeat("zz", 32)} {
-		writeToken(corrupt)
+		if err := os.WriteFile(tokenPath, []byte(corrupt), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		requireRefusal(t, lym, prime, "listen", "holds no farm token; way forward: remove that file")
+	}
+	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	startListen := func() (*exec.Cmd, func() string) {
 		stderr, read := captureStderr(t)
@@ -289,16 +293,15 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	requireNamesProofWithoutTokens := func(who string, read func() string, want string) {
 		t.Helper()
 		eventually(t, who+" names the failed proof", func() bool { return strings.Contains(read(), want) })
-		for _, secret := range []string{token, wrongToken, changedToken} {
+		for _, secret := range []string{token, wrongToken} {
 			if strings.Contains(read(), secret) {
 				t.Errorf("%s stderr holds a token: %s", who, read())
 			}
 		}
 	}
 
-	writeToken(token)
 	listener, listenerStderr := startListen()
-	_, binary, serverStderr := startServer(token)
+	_, binary, _ := startServer(token)
 
 	status := waitFarmStatus(t, lym, prime, func(s farmStatusDoc) bool { return len(s.Farms) == 1 })
 	machine, err := machinename.Name()
@@ -324,15 +327,6 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	}
 	endProcess(t, wrong, syscall.SIGKILL)
 
-	endProcess(t, listener, syscall.SIGTERM)
-	writeToken(changedToken)
-	listener, listenerStderr = startListen()
-	requireNamesProofWithoutTokens("the restarted listener", listenerStderr, "failed the proof")
-	requireNamesProofWithoutTokens("the correct server", serverStderr, "proof")
-	if got := waitFarmStatus(t, lym, prime, func(s farmStatusDoc) bool { return s.Live }); len(got.Farms) != 0 {
-		t.Errorf("farms under another token = %+v; want none", got.Farms)
-	}
-
 	if err := reflectingClient(t, loopback); !errors.Is(err, io.EOF) {
 		t.Errorf("reflectingClient() = %v; want end of stream", err)
 	}
@@ -342,7 +336,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		t.Fatal(err)
 	}
 	flipping := &flipConn{Conn: raw}
-	key, err := hex.DecodeString(changedToken)
+	key, err := hex.DecodeString(token)
 	if err != nil {
 		t.Fatal(err)
 	}

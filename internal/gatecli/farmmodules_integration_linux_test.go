@@ -5,6 +5,7 @@ package gatecli
 
 import (
 	"archive/zip"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -98,9 +99,16 @@ func moduleCacheDir(t *testing.T) string {
 
 // getTheModulesItLacks runs tier0 on the rig's live farm over a fixture that requires a module from the test's proxy.
 // It checks that a module this machine can get is sent to the farm, and that one it cannot get keeps the run here.
-// The fixture's go.mod and go.sum stay rewritten after it.
+// Once it ends, the fixture's module requires nothing and its one package's one test passes again.
 func getTheModulesItLacks(t *testing.T, rig *farmRig) {
 	t.Helper()
+	t.Cleanup(func() {
+		rig.write(t, "go.mod", farmFixtureModule)
+		rig.write(t, "pkg/p_test.go", farmPassingTest)
+		if err := os.Remove(filepath.Join(rig.prime, "go.sum")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Error(err)
+		}
+	})
 	proxy := t.TempDir()
 	oneSums, twoSums := writeProxyModule(t, proxy, "example.com/one", "one"), writeProxyModule(t, proxy, "example.com/two", "two")
 	// uses makes the fixture's one test depend on the module example.com/<name>, whose go.sum lines are sums.
