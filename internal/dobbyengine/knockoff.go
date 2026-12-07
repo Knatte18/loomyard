@@ -7,6 +7,7 @@
 // an idle or row-overrun stall is chased and never posted.
 // A chased stall covers the later stalls at its stop or row while it stands;
 // a chased idle or row-overrun stall covers only those two kinds.
+// Under full autonomy the dobby first nudges the agent holding the row of an idle or row-overrun stall itself.
 // A batten run halted at one of its own rows gets its posts and chases as a running run's child does.
 // It also warns the orch once per episode in which nothing lym posts can reach the operator on Slack.
 // The warning applies only when autonomy is halts or full.
@@ -181,6 +182,11 @@ type KnockOffDeps struct {
 	TimingMedians func(ctx context.Context, since time.Time) (map[string]map[string]PhaseMedianReading, error)
 	// RowPhase returns the phase holding row in a run of recipe, and whether any does.
 	RowPhase func(recipe, row string) (string, bool)
+	// Nudge sends text to agent, an agent of the run slug, as a question from the dobby, and returns its creel message id.
+	// A nil Nudge or NudgeReply sends no nudge, and an idle or row-overrun stall goes on without one.
+	Nudge func(ctx context.Context, slug, agent, text string) (int64, error)
+	// NudgeReply reads what came so far of the nudge whose creel message id is id, without waiting for it.
+	NudgeReply func(ctx context.Context, id int64) (NudgeReading, error)
 }
 
 // KnockOffState is the dobby's memory of what it posted and chased about one run, and of the pauses over it.
@@ -199,6 +205,8 @@ type KnockOffState struct {
 	// LiftedAt is when the last pause over the run was lifted, zero before any was.
 	// A stall first read after it and begun before it counts its chase interval from it.
 	LiftedAt time.Time `json:"lifted_at,omitzero"`
+	// Nudge is the dobby's nudge at the running child's current row visit, zero while none went.
+	Nudge NudgeState `json:"nudge,omitzero"`
 }
 
 // KnockOffPost is one knock-off post the dobby made.
@@ -385,6 +393,7 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, le
 			running, next.Row, unreadKinds = d.readRunningStalls(ctx, now, run, child, pause.Intervals, recorded, tick, next.LiftedAt)
 			next.Stalls = append(next.Stalls, running...)
 		}
+		next.Nudge = d.carryNudge(ctx, slug, child, recorded.Nudge)
 	}
 
 	next.Posts = openPosts(recorded.Posts, next.Stalls, haltKey)
@@ -404,7 +413,7 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, le
 		if coverStall(next.Stalls, i, now) {
 			continue
 		}
-		d.chaseStall(ctx, now, slug, level, stop, stall, &next.Posts, chaseAfter, tick.sleeps)
+		d.chaseStall(ctx, now, slug, level, stop, stall, &next.Nudge, &next.Posts, chaseAfter, tick.sleeps, pause.Intervals)
 	}
 	return next
 }
@@ -433,9 +442,9 @@ func coverStall(stalls []StallState, i int, now time.Time) bool {
 
 // holdKnockOffs returns memory with the run and every stall held since now, unless held already.
 // The held stalls' posts are left out, so their reminders stop.
-// The row sight is kept, since the row clock leaves paused intervals out.
+// The row sight is kept, since the row clock leaves paused intervals out, and so is the nudge of the row visit.
 func holdKnockOffs(memory KnockOffState, now time.Time) KnockOffState {
-	held := KnockOffState{HeldAt: memory.HeldAt, LiftedAt: memory.LiftedAt, Row: memory.Row}
+	held := KnockOffState{HeldAt: memory.HeldAt, LiftedAt: memory.LiftedAt, Row: memory.Row, Nudge: memory.Nudge}
 	if held.HeldAt.IsZero() {
 		held.HeldAt = now
 	}
@@ -598,6 +607,8 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 // chaseStall sends stall its chase line once it has stood chaseAfter.
 // An arbiter stall is chased once it has stood driverStartGrace, and a gate or verify stall at once.
 // A piecer takes the chase of an operational stall in place of the line, where the settlement table gives it one.
+// Where the table lets it, the dobby first nudges the agent holding an idle or row-overrun stall's row, and waits.
+// The stall's line then ends with what came of the nudge.
 // No knock-off post goes while the piecer works on it.
 // Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
 // Such a chase records no chase event, since its line reached no one.
@@ -609,7 +620,7 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 // The relay drops the post while the button is off.
 // A send that fails is tried again on the next probe tick.
 // A held stall is left alone.
-func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, level AutonomyLevel, stop knockOffStop, stall *StallState, posts *[]KnockOffPost, chaseAfter time.Duration, sleeps []pauserecord.Interval) {
+func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, level AutonomyLevel, stop knockOffStop, stall *StallState, nudge *NudgeState, posts *[]KnockOffPost, chaseAfter time.Duration, sleeps, paused []pauserecord.Interval) {
 	seams := d.deps.KnockOff
 	child := stop.reading
 	if !stall.HeldAt.IsZero() {
@@ -625,9 +636,16 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 			return
 		}
 		line := d.chaseLine(now, slug, stop, *stall)
-		if piecerTakesStall(stop, *stall) && d.offerPiecer(ctx, now, piecerStop{slug: slug, key: stall.Key, class: hubevents.ClassChase, line: line, child: child}) {
-			stall.ChasedAt = now
-			return
+		if piecerTakesStall(stop, *stall) {
+			waiting, outcome := d.nudgeFirst(ctx, now, slug, stallPlace(child), level, *stall, nudge, sleeps, paused)
+			if waiting {
+				return
+			}
+			line += outcome
+			if d.offerPiecer(ctx, now, piecerStop{slug: slug, key: stall.Key, class: hubevents.ClassChase, line: line, child: child}) {
+				stall.ChasedAt = now
+				return
+			}
 		}
 		err := d.sendOrch(ctx, slug, line)
 		if err == nil || (lymActs(stopclass.ActionKnockOff, level) && errors.Is(err, ErrNoOrchStrand)) {
@@ -859,7 +877,7 @@ func sameKnockOffs(a, b KnockOffState) bool {
 	samePosts := slices.EqualFunc(a.Posts, b.Posts, func(x, y KnockOffPost) bool { return x.Key == y.Key && x.At.Equal(y.At) })
 	samePause := a.HeldAt.Equal(b.HeldAt) && a.LiftedAt.Equal(b.LiftedAt)
 	sameRow := a.Row.Row == b.Row.Row && a.Row.HistoryLen == b.Row.HistoryLen && a.Row.Since.Equal(b.Row.Since)
-	return samePosts && samePause && sameRow && slices.EqualFunc(a.Stalls, b.Stalls, sameStall)
+	return samePosts && samePause && sameRow && sameNudge(a.Nudge, b.Nudge) && slices.EqualFunc(a.Stalls, b.Stalls, sameStall)
 }
 
 // sameStall reports whether two stalls hold the same facts, comparing times as instants.

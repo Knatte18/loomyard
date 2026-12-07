@@ -178,11 +178,13 @@ type noticeFinding struct {
 // activityStamp is the newest agent activity as an episode stamp, known only when the agents were read.
 // usageLimited is true when any run read stands on the provider's usage limit.
 // atWork is true when a verify or gate process of the run is live, or an agent read is mid-turn.
+// agent is the strand of the run read with the newest activity, the one holding the row; empty when no run was read.
 type activityStamp struct {
 	nanos        int64
 	known        bool
 	usageLimited bool
 	atWork       bool
+	agent        string
 }
 
 // runNotices runs the run notices of every listed run in the running state with no cancel under way that is not parked.
@@ -199,6 +201,7 @@ func (d *daemon) runNotices(ctx context.Context, now time.Time) {
 	d.atWorkRuns = map[string]bool{}
 	d.unjudgedWork = map[string]bool{}
 	d.unreadQuiet = map[string]bool{}
+	d.rowAgents = map[string]string{}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
 		d.noticeFailures.Fail("state", "dobbyengine: the state record is unreadable; no run notice this tick", "error", err)
@@ -253,6 +256,9 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memo
 	}
 	if activity.atWork {
 		d.atWorkRuns[slug] = true
+	}
+	if activity.agent != "" {
+		d.rowAgents[slug] = activity.agent
 	}
 	kept := keepEpisode(old, child.State, memory.Since.UnixNano(), activity)
 	defer func() {
@@ -368,13 +374,13 @@ func judgeAgents(now time.Time, slug string, child ChildReading, since time.Time
 		return noticeFinding{}, stamp
 	}
 
-	newest := runs[0].LastActivity
+	newest, agent := runs[0].LastActivity, runs[0].Producer
 	for _, run := range runs[1:] {
 		if run.LastActivity.After(newest) {
-			newest = run.LastActivity
+			newest, agent = run.LastActivity, run.Producer
 		}
 	}
-	stamp := activityStamp{nanos: newest.UnixNano(), known: true, atWork: workLive}
+	stamp := activityStamp{nanos: newest.UnixNano(), known: true, atWork: workLive, agent: agent}
 	for _, run := range runs {
 		stamp.usageLimited = stamp.usageLimited || run.UsageLimited
 		session := shuttleengine.SessionState{Name: shuttleengine.SessionStateName(run.SessionState), Cause: run.SessionCause}

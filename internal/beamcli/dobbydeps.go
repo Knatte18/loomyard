@@ -976,18 +976,10 @@ func knockOffDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAu
 			}
 			return err
 		},
-		Reach: func() (dobbyengine.SlackReach, error) { return dobbySlackReach(prime, slug) },
-		Questions: func(_ context.Context, run string) ([]dobbyengine.QuestionReading, error) {
-			client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)
-			if err != nil {
-				return nil, err
-			}
-			open, err := client.OpenQuestions()
-			if err != nil {
-				return nil, err
-			}
-			return agentQuestions(open, run), nil
-		},
+		Reach:         func() (dobbyengine.SlackReach, error) { return dobbySlackReach(prime, slug) },
+		Questions:     dobbyQuestions(worktree, slug),
+		Nudge:         dobbyNudge(worktree, slug),
+		NudgeReply:    dobbyNudgeReply(worktree, slug),
 		DecisionAfter: func(run string, since time.Time) (bool, error) { return decisionRecordedAfter(prime, run, since) },
 		Arbiters: func(run string, battenRun bool) ([]dobbyengine.ArbiterAttemptReading, error) {
 			return battencli.ArbiterAttempts(prime, run, battenRun)

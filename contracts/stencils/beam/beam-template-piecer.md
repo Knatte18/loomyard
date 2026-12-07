@@ -28,7 +28,8 @@ The dobby read {{.stop_class}}:
 
 - `env -C {{.pair_dir}} lym loom status` for where the run stands now.
 - The files and agents the stop's line names, and nothing beyond them.
-- `lym creel log` for what the run's agents said last, when the stop is about an agent.
+- `lym creel log` for what the run's agents said last, when the stop is about an agent and its line does not already carry what came of the dobby's nudge.
+  When it does, the agent was asked and its reply, or its lack of one, is in the line: nudge it again only for something new.
 
 Read at most a few files.
 When the stop is no longer as the line says, because the run has moved on, settle it with the verb `none`.

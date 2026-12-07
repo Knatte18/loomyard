@@ -264,6 +264,23 @@
 //     A chased stall's knock-off post counts from that hand-on.
 //     A line that fails is tried on later ticks and dropped after three.
 //
+// The dobby's nudge:
+//
+//   - Where the settlement table's nudge-await row answers lym at a run's level,
+//     an idle or row-overrun stall whose chase falls due goes first to the dobby's own nudge.
+//     The nudge is a creel question tagged with the run, sent through KnockOff.Nudge.
+//     It goes to the agent the run notices read with the newest activity on the same tick.
+//     With no agent read, no seam, or a send that fails, the stall goes on as before.
+//   - On each probe tick after it, KnockOff.NudgeReply reads what came of the nudge, and the stall waits
+//     ten minutes, net of machine sleeps and pauses, for the run to move.
+//     A nudge creel records unanswered or returns ends the wait at once.
+//   - A run that leaves the row visit after the nudge, before the stall goes on, records a lym-settle event,
+//     batched as the batched report below decides, or else posted as a `[dobby nudge]` line.
+//     A run that stops running records none.
+//     A stall that stands goes on to the piecer, or the orch, with its line ending in the reply or its lack of one.
+//   - The knock-off memory keeps the nudge of the child's current row visit, so a re-exec does not nudge twice.
+//     A visit gets one nudge: a later stall at it goes on with that nudge's outcome once the nudge's wait has ended.
+//
 // The wait reminders:
 //
 //   - A child running at a row of WaitReminders.Rows with no pause covering it is in a wait.

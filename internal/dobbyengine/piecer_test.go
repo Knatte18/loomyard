@@ -5,6 +5,7 @@
 package dobbyengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -82,6 +83,145 @@ func writeVerdict(h *passHarness, body string) {
 	}
 	if err := os.WriteFile(filepath.Join(inFlight[0].Dir, piecerVerdictFile), []byte(body), 0o644); err != nil {
 		h.t.Fatalf("WriteFile() = %v; want nil", err)
+	}
+}
+
+// chasePiecers returns the piecers in flight that took a chase, leaving out those that took a run notice.
+func chasePiecers(h *passHarness) []PiecerState {
+	h.t.Helper()
+	var chased []PiecerState
+	for _, piecer := range piecers(h) {
+		if piecer.Class == hubevents.ClassChase {
+			chased = append(chased, piecer)
+		}
+	}
+	return chased
+}
+
+func TestPiecer_TheDobbyNudgesTheAgentBeforeAPiecerTakesAnIdleStall(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const agent = "ly:task:impl"
+	tests := []struct {
+		name string
+		// reading is what each read of the nudge's reply reports.
+		reading NudgeReading
+		// grewBefore grows the child's history after the idle stall opens and before the nudge.
+		grewBefore bool
+		// moves gives the agent fresh activity right after the nudge, so the idle stall ends.
+		moves bool
+		// advances grows the child's history right after the nudge, so the run leaves the row visit.
+		advances bool
+		// before and after are the probes after the nudge: no chase piecer starts by the first.
+		before, after time.Duration
+		// wantLineEnd is how the line of the one chase piecer started by the second probe ends, empty for no piecer.
+		wantLineEnd string
+		// wantSettles are the settle events recorded, as kind/actor/class/delivery.
+		wantSettles []string
+	}{
+		{
+			name:        "NoReplyHandsTheStallOnOnceTheWaitEnds",
+			before:      9 * time.Minute,
+			after:       2 * time.Minute,
+			wantLineEnd: ", which gave no reply within 10 minutes",
+		},
+		{
+			name:        "AReplyIsCarriedInTheLineOnceTheWaitEnds",
+			reading:     NudgeReading{Replied: true, Reply: "waiting on\nthe gate"},
+			before:      9 * time.Minute,
+			after:       2 * time.Minute,
+			wantLineEnd: ", which replied: waiting on the gate",
+		},
+		{
+			name:        "AnUnansweredNudgeHandsTheStallOnAtOnce",
+			reading:     NudgeReading{Unanswered: true},
+			after:       time.Minute,
+			wantLineEnd: ", which gave no reply: creel recorded the nudge unanswered or returned it",
+		},
+		{
+			name:        "FreshActivityAtTheSameRowVisitSettlesNothingAndIsNotNudgedAgain",
+			reading:     NudgeReading{Replied: true, Reply: "reading the mail"},
+			moves:       true,
+			before:      46 * time.Minute,
+			after:       11 * time.Minute,
+			wantLineEnd: ", which replied: reading the mail",
+		},
+		{
+			name:        "HistoryThatGrewBeforeTheNudgeIsNoMoveAfterIt",
+			grewBefore:  true,
+			before:      9 * time.Minute,
+			after:       2 * time.Minute,
+			wantLineEnd: ", which gave no reply within 10 minutes",
+		},
+		{
+			name:        "ARunThatLeavesTheRowVisitIsSettled",
+			moves:       true,
+			advances:    true,
+			after:       time.Minute,
+			wantSettles: []string{"settle//lym-settle/batched"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, f, s := newKnockOffHarness(t)
+			s.level = AutonomyFull
+			p := wirePiecer(t, h, AutonomyFull)
+			f.runs = []AgentRun{{Producer: agent, LastActivity: h.clock.now()}}
+			var nudges []string
+			h.d.deps.KnockOff.Nudge = func(_ context.Context, slug, to, text string) (int64, error) {
+				nudges = append(nudges, slug+" "+to+" "+text)
+				return 41, nil
+			}
+			h.d.deps.KnockOff.NudgeReply = func(_ context.Context, id int64) (NudgeReading, error) {
+				if id != 41 {
+					t.Errorf("NudgeReply(%d); want the nudge's id 41", id)
+				}
+				return tt.reading, nil
+			}
+
+			h.probeAfter(46 * time.Minute)
+			if tt.grewBefore {
+				f.child.HistoryLen++
+			}
+			h.probeAfter(11 * time.Minute)
+			if len(nudges) != 1 || !strings.HasPrefix(nudges[0], "task "+agent+" "+nudgePrefix+" task: ") || len(chasePiecers(h)) != 0 {
+				t.Fatalf("nudges %q, chase piecers %d once the chase fell due; want one nudge to %s and no piecer", nudges, len(chasePiecers(h)), agent)
+			}
+			if tt.moves {
+				f.runs[0].LastActivity = h.clock.now()
+			}
+			if tt.advances {
+				f.child.HistoryLen++
+			}
+			if tt.before > 0 {
+				h.probeAfter(tt.before)
+				if len(chasePiecers(h)) != 0 {
+					t.Fatalf("chase piecers %d before the wait ended; want none", len(chasePiecers(h)))
+				}
+			}
+			h.probeAfter(tt.after)
+
+			chased := chasePiecers(h)
+			switch {
+			case tt.wantLineEnd == "" && len(chased) != 0:
+				t.Errorf("chase piecers = %+v; want none", chased)
+			case tt.wantLineEnd != "" && (len(chased) != 1 || !strings.HasSuffix(chased[0].Line, tt.wantLineEnd)):
+				t.Errorf("chase piecers = %+v; want one whose line ends with %q", chased, tt.wantLineEnd)
+			}
+			if len(nudges) != 1 {
+				t.Errorf("nudges = %q; want only the first", nudges)
+			}
+			var settles []string
+			for _, event := range p.events {
+				if strings.HasPrefix(event, hubevents.KindSettle+"/") {
+					settles = append(settles, event)
+				}
+			}
+			if diff := cmp.Diff(tt.wantSettles, settles); diff != "" {
+				t.Errorf("settle events mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 

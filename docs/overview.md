@@ -2286,6 +2286,15 @@ An escalate, an unreadable verdict and a piecer past its deadline send the stop'
 a chased stall's knock-off post then counts from that hand-on, and none goes while the piecer works.
 Before a piecer starts, and again before its stop goes on, the dobby drops a stop whose run's child has moved on from where it stood.
 
+For a run at `full`, the chase of an idle or row-overrun stall first goes to the dobby's own nudge, as the settlement table's nudge row allows.
+The dobby asks the agent it read with the newest activity for its state, as a creel question from its own program name tagged with the run.
+On each probe tick it reads what came of the question itself, through creel's wait for the reply, and gives the run ten minutes, net of machine sleeps and pauses, to move.
+A run that leaves the row visit after the nudge, before its stall goes on, records a `lym-settle` event,
+batched as `beam.orch_wake_batched` decides.
+A stall that stands after that time, or whose question creel records unanswered or returns, goes on to the piecer, or the orch,
+with its line ending in the reply or its lack of one, so neither reads the creel journal for it.
+A row visit gets one nudge: a later stall at the same visit goes on with the first nudge's outcome once that nudge's wait has ended.
+
 At `full`, a dobby gives each `[dobby triage]` line to a triage agent in place of posting it to the orch.
 The triage agent is a cold agent, at most one per dobby, counting one whose line still owes the orch its hand-on;
 while it runs, a further line at `full` waits and its notes stay fresh.
@@ -2398,6 +2407,7 @@ The orch's prompt does not carry the table.
 | grant one extra review round at the hard cap with an open BLOCKING finding | none | none | lym |
 | the arbiter takes a tackler's hand-back before the orch: it records its call and resumes the run, or hands the stop on | none | none | lym |
 | re-run a landing halted on transient failures only | none | none | lym |
+| nudge the agent holding an idle or overrun row through creel and read its reply, before a piecer or the orch takes the stall | none | none | lym |
 | start a cold piecer for a run notice or a chase in place of the orch's wake; what it cannot settle goes on to the orch | none | none | lym |
 | a piecer resumes a run with `lym loom resume` | none | none | lym |
 | a piecer brings a dead driver back with `lym loom start`, or a session stalled on an API error with `lym tender revive` | none | none | lym |

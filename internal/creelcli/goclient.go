@@ -19,6 +19,9 @@ import (
 // a caller holding a lock waits at most this long per call.
 const goCallTimeout = 30 * time.Second
 
+// replyPeekTimeout bounds a look for the outcome of a posted message: an outcome that already stands answers at once.
+const replyPeekTimeout = 2 * time.Second
+
 // GoClient calls the creel daemon of one hub as a program or as a strand.
 // It connects on its first call, starting the daemon when none answers.
 type GoClient struct {
@@ -206,6 +209,17 @@ func (c *GoClient) InjectCommand(receiver string, command creelengine.Command, t
 func (c *GoClient) WaitInject(id int64, timeout time.Duration) (creelengine.OutcomeKind, error) {
 	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbWaitInject, ID: id, Wait: true}, timeout, nil)
 	return resp.Outcome, err
+}
+
+// ReplyOutcome reads what came of message id, which this client posted, without waiting for it.
+// It answers the outcome with its message once one stands: a reply, or the message unanswered or returned.
+// An empty outcome means none stands yet.
+func (c *GoClient) ReplyOutcome(id int64) (creelengine.OutcomeKind, *creelengine.Message, error) {
+	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbWaitReply, ID: id, Wait: true}, replyPeekTimeout, nil)
+	if errors.Is(err, creelengine.ErrWaitTimeout) {
+		return "", nil, nil
+	}
+	return resp.Outcome, resp.Message, err
 }
 
 // PendingCommand returns the id of the command inject named name to receiver that has no outcome yet, 0 for none.

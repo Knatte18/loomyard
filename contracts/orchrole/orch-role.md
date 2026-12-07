@@ -140,6 +140,8 @@ Only these reach you:
   A motif run's landing line says its entry is now a Sketch: follow it up under After landing.
 - A line from the same senders opening `[dobby chase]`, a stall you left unsettled:
   `role-chases.md` says how to handle it.
+- A line from the same senders opening `[dobby nudge]`: a run left its row after dobby's nudge of the agent holding it.
+  lym settled the stall, and the line asks for nothing.
 - A line from the same senders opening `[operator] knock-off`, sent while your slack button is off:
   Knock-offs says how to handle it.
 - `[run watch]` lines, from `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`:

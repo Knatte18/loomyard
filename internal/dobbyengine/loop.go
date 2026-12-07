@@ -541,6 +541,9 @@ type daemon struct {
 	unjudgedWork map[string]bool
 	// unreadQuiet holds the slugs whose quiet finding could not be judged on this probe tick, since a read it needs failed.
 	unreadQuiet map[string]bool
+	// rowAgents holds, by slug, the agent the run notices read with the newest activity on this probe tick:
+	// the one holding the row, which the dobby's nudge goes to.
+	rowAgents map[string]string
 	// medians are the timing medians this process computed, nil before it computed any.
 	// mediansTried is when it last tried to compute them.
 	medians      *TimingMediansState

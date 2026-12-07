@@ -168,6 +168,7 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionHardCapExtend, none, none, lym, none},
 		{stopclass.ActionTacklerHandBack, none, none, lym, none},
 		{stopclass.ActionLandingRerun, none, none, lym, none},
+		{stopclass.ActionNudgeAwait, none, none, lym, none},
 		{stopclass.ActionPiecerStart, none, none, lym, none},
 		{stopclass.ActionPiecerResume, none, none, lym, none},
 		{stopclass.ActionPiecerRespawn, none, none, lym, none},

@@ -18,3 +18,4 @@ Settle it as its way forward says:
 
 A chase the autonomy module forwards reaches you as its instruction says.
 When it ends with a cold agent's reason, that agent handed the stall on: weigh the reason before you settle it.
+When it names the dobby's nudge, the agent was already asked: weigh its reply, or its lack of one, before you nudge again.

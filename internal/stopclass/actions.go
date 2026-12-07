@@ -92,6 +92,9 @@ const (
 	ActionTacklerHandBack Action = "tackler-hand-back"
 	// ActionLandingRerun is lym re-running a landing halted on transient failures only.
 	ActionLandingRerun Action = "landing-rerun"
+	// ActionNudgeAwait is the dobby nudging the agent holding a stalled row through creel and reading its reply itself.
+	// It comes before a piecer or the orch takes the stall.
+	ActionNudgeAwait Action = "nudge-await"
 	// ActionPiecerStart is the dobby starting a cold piecer for a run notice or a chase in place of the orch's wake.
 	ActionPiecerStart Action = "piecer-start"
 	// ActionPiecerResume is a piecer resuming a run with `lym loom resume`.
@@ -170,7 +173,7 @@ var actionOrder = []Action{
 	ActionMotifFromNote, ActionProjectOrWide, ActionProfileOrProject, ActionSetAutonomy, ActionSetTriageKeys,
 	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionKnockOff, ActionIntake,
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
-	ActionTacklerHandBack, ActionLandingRerun, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
+	ActionTacklerHandBack, ActionLandingRerun, ActionNudgeAwait, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
 	ActionAutonomyRoute, ActionTidyRemoveNote, ActionHeldRoundHold, ActionAnswererStart,
 }
@@ -323,6 +326,10 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionLandingRerun: {
 		text: "re-run a landing halted on transient failures only",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionNudgeAwait: {
+		text: "nudge the agent holding an idle or overrun row through creel and read its reply, before a piecer or the orch takes the stall",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 	ActionPiecerStart: {
