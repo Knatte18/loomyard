@@ -86,8 +86,8 @@ type RecoverDeps struct {
 	// It reads "none" when no tier is declared.
 	GateTiers string
 
-	// RenameTools are the hub's structure-aware rename tools the recovery prompt renders; empty for none.
-	RenameTools []string
+	// Rename is the hub's rename tools, which the recovery prompt renders, and the checks that run before the spawn.
+	Rename RenameTooling
 
 	// Gate is the hub's gate config, from which the recovery prompt renders its card and batch gate calls.
 	Gate gateslot.Config
@@ -277,7 +277,7 @@ func rendersNewAmendment(prior *BatchState) bool {
 func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prevDigest string, clk Clock) (*BatchState, error) {
 	number, slug := runplan.BatchIdentity(batch)
 
-	if err := renameToolRefusal(deps.Plan, batch, deps.RenameTools, "recover-batch"); err != nil {
+	if err := renameToolRefusal(deps.Plan, batch, deps.Rename, deps.Geom.WorktreeRoot, "recover-batch"); err != nil {
 		return nil, err
 	}
 
@@ -349,7 +349,7 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 	if answer := strings.TrimSpace(deps.Answer); answer != "" && waitsOnParent(prior) {
 		answers = append(answers, ParentAnswer{Need: waitingNeed(prior), Answer: answer})
 	}
-	prompt, err := RenderRecoveryPrompt(batch, cardGates, batchGate, prevDigest, failureDigestBlock(prior), parentAnswersBlock(answers), uncommittedPaths, reportPath, deps.Geom.WorktreeRoot, deps.Geom.PlanDir, deps.Geom.PaneCwd, deps.Geom.StencilsDir, engine, deps.Geom.SpecsDir, deps.GateTiers, deps.RenameTools, patternChanges, deps.Config.SelfFixCap, notePath, deps.Geom.ParentName, deps.CardFixer)
+	prompt, err := RenderRecoveryPrompt(batch, cardGates, batchGate, prevDigest, failureDigestBlock(prior), parentAnswersBlock(answers), uncommittedPaths, reportPath, deps.Geom.WorktreeRoot, deps.Geom.PlanDir, deps.Geom.PaneCwd, deps.Geom.StencilsDir, engine, deps.Geom.SpecsDir, deps.GateTiers, deps.Rename.Tools, patternChanges, deps.Config.SelfFixCap, notePath, deps.Geom.ParentName, deps.CardFixer)
 	if err != nil {
 		return nil, err
 	}

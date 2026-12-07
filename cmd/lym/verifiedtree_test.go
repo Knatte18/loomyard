@@ -28,8 +28,9 @@ var planVerifySites = []string{
 
 // verifyRunAllowed names the files outside internal/verifytree that may call verifyrun.Run, each with its reason.
 var verifyRunAllowed = map[string]string{
-	"internal/cardverify/runner.go": "reruns a card's own **Verify:** command, which is not a plan-verify site",
-	"internal/battencli/land.go":    "runs the landing config's deploy command in the prime after a pull and the Command rows' commands, neither of which verifies a tree",
+	"internal/cardverify/runner.go":          "reruns a card's own **Verify:** command, which is not a plan-verify site",
+	"internal/battencli/land.go":             "runs the landing config's deploy command in the prime after a pull and the Command rows' commands, neither of which verifies a tree",
+	"internal/languageconfig/renamecheck.go": "runs the language config's rename check commands, which prove a rename tool runs and verify no tree",
 }
 
 const retiredMarkerName = "verify-pending"

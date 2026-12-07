@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // runLockName is the run lock's filename inside the scratch directory.
@@ -402,6 +403,12 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 	if record == nil {
 		return batchEnd{}, fmt.Errorf("weaver: batch %s has no record", label)
 	}
+	if err := websterengine.CheckRenameTooling(plan, batch.Cards, deps.Rename, geom.WorktreeRoot); err != nil {
+		return batchEnd{}, fmt.Errorf("%w, then %s", err, stepOrDefault(deps.ReentryStep))
+	}
+	if notice := websterengine.RenameCheckNotice(plan, batch.Cards, deps.Rename); notice != "" {
+		logger.Warn("weaver: "+notice, "batch", label)
+	}
 	gate, err := geom.GateConfig()
 	if err != nil {
 		return batchEnd{}, fmt.Errorf("weaver: read the gate config: %w", err)
@@ -472,7 +479,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			FailureDigest:      failureDigest,
 			UncommittedPaths:   uncommitted,
 			GateTiers:          gate.TiersValue(),
-			RenameTools:        deps.RenameTools,
+			RenameTools:        deps.Rename.Tools,
 			ParentName:         geom.ParentName,
 			NotePath:           frictionNotePath(deps, label, attemptNumber),
 		})

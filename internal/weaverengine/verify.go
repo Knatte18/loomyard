@@ -80,8 +80,8 @@ type RunDeps struct {
 	Deliver func(strandName string, delivered []string) ([]string, error)
 	// LanguageSkills are the hub's language skills, loaded after the implementer role's own.
 	LanguageSkills []string
-	// RenameTools are the hub's structure-aware rename tools the batch prompt lists.
-	RenameTools []string
+	// Rename is the hub's rename tools, which the batch prompt lists, and the checks that run before a batch's attempts.
+	Rename websterengine.RenameTooling
 	// FrictionDir is the friction directory, empty when friction capture is off.
 	FrictionDir string
 	// ReentryStep is the step that re-enters the run, and an empty one means defaultReentryStep.

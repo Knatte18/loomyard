@@ -19,11 +19,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // mustRun runs the fixture's deps and fails the test on an error.
@@ -84,6 +86,33 @@ func readFile(t *testing.T, path string) string {
 func TestRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	t.Run("AFailedRenameCheckStopsTheRowBeforeAnyStrand", func(t *testing.T) {
+		t.Parallel()
+		fx := newRunFixture(t, 1, "one")
+		plankit.Write(t, fx.deps.Geom.PlanDir, plankit.Plan{Approved: true, Language: "none", Framing: "A test plan.", Cards: []plankit.Card{
+			{Number: 1, Slug: "one", Groups: []plankit.Group{{Label: "Rename", Targets: []string{"`sub#Foo` -> `plan:sub#Bar`"}}}},
+		}})
+		var ranFrom string
+		fx.deps.Rename = websterengine.RenameTooling{
+			Tools:  []string{"rename Python symbols with rope"},
+			Checks: []string{"import rope"},
+			Run: func(_, dir string) (int, string, error) {
+				ranFrom = dir
+				return 1, "No module named 'rope'", nil
+			},
+		}
+
+		result := mustRun(t, fx)
+
+		requireStuck(t, result, "01-one", "`import rope`", "exited 1: No module named 'rope'", "make the rename tool run on this machine")
+		if ranFrom != fx.deps.Geom.WorktreeRoot {
+			t.Errorf("the rename check ran from %q; want the worktree root %q", ranFrom, fx.deps.Geom.WorktreeRoot)
+		}
+		if got := len(fx.runner.specs); got != 0 {
+			t.Errorf("strands started = %d; want 0, since the check refuses before the first attempt", got)
+		}
+	})
 
 	t.Run("ThreeCardPlanRunsTwoBatchesInOrderAndIsDone", func(t *testing.T) {
 		t.Parallel()

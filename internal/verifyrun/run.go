@@ -1,6 +1,7 @@
 // Package verifyrun runs one shell command in-process and reports its exit code.
 //
-// It is the one shell runner for plan-verify (through internal/verifytree) and the per-card `**Verify:**` rerun.
+// It is the one shell runner for a command lym runs from a plan or the hub's config.
+// Plan-verify, through internal/verifytree, is one of them.
 // So shell selection lives in one place.
 // The quoting of one literal argument for that shell, QuoteArg, sits beside the shell choice so the two cannot differ.
 // It cannot live in internal/shell: that package is stdlib-only under the Shell Mechanics Seam,

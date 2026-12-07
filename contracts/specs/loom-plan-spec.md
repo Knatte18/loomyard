@@ -250,6 +250,10 @@ The section is reproduced verbatim:
 ```
 
 A hub with an empty `language.rename_tools` list cannot run a symbol pair (`rename-tool-missing`).
+Before a batch holding a symbol pair begins, each `language.rename_checks` command runs from the worktree root;
+one that exits non-zero refuses the batch, naming the command and its output.
+An empty `language.rename_checks` list runs no check.
+With a rename tool listed, the batch then goes ahead with a warning that the tool was not checked.
 
 ## Plan: handles
 

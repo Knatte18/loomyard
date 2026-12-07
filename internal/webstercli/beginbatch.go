@@ -52,10 +52,24 @@ func (c *websterCLI) beginDeps(plan *planparser.Plan, batches []batcher.Batch, s
 		Geom:        c.geom,
 		FrictionDir: c.frictionDir,
 		GateTiers:   c.gateTiers,
-		RenameTools: c.renameTools,
+		Rename:      c.rename,
 		Gate:        gate,
 		CardFixer:   cardFixerOn(gate, c.pairSlug()),
 	}, nil
+}
+
+// renameCheckWarnings returns the envelope warnings for an unchecked rename tool on the batch numbered batchNumber.
+// It returns nil when no warning is due.
+func (c *websterCLI) renameCheckWarnings(plan *planparser.Plan, batches []batcher.Batch, batchNumber int) []string {
+	for _, b := range batches {
+		if len(b.Cards) == 0 || b.Cards[0].Number != batchNumber {
+			continue
+		}
+		if notice := websterengine.RenameCheckNotice(plan, b.Cards, c.rename); notice != "" {
+			return []string{notice}
+		}
+	}
+	return nil
 }
 
 // cardFixerOn reports whether a failed card gate call goes through a cold fixer first:
@@ -236,7 +250,7 @@ Example:
 				"batch":       result.BatchName,
 				"prompt_path": result.PromptPath,
 				"start_sha":   result.StartSHA,
-				"warnings":    ownerlessRunWarnings(c.geom.ScratchDir, nil),
+				"warnings":    ownerlessRunWarnings(c.geom.ScratchDir, c.renameCheckWarnings(plan, batches, batchNumber)),
 				"advisories":  result.Advisories,
 			}
 			if result.ArchivedReport != "" {

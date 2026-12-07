@@ -247,7 +247,7 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 	c.batcher = activeBatcher
 	c.languageSkills = languageSkills
 	c.gateTiers = gateTiers
-	c.renameTools = language.RenameTools
+	c.rename = websterengine.RenameTooling{Tools: language.RenameTools, Checks: language.RenameChecks, Run: languageconfig.RenameCheckRunnerWithEnv(hubgeom.EnvEntries(loc))}
 	return nil
 }
 

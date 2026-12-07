@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -1556,6 +1557,34 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 			},
 		},
 		{
+			name: "a batch holding a symbol Rename pair whose rename check fails refuses before any strand starts",
+			setup: func(fx *recoverFixture) {
+				fx.Deps.Batches[0].Cards[0].Pairs = []planparser.MovePair{{Old: "sub#Foo", New: "plan:sub#Bar"}}
+				fx.Deps.State.Batches[1] = failedRecord("correctness finding")
+				fx.Deps.Rename = websterengine.RenameTooling{
+					Tools:  []string{"rename Python symbols with rope"},
+					Checks: []string{"import rope"},
+					Run:    func(string, string) (int, string, error) { return 1, "No module named 'rope'", nil },
+				}
+			},
+			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
+				if !errors.Is(err, websterengine.ErrRenameToolMissing) || !errors.Is(err, languageconfig.ErrRenameToolUnrunnable) {
+					t.Fatalf("RecoverSpawnOrAttach() error = %v; want ErrRenameToolMissing and ErrRenameToolUnrunnable", err)
+				}
+				for _, want := range []string{"exited 1: No module named 'rope'", "lym webster recover-batch 1"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("error %q lacks %q", err, want)
+					}
+				}
+				if spawned || fx.Engine.PrepareCalls != 0 {
+					t.Errorf("spawned = %v, prepareCalls = %d; want no strand started", spawned, fx.Engine.PrepareCalls)
+				}
+				if rec := fx.Deps.State.Batches[1]; !rec.Terminal || rec.Status != websterengine.DigestStatusFailed || rec.StrandGUID != "" {
+					t.Errorf("record changed: %+v", rec)
+				}
+			},
+		},
+		{
 			name: "a batch holding only a file Rename pair under an empty rename tool list spawns",
 			setup: func(fx *recoverFixture) {
 				fx.Deps.Batches[0].Cards[0].Pairs = []planparser.MovePair{{Old: "internal/a/old.go#", New: "internal/a/new.go#"}}
@@ -2012,7 +2041,7 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 		{
 			name: "the prompt carries the hub's rename tools and the rendered gate calls",
 			setup: func(fx *recoverFixture) {
-				fx.Deps.RenameTools = []string{"rename Go symbols with `gopls rename`"}
+				fx.Deps.Rename.Tools = []string{"rename Go symbols with `gopls rename`"}
 			},
 			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
 				requireSpawned(t, spawned, err)

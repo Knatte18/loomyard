@@ -140,9 +140,9 @@ type websterCLI struct {
 	// wireHub and wireStandalone load them once per process from gate.yaml; an absent file renders none.
 	gateTiers string
 
-	// renameTools are the hub's structure-aware rename tools the fork and recovery prompts render.
+	// rename is the hub's rename tools the fork and recovery prompts render and the checks run before each spawns.
 	// wireHub loads them once per process from the hub's language.yaml; wireStandalone leaves them empty.
-	renameTools []string
+	rename websterengine.RenameTooling
 
 	// frictionDir is the absolute friction directory in hub mode, resolved tolerantly from loom's own config in wireHub.
 	// It is empty in standalone.

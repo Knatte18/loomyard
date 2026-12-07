@@ -62,6 +62,7 @@ import (
 //lym:seam internal/weaverengine#RunDeps
 //lym:seam internal/websterengine#Config
 //lym:seam internal/websterengine#Geometry
+//lym:seam internal/websterengine#RenameTooling
 //lym:seam internal/websterengine#RunDeps
 func TestFullEnv_FillsEverySeam(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -147,6 +148,7 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 //lym:seam internal/weaverengine#RunDeps
 //lym:seam internal/websterengine#Config
 //lym:seam internal/websterengine#Geometry
+//lym:seam internal/websterengine#RenameTooling
 //lym:seam internal/websterengine#RunDeps
 func TestNilSeams_ReportsExactPaths(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -205,6 +207,7 @@ func TestNilSeams_ReportsExactPaths(t *testing.T) {
 //lym:seam internal/weaverengine#RunDeps
 //lym:seam internal/websterengine#Config
 //lym:seam internal/websterengine#Geometry
+//lym:seam internal/websterengine#RenameTooling
 //lym:seam internal/websterengine#RunDeps
 func TestNilSeams_SkipsNilLegalPaths(t *testing.T) {
 	tiergate.Require(t, 0)

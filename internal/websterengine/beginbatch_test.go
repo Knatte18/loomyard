@@ -22,6 +22,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -75,17 +76,57 @@ func TestBeginBatch_Refusals(t *testing.T) {
 			},
 		},
 		{
-			name: "a symbol Rename pair under a listed rename tool passes the check",
+			name: "a symbol Rename pair whose rename check fails refuses naming the check and records no batch",
 			prepare: func(t *testing.T, fx *beginFixture) {
 				fx.Deps.Batches[0].Cards[0].Pairs = []planparser.MovePair{{Old: "sub#Foo", New: "plan:sub#Bar"}}
-				fx.Deps.RenameTools = []string{"rename Go symbols with `gopls rename`"}
+				fx.Deps.Rename = websterengine.RenameTooling{
+					Tools:  []string{"rename Python symbols with rope"},
+					Checks: []string{"import rope"},
+					Run: func(string, string) (int, string, error) {
+						return 1, "ModuleNotFoundError: No module named 'rope'\n", nil
+					},
+				}
+			},
+			wantIs: websterengine.ErrRenameToolMissing,
+			wantText: []string{
+				"sub#Foo", "1-json-flag", "language.rename_checks command `import rope`", "exited 1: ModuleNotFoundError: No module named 'rope'",
+				`way forward: make the rename tool run on this machine, or correct language.rename_checks with "lym config language"`,
+				"lym webster begin-batch 1",
+			},
+			check: func(t *testing.T, fx *beginFixture) {
+				if len(fx.Deps.State.Batches) != 0 {
+					t.Errorf("state batches = %v; want none recorded", fx.Deps.State.Batches)
+				}
+			},
+		},
+		{
+			name: "a symbol Rename pair under a listed rename tool whose checks pass from the worktree root passes the check",
+			prepare: func(t *testing.T, fx *beginFixture) {
+				fx.Deps.Batches[0].Cards[0].Pairs = []planparser.MovePair{{Old: "sub#Foo", New: "plan:sub#Bar"}}
+				fx.Deps.Rename = websterengine.RenameTooling{
+					Tools:  []string{"rename Go symbols with `gopls rename`"},
+					Checks: []string{"gopls version"},
+					Run: func(command, dir string) (int, string, error) {
+						if dir != fx.Deps.Geom.WorktreeRoot {
+							t.Errorf("check %q ran from %q; want the worktree root %q", command, dir, fx.Deps.Geom.WorktreeRoot)
+						}
+						return 0, "", nil
+					},
+				}
 			},
 			proceeds: true,
 		},
 		{
-			name: "a file Rename pair under an empty rename tool list passes the check",
+			name: "a file Rename pair under an empty rename tool list passes the check and runs no rename check",
 			prepare: func(t *testing.T, fx *beginFixture) {
 				fx.Deps.Batches[0].Cards[0].Pairs = []planparser.MovePair{{Old: "internal/a/old.go#", New: "internal/a/new.go#"}}
+				fx.Deps.Rename = websterengine.RenameTooling{
+					Checks: []string{"import rope"},
+					Run: func(command, _ string) (int, string, error) {
+						t.Errorf("check %q ran for a batch holding only a file pair", command)
+						return 1, "", nil
+					},
+				}
 			},
 			proceeds: true,
 		},
@@ -299,6 +340,11 @@ func TestBeginBatch_Refusals(t *testing.T) {
 			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
 				t.Errorf("BeginBatch() error = %v; want errors.Is(err, %v)", err, tt.wantIs)
 			}
+			// Of the refused rows, only the one that scripts a rename check runner refuses on a failed check.
+			wantUnrunnable := fx.Deps.Rename.Run != nil
+			if got := errors.Is(err, languageconfig.ErrRenameToolUnrunnable); got != wantUnrunnable {
+				t.Errorf("errors.Is(BeginBatch() error, ErrRenameToolUnrunnable) = %v; want %v", got, wantUnrunnable)
+			}
 			for _, want := range tt.wantText {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("BeginBatch() error = %q; want it to name %q", err, want)
@@ -505,7 +551,7 @@ func TestBeginBatch_PromptFile(t *testing.T) {
 		{
 			name: "the hub's rename tools render",
 			prepare: func(t *testing.T, fx *beginFixture) {
-				fx.Deps.RenameTools = []string{"rename Go symbols with `gopls rename`"}
+				fx.Deps.Rename.Tools = []string{"rename Go symbols with `gopls rename`"}
 			},
 			number: 1,
 			want:   []string{"- rename Go symbols with `gopls rename`\n"},

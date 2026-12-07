@@ -111,7 +111,7 @@ func (c *websterCLI) recoverDeps(plan *planparser.Plan, batches []batcher.Batch,
 		ParentBranch:   c.parentBranch,
 		LanguageSkills: c.languageSkills,
 		GateTiers:      c.gateTiers,
-		RenameTools:    c.renameTools,
+		Rename:         c.rename,
 		Gate:           gate,
 		CardFixer:      cardFixerOn(gate, c.pairSlug()),
 	}, nil
@@ -355,7 +355,7 @@ Example:
 				refuse(err, nil)
 				return nil
 			}
-			result.Warnings = append(recheckWarnings, result.Warnings...)
+			result.Warnings = append(append(c.renameCheckWarnings(plan, batches, batchNumber), recheckWarnings...), result.Warnings...)
 
 			if result.Digest != nil {
 				terminalLock, err := websterengine.AcquireStateMutation(c.geom.ScratchDir)

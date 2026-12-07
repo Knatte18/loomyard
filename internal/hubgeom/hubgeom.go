@@ -140,6 +140,16 @@ func paneEnv(l *lymcwd.Location) func() (map[string]string, error) {
 	}
 }
 
+// EnvEntries returns a closure that loads the hub's env config variables for l's worktree as NAME=value entries.
+// It serves a command run outside a strand pane that must see what an agent in one sees.
+// The module is loaded with this machine's override on each call.
+func EnvEntries(l *lymcwd.Location) func() ([]string, error) {
+	return func() ([]string, error) {
+		cfg, err := envconfig.LoadConfig(fabricengine.ConfigDirs(l))
+		return cfg.Entries(), err
+	}
+}
+
 // BurlerGeometry builds a burlerengine.Geometry for l, passing the resolved Location's paths through untouched.
 // It performs no os.Getwd, no git discovery and no path resolution of its own.
 // The Cwd Resolution Invariant keeps internal/lymcwd the sole owner of cwd resolution.

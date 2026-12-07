@@ -36,6 +36,8 @@ func TestLoad_ResolvesSkills(t *testing.T) {
 		noBoard         bool
 		want            []string
 		wantRenameTools []string
+		// wantRenameChecks is the rename checks Load resolves; nil stands for the empty list.
+		wantRenameChecks []string
 	}{
 		{
 			name:    "no board dir ignores a worktree file",
@@ -68,12 +70,13 @@ func TestLoad_ResolvesSkills(t *testing.T) {
 			wantRenameTools: []string{},
 		},
 		{
-			name: "board file listing both keys keeps each in file order",
+			name: "board file listing every key keeps each in file order",
 			seed: func(t *testing.T, board, _ string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), "skills:\n  - scribe:a\nrename_tools:\n  - rename b\n  - rename a\n")
+				writeFile(t, configengine.ConfigFile(board, "language"), "skills:\n  - scribe:a\nrename_tools:\n  - rename b\n  - rename a\nrename_checks:\n  - check b\n  - check a\n")
 			},
-			want:            []string{"scribe:a"},
-			wantRenameTools: []string{"rename b", "rename a"},
+			want:             []string{"scribe:a"},
+			wantRenameTools:  []string{"rename b", "rename a"},
+			wantRenameChecks: []string{"check b", "check a"},
 		},
 		{
 			name: "board file still setting the retired verify_tiers loads without it",
@@ -106,6 +109,9 @@ func TestLoad_ResolvesSkills(t *testing.T) {
 			if got.RenameTools == nil || !slices.Equal(got.RenameTools, tt.wantRenameTools) {
 				t.Errorf("Load rename tools = %#v, want non-nil %q", got.RenameTools, tt.wantRenameTools)
 			}
+			if got.RenameChecks == nil || !slices.Equal(got.RenameChecks, tt.wantRenameChecks) {
+				t.Errorf("Load rename checks = %#v, want non-nil %q", got.RenameChecks, tt.wantRenameChecks)
+			}
 		})
 	}
 }
@@ -130,6 +136,19 @@ func TestLoad_InvalidFailsNamingKey(t *testing.T) {
 		{"rename_tools scalar value", boardFile("rename_tools: gopls\n"), "rename_tools", true},
 		{"rename_tools empty entry", boardFile(`rename_tools: [""]` + "\n"), "rename_tools", true},
 		{"rename_tools entry with a line break", boardFile(`rename_tools: ["a\nb"]` + "\n"), "rename_tools", true},
+		{"rename_checks scalar value", boardFile("rename_checks: \"true\"\n"), "rename_checks", true},
+		{
+			name: "local override holding rename_checks",
+			seed: func(t *testing.T, board, anchor string) {
+				writeFile(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
+				if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, configengine.LocalFile(anchor, "language"), "rename_checks:\n  - \"true\"\n")
+			},
+			key:          "rename_checks",
+			wantUnusable: true,
+		},
 		{
 			name: "local override holding skills",
 			seed: func(t *testing.T, board, anchor string) {
@@ -201,7 +220,7 @@ func TestLoad_InvalidFailsNamingKey(t *testing.T) {
 				t.Errorf("error %q lacks the key %q", err, tt.key)
 			}
 			if tt.key == "" {
-				for _, key := range []string{"skills", "rename_tools"} {
+				for _, key := range []string{"skills", "rename_tools", "rename_checks"} {
 					if strings.Contains(err.Error(), key) {
 						t.Errorf("error %q names %q, want no key", err, key)
 					}

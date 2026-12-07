@@ -307,6 +307,7 @@ var intentionallyNil = map[string]string{
 //lym:seam internal/weaverengine#RunDeps
 //lym:seam internal/websterengine#Config
 //lym:seam internal/websterengine#Geometry
+//lym:seam internal/websterengine#RenameTooling
 //lym:seam internal/websterengine#RunDeps
 func TestWire_EverySeamFilled(t *testing.T) {
 	tiergate.Require(t, 0)

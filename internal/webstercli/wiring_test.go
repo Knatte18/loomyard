@@ -766,6 +766,7 @@ func TestWireHub_LanguageSkills(t *testing.T) {
 		fileContents string
 		wantSkills   []string
 		wantRename   []string
+		wantChecks   []string
 		wantRefusal  bool
 		// noGate leaves the hub without a gate.yaml; wantGateRefusal writes one wire cannot load.
 		noGate          bool
@@ -773,9 +774,10 @@ func TestWireHub_LanguageSkills(t *testing.T) {
 	}{
 		{
 			name:         "ListedSkillsAndRenameToolsReachRunBeginAndRecoverDepsAndGateTiersRenderFromGateYaml",
-			fileContents: "skills:\n  - scribe:golang-comments\n  - scribe:golang-testing\nverify_tiers:\n  - a retired key still set\nrename_tools:\n  - rename Go symbols with gopls rename\n",
+			fileContents: "skills:\n  - scribe:golang-comments\n  - scribe:golang-testing\nverify_tiers:\n  - a retired key still set\nrename_tools:\n  - rename Go symbols with gopls rename\nrename_checks:\n  - gopls version\n",
 			wantSkills:   []string{"scribe:golang-comments", "scribe:golang-testing"},
 			wantRename:   []string{"rename Go symbols with gopls rename"},
+			wantChecks:   []string{"gopls version"},
 		},
 		{
 			name:         "EntryWithLeadingSpaceIsRefused",
@@ -880,14 +882,16 @@ func TestWireHub_LanguageSkills(t *testing.T) {
 			if recovered.GateTiers != c.gateTiers {
 				t.Errorf("recoverDeps().GateTiers = %q; want %q", recovered.GateTiers, c.gateTiers)
 			}
-			if !slices.Equal(c.renameTools, tt.wantRename) {
-				t.Errorf("c.renameTools = %v; want %v", c.renameTools, tt.wantRename)
-			}
-			if !slices.Equal(begin.RenameTools, tt.wantRename) {
-				t.Errorf("beginDeps().RenameTools = %v; want %v", begin.RenameTools, tt.wantRename)
-			}
-			if !slices.Equal(recovered.RenameTools, tt.wantRename) {
-				t.Errorf("recoverDeps().RenameTools = %v; want %v", recovered.RenameTools, tt.wantRename)
+			for _, got := range []struct {
+				site   string
+				rename websterengine.RenameTooling
+			}{{"c.rename", c.rename}, {"beginDeps().Rename", begin.Rename}, {"recoverDeps().Rename", recovered.Rename}} {
+				if !slices.Equal(got.rename.Tools, tt.wantRename) {
+					t.Errorf("%s.Tools = %v; want %v", got.site, got.rename.Tools, tt.wantRename)
+				}
+				if !slices.Equal(got.rename.Checks, tt.wantChecks) {
+					t.Errorf("%s.Checks = %v; want %v", got.site, got.rename.Checks, tt.wantChecks)
+				}
 			}
 			if _, err := begin.Gate.TierList("batch"); err != nil {
 				t.Errorf("beginDeps().Gate.TierList(batch) = %v; want the seeded gate config", err)

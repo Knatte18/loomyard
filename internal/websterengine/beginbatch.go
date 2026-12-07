@@ -9,7 +9,6 @@
 package websterengine
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -109,8 +108,8 @@ type BeginDeps struct {
 	// it is "none" when no tier is declared.
 	GateTiers string
 
-	// RenameTools are the hub's structure-aware rename tools the fork prompt renders; empty for none.
-	RenameTools []string
+	// Rename is the hub's rename tools, which the fork prompt renders, and the checks that run before the fork.
+	Rename RenameTooling
 
 	// Gate is the hub's gate config, from which the fork prompt renders its card and batch gate calls.
 	Gate gateslot.Config
@@ -136,29 +135,6 @@ type BeginResult struct {
 	Advisories []string
 	// ArchivedReport is the path a report left with no begin-batch record was archived to, empty when there was none.
 	ArchivedReport string
-}
-
-// ErrRenameToolMissing is the sentinel error a refusal wraps.
-// It applies when a batch holds a symbol Rename pair and the hub lists no rename tool.
-var ErrRenameToolMissing = errors.New("webster: the batch holds a symbol Rename pair and the hub lists no rename tool")
-
-// renameToolRefusal refuses a batch holding a symbol Rename pair when renameTools is empty.
-// The fork has no tool to run the rename with.
-// It returns nil when renameTools is non-empty or the batch holds only file pairs.
-// verb names the webster verb that the way forward re-runs.
-func renameToolRefusal(plan *planparser.Plan, batch batcher.Batch, renameTools []string, verb string) error {
-	if len(renameTools) > 0 {
-		return nil
-	}
-	number, slug := runplan.BatchIdentity(batch)
-	for _, card := range batch.Cards {
-		pairs := planparser.SymbolRenamePairs(plan, []planparser.Card{card})
-		if len(pairs) == 0 {
-			continue
-		}
-		return fmt.Errorf("%w: batch %02d-%s, symbol pair %s -> %s on card %s; way forward: set %s with \"lym config language\" from the prime, or recast the card, then re-run `lym webster %s %d`", ErrRenameToolMissing, number, slug, pairs[0].Old, pairs[0].New, card.ID(), renameToolsKeyName(), verb, number)
-	}
-	return nil
 }
 
 // digestSummaryLine renders d as the one-line summary a fork prompt takes as its previous digest.
@@ -289,7 +265,7 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 
 	// An unknown batch falls through to the findBatch refusal below.
 	if requested, findErr := findBatch(deps.Batches, batchNumber); findErr == nil {
-		if err := renameToolRefusal(deps.Plan, requested, deps.RenameTools, "begin-batch"); err != nil {
+		if err := renameToolRefusal(deps.Plan, requested, deps.Rename, deps.Geom.WorktreeRoot, "begin-batch"); err != nil {
 			return nil, err
 		}
 	}
@@ -385,7 +361,7 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("webster: resolve prompt path: %w", err)
 	}
-	prompt, err := RenderForkPrompt(batch, cardGates, batchGate, prevDigest, reportPath, deps.Geom.PlanDir, deps.Geom.PaneCwd, deps.Geom.StencilsDir, deps.Engine, deps.Geom.SpecsDir, deps.GateTiers, deps.RenameTools, OutcomePath(deps.Geom.WebsterDir), summaryparser.Path(deps.Geom.WebsterDir), deps.Config.SelfFixCap, notePath, deps.CardFixer)
+	prompt, err := RenderForkPrompt(batch, cardGates, batchGate, prevDigest, reportPath, deps.Geom.PlanDir, deps.Geom.PaneCwd, deps.Geom.StencilsDir, deps.Engine, deps.Geom.SpecsDir, deps.GateTiers, deps.Rename.Tools, OutcomePath(deps.Geom.WebsterDir), summaryparser.Path(deps.Geom.WebsterDir), deps.Config.SelfFixCap, notePath, deps.CardFixer)
 	if err != nil {
 		return nil, err
 	}

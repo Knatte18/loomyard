@@ -154,14 +154,24 @@ It steers the agent to `lym gate test`.
 
 ## Skills, rename tools and Python in agent sessions
 
-A Python hub's code-writing and reviewing roles load the Python skills through `language.skills`,
-and `language.rename_tools` names rope as the hub's structure-aware rename tool:
+A Python hub's code-writing and reviewing roles load the Python skills through `language.skills`.
+`language.rename_tools` names rope as the hub's structure-aware rename tool and the uv invocation that runs it.
+`language.rename_checks` holds a command that proves the invocation runs on this machine:
 
 ```yaml
 skills: [scribe:python-comments, scribe:python-testing, scribe:python-build]
 rename_tools:
-  - For a Python symbol, rename it with rope from the worktree root, one rope rename per symbol pair.
+  - For a Python symbol, rename it with rope through `uv run --no-project --with rope python <script>` from the worktree root, one rope rename per symbol pair.
+rename_checks:
+  - uv run --no-project --with rope python -c "import rope"
 ```
+
+`uv run --no-project --with rope` runs Python with rope in a cached environment of uv's own,
+so rope needs no install and neither `pyproject.toml` nor `uv.lock` changes.
+Before a Webster or Weaver batch holding a symbol Rename pair begins, each check runs from the worktree root.
+A check that exits non-zero refuses the batch, naming the command and its output.
+The run then stops before an agent is told to run a tool this machine cannot run.
+An empty `language.rename_checks` list runs no check, and the batch goes ahead with a warning that the tool was not checked.
 
 `shuttle.deny_python` refuses `python` and `python3` in an agent's shell commands, which a Python hub's agents need.
 Set it to `false` in the hub's `shuttle.yaml`.

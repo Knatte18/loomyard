@@ -10,7 +10,7 @@ import _ "embed"
 var configTemplate string
 
 // ConfigTemplate returns the default language.yaml template:
-// an empty language.skills list and an empty language.rename_tools list.
+// empty language.skills, language.rename_tools and language.rename_checks lists.
 func ConfigTemplate() string {
 	return configTemplate
 }

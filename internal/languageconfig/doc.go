@@ -1,9 +1,11 @@
-// Package languageconfig owns the hub-wide _lym/config/language.yaml:
-// the skills every code-writing or code-reviewing role loads after its agents.yaml list,
-// and the hub's structure-aware rename tools.
+// Package languageconfig owns the hub-wide _lym/config/language.yaml.
+// It holds the skills every code-writing or code-reviewing role loads after its agents.yaml list.
+// It also holds the hub's structure-aware rename tools and the commands that prove those tools run.
 //
-// The module has two keys, language.skills and language.rename_tools, each an ordered list of strings.
-// Each is classified Guard, so a worktree's local override cannot set it.
+// The module has three keys: language.skills, language.rename_tools and language.rename_checks.
+// Each is an ordered list of strings.
+// The first two are classified Guard and language.rename_checks is classified Executable.
+// So a worktree's local override cannot set any of them.
 // lym hard-codes no language: the template's lists are empty, and the operator names the hub's skills and rename tools.
 //
 // A `verify_tiers` key is Guard-classified:
@@ -29,7 +31,21 @@
 //
 //   - For a Go symbol, run `gopls rename -w <file>:#<offset> <new name>` for each symbol pair from the worktree root.
 //
+// A Python hub runs rope through uv, which puts rope in a cached environment of its own.
+// The project's dependencies stay unchanged, and rope needs no install:
+//
+//   - For a Python symbol, rename it with rope through `uv run --no-project --with rope python <script>`.
+//     Run it from the worktree root, one rope rename per symbol pair.
+//
 // A Python-based rename tool needs shuttle.deny_python off, since the shell guard's python row refuses it otherwise.
+//
+// Each language.rename_checks entry is a shell command that exits 0 only when a tool the rules name runs.
+// For the rule above it is `uv run --no-project --with rope python -c "import rope"`.
+// CheckRenameTools runs them in order before a batch holding a symbol Rename pair begins,
+// and the first that fails refuses the batch, naming the command and its output.
+// The empty list runs no check.
+// When language.rename_tools lists a rule, such a batch then goes ahead with a warning that the tool was not checked.
+// In a hub a check runs with the variables of the env module, as the implementer that runs the tool does.
 //
 // Load never resolves cwd itself: the caller hands it the directories (see PATTERN-cwd-resolution).
 package languageconfig

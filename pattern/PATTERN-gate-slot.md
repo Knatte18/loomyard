@@ -166,6 +166,8 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   It is no plan-verify site.
 - `internal/battencli/land.go` runs the `landing.deploy` command through `verifyrun` directly.
   It is no plan-verify site: it verifies no tree.
+- `internal/languageconfig/renamecheck.go` runs each `language.rename_checks` command through `verifyrun` directly.
+  It is no plan-verify site: it proves a rename tool runs and verifies no tree.
 
 #### Enforcement
 
