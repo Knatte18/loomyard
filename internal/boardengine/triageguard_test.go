@@ -126,6 +126,12 @@ func TestTriageStrandGuard(t *testing.T) {
 					t.Errorf("proj order = %v; want [urgent]", got)
 				}
 			}},
+		{name: "MotifTaskOfAListedNote", act: upsert(darn("kept", map[string]any{"recipe": "motif"})),
+			want: func(t *testing.T, entries map[string]boardengine.Task) {
+				if task := entries["kept"]; task.Kind != boardengine.KindTask || task.Recipe != "motif" || task.Status == nil || *task.Status != boardengine.StatusDraft {
+					t.Errorf("kept = kind %q, recipe %q, status %v; want a draft task of recipe motif", task.Kind, task.Recipe, task.Status)
+				}
+			}},
 		{name: "UpsertWithANullStatusInALiveProject", act: upsert(darn("member", map[string]any{"status": nil})),
 			want: func(t *testing.T, entries map[string]boardengine.Task) { wantDraftTask(t, entries, "member", "proj") }},
 		{name: "SkipOfAListedNote", act: upsert(map[string]any{"slug": "kept", "triage_skip": "waits on the operator"}),
@@ -147,7 +153,7 @@ func TestTriageStrandGuard(t *testing.T) {
 			return err
 		}, wayForward: "lym board merge"},
 		{name: "ClearedProject", act: upsert(darn("member", map[string]any{"project": ""})), wayForward: "the project of"},
-		{name: "RecipeMotif", act: upsert(darn("kept", map[string]any{"recipe": "motif"})), wayForward: `recipe "motif"`},
+		{name: "RecipeRaddle", act: upsert(darn("kept", map[string]any{"recipe": "raddle"})), wayForward: `recipe "raddle"`},
 		{name: "ProfileWide", act: upsert(darn("kept", map[string]any{"profile": "wide"})), wayForward: `profile "wide"`},
 		{name: "PromoteOfAnOutsiderNote", act: upsert(darn("outsider", nil)), wayForward: "report it `waits`"},
 		{name: "PromoteOfANoteCarryingDependsOn", act: upsert(darn("dependent", nil)), wayForward: "report it `waits`"},

@@ -74,6 +74,8 @@ var triageAgentWrites = []triageAgentWrite{
 		"its `upsert` turning the kept note into kind `task` with recipe `darn`, profile `light` for one note or `solid` for a bundle, " +
 		"priority `normal`, a body, labels and the project, and naming no status, so the board drafts the task. " +
 		"A group of one note takes `lym board upsert` with the same fields. Run `lym board merge --help` for its payload."},
+	{stopclass.ActionMotifFromNote, "A note whose work needs a Discussion before any code becomes a draft motif task of its own: " +
+		"a create write of that note alone, with recipe `motif` in place of `darn` and the other fields as for a darn task."},
 	{stopclass.ActionTriageAgentSkip, "A skip write sets `triage_skip` on a listed note that carries none, and changes nothing else: " +
 		"`lym board upsert '{\"slug\":\"<slug>\",\"triage_skip\":\"<reason>\",\"why\":\"<why>\"}'`, the reason opening as What you do says."},
 }
@@ -109,10 +111,14 @@ type TriageAgentState struct {
 	Due     []string `json:"due,omitempty"`
 	// Dir is the agent's attempt directory, which holds its report.
 	Dir string `json:"dir"`
+	// Started is when the agent started.
+	Started time.Time `json:"started,omitzero"`
 	// Deadline is when the agent is due to have written its report, before its waits at a usage limit move it.
 	Deadline time.Time `json:"deadline"`
 	// HandOn is why the line goes on to the orch once the agent ended without settling it; empty while none is owed.
 	HandOn string `json:"hand_on,omitempty"`
+	// Sweep reports that the agent took a sweep line, whose notes triage did not take, rather than a triage line.
+	Sweep bool `json:"sweep,omitempty"`
 }
 
 // TriageAgentReport is what a triage agent writes to its report file.
@@ -197,11 +203,12 @@ func (d *daemon) triageAgentTakes(level AutonomyLevel) bool {
 }
 
 // startTriageAgent launches a triage agent on the line of level over listed, fresh and due being its new and due marks.
+// sweep marks a sweep line, whose notes triage did not take.
 // It reads beam.triage_agent and beam.triage_agent_timeout_min from the dobby's own beam.yaml at each start.
 // It writes the triage record naming the agent's strand under the record's lock, held from before the launch,
 // so a board write of the agent waits until its record stands.
 // A failure leaves no agent running and no record standing, and the caller posts the line to the orch.
-func (d *daemon) startTriageAgent(now time.Time, level AutonomyLevel, listed []NoteView, fresh, due []string) error {
+func (d *daemon) startTriageAgent(now time.Time, level AutonomyLevel, listed []NoteView, fresh, due []string, sweep bool) error {
 	seams := d.deps.Triage.Agent
 	var writes []string
 	for _, write := range triageAgentWrites {
@@ -247,7 +254,7 @@ func (d *daemon) startTriageAgent(now time.Time, level AutonomyLevel, listed []N
 		return err
 	}
 	timeout := time.Duration(cfg.TriageAgentTimeoutMin) * time.Minute
-	agent := TriageAgentState{Level: level, New: slices.Clone(fresh), Due: slices.Clone(due), Dir: dir, Deadline: now.Add(timeout)}
+	agent := TriageAgentState{Level: level, New: slices.Clone(fresh), Due: slices.Clone(due), Dir: dir, Started: now, Deadline: now.Add(timeout), Sweep: sweep}
 	for _, note := range listed {
 		agent.Listing = append(agent.Listing, note.Slug)
 	}
@@ -484,6 +491,7 @@ func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent Tria
 
 // triageHandOnLine renders the line agent hands on.
 // It is the `[dobby triage]` line of the agent's level over the listed notes still covered, with their new and due marks.
+// The line of an agent that took a sweep line is that sweep line over the listed notes still notes.
 // It ends with the tasks the agent made and the notes it removed, read from the board against the listing.
 // The agent's question or reason closes it.
 func (d *daemon) triageHandOnLine(agent TriageAgentState, now time.Time) (string, error) {
@@ -493,7 +501,7 @@ func (d *daemon) triageHandOnLine(agent TriageAgentState, now time.Time) (string
 	}
 	var listed []NoteView
 	for _, note := range board {
-		if note.ParentBeam == d.geom.Slug && slices.Contains(agent.Listing, note.Slug) && note.covered() {
+		if note.ParentBeam == d.geom.Slug && slices.Contains(agent.Listing, note.Slug) && (agent.Sweep || note.covered()) {
 			listed = append(listed, note)
 		}
 	}
@@ -501,8 +509,12 @@ func (d *daemon) triageHandOnLine(agent TriageAgentState, now time.Time) (string
 	if err != nil {
 		return "", err
 	}
+	line := triageLine(agent.Level, listed, agent.New, agent.Due, now)
+	if agent.Sweep {
+		line = sweepLine(listed, now)
+	}
 	return fmt.Sprintf("%s; the triage agent made the tasks %s and removed the notes %s; %s",
-		triageLine(agent.Level, listed, agent.New, agent.Due, now), listOrNone(codeSpans(made)), listOrNone(codeSpans(removed)), agent.HandOn), nil
+		line, listOrNone(codeSpans(made)), listOrNone(codeSpans(removed)), agent.HandOn), nil
 }
 
 // triageAgentBoardWrites reads from the board which notes of listing are now tasks and which the board no longer holds.
@@ -529,7 +541,17 @@ func (d *daemon) triageAgentBoardWrites(listing []string) (made, removed []strin
 
 // markTriageListed records the notes the line of agent marked new as seen and no longer held,
 // and the notes it marked due as listed due.
+// The notes of a sweep line are recorded as swept at the agent's start instead.
 func markTriageListed(memory *TriageState, agent TriageAgentState) {
+	if agent.Sweep {
+		if memory.SweptAt == nil {
+			memory.SweptAt = map[string]time.Time{}
+		}
+		for _, slug := range agent.Listing {
+			memory.SweptAt[slug] = agent.Started
+		}
+		return
+	}
 	for _, slug := range agent.New {
 		if !slices.Contains(memory.Seen, slug) {
 			memory.Seen = append(memory.Seen, slug)

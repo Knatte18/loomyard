@@ -18,6 +18,8 @@ import (
 
 // Tick runs one tick of the module at now.
 // It reads the mailbox, settles the forwards creel gave up on and marks what the module holds.
+// It then releases the draft tasks the settlement table gives lym.
+// It drops the held halts of runs gone from the dobby, and retries the holds and held lines still owed.
 // It writes the tick record only once the mailbox read succeeded.
 // Each step's failure is logged once per episode and the later steps still run.
 // Tick returns the failures joined.
@@ -30,6 +32,9 @@ func (m *Module) Tick(ctx context.Context, now time.Time) error {
 		readErr,
 		m.noteStep("settle the forwards", m.settleForwards(ctx)),
 		m.noteStep("mark the held mail", m.markHeld()),
+		m.noteStep("release the draft tasks", m.releaseDrafts(ctx)),
+		m.noteStep("prune the held halts", m.pruneHeld()),
+		m.noteStep("retry the owed holds", m.retryHeld(ctx)),
 	}
 	if readErr == nil {
 		failures = append(failures, m.noteStep("write the tick record", WriteTick(m.deps.Paths, now)))

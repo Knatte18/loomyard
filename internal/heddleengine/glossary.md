@@ -10,11 +10,11 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **account**: one Claude login on a machine, numbered `<n>`, its login in `~/.claude-account<n>`; a hub and its board name one by a letter each machine maps to a number, or `auto`. Never: profile, plan.
 - **board**: the hub's list of entries. Never: backlog, tracker.
 - **entry**: one item on the board, a task, a note or a project. Never: card, kort, ticket, issue.
-- **task**: an entry a run works; only the operator makes or promotes one, or the orch under full autonomy from the notes it can build on its own. Never: card, job.
+- **task**: an entry a run works; only the operator makes or promotes one, or under full autonomy the triage agent or the orch from notes buildable without the operator. Never: card, job.
 - **note**: an entry that is not work yet, such as an idea, a finding or a Sketch. Never: card, draft.
 - **project**: an entry that groups tasks under one aim. Never: epic.
 - **intake agent**: the agent that takes the hub repository's open issues onto the board as notes or folds, or closes them, opened by the dobby under full autonomy or by `lym board intake start` on the operator's word. Never: intake fork.
-- **triage agent**: the cold agent the dobby starts under full autonomy for a `[dobby triage]` line, which bundles the line's notes into draft darn tasks or marks a note `triage_skip`, and hands the rest to the orch. Never: triage fork, triage bot.
+- **triage agent**: the cold agent the dobby starts under full autonomy for a `[dobby triage]` line or a sweep line over the notes triage did not take, which bundles the notes into draft darn or motif tasks or marks a note `triage_skip`, and hands the rest to the orch. Never: triage fork, triage bot.
 - **event record**: the hub's one rolling record, in Bolt, of every event lym, the orch and the operator made, in time order with the reason for each choice, pruned by age. Never: audit log, history, journal.
 - **decision record**: what a run's change must do, from Discussion or the entry. Never: log, logg.
 - **support log**: Discussion's interview, rejected alternatives and review rounds, beside the decision record.

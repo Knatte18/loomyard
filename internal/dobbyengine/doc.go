@@ -533,8 +533,13 @@
 //     The agent's one output is the report `.lym/beam/tidy/<UTC timestamp>.md`, which dobby posts to the nearest live orch.
 //     Past `beam.board_tidy_timeout_min` dobby ends the agent and posts a no-report line.
 //     The time the agent waited at usage limits counts toward neither that bound nor the describer's.
+//   - Where the settlement table's tidy-remove-note row answers lym at the dobby's own `beam.autonomy`, as at full,
+//     the agent's prompt lets it remove a note whose whole work a landed task's commit already did.
+//     The removal's why names the commit.
+//     Elsewhere it lists such a note in its report.
 //   - On the prime's dobby, whose worktree is on the main branch, the agent also runs the upkeep checks before its report.
 //     Deps.UpkeepCall renders their gate call, and the agent files a board note for each failure they report.
+//     A dead-code note is labelled `enhancement`, and every other failure's note `bug`.
 //     With no call the agent runs no upkeep checks: the hub's wiring renders none under a scoper other than go,
 //     and a call that does not render is logged.
 //   - A landing whose run records `lym batten cleanup --apply` removed before dobby read them is not counted.
@@ -663,7 +668,7 @@
 //   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch,
 //     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names
 //     and whose `beam.triage_cadence` is not `off`.
-//     Where the settlement table gives making darn tasks from triaged notes to the orch at the note's level, as at full,
+//     Where the settlement table gives bundling triaged notes to lym at the note's level, as at full,
 //     two rules change.
 //     The type labels also include bug, enhancement and feature.
 //     A note whose `triage_skip` holds a reason is not covered.
@@ -687,8 +692,8 @@
 //   - A tick that sends lines sends one per level among the fresh and due notes, each stamped with that level.
 //     It lists every covered note of the level outside the held set with its handle, slug, labels less its triage types
 //     and age, marking each new or due.
-//     Where the settlement table gives making darn tasks from triaged notes to the orch at the level,
-//     the line asks the orch to bundle them and release them itself, and otherwise to propose the bundles.
+//     Where the settlement table gives bundling triaged notes to lym at the level,
+//     the line asks the orch for draft tasks alone, since lym releases every draft task, and otherwise for proposals.
 //   - A note enters the seen set, or is recorded as listed due, only once its line posts, and a failed post is retried.
 //     The owed flag clears at a tick with no fresh note,
 //     and otherwise once every line holding a fresh note has posted.
@@ -722,6 +727,19 @@
 //     and it is posted on every tick until it posts.
 //   - The notes the line marked new enter the seen set and leave the held set, and the due ones the due-listed set,
 //     only once the agent settles or its hand-on posts.
+//   - Its prompt opens a motif task for a note whose work needs a Discussion where the motif-from-note row answers lym.
+//
+// The sweep line:
+//
+//   - After the triage step, while no triage agent is in flight, the dobby starts one on a sweep line.
+//     The line lists the notes triage did not take, at the first level whose darn-from-note row answers lym
+//     and whose lines a triage agent takes.
+//     Such a note is one triage does not cover, or a covered note still a note past `beam.triage_wait_h`.
+//   - A sweep line skips a note whose chain did not read, a Sketch, a note marked `outsider_text` and a parked note.
+//     It also skips a note whose `triage_skip` holds a reason, a note titled `Decision for <slug>:`,
+//     and a note a sweep line listed less than `beam.triage_wait_h` ago.
+//   - Its notes are each marked due, and the agent concludes as on a triage line.
+//     Once it settles or its hand-on posts, State.Triage.SweptAt takes its notes.
 //
 // The hub events:
 //

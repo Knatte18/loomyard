@@ -350,7 +350,7 @@ func TestTriageAgent(t *testing.T) {
 		triageTick(h, triageMinute(1))
 
 		lines := h.postsWith(triageLinePrefix)
-		if len(lines) != 1 || !strings.Contains(lines[0].line, "release yourself") || h.state().TriageAgent != nil || recordListing(t, h) != nil {
+		if len(lines) != 1 || !strings.Contains(lines[0].line, "since lym releases") || h.state().TriageAgent != nil || recordListing(t, h) != nil {
 			t.Errorf("triage lines %+v; want the line posted at full, no agent and no record", lines)
 		}
 	})
@@ -389,6 +389,50 @@ func TestTriageAgent(t *testing.T) {
 		lines := h.postsWith(triageLinePrefix)
 		if len(f.shuttle.started) != 0 || len(lines) != 1 || lines[0].level != AutonomyHalts || !strings.Contains(lines[0].line, "propose") {
 			t.Errorf("agents started %d, triage lines %+v; want none and one proposing line at halts", len(f.shuttle.started), lines)
+		}
+	})
+
+	t.Run("ASweepLineTakesTheNotesTriageDidNotTakeOncePerWait", func(t *testing.T) {
+		t.Parallel()
+		h, f := newTriageAgentHarness(t)
+		research := bugNoteAt("research-note", "R-research", triageMinute(0).Add(30*time.Second))
+		research.Labels = []string{"research", "board"}
+		decision := research
+		decision.Slug, decision.Handle, decision.Title = "decision-note", "R-decision", "Decision for alpha: keep it narrow"
+		parked := research
+		parked.Slug, parked.Handle, parked.Parked = "parked-note", "R-parked", true
+		young := immediateNote("young")
+		young.Triage.Cadence = beamsetting.TriageCadenceBatch
+		h.notes = []NoteView{research, decision, parked, young}
+
+		triageTick(h, triageMinute(1))
+
+		if len(f.shuttle.started) != 1 || len(h.posts) != 0 || !agentInFlight(h).Sweep {
+			t.Fatalf("agents started %d, posts %+v; want one sweep agent and no post", len(f.shuttle.started), h.posts)
+		}
+		if listing := recordListing(t, h); !slices.Equal(listing, []string{"research-note"}) {
+			t.Errorf("sweep listing = %v; want [research-note]: the decision, parked and young covered notes stay out", listing)
+		}
+		if prompt := f.shuttle.started[0].Prompt; !strings.Contains(prompt, "R-research `research-note` (research, board)") ||
+			!strings.Contains(prompt, " due") || !strings.Contains(prompt, "recipe `motif`") {
+			t.Errorf("sweep prompt = %q; want research-note marked due and the motif write open", prompt)
+		}
+
+		writeTriageReport(h, "verdict: settled\nwhy: research alone\nnotes:\n  research-note: skipped\n")
+		triageTick(h, triageMinute(2))
+		triageTick(h, triageMinute(3))
+
+		if memory := h.state(); len(f.shuttle.started) != 1 || memory.TriageAgent != nil || !memory.Triage.SweptAt["research-note"].Equal(triageMinute(1)) {
+			t.Errorf("after the settle: agents started %d, agent %+v, swept %v; want 1, none and research-note swept at minute 1",
+				len(f.shuttle.started), memory.TriageAgent, memory.Triage.SweptAt)
+		}
+
+		// The note is still a note once beam.triage_wait_h has passed since its sweep.
+		h.notes = []NoteView{research}
+		triageTick(h, triageMinute(1+24*60))
+
+		if listing := recordListing(t, h); len(f.shuttle.started) != 2 || !slices.Equal(listing, []string{"research-note"}) {
+			t.Errorf("past the wait: agents started %d, listing %v; want 2 and [research-note]", len(f.shuttle.started), listing)
 		}
 	})
 

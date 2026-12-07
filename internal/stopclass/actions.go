@@ -34,9 +34,11 @@ const (
 	ActionCancel Action = "cancel"
 	// ActionHold is holding a run with `lym tender pause --hold`.
 	ActionHold Action = "hold"
-	// ActionDarnFromTriage is making and releasing a darn task from triaged notes.
+	// ActionDarnFromTriage is bundling triaged notes into a darn task.
+	// Where lym takes it, the notes go to the triage agent.
 	ActionDarnFromTriage Action = "darn-from-triage"
-	// ActionDarnFromNote is making and releasing a darn task from any other note it can build alone.
+	// ActionDarnFromNote is bundling a note triage did not take into a darn task.
+	// Where lym takes it, the note goes to the triage agent on a sweep line.
 	ActionDarnFromNote Action = "darn-from-note"
 	// ActionReleaseDraft is releasing a draft task.
 	ActionReleaseDraft Action = "release-draft"
@@ -48,7 +50,8 @@ const (
 	ActionDiscussion Action = "discussion"
 	// ActionRaddleProposal is filing a raddle proposal at Raddle-Write.
 	ActionRaddleProposal Action = "raddle-proposal"
-	// ActionMotifFromNote is making and releasing a motif task from a note that needs a Discussion.
+	// ActionMotifFromNote is bundling a note that needs a Discussion into a motif task.
+	// Where lym takes it, the note goes to the triage agent on a sweep line.
 	ActionMotifFromNote Action = "motif-from-note"
 	// ActionProjectOrWide is making a project, or setting profile wide.
 	ActionProjectOrWide Action = "project-or-wide"
@@ -102,13 +105,18 @@ const (
 	ActionPiecerHold Action = "piecer-hold"
 	// ActionTriageAgentStart is the dobby starting a cold triage agent for a `[dobby triage]` line in place of the orch.
 	ActionTriageAgentStart Action = "triage-agent-start"
-	// ActionTriageAgentDarn is a triage agent making draft darn tasks from its line's notes.
+	// ActionTriageAgentDarn is a triage agent making draft darn or motif tasks from its line's notes.
 	ActionTriageAgentDarn Action = "triage-agent-darn"
 	// ActionTriageAgentSkip is a triage agent setting `triage_skip` with its reason on a note of its line.
 	ActionTriageAgentSkip Action = "triage-agent-skip"
 	// ActionAutonomyRoute is routing a run's post or a dobby line to the autonomy module of the run's own dobby.
 	// The orch is not the recipient.
 	ActionAutonomyRoute Action = "autonomy-route"
+	// ActionTidyRemoveNote is the board-tidy agent removing a note whose work a landed task's commit already did.
+	ActionTidyRemoveNote Action = "tidy-remove-note"
+	// ActionHeldRoundHold is lym holding a run over a review round that no accept or continue passes.
+	// It also holds a run whose halt the table leaves to the operator.
+	ActionHeldRoundHold Action = "held-round-hold"
 )
 
 // The setting keys an action row's text or setting verdict names.
@@ -161,7 +169,7 @@ var actionOrder = []Action{
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
-	ActionAutonomyRoute,
+	ActionAutonomyRoute, ActionTidyRemoveNote, ActionHeldRoundHold,
 }
 
 // actionTable is the action rows of the settlement table, one per action.
@@ -203,16 +211,16 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictOrch, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
 	},
 	ActionDarnFromTriage: {
-		text: "make and release a darn task from triaged notes",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+		text: "hand triaged notes to the triage agent, to bundle into a darn task",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
 	},
 	ActionDarnFromNote: {
-		text: "make and release a darn task from any other note it can build alone",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+		text: "hand a note triage did not take to the triage agent, to bundle into a darn task",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
 	},
 	ActionReleaseDraft: {
 		text: "release a draft task",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
 	},
 	ActionQueueMove: {
 		text: "move a task in the start queue",
@@ -233,8 +241,8 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyRaddleAutoApprove, unread: LevelOff,
 	},
 	ActionMotifFromNote: {
-		text: "make and release a motif task from a note that needs a Discussion",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+		text: "hand a note that needs a Discussion to the triage agent, to bundle into a motif task",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
 	},
 	ActionProjectOrWide: {
 		text: "make a project, or set profile `wide`",
@@ -343,7 +351,7 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 	ActionTriageAgentDarn: {
-		text: "a triage agent makes draft darn tasks from its line's notes, releasing none",
+		text: "a triage agent makes draft darn or motif tasks from its line's notes, releasing none",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 	ActionTriageAgentSkip: {
@@ -353,6 +361,14 @@ var actionTable = map[Action]actionRow{
 	ActionAutonomyRoute: {
 		text: "route a run's post or a dobby line to the autonomy module of the run's dobby, which mails the orch the item's instruction",
 		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelFull,
+	},
+	ActionTidyRemoveNote: {
+		text: "the board-tidy agent removes a note whose work a landed task's commit already did, with a why naming the commit",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
+	},
+	ActionHeldRoundHold: {
+		text: "hold a run with `lym tender pause --hold` over a round no accept or continue passes, or a halt that reads `settle: operator`",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 }
 

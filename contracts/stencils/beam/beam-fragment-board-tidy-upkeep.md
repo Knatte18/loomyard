@@ -11,6 +11,7 @@
    a failure that an open note already names gets no second note.
    - A test that names dead code, such as a production function no `main` reaches, gets one note per function it names.
      The note names the function, its file and the test, and asks for the function's removal or its first caller.
+     Its type label is `enhancement`, never `bug`: removing dead code fixes no fault.
    - Any other failing test gets one `bug` note naming the test and the first lines of its failure.
    - A run that failed because its tests skipped for a program the farm run carries gets one `bug` note holding the line that says the run fails.
    - A call refused because no test is marked for it has nothing to check and gets no note.

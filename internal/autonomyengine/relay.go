@@ -47,6 +47,8 @@ type relayRecord struct {
 	Forwards map[int64]relayEntry `json:"forwards,omitempty"`
 	// Sent lists the ids of mailbox messages the module sent on whose read is not yet acknowledged.
 	Sent []int64 `json:"sent,omitempty"`
+	// Held maps each run's slug and halt key the module took up to what it holds of it, so one halt is taken up once.
+	Held map[string]heldHalt `json:"held,omitempty"`
 }
 
 // originalState is where a forwarded question's original stands in creel.

@@ -64,9 +64,12 @@ const triageRecordLockSuffix = ".lock"
 // triageProfiles are the run profiles a task the triage strand creates may name.
 var triageProfiles = []string{"light", "solid"}
 
+// triageRecipes are the recipes a task the triage strand creates may name.
+var triageRecipes = []string{shedrun.RecipeDarn, shedrun.RecipeMotif}
+
 // triageWrites is the way forward of a triage strand's refusal that names no narrower one.
 const triageWrites = "way forward: make only the triage strand's two writes: " +
-	"a create write that makes one note of the listing a draft darn task with profile light or solid, " +
+	"a create write that makes one note of the listing a draft darn or motif task with profile light or solid, " +
 	"with `lym board merge` folding in other notes of the listing or with `lym board upsert`, " +
 	"or a skip write that sets \"triage_skip\" on a note of the listing that carries none"
 
@@ -74,7 +77,8 @@ const triageWrites = "way forward: make only the triage strand's two writes: " +
 // A board with no triage record reader judges nothing and returns "", which is every board but a triage strand's.
 // On a pass it returns the strand the record names, which may create the task its create write makes.
 // The strand passes only while the record names it, and then only with two writes.
-// A create write makes one note of the listing a draft darn task, and may remove other notes of the listing it folds in.
+// A create write makes one note of the listing a draft darn or motif task.
+// It may remove other notes of the listing it folds in.
 // A skip write sets the triage skip of a note of the listing that carries none.
 // A project order a merge rewrites to name the created task in place of a removed note passes with the create write.
 // renamedFrom is the slug a rename moved, empty for a write that renames none.
@@ -184,7 +188,7 @@ func (b *Board) judgeTriageRemove(record TriageRecord, task Task, createdSlug st
 }
 
 // judgeTriageCreate refuses the create write that makes the listed note prior the task task and folds in removed.
-// It passes a draft darn task of an allowed profile that changes only what a create write may,
+// It passes a draft darn or motif task of an allowed profile that changes only what a create write may,
 // and it keeps out a note that already carries depends_on, since the task would carry it on.
 // Its body, labels, kind, recipe, profile and status may change.
 // Its issues may grow by the removed notes' issues, its priority may be cleared,
@@ -199,9 +203,9 @@ func (b *Board) judgeTriageCreate(prior, task Task, removed []Task) error {
 	if len(prior.DependsOn) > 0 {
 		return b.triageWaitsRefusal(task.Slug, "carries depends_on")
 	}
-	if task.Recipe != shedrun.RecipeDarn || !slices.Contains(triageProfiles, task.Profile) {
+	if !slices.Contains(triageRecipes, task.Recipe) || !slices.Contains(triageProfiles, task.Profile) {
 		return fmt.Errorf("the triage strand %s's task %q must take recipe %s and profile %s, not recipe %q and profile %q; %s",
-			b.strandName, task.Slug, shedrun.RecipeDarn, strings.Join(triageProfiles, " or "), task.Recipe, task.Profile, triageWrites)
+			b.strandName, task.Slug, strings.Join(triageRecipes, " or "), strings.Join(triageProfiles, " or "), task.Recipe, task.Profile, triageWrites)
 	}
 	if !isDraft(task) {
 		return fmt.Errorf("the triage strand %s's task %q must read %s, not %q; way forward: leave the status unset, so the board drafts the task",

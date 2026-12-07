@@ -43,6 +43,8 @@
 // `--hold` with no slug is refused.
 // A hold and the `resume <slug>` that lifts one each record an event in the hub's event record.
 // The event carries the reason given in the verb's optional `--why` flag.
+// `HoldRun` places the same hold for lym itself, with the pause intent recorded, and records no event:
+// its caller records its own.
 //
 // # Bolt hold
 //

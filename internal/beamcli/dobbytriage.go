@@ -74,6 +74,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, chainReads *logger.Epi
 		notes = append(notes, dobbyengine.NoteView{
 			Slug:         task.Slug,
 			Handle:       task.Handle,
+			Title:        task.Title,
 			Created:      task.Created,
 			ParentBeam:   boardengine.ParentBeam(tasks, task.Slug),
 			Labels:       slices.Clone(task.Labels),

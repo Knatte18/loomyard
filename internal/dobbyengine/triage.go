@@ -7,6 +7,7 @@ package dobbyengine
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -48,6 +49,7 @@ type TriageDeps struct {
 type NoteView struct {
 	Slug   string
 	Handle string
+	Title  string
 	// Created is when the note was added to the board.
 	Created time.Time
 	// ParentBeam is the slug of the beam the note belongs to, empty for the prime.
@@ -72,7 +74,7 @@ type NoteView struct {
 // covered reports whether the triage covers note.
 // Its chain must read, it must be no Sketch, hold no outsider's text and stand under no park.
 // It must hold a type label its triage_types names, and its cadence must not be off.
-// Two rules change where the settlement table gives making darn tasks from triaged notes to the orch at the note's level.
+// Two rules change where the settlement table gives bundling triaged notes to lym at the note's level.
 // A note with a TriageSkip is not covered.
 // The type labels that cover it are its triage_types together with bug, enhancement and feature.
 func (note NoteView) covered() bool {
@@ -80,7 +82,7 @@ func (note NoteView) covered() bool {
 		return false
 	}
 	types := note.Triage.Types
-	if stopclass.Decide(stopclass.ActionDarnFromTriage, note.Level, true) == stopclass.VerdictOrch {
+	if stopclass.Decide(stopclass.ActionDarnFromTriage, note.Level, true) == stopclass.VerdictLym {
 		if note.TriageSkip != "" {
 			return false
 		}
@@ -95,12 +97,15 @@ type TriageState struct {
 	Since time.Time `json:"since,omitzero"`
 	// Seen holds the covered notes a posted line listed as new.
 	Seen []string `json:"seen,omitempty"`
-	// Held holds the covered notes the dobby never lists, which wait for the operator or the orch's own sweep.
+	// Held holds the covered notes the dobby never lists, which wait for the operator or a sweep line.
 	Held []string `json:"held,omitempty"`
 	// DueListed holds the covered notes a posted line listed as due.
 	DueListed []string `json:"due_listed,omitempty"`
 	// LineOwed reports that a concluded agent or a listing that started none owes a line while a covered note is fresh.
 	LineOwed bool `json:"line_owed,omitempty"`
+	// SweptAt maps each note a sweep line listed to when its agent started;
+	// a sweep line lists it again once beam.triage_wait_h has passed since.
+	SweptAt map[string]time.Time `json:"swept_at,omitempty"`
 	// LastTick is the last tick the dobby recorded, nil before the first.
 	LastTick *TriageTick `json:"last_tick,omitempty"`
 }
@@ -154,7 +159,7 @@ func recordedTick(notes []NoteView, last *TriageTick) (covered, read []string) {
 }
 
 // advanceTriage applies one tick's reading to memory, ahead of the tick's line.
-// It drops the notes the board no longer holds under the beam from the seen, held and due sets.
+// It drops the notes the board no longer holds under the beam from the seen, held, due and swept sets.
 // It stamps the first triage.
 // It puts in the held set each covered note outside the seen set that the dobby cannot vouch for:
 //
@@ -171,6 +176,7 @@ func advanceTriage(memory *TriageState, reading triageReading) {
 	memory.Seen = slices.DeleteFunc(memory.Seen, gone)
 	memory.Held = slices.DeleteFunc(memory.Held, gone)
 	memory.DueListed = slices.DeleteFunc(memory.DueListed, gone)
+	maps.DeleteFunc(memory.SweptAt, func(slug string, _ time.Time) bool { return gone(slug) })
 
 	first := memory.Since.IsZero()
 	if first {
@@ -224,6 +230,7 @@ func triageLineGoes(fresh []NoteView, owed bool, now time.Time) bool {
 
 // triageStep runs one tick of the dobby's triage over the notes under its own beam.
 // It reads the notes, the dobby's level and beam.yaml, advances the memory, and posts the lines the tick owes.
+// It then starts a triage agent on a sweep line where no triage agent is in flight.
 // It returns the tick's reading, without an End, for the caller to record once the whole tick has ended.
 // A read that fails returns an error and no reading.
 // So does a failed write of the state record.
@@ -251,8 +258,87 @@ func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, err
 	if err != nil {
 		return TriageTick{}, err
 	}
-	d.postTriage(ctx, now, time.Duration(cfg.TriageWaitH)*time.Hour, notes)
+	wait := time.Duration(cfg.TriageWaitH) * time.Hour
+	d.postTriage(ctx, now, wait, notes)
+	d.sweepStep(now, wait, notes)
 	return tick, nil
+}
+
+// decisionNoteTitlePrefix opens the title of a note that records a decision for a task, `Decision for <slug>:`.
+const decisionNoteTitlePrefix = "Decision for "
+
+// sweepStep starts a triage agent on a sweep line over the notes triage did not take, while no triage agent is in flight.
+// The line lists the candidates of the first level, in the order of the levels, that holds any, each marked due.
+// A failure is logged once per episode, and the notes wait for a later tick.
+func (d *daemon) sweepStep(now time.Time, wait time.Duration, notes []NoteView) {
+	if d.deps.Triage.Agent.Shuttle == nil || d.deps.Triage.Agent.Resolve == nil {
+		return
+	}
+	current, _, err := ReadState(d.geom.StatePath)
+	if err != nil {
+		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "read the state record for a sweep line", err)
+		return
+	}
+	if current.TriageAgent != nil {
+		return
+	}
+	candidates := sweepCandidates(notes, current.Triage.SweptAt, wait, now, d.sweepTakes)
+	for _, level := range stopclass.Levels() {
+		atLevel := slices.DeleteFunc(slices.Clone(candidates), func(note NoteView) bool { return note.Level != level })
+		if len(atLevel) == 0 {
+			continue
+		}
+		slugs := make([]string, len(atLevel))
+		for i, note := range atLevel {
+			slugs[i] = note.Slug
+		}
+		if err := d.startTriageAgent(now, level, atLevel, nil, slugs, true); err != nil {
+			stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "start the triage agent on a sweep line", err)
+			return
+		}
+		d.recordEvent(hubevents.KindTriage, "", eventText(sweepLine(atLevel, now)))
+		d.logLine(now, fmt.Sprintf("triage agent started on a sweep line at %s: %d notes", level, len(atLevel)))
+		return
+	}
+}
+
+// sweepTakes reports whether a sweep line takes a note at level:
+// the settlement table's darn-from-note row answers lym there, and a triage agent takes a line there.
+func (d *daemon) sweepTakes(level AutonomyLevel) bool {
+	return lymActs(stopclass.ActionDarnFromNote, level) && d.triageAgentTakes(level)
+}
+
+// sweepCandidates returns the notes of notes a sweep line takes at now, at a level takes answers true for.
+// A note an earlier sweep line listed, in sweptAt, is not taken until wait has passed since.
+// A note is taken only when its chain read and it is no Sketch.
+// It must hold no outsider's text and stand under no park.
+// It must also carry no triage_skip and be no note titled `Decision for <slug>:`.
+// A note triage covers is taken once it has waited wait since its creation, and any other note at once.
+func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.Duration, now time.Time, takes func(AutonomyLevel) bool) []NoteView {
+	var candidates []NoteView
+	for _, note := range notes {
+		swept, listed := sweptAt[note.Slug]
+		switch {
+		case note.ChainUnread, note.Sketch, note.OutsiderText, note.Parked, note.TriageSkip != "",
+			strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note.Level):
+			continue
+		case note.covered() && now.Sub(note.Created) < wait:
+			continue
+		}
+		candidates = append(candidates, note)
+	}
+	return candidates
+}
+
+// sweepLine is the `[dobby triage]` sweep line listing listed, each note marked due.
+// It asks for draft darn or motif tasks and releases none, since lym releases every draft task.
+func sweepLine(listed []NoteView, now time.Time) string {
+	slugs := make([]string, len(listed))
+	for i, note := range listed {
+		slugs[i] = note.Slug
+	}
+	return triageLinePrefix + "sweep of the notes triage did not take, to bundle into draft darn or motif tasks, " +
+		"releasing none, since lym releases every draft task: " + strings.Join(triageItems(listed, nil, slugs, now), "; ")
 }
 
 // runTriage concludes the triage agent the state record holds, whatever hold stands.
@@ -341,7 +427,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 					freshFailed = freshFailed || len(levelFresh) > 0
 					continue
 				}
-				err := d.startTriageAgent(now, level, atLevel, levelFresh, levelDue)
+				err := d.startTriageAgent(now, level, atLevel, levelFresh, levelDue, false)
 				if err == nil {
 					d.recordEvent(hubevents.KindTriage, "", eventText(line))
 					d.logLine(now, fmt.Sprintf("triage agent started at %s: %d notes, %d new, %d due", level, len(atLevel), len(levelFresh), len(levelDue)))
@@ -379,12 +465,12 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 
 // triageLine is the `[dobby triage]` line listing every covered note of level outside the held set.
 // Each note is worded with its handle, slug, labels less its triage types, age and marks, oldest first.
-// The settlement table may give making darn tasks from triaged notes to the orch at level.
-// Then the line asks the orch to bundle and release the notes itself and report; otherwise it asks for proposals.
+// The settlement table may give bundling triaged notes to lym at level, which then releases every draft task.
+// Then the line asks the orch to bundle the notes into draft tasks and release none; otherwise it asks for proposals.
 func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
 	ask := "notes to propose to the operator as darn-task bundles, releasing none until they approve: "
-	if stopclass.Decide(stopclass.ActionDarnFromTriage, level, true) == stopclass.VerdictOrch {
-		ask = "notes to bundle into darn tasks and release yourself, then report: "
+	if stopclass.Decide(stopclass.ActionDarnFromTriage, level, true) == stopclass.VerdictLym {
+		ask = "notes to bundle into draft darn tasks, releasing none, since lym releases every draft task: "
 	}
 	return triageLinePrefix + ask + strings.Join(triageItems(listed, fresh, due, now), "; ")
 }

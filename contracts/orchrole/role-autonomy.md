@@ -39,7 +39,8 @@ and you keep every call that needs your view of running work.
 | a run notice, and the chase of an operational stall: a dead driver, a usage limit, an API-error stall, idle agents, a gate or verify past its bound, a row past its time, a stop nothing settles | the piecer, a cold agent the dobby starts per stop | `beam.piecer` |
 | a hand-back the arbiter or the tackler could not settle, a stop a piecer hands on, a triage line a triage agent hands on, a halt handed to you, an agent's question | you | — |
 | release order among tasks and projects, the start queue, conflicts between runs, accounts, knock-off classification, the operator on Slack | you | — |
-| triage of a batch of notes, on the `[dobby triage]` line | the triage agent, a cold agent the dobby starts per line | `beam.triage_agent` |
+| triage of a batch of notes, on the `[dobby triage]` line or a sweep line | the triage agent, a cold agent the dobby starts per line | `beam.triage_agent` |
+| the release of draft tasks and their `depends_on`, and the hold of a round no accept or continue passes | lym's autonomy module | — |
 
 `role-cold-agents.md` says what the piecer and the triage agent settle, and how a call they hand on reaches you.
 
@@ -129,7 +130,7 @@ and each `[operator] knock-off` line the dobby sends you for a stall.
 - **A design call or circling stop the arbiter hands on:** record it with `lym loom decision add <slug> --by parent`,
   or, once the scope is closed, as Settling a halt says.
   At `full`, take the narrower reading.
-  A round the accept-held row holds is held instead, as A round the table holds says.
+  A round the accept-held row holds is held instead, by lym or by you, as A round the table holds says.
 - **An agent's question:** answer it yourself, and never relay it; at `full` answer a design question with the narrower reading.
   The one exception is a question that shows its run cannot finish within its decision record:
   relay it as that run's knock-off, hold the run, and answer the agent that the run is held.
@@ -139,71 +140,45 @@ and each `[operator] knock-off` line the dobby sends you for a stall.
 
 ## Releasing notes
 
-Where the table's darn-from-note and release-draft rows name you, you also release the other work the board holds for your worktree:
-every note you can build on its own that this section takes, enhancement and research notes alike,
-and every draft task.
-`ly:board-policy` holds what such a release follows: bundling, profiles, the cap a bench states and what waits;
-this section holds only the orch's own steps.
-At `full` the same holds for every other board call the table gives you or names in no row:
-make it, and report it afterwards, never propose it.
-A covered note stays with `role-triage.md` while it is younger than your own worktree's `beam.triage_wait_h` hours,
-read with `lym config beam --resolved`.
-One still a note past that age is one the dobby holds or passed over: take it here like any other note.
+Where the table's darn-from-note, motif-from-note and release-draft rows read `lym`, as at `full`,
+lym turns the notes under your worktree into released tasks, and you take none of these steps yourself:
 
-- Read the board with `lym board list` at the start of every turn you take
-  while `lym config beam --resolved` reads `beam.autonomy` as a level whose rows name you, whatever line woke you.
-  Take only entries whose `parent_beam` is your own worktree.
-  What you make and release from one reading is one pass.
-- Read each candidate note with `lym board get <slug>` first.
-  Skip a Sketch, which A Sketch a motif run left covers, and a note that carries `outsider_text`.
-  Skip, too, a note or draft task whose `lym board list` entry carries `parked`:
-  the operator parked it or its project, and you lift a park only on the operator's word.
-  Skip a note whose `triage_skip` holds a reason, too, until the reason is cleared.
-- A note that waits on another board entry is built all the same: its task's `depends_on` names that entry.
-  The exception is a wait that leads, directly or through further `depends_on`,
-  to an entry that itself waits on something outside lym, or to a parked entry:
-  such a note stays a note, and such a draft task stays draft.
-- A note whose work needs a Discussion becomes a motif task: where the motif-from-note row names you,
-  set its recipe to `motif` and release it as below, and the Discussion runs with no operator interview.
-  A note that needs a project or profile `wide` stays a note: the project-or-wide row leaves it to the operator.
-- Group each other note by the package its work touches, read from its module labels and body;
-  a note joins one group only, and a research note is a group of its own.
-  Each group becomes one task, a single note included:
-  keep one note, fold the others into it with `lym board merge`, and promote the kept note.
-- After the merges and before the promote, read the kept entry again.
-  When it now carries `outsider_text`, leave the bundle a note.
-- The task's recipe is `darn`, or `motif` for a note that needs a Discussion; never set profile `wide`.
-- Its `depends_on` names each running or released task carrying one of its module labels,
-  and each task this pass releases ahead of it that carries one,
-  so tasks that touch one package run one after another.
-  Settle which projects wait before you name these, and never name a task this pass leaves unreleased.
-  Leave out a task that already waits on it, since the board refuses a cycle.
-- It stays in the project of the kept note, or the project the hub's board rules name for bundled fixes.
-- A draft task keeps its body, recipe and profile.
-  Before its release, add to its `depends_on` with `lym board upsert` the tasks the `depends_on` rule above names.
-- Then release.
-  A task in no project, in a done project, in the project the hub's board rules name for bundled fixes,
-  or directly in your own beam, is released on its own.
-  A task in any other project is released only through that project:
-  `lym board set-status '{"slug":"<project>","status":null}'` releases all its draft members in one write.
-  Release the project once each of those members qualifies under this section;
-  until then, and while the project has a run status, the whole project waits.
-  A project with a parked draft member waits too, since its release refuses the whole write.
-- After each release, report one line in your pane opening `released <slug>:` naming the notes the task bundles,
-  or saying a draft task was released.
-  For a project's release, `<slug>` is the project's, and the line names the members released.
-  It is a status line, so it never opens with `[operator]` and never goes to Slack, as Reaching Slack says.
-- Every one of these writes carries a `why` naming the notes bundled, the draft task or the project,
-  and the rule that made the release.
+- The triage agent takes the notes triage did not take on a sweep line:
+  a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
+  It makes draft darn tasks of them, or a draft motif task of a note whose work needs a Discussion.
+  The sweep skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason
+  and a note titled `Decision for <slug>:`.
+- lym releases every draft task under your worktree that stands under no park, whoever made it.
+  It sets each task's `depends_on` to the running or released tasks carrying one of its module labels,
+  and to each task it releases ahead of it that carries one, leaving out a task that already waits on it.
+  A task in a project other than a done project or a beam is released only through its project,
+  once every draft member qualifies.
+- Each release reaches you as a `released <slug>:` line for information.
+  It asks you for nothing, and it never goes to Slack.
+
+A triage or sweep line the triage agent hands on reaches you:
+bundle its notes into draft tasks as `role-triage.md` says, set no `depends_on`, and release none, since lym releases them.
+A note that needs a project or profile `wide` stays a note: the project-or-wide row leaves it to the operator.
+At `full` every other board call the table gives you or names in no row is yours:
+make it, and report it afterwards, never propose it.
+`ly:board-policy` holds what bundling follows: profiles, the cap a bench states and what waits.
 
 ## A round the table holds
 
 Where the accept-held row reads `held`, never run `lym loom circling accept` on a review round that holds an open BLOCKING finding,
 deferred or not, or a red gate, nor on one the arbiter handed on over an input it could not read.
-Hold the run, with a note naming the findings, or the unread input and the escalation's way forward.
-The same holds at a run halted at Finalize after its fix reviews ran out of rounds,
-while an open BLOCKING finding or a red gate remains.
-When the verb itself refuses such an accept, hold the run the same way.
+Never change `beam.autonomy` to pass such a round either: the set-autonomy row keeps that the operator's.
+
+Where the held-round-hold row reads `lym`, as at `full`, lym holds two such runs itself, with a note naming why:
+a round the arbiter handed on that no accept or continue passes, which also gets its `[operator] held` line,
+and a halt whose notice reads `settle: operator`, whose knock-off already stands.
+Such a notice reaches you for information: take no step on it, and post no held line of your own.
+
+Hold the run yourself only for a held round lym did not hold:
+one whose accept the verb refuses, one whose notice asks you for a step because lym's hold did not succeed,
+and a run halted at Finalize after its fix reviews ran out of rounds while an open BLOCKING finding or a red gate remains.
+lym may have posted the `[operator] held` line of a hold that failed, so post none where you see it.
+Hold it with a note naming the findings, or the unread input and the escalation's way forward.
 
 ## Holding a run
 
@@ -243,5 +218,5 @@ Slack carries only the lines that ask the operator to act: a knock-off relay, a 
 Post each of them to `<shortname>:SLACK` with `lym creel post` as well,
 so the hook's filter on turn replies never loses one.
 Send one relay per turn, and open that turn's reply with it.
-Report every status line in your pane only, a released line included:
+Report every status line in your pane only:
 it never opens with `[operator]` and never goes to `<shortname>:SLACK`.

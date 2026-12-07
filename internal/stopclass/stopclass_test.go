@@ -143,14 +143,14 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionScopeNote, operator, operator, orch, operator},
 		{stopclass.ActionCancel, operator, operator, operator, operator},
 		{stopclass.ActionHold, orch, orch, orch, orch},
-		{stopclass.ActionDarnFromTriage, operator, operator, orch, operator},
-		{stopclass.ActionDarnFromNote, operator, operator, orch, operator},
-		{stopclass.ActionReleaseDraft, operator, operator, orch, operator},
+		{stopclass.ActionDarnFromTriage, operator, operator, lym, operator},
+		{stopclass.ActionDarnFromNote, operator, operator, lym, operator},
+		{stopclass.ActionReleaseDraft, operator, operator, lym, operator},
 		{stopclass.ActionQueueMove, operator, operator, operator, operator},
 		{stopclass.ActionPromoteSketch, operator, orch, orch, operator},
 		{stopclass.ActionDiscussion, setting, lym, lym, setting},
 		{stopclass.ActionRaddleProposal, setting, lym, lym, setting},
-		{stopclass.ActionMotifFromNote, operator, operator, orch, operator},
+		{stopclass.ActionMotifFromNote, operator, operator, lym, operator},
 		{stopclass.ActionProjectOrWide, operator, operator, operator, operator},
 		{stopclass.ActionProfileOrProject, operator, operator, operator, operator},
 		{stopclass.ActionSetAutonomy, operator, operator, operator, operator},
@@ -179,6 +179,8 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionTriageAgentDarn, none, none, lym, none},
 		{stopclass.ActionTriageAgentSkip, none, none, lym, none},
 		{stopclass.ActionAutonomyRoute, none, lym, lym, lym},
+		{stopclass.ActionTidyRemoveNote, operator, operator, lym, operator},
+		{stopclass.ActionHeldRoundHold, none, none, lym, none},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.action), func(t *testing.T) {

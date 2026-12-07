@@ -9,7 +9,7 @@ A rule under "This repository's instructions" at the end of this skill is this h
 - One finding per note, as what was seen plus the idea, never appended to a note about something else.
 - A finding that repeats an existing note, or corrects its subject, goes into that note;
   any other is its own note, even when its work overlaps another entry.
-  Notes are bundled only by the operator's promotion into a task, or by the orch under full autonomy (Tasks).
+  Notes are bundled only by the operator's promotion into a task, or under full autonomy (Tasks).
 - A note waiting for another entry, such as a running task, names it in `depends_on` with `lym board set-deps`;
   the promoted task keeps it.
 - Never file a note whose work is to record a case from a live session or to replace a rebuilt stand-in with a recording.
@@ -21,19 +21,20 @@ A rule under "This repository's instructions" at the end of this skill is this h
 - Every entry, an imported issue included, carries its type label and the labels of the modules it touches.
 - Set a priority only when the operator names one.
 - Keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,
-  and change the board only once the operator decides, bar the orch's full-autonomy releases (Tasks).
+  and change the board only once the operator decides, bar lym's full-autonomy bundling and release (Tasks).
 
 ## Tasks
 
 - The operator decides which notes become tasks and when a task is released:
   propose the bundle and its release, and merge, promote or release only once the operator approves it.
   The orch's exceptions, per its autonomy file:
-  - Under full, it bundles every note it can build on its own into darn tasks by package,
-    whether a `[dobby triage]` line covers the note or not,
-    releases them and every draft task with no proposal or approval, and reports each release afterwards.
-    Only what waits on something outside lym waits, such as another machine, a credential or the operator's own trial,
-    or what else those rules hold back.
-    It also makes a motif task from a note that needs a Discussion.
+  - Under full, the triage agent bundles notes into draft darn tasks by package,
+    or a draft motif task for a note that needs a Discussion,
+    and lym sets every draft task's `depends_on` and releases it, with no proposal or approval.
+    The orch bundles into draft tasks only the notes of a line the triage agent hands on,
+    sets no `depends_on` and releases none.
+    A note that waits on something outside lym, such as another machine, a credential or the operator's own trial,
+    stays a note.
   - Under halts or full, it promotes a motif run's Sketch, which releases its raddle run.
   - Below full, a `[dobby triage]` line asks it to propose bundles of the line's notes for the operator to approve.
 - A question is never a go-ahead.
@@ -61,7 +62,7 @@ A rule under "This repository's instructions" at the end of this skill is this h
   It states who runs each trial program from which directory, the writer from its pane or the operator from a host shell;
   each standing rule of the writer's it lifts for them, such as where scratch files go or no processes from the shell,
   the writer keeping every other rule and shell guard; and any program run with `TMUX` removed from its environment.
-  Under full autonomy the orch releases one whose body states that cap without approval.
+  Under full autonomy one whose body states that cap is released without approval.
 - An entry that measures a `lym` verb its own change alters, such as the cost of a `lym gate test` call,
   plans only its before figures in its run:
   the installed `lym` runs the old code until the change lands and is installed,

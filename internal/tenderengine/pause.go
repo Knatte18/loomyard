@@ -60,11 +60,23 @@ type PauseRequest struct {
 // holdNeedsSlugRefusal is the refusal of a hold that names no run.
 var holdNeedsSlugRefusal = errors.New(`pause: a hold holds one run and names no slug; way forward: run "lym tender pause <slug> --hold <reason>" naming the run to hold`)
 
+// ErrRunOwnedElsewhere matches, through errors.Is, a refusal because another machine owns the run.
+var ErrRunOwnedElsewhere = errors.New("tenderengine: another machine owns the run")
+
+// ownerRefusal carries a refusal's text and matches ErrRunOwnedElsewhere.
+type ownerRefusal struct{ text string }
+
+// Error implements error.
+func (r ownerRefusal) Error() string { return r.text }
+
+// Is reports whether target is ErrRunOwnedElsewhere.
+func (r ownerRefusal) Is(target error) bool { return target == ErrRunOwnedElsewhere }
+
 // OwnerRefusal is the refusal of a pause of slug that machine owner owns.
 // subject is the adopt subject that takes the run over.
 func OwnerRefusal(slug, owner, subject string) error {
-	return fmt.Errorf("pause: %s is owned by machine %s; way forward: run \"lym tender pause %s\" on %s, or \"lym adopt %s\" on this machine first",
-		slug, owner, slug, owner, subject)
+	return ownerRefusal{fmt.Sprintf("pause: %s is owned by machine %s; way forward: run \"lym tender pause %s\" on %s, or \"lym adopt %s\" on this machine first",
+		slug, owner, slug, owner, subject)}
 }
 
 // PauseReport is what a pause did and what it left held.

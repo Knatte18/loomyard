@@ -30,7 +30,7 @@ import (
 // TestHubIntakeDeps_ReadsTheBoard drives the intake and triage seams of a prime set to full, over a hub with one beam.
 // The board it reads holds every kind of entry.
 // triageNotes lists every open note, whatever its labels.
-// Each comes with the beam it belongs to, its labels, and its chain's level and triage settings.
+// Each comes with its title, the beam it belongs to, its labels, and its chain's level and triage settings.
 // A setting is inherited from the prime, set on the note, or unread for a value a key does not take.
 // An imported outsider issue's note carries its outsider mark.
 // EntriesCreated names every entry.
@@ -117,12 +117,12 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	slices.SortFunc(notes, func(a, b dobbyengine.NoteView) int { return strings.Compare(a.Slug, b.Slug) })
 	template := dobbyengine.TriageSetting{Cadence: "batch", Types: []string{"bug"}, BatchMin: 60, BatchCount: 10}
 	want := []dobbyengine.NoteView{
-		{Slug: "bad-level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, ChainUnread: true},
-		{Slug: "beam-note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
-		{Slug: "idea-note", Labels: []string{"enhancement"}, Level: dobbyengine.AutonomyFull, Triage: template},
-		{Slug: "inherits-full", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
-		{Slug: "on-bug", Labels: []string{"bug"}, Level: dobbyengine.AutonomyHalts, Triage: template},
-		{Slug: "outsider-bug", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, OutsiderText: true, Triage: template},
+		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, ChainUnread: true},
+		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
+		{Slug: "idea-note", Title: "Idea note", Labels: []string{"enhancement"}, Level: dobbyengine.AutonomyFull, Triage: template},
+		{Slug: "inherits-full", Title: "Inherits full", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
+		{Slug: "on-bug", Title: "On bug", Labels: []string{"bug"}, Level: dobbyengine.AutonomyHalts, Triage: template},
+		{Slug: "outsider-bug", Title: "Outsider report", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, OutsiderText: true, Triage: template},
 	}
 	// The creation time is the board's own, checked against EntriesCreated below;
 	// the handle is the board's own and goes unchecked.

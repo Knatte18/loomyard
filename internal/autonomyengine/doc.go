@@ -26,6 +26,26 @@
 // An original that is settled, moved to the orch or gone takes no reply, and the answer is dropped.
 // Only the instruction is the module's text: a quoted message and a relayed answer are data under it.
 //
+// Tick also releases the draft tasks under the module's worktree where the release-draft row gives lym the release.
+// It skips a parked draft.
+// A task of a project other than a done project or a beam goes only through its project.
+// The project goes once every draft member qualifies.
+// Before each release it writes the task's depends_on.
+// That adds every task sharing one of its module labels that runs or stands released.
+// It also adds each such task the tick releases ahead of it, and leaves out one that already waits on it.
+// It reads the board again before it writes, so an edge added meanwhile stays and a parked or started draft waits.
+// It drops a release the board refuses, and mails the orch one `released` line per release.
+//
+// A run post, question or run notice that carries a halt stamp may hold its run.
+// It does so only where the held-round-hold row gives lym the hold at the run's level.
+// A halt stamped `settle: operator` holds the run with nothing more posted.
+// A review or budget escalation whose round Deps.HeldRound reads as held holds the run.
+// One `[operator] held <slug>:` line then goes to Slack.
+// The relay record keeps each held halt, so one halt is taken up once.
+// A hold or held line that fails stays owed, and Tick retries it.
+// A hold refused because another machine owns the run is not retried.
+// Once the hold succeeded the orch gets a post or notice of the halt for information.
+//
 // The package declares the module's sender, its directory, its tick record and its relay record.
 //
 // Sender names the module's program.

@@ -946,7 +946,7 @@ User-facing modules each get one `lym <module>` namespace:
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer.
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
-  at `full` the line asks the orch to bundle them into darn tasks and release them itself, and below it to propose the bundles.
+  at `full` the line asks for draft tasks, which lym releases, and below it the orch proposes the bundles.
   At `full` the triage also covers enhancement and feature notes, and leaves out a note whose `triage_skip` holds a reason.
   At `full` the line goes to a triage agent in place of the orch, which gets only what the agent hands on, as the Autonomy section says.
   A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
@@ -2244,7 +2244,7 @@ Four per-task settings, read up a note's board chain as `beam.autonomy` is, deci
 At `full` autonomy triage also covers bug, enhancement and feature notes, whatever `beam.triage_types` holds.
 It leaves out a note whose `triage_skip` holds a reason.
 
-The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note due, and the orch's own value is the age past which it takes a covered note it still finds.
+The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note due, and past which a sweep line takes it.
 
 The hand-backs, chases, run notices, landing notices and lym settles a dobby sends its orch each carry an event class:
 `hand-back`, `chase`, `run-notice`, `landing` or `lym-settle`.
@@ -2280,15 +2280,28 @@ while it runs, a further line at `full` waits and its notes stay fresh.
 Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at each start,
 and `beam.triage_agent_timeout_min`, 20 by default, bounds its run.
 The settlement table's triage-agent rows open its two board writes:
-it bundles the line's notes into draft darn tasks, setting no `depends_on` and releasing none,
-and sets `triage_skip` on a note it leaves out.
+it bundles the line's notes into draft darn tasks, or a draft motif task for a note that needs a Discussion,
+setting no `depends_on` and releasing none, and sets `triage_skip` on a note it leaves out.
+While no triage agent is in flight, the dobby also starts one on a sweep line over the notes triage did not take:
+a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
+A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
+and a note titled `Decision for <slug>:`.
+A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
 The board's guard holds its strand to those two writes over the notes of its record, `.lym/beam/triage.json`,
 which the dobby writes at the start and removes at the conclusion.
 A settled line records a `lym-settle` event whose actor is the triage agent, batched as `beam.orch_wake_batched` decides at the line's level,
 or else posted as a `[dobby triage-agent]` line.
 An escalate, an unreadable report and the deadline hand the line on to the orch, rendered again over the notes still covered,
 ending with the tasks the agent made, the notes it removed and its question or reason; it is posted until it posts.
-The orch's Releasing notes pass sets each draft task's `depends_on` and releases it, and the agent's board writes reach `digest.md`.
+The agent's board writes reach `digest.md`.
+
+At `full`, each dobby's autonomy module releases every draft task under its worktree that stands under no park.
+It sets each task's `depends_on` to the running or released tasks sharing one of its module labels,
+and releases a task of a project other than a done project or a beam only through its project, once every draft member qualifies.
+It mails the orch one `released <slug>:` line per release, for information.
+The module also holds a run, with `lym tender pause --hold`, over a review round no accept or continue passes,
+posting one `[operator] held <slug>:` line to Slack, and over a halt stamped `settle: operator`, whose knock-off already stands.
+The board-tidy agent removes a note whose whole work a landed task's commit already did, with a why naming the commit.
 
 The settlement table in `internal/stopclass` decides, per stop class or action and level, who settles the stop or takes the action.
 Go branches ask it through `stopclass.Settle` and `stopclass.Decide`, and `orchengine.AutonomyTable` renders its action rows.
@@ -2311,14 +2324,14 @@ it reports the call afterwards and never proposes it.
 | file a scope change as a board note and let the run finish | operator | operator | orch |
 | give a run up with `lym batten cancel` | operator | operator | operator |
 | hold a run with `lym tender pause --hold` | orch | orch | orch |
-| make and release a darn task from triaged notes | operator | operator | orch |
-| make and release a darn task from any other note it can build alone | operator | operator | orch |
-| release a draft task | operator | operator | orch |
+| hand triaged notes to the triage agent, to bundle into a darn task | operator | operator | lym |
+| hand a note triage did not take to the triage agent, to bundle into a darn task | operator | operator | lym |
+| release a draft task | operator | operator | lym |
 | move a task in the start queue | operator | operator | operator |
 | promote a motif run's Sketch to its raddle run | operator | orch | orch |
 | run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym |
 | file a raddle proposal at Raddle-Write; loom.raddle.auto_approve decides at the level off | setting: loom.raddle.auto_approve | lym | lym |
-| make and release a motif task from a note that needs a Discussion | operator | operator | orch |
+| hand a note that needs a Discussion to the triage agent, to bundle into a motif task | operator | operator | lym |
 | make a project, or set profile `wide` | operator | operator | operator |
 | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy or a triage key (beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count) | operator | operator | operator |
 | set beam.autonomy, in a worktree's beam.yaml or a task's `run_settings` | operator | operator | operator |
@@ -2344,9 +2357,11 @@ it reports the call afterwards and never proposes it.
 | a piecer moves a run back onto a row with `lym loom goto` | none | none | lym |
 | a piecer holds a run with `lym tender pause --hold` | none | none | lym |
 | start a cold triage agent for a `[dobby triage]` line in place of the orch; what it cannot settle goes on to the orch | none | none | lym |
-| a triage agent makes draft darn tasks from its line's notes, releasing none | none | none | lym |
+| a triage agent makes draft darn or motif tasks from its line's notes, releasing none | none | none | lym |
 | a triage agent sets `triage_skip` with its reason on a note of its line | none | none | lym |
 | route a run's post or a dobby line to the autonomy module of the run's dobby, which mails the orch the item's instruction | none | lym | lym |
+| the board-tidy agent removes a note whose work a landed task's commit already did, with a why naming the commit | operator | operator | lym |
+| hold a run with `lym tender pause --hold` over a round no accept or continue passes, or a halt that reads `settle: operator` | none | none | lym |
 <!-- /lym:autonomy-table -->
 
 ## Execution stack (orchestration layers)

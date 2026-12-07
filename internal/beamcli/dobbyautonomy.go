@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -21,7 +24,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchroute"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/tendercli"
+	"github.com/Knatte18/loomyard/internal/tenderengine"
 )
 
 // dobbyAutonomy builds the autonomy module of the dobby of geom, whose worktree is worktree, over the hub of prime.
@@ -68,7 +76,56 @@ func dobbyAutonomy(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, 
 			}
 			recordFailures.Recover(sender, "beamcli: the autonomy module's events record again", "sender", sender)
 		},
+		Board: moduleBoard(prime, worktree, geom.BoardDir, sender),
+		Beam:  geom.Slug,
+		Hold: func(slug, note string) error {
+			err := tendercli.HoldRun(prime, slug, note)
+			if errors.Is(err, tenderengine.ErrRunOwnedElsewhere) {
+				return fmt.Errorf("%w: %w", autonomyengine.ErrRunOwnedElsewhere, err)
+			}
+			return err
+		},
+		Slack:     slackProgramPost(prime, worktree, geom.Slug),
+		HeldRound: heldRoundReading(prime, autonomy),
 	}), nil
+}
+
+// heldRoundReading returns a read of the review round the run slug's pair awaits at, as arbiterstop.RoundHeld judges it.
+// A run not awaiting, or awaiting at no escalated round, reads as not held.
+// An escalation record that does not read is an error, so a failed read holds no run.
+func heldRoundReading(prime *lymcwd.Location, autonomy *runAutonomyStamps) func(slug string) (string, bool, error) {
+	return func(slug string) (string, bool, error) {
+		pair, err := pairLocation(prime, slug)
+		if err != nil {
+			return "", false, err
+		}
+		status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID))
+		if err != nil || !found || status.State != shedengine.StateAwaiting {
+			return "", false, err
+		}
+		facts, found, err := arbiterstop.NewReaders(pair).EscalationFacts(status.CurrentProducer)
+		if err != nil || !found {
+			return "", false, err
+		}
+		note, held := arbiterstop.RoundHeld(autonomy.level(slug), facts)
+		return note, held, nil
+	}
+}
+
+// moduleBoard returns an opener of the hub's board at boardDir for the autonomy module signed as sender.
+// The board config is read from worktree's layers at each open, so a changed label vocabulary reaches the next tick.
+func moduleBoard(prime, worktree *lymcwd.Location, boardDir, sender string) func() (*boardengine.Board, boardengine.Vocabulary, error) {
+	return func() (*boardengine.Board, boardengine.Vocabulary, error) {
+		cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(worktree), "board")
+		if err != nil {
+			return nil, boardengine.Vocabulary{}, err
+		}
+		cfg.Path = boardDir
+		cfg.ParentOf = func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }
+		cfg = boardengine.ApplySkipEnv(cfg)
+		cfg.StrandName = sender
+		return boardengine.New(cfg), cfg.Vocabulary(), nil
+	}
 }
 
 // lastListedRunSlugs returns a lister of the slugs of the runs runs lists.

@@ -94,12 +94,16 @@ type instruction struct {
 
 // instructionOf picks the stencils for an item of kind whose row answered verdict.
 // A kind no row covers, and any verdict that gives the orch no step, pick the information frame.
+// An item whose row answers lym reaches the orch only as what lym's own taker handed on, such as a triage agent's line,
+// so it picks the orch frame.
 func instructionOf(kind Kind, verdict stopclass.Verdict, covered bool) instruction {
 	label := infoLabel
 	if covered {
 		switch verdict {
 		case stopclass.VerdictOrch, stopclass.VerdictOperator, stopclass.VerdictHeld:
 			label = string(verdict)
+		case stopclass.VerdictLym:
+			label = string(stopclass.VerdictOrch)
 		}
 	}
 	return instruction{

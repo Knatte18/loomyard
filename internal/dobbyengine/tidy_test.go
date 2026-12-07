@@ -306,7 +306,7 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		reportPath := h.state().Tidy.ReportPath
 		h.step()
 		h.step()
-		want := "board tidy after 5 landings: report " + reportPath + "; put each removal or scope change to the operator"
+		want := "board tidy after 5 landings: report " + reportPath + "; put each removal or scope change the report lists to the operator"
 		if !slices.Equal(h.notices, []string{want}) {
 			t.Errorf("notices = %q; want the one %q", h.notices, want)
 		}

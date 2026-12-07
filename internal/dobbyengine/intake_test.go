@@ -603,7 +603,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 			byLevel[post.level] = post
 		}
 		full, halts := byLevel[AutonomyFull], byLevel[AutonomyHalts]
-		if len(byLevel) != 2 || !lists(full, "at-full") || lists(full, "at-halts") || !strings.Contains(full.line, "release yourself") ||
+		if len(byLevel) != 2 || !lists(full, "at-full") || lists(full, "at-halts") || !strings.Contains(full.line, "since lym releases") ||
 			!lists(halts, "at-halts") || lists(halts, "at-full") || !strings.Contains(halts.line, "propose") {
 			t.Errorf("triage lines by level = %+v; want a full line releasing at-full and a halts line proposing at-halts", byLevel)
 		}

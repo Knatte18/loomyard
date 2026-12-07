@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -53,6 +54,20 @@ type Deps struct {
 	// Record appends a hub event.
 	// Nil records none.
 	Record func(hubevents.Draft)
+	// Board opens the hub's board, its writes signed as Sender, with the board's label vocabulary.
+	// The module releases draft tasks through it; nil releases none.
+	Board func() (*boardengine.Board, boardengine.Vocabulary, error)
+	// Beam is the slug of the dobby's beam, empty for the prime's dobby; the module releases only the draft tasks under it.
+	Beam string
+	// Hold holds the run slug with a hold whose reason is note, as `lym tender pause --hold` does.
+	// Nil holds no run.
+	// A hold refused because another machine owns the run returns an error wrapping ErrRunOwnedElsewhere.
+	Hold func(slug, note string) error
+	// Slack posts one line to the hub's Slack program; nil posts none.
+	Slack func(ctx context.Context, line string) error
+	// HeldRound reads the review round the run slug awaits at.
+	// It reports whether no accept or continue passes the round, with the hold note naming why.
+	HeldRound func(slug string) (note string, held bool, err error)
 }
 
 // Module is the autonomy module of one dobby.
@@ -63,11 +78,13 @@ type Module struct {
 	mu sync.Mutex
 	// failing holds the steps whose last run failed, so a step logs its failure once per episode.
 	failing map[string]bool
+	// refusedReleases maps the slug of each release the board last refused to the refusal, so a refusal is recorded once.
+	refusedReleases map[string]string
 }
 
 // New builds the module over deps and reads nothing.
 func New(deps Deps) *Module {
-	return &Module{deps: deps, failing: map[string]bool{}}
+	return &Module{deps: deps, failing: map[string]bool{}, refusedReleases: map[string]string{}}
 }
 
 // Hand takes one line the dobby would mail the orch.
@@ -109,15 +126,18 @@ func (m *Module) Hand(ctx context.Context, item Item) error {
 // dispatch mails orch one line naming the forward file of item and records a hub event for it.
 // The row of the item's kind at the item's level picks the instruction; a kind no row covers gets the information one.
 // A question goes out as a question and enters the relay record; any other item carries its topic.
+// A post or notice whose run the module holds for a held round gets the information instruction.
+// A question keeps its row's instruction, since its asker still waits for the answer.
 // Every forward carries the item's run, or its slug when the item's tags name none, so a run's teardown can drop it.
-func (m *Module) dispatch(_ context.Context, item Item, orch string) error {
+func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
+	held := m.holdHeldRound(ctx, item) && item.Kind != KindQuestion
 	verdict := stopclass.VerdictNone
 	row, covered := rowOf(item.Kind)
 	if covered {
 		level, read := m.deps.Level(item.Slug)
 		verdict = stopclass.Decide(row, level, read)
 	}
-	in := instructionOf(item.Kind, verdict, covered)
+	in := instructionOf(item.Kind, verdict, covered && !held)
 	path, err := writeForward(m.deps.StencilsDir, m.deps.Paths, item, in)
 	if err != nil {
 		return fmt.Errorf("write the forward file of the %s item of %q: %w", item.Kind, item.Slug, err)

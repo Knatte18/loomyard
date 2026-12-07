@@ -238,6 +238,30 @@ func PausePair(location *lymcwd.Location, slug string) error {
 	return err
 }
 
+// HoldRun holds the run of slug in the hub location belongs to, with a hold entry whose reason is reason.
+// It is for lym holding a run on its own, as `lym tender pause <slug> --hold <reason>` does.
+// A run another machine owns is refused naming that machine, and a slug whose entry already stands gets the reason.
+// An error means no hold entry was written: a later failure is logged and the hold stands,
+// so a caller that retries on an error never holds again a run that was resumed.
+func HoldRun(location *lymcwd.Location, slug, reason string) error {
+	deps, _, err := HubDeps(location, os.Getenv(agentname.StrandNameEnv))
+	if err != nil {
+		return err
+	}
+	intents, err := hubRunIntents(location, slug)
+	if err != nil {
+		return err
+	}
+	report, err := tenderengine.Pause(deps, tenderengine.PauseRequest{
+		Slug: slug, Grace: pauseGrace, HoldReason: reason, Owner: intents.Owner, Record: intents.Record,
+	})
+	if err != nil && !report.PausedAt.IsZero() {
+		logger.Warn("tendercli: the hold entry stands, but the pause did not finish", "slug", slug, "error", err)
+		return nil
+	}
+	return err
+}
+
 // ReviveStalled gives the revive line to the sessions of the pair slug that are stalled on an API error.
 // It goes through the conditioned send.
 // It returns an error when the revive sent nothing and a session refused or did not land the line,
