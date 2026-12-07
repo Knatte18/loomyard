@@ -1,0 +1,10 @@
+fact	value
+files read	4818
+lines read	4072389
+lines skipped as unfinished	21
+lines skipped as unparsable	1
+successful landlock_restrict_self calls	2
+thread groups in domain area	3876
+thread groups in domain outside	122
+thread groups in domain session	0
+thread groups seen	3998

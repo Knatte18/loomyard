@@ -408,6 +408,7 @@ type leaseRun struct {
 }
 
 // startLeaseRun leases one slot and runs line on the farm over the prime's tree, writing its output to output.
+// The lease is released once the run ends, so the farm holds its slot no longer.
 // The returned channel yields how the run ended.
 func (r *farmRig) startLeaseRun(t *testing.T, line string, output io.Writer) <-chan leaseRun {
 	t.Helper()
@@ -426,6 +427,10 @@ func (r *farmRig) startLeaseRun(t *testing.T, line string, output io.Writer) <-c
 		// The request names no base tree, so the whole worktree is sent.
 		sendWhole := func(w io.Writer) error { return worktreeTree{root: r.prime}.Write(w, treeDelta{}) }
 		result, finished, err := lease.Run(ctx, request, sendWhole, output)
+		// A run that ended with a result leaves the lease held.
+		if releaseErr := lease.Release(); err == nil {
+			err = releaseErr
+		}
 		ended <- leaseRun{result, finished, err}
 	}()
 	return ended
