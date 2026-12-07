@@ -27,9 +27,14 @@
 // It is the install the interpreter `uv python find` prints resolves into.
 // Its version is the interpreter's, `+uv` and uv's, so a change of either provisions again.
 // An interpreter outside that directory, such as a system Python, is no toolchain a farm can be sent.
+// A node-dist toolchain is the official Node.js distribution two levels above the node program on PATH, resolved.
+// Its version is what `node --version` prints.
+// A root of /usr or /usr/local, a root not laid out as the official tarball, or a version manager's shim is none.
+// The read then names an official Node tarball, nvm or fnm as the way forward.
 // When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
 // A .NET distribution travels with that one SDK of its sdk directory's SDKs.
 // A CPython install travels with the uv on this machine's PATH in its bin directory.
+// A Node distribution travels with bin/node, bin/npm, bin/npx and npm's package alone.
 // Every symbolic link in it is resolved, so a link's target content travels under the link's name.
 // The farm's answer goes to the state record.
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.

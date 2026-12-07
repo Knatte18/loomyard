@@ -178,7 +178,7 @@ func (c pythonRedFirstCall) keepHeadTestSide(checkout string) (int, error) {
 	row := c.cfg.Language()
 	kept := 0
 	for _, rel := range c.changed {
-		if !isTestSide(row, rel) {
+		if !(pythonimpact.Reader{}).TestSide(row, rel) {
 			continue
 		}
 		if err := keepWorkingTreeText(c.root, checkout, rel); err != nil {
@@ -187,18 +187,6 @@ func (c pythonRedFirstCall) keepHeadTestSide(checkout string) (int, error) {
 		kept++
 	}
 	return kept, nil
-}
-
-// isTestSide reports whether rel, a worktree-relative slash path, belongs to the tests rather than the code they test.
-// It does when row names it a test file, when it is a conftest file, or when it lies under a test directory of row.
-// A test directory is one whose name ends in one of row's test directory suffixes, and every file under it counts.
-func isTestSide(row langtable.Row, rel string) bool {
-	if row.IsTestFile(rel) || path.Base(rel) == pythonimpact.ConftestName {
-		return true
-	}
-	return slices.ContainsFunc(strings.Split(path.Dir(rel), "/"), func(dir string) bool {
-		return slices.ContainsFunc(row.Plan.TestFiles.DirSuffixes, func(suffix string) bool { return strings.HasSuffix(dir, suffix) })
-	})
 }
 
 // linkVirtualEnvironments links into checkout the virtual environments of the worktree root and of tiers' directories.

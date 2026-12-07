@@ -84,7 +84,7 @@ func TestDeriveDiff(t *testing.T) {
 				base = tt.base
 			}
 
-			got, err := DeriveDiff(context.Background(), worktree, treeDir, base, isMarkdown)
+			got, err := DeriveDiff(context.Background(), worktree, treeDir, base, pythonRow, isMarkdown)
 			if err != nil {
 				t.Fatalf("DeriveDiff() error = %v; want nil", err)
 			}

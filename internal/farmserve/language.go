@@ -38,6 +38,7 @@ var serverToolchains = map[langtable.ToolchainKind]serverToolchain{
 	langtable.ToolchainGoEnv:     goEnvToolchain{},
 	langtable.ToolchainDotnetSDK: dotnetSDKToolchain{},
 	langtable.ToolchainUVPython:  uvPythonToolchain{},
+	langtable.ToolchainNodeDist:  nodeDistToolchain{},
 }
 
 // serverDependencies is what the farm keeps and sets for one dependency kind.

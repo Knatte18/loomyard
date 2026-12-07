@@ -116,7 +116,7 @@ func TestDeriveChanges(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			worktree := plankit.Repo(t, pyTree())
-			got := deriveChanges(worktree, treeDir, tt.changed, isMarkdown)
+			got := deriveChanges(worktree, treeDir, tt.changed, pythonRow, isMarkdown)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("deriveChanges(%q) mismatch (-want +got):\n%s", tt.changed, diff)
 			}
@@ -186,7 +186,7 @@ func TestDeriveCards(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := DeriveCards(context.Background(), worktree, treeDir, tt.seeds, isMarkdown)
+			got, err := DeriveCards(context.Background(), worktree, treeDir, tt.seeds, pythonRow, isMarkdown)
 			if err != nil {
 				t.Fatalf("DeriveCards(%+v) error = %v; want nil", tt.seeds, err)
 			}

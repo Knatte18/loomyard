@@ -40,6 +40,7 @@ var hubToolchains = map[langtable.ToolchainKind]hubToolchain{
 	langtable.ToolchainGoEnv:     goEnvToolchain{},
 	langtable.ToolchainDotnetSDK: dotnetSDKToolchain{},
 	langtable.ToolchainUVPython:  uvPythonToolchain{},
+	langtable.ToolchainNodeDist:  nodeDistToolchain{},
 }
 
 // hubDependencies is what the hub reads and sends of one dependency kind.

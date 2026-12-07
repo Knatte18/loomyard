@@ -1,6 +1,6 @@
 // Package pythonimpact derives the pytest test files that a `lym gate test` run over a Python tier must cover.
 // It serves the `python` scoper, is told absolute paths and resolves no cwd.
-// The derivation starts from a diff's changed files, or from the files and modules a plan's cards seed.
+// Reader is Python's import reader, through which `importimpact` derives a diff's or a plan's test files.
 // ChangedTests names the test functions a diff adds or changes, which red-first runs on the diff's base by node id.
 //
 // It reads Python source itself, with no interpreter, and reads no pytest configuration.
@@ -19,33 +19,17 @@
 // The files matched are the scanned ones and the changed `.py` paths the working tree no longer holds.
 // So a file that still imports a deleted or renamed module names its old path.
 //
-// The closure starts from the changed `.py` files.
-// It adds every scanned file that imports a file in it, until nothing changes.
-// A test file is a `.py` file named `test_*.py` or `*_test.py`, pytest's default.
-// A test file in the closure is selected.
+// A test file is one the python row's test-file name patterns name: pytest's default `test_*.py` and `*_test.py`.
 // A `conftest.py` in the closure selects every test file in its directory and below.
+// Beside the row's tool paths, the derivation drops a `.pyc` file and a path under a directory holding `pyvenv.cfg`,
+// and the scan skips such a directory.
+// No Python source file forces a whole run of itself; a changed `pyproject.toml` or `uv.lock` does as a non-source path.
+// The test side of a diff, whose working-tree text red-first keeps, is a test file of the row, a `conftest.py`,
+// and every file under a directory whose name ends in one of the row's test directory suffixes.
 //
-// DeriveDiff diffs a base to the working tree, untracked files included.
-// It first drops the paths a Python tool writes.
-// Those are a `.pyc` file and a path under a `.venv`, `__pycache__` or `.pytest_cache` directory.
-// A path under a directory holding `pyvenv.cfg` is one too.
-// It drops the inert paths next, and a change left empty is the empty scope.
-// A non-empty change that selects no test file sets NoTestFile.
-// It returns the Whole scope, with the reason, when:
-// the base is empty or is not an ancestor of HEAD;
-// a changed path is neither inert nor a `.py` file, such as `pyproject.toml` or `uv.lock`;
-// a changed `.py` file lies outside the tier's `dir`;
-// or a git read, the scan or a source read fails.
-// The scan reads the tier's `dir` and skips the tool output directories, `.git`, `_lym`, `.lym` and `.scratch`.
-// Git runs through `impactset` only, and the package spawns nothing else.
-// A cancelled ctx is the one error, checked before each git read.
-//
-// DeriveCards starts the closure from `planparser.CardPythonSeeds` instead, and reads no git.
+// DeriveCards starts the closure from `planparser.CardPythonSeeds`.
 // A seed's file is a changed file; a seed's dotted module names every scanned file an absolute import of it names.
-// It drops an inert seed file, and seeds left empty are the empty scope.
-// It returns the Whole scope, with the reason, when a seed names neither a file nor a module.
-// It does so too when a seed's file is not a `.py` file or lies outside the tier's `dir`.
-// It does so too when a seed's module names no scanned file, or when the scan fails.
+// It returns the Whole scope, with the reason, when a seed's module names no scanned file.
 //
 // ChangedTests reads the changed test files of two trees through readers the caller gives, and reads no git.
 // A test is a function named `test*` at module level or in a class named `Test*`, as pytest collects by default.

@@ -5,9 +5,16 @@ package pythonimpact
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 )
+
+// isTestFile reports whether the slash-separated path names a file pytest collects under its default `python_files`.
+func isTestFile(file string) bool {
+	base := path.Base(file)
+	return path.Ext(base) == ".py" && (strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py"))
+}
 
 // The name prefixes of the functions and classes pytest collects as tests by default.
 const (

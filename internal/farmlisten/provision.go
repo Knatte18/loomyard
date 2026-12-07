@@ -64,6 +64,9 @@ func (p Provision) extraToolchains() []farmwire.Toolchain {
 // It is the install the interpreter `uv python find` prints in dir resolves into.
 // Its version is the interpreter's, `+uv` and uv's, such as 3.12.7+uv0.13.9.
 // An interpreter outside that directory, such as a system Python, fails the read.
+// The node-dist toolchain is the official Node.js distribution two levels above the node program on PATH.
+// Its version is what `node --version` prints.
+// A system node, a version manager's shim or a root not laid out as the official tarball fails the read.
 func CallerToolchain(ctx context.Context, languages langtable.Table, language farmwire.Language, dir string) (farmwire.Toolchain, string, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -177,6 +180,7 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 // writeToolchainRoot writes the distribution of toolchain at root to w as a tar stream of regular files and directories.
 // A .NET distribution travels with the SDK of toolchain's version alone of its sdk directory's SDKs.
 // A uv-managed CPython travels with the uv on this machine's PATH in its bin directory, after the install's own entries.
+// A Node.js distribution travels with node, npm and npx and npm's package alone.
 // Every symbolic link is resolved: its target's content travels under the link's own name.
 // It refuses a link that leads back to a directory it is within, whose stream would never end.
 // It refuses a toolchain of a language that languages gives no farm block.

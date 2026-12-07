@@ -23,7 +23,7 @@ func pythonScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	if form == scopeCard {
 		shares := map[int]tierScope{}
 		for _, group := range groupByDir(cfg, keptTiers(cfg, request)) {
-			derived, err := pythonimpact.DeriveCards(ctx, root, group.dir, seeds, cfg.Inert)
+			derived, err := pythonimpact.DeriveCards(ctx, root, group.dir, seeds, cfg.Language(), cfg.Inert)
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the test files of the cards: %w; way forward: re-run the same command", err)
 			}
@@ -32,7 +32,7 @@ func pythonScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 		return scope{form: form, tiers: shares}, nil
 	}
 	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		derived, err := pythonimpact.DeriveDiff(ctx, root, dir, base, cfg.Inert)
+		derived, err := pythonimpact.DeriveDiff(ctx, root, dir, base, cfg.Language(), cfg.Inert)
 		return pythonShare(dir, derived), err
 	})
 }

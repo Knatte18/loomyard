@@ -3,7 +3,12 @@
 
 package pythonimpact
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/importimpact"
+	"github.com/Knatte18/loomyard/internal/langtable"
+)
 
 // treeDir is the tier directory the shared tree sits under.
 const treeDir = "app"
@@ -54,4 +59,12 @@ var conftestTests = []string{
 // isMarkdown is the inert predicate of the tests: a Markdown file is inert.
 func isMarkdown(rel string) bool {
 	return strings.HasSuffix(rel, ".md")
+}
+
+// pythonRow is the shipped python row, whose files and test-file facts the derivation reads.
+var pythonRow, _ = langtable.Shipped().Lookup("python")
+
+// deriveChanges derives the Scope of changed paths over the files of worktree, with Python's reader.
+func deriveChanges(worktree, dir string, changed []string, row langtable.Row, inert func(rel string) bool) Scope {
+	return importimpact.DeriveChanges(worktree, dir, changed, row, Reader{}, inert)
 }

@@ -105,10 +105,14 @@ const (
 	// ToolchainUVPython is a uv-managed CPython install: the one whose interpreter uv finds in a worktree.
 	// A distribution sent to a farm carries the caller's uv in its bin directory.
 	ToolchainUVPython
+	// ToolchainNodeDist is an official Node.js Linux distribution, laid out as nodejs.org's tarball:
+	// the root two levels above the resolved `node` program.
+	// A distribution sent to a farm keeps `node` and npm alone.
+	ToolchainNodeDist
 )
 
 // toolchainKindNames are the toolchain kinds' names in the table file, indexed by kind.
-var toolchainKindNames = []string{"go-env", "dotnet-sdk", "uv-python"}
+var toolchainKindNames = []string{"go-env", "dotnet-sdk", "uv-python", "node-dist"}
 
 // DependencyKind names the code that finds the dependencies a worktree names, sends them and keeps them on a farm.
 type DependencyKind int
@@ -401,23 +405,32 @@ func (r Row) DeclaresTestFiles() bool {
 // A row that names no pattern reads every path as a test file.
 // A cap built on it then over-covers rather than lets a test edit through.
 func (r Row) IsTestFile(p string) bool {
-	if !r.DeclaresTestFiles() {
-		return true
-	}
-	hasSuffixIn := func(name string, suffixes []string) bool {
-		return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
-	}
-	base := path.Base(p)
-	if hasSuffixIn(base, r.Plan.TestFiles.NameSuffixes) {
+	if !r.DeclaresTestFiles() || r.NamesTestFile(p) {
 		return true
 	}
 	if !slices.Contains(r.Files.SourceExtensions, path.Ext(p)) {
 		return false
 	}
-	if slices.ContainsFunc(r.Plan.TestFiles.NamePrefixes, func(prefix string) bool { return strings.HasPrefix(base, prefix) }) {
+	return slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool { return hasSuffixIn(dir, r.Plan.TestFiles.DirSuffixes) })
+}
+
+// NamesTestFile reports whether the base name of p, a slash-separated path, names a test file of the row's language.
+// It does when the base name ends in a name suffix.
+// It does too when p has one of the row's source extensions and its base name opens with a name prefix.
+// The directories that hold p count for nothing, so a test runner's own name rule reads the same.
+// A row that names no pattern names no file.
+func (r Row) NamesTestFile(p string) bool {
+	base := path.Base(p)
+	if hasSuffixIn(base, r.Plan.TestFiles.NameSuffixes) {
 		return true
 	}
-	return slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool { return hasSuffixIn(dir, r.Plan.TestFiles.DirSuffixes) })
+	return slices.Contains(r.Files.SourceExtensions, path.Ext(p)) &&
+		slices.ContainsFunc(r.Plan.TestFiles.NamePrefixes, func(prefix string) bool { return strings.HasPrefix(base, prefix) })
+}
+
+// hasSuffixIn reports whether name ends in one of suffixes.
+func hasSuffixIn(name string, suffixes []string) bool {
+	return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
 }
 
 // Table is lym's language table, its rows in file order.

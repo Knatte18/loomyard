@@ -37,6 +37,9 @@ Rule: Code that a row cannot say as data sits behind a kind the row names, and a
 - A counter kind is named by a hub's tier, not by a row, whatever row the hub names.
   Its declaration states the results format its tier sets, whether it may keep a test cache,
   and the facts farm placement reads, so tier validation and placement read the declaration and never a kind's name.
+- An import-reading scope kind is a language's import reader in the kind's own package, such as `internal/pythonimpact`.
+  It runs over `internal/importimpact`, which holds the closure every such kind shares.
+  The closure reads the hub's row for the source extensions, tool paths and test-file names.
 - A farm kind's code spans both ends of a farm run, so it has one registry in each farm package that holds code for it.
 - A new kind is a new name in `internal/langtable` and a new entry in its concern's registry.
 - A row's glyph alphabet keys the code of the glyph checks, since quarry supplies the closed set of alphabets:

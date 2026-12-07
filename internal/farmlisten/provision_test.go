@@ -192,6 +192,34 @@ func TestWriteToolchainRoot(t *testing.T) {
 			t.Errorf("WriteToolchainRoot() error = %v; want a refusal of the loop", err)
 		}
 	})
+
+	t.Run("ANodeDistributionKeepsNodeAndNpmAlone", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "node-v20.11.1-linux-x64")
+		writeNodeDist(t, root, true)
+		table, err := langtable.Parse([]byte(nodeTable))
+		mustDo(t, err)
+
+		var stream bytes.Buffer
+		mustDo(t, farmlisten.WriteToolchainRoot(&stream, table, farmwire.Toolchain{Language: "node", Version: "v20.11.1"}, root))
+
+		want := []entry{
+			{"bin/", tar.TypeDir, ""},
+			{"bin/node", tar.TypeReg, "node binary"},
+			{"bin/npm", tar.TypeReg, "npm cli"},
+			{"bin/npx", tar.TypeReg, "npx cli"},
+			{"lib/", tar.TypeDir, ""},
+			{"lib/node_modules/", tar.TypeDir, ""},
+			{"lib/node_modules/npm/", tar.TypeDir, ""},
+			{"lib/node_modules/npm/bin/", tar.TypeDir, ""},
+			{"lib/node_modules/npm/bin/npm-cli.js", tar.TypeReg, "npm cli"},
+			{"lib/node_modules/npm/bin/npx-cli.js", tar.TypeReg, "npx cli"},
+			{"lib/node_modules/npm/package.json", tar.TypeReg, "{}"},
+		}
+		if got := entriesOf(t, stream.Bytes()); !slices.Equal(got, want) {
+			t.Errorf("WriteToolchainRoot() entries = %+v; want %+v", got, want)
+		}
+	})
 }
 
 // TestWriteToolchainRoot_APythonInstallCarriesTheUVOnPath is not parallel: it sets PATH, which the send reads uv from.

@@ -11,7 +11,7 @@ A project that must be built or installed to be imported, such as one with C ext
 ## The python scoper
 
 `gate.scoper: python` makes a computed, `--base` or `--card` scope the pytest test files a change can reach.
-`internal/pythonimpact` derives them from Python source alone.
+`internal/pythonimpact` reads Python's imports, and `internal/importimpact` derives the test files from them, from Python source alone.
 It runs no interpreter and reads no pytest configuration.
 A test file is a `.py` file named `test_*.py` or `*_test.py`, pytest's default.
 The derivation reads every `import` and `from ... import` statement of a file, wherever it stands,

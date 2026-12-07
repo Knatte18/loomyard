@@ -21,13 +21,13 @@ type Import struct {
 // pytestPluginsName is the module-level variable whose string items name the plugin modules pytest imports.
 const pytestPluginsName = "pytest_plugins"
 
-// Imports returns the modules the Python source of file imports, in source order.
+// importsOf returns the modules the Python source of file imports, in source order.
 // file is the file's slash-separated path from the root of the scanned tree, which a relative import resolves against.
 // It reads every `import a.b` and `from a.b import c` statement anywhere in the file, nested blocks included,
 // and the string items of a `pytest_plugins` assignment.
 // `from a.b import c` gives both `a/b` and `a/b/c`, since c may be a submodule.
 // A relative import that climbs above the tree's root is left out.
-func Imports(file string, source []byte) []Import {
+func importsOf(file string, source []byte) []Import {
 	tokens := tokenize(source)
 	var imports []Import
 	start := true

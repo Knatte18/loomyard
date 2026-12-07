@@ -1,6 +1,7 @@
 // export_test.go exposes to the external tests the rules that send a farm a toolchain distribution.
 // It also exposes the stream the farm is sent and the parser of the toolchain listing.
 // It exposes the read of a uv-managed CPython and the read of a uv.lock for a farm target too.
+// It exposes the read of an official Node.js distribution's root too.
 
 package farmlisten
 
@@ -10,6 +11,7 @@ var (
 	DotnetRoot         = dotnetRoot
 	UVInstallOf        = uvInstallOf
 	UVPythonVersion    = uvPythonVersion
+	NodeDistRoot       = nodeDistRoot
 )
 
 // ReachedWheels returns the file names of the wheels that fit a target of each registry package an install reaches.

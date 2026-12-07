@@ -166,6 +166,8 @@
 // Its version is the interpreter's, `+uv` and uv's, such as 3.12.7+uv0.13.9.
 // Its dependency cache is a wheel root: a flat wheel directory, and a marker per package version and CPython.
 // A marker lists the wheels of its package version that fit its CPython.
+// The node-dist toolchain is an official Node.js distribution with node at the row's program path, and npm beside it.
+// Its version is what `node --version` prints, such as v20.11.1, and it keeps no cache of its own.
 // A dependency kind that keeps its files in the dependency root keeps them in a directory named after the kind.
 // uv-lock's wheel root is such a directory.
 // The server's start sweeps away a cache directory no kind names any more, such as the wheel root's old place.
