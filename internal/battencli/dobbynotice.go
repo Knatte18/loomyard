@@ -55,10 +55,10 @@ func DobbyRunNotices(prime *lymcwd.Location, pauseRecordPath string, quiet time.
 		DriverAlive: func(_ context.Context, slug string) (bool, error) {
 			return noticeDriverAlive(prime, slug, locate(slug))
 		},
-		Agents: func(_ context.Context, slug string) ([]dobbyengine.AgentRun, bool, error) {
+		Agents: func(_ context.Context, slug string) ([]dobbyengine.AgentRun, bool, bool, error) {
 			taskLocation, err := locate(slug)()
 			if err != nil {
-				return nil, false, err
+				return nil, false, false, err
 			}
 			return readAgentActivity(taskLocation)
 		},

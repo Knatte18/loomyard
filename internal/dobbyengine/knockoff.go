@@ -71,7 +71,7 @@ const (
 	battenStopWayForward = "settle it from the prime with `lym batten run` or `lym batten goto`, as its hand-back notice says"
 	idleWayForward       = "ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move"
 	gateWayForward       = "read the processes the gate holds, end the one that hangs, and hold the run with `lym tender pause --hold` when it does not move"
-	overrunWayForward    = "read the run's agents, nudge the one at work through creel, and hold the run with `lym tender pause --hold` when it does not move"
+	overrunWayForward    = "read the run's agents, nudge the one holding the row through creel, and hold the run with `lym tender pause --hold` when it does not move"
 )
 
 // The kinds of stall the dobby chases.
@@ -93,7 +93,7 @@ const (
 	stallKindGate = "gate"
 	// stallKindVerify is a verify of a running run's tree that runs past beam.gate_hold_min.
 	stallKindVerify = "verify"
-	// stallKindOverrun is a running child that stands at one row past the row's bound, in no declared wait.
+	// stallKindOverrun is a running child that stands at one row past the row's bound, in no declared wait and not at work.
 	stallKindOverrun = "overrun"
 )
 

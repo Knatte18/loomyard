@@ -15,6 +15,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -594,6 +595,132 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 				requireChases(t, s, 0)
 				if st.medianCalls != 0 {
 					t.Errorf("timing median computations = %d; want 0 while the run waits", st.medianCalls)
+				}
+			})
+		}
+	})
+
+	t.Run("WorkUnderWayHoldsItOffUntilTheWorkEnds", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			// work sets the work under way, and end ends it.
+			work func(h *passHarness, f *noticeFake)
+			end  func(f *noticeFake)
+		}{
+			{
+				name: "ALiveGateProcess",
+				work: func(_ *passHarness, f *noticeFake) { f.waitLive, f.workLive = true, true },
+				end:  func(f *noticeFake) { f.waitLive, f.workLive = false, false },
+			},
+			{
+				name: "ADeadDriver",
+				work: func(_ *passHarness, f *noticeFake) { f.alive = false },
+				end:  func(f *noticeFake) { f.alive = true },
+			},
+			{
+				name: "AnAgentMidTurn",
+				work: func(h *passHarness, f *noticeFake) {
+					f.runs = []AgentRun{{Producer: "darn-writer", LastActivity: h.clock.now(), SessionState: string(shuttleengine.SessionBusy)}}
+				},
+				end: func(f *noticeFake) { f.runs[0].SessionState = string(shuttleengine.SessionIdleStalled) },
+			},
+			{
+				name: "AnUnreadableAgentRead",
+				work: func(_ *passHarness, f *noticeFake) { f.agentsErr = errors.New("agents unreadable") },
+				end:  func(f *noticeFake) { f.agentsErr = nil },
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, f, s := newOverrunHarness(t)
+				h.probeAfter(time.Minute)
+				tt.work(h, f)
+				h.probeAfter(2 * time.Hour)
+				h.probeAfter(time.Hour)
+				requireChases(t, s, 0)
+				tt.end(f)
+				h.probeAfter(time.Minute)
+				h.probeAfter(9 * time.Minute)
+				requireChases(t, s, 0)
+				h.probeAfter(time.Minute)
+				if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, chaseKeys(s.orch)); diff != "" {
+					t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
+				}
+			})
+		}
+	})
+
+	t.Run("AWaitThatIsNoWorkDoesNotHoldItOff", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			wait func(h *passHarness, f *noticeFake)
+		}{
+			{name: "AWaitWithNoProcessAtWork", wait: func(_ *passHarness, f *noticeFake) { f.waitLive = true }},
+			{
+				name: "ATurnEndedOnBackgroundWork",
+				wait: func(h *passHarness, f *noticeFake) {
+					f.runs = []AgentRun{{
+						Producer: "darn-writer", LastActivity: h.clock.now(),
+						SessionState: string(shuttleengine.SessionBusy), SessionCause: shuttleengine.SessionCauseBackground,
+					}}
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, f, s := newOverrunHarness(t)
+				h.probeAfter(time.Minute)
+				tt.wait(h, f)
+				h.probeAfter(2 * time.Hour)
+				h.probeAfter(11 * time.Minute)
+				requireChases(t, s, 1)
+			})
+		}
+	})
+
+	t.Run("AChasedStallIsNotChasedAgain", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			// interrupt sets what hides the row's work or shows it under way, and end ends it.
+			interrupt func(f *noticeFake)
+			end       func(f *noticeFake)
+		}{
+			{
+				name:      "AfterWorkUnderWay",
+				interrupt: func(f *noticeFake) { f.waitLive, f.workLive = true, true },
+				end:       func(f *noticeFake) { f.waitLive, f.workLive = false, false },
+			},
+			{
+				name:      "AfterAFailedAgentsRead",
+				interrupt: func(f *noticeFake) { f.agentsErr = errors.New("agents unreadable") },
+				end:       func(f *noticeFake) { f.agentsErr = nil },
+			},
+			{
+				name:      "AfterADeadDriver",
+				interrupt: func(f *noticeFake) { f.alive = false },
+				end:       func(f *noticeFake) { f.alive = true },
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, f, s := newOverrunHarness(t)
+				h.probeAfter(time.Minute)
+				h.probeAfter(2 * time.Hour)
+				h.probeAfter(11 * time.Minute)
+				requireChases(t, s, 1)
+				tt.interrupt(f)
+				h.probeAfter(11 * time.Minute)
+				tt.end(f)
+				h.probeAfter(time.Minute)
+				h.probeAfter(11 * time.Minute)
+				if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, chaseKeys(s.orch)); diff != "" {
+					t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
 				}
 			})
 		}

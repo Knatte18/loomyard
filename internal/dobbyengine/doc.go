@@ -325,6 +325,13 @@
 //   - A row-overrun stall is a running child standing at one row and history length past the row's bound,
 //     less machine sleeps and pauses, in no declared wait;
 //     it is chased `beam.halt_chase_min` of awake time after it opens.
+//     A run the quiet notice's read finds at work opens none:
+//     a live registered gate process, cold fixer or verify, or an agent mid-turn.
+//     The row's time still counts, so the stall opens on the first probe tick after the work ends.
+//     A chased row-overrun stall is kept while the run is at work, so it is not chased again.
+//     A failed read of the child, its pause, its driver or its agent runs, and a driver that reads dead,
+//     keep the recorded row-overrun stall and open none.
+//     A failed read of the session states reads no agent as mid-turn instead.
 //     The bound is three times the median per-run time of the phase holding the row,
 //     over the landed runs of the run's recipe in the last 30 days, and never under 60 minutes.
 //     A phase with fewer than 5 such runs, a recipe with no phases and a row no phase holds take 180 minutes.

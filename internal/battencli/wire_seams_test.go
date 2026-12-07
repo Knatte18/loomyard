@@ -576,7 +576,7 @@ func TestWire_MarkerAndReportSeamsRefuseAnAbsentTaskWorktree(t *testing.T) {
 		t.Errorf("StopReport() found=%v, error=%v; want the absent-worktree refusal naming the slug", found, err)
 	}
 	notices := DobbyRunNotices(location, filepath.Join(location.HubPath, "pause.json"), time.Minute)
-	if runs, _, err := notices.Agents(context.Background(), "a-slug"); err == nil || runs != nil || !strings.Contains(err.Error(), "a-slug") {
+	if runs, _, _, err := notices.Agents(context.Background(), "a-slug"); err == nil || runs != nil || !strings.Contains(err.Error(), "a-slug") {
 		t.Errorf("Agents() runs=%v, error=%v; want the absent-worktree refusal naming the slug", runs, err)
 	}
 	if ended, err := notices.NewestAgentEnd(context.Background(), "a-slug"); err == nil || !ended.IsZero() || !strings.Contains(err.Error(), "a-slug") {
@@ -641,7 +641,7 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	}
 	writeRun("ended", 1<<30, "hub:task:review", "stopped")
 
-	runs, waitLive, err := readAgentActivity(taskLocation)
+	runs, waitLive, _, err := readAgentActivity(taskLocation)
 	if err != nil || waitLive || len(runs) != 1 || runs[0].Producer != "hub:task:impl" || !runs[0].LastActivity.Equal(activeAt) || runs[0].APIError {
 		t.Fatalf("readAgentActivity() = %+v, %v, %v; want the live run hub:task:impl last active at %s, no wait", runs, waitLive, err, activeAt)
 	}
@@ -656,18 +656,18 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 		}
 	}
 	writeMarker(liveDir, "held")
-	if _, waitLive, err := readAgentActivity(taskLocation); err != nil || waitLive {
+	if _, waitLive, _, err := readAgentActivity(taskLocation); err != nil || waitLive {
 		t.Errorf("readAgentActivity() waitLive = %v, error = %v with only a held marker; want false, nil", waitLive, err)
 	}
 	writeMarker(filepath.Join(runsRoot, "ended"), "background shells")
-	if _, waitLive, err := readAgentActivity(taskLocation); err != nil || !waitLive {
-		t.Errorf("readAgentActivity() waitLive = %v, error = %v with a held marker beside a live background-shell marker; want true, nil", waitLive, err)
+	if _, waitLive, workLive, err := readAgentActivity(taskLocation); err != nil || !waitLive || workLive {
+		t.Errorf("readAgentActivity() waitLive, workLive = %v, %v, error = %v with a held marker beside a live background-shell marker; want true, false, nil", waitLive, workLive, err)
 	}
 	writeMarker(liveDir, "background shells")
 	if err := os.Remove(filepath.Join(runsRoot, "ended", "wait.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, waitLive, err := readAgentActivity(taskLocation); err != nil || !waitLive {
+	if _, waitLive, _, err := readAgentActivity(taskLocation); err != nil || !waitLive {
 		t.Errorf("readAgentActivity() waitLive = %v, error = %v with a live wait marker; want true, nil", waitLive, err)
 	}
 
@@ -689,8 +689,8 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 		if err := os.WriteFile(verifyMarkerPath, []byte(marker), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, waitLive, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive {
-			t.Errorf("readAgentActivity() waitLive = %v, error = %v with a live %s verify marker; want %v, nil", waitLive, err, step.state, step.wantLive)
+		if _, waitLive, workLive, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive || workLive != step.wantLive {
+			t.Errorf("readAgentActivity() waitLive, workLive = %v, %v, error = %v with a live %s verify marker; want both %v, nil", waitLive, workLive, err, step.state, step.wantLive)
 		}
 	}
 	if err := os.Remove(verifyMarkerPath); err != nil {
@@ -705,14 +705,27 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	if err := parentlock.WriteWait(lockWaitPath, deadWriter); err != nil {
 		t.Fatal(err)
 	}
-	if _, waitLive, err := readAgentActivity(taskLocation); err != nil || waitLive {
+	if _, waitLive, _, err := readAgentActivity(taskLocation); err != nil || waitLive {
 		t.Errorf("readAgentActivity() waitLive = %v, error = %v with a lock wait record of a dead writer; want false, nil", waitLive, err)
 	}
 	if err := parentlock.WriteWait(lockWaitPath, parentlock.NewWait("main", "other-task")); err != nil {
 		t.Fatal(err)
 	}
-	if _, waitLive, err := readAgentActivity(taskLocation); err != nil || !waitLive {
-		t.Errorf("readAgentActivity() waitLive = %v, error = %v with a live lock wait record; want true, nil", waitLive, err)
+	if _, waitLive, workLive, err := readAgentActivity(taskLocation); err != nil || !waitLive || workLive {
+		t.Errorf("readAgentActivity() waitLive, workLive = %v, %v, error = %v with a live lock wait record; want true, false, nil", waitLive, workLive, err)
+	}
+	// A gate process live beside the lock wait is still work of the run.
+	besideLockWait := runproc.SelfRecord(runproc.RoleGate)
+	if err := runproc.Register(fabriclayout.RunProcDir(taskLocation.HubPath), taskLocation.WorktreeName, besideLockWait); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, workLive, err := readAgentActivity(taskLocation); err != nil || !workLive {
+		t.Errorf("readAgentActivity() workLive = %v, error = %v with a gate runner beside a lock wait; want true, nil", workLive, err)
+	}
+	// The loop role is no work, and its record replaces the gate runner's.
+	besideLockWait.Role = runproc.RoleLoop
+	if err := runproc.Register(fabriclayout.RunProcDir(taskLocation.HubPath), taskLocation.WorktreeName, besideLockWait); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := os.Remove(lockWaitPath); err != nil {
@@ -739,8 +752,8 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 		if err := os.WriteFile(childStatusPath, []byte(step.status), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, waitLive, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive {
-			t.Errorf("readAgentActivity() waitLive = %v, error = %v for %s; want %v, nil", waitLive, err, step.name, step.wantLive)
+		if _, waitLive, workLive, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive || workLive {
+			t.Errorf("readAgentActivity() waitLive, workLive = %v, %v, error = %v for %s; want %v, false, nil", waitLive, workLive, err, step.name, step.wantLive)
 		}
 	}
 
@@ -748,7 +761,7 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	if err := runproc.Register(runProcDir, "another-slug", runproc.SelfRecord(runproc.RoleGate)); err != nil {
 		t.Fatal(err)
 	}
-	if _, waitLive, err := readAgentActivity(taskLocation); err != nil || waitLive {
+	if _, waitLive, _, err := readAgentActivity(taskLocation); err != nil || waitLive {
 		t.Errorf("readAgentActivity() waitLive = %v, error = %v with a live gate process of another slug; want false, nil", waitLive, err)
 	}
 
@@ -780,8 +793,8 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 		if err := runproc.Register(runProcDir, taskLocation.WorktreeName, record); err != nil {
 			t.Fatal(err)
 		}
-		if _, waitLive, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive {
-			t.Errorf("readAgentActivity() waitLive = %v, error = %v for %s; want %v, nil", waitLive, err, step.name, step.wantLive)
+		if _, waitLive, workLive, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive || workLive != step.wantLive {
+			t.Errorf("readAgentActivity() waitLive, workLive = %v, %v, error = %v for %s; want both %v, nil", waitLive, workLive, err, step.name, step.wantLive)
 		}
 	}
 
@@ -816,7 +829,7 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 			if err := runproc.Register(runProcDir, taskLocation.WorktreeName, record); err != nil {
 				t.Fatal(err)
 			}
-			if _, waitLive, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive {
+			if _, waitLive, _, err := readAgentActivity(taskLocation); err != nil || waitLive != step.wantLive {
 				t.Errorf("readAgentActivity() waitLive = %v, error = %v for %s %s; want %v, nil", waitLive, err, step.name, stage, step.wantLive)
 			}
 		}

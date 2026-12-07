@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // runNoticePrefix is the literal every run notice begins with, so the orch can tell a notice from operator input.
@@ -110,7 +111,7 @@ type AgentRun struct {
 	UsageLimited       bool
 	UsageLimitResetsAt time.Time
 	// SessionState, SessionCause and SessionSince are the run's state, cause and RFC 3339 start, empty when unread.
-	// They are only logged where a notice is decided, and no decision reads them.
+	// A busy state on a running turn holds the row-overrun stall off; no notice reads them.
 	SessionState string
 	SessionCause string
 	SessionSince string
@@ -125,7 +126,8 @@ type RunNoticeDeps struct {
 	// DriverAlive reports whether the child has a live driver: a driver strand, or a held driver, run or bootstrap lock.
 	DriverAlive func(ctx context.Context, slug string) (bool, error)
 	// Agents reads the child's agent runs, and whether a Go-side wait, such as a verify, is live.
-	Agents func(ctx context.Context, slug string) (runs []AgentRun, waitLive bool, err error)
+	// workLive is true when that wait is work of the run itself: a running verify or a live gate process.
+	Agents func(ctx context.Context, slug string) (runs []AgentRun, waitLive, workLive bool, err error)
 	// NewestAgentEnd reads when the child's newest ended agent run ended, zero when none has.
 	// It is read only when Agents reads no run; a nil NewestAgentEnd reads none.
 	NewestAgentEnd func(ctx context.Context, slug string) (time.Time, error)
@@ -175,22 +177,27 @@ type noticeFinding struct {
 
 // activityStamp is the newest agent activity as an episode stamp, known only when the agents were read.
 // usageLimited is true when any run read stands on the provider's usage limit.
+// atWork is true when a verify or gate process of the run is live, or an agent read is mid-turn.
 type activityStamp struct {
 	nanos        int64
 	known        bool
 	usageLimited bool
+	atWork       bool
 }
 
 // runNotices runs the run notices of every listed run in the running state with no cancel under way that is not parked.
 // A cancel under way is an unfinished cancel intent, or a cancel lock another process holds.
 // A parked run has no driver at work by design, so it is never noticed as a dead driver here.
-// It runs on a probe tick only, and keeps for the stall chase of the same tick each run found quiet.
+// It runs on a probe tick only, and keeps for the stall chase of the same tick each run found quiet or at work,
+// and each whose quiet finding or work it could not judge.
 // A failure is logged once per episode and never fails the tick.
 func (d *daemon) runNotices(ctx context.Context, now time.Time) {
 	if d.deps.RunNotices.ReadChild == nil || !d.probeDue {
 		return
 	}
 	d.quietRuns = map[string]time.Time{}
+	d.atWorkRuns = map[string]bool{}
+	d.unjudgedWork = map[string]bool{}
 	d.unreadQuiet = map[string]bool{}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
@@ -243,6 +250,9 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memo
 	finding, activity := d.noticeCondition(ctx, now, slug, child, memory, sleeps)
 	if finding.condition == conditionQuiet {
 		d.quietRuns[slug] = time.Unix(0, finding.stamp)
+	}
+	if activity.atWork {
+		d.atWorkRuns[slug] = true
 	}
 	kept := keepEpisode(old, child.State, memory.Since.UnixNano(), activity)
 	defer func() {
@@ -299,6 +309,7 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 	}
 	d.noticeFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again", "slug", slug)
 	if !alive {
+		d.unjudgedWork[slug] = true
 		if pauserecord.AwakeSince(memory.Since, now, sleeps, pause.Intervals) < driverStartGrace {
 			return noticeFinding{}, activityStamp{}
 		}
@@ -308,7 +319,7 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 		}
 		return finding, activityStamp{}
 	}
-	runs, waitLive, err := seams.Agents(ctx, slug)
+	runs, waitLive, workLive, err := seams.Agents(ctx, slug)
 	if err != nil {
 		d.noticeFailures.Fail(slug+"|agents", "dobbyengine: the child's agent activity is unreadable; no activity notice", "slug", slug, "error", err)
 		d.unreadQuiet[slug] = true
@@ -325,11 +336,11 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 		}
 		d.noticeFailures.Recover(slug+"|agent-end", "dobbyengine: the child's ended agent runs read again", "slug", slug)
 	}
-	return judgeAgents(now, slug, child, memory.Since, runs, newestEnd, waitLive, seams.Quiet, sleeps, pause.Intervals)
+	return judgeAgents(now, slug, child, memory.Since, runs, newestEnd, waitLive, workLive, seams.Quiet, sleeps, pause.Intervals)
 }
 
 // judgeAgents returns the usage-limit, api-error or quiet finding of a running child with a live driver.
-// It also returns the newest agent activity.
+// It also returns the newest agent activity, at work while workLive holds or any run's session is mid-turn.
 // With several runs read, usage-limit and api-error need any one and quiet needs every run idle.
 // With no run read, quiet measures from the latest of three times:
 // the state episode's since, the child's newest history entry, and newestEnd, the end of its newest ended agent run.
@@ -337,7 +348,7 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 // Both idle clocks measure awake unpaused time.
 // Each recorded sleep and paused interval after an activity is subtracted from the time since it,
 // so a sleep or a pause can delay a notice and never raise one earlier.
-func judgeAgents(now time.Time, slug string, child ChildReading, since time.Time, runs []AgentRun, newestEnd time.Time, waitLive bool, quiet time.Duration, sleeps, paused []pauserecord.Interval) (noticeFinding, activityStamp) {
+func judgeAgents(now time.Time, slug string, child ChildReading, since time.Time, runs []AgentRun, newestEnd time.Time, waitLive, workLive bool, quiet time.Duration, sleeps, paused []pauserecord.Interval) (noticeFinding, activityStamp) {
 	awakeSince := func(at time.Time) time.Duration {
 		return pauserecord.AwakeSince(at, now, sleeps, paused)
 	}
@@ -349,7 +360,7 @@ func judgeAgents(now time.Time, slug string, child ChildReading, since time.Time
 				newest = at
 			}
 		}
-		stamp := activityStamp{nanos: newest.UnixNano(), known: true}
+		stamp := activityStamp{nanos: newest.UnixNano(), known: true, atWork: workLive}
 		if idle := awakeSince(newest); quiet > 0 && !waitLive && idle >= quiet {
 			text := fmt.Sprintf("no agent activity readable for %s", idle.Round(time.Second))
 			return noticeFinding{condition: conditionQuiet, stamp: stamp.nanos, text: text}, stamp
@@ -363,9 +374,11 @@ func judgeAgents(now time.Time, slug string, child ChildReading, since time.Time
 			newest = run.LastActivity
 		}
 	}
-	stamp := activityStamp{nanos: newest.UnixNano(), known: true}
+	stamp := activityStamp{nanos: newest.UnixNano(), known: true, atWork: workLive}
 	for _, run := range runs {
 		stamp.usageLimited = stamp.usageLimited || run.UsageLimited
+		session := shuttleengine.SessionState{Name: shuttleengine.SessionStateName(run.SessionState), Cause: run.SessionCause}
+		stamp.atWork = stamp.atWork || session.RunningTurn()
 	}
 	for _, run := range runs {
 		if run.UsageLimited && awakeSince(run.LastActivity) >= apiErrorIdle {
@@ -391,7 +404,7 @@ func judgeAgents(now time.Time, slug string, child ChildReading, since time.Time
 
 // logSessionStatesAtNotice logs at Debug the session state of each run beside the condition.
 // The logs let each notice be checked against the session state it was raised with.
-// It is shadow logging: no notice, stamp or finding depends on the state fields.
+// It is shadow logging: no notice depends on the state fields.
 func logSessionStatesAtNotice(slug string, runs []AgentRun, condition string) {
 	for _, run := range runs {
 		logger.Debug("dobbyengine: session state at notice", "producer", run.Producer, "slug", slug, "condition", condition, "state", run.SessionState, "cause", run.SessionCause, "since", run.SessionSince)

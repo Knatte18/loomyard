@@ -131,7 +131,11 @@ func (d *daemon) declaredWait(slug string, run RunView, child ChildReading) (wai
 
 // readRunningStalls returns the stalls the running child of run stands in at now, and the row sight it measures from.
 // An idle stall opens when the quiet notice's condition holds this tick.
-// A row-overrun stall opens when the row has stood past its bound.
+// A row-overrun stall opens when the row has stood past its bound and the run notices found the run not at work.
+// A run is at work while a verify or gate process of the run is live, or while an agent is mid-turn.
+// The time at the row still counts while the run is at work, so the stall opens on the first tick the work has ended.
+// A row-overrun stall of the current row that was already chased is kept while the run is at work.
+// A driver that reads dead leaves the work unjudged, which keeps the recorded row-overrun stall as a failed read does.
 // A gate stall opens for each hold of the run past its bound.
 // A verify stall opens for a running verify past beam.gate_hold_min.
 // A declared wait holds the idle and row-overrun stalls off.
@@ -183,10 +187,20 @@ func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunVi
 			keep(stallKindIdle)
 		}
 		stood := pauserecord.AwakeSince(sight.Since, now, tick.sleeps, paused)
-		if stood >= overrunFloor {
+		key := fmt.Sprintf("overrun-%s-%d", child.CurrentProducer, child.HistoryLen)
+		switch {
+		case d.unreadQuiet[slug] || d.unjudgedWork[slug]:
+			keep(stallKindOverrun)
+		case d.atWorkRuns[slug]:
+			// Dropping a chased stall here would reopen it unchased once the work ends.
+			// One not yet chased is dropped, so its chase interval counts anew.
+			if i := slices.IndexFunc(recorded.Stalls, func(held StallState) bool { return held.Key == key && !held.ChasedAt.IsZero() }); i >= 0 {
+				found = append(found, liftStall(recorded.Stalls[i], now))
+			}
+		case stood >= overrunFloor:
 			if bound := d.overrunBound(ctx, now, child.Recipe, child.CurrentProducer, tick.medians); stood >= bound {
 				add(StallState{
-					Key: fmt.Sprintf("overrun-%s-%d", child.CurrentProducer, child.HistoryLen), Kind: stallKindOverrun, Row: child.CurrentProducer, Since: now,
+					Key: key, Kind: stallKindOverrun, Row: child.CurrentProducer, Since: now,
 					detail: fmt.Sprintf("since %s, %d minutes of awake time, past its bound of %d minutes", sight.Since.UTC().Format(time.RFC3339), int(stood.Minutes()), int(bound.Minutes())),
 				})
 			}

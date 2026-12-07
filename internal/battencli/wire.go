@@ -602,30 +602,29 @@ func readStopReport(taskLocation *lymcwd.Location) (path string, at time.Time, f
 	return strings.TrimSpace(string(raw)), info.ModTime(), true, nil
 }
 
-// readAgentActivity reads the running agent runs of the task worktree.
-// Those include runs whose waiting process is gone.
+// readAgentActivity reads the running agent runs of the task worktree, runs whose waiting process is gone included.
 // It reads them through the shuttle config and its registered engines, and maps them onto dobbyengine's neutral type.
 // It also reports whether a Go-side wait is live.
 // A running verify, a parent lock wait, or a child at a row of loomshed.OperatorWaitRows is such a wait.
 // A live gate runner or a fixer process of the pair younger than its timeout counts as well.
 // A shuttle wait that is not a held turn end counts too.
-// A held run is idle at its turn end,
-// so it does not suppress the quiet notice, and neither does a verify held by a pause.
+// A held run is idle at its turn end, so it does not suppress the quiet notice, nor does a verify held by a pause.
 // A lock wait record whose writer is dead is ignored.
 // The waits are read from their marker and record files, never from the pane options that display them.
-func readAgentActivity(taskLocation *lymcwd.Location) (runs []dobbyengine.AgentRun, waitLive bool, err error) {
+// workLive reports whether a live wait is work of the run itself: the running verify, the gate runner or a fixer.
+func readAgentActivity(taskLocation *lymcwd.Location) (runs []dobbyengine.AgentRun, waitLive, workLive bool, err error) {
 	anchor := taskLocation.AnchorPath()
 	cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "shuttle")
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	engines, err := shuttleengines.New(cfg, fabricengine.ConfigDirs(taskLocation))
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	readings, err := shuttleengine.ReadAgentActivity(cfg, anchor, engines)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	states := readSessionStatesByStrand(cfg, anchor, engines)
 	for _, reading := range readings {
@@ -641,38 +640,39 @@ func readAgentActivity(taskLocation *lymcwd.Location) (runs []dobbyengine.AgentR
 	}
 	verifyMarker, verifyLive, err := verifytree.ReadMarker(verifytree.NewPaths(taskLocation.WorktreePath(), verifytree.Dir(anchor)).Marker)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	if verifyLive && verifyMarker.State != verifytree.MarkerStatePaused {
-		return runs, true, nil
+		return runs, true, true, nil
+	}
+	// Read before the other waits, whose early returns would hide a gate process live beside them.
+	gateLive, err := gateProcessLive(taskLocation, time.Now())
+	if err != nil {
+		return nil, false, false, err
+	}
+	if gateLive {
+		return runs, true, true, nil
 	}
 	_, lockWaiting, err := parentlock.ReadWait(parentlock.WaitRecordPath(loomengine.LoomScratchDir(taskLocation)), parentlock.ProcessAlive)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	if lockWaiting {
-		return runs, true, nil
+		return runs, true, false, nil
 	}
 	if childAtWaitingRow(taskLocation) {
-		return runs, true, nil
-	}
-	gateLive, err := gateProcessLive(taskLocation, time.Now())
-	if err != nil {
-		return nil, false, err
-	}
-	if gateLive {
-		return runs, true, nil
+		return runs, true, false, nil
 	}
 	markers, err := shuttleengine.ReadWaitMarkers(cfg, anchor)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	for _, marker := range markers {
 		if !marker.Held() {
-			return runs, true, nil
+			return runs, true, false, nil
 		}
 	}
-	return runs, false, nil
+	return runs, false, false, nil
 }
 
 // gateProcessLive reports whether the pair of taskLocation has a live registered gate process:
@@ -794,11 +794,11 @@ func childAtWaitingRow(taskLocation *lymcwd.Location) bool {
 }
 
 // readSessionStatesByStrand reads the session state of every running shuttle run under anchor, keyed by strand name.
-// The states are only logged beside run notices, so a failed read is logged at Warn once and yields none.
+// A failed read logs one Warn and yields none: no notice log carries a state, and no agent reads as mid-turn.
 func readSessionStatesByStrand(cfg shuttleengine.Config, anchor string, engines shuttleengine.EngineSet) map[string]shuttleengine.SessionState {
 	readings, err := shuttleengine.ReadSessionStates(cfg, anchor, engines, time.Now())
 	if err != nil {
-		logger.Warn("batten: session states unreadable; the notice logs carry none", "anchor", anchor, "cause", err)
+		logger.Warn("batten: session states unreadable; the notice logs carry none and no agent reads as mid-turn for the row-overrun stall", "anchor", anchor, "cause", err)
 		return nil
 	}
 	states := make(map[string]shuttleengine.SessionState, len(readings))

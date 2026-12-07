@@ -14,7 +14,7 @@ Settle it as its way forward says:
 - A question an agent of a run asked in creel that is still unanswered: answer it as Questions from a run's agents in `role-run-calls.md` says.
 - Idle agents: ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move.
 - A gate slot or a verify past its bound: read the processes the gate holds, end the one that hangs, and hold the run when it does not move.
-- A row past its usual time: read the run's agents, nudge the one at work through creel, and hold the run when it does not move.
+- A row past its usual time: read the run's agents, nudge the one holding the row through creel, and hold the run when it does not move.
 
 A chase the autonomy module forwards reaches you as its instruction says.
 When it ends with a cold agent's reason, that agent handed the stall on: weigh the reason before you settle it.

@@ -27,6 +27,7 @@ type noticeFake struct {
 	alive        bool
 	runs         []AgentRun
 	waitLive     bool
+	workLive     bool
 	agentsErr    error
 	// newestEnd and endErr are what NewestAgentEnd reports.
 	newestEnd time.Time
@@ -51,8 +52,8 @@ func newNoticeHarness(t *testing.T) (*passHarness, *noticeFake) {
 	h.d.deps.RunNotices = RunNoticeDeps{
 		ReadChild:   func(string) (ChildReading, bool, error) { return f.child, !f.childMissing, f.childErr },
 		DriverAlive: func(context.Context, string) (bool, error) { return f.alive, nil },
-		Agents: func(context.Context, string) ([]AgentRun, bool, error) {
-			return f.runs, f.waitLive, f.agentsErr
+		Agents: func(context.Context, string) ([]AgentRun, bool, bool, error) {
+			return f.runs, f.waitLive, f.workLive, f.agentsErr
 		},
 		NewestAgentEnd: func(context.Context, string) (time.Time, error) { return f.newestEnd, f.endErr },
 		Pause:          func(string) (pauserecord.Coverage, error) { return f.pause, nil },
