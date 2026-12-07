@@ -347,6 +347,7 @@ func envFileContentFor(goos string) string {
 // It wraps the finished line in the envFileKey assignment naming envFilePath, so that assignment leads the line.
 // The account's environment is applied outermost, so it wins over a value the pane's own environment holds.
 // An account that names a temp directory exports CLAUDE_CODE_TMPDIR with it.
+// One that names a state home exports XDG_STATE_HOME with it.
 func buildLaunchCmd(sh shell.Shell, bin, pointer, settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName string, account accountEnv, resume, skipPermissions, forkSubagents bool) string {
 	sessionFlag := " --session-id "
 	if resume {
@@ -543,6 +544,7 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	bin := claudeBinary(claude)
 	fresh := buildOpenCmd(sh, bin, skillLoadMessage, sessionID, resolvedModel, spec.Effort, settingsPath, appendPromptPath, skipPermissions, false)
 	resumeLine := buildOpenCmd(sh, bin, "", sessionID, resolvedModel, spec.Effort, settingsPath, appendPromptPath, skipPermissions, true)
+	fresh, resumeLine = account.withStateHome(sh, fresh), account.withStateHome(sh, resumeLine)
 	exportTTL := sh.ExportEnv(promptCacheTTLEnvKey, promptCacheTTL)
 	exportSubagentTTL := sh.ExportEnv(subagentPromptCacheTTLEnvKey, subagentPromptCacheTTL)
 	accountStatement := account.statement(sh)

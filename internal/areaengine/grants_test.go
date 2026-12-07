@@ -43,10 +43,25 @@ func TestGrants(t *testing.T) {
 		if diff := cmp.Diff(want, cfg.Grants["extra"]); diff != "" {
 			t.Errorf("LoadConfig() grant extra mismatch (-want +got):\n%s", diff)
 		}
-		for _, name := range []string{"dev-tty", "ssh-config", "ssh-public-keys", "machine-id", "creel-approved-hubs", "shell-rc", "path-from-exec", "lym-variables"} {
+		for _, name := range []string{"dev-tty", "ssh-config", "ssh-public-keys", "machine-id", "creel-approved-hubs", "shell-rc", "path-from-exec", "lym-variables", "claude-state-home"} {
 			if _, found := cfg.Grants[name]; !found {
 				t.Errorf("LoadConfig() holds no default grant %s beside the hub's own", name)
 			}
+		}
+	})
+
+	t.Run("TheAreaWriteDirsAreTheWriteGrantsInTheAreaDirectory", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := loadHubConfig(t, "grants:\n"+
+			"  area-logs:\n    kind: path\n    path: '{area}/logs/*.log'\n    access: [write]\n"+
+			"  area-notes:\n    kind: path\n    path: '{area}/notes'\n    access: [read]\n"+
+			"  outside:\n    kind: path\n    path: /srv/out\n    access: [write]\n")
+		if err != nil {
+			t.Fatalf("LoadConfig() error = %v; want nil", err)
+		}
+		want := []string{"/h/.lym/area/claude-state"}
+		if diff := cmp.Diff(want, areaengine.AreaWriteDirs(cfg.Grants, "/h/.lym/area")); diff != "" {
+			t.Errorf("AreaWriteDirs() mismatch (-want +got):\n%s", diff)
 		}
 	})
 

@@ -96,6 +96,10 @@ func start(hubPath string) error {
 			return fmt.Errorf("area: write this machine's id before the area starts: %w", err)
 		}
 	}
+	// Each write grant's directory in the hub's area directory exists before the geometry is gathered, so it takes a rule.
+	if err := makeAreaWriteDirs(hubPath, cfg); err != nil {
+		return err
+	}
 	geom, err := hostGeometry(hubPath, file, cfg)
 	if err != nil {
 		return err
@@ -131,6 +135,22 @@ func start(hubPath string) error {
 		return err
 	}
 	return awaitSupervisor(p.stateDir, pid)
+}
+
+// makeAreaWriteDirs creates the directory of each write grant of cfg in the area directory of the hub at hubPath.
+// Each is left private to the user, one that already exists included, since it holds session state.
+// It follows no symbolic link under the hub, since agents write there.
+func makeAreaWriteDirs(hubPath string, cfg areaengine.Config) error {
+	for _, dir := range areaengine.AreaWriteDirs(cfg.Grants, areaengine.HubAreaDir(hubPath)) {
+		relative, err := filepath.Rel(hubPath, dir)
+		if err != nil {
+			return fmt.Errorf("area: name the write grant's directory %s under the hub: %w", dir, err)
+		}
+		if err := mkdirPrivateBeneath(hubPath, relative); err != nil {
+			return fmt.Errorf("area: create the write grant's directory %s: %w; way forward: remove the link or file on that path, then run `lym area start`", dir, err)
+		}
+	}
+	return nil
 }
 
 // loadAreaFile reads the area file of p, and refuses an area hub that has none.

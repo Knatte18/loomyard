@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -427,6 +428,8 @@ func TestOpenLaunch(t *testing.T) {
 		entry *accountRow
 		// oneOnDefault makes account 1's directory a symlink to the default directory.
 		oneOnDefault bool
+		// inArea makes the engine run inside a closed area that names a lym state base.
+		inArea bool
 		// wantExport is the number of the account whose directory both lines export after the TTL exports; 0 means account 1.
 		// Both lines unset CLAUDE_CONFIG_DIR instead when oneOnDefault links the account's directory to the default one.
 		wantExport int
@@ -467,6 +470,10 @@ func TestOpenLaunch(t *testing.T) {
 		{
 			name: "a registration with no worktree told exports the first logged-in account's directory", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo,
 			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account1", Account: "1"}, wantStatusLine: "1",
+		},
+		{
+			name: "inside an area the state home prefixes each claude command and is never exported", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo,
+			entry: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}, inArea: true, wantStatusLine: "2",
 		},
 		{name: "a board refusal creates nothing", spec: shuttleengine.OpenSpec{Role: "explore", PermissionMode: "auto"}, board: true, wantErr: "invalid permission mode"},
 		{
@@ -613,6 +620,12 @@ func TestOpenLaunch(t *testing.T) {
 				boardDir = t.TempDir()
 				engine.dirs.Board = boardDir
 			}
+			areaRoot := t.TempDir()
+			if tt.inArea {
+				engine.areaDir = func(name string) (string, bool, error) { return filepath.Join(areaRoot, name), true, nil }
+				engine.lymStateHome = t.TempDir()
+				writeClaudeLayer(t, filepath.Join(areaRoot, "claude-2", credentialsFileName), "{}")
+			}
 			dir := filepath.Join(t.TempDir(), "open")
 			if tt.obstructAppendPrompt {
 				if err := os.MkdirAll(filepath.Join(dir, appendPromptFileName), 0o755); err != nil {
@@ -657,7 +670,23 @@ func TestOpenLaunch(t *testing.T) {
 			if tt.oneOnDefault {
 				wantStatement = sh.UnsetEnv(claudeConfigDirEnv)
 			}
+			if tt.inArea {
+				root, err := lymtemp.ProcessRoot()
+				if err != nil {
+					t.Fatalf("open the temp root: %v", err)
+				}
+				wantStatement = sh.Chain(sh.ExportEnv(claudeConfigDirEnv, filepath.Join(areaRoot, "claude-2")), sh.ExportEnv("CLAUDE_CODE_TMPDIR", root.Path()))
+			}
 			fresh, resume := openLines(t, sh, launch, wantTTL, wantStatement)
+			if tt.inArea {
+				prefix := envAssignment("XDG_STATE_HOME", filepath.Join(areaRoot, "claude-state"))
+				if want := prefix + sh.Invoke("claude"); !strings.HasPrefix(fresh, want) {
+					t.Errorf("fresh line = %q; want it to start with %q", fresh, want)
+				}
+				if want := sh.OrElse(strings.Replace(fresh, "--session-id", "--resume", 1), fresh); resume != want {
+					t.Errorf("resume line = %q; want %q", resume, want)
+				}
+			}
 			if tt.wantRecord != nil {
 				got, found, err := readLaunchedAccount(dir)
 				want := launchedAccount{ConfigDir: strings.ReplaceAll(tt.wantRecord.ConfigDir, "HOME", engine.home), Account: tt.wantRecord.Account}

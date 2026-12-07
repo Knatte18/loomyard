@@ -41,6 +41,8 @@
 // The defaults grant read on the user's git configuration, ssh config, known hosts and public keys.
 // They also grant read on the machine record and connect on every hub's creel socket.
 // On the caller's terminal `/dev/tty` they grant read, write and ioctl.
+// They grant write on Claude Code's state home in the hub's area directory, `claude-state`.
+// AreaWriteDirs names each write grant's directory in the hub's area directory, which the start creates.
 // The other kinds are no path rule.
 // A shell rc grant starts an area shell from an rc file of the area's own, ShellRC's content at ShellRCFile.
 // A machine id grant has the start write the machine id on the host, so lym inside only reads the record.
@@ -91,6 +93,8 @@
 // The area's keeps only the LYM_ variables the grant list names.
 // It may take a PATH built from its execute grants, and it names the area shell's rc file for reed.
 // The area's carries SSH_AUTH_SOCK only as the agent socket its ruleset grants.
+// It sets LYM_STATE_HOME to the host's lym state base, which lym reads ahead of XDG_STATE_HOME.
+// So lym inside finds the host's per-user state whatever state home a provider's launch sets.
 // The inside test alone decides whether a process is inside;
 // the area directory variable only places the engines' config directories within the area's own grants.
 //

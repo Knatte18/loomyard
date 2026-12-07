@@ -30,9 +30,6 @@ const (
 	goModCacheDirName   = "go-mod"
 )
 
-// globMeta is the one pattern character a path grant's last element may hold.
-const globMeta = "*"
-
 // pseudoTerminalDir holds the pseudo-terminals.
 const pseudoTerminalDir = "/dev/pts"
 
@@ -274,7 +271,7 @@ func resolvePathGrants(cfg areaengine.Config, places areaengine.GrantPlaces) ([]
 			return nil, fmt.Errorf("area: the grant on %s %w", grant.Path, err)
 		}
 		matches := []string{path}
-		if strings.Contains(filepath.Base(path), globMeta) {
+		if strings.Contains(filepath.Base(path), areaengine.GrantPathPattern) {
 			if matches, err = filepath.Glob(path); err != nil {
 				return nil, fmt.Errorf("area: the grant on %s holds no valid pattern: %w", grant.Path, err)
 			}

@@ -29,7 +29,7 @@ starts the hub's listener and writes the farm machine's setup script, whose path
 The hub's machine pairs with a farm machine once: the setup script is one per farm machine,
 shared by every hub on the hub's machine that reaches the farm machine at that SSH host and port.
 It sits at `farm-machines/<host>-<port>/lymfarm-setup.cmd` under the per-user lym state directory,
-`~/.local/state/lym` unless `XDG_STATE_HOME` names another base,
+`lym` under an absolute `LYM_STATE_HOME`, else an absolute `XDG_STATE_HOME`, else `~/.local/state`,
 and installs the packages of every hub that paired with the farm machine.
 The verb refuses while no identity file `ssh` offers at the destination has a public key file beside it;
 `ssh-keygen -t ed25519` makes one.

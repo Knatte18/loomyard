@@ -42,6 +42,11 @@ The Claude account folder is the one exception:
 lym outside the area reads its records to pick an account, and runs nothing from them.
 Nothing grants the user's own Claude folders, `~/.claude` and `~/.claude-account<n>`:
 an agent session inside logs in and keeps its settings in the area's own Claude folders, under the hub.
+Claude Code finds its state folder through `XDG_STATE_HOME`,
+so a session's launch sets it, for Claude's process alone, to `claude-state` in the hub's area folder.
+lym reads its own per-user state ahead of that from `LYM_STATE_HOME`, which the area sets to the host's state base,
+so a lym call that the session's tools run still finds the host's lym state.
+In an area that sets no `LYM_STATE_HOME`, one still running from before it did, the launch leaves `XDG_STATE_HOME` alone.
 A terminal pane's shell inside reads none of the host's startup files.
 bash starts from an rc file of the area's own with `--rcfile`, zsh with `--no-rcs`, fish with `--no-config`.
 Those files live in the home folder, which no grant covers, and one may export a token the area keeps out.
@@ -71,6 +76,7 @@ A grant has a `kind`:
   The path is absolute, or opens with `~` for the home folder, `{area}` for the hub's area folder,
   `{lym_config}` for lym's per-user config folder, or `{creel_root}` for the folder of every hub's message socket.
   A `*` in its last element matches files, and a path that does not exist on the machine gets no rule.
+  The start creates the folder of a write grant in `{area}` first, so that grant always gets its rule.
 - `shell_rc` starts an area shell from the area's own rc file, with its `prompt` and its `history` file.
 - `machine_id` has the start write this machine's id on the host, so lym inside only reads the machine record.
 - `path_from_exec` builds the area's `PATH` from the host's folders that lie within an execute grant or hold one.
@@ -81,6 +87,7 @@ A grant has a `kind`:
 The defaults grant `/dev/tty`, so a passphrase prompt works, the user's git configuration,
 `~/.ssh/config`, `~/.ssh/known_hosts` and `~/.ssh/*.pub`, the machine record and connect on every hub's message socket,
 so an orchestrator posts mail to every hub that trusts it.
+They grant write on `{area}/claude-state`, where an agent session's Claude Code keeps its own state.
 They also start the area shell from the area's rc file, have the start write the machine id, build `PATH`,
 and keep `LYM_LOG_LEVEL` and `LYM_TRACE`.
 Any other `LYM_` variable, `LYM_REED_TMUX_CONF` among them, reaches the area only through an `env_keep` grant the hub adds.

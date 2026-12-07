@@ -237,6 +237,11 @@
 // It is `claude` for the default account and `claude-<n>` for a numbered one.
 // Every launch exports it, the default account's too.
 // The same lines export `CLAUDE_CODE_TMPDIR` at the area's temp root.
+// They set `XDG_STATE_HOME`, on the Claude command alone, to the area's `claude-state`.
+// The area's grant list grants write on that directory.
+// lym reads its own per-user state from the area's `LYM_STATE_HOME` ahead of `XDG_STATE_HOME`,
+// so a lym call a session's tool runs keeps the host's lym state.
+// An area whose environment names no absolute `LYM_STATE_HOME` gets no `XDG_STATE_HOME`.
 // The transcript reader and the user-setup source read only those area directories there.
 // They never read `~/.claude` or the env module's value.
 // The area's directories hold their own logins and plugins.

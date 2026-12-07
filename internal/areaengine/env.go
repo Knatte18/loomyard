@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // AreaDirEnv names the variable that carries the hub's area directory into the area.
@@ -74,6 +75,8 @@ type EnvRoots struct {
 	GoModCache string
 	// HubAreaDirectory is the hub's area directory, which holds the area's engine config directories.
 	HubAreaDirectory string
+	// StateHome is the host's base of lym's per-user state directory, which lym inside reads its state under.
+	StateHome string
 	// GitHost is the host git takes its credential from the area's helper for.
 	GitHost string
 	// LymBinary is the path of the lym binary the credential helper runs.
@@ -94,6 +97,8 @@ type EnvRoots struct {
 // It drops LYM_LOG_FILE and the spawning process's trace and strand identity.
 // It replaces PATH when roots names one.
 // It sets the temp directories, the Go caches, the area directory and the git credential helper from roots.
+// It sets LYM_STATE_HOME to the state base roots names,
+// so a provider whose launch moves XDG_STATE_HOME moves no state of the lym calls its tools run.
 // It names the area shell's rc file when roots names one.
 // It sets SSH_AUTH_SOCK only to the agent socket roots names.
 // So no bus variable or token the operator exports reaches a process of the area.
@@ -102,7 +107,7 @@ func Env(host []string, roots EnvRoots) []string {
 	var kept []string
 	for _, entry := range host {
 		name, _, _ := strings.Cut(entry, "=")
-		if name == AreaDirEnv || name == logFileEnv || !keepsInArea(name, roots.KeptNames) {
+		if name == AreaDirEnv || name == standalonestate.StateHomeEnv || name == logFileEnv || !keepsInArea(name, roots.KeptNames) {
 			continue
 		}
 		if name == pathEnv && roots.Path != "" {
@@ -121,6 +126,7 @@ func Env(host []string, roots EnvRoots) []string {
 		goBuildCacheEnv+"="+roots.GoBuildCache,
 		goModCacheEnv+"="+roots.GoModCache,
 		AreaDirEnv+"="+roots.HubAreaDirectory,
+		standalonestate.StateHomeEnv+"="+roots.StateHome,
 	)
 	// The first value is empty, which resets the list of helpers the host's git configuration names.
 	helperKey := "credential.https://" + roots.GitHost + ".helper"

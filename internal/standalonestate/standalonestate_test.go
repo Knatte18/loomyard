@@ -402,29 +402,35 @@ func TestUserConfigDir(t *testing.T) {
 	}
 }
 
-// TestUserStateDir pins where UserStateDir answers the `lym` directory.
-// Under an absolute XDG_STATE_HOME it answers there; under a relative one, under HOME's .local/state.
+// TestUserStateDir pins where UserStateDir answers the `lym` directory, and UserStateHome the base it sits in.
+// An absolute LYM_STATE_HOME wins over XDG_STATE_HOME, and a relative one is ignored.
+// Under an absolute XDG_STATE_HOME they answer there; under a relative one, under HOME's .local/state.
 // It sets process-global environment, so it is not parallel.
 func TestUserStateDir(t *testing.T) {
 	tiergate.Require(t, 0)
 
 	base := t.TempDir()
+	lymBase := t.TempDir()
 	home := t.TempDir()
 	t.Setenv("LOCALAPPDATA", base)
 	t.Setenv("HOME", home)
 
 	tests := []struct {
 		name         string
+		lymStateHome string
 		xdgStateHome string
-		want         string
+		wantHome     string
 	}{
-		{"AbsoluteXDG", base, filepath.Join(base, "lym")},
-		{"RelativeXDGFallsBackToHome", ".relstate", filepath.Join(home, ".local", "state", "lym")},
+		{"AbsoluteXDG", "", base, base},
+		{"RelativeXDGFallsBackToHome", "", ".relstate", filepath.Join(home, ".local", "state")},
+		{"AbsoluteLymStateHomeWinsOverXDG", lymBase, base, lymBase},
+		{"RelativeLymStateHomeIgnored", ".rellym", base, base},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(StateHomeEnv, tt.lymStateHome)
 			t.Setenv("XDG_STATE_HOME", tt.xdgStateHome)
-			want := tt.want
+			want := filepath.Join(tt.wantHome, "lym")
 			if runtime.GOOS == "windows" {
 				want = filepath.Join(base, "lym")
 			}
@@ -434,6 +440,13 @@ func TestUserStateDir(t *testing.T) {
 			}
 			if got != want {
 				t.Errorf("UserStateDir() = %q; want %q", got, want)
+			}
+			if runtime.GOOS == "windows" {
+				return
+			}
+			gotHome, err := UserStateHome()
+			if err != nil || gotHome != tt.wantHome {
+				t.Errorf("UserStateHome() = %q, %v; want %q, nil", gotHome, err, tt.wantHome)
 			}
 		})
 	}

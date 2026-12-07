@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -40,6 +41,7 @@ func engineWithAccounts(t testing.TB, machineDocument string, worktree shuttleen
 	engine.home = t.TempDir()
 	engine.stateDir = t.TempDir()
 	engine.areaDir = nil
+	engine.lymStateHome = ""
 	registerNumbers(t, engine, numbers...)
 	return engine, board
 }
@@ -91,6 +93,8 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		// inArea makes the engine run inside a closed area whose directory is AREA, a temp directory.
 		// The area's directories claude, claude-1 and claude-2 then hold a login.
 		inArea bool
+		// noStateBase makes the area's environment name no lym state base, so the lines set no state home.
+		noStateBase bool
 		// areaWithoutLogin lists the area directories that hold no login.
 		areaWithoutLogin []string
 		// wantDir is the directory both lines export, under HOME; empty means both lines unset the variable.
@@ -172,6 +176,10 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			wantDir: "AREA/claude-2", wantRecord: launchedAccount{ConfigDir: "AREA/claude-2", Account: "2"}, wantStatusLine: "2",
 		},
 		{
+			name: "InsideAnAreaThatNamesNoLymStateBaseTheLinesLeaveTheStateHomeAlone", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}, inArea: true, noStateBase: true,
+			wantDir: "AREA/claude-2", wantRecord: launchedAccount{ConfigDir: "AREA/claude-2", Account: "2"}, wantStatusLine: "2",
+		},
+		{
 			// The account's home directory holds a login, which no session inside the area reads.
 			name: "InsideAnAreaALetterWhoseAreaDirectoryHoldsNoLoginIsRefusedNamingTheLoginStepInTheArea", registered: registeredOneTwo, worktree: &task, setting: "B", inArea: true, areaWithoutLogin: []string{"claude-2"},
 			wantErr: []string{"account B, number 2 on this machine, has no login in", "`lym claude login B` in a shell of the hub's area, which `lym reed attach` opens from a host shell in the worktree"},
@@ -194,6 +202,9 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			areaRoot := t.TempDir()
 			if tt.inArea {
 				engine.areaDir = func(name string) (string, bool, error) { return filepath.Join(areaRoot, name), true, nil }
+				if !tt.noStateBase {
+					engine.lymStateHome = t.TempDir()
+				}
 				for _, name := range []string{"claude", "claude-1", "claude-2"} {
 					if !slices.Contains(tt.areaWithoutLogin, name) {
 						writeClaudeLayer(t, filepath.Join(areaRoot, name, credentialsFileName), "{}")
@@ -260,6 +271,19 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 				}
 				wants = append(wants, envAssignment("CLAUDE_CODE_TMPDIR", root.Path()))
 			}
+			setsStateHome := tt.inArea && !tt.noStateBase
+			if setsStateHome {
+				stateHome := filepath.Join(areaRoot, "claude-state")
+				wants = append(wants, envAssignment("XDG_STATE_HOME", stateHome))
+				// The shipped area config must grant write on the very directory the lines name.
+				areaConfig, err := areaengine.HubConfig(t.TempDir())
+				if err != nil {
+					t.Fatalf("load the shipped area config: %v", err)
+				}
+				if granted := areaengine.AreaWriteDirs(areaConfig.Grants, areaRoot); !slices.Contains(granted, stateHome) {
+					t.Errorf("AreaWriteDirs() = %v; want it to hold the state home %s", granted, stateHome)
+				}
+			}
 			for label, line := range map[string]string{"Launch.Cmd": launch.Cmd, "Launch.ResumeCmd": launch.ResumeCmd} {
 				for _, want := range wants {
 					if !strings.Contains(line, want) {
@@ -268,6 +292,9 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 				}
 				if !tt.inArea && strings.Contains(line, "CLAUDE_CODE_TMPDIR") {
 					t.Errorf("%s = %q; want no CLAUDE_CODE_TMPDIR outside an area", label, line)
+				}
+				if !setsStateHome && strings.Contains(line, "XDG_STATE_HOME") {
+					t.Errorf("%s = %q; want no XDG_STATE_HOME", label, line)
 				}
 				if tt.inArea && strings.Contains(line, "elsewhere") {
 					t.Errorf("%s = %q; want the env module's directory ignored", label, line)

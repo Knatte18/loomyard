@@ -660,6 +660,11 @@ func TestArea(t *testing.T) {
 			}
 		}
 		rig.refuses(t, []string{"area", "exec", "--supervisor", "1"}, "socket")
+		// The start ran with the rig's XDG_STATE_HOME, which is the host's state base the area hands on.
+		idleEnviron, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", idle))
+		if want := "LYM_STATE_HOME=" + rig.stateDir; err != nil || !slices.Contains(strings.Split(string(idleEnviron), "\x00"), want) {
+			t.Errorf("the pane's environment, read with error %v, lacks %q", err, want)
+		}
 
 		supervisor := rig.supervisorPID(t)
 		resolvedCarried, err := filepath.EvalSymlinks(carried)

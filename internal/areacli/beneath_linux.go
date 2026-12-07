@@ -63,6 +63,19 @@ func mkdirBeneath(root, rel string) error {
 	return directory.Close()
 }
 
+// mkdirPrivateBeneath creates the directory rel under root as mkdirBeneath does, and sets its own mode to 0700.
+func mkdirPrivateBeneath(root, rel string) error {
+	if err := mkdirBeneath(root, rel); err != nil {
+		return err
+	}
+	directory, err := areaengine.OpenBeneath(root, rel, os.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	return directory.Chmod(0o700)
+}
+
 // replaceBeneath writes data to the file rel under root, creating it with mode when absent.
 // It writes a temp file beside rel and renames it over rel, so a reader never sees the file half written.
 // It follows no symbolic link on the way.

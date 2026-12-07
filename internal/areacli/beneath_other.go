@@ -16,6 +16,11 @@ func mkdirBeneath(root, rel string) error {
 	return errors.ErrUnsupported
 }
 
+// mkdirPrivateBeneath refuses with errors.ErrUnsupported, since no area runs on this platform.
+func mkdirPrivateBeneath(root, rel string) error {
+	return errors.ErrUnsupported
+}
+
 // replaceBeneath refuses with errors.ErrUnsupported, since no area runs on this platform.
 func replaceBeneath(root, rel string, data []byte, mode uint32) error {
 	return errors.ErrUnsupported

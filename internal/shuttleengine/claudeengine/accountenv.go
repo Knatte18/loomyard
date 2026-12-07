@@ -24,6 +24,14 @@ const launchedAccountFileName = "account.json"
 // claudeTmpDirEnv names the variable that moves Claude Code's temp directory.
 const claudeTmpDirEnv = "CLAUDE_CODE_TMPDIR"
 
+// stateHomeEnv names the XDG Base Directory variable Claude Code finds its state directory under.
+const stateHomeEnv = "XDG_STATE_HOME"
+
+// stateHomeAreaDirName names the directory a launch in a closed area exports as Claude Code's state home.
+// It lies in the area's own directory.
+// Claude Code cannot create its default one in the home directory there.
+const stateHomeAreaDirName = "claude-state"
+
 // accountEnv is what a launch line does with CLAUDE_CONFIG_DIR.
 // The zero value does nothing.
 type accountEnv struct {
@@ -32,12 +40,16 @@ type accountEnv struct {
 	// tmpDir is the temp directory the line exports beside dir; empty exports none.
 	// It is set only together with dir.
 	tmpDir string
+	// stateHome is the state home the line sets on the Claude command alone; empty sets none.
+	// It is set only together with tmpDir.
+	stateHome string
 	// unset makes the line remove the variable, for an account on Claude Code's default directory.
 	// Setting it there would move Claude Code's `.claude.json`.
 	unset bool
 }
 
-// statement returns the standalone statement that applies the environment, empty when it does nothing.
+// statement returns the standalone statement that applies the config and temp directories, empty when it does nothing.
+// It leaves the state home out, so the shell it runs in keeps its own.
 func (e accountEnv) statement(sh shell.Shell) string {
 	switch {
 	case e.tmpDir != "":
@@ -50,9 +62,18 @@ func (e accountEnv) statement(sh shell.Shell) string {
 	return ""
 }
 
+// withStateHome returns cmd with the state home set for that command, and cmd itself when there is none.
+func (e accountEnv) withStateHome(sh shell.Shell, cmd string) string {
+	if e.stateHome == "" {
+		return cmd
+	}
+	return sh.WithEnv(stateHomeEnv, e.stateHome, cmd)
+}
+
 // wrap returns cmd with the environment applied to it.
 // An exported directory wraps the line outermost, and the unset runs as a statement ahead of it.
 func (e accountEnv) wrap(sh shell.Shell, cmd string) string {
+	cmd = e.withStateHome(sh, cmd)
 	if e.tmpDir != "" {
 		cmd = sh.WithEnv(claudeTmpDirEnv, e.tmpDir, cmd)
 	}
@@ -276,6 +297,9 @@ func (c *Claude) accountConfigDir(home string, number int) (dir string, inArea b
 // A number whose directory resolves to the default one unsets the variable instead.
 // Inside a closed area every number exports its directory under the area's own, the default account's included,
 // and the launch exports Claude Code's temp directory at the area's temp root.
+// It also sets Claude Code's state home to the area's `claude-state`.
+// It does so only when the area's environment names lym's own state base.
+// Without one, every lym call a tool of the session runs would move its state there too.
 // There it first marks Claude Code's onboarding done in that directory.
 func (c *Claude) accountLaunch(number int) (accountEnv, launchedAccount, error) {
 	home, err := c.homeDir()
@@ -295,7 +319,14 @@ func (c *Claude) accountLaunch(number int) (accountEnv, launchedAccount, error) 
 		if err != nil {
 			return accountEnv{}, launchedAccount{}, fmt.Errorf("claudeengine: open the temp root for Claude Code's temp directory: %w", err)
 		}
-		return accountEnv{dir: dir, tmpDir: root.Path()}, launched, nil
+		env := accountEnv{dir: dir, tmpDir: root.Path()}
+		if filepath.IsAbs(c.lymStateHome) {
+			env.stateHome, _, err = c.areaDir(stateHomeAreaDirName)
+			if err != nil {
+				return accountEnv{}, launchedAccount{}, fmt.Errorf("claudeengine: resolve the area's Claude state home: %w", err)
+			}
+		}
+		return env, launched, nil
 	}
 	defaultDir := filepath.Join(home, claudeConfigDirName)
 	if canonicalConfigDir(dir) == canonicalConfigDir(defaultDir) {

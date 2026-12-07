@@ -54,6 +54,9 @@ const (
 	CreelRootPlaceholder = "{creel_root}"
 )
 
+// GrantPathPattern is the one pattern character a path grant's last element may hold, which matches files.
+const GrantPathPattern = "*"
+
 // keptVariablePrefix opens the name of every variable an env_keep grant may keep.
 const keptVariablePrefix = "LYM_"
 
@@ -197,6 +200,25 @@ func GrantsOf(grants map[string]Grant, kind string) []Grant {
 		}
 	}
 	return found
+}
+
+// AreaWriteDirs answers the expanded path of each write grant of grants that lies in areaDir, the hub's area directory.
+// It answers them in the order of the grants' names.
+// It leaves out a path whose last element holds a pattern, since that names files.
+// The area's start creates each, so the grant takes a rule from the first start on.
+func AreaWriteDirs(grants map[string]Grant, areaDir string) []string {
+	var dirs []string
+	for _, grant := range GrantsOf(grants, GrantKindPath) {
+		if GrantAccess(grant.Access)&accessWriteFile == 0 {
+			continue
+		}
+		path, err := ExpandGrantPath(grant.Path, GrantPlaces{AreaDir: areaDir})
+		if err != nil || !within(path, areaDir) || strings.Contains(filepath.Base(path), GrantPathPattern) {
+			continue
+		}
+		dirs = append(dirs, path)
+	}
+	return dirs
 }
 
 // KeptNames answers every variable the env_keep grants of grants name, sorted and once each.

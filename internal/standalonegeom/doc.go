@@ -6,7 +6,7 @@
 // It never calls standalonestate.Derive.
 // The caller derives the standalone state directory and hash8 once, at the CLI argument boundary,
 // and passes both down as plain strings.
-// Derive reads the live XDG_STATE_HOME, HOME and LOCALAPPDATA,
+// Derive reads the live LYM_STATE_HOME, XDG_STATE_HOME, HOME and LOCALAPPDATA,
 // so a builder that called it would resolve <state> to the operator's real home directory in every test that touched it.
 //
 // The one standalonestate call this package makes is standalonestate.Normalize, from ReedGeometry.

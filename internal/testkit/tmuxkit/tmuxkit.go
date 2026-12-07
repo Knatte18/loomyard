@@ -97,6 +97,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
+// lymStateHomeEnv names lym's own state base variable.
+// The state package's tests run through this kit, so the kit cannot import that package's constant.
+const lymStateHomeEnv = "LYM_STATE_HOME"
+
 const (
 	// maxSocketPath is the longest usable socket path: sockaddr_un's 108-byte sun_path less its terminating NUL.
 	maxSocketPath = 107
@@ -599,12 +603,14 @@ func checkSocketPath(dir string, uid int) error {
 // `XDG_STATE_HOME` and `XDG_CONFIG_HOME`, and on Windows `LOCALAPPDATA`, point at dir too,
 // so no process a test starts, a `lym creel daemon` included, writes the operator's per-user state or machine file;
 // a test that sets the variable itself still wins.
+// It clears lym's own state base variable, which a closed area sets and which would win over `XDG_STATE_HOME`.
 // `XDG_DESKTOP_DIR` points at dir on every platform.
 // So no dobby a test starts writes a launcher on the operator's desktop.
 func setTempEnv(dir string) {
 	os.Setenv("TMPDIR", dir)
 	os.Setenv("GIT_CEILING_DIRECTORIES", dir)
 	os.Setenv("XDG_STATE_HOME", dir)
+	os.Unsetenv(lymStateHomeEnv)
 	os.Setenv("XDG_CONFIG_HOME", dir)
 	os.Setenv("XDG_DESKTOP_DIR", dir)
 	if runtime.GOOS == "windows" {

@@ -10,6 +10,10 @@
 // UserStateDir returns the per-user `lym` directory that every state directory sits under.
 // It reads the same environment as Derive and creates nothing.
 // A record that belongs to the machine and to no target, such as the list of hubs, lives there.
+// On every platform but Windows both sit under a state base:
+// an absolute LYM_STATE_HOME, else an absolute XDG_STATE_HOME, else `~/.local/state`.
+// UserStateHome answers that base, which a closed area hands its processes as LYM_STATE_HOME,
+// so a program there that moves XDG_STATE_HOME for itself moves no lym state.
 //
 // UserConfigDir and AbsoluteUserConfigDir resolve the per-user `lym` config directory.
 // The machine's credential files and its name file live there.

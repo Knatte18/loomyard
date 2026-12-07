@@ -76,6 +76,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   `Main` also points `XDG_STATE_HOME`, and on Windows `LOCALAPPDATA`, at that directory,
   so a test, or a `lym creel daemon` it spawns, never writes the operator's per-user state directory;
   a test that sets the variable itself wins.
+  `Main` also clears `LYM_STATE_HOME`, which a closed area sets and which lym reads ahead of `XDG_STATE_HOME`.
   `Main` also points `XDG_DESKTOP_DIR` at that directory on every platform,
   so no dobby a test starts writes a launcher on the operator's desktop.
   A test binary re-executed as a helper inherits that directory,

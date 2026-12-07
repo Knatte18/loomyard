@@ -14,6 +14,15 @@ import (
 	"strings"
 )
 
+// StateHomeEnv names the variable whose absolute path replaces XDG_STATE_HOME as the base of lym's state directory.
+// It counts on every platform but Windows.
+// A closed area sets it to the host's base,
+// so a program that moves XDG_STATE_HOME for itself moves no lym state of the lym calls it runs.
+const StateHomeEnv = "LYM_STATE_HOME"
+
+// xdgStateHomeEnv names the XDG Base Directory variable of the state base.
+const xdgStateHomeEnv = "XDG_STATE_HOME"
+
 // errRelativeTarget is returned when target is not an absolute path.
 var errRelativeTarget = errors.New("standalonestate: target must be absolute")
 
@@ -47,7 +56,7 @@ var errRelativeStateDir = errors.New("standalonestate: derived state directory i
 func Derive(target string) (stateDir string, hash8 string, err error) {
 	goos := runtime.GOOS
 	localAppData := os.Getenv("LOCALAPPDATA")
-	xdgStateHome := os.Getenv("XDG_STATE_HOME")
+	xdgStateHome := stateHomeFromEnv()
 
 	// os.UserHomeDir is only consulted on the non-Windows branch of derive, so a failure here
 	// can never surface as an error on the Windows branch, which never reads home.
@@ -135,7 +144,23 @@ func UserStateDir() (string, error) {
 	if goos != "windows" {
 		home, _ = os.UserHomeDir()
 	}
-	return stateRootFor(goos, os.Getenv("LOCALAPPDATA"), os.Getenv("XDG_STATE_HOME"), home)
+	return stateRootFor(goos, os.Getenv("LOCALAPPDATA"), stateHomeFromEnv(), home)
+}
+
+// UserStateHome returns the state base the per-user `lym` state directory sits in on every platform but Windows.
+// It reads the environment the same way UserStateDir does, creates nothing, and answers an absolute path or an error.
+func UserStateHome() (string, error) {
+	home, _ := os.UserHomeDir()
+	return stateHomeFor(stateHomeFromEnv(), home)
+}
+
+// stateHomeFromEnv answers the state base the environment names for lym:
+// LYM_STATE_HOME when it is absolute, else XDG_STATE_HOME as it is set.
+func stateHomeFromEnv() string {
+	if lymStateHome := os.Getenv(StateHomeEnv); filepath.IsAbs(lymStateHome) {
+		return lymStateHome
+	}
+	return os.Getenv(xdgStateHomeEnv)
 }
 
 // stateRootFor returns the per-platform `lym` directory under the state base.
@@ -150,12 +175,21 @@ func stateRootFor(goos, localAppData, xdgStateHome, home string) (string, error)
 		}
 		return filepath.Join(localAppData, "lym"), nil
 	}
+	base, err := stateHomeFor(xdgStateHome, home)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "lym"), nil
+}
 
+// stateHomeFor returns the state base of every platform but Windows:
+// xdgStateHome when absolute, else `.local/state` under home.
+func stateHomeFor(xdgStateHome, home string) (string, error) {
 	// A relative XDG_STATE_HOME is ignored rather than refused, as the XDG Base Directory specification requires.
 	// Ignoring it falls back to $HOME/.local/state, the safer answer:
 	// honoring a relative path would write lym state into the operator's repository.
 	if filepath.IsAbs(xdgStateHome) {
-		return filepath.Join(xdgStateHome, "lym"), nil
+		return filepath.Clean(xdgStateHome), nil
 	}
 	if home == "" {
 		return "", errMissingStateHome
@@ -163,7 +197,7 @@ func stateRootFor(goos, localAppData, xdgStateHome, home string) (string, error)
 	if !filepath.IsAbs(home) {
 		return "", fmt.Errorf("%w: %q", errRelativeHome, home)
 	}
-	return filepath.Join(home, ".local", "state", "lym"), nil
+	return filepath.Join(home, ".local", "state"), nil
 }
 
 // UserConfigDir returns the per-user `lym` config directory.

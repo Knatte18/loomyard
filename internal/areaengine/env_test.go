@@ -19,7 +19,7 @@ func TestEnv(t *testing.T) {
 		"PATH=/usr/bin", "GH_TOKEN=secret", "GITHUB_TOKEN=secret", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
 		"XDG_RUNTIME_DIR=/run/user/1000", "SSH_AUTH_SOCK=/run/ssh", "ANTHROPIC_API_KEY=secret", "HOME=/home/u",
 		"LYM_LOG_FILE=/host/log", "LYM_TRACE_ID=abc", "LYM_STRAND_NAME=ly:task:driver", "LC_ALL=C", "LYM_LOG_LEVEL=debug",
-		"LYM_REED_CLAUDE=/host/claude",
+		"LYM_REED_CLAUDE=/host/claude", "LYM_STATE_HOME=/host/state",
 	}
 	roots := areaengine.EnvRoots{
 		RunDirectory:     "/tmp/lyma-1000-0123abcd/run",
@@ -27,6 +27,7 @@ func TestEnv(t *testing.T) {
 		GoBuildCache:     "/h/.lym/area/gocache",
 		GoModCache:       "/h/.lym/area/gomodcache",
 		HubAreaDirectory: "/h/.lym/area",
+		StateHome:        "/home/u/.local/state",
 		GitHost:          "github.com",
 		LymBinary:        "/opt/lym/bin/lym",
 		SSHAgentSocket:   "/run/user/1000/gcr/ssh",
@@ -42,6 +43,7 @@ func TestEnv(t *testing.T) {
 			"LYM_AREA_SHELL_RC=/h/.lym/area/shell/bashrc",
 			"TMPDIR=/tmp/lyma-1000-0123abcd/run", "GOTMPDIR=/tmp/lyma-1000-0123abcd/run", "TMUX_TMPDIR=/tmp/lyma-1000-0123abcd",
 			"GOCACHE=/h/.lym/area/gocache", "GOMODCACHE=/h/.lym/area/gomodcache", "LYM_AREA_DIR=/h/.lym/area",
+			"LYM_STATE_HOME=/home/u/.local/state",
 			"GIT_CONFIG_COUNT=2",
 			"GIT_CONFIG_KEY_0=credential.https://github.com.helper", "GIT_CONFIG_VALUE_0=",
 			"GIT_CONFIG_KEY_1=credential.https://github.com.helper", "GIT_CONFIG_VALUE_1=!/opt/lym/bin/lym area git-credential",
@@ -67,20 +69,25 @@ func TestEnv(t *testing.T) {
 		}
 	})
 
-	t.Run("AreaDirOverridesTheHostValue", func(t *testing.T) {
+	t.Run("TheRootsOverrideTheHostValue", func(t *testing.T) {
 		t.Parallel()
-		got := areaengine.Env([]string{"LYM_AREA_DIR=/elsewhere"}, roots)
-		count := 0
-		for _, entry := range got {
-			if entry == "LYM_AREA_DIR=/h/.lym/area" {
-				count++
+		kept := roots
+		kept.KeptNames = []string{"LYM_AREA_DIR", "LYM_STATE_HOME"}
+		got := areaengine.Env([]string{"LYM_AREA_DIR=/elsewhere", "LYM_STATE_HOME=/elsewhere"}, kept)
+		for _, want := range []string{"LYM_AREA_DIR=/h/.lym/area", "LYM_STATE_HOME=/home/u/.local/state"} {
+			name, _, _ := strings.Cut(want, "=")
+			count := 0
+			for _, entry := range got {
+				if entry == want {
+					count++
+				}
+				if entry == name+"=/elsewhere" {
+					t.Errorf("Env() kept the host's %s: %v", name, got)
+				}
 			}
-			if entry == "LYM_AREA_DIR=/elsewhere" {
-				t.Errorf("Env() kept the host's LYM_AREA_DIR: %v", got)
+			if count != 1 {
+				t.Errorf("Env() holds %s %d times; want once", want, count)
 			}
-		}
-		if count != 1 {
-			t.Errorf("Env() holds LYM_AREA_DIR=/h/.lym/area %d times; want once", count)
 		}
 	})
 

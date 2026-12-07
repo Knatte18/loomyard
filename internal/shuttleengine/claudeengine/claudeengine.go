@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // LymBinary resolves the absolute path of the lym binary that Prepare names in the python guard hook.
@@ -78,6 +79,8 @@ type Claude struct {
 	// areaDir answers the directory called name inside a closed area, and whether this process is inside one.
 	// Nil reads as outside every area.
 	areaDir func(name string) (string, bool, error)
+	// lymStateHome is the process's LYM_STATE_HOME, lym's own state base; anything but an absolute path names none.
+	lymStateHome string
 	// usageEndpoint, when set, replaces Claude's account usage endpoint as the URL an account's own reading is taken from.
 	usageEndpoint string
 }
@@ -96,7 +99,7 @@ func New() *Claude {
 	return &Claude{
 		now: time.Now, submitSettleMS: defaultSubmitSettleMS, submitRedrawSettleMS: defaultSubmitRedrawSettleMS,
 		nameReads: &nameReadWarnings{}, nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(),
-		areaDir: areaengine.EngineConfigDir,
+		areaDir: areaengine.EngineConfigDir, lymStateHome: os.Getenv(standalonestate.StateHomeEnv),
 	}
 }
 
@@ -108,6 +111,7 @@ func NewFromConfig(cfg shuttleengine.Config, dirs configengine.Dirs) *Claude {
 	return &Claude{
 		dirs: dirs, now: time.Now, submitSettleMS: cfg.SubmitSettleMS, submitRedrawSettleMS: cfg.SubmitRedrawSettleMS, nameReads: &nameReadWarnings{},
 		nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(), areaDir: areaengine.EngineConfigDir,
+		lymStateHome: os.Getenv(standalonestate.StateHomeEnv),
 	}
 }
 

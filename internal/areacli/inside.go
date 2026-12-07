@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // The names of the hidden verbs and their flags, as the supervisor and a start spell them.
@@ -128,6 +129,10 @@ func supervise(ctx context.Context, hubPath string) error {
 	if err != nil {
 		return fmt.Errorf("area: find the running lym binary: %w", err)
 	}
+	stateHome, err := standalonestate.UserStateHome()
+	if err != nil {
+		return fmt.Errorf("area: the base of the per-user lym state directory does not resolve: %w; way forward: set HOME to an absolute path", err)
+	}
 	tmux, err := areaTmux(file)
 	if err != nil {
 		return err
@@ -144,6 +149,7 @@ func supervise(ctx context.Context, hubPath string) error {
 			GoBuildCache:     geom.GoBuildCache,
 			GoModCache:       geom.GoModCache,
 			HubAreaDirectory: areaengine.HubAreaDir(hubPath),
+			StateHome:        stateHome,
 			GitHost:          gitHost,
 			LymBinary:        binary,
 			SSHAgentSocket:   geom.SSHAgentSocket,
