@@ -3,8 +3,8 @@
 // attachgeometry_integration_test.go holds the pty harness the tmux-tier suites attach their clients through.
 // It holds no test function: the attach handover itself is driven by attach_integration_test.go.
 //
-// Linux-only: the pty harness below is built directly on golang.org/x/sys/unix's /dev/ptmx ioctls:
-// TIOCSPTLCK, TIOCGPTN and TIOCSWINSZ, which have no portable equivalent.
+// Linux-only: the pty harness below needs a /dev/ptmx pseudo-terminal and sizes it with the TIOCSWINSZ ioctl.
+// Neither has a portable equivalent.
 // psmux's behaviour under a real pty is unverified anywhere in this repo.
 // This file must not attempt to compile off Linux.
 
@@ -13,7 +13,6 @@ package reedengine
 import (
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -21,6 +20,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Knatte18/loomyard/internal/testkit/ptykit"
 )
 
 // attachGeometryPTY is a running child process attached to a real pty of a fixed initial size.
@@ -49,7 +50,7 @@ func (p *attachGeometryPTY) forget() {
 	p.output.Reset()
 }
 
-// startInPTY opens a fresh /dev/ptmx master sized to cols x rows and starts argv[0] with the pty
+// startInPTY opens a fresh pseudo-terminal sized to cols x rows and starts argv[0] with the pty
 // slave as its stdin, stdout and stderr.
 // It sets Setsid and Setctty, which make the slave the controlling terminal.
 // Ctty's zero value names fd 0 in the child's descriptor table, and fd 0 is the slave because stdin is wired to it.
@@ -60,35 +61,14 @@ func (p *attachGeometryPTY) forget() {
 func startInPTY(t *testing.T, argv []string, cols, rows int) *attachGeometryPTY {
 	t.Helper()
 
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
-	if err != nil {
-		t.Fatalf("open /dev/ptmx: %v", err)
-	}
-	fd := int(master.Fd())
+	master, slave := ptykit.Open(t)
 
-	// Clear the slave's lock before it can be opened: /dev/ptmx starts every new pty locked.
-	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
-		master.Close()
-		t.Fatalf("TIOCSPTLCK (clear pty lock): %v", err)
-	}
-	slaveNum, err := unix.IoctlGetInt(fd, unix.TIOCGPTN)
-	if err != nil {
-		master.Close()
-		t.Fatalf("TIOCGPTN (resolve slave number): %v", err)
-	}
 	// Size the pty before the child reads or writes it: TIOCSWINSZ on either end of a pty pair sets
 	// the size both sides observe.
 	// Setting it here makes the child's very first #{window_width} and #{window_height} match the test's size.
-	if err := unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Col: uint16(cols), Row: uint16(rows)}); err != nil {
-		master.Close()
+	size := &unix.Winsize{Col: uint16(cols), Row: uint16(rows)}
+	if err := unix.IoctlSetWinsize(int(master.Fd()), unix.TIOCSWINSZ, size); err != nil {
 		t.Fatalf("TIOCSWINSZ (%dx%d): %v", cols, rows, err)
-	}
-
-	slavePath := "/dev/pts/" + strconv.Itoa(slaveNum)
-	slave, err := os.OpenFile(slavePath, os.O_RDWR, 0)
-	if err != nil {
-		master.Close()
-		t.Fatalf("open pty slave %s: %v", slavePath, err)
 	}
 
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -102,14 +82,12 @@ func startInPTY(t *testing.T, argv []string, cols, rows int) *attachGeometryPTY 
 	// The test needs only the master.
 	slave.Close()
 	if startErr != nil {
-		master.Close()
 		t.Fatalf("start %v in pty: %v", argv, startErr)
 	}
 
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
-		_ = master.Close()
 	})
 
 	pty := &attachGeometryPTY{master: master, cmd: cmd}

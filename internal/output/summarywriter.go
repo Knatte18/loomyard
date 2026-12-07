@@ -57,6 +57,11 @@ func (s *SummaryWriter) Write(p []byte) (int, error) {
 	return total, nil
 }
 
+// Underlying returns the writer the summaries and the passed-through text go to.
+func (s *SummaryWriter) Underlying() io.Writer {
+	return s.out
+}
+
 // Flush writes a held line that never got its line break.
 // It writes the line as its summary when it holds an envelope, and as written otherwise.
 func (s *SummaryWriter) Flush() error {

@@ -11,11 +11,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/testkit/ptykit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestOperatorVerbs_RegisterLoginAndRunOnAnAccount drives register, login and run outside a hub over a fake claude.
+// On Linux its last step logs in on a terminal under the readable summary.
+// There claude must see a terminal on both ends.
 // It changes the home directory, the state directory, the PATH and the working directory.
 // These are process-global state, so neither it nor its steps run in parallel.
 func TestOperatorVerbs_RegisterLoginAndRunOnAnAccount(t *testing.T) {
@@ -30,12 +35,19 @@ func TestOperatorVerbs_RegisterLoginAndRunOnAnAccount(t *testing.T) {
 
 	fakeDir := t.TempDir()
 	log := filepath.Join(t.TempDir(), "claude.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$CLAUDE_CONFIG_DIR\" >> \"$LYM_FAKE_CLAUDE_LOG\"\n"
+	terminalLog := filepath.Join(t.TempDir(), "terminal.log")
+	script := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$CLAUDE_CONFIG_DIR\" >> \"$LYM_FAKE_CLAUDE_LOG\"\n" +
+		"in='no terminal'; out='no terminal'\n" +
+		"[ -t 0 ] && in=terminal\n" +
+		"[ -t 1 ] && out=terminal\n" +
+		"printf 'stdin %s, stdout %s\\n' \"$in\" \"$out\" > \"$LYM_FAKE_CLAUDE_TERMINAL_LOG\"\n"
 	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("LYM_FAKE_CLAUDE_LOG", log)
+	t.Setenv("LYM_FAKE_CLAUDE_TERMINAL_LOG", terminalLog)
 
 	// execute runs `lym claude <args>` on a standard input that is no terminal.
 	execute := func(args ...string) (int, string) {
@@ -116,5 +128,35 @@ func TestOperatorVerbs_RegisterLoginAndRunOnAnAccount(t *testing.T) {
 	}
 	if got := sessions(); len(got) != 1 {
 		t.Errorf("claude sessions after the refused verbs = %q; want still one", got)
+	}
+
+	// A pseudo-terminal opens only on Linux.
+	if runtime.GOOS == "linux" {
+		// The root prints the readable summary as lym's root does,
+		// so the verb's output is a summary writer over the terminal.
+		_, terminal := ptykit.Open(t)
+		root := &cobra.Command{
+			Use: "lym",
+			PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+				clihelp.UseReadableOutput(cmd, clihelp.WriterIsTerminal)
+				return nil
+			},
+		}
+		clihelp.InstallReadableOutput(root)
+		root.AddCommand(Command())
+		root.SetIn(terminal)
+		if code := clihelp.Execute(root, terminal, []string{"claude", "login", "3"}); code != 0 {
+			t.Fatalf("login 3 on a terminal = exit %d; want 0", code)
+		}
+		if got := sessions(); len(got) != 2 || got[1] != accountDir {
+			t.Errorf("claude sessions after login 3 on a terminal = %q; want a second one on %q", got, accountDir)
+		}
+		seen, err := os.ReadFile(terminalLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := string(seen), "stdin terminal, stdout terminal\n"; got != want {
+			t.Errorf("what claude saw on login 3 on a terminal = %q; want %q", got, want)
+		}
 	}
 }

@@ -34,6 +34,8 @@
 // The account is a letter or a number.
 // A letter is the hub's, resolved to this machine's number through the keeper; a number names the account itself.
 // The session runs in the foreground of the operator's terminal, and the verb exits with the session's exit code.
+// It takes that terminal itself as its standard output, never the readable summary's writer.
+// Claude takes an output that is no terminal for its print mode.
 // login starts an account with no login; run refuses one, and passes the words after `--` to claude.
 // Given no account, either verb lists the registered accounts and their hub letters on standard error.
 // It then reads a letter or a number from standard input.

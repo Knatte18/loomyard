@@ -224,7 +224,7 @@ func runOperatorSession(cmd *cobra.Command, verb string, given, claudeArgs []str
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
-		code, err := startOperatorSession(launch, number, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
+		code, err := startOperatorSession(launch, number, cmd.InOrStdin(), clihelp.TerminalWriter(cmd.OutOrStdout()), cmd.ErrOrStderr())
 		if err != nil {
 			return output.Err(out, err.Error())
 		}

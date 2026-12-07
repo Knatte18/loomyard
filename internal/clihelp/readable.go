@@ -57,3 +57,14 @@ func UseReadableOutput(cmd *cobra.Command, isTerminal func(io.Writer) bool) {
 	cmd.SetOut(summary)
 	onFinish(cmd.Context(), func() { _ = summary.Flush() })
 }
+
+// TerminalWriter returns the writer an interactive program a command starts takes as its standard output.
+// Under a readable summary that is the terminal beneath the summary:
+// a program handed the summary writer gets a pipe, and takes its output for no terminal.
+// Any other writer is returned as it is.
+func TerminalWriter(w io.Writer) io.Writer {
+	if summary, ok := w.(*output.SummaryWriter); ok {
+		return summary.Underlying()
+	}
+	return w
+}

@@ -321,7 +321,7 @@ and leaves the rest of the report as it was.
 - [area-access-probes-2026-12.md](platform/area-access-probes-2026-12.md) — whether Landlock's TCP port rule, a filter refusing UDP and raw sockets and one logging CONNECT proxy make the area's only network exit, and whether a session narrows itself to its own worktree inside the hub's domain, tried in [standalone probes](platform/area-access-probes/) on Neve.
   Outcome: open; question 5 is acted on, as `lym area session` nests a task session's domain below the area's, and question 4 is acted on, as a background before-tool hook logs each Claude web search and fetch in the hub's web log, while the network exit is not built and Multipath TCP passing the port rule is unaddressed.
 - [area-outside-needs-survey.md](area-outside-needs-survey.md) — every denial and every need outside the area that a hub's life meets inside a closed area, from two walks under `strace` on Neve, with a choice for each and the design questions, built by [its walk test](../../internal/areacli/survey_linux_test.go) and [its table builder](platform/area-outside-needs-survey/tables/main.go).
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `lym claude login` now hands Claude the terminal as its standard output (`area-claude-login-print`), and nothing has yet acted on the denials.
 
 ## quarry — code search
 

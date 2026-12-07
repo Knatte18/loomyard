@@ -14,6 +14,8 @@
 // Operator-audience commands print each JSON envelope line as a short summary when their output is a terminal;
 // the global --envelope flag keeps the envelope there.
 // An output that is no terminal, such as an agent's or a script's, always gets the envelope.
+// An interactive program such a command starts takes the terminal beneath the summary (TerminalWriter),
+// so it sees its output as a terminal.
 //
 // The command index appends a command's index note (IndexNoteAnnotation).
 // It prints the note only in the audience that IndexNoteAudienceAnnotation names;

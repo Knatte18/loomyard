@@ -6,7 +6,8 @@ commit: 83b144d63
 by: area-outside-needs-survey, darn writer on claude-fable-5-2
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; `lym claude login` now hands Claude the terminal as its standard output (`area-claude-login-print`);
+  nothing has yet acted on the denials or the design questions.
 ```
 
 The trial of the closed area on the sandbox hub stopped at its first step:
