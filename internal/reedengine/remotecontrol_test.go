@@ -1,10 +1,12 @@
 // remotecontrol_test.go covers remotecontrol.go's RC pane mark against answers a real tmux does not give.
-// It covers the clicking client's row read from malformed list-clients output and the refusal of an unknown strand.
+// It covers the clicking client's row read from malformed list-clients output and a named strand's mark read.
+// It also covers the refusal of an unknown strand.
 // Every case is driven through TmuxCmd's execHook seam, with no live server.
 
 package reedengine
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +56,57 @@ func TestClientAgentPaneVia(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("clientAgentPaneVia = %+v; want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestStrandRemoteControlVia pins the server-wide pane listing a named strand's RC mark is read from.
+// It pins the strand found with and without the mark, a strand no pane runs, a stopped server and a failed listing.
+func TestStrandRemoteControlVia(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	wantArgv := []string{"list-panes", "-a", "-F", "#{@lym_strand_name}\t#{@lym_rc}"}
+	listing := "\t\nly:orch\t1\nly:slug:darn\t\r\n"
+	tests := []struct {
+		name        string
+		strand      string
+		out         string
+		err         error
+		wantRunning bool
+		wantMarked  bool
+		wantErr     string
+	}{
+		{name: "MarkedStrand", strand: "ly:orch", out: listing, wantRunning: true, wantMarked: true},
+		{name: "UnmarkedStrand", strand: "ly:slug:darn", out: listing, wantRunning: true},
+		{name: "StrandNoPaneRuns", strand: "ly:other:darn", out: listing},
+		{name: "StoppedServer", strand: "ly:orch", err: errors.New("no server running on /tmp/sock")},
+		{name: "FailedListing", strand: "ly:orch", err: errors.New("permission denied"), wantErr: "read the RC mark of ly:orch"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cmd := newTmuxCmdForSocketPath("tmux", "/tmp/sock")
+			fake := installFakeTmuxOn(t, &cmd)
+			fake.answer(serverListVerb, tt.out, tt.err)
+
+			running, marked, err := strandRemoteControlVia(cmd, tt.strand)
+
+			if calls := fake.Calls(); len(calls) != 1 || !slices.Equal(calls[0], wantArgv) {
+				t.Errorf("tmux calls = %q; want one call %q", calls, wantArgv)
+			}
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("strandRemoteControlVia error = %v; want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("strandRemoteControlVia: %v", err)
+			}
+			if running != tt.wantRunning || marked != tt.wantMarked {
+				t.Errorf("strandRemoteControlVia(%q) = %v, %v; want %v, %v", tt.strand, running, marked, tt.wantRunning, tt.wantMarked)
 			}
 		})
 	}

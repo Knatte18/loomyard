@@ -272,6 +272,30 @@ func TestHubDirectory(t *testing.T) {
 		}
 	})
 
+	t.Run("a hub trusts another only while its trusted_hubs lists that hub's repository", func(t *testing.T) {
+		root, registry := t.TempDir(), t.TempDir()
+		self := newShortnameHub(t, root, "self", "ly")
+		other := newShortnameHub(t, root, "other", "xx")
+		entry := hubregistry.Entry{HubPath: other, Shortname: "xx", SocketPath: "/x/creel.sock", Repository: "Owner/Repo"}
+		if err := recordsOutside(registry).Record(entry); err != nil {
+			t.Fatalf("Record() = %v", err)
+		}
+		directory := newHubDirectory(creelengine.Geometry{HubPath: self, Shortname: "ly"}, root, recordsInside(registry), nil)
+		for _, tt := range []struct {
+			config string
+			want   bool
+		}{
+			{"trusted_hubs:\n  - owner/else\n", false},
+			{"trusted_hubs:\n  - owner/repo\n", true},
+		} {
+			writeBoardCreelConfig(t, self, tt.config)
+			trusted, repository, err := directory.trusts(other)
+			if err != nil || trusted != tt.want || repository != "Owner/Repo" {
+				t.Errorf("trusts(%q) with %q = (%v, %q, %v); want (%v, Owner/Repo, nil)", other, tt.config, trusted, repository, err, tt.want)
+			}
+		}
+	})
+
 	t.Run("Spawn hands the client seam the hub path and the log path", func(t *testing.T) {
 		previous := seam
 		t.Cleanup(func() { seam = previous })

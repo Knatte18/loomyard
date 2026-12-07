@@ -228,6 +228,9 @@
 // inject --wait answers with the outcome and hears each change of its receiver's stall reason as a progress line.
 // inject --interrupt first sends the guarded interrupt and queues the line at the head.
 //
+// pending-command answers the id of the command inject of one name to one receiver that has no outcome yet.
+// Only the Go client sends it, and it changes nothing.
+//
 // A command inject carries a Command instead of a line: a neutral name and the argument that name takes.
 // The name comes from the closed set clear, compact, reload-plugins, load-skills and remote-control.
 // A journal can hold a command inject whose name is outside the set;
@@ -236,8 +239,10 @@
 // The Delivery seam's Command operation maps the name onto the provider.
 // It has the same ErrBusy and ErrNotLanded contract as the typing of a line.
 // Store.InjectCommand queues one under every rule of a text inject and never runs a command twice.
-// Only a program sender may queue one, and only for an orch strand;
-// the CLI has no flag for it, and a request that sets Wait or Interrupt with a command is refused.
+// A program sender may queue one for an orch strand, and the remote-control command for any strand;
+// a strand sender may queue the remote-control command for its own session alone.
+// The CLI has no flag for it, and a request that sets Wait or Interrupt with a command is refused;
+// the sender waits for its outcome with a separate wait-inject request.
 //
 // withdraw is a Go-client verb that only a program may send.
 // Store.Withdraw removes the caller's own queued injects and its unread, unreserved mail held by one receiver.

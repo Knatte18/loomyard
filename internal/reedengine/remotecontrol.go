@@ -1,12 +1,13 @@
 // remotecontrol.go holds the RC button's pane mark.
 // The mark shows that an agent's session recorded its remote control connecting.
 // It holds the engine-less pane read a click on the RC button runs.
-// It also holds the engine op that sets the mark once a session's connection is recorded.
+// It also holds the engine ops that read a named strand's mark and set the mark once a session's connection is recorded.
 
 package reedengine
 
 import (
 	"fmt"
+	"strings"
 )
 
 // remoteControlPaneOption is the pane user option marking that the pane's session recorded its remote control connecting.
@@ -43,6 +44,35 @@ func clientAgentPaneVia(cmd TmuxCmd, client string) (AgentPane, error) {
 		return AgentPane{}, fmt.Errorf("reed: client %q shows no active pane", client)
 	}
 	return AgentPane{PaneID: fields[0], StrandName: fields[1], RemoteControlOn: fields[2] != ""}, nil
+}
+
+// strandRemoteControlFormat is the list-panes row a strand's RC mark is read from: the strand's name, a tab, the mark.
+const strandRemoteControlFormat = "#{" + strandNamePaneOption + "}\t#{" + remoteControlPaneOption + "}"
+
+// StrandRemoteControl reports whether a pane on this engine's tmux server runs the strand strandName.
+// It also reports whether that pane carries the RC mark.
+// It reads every session of the server, so it finds a strand of any worktree of the hub.
+// A server that is not running runs no strand.
+func (e *Engine) StrandRemoteControl(strandName string) (running, marked bool, err error) {
+	return strandRemoteControlVia(e.tmux, strandName)
+}
+
+// strandRemoteControlVia reads the RC mark of strandName's pane over cmd, so a test can replace the tmux command.
+func strandRemoteControlVia(cmd TmuxCmd, strandName string) (running, marked bool, err error) {
+	out, err := cmd.output("list-panes", "-a", "-F", strandRemoteControlFormat)
+	switch {
+	case IsNoServer(err):
+		return false, false, nil
+	case err != nil:
+		return false, false, fmt.Errorf("reed: list the panes to read the RC mark of %s: %w", strandName, err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		name, mark, _ := strings.Cut(strings.TrimRight(line, "\r"), "\t")
+		if name == strandName {
+			return true, mark != "", nil
+		}
+	}
+	return false, false, nil
 }
 
 // markPaneRemoteControlOnVia sets the RC mark on paneID over cmd, so a test can replace the tmux command.

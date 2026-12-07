@@ -1,5 +1,6 @@
-// remotecontrol_test.go covers remote control without a live session:
-// the name a launch passes and the pane it marks once the session connects, and the RC click over a fake inject.
+// remotecontrol_test.go covers remote control without a live session.
+// It covers the name a launch passes and the pane it marks once the session connects.
+// It also covers the RC click over a fake inject, and `rc-on --strand` over fake creel and reed seams.
 
 package orchcli
 
@@ -14,8 +15,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -174,10 +177,11 @@ func TestRemoteControlOnVerb_QueuesForTheClientsPaneWithoutMarkingIt(t *testing.
 			c := newTestCLI(t, &fakeStrands{})
 			c.cfg.RemoteControlName = remoteControlTemplate
 			c.machineName = func() (string, error) { return "neve", nil }
+			c.pendingRemoteControl = func(string, string) (int64, error) { return 0, nil }
 			var injected []string
-			c.injectRemoteControl = func(receiver, name string) error {
-				injected = append(injected, receiver+" "+name)
-				return nil
+			c.injectRemoteControl = func(signer, receiver, name string) (int64, error) {
+				injected = append(injected, signer+receiver+" "+name)
+				return 1, nil
 			}
 
 			var out bytes.Buffer
@@ -218,6 +222,8 @@ func TestTurnOnRemoteControl(t *testing.T) {
 		name      string
 		pane      reedengine.AgentPane
 		injectErr error
+		// pending is the id of a command with no outcome yet, 0 for none.
+		pending int64
 		// wantInject is the receiver and name queued, empty for none.
 		wantInject string
 		wantErr    string
@@ -239,6 +245,11 @@ func TestTurnOnRemoteControl(t *testing.T) {
 			wantErr: "already on",
 		},
 		{
+			name:    "PendingCommandRefuses",
+			pane:    reedengine.AgentPane{PaneID: "%1", StrandName: "tst:orch"},
+			pending: 5, wantErr: "still pending",
+		},
+		{
 			name:    "UnparseableStrandNameFails",
 			pane:    reedengine.AgentPane{PaneID: "%4", StrandName: "not-an-agent-name"},
 			wantErr: "does not parse",
@@ -256,10 +267,11 @@ func TestTurnOnRemoteControl(t *testing.T) {
 			c := newTestCLI(t, &fakeStrands{})
 			c.cfg.RemoteControlName = remoteControlTemplate
 			c.machineName = func() (string, error) { return "neve", nil }
+			c.pendingRemoteControl = func(string, string) (int64, error) { return tt.pending, nil }
 			var injected []string
-			c.injectRemoteControl = func(receiver, name string) error {
-				injected = append(injected, receiver+" "+name)
-				return tt.injectErr
+			c.injectRemoteControl = func(signer, receiver, name string) (int64, error) {
+				injected = append(injected, signer+receiver+" "+name)
+				return 1, tt.injectErr
 			}
 
 			_, err := c.turnOnRemoteControl(tt.pane)
@@ -272,6 +284,230 @@ func TestTurnOnRemoteControl(t *testing.T) {
 			}
 			if got := strings.Join(injected, "; "); got != tt.wantInject {
 				t.Errorf("injected %q; want %q", got, tt.wantInject)
+			}
+		})
+	}
+}
+
+// TestPaneStrandAmong pins that a caller is placed in a pane of whichever listed hub runs it,
+// and that an unreadable hub is reported only when no hub's pane holds the caller.
+func TestPaneStrandAmong(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name           string
+		pid            int
+		firstErr       error
+		wantStrand     string
+		wantUnreadable bool
+	}{
+		{name: "PaneOfTheSecondHub", pid: 20, wantStrand: "oth:orch"},
+		{name: "PaneOfTheSecondHubBehindAnUnreadableFirst", pid: 20, firstErr: errors.New("no listing"), wantStrand: "oth:orch"},
+		{name: "NoPane", pid: 30},
+		{name: "NoPaneAndAnUnreadableHub", pid: 30, firstErr: errors.New("no listing"), wantUnreadable: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			hubStrands := func(hubPath string) ([]creelengine.Strand, error) {
+				if hubPath == "first" {
+					return nil, tt.firstErr
+				}
+				return []creelengine.Strand{{Name: "oth:orch", Live: true, PanePID: 20}}, nil
+			}
+			noParent := func(int) (int, bool) { return 0, false }
+
+			strand, unreadable := paneStrandAmong(tt.pid, []string{"first", "second"}, hubStrands, noParent)
+
+			if strand != tt.wantStrand || (unreadable != "") != tt.wantUnreadable {
+				t.Errorf("paneStrandAmong(%d) = (%q, %q); want strand %q, unreadable %v", tt.pid, strand, unreadable, tt.wantStrand, tt.wantUnreadable)
+			}
+		})
+	}
+}
+
+// remoteControlHub is one hub's fake creel and reed for `rc-on --strand`.
+type remoteControlHub struct {
+	// running holds the strands a pane runs, and marked those whose pane carries the RC mark.
+	running, marked map[string]bool
+	// connects marks a strand once its command was taken, as creel does when the session records its connection.
+	connects bool
+	outcome  creelengine.OutcomeKind
+	awaitErr error
+	// pending is the id of a remote-control command with no outcome yet, 0 for none.
+	pending int64
+	// injected logs each command queued as signer|receiver|name, and awaited each inject id waited on.
+	injected []string
+	awaited  []int64
+}
+
+// wire points c's remote-control seams at the hub.
+func (h *remoteControlHub) wire(c *orchCLI) {
+	c.cfg.RemoteControlName = remoteControlTemplate
+	c.machineName = func() (string, error) { return "neve", nil }
+	c.strandRemoteControl = func(name string) (bool, bool, error) { return h.running[name], h.marked[name], nil }
+	c.pendingRemoteControl = func(string, string) (int64, error) { return h.pending, nil }
+	var receiver string
+	c.injectRemoteControl = func(signer, to, name string) (int64, error) {
+		receiver = to
+		h.injected = append(h.injected, signer+"|"+to+"|"+name)
+		return 7, nil
+	}
+	c.awaitInject = func(signer string, id int64, timeout time.Duration) (creelengine.OutcomeKind, error) {
+		h.awaited = append(h.awaited, id)
+		if h.awaitErr != nil {
+			return "", h.awaitErr
+		}
+		if h.connects {
+			h.marked[receiver] = true
+		}
+		return h.outcome, nil
+	}
+}
+
+// TestRemoteControlOnStrand runs `rc-on --strand` over fake creel and reed seams.
+// It pins who may name which strand and what the command is signed as.
+// It also pins that only a caller naming another strand waits, and what the verb reports.
+// No refusal queues anything.
+func TestRemoteControlOnStrand(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const (
+		orch     = "tst:orch"
+		darn     = "tst:slug:darn"
+		otherOrc = "oth:orch"
+	)
+	tests := []struct {
+		name               string
+		caller, unreadable string
+		strand             string
+		// notRunning leaves the strand without a pane, and alreadyMarked marks its pane before the call.
+		notRunning, alreadyMarked bool
+		// refused makes the session record no connection, as when the provider refuses it.
+		refused bool
+		// untrusted makes the hub of otherOrc not trust this one, and pending seeds a command with no outcome yet.
+		untrusted bool
+		pending   int64
+		outcome   creelengine.OutcomeKind
+		awaitErr  error
+		wantCode  int
+		// wantError is a substring of the refusal, empty for success.
+		wantError string
+		// wantInject is the command queued in the strand's hub, as signer|receiver|name, empty for none.
+		wantInject string
+		// wantOtherHub expects the command queued in the hub of otherOrc rather than this one.
+		wantOtherHub bool
+		wantAwait    bool
+		wantOutcome  string
+		// wantConnected is the reported connection, empty when the report carries none.
+		wantConnected string
+	}{
+		{
+			name: "OrchNamingAnotherStrandWaitsAndReportsConnected", caller: orch, strand: darn, outcome: creelengine.OutcomeInjected,
+			wantInject: "|" + darn + "|neve::" + darn, wantAwait: true, wantOutcome: "injected", wantConnected: "true",
+		},
+		{
+			name: "RefusedConnectionReportsNotConnected", caller: orch, strand: darn, outcome: creelengine.OutcomeInjected, refused: true,
+			wantInject: "|" + darn + "|neve::" + darn, wantAwait: true, wantOutcome: "injected", wantConnected: "false",
+		},
+		{name: "ProcessOutsideEveryPaneIsRefused", strand: darn, wantCode: 1, wantError: "from an orch's pane"},
+		{name: "UntrustedOtherHubIsRefused", caller: orch, strand: otherOrc, untrusted: true, wantCode: 1, wantError: "creel.trusted_hubs"},
+		{name: "NumberedOrchNamingAnotherHubIsRefused", caller: "tst:orch-2", strand: otherOrc, wantCode: 1, wantError: "acts on another hub"},
+		{name: "StrandOfAnotherHubNamingAThirdIsRefused", caller: "oth:slug:darn", strand: otherOrc, wantCode: 1, wantError: "only for itself"},
+		{name: "PendingCommandIsNotQueuedAgain", caller: orch, strand: darn, pending: 5, wantOutcome: "queued"},
+		{name: "MarkedStrandNamingItselfReportsConnected", caller: darn, strand: darn, alreadyMarked: true, wantConnected: "true"},
+		{name: "EmptyNameIsRefused", caller: orch, strand: "", wantCode: 1, wantError: "does not parse"},
+		{
+			name: "StrandNamingItselfSignsAsItselfAndDoesNotWait", caller: darn, strand: darn,
+			wantInject: darn + "|" + darn + "|neve::" + darn, wantOutcome: "queued",
+		},
+		{
+			name: "OrchNamingItselfSignsAsTheProgramAndDoesNotWait", caller: orch, strand: orch,
+			wantInject: "|" + orch + "|neve::" + orch, wantOutcome: "queued",
+		},
+		{
+			name: "AnotherHubsStrandIsQueuedInThatHub", caller: orch, strand: otherOrc, outcome: creelengine.OutcomeInjected,
+			wantInject: "|" + otherOrc + "|neve::" + otherOrc, wantOtherHub: true, wantAwait: true, wantOutcome: "injected", wantConnected: "true",
+		},
+		{
+			name: "BusyStrandAtTheTimeoutReportsQueued", caller: orch, strand: darn, awaitErr: creelengine.ErrWaitTimeout,
+			wantInject: "|" + darn + "|neve::" + darn, wantAwait: true, wantOutcome: "queued",
+		},
+		{
+			name: "ExpiredCommandFails", caller: orch, strand: darn, outcome: creelengine.OutcomeExpired,
+			wantCode: 1, wantError: "expired", wantInject: "|" + darn + "|neve::" + darn, wantAwait: true,
+		},
+		{name: "StrandNamingAnotherIsRefused", caller: darn, strand: orch, wantCode: 1, wantError: "only for itself"},
+		{name: "UnknownPaneIsRefused", unreadable: "the hub's strands cannot be listed", strand: darn, wantCode: 1, wantError: "cannot be told"},
+		{name: "StrandNoPaneRunsIsRefused", caller: orch, strand: darn, notRunning: true, wantCode: 1, wantError: "no pane runs"},
+		{name: "MarkedStrandIsRefused", caller: orch, strand: darn, alreadyMarked: true, wantCode: 1, wantError: "already on"},
+		{name: "UnparseableNameIsRefused", caller: orch, strand: "not-an-agent-name", wantCode: 1, wantError: "does not parse"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			newHub := func() *remoteControlHub {
+				return &remoteControlHub{
+					running:  map[string]bool{orch: true, otherOrc: true, darn: !tt.notRunning},
+					marked:   map[string]bool{darn: tt.alreadyMarked},
+					connects: !tt.refused, outcome: tt.outcome, awaitErr: tt.awaitErr, pending: tt.pending,
+				}
+			}
+			own, other := newHub(), newHub()
+			c := newTestCLI(t, &fakeStrands{})
+			own.wire(c)
+			otherCLI := newTestCLI(t, &fakeStrands{})
+			other.wire(otherCLI)
+			c.callerStrand = func() (string, string) { return tt.caller, tt.unreadable }
+			// Only the hub of otherOrc trusts, and only this one, so swapped arguments are untrusted.
+			c.hubTrusts = func(target, sender string) (bool, string, error) {
+				return !tt.untrusted && target == "oth" && sender == "tst", "owner/repo", nil
+			}
+			c.hubOf = func(shortname string) (*orchCLI, error) {
+				if shortname == "oth" {
+					return otherCLI, nil
+				}
+				return c, nil
+			}
+
+			var out bytes.Buffer
+			code := clihelp.Execute(c.remoteControlOnCmd(), &out, []string{"--strand", tt.strand})
+
+			var env map[string]any
+			if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+				t.Fatalf("output %q is not one JSON object: %v", out.String(), err)
+			}
+			if code != tt.wantCode {
+				t.Errorf("rc-on --strand %s exit %d, env %v; want %d", tt.strand, code, env, tt.wantCode)
+			}
+			if got, _ := env["error"].(string); !strings.Contains(got, tt.wantError) || (tt.wantError == "") != (got == "") {
+				t.Errorf("rc-on error = %q; want %q", got, tt.wantError)
+			}
+			queuedIn, idle := own, other
+			if tt.wantOtherHub {
+				queuedIn, idle = other, own
+			}
+			if got := strings.Join(queuedIn.injected, "; "); got != tt.wantInject {
+				t.Errorf("queued %q; want %q", got, tt.wantInject)
+			}
+			if len(idle.injected) != 0 {
+				t.Errorf("queued %q in the hub the strand is not of; want nothing", idle.injected)
+			}
+			if got := len(queuedIn.awaited) > 0; got != tt.wantAwait {
+				t.Errorf("waited for the outcome = %v; want %v", got, tt.wantAwait)
+			}
+			if tt.wantCode != 0 {
+				return
+			}
+			if got, _ := env["outcome"].(string); got != tt.wantOutcome {
+				t.Errorf("outcome = %q; want %q", got, tt.wantOutcome)
+			}
+			gotConnected := ""
+			if connected, ok := env["connected"].(bool); ok {
+				gotConnected = fmt.Sprint(connected)
+			}
+			if gotConnected != tt.wantConnected {
+				t.Errorf("connected = %q; want %q", gotConnected, tt.wantConnected)
 			}
 		})
 	}

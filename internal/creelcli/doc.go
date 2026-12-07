@@ -72,6 +72,10 @@
 // NewProgramClient signs as `<shortname>:<PROGRAM>` and claims no strand.
 // NewStrandClient claims a strand and no program; the daemon's identity rules still decide who the caller is.
 // A strand claim from a process in no strand pane is refused with `creelengine.ErrStrandClaimOutsidePane`.
+// WaitInject waits for the outcome of an inject the client queued, a command inject included.
+// PendingCommand answers the command inject to a strand that has no outcome yet.
+// HubPathOf answers the path of the hub on this machine that recorded a shortname.
+// HubTrusts reports whether one hub's `creel.trusted_hubs` lists another's repository, on Linux.
 // AwaitsReplyProbe asks whether a strand awaits the reply to a question it asked.
 // It signs as the caller's own non-orch strand when run in that strand's pane, and as a program otherwise.
 // Ask posts a question that expects a reply.

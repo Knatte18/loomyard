@@ -7,6 +7,7 @@ package creelcli
 import (
 	"errors"
 	"fmt"
+	"runtime"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -52,6 +53,47 @@ func openRecords() (hubregistry.Records, error) {
 		return hubregistry.Records{}, err
 	}
 	return hubregistry.Open(stateDir)
+}
+
+// HubPathOf answers the path of the one hub on this machine that recorded shortname.
+// An unknown or shared shortname, and records that cannot be read, fail naming the way forward.
+func HubPathOf(shortname string) (string, error) {
+	records, err := openRecords()
+	if err != nil {
+		return "", fmt.Errorf("creel: the per-user state directory cannot be read (%w); way forward: set XDG_STATE_HOME or HOME in this environment", err)
+	}
+	return records.Lookup(shortname)
+}
+
+// HubTrusts reports whether creel.trusted_hubs of the hub of shortname target lists the repository of the hub of sender.
+// It also returns that repository name.
+// No hub is trusted off Linux, where a caller's strand rests on its environment alone.
+func HubTrusts(target, sender string) (trusted bool, repository string, err error) {
+	targetPath, err := HubPathOf(target)
+	if err != nil {
+		return false, "", err
+	}
+	senderPath, err := HubPathOf(sender)
+	if err != nil {
+		return false, "", err
+	}
+	records, err := openRecords()
+	directory := newHubDirectory(creelengine.Geometry{HubPath: targetPath, Shortname: target}, "", records, err)
+	trusted, repository, err = directory.trusts(senderPath)
+	return trusted && runtime.GOOS == "linux", repository, err
+}
+
+// trusts reports whether this hub's creel.trusted_hubs lists the repository of the hub at hubPath, which it returns.
+func (d *hubDirectory) trusts(hubPath string) (bool, string, error) {
+	repository, err := d.RepositoryName(hubPath)
+	if err != nil {
+		return false, "", err
+	}
+	listed, err := d.TrustedHubs()
+	if err != nil {
+		return false, repository, err
+	}
+	return creelengine.ListsRepository(listed, repository), repository, nil
 }
 
 // unreadableRegistry is the refusal that names why the records of hubs cannot be reached.

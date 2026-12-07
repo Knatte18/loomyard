@@ -1127,15 +1127,19 @@ func (s *Store) InjectWait(sender Sender, receiver, text string, ttl time.Durati
 	return s.inject(sender, receiver, text, Command{}, ttl, interrupt, true)
 }
 
-// InjectCommand queues a command to run in an orch strand's session at its next idle, behind earlier injects.
+// InjectCommand queues a command to run in a strand's session at its next idle, behind earlier injects.
 // It follows every rule that applies to a text inject.
-// Only a program sender may queue one, and only for an orch strand; an invalid command is refused.
+// A program sender may queue any command into an orch strand, and the remote-control command into any strand.
+// A strand sender may queue the remote-control command into its own session alone.
+// Any other sender, any other receiver and an invalid command are refused.
 func (s *Store) InjectCommand(sender Sender, receiver string, command Command, ttl time.Duration) (InjectResult, error) {
-	if sender.Kind != KindProgram {
-		return InjectResult{}, fmt.Errorf("creel: %s may not queue a command inject; only a program may, through the Go client", sender.Name)
+	remoteControl := command.Name == CommandRemoteControl
+	ownRemoteControl := remoteControl && sender.Kind == KindStrand && sender.Name == receiver
+	if sender.Kind != KindProgram && !ownRemoteControl {
+		return InjectResult{}, fmt.Errorf("creel: %s may not queue a command inject; only a program may, through the Go client, and a strand only the remote-control command into its own session", sender.Name)
 	}
-	if !isOrchName(receiver) {
-		return InjectResult{}, fmt.Errorf("creel: a command inject goes to an orch strand only, not to %s", receiver)
+	if !remoteControl && !isOrchName(receiver) {
+		return InjectResult{}, fmt.Errorf("creel: a command inject goes to an orch strand only, not to %s; only the remote-control command goes to any strand", receiver)
 	}
 	if err := command.validate(); err != nil {
 		return InjectResult{}, err
@@ -1192,40 +1196,6 @@ func (s *Store) inject(sender Sender, receiver, text string, command Command, tt
 		return nil
 	})
 	return result, waiter, err
-}
-
-// QueuedInject is one inject waiting to be typed.
-type QueuedInject struct {
-	ID   int64
-	From string
-	Text string
-	// Command is the command a command inject carries, zero for a text inject.
-	Command Command
-	TTL     time.Duration
-	// Head marks an inject queued ahead of the others by an interrupt.
-	Head bool
-}
-
-// Queued returns the injects waiting for receiver in the order they will be typed:
-// the interrupt-queued ones first, newest first, then the rest oldest first.
-func (s *Store) Queued(receiver string) []QueuedInject {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var heads, rest []QueuedInject
-	for _, entry := range s.state.injects {
-		if entry.Receiver != receiver || entry.Outcome != injectQueued {
-			continue
-		}
-		queued := QueuedInject{ID: entry.ID, From: entry.From, Text: entry.Text, Command: entry.Command, TTL: entry.TTL, Head: entry.Head}
-		if entry.Head {
-			heads = append(heads, queued)
-		} else {
-			rest = append(rest, queued)
-		}
-	}
-	sort.Slice(heads, func(i, j int) bool { return heads[i].ID > heads[j].ID })
-	sort.Slice(rest, func(i, j int) bool { return rest[i].ID < rest[j].ID })
-	return append(heads, rest...)
 }
 
 // strandTarget returns the hub's strand named receiver, or an error listing the strand names that exist.

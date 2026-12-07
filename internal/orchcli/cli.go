@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/creelcli"
+	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -145,8 +146,24 @@ type orchCLI struct {
 	reapInherited func()
 	// machineName answers this machine's name, which the remote session's name carries.
 	machineName func() (string, error)
-	// injectRemoteControl queues creel's remote-control command with name into the strand receiver.
-	injectRemoteControl func(receiver, name string) error
+	// injectRemoteControl queues creel's remote-control command with name into the strand receiver and returns its id.
+	// It signs as the strand signer, or as the program when signer is empty.
+	injectRemoteControl func(signer, receiver, name string) (int64, error)
+	// awaitInject waits up to timeout for the outcome of the inject id that signer queued.
+	awaitInject func(signer string, id int64, timeout time.Duration) (creelengine.OutcomeKind, error)
+	// strandRemoteControl reports whether a pane on the hub's tmux server runs the strand strandName.
+	// It also reports whether that pane carries the RC mark.
+	strandRemoteControl func(strandName string) (running, marked bool, err error)
+	// pendingRemoteControl returns the id of the remote-control command to receiver that has no outcome yet, 0 for none.
+	// It asks as the strand signer, or as the program when signer is empty.
+	pendingRemoteControl func(signer, receiver string) (int64, error)
+	// callerStrand returns the strand whose pane runs this process, empty when none does.
+	// unreadable says what keeps a process in no known pane from being told from a strand's.
+	callerStrand func() (strand, unreadable string)
+	// hubTrusts reports whether the hub of shortname target trusts the hub of sender, whose repository name it returns.
+	hubTrusts func(target, sender string) (bool, string, error)
+	// hubOf returns the receiver wired at the hub whose shortname is shortname: this receiver for its own hub.
+	hubOf func(shortname string) (*orchCLI, error)
 	// markRemoteControl sets the RC mark on the live pane of the strand guid in this worktree's session; nil marks none.
 	markRemoteControl func(guid string) error
 	// remoteControlCheckpoint returns how far the provider's record of the orch session sessionID reaches now.
@@ -285,8 +302,23 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 		return creelSeam{client: client}, nil
 	}
 	c.machineName = machinename.Name
-	c.injectRemoteControl = func(receiver, name string) error {
-		return injectRemoteControlCommand(location, receiver, name)
+	c.injectRemoteControl = func(signer, receiver, name string) (int64, error) {
+		return injectRemoteControlCommand(location, signer, receiver, name)
+	}
+	c.awaitInject = func(signer string, id int64, timeout time.Duration) (creelengine.OutcomeKind, error) {
+		return awaitRemoteControlCommand(location, signer, id, timeout)
+	}
+	c.strandRemoteControl = reed.StrandRemoteControl
+	c.pendingRemoteControl = func(signer, receiver string) (int64, error) {
+		return pendingRemoteControlCommand(location, signer, receiver)
+	}
+	c.callerStrand = func() (string, string) { return callerStrand(location.HubPath) }
+	c.hubTrusts = creelcli.HubTrusts
+	c.hubOf = func(shortname string) (*orchCLI, error) {
+		if own, found := fabricengine.ReadShortname(fabriclayout.BoltDir(location.HubPath)); found && own == shortname {
+			return c, nil
+		}
+		return wireOtherHub(shortname)
 	}
 	c.markRemoteControl = reed.MarkRemoteControlOn
 	c.remoteControlCheckpoint = func(sessionID string) (int64, error) {

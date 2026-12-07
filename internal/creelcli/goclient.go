@@ -192,12 +192,25 @@ func (c *GoClient) Inject(receiver, text string, ttl time.Duration) (int64, erro
 	return resp.ID, err
 }
 
-// InjectCommand queues command to be run in the orch strand receiver at its next idle and returns the inject's id;
+// InjectCommand queues command to be run in the strand receiver at its next idle and returns the inject's id;
 // a zero ttl takes the default.
 func (c *GoClient) InjectCommand(receiver string, command creelengine.Command, ttl time.Duration) (int64, error) {
 	resp, err := c.client.Call(creelengine.Request{
 		Verb: creelengine.VerbInject, Receiver: receiver, Command: command.Name, Argument: command.Argument, TTLSeconds: int64(ttl / time.Second),
 	}, goCallTimeout, nil)
+	return resp.ID, err
+}
+
+// WaitInject waits up to timeout for the outcome of inject id, which this client queued, and returns it.
+// An inject still queued at the timeout fails with creelengine.ErrWaitTimeout.
+func (c *GoClient) WaitInject(id int64, timeout time.Duration) (creelengine.OutcomeKind, error) {
+	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbWaitInject, ID: id, Wait: true}, timeout, nil)
+	return resp.Outcome, err
+}
+
+// PendingCommand returns the id of the command inject named name to receiver that has no outcome yet, 0 for none.
+func (c *GoClient) PendingCommand(receiver string, name creelengine.CommandName) (int64, error) {
+	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbPendingCommand, Receiver: receiver, Command: name}, goCallTimeout, nil)
 	return resp.ID, err
 }
 

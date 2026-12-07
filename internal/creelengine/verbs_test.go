@@ -1311,23 +1311,48 @@ func TestStore_InjectAndHold(t *testing.T) {
 				t.Errorf("InjectCommand ran %v; the store only queues", commands)
 			}
 		}},
-		{"InjectCommand_RefusesWhatIsNotAProgramToAnOrchStrand", func(t *testing.T, e *env) {
+		{"InjectCommand_RefusesWhatIsNotAProgramToAnOrchStrandNorRemoteControl", func(t *testing.T, e *env) {
 			clearCommand := creelengine.Command{Name: creelengine.CommandClear}
+			remoteControl := creelengine.Command{Name: creelengine.CommandRemoteControl, Argument: "neve::ly:alpha:driver"}
 			for _, tt := range []struct {
 				sender   creelengine.Sender
 				receiver string
+				command  creelengine.Command
 				want     string
 			}{
-				{program(batten), alpha, "orch strand only"},
-				{external(), orch, "only a program"},
-				{strand(alpha), orch, "only a program"},
-				{strand(orch2), orch, "only a program"},
+				{program(batten), alpha, clearCommand, "orch strand only"},
+				{external(), orch, clearCommand, "only a program"},
+				{strand(alpha), orch, clearCommand, "only a program"},
+				{strand(orch2), orch, clearCommand, "only a program"},
+				{strand(alpha), alpha, clearCommand, "only a program"},
+				{strand(beta), alpha, remoteControl, "only a program"},
+				{external(), alpha, remoteControl, "only a program"},
 			} {
-				_, err := e.store.InjectCommand(tt.sender, tt.receiver, clearCommand, 0)
+				_, err := e.store.InjectCommand(tt.sender, tt.receiver, tt.command, 0)
 				wantErr(t, err, tt.want)
 			}
-			if queued := e.store.Queued(orch); len(queued) != 0 {
-				t.Errorf("a refused command inject left %v queued", queued)
+			for _, receiver := range []string{orch, alpha} {
+				if queued := e.store.Queued(receiver); len(queued) != 0 {
+					t.Errorf("a refused command inject left %v queued for %s", queued, receiver)
+				}
+			}
+		}},
+		{"InjectCommand_RemoteControlGoesToAnyStrandFromAProgramAndToItsOwnSessionFromAStrand", func(t *testing.T, e *env) {
+			remoteControl := creelengine.Command{Name: creelengine.CommandRemoteControl, Argument: "neve::ly:alpha:driver"}
+			for _, sender := range []creelengine.Sender{program(batten), strand(alpha)} {
+				if result, err := e.store.InjectCommand(sender, alpha, remoteControl, 0); err != nil || result.ID == 0 {
+					t.Errorf("InjectCommand from %s = %+v, %v; want a queued inject", sender.Name, result, err)
+				}
+			}
+			queued := e.store.Queued(alpha)
+			if len(queued) != 2 || queued[0].Command != remoteControl || queued[1].Command != remoteControl {
+				t.Fatalf("Queued = %+v; want both remote-control commands", queued)
+			}
+			if got := e.store.PendingCommand(alpha, creelengine.CommandRemoteControl); got != queued[0].ID {
+				t.Errorf("PendingCommand(%s, remote-control) = %d; want the oldest queued, %d", alpha, got, queued[0].ID)
+			}
+			if got := e.store.PendingCommand(alpha, creelengine.CommandClear); got != 0 {
+				t.Errorf("PendingCommand(%s, clear) = %d; want 0", alpha, got)
 			}
 		}},
 		{"InjectCommand_RefusesAnInvalidCommand", func(t *testing.T, e *env) {

@@ -375,6 +375,9 @@ Answer mail that asks for an answer with `lym creel post --reply <id> "<text>"`.
 Mail from `EXTERNAL` is answered in your own reply text.
 A reply to it reaches only a waiting `lym creel post --wait-reply`.
 Never type into a pane, and never put a question that wants an answer in an inject.
+When the operator asks for Remote Control on yourself or on a strand, run `lym orch rc-on --strand <name>` with the strand's full name,
+a strand of another hub on this machine included when that hub's `creel.trusted_hubs` lists this one's repository.
+Never inject `/remote-control`: only the verb names the remote session and lights the pane's RC button.
 End every message to a working agent with "Answer briefly, then continue your task.",
 so it answers and goes on with its task.
 

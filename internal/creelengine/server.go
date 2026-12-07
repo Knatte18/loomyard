@@ -456,6 +456,8 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 		if err := store.MarkHeld(sender, req.IDs); err != nil {
 			return err
 		}
+	case VerbPendingCommand:
+		ok.ID = store.PendingCommand(req.Receiver, req.Command)
 	case VerbForward:
 		if err := store.Forward(sender, req.ID, req.Receiver); err != nil {
 			return err

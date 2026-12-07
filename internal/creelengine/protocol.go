@@ -48,6 +48,9 @@ const (
 	// VerbMarkHeld lets a program mark the messages in IDs that it holds as still tended.
 	// Only the Go client sends it.
 	VerbMarkHeld = "mark-held"
+	// VerbPendingCommand answers in ID the inject of Command to Receiver that has no outcome yet, 0 for none.
+	// Only the Go client sends it.
+	VerbPendingCommand = "pending-command"
 )
 
 // CodeStrandClaimOutsidePane is the Response.Code of a refused strand claim for a listed strand, from no strand pane.
@@ -65,10 +68,12 @@ type Request struct {
 	Verb  string `json:"verb"`
 	Claim Claim  `json:"claim"`
 	// Receiver is the receiver of post, forward, inject, interrupt, hold, release and withdraw, and the To filter of log.
+	// It is also the receiver pending-command asks about.
 	Receiver string `json:"receiver,omitempty"`
 	// Text is the body of post and reply, and the text of inject.
 	Text string `json:"text,omitempty"`
 	// Command and Argument make inject a command inject; Text is then empty.
+	// Command is also the name pending-command asks about.
 	Command  CommandName `json:"command,omitempty"`
 	Argument string      `json:"argument,omitempty"`
 	// ID is the message or inject a verb concerns: a reply or forward target, a wait's id, or the log id filter.
@@ -131,7 +136,7 @@ type Response struct {
 	StallAt time.Time `json:"stall_at,omitzero"`
 	// Sender is the sender the daemon resolved for the request.
 	Sender string `json:"sender,omitempty"`
-	// ID is the id of the message or inject the verb created or waits on.
+	// ID is the id of the message or inject the verb created or waits on, and the inject pending-command found.
 	ID int64 `json:"id,omitempty"`
 	// Messages are what a read, a claim or a marked hook ring hands out; AckRequired asks the client to ack them.
 	Messages []Message `json:"messages,omitempty"`

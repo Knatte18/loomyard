@@ -54,7 +54,7 @@ const (
 	AutonomyToggleFull  = "autonomy-full"
 )
 
-// RemoteControlOnVerb is the name of the hidden `orch` verb a click on the RC button runs.
+// RemoteControlOnVerb is the name of the `orch` verb a click on the RC button runs.
 const RemoteControlOnVerb = "rc-on"
 
 // The hidden `beam` verbs behind the autonomy toggle.

@@ -132,6 +132,20 @@
 // The verb prints the resume pointer as the provider's additional-context JSON and writes the delivery mark.
 // On failure it writes no mark, so the watcher types the pointer itself.
 //
+// # Remote control
+//
+// With `orch.remote_control` on, a launch of the orch passes the remote session's name `orch.remote_control_name` forms.
+// It marks the orch's pane for reed's RC button once the session records its remote control connecting.
+// `rc-on` queues creel's remote-control command for an agent under that name, whatever the switch says.
+// A click on the RC button runs it for the clicking client's active pane;
+// `rc-on --strand <name>` runs it for a named strand of any hub on this machine.
+// An orch may name any strand and any other strand only itself; a process in no strand's pane is refused.
+// A strand of another hub takes it only from the orch whose role is exactly `orch`.
+// That hub's `creel.trusted_hubs` must also list the orch's repository.
+// A caller naming another strand waits for the command's outcome and reports whether the session connected;
+// one naming itself gets the command typed once its own turn ends, and a later call reports it connected.
+// A command still without an outcome is reported queued and not queued again.
+//
 // # Reaching the orch from another module
 //
 // A module sends the orch a notice as creel mail and never types into the orch session itself.
