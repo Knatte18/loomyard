@@ -59,6 +59,8 @@ The `plan` group, each key absent for a language whose plans have none:
 
 - `glyph_alphabet` is quarry's name for the alphabet a plan's refs parse in.
   A row without one turns a plan's glyph checks off.
+  The `typescript` row names quarry's `typescript` alphabet, whose unit is a file's repository-relative path:
+  a file's self glyph is the file, and a member glyph such as `src/shop/cart.ts#Cart.add` names a declaration in it.
 - `test_files` names the language's test files by `name_suffixes`, suffixes of a file's base name,
   `name_prefixes`, prefixes of a source file's base name,
   and `dir_suffixes`, suffixes of a directory a source file of the language sits under.

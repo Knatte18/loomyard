@@ -73,14 +73,25 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 	},
 	glyph.Python: {
 		displayName:       "Python",
-		declarationOwner:  pythonOwner,
-		renameDeclaration: pythonRenameDeclaration,
+		declarationOwner:  dottedOwner,
+		renameDeclaration: headRenameDeclaration,
 		interfaceMethod:   noInterfaceMethod,
 		resignAccepted:    resignNamesTarget,
 		resignWay:         pythonResignWay,
 		nameFailureWay:    noNameFailureWay,
 		rejectedBodyWay:   "spell the handle plan:<module>#<owner.member> in the Python alphabet, with no parameter list",
 		selfGlyphHolds:    pythonModuleHolds,
+	},
+	glyph.TypeScript: {
+		displayName:       "TypeScript",
+		declarationOwner:  dottedOwner,
+		renameDeclaration: typeScriptRenameDeclaration,
+		interfaceMethod:   noInterfaceMethod,
+		resignAccepted:    resignNamesTarget,
+		resignWay:         typeScriptResignWay,
+		nameFailureWay:    noNameFailureWay,
+		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the TypeScript alphabet, with no parameter list",
+		selfGlyphHolds:    noUnitHold,
 	},
 }
 
@@ -99,8 +110,9 @@ func noDeclarationOwner(glyph.Glyph, string) string {
 	return ""
 }
 
-// pythonOwner returns g's owner chain dotted, the classes a Python def or class head sits in.
-func pythonOwner(g glyph.Glyph, _ string) string {
+// dottedOwner returns g's owner chain dotted, the declarations a head sits in, such as Python or TypeScript classes.
+// It serves an alphabet whose head never states its own owner.
+func dottedOwner(g glyph.Glyph, _ string) string {
 	return strings.Join(g.Owner, ".")
 }
 
@@ -133,7 +145,12 @@ func pythonResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) s
 	return "write the member's new def or class line, without its class, which the member's glyph supplies"
 }
 
-// noUnitHold reports false: a Go unit is a path, which a file scope covers,
+// typeScriptResignWay is the way forward for a TypeScript re-sign head that does not name its member.
+func typeScriptResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) string {
+	return "write the member's new declaration head, without its class, which the member's glyph supplies"
+}
+
+// noUnitHold reports false: a Go or TypeScript unit is a path, which a file scope covers,
 // and a C# namespace spans files across directories, so it holds no member by its unit.
 func noUnitHold(glyph.Glyph, glyph.Glyph) bool {
 	return false

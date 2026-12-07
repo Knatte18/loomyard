@@ -122,7 +122,7 @@
 // The row's plan kind picks the code a plan runs beside the shared glyph checks.
 // That code sits in this package's registry of plan kinds.
 //
-// Under csharp and python, ParseRef returns a ref the plan's alphabet accepts as that alphabet's glyph.
+// Under csharp, python and typescript, ParseRef returns a ref the plan's alphabet accepts as that alphabet's glyph.
 // It returns a ref only the Go alphabet accepts only when it is a self glyph.
 // It returns any other ref as the plan alphabet's parse error.
 // A slash-free self glyph such as `Glyphchain.Sharp#` reads as a namespace under csharp and as a module under python.
@@ -135,8 +135,10 @@
 // Plan.ResignsMembers is true under a row of the csharp plan kind, whose re-signed members get minted glyphs.
 // Plan.ParseMintedID parses such a minted id in the alphabet the plan's kind mints it in.
 // A plan of the python kind runs no check of its own; its kind seeds a Python test scoper from its cards.
-// A plan of the none kind runs no glyph check;
-// its cards seed a test scoper through the seeder of the hub row's plan kind, or by path on a hub whose kind is none too.
+// A plan of the none kind runs no check of its own, and no glyph check under a row with no glyph alphabet;
+// its cards seed a test scoper through the seeder of the hub row's plan kind.
+// A hub whose kind is none too has them seed it by path.
+// There a glyph or `plan:` handle seeds the file its unit names, when that is a source file of the hub's row.
 //
 // plan-language-mismatch refuses a plan whose Targets name only files of another row with a glyph alphabet;
 // a member glyph, a `plan:` handle or an extensionless self glyph lifts the refusal.

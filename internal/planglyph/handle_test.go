@@ -200,9 +200,10 @@ func TestCanonicalizeHandles_OneDraftTwoCanonicalsRewritesNothing(t *testing.T) 
 	}
 }
 
-// TestRenameSignature covers the receiver-clause hazard.
+// TestRenameSignature covers which occurrence of the old name a rename swaps.
 // quarry's Symbol.Signature carries a method's receiver verbatim,
 // so the first textual occurrence of the declared identifier is frequently in the receiver TYPE, not at its declaration.
+// A longer identifier that holds the name, with `$` as part of it, is no occurrence.
 func TestRenameSignature(t *testing.T) {
 	tiergate.Require(t, 0)
 	cases := []struct {
@@ -268,6 +269,22 @@ func TestRenameSignature(t *testing.T) {
 			newName:   "Renamed",
 			wantOK:    false,
 		},
+		{
+			name:      "identifier opens with a dollar sign",
+			signature: "$reset(): void",
+			oldName:   "$reset",
+			newName:   "$clear",
+			want:      "$clear(): void",
+			wantOK:    true,
+		},
+		{
+			name:      "a dollar sign continues an identifier",
+			signature: "reset$(reset: boolean): void",
+			oldName:   "reset",
+			newName:   "clear",
+			want:      "reset$(clear: boolean): void",
+			wantOK:    true,
+		},
 	}
 
 	for _, tc := range cases {
@@ -278,6 +295,37 @@ func TestRenameSignature(t *testing.T) {
 			}
 			if ok && got != tc.want {
 				t.Errorf("renameSignature(%q, %q, %q) = %q; want %q", tc.signature, tc.oldName, tc.newName, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTypeScriptDecoratorsEnd pins where a TypeScript head's leading decorators end.
+// Each row's want is the head from that offset on.
+func TestTypeScriptDecoratorsEnd(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		head string
+		want string
+	}{
+		{"no decorator", "click(): void", "click(): void"},
+		{"a member named export", "export(): void", "export(): void"},
+		{"several decorators and comments", "@a.b\n  // click\n  @c(d(1), 2) /* click */ click(): void", "click(): void"},
+		{"brackets inside strings", "@a(')', \"\\\")\", `)`) click(): void", "click(): void"},
+		{"brackets and quotes inside a regular expression", "@Matches(/[/)']\\)/) pattern: string", "pattern: string"},
+		{"a division is no regular expression", "@a(4 / 2) click(): void", "click(): void"},
+		{"type arguments holding an arrow", "@a<() => void>() click(): void", "click(): void"},
+		{"a parenthesized decorator", "@(make()) click(): void", "click(): void"},
+		{"decorator after export", "export default @sealed class Cart", "class Cart"},
+		{"unclosed argument list", "@a(", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.head[typeScriptDecoratorsEnd(tt.head):]; got != tt.want {
+				t.Errorf("typeScriptDecoratorsEnd(%q) leaves %q; want %q", tt.head, got, tt.want)
 			}
 		})
 	}

@@ -26,8 +26,9 @@ const minScannedAlphabetFiles = 500
 // scannedAlphabets maps the name of each of quarry's alphabet constants the scan flags to the alphabet it names.
 // The Go constant stays out: quarry spells every path in the Go unit alphabet whatever the language.
 var scannedAlphabets = map[string]glyph.Language{
-	"CSharp": glyph.CSharp,
-	"Python": glyph.Python,
+	"CSharp":     glyph.CSharp,
+	"Python":     glyph.Python,
+	"TypeScript": glyph.TypeScript,
 }
 
 // alphabetExemptions are the files that may name a scanned alphabet constant.

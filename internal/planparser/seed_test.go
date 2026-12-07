@@ -151,9 +151,15 @@ func TestCardSeeds(t *testing.T) {
 			},
 		},
 		{
-			name: "ATypeScriptPlanSeedsByPathOnATypeScriptHub", hub: "typescript", language: "typescript",
-			cards: edit("src/lib/math.ts"),
-			want:  []planparser.Seed{{Ref: "src/lib/math.ts", File: "src/lib/math.ts"}},
+			name: "ATypeScriptPlanSeedsTheFileOfAPathOrAGlyphOnATypeScriptHub", hub: "typescript", language: "typescript",
+			cards: edit("src/lib/math.ts", "src/lib/math.ts#Calculator.add", "src/view.tsx#", "plan:src/lib/math.ts#draft", "src/lib#"),
+			want: []planparser.Seed{
+				{Ref: "src/lib/math.ts", File: "src/lib/math.ts"},
+				{Ref: "src/lib/math.ts#Calculator.add", File: "src/lib/math.ts"},
+				{Ref: "src/view.tsx#", File: "src/view.tsx"},
+				{Ref: "plan:src/lib/math.ts#draft", File: "src/lib/math.ts"},
+				{Ref: "src/lib#"},
+			},
 		},
 	}
 	for _, tt := range tests {

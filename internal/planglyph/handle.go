@@ -10,10 +10,10 @@ package planglyph
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
-	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -31,19 +31,28 @@ type declSource struct {
 	decl   quarry.Declaration
 }
 
-// identifierPattern caches one compiled word-boundary matcher per identifier, so renameSignature
-// does not recompile the same pattern for every Rename pair in a plan.
-var identifierPattern sync.Map // string -> *regexp.Regexp
+// isIdentifierRune reports whether r can be part of an identifier: a letter, a digit, `_` or `$`.
+func isIdentifierRune(r rune) bool {
+	return r == '_' || r == '$' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
 
-// identifierMatcher returns a matcher for name as a whole word, so a declaration whose receiver
-// type merely CONTAINS the identifier is not mistaken for the identifier itself.
-func identifierMatcher(name string) *regexp.Regexp {
-	if cached, ok := identifierPattern.Load(name); ok {
-		return cached.(*regexp.Regexp)
+// indexIdentifier returns the offset of the first occurrence of name in text that is a whole identifier, or -1.
+// An occurrence is whole when no identifier rune stands right before or after it.
+func indexIdentifier(text, name string) int {
+	for from := 0; ; {
+		found := strings.Index(text[from:], name)
+		if found == -1 {
+			return -1
+		}
+		start := from + found
+		// Decoding past either end of text yields utf8.RuneError, which is no identifier rune.
+		before, _ := utf8.DecodeLastRuneInString(text[:start])
+		after, _ := utf8.DecodeRuneInString(text[start+len(name):])
+		if !isIdentifierRune(before) && !isIdentifierRune(after) {
+			return start
+		}
+		from = start + 1
 	}
-	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-	identifierPattern.Store(name, re)
-	return re
 }
 
 // renameSignature rewrites signature's own declared identifier from oldName to newName, and reports
@@ -55,7 +64,7 @@ func identifierMatcher(name string) *regexp.Regexp {
 // than at the declared name: "func (c *Counter) Count() int" renamed to Tally became
 // "func (c *Counter.Tallyer) Count() int", which no method could survive. Two rules fix that: the
 // search starts after the receiver clause when one is present, and it matches the identifier only
-// as a whole word.
+// as a whole identifier.
 func renameSignature(signature, oldName, newName string) (string, bool) {
 	searchFrom := 0
 	if strings.HasPrefix(signature, "func (") {
@@ -66,12 +75,12 @@ func renameSignature(signature, oldName, newName string) (string, bool) {
 		}
 	}
 
-	loc := identifierMatcher(oldName).FindStringIndex(signature[searchFrom:])
-	if loc == nil {
+	found := indexIdentifier(signature[searchFrom:], oldName)
+	if found == -1 {
 		return "", false
 	}
-	start, end := searchFrom+loc[0], searchFrom+loc[1]
-	return signature[:start] + newName + signature[end:], true
+	start := searchFrom + found
+	return signature[:start] + newName + signature[start+len(oldName):], true
 }
 
 // renameDeclSource derives a Rename pair's to-side declaration from the Old side's declaration renameOldSymbol finds.
@@ -124,21 +133,39 @@ func goRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym
 	return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Decl: decl}, Finding{}, true
 }
 
-// pythonRenameDeclaration derives a Python Rename pair's to-side declaration from sym, the old side's declaration.
-// It takes sym's def or class head verbatim, with its declared identifier swapped for the new handle's.
-// The declaration sits under sym's own unit and the classes sym sits in.
+// headRenameDeclaration derives a Rename pair's to-side declaration from sym, the old side's declaration.
+// It serves an alphabet whose head never states its owner, such as Python's def or class line.
+// It takes sym's head verbatim, with its declared identifier swapped for the new handle's.
+// The declaration sits under sym's own unit and the declarations sym sits in.
 // It reports ok false with a rename-old-unresolved Finding when the new handle carries no member name.
 // It does the same when sym's head does not hold sym's identifier.
-func pythonRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func headRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+	return renameHeadFrom(card, oldRef, newHandle, sym, 0)
+}
+
+// typeScriptRenameDeclaration derives the to-side declaration of a TypeScript Rename pair from sym, its old side.
+// It takes sym's head verbatim, with its declared identifier swapped for the new handle's.
+// A head opens at its first decorator, so the identifier is searched past the leading decorators, which may hold it too.
+// It reports ok false with a rename-old-unresolved Finding when the new handle carries no member name.
+// It does the same when sym's head does not hold sym's identifier past its decorators.
+func typeScriptRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+	return renameHeadFrom(card, oldRef, newHandle, sym, typeScriptDecoratorsEnd(sym.Signature))
+}
+
+// renameHeadFrom derives a Rename pair's to-side declaration by swapping sym's identifier in sym's head.
+// The identifier is searched from the offset searchFrom, and the head before it is kept as it is.
+// The declaration sits under sym's own unit and the declarations sym sits in.
+func renameHeadFrom(card, oldRef, newHandle string, sym quarry.Symbol, searchFrom int) (quarry.Declaration, Finding, bool) {
 	identifier, finding, ok := renameIdentifier(card, newHandle)
 	if !ok {
 		return quarry.Declaration{}, finding, false
 	}
-	decl, renamed := renameSignature(sym.Signature, sym.Glyph.Name, identifier)
+	tail, renamed := renameSignature(sym.Signature[searchFrom:], sym.Glyph.Name, identifier)
 	if !renamed {
 		return quarry.Declaration{}, renameSignatureUnrenamed(card, oldRef, sym), false
 	}
-	return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Owner: pythonOwner(sym.Glyph, decl), Decl: decl}, Finding{}, true
+	decl := sym.Signature[:searchFrom] + tail
+	return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Owner: dottedOwner(sym.Glyph, decl), Decl: decl}, Finding{}, true
 }
 
 // csharpRenameDeclaration derives a C# Rename pair's to-side declaration from sym, the old side's declaration:

@@ -24,7 +24,7 @@ Any other bare specifier is a package and names no file.
 The closure starts from the changed source files and adds every file that imports one in the set.
 A test file in the closure is selected.
 A narrowed tier run renders `{targets}` as the selected files' paths relative to the tier's `dir`.
-A `--card` scope starts from the files the plan's cards name by path.
+A `--card` scope starts from the files the plan's cards name by path or by a glyph, whose unit is the file's path.
 
 A change the derivation cannot reason about runs whole, naming the reason on stderr, as in these cases:
 

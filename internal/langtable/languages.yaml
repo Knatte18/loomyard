@@ -189,12 +189,14 @@ languages:
       build_cache: none
       extras: none
     plan:
+      # quarry's TypeScript alphabet, whose unit is a file's path, so a file's self glyph is the file.
+      glyph_alphabet: typescript
       # vitest's default test file names, the .test and .spec forms of each source extension.
       test_files:
         name_prefixes: []
         name_suffixes: [.test.ts, .spec.ts, .test.tsx, .spec.tsx, .test.mts, .spec.mts, .test.cts, .spec.cts]
         dir_suffixes: []
-      # A card names a TypeScript file by its path, which the none kind seeds.
+      # A card names a TypeScript file by its path or by a glyph whose unit is that path; the none kind seeds that file.
       kind: none
       formatter: none
     farm:
