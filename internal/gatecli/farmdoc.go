@@ -24,23 +24,35 @@
 // Concurrent starts leave one listener.
 // It returns once that listener is bound.
 // It refuses when the listener cannot bind, exits or records nothing within its start bound.
-// It writes the farm machine's setup script, a Windows batch script, into the hub's farm directory and prints its path.
+// It writes the farm machine's setup script, a Windows batch script, and prints its path.
+// The script is one per farm machine, in a directory under the per-user lym state directory.
+// That directory is named by the farm machine's SSH host and port.
+// Every hub on this machine that pairs with that farm machine shares it.
+// The directory's record holds each such hub's packages and public key under its path.
+// The script installs every hub's packages and authorizes every hub's key.
+// A pairing drops from the record each hub whose path no longer exists.
+// A record naming a package that is no Debian package name, or a key that is no SSH public key, is a refusal.
 // The operator runs that script on the farm machine, and again after a reboot or a closed keeper window.
 // It does there, as root, every step of the farm that needs root, so the hub never logs in as root.
 // It installs sshd, git, tmux and the packages `gate.farm.packages` names.
 // It also installs those of the libraries the toolchains of the hub's farm languages load.
 // It creates the farm user, its install directory and toolchain parent, and its RAM root as a tmpfs `/etc/fstab` mounts.
 // It stops a farm server still running as root and hands that server's install directory to the farm user.
-// It gives this machine's public key restricted SSH access as the farm user alone, on the destination's port.
+// It gives each recorded public key restricted SSH access as the farm user alone, on the destination's port.
 // It turns sshd's root login off and removes the key an earlier setup authorized for root.
 // It keeps WSL running under NAT networking while its keeper window is open.
 // It points the port at WSL's current address.
 // It starts nothing at boot or logon, and unregisters every scheduled task an earlier setup registered.
 // It removes the proxy and firewall rule an earlier port left, and ends saying Ready only when no step failed.
-// pair then starts the farm over SSH as `lym gate farm start` does.
+// pair then logs in to the farm machine over SSH as the farm user and asks dpkg which of the hub's packages it holds.
+// A farm machine that does not answer or refuses this machine's key is no refusal:
+// pair asks for the setup script to run there, starts nothing, and the hub's gate calls start the farm later.
+// One that trusts the key needs no setup step for this hub, unless it lacks a package, which pair names.
+// Any other failure of that login is a refusal, which names the written setup script.
+// Once the farm machine trusts the key, pair starts the farm over SSH as `lym gate farm start` does.
 // While another start holds the start lock, pair waits for it.
 // It hands a farm server already connected the pairing again.
-// A farm machine that does not answer is no refusal: pair names the cause, and the hub's gate calls start the farm later.
+// A farm machine that stops answering by then is no refusal either.
 // A start that fails for any other cause is a refusal, which names the written setup script.
 // The start writes the hub's start script on the farm machine and starts it in a session of its own.
 // The script's output goes to a log beside it.
@@ -59,9 +71,10 @@
 // A farm server already running takes a handed pairing beside its others.
 // It drains instead for a server of another handshake version or of more slots.
 // So hubs that name different slot counts never replace each other's server, and the larger count holds.
-// Bound: pair writes the machine layer's address and SSH destination, the token, the kept binary and the setup script.
+// Bound: pair writes the machine layer's address and SSH destination, the token, the kept binary,
+// and the farm machine's record and setup script.
 // It starts only the listener on this machine.
-// Bound: the setup script holds the public key alone, never the token.
+// Bound: the setup script holds public keys alone, never a private key or the token.
 //
 // `lym gate farm start` starts the farm's server over SSH at `gate.farm.ssh` while no farm is connected.
 // It also starts one while the connected farm offers fewer slots than `gate.farm.slots` names,

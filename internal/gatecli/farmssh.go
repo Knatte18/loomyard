@@ -61,6 +61,10 @@ const farmStartLogCap int64 = 1 << 20
 // errFarmUnreachable says the farm machine did not answer over SSH.
 var errFarmUnreachable = errors.New("the farm machine does not answer over SSH")
 
+// errFarmKeyRefused says the farm machine answered over SSH and refused this machine's key.
+// A farm machine does so until its setup script has authorized the key.
+var errFarmKeyRefused = errors.New("refuses this machine's key")
+
 // sshTarget is an SSH destination as this machine's ssh resolves it.
 type sshTarget struct {
 	user string
@@ -180,7 +184,7 @@ const farmSetupTitle = "lymfarm SSH"
 
 // farmSetupScript is the Windows batch script for the farm machine's WSL distribution.
 // It gives this machine SSH access to that distribution as the unprivileged farm user, and never as root.
-// {port} and {key} stand for the SSH port and this machine's public key, and {title} for farmSetupTitle.
+// {port} stands for the SSH port, {authorize} for the commands that authorize each key, and {title} for farmSetupTitle.
 // {script} stands for the script's own file name.
 // {user}, {install} and {toolchains} stand for the farm user, its install directory and its toolchain parent.
 // {ramroot} and {ramsize} stand for its RAM root and that root's size, and {packages} for the OS packages it installs.
@@ -193,7 +197,7 @@ const farmSetupTitle = "lymfarm SSH"
 // It does as root, on the farm machine, every step of the farm that needs root.
 // It installs sshd and the packages, and creates the farm user and its directories.
 // It has the RAM root mounted for that user at every start of the distribution.
-// It authorizes this machine's key for the farm user alone, restricted to a command with no forwarding.
+// It authorizes this machine's keys for the farm user alone, restricted to a command with no forwarding.
 // It removes the key a root-paired setup authorized for root, and stops the farm server that ran as root.
 // It runs sshd on the port with no root login and keeps the distribution running in a minimized window.
 // It points the port at WSL's current address, and removes the proxy and firewall rule an earlier port left.
@@ -221,7 +225,8 @@ if %errorlevel% neq 0 set failed=1
 wsl -u root -e test -f /run/lymfarm-restart && (echo Wrote /etc/wsl.conf; restarting WSL & wsl --shutdown)
 
 rem 3. Install sshd and the packages the farm's runs need: {packages}.
-wsl -u root -e sh -c "command -v sshd >/dev/null && [ $(dpkg-query -W -f='${Package} ${db:Status-Status}\n' {packages} 2>/dev/null | grep ' installed$' | sort -u | wc -l) -eq $(echo {packages} | wc -w) ] || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server {packages})"
+rem    A name that an installed package provides is held, and only what is lacking is installed.
+wsl -u root -e sh -c "h=$(dpkg-query -W -f='${db:Status-Status} ${Package}, ${Provides}\n' 2>/dev/null | sed -n 's/^installed //p' | tr ',' '\n' | awk '{print $1}' | cut -d: -f1); m=; for p in {packages}; do echo $h | tr ' ' '\n' | grep -qxF $p || m=$m' '$p; done; command -v sshd >/dev/null || m=$m' openssh-server'; case $m in '') ;; *) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $m ;; esac"
 if %errorlevel% neq 0 set failed=1
 
 rem 4. Create the farm user {user}, its install directory {install}, its toolchain directory {toolchains} and its RAM root {ramroot}.
@@ -231,10 +236,10 @@ rem    and its files are handed to {user}.
 wsl -u root -e sh -c "set -e; id -u {user} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {user}; pkill -u root -f '^{install}/' && sleep 2 || true; if mountpoint -q {ramroot} && ! findmnt -no OPTIONS {ramroot} | grep -qw uid=$(id -u {user}); then umount -l {ramroot}; fi; mkdir -p {ramroot}; install -d -o {user} -g {user} -m 0700 {install}; chown -R {user}:{user} {install}; install -d -o {user} -g {user} -m 0755 {toolchains}; grep -q ' {ramroot} ' /etc/fstab || echo tmpfs {ramroot} tmpfs size={ramsize},mode=0700,uid=$(id -u {user}),gid=$(id -g {user}),nosuid,nodev 0 0 >>/etc/fstab; mountpoint -q {ramroot} || mount {ramroot}"
 if %errorlevel% neq 0 set failed=1
 
-rem 5. sshd on port {port} with no root login, taking the hub machine's key for {user} alone.
+rem 5. sshd on port {port} with no root login, taking the hub machine's keys for {user} alone.
 rem    The key a root-paired setup authorized for root is removed.
 rem    A socket-activated sshd reads the port only after a daemon-reload and a restart of its socket.
-wsl -u root -e sh -c "set -e; mkdir -p /etc/ssh/sshd_config.d; printf 'Port {port}\nPermitRootLogin no\n' >/etc/ssh/sshd_config.d/10-lymfarm.conf; [ ! -f /root/.ssh/authorized_keys ] || sed -i '/ lymfarm$/d' /root/.ssh/authorized_keys; h=$(getent passwd {user} | cut -d: -f6); install -d -o {user} -g {user} -m 0700 $h/.ssh; grep -qF '{key}' $h/.ssh/authorized_keys 2>/dev/null || echo 'restrict {key} lymfarm' >>$h/.ssh/authorized_keys; chown {user}:{user} $h/.ssh/authorized_keys; chmod 600 $h/.ssh/authorized_keys; systemctl daemon-reload; if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh && systemctl restart ssh.socket; fi; systemctl enable --now ssh; systemctl restart ssh; ss -ltn | grep -q ':{port} '"
+wsl -u root -e sh -c "set -e; mkdir -p /etc/ssh/sshd_config.d; printf 'Port {port}\nPermitRootLogin no\n' >/etc/ssh/sshd_config.d/10-lymfarm.conf; [ ! -f /root/.ssh/authorized_keys ] || sed -i '/ lymfarm$/d' /root/.ssh/authorized_keys; h=$(getent passwd {user} | cut -d: -f6); install -d -o {user} -g {user} -m 0700 $h/.ssh; {authorize}chown {user}:{user} $h/.ssh/authorized_keys; chmod 600 $h/.ssh/authorized_keys; systemctl daemon-reload; if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh && systemctl restart ssh.socket; fi; systemctl enable --now ssh; systemctl restart ssh; ss -ltn | grep -q ':{port} '"
 if %errorlevel% neq 0 set failed=1
 
 rem 6. Keep the distribution running in a minimized window titled "{title}", so sshd lives on when this window closes.
@@ -260,11 +265,15 @@ if defined failed (echo Setup failed; see the messages above.) else (echo Ready:
 pause
 `
 
-// renderFarmSetupScript returns the setup script for an sshd on port that takes publicKey for the farm user,
+// renderFarmSetupScript returns the setup script for an sshd on port that takes each of publicKeys for the farm user,
 // and that installs packages, with Windows line endings.
-func renderFarmSetupScript(port, publicKey string, packages []string) string {
+func renderFarmSetupScript(port string, publicKeys, packages []string) string {
+	var authorize strings.Builder
+	for _, key := range publicKeys {
+		fmt.Fprintf(&authorize, "grep -qF '%s' $h/.ssh/authorized_keys 2>/dev/null || echo 'restrict %s lymfarm' >>$h/.ssh/authorized_keys; ", key, key)
+	}
 	filled := strings.NewReplacer(
-		"{port}", port, "{key}", publicKey, "{title}", farmSetupTitle, "{script}", lymdirs.FarmSetupScriptName, "{user}", lymdirs.FarmUserName,
+		"{port}", port, "{authorize}", authorize.String(), "{title}", farmSetupTitle, "{script}", lymdirs.FarmSetupScriptName, "{user}", lymdirs.FarmUserName,
 		"{install}", lymdirs.FarmInstallDir, "{toolchains}", lymdirs.FarmToolchainParent,
 		"{ramroot}", lymdirs.FarmRAMRootDir, "{ramsize}", lymdirs.FarmRAMRootSize, "{packages}", strings.Join(packages, " "),
 	).Replace(farmSetupScript)
@@ -294,8 +303,17 @@ func newFarmPairing(hubName string, token []byte, digest, listen string, hostnam
 	}, nil
 }
 
-// sshRefusal returns the error of a start on destination whose ssh reached no shell there, printed being ssh's stderr.
+// farmSSHCommand returns the ssh command that runs bash as the farm user at destination, reading its program from stdin.
+// It runs in batch mode with a connect bound, and accepts a host key it has not seen before.
+func farmSSHCommand(ctx context.Context, destination string) *exec.Cmd {
+	return exec.CommandContext(ctx, sshProgram,
+		"-o", "BatchMode=yes", "-o", "ConnectTimeout="+strconv.Itoa(sshConnectSeconds), "-o", "StrictHostKeyChecking=accept-new",
+		"--", destination, "bash")
+}
+
+// sshRefusal returns the error of a login on destination whose ssh reached no shell there, printed being ssh's stderr.
 // A changed host key and a refused key each name their own way forward.
+// A refused key's error wraps errFarmKeyRefused.
 // Every other cause returns an error wrapping errFarmUnreachable.
 func sshRefusal(destination string, target sshTarget, printed string) error {
 	switch {
@@ -309,9 +327,9 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 			destination, printed, known)
 	// The bracket tells a refused login from a connect the system denies, which names no authentication methods.
 	case strings.Contains(printed, "Permission denied ("):
-		return fmt.Errorf("the farm machine at %s refuses this machine's key: %s; way forward: run the setup script `lym gate farm pair` writes once more on the farm machine, which authorizes the key, "+
+		return fmt.Errorf("the farm machine at %s %w: %s; way forward: run the setup script `lym gate farm pair` writes once more on the farm machine, which authorizes the key, "+
 			"and load a key that has a passphrase into an ssh agent, then re-run the same command",
-			destination, printed)
+			destination, errFarmKeyRefused, printed)
 	}
 	return fmt.Errorf("%w at %s: %s", errFarmUnreachable, destination, printed)
 }
@@ -378,9 +396,7 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 	}
 
 	// The pairing travels on the encrypted connection's stdin alone, never in a command line.
-	cmd := exec.CommandContext(ctx, sshProgram,
-		"-o", "BatchMode=yes", "-o", "ConnectTimeout="+strconv.Itoa(sshConnectSeconds), "-o", "StrictHostKeyChecking=accept-new",
-		"--", cfg.Farm.SSH, "bash")
+	cmd := farmSSHCommand(ctx, cfg.Farm.SSH)
 	cmd.Stdin = strings.NewReader(renderFarmStartProgram(pairing, cfg.Farm.Slots))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

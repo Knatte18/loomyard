@@ -1168,9 +1168,11 @@ User-facing modules each get one `lym <module>` namespace:
   0, the template's value, keeps two per 16 of the farm's hardware threads.
   The operator's one-time setup of a farm machine is in [gate-farm.md](gate-farm.md).
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener,
-  writes the farm machine's setup script, which the operator runs once there, and starts the farm over SSH.
+  writes the farm machine's setup script, and starts the farm over SSH.
+  The setup script is one per farm machine, in the per-user lym state directory, for every hub on the machine paired with it;
+  the operator runs it there once, and again only when pair, asking over SSH, finds a package a hub needs lacking.
   The setup script does every step of the farm that needs root: it installs the OS packages, creates the farm user and its RAM root,
-  and authorizes the hub machine's key for the farm user alone; the farm server runs as that user and refuses to start as root.
+  and authorizes the paired hubs' public keys for the farm user alone; the farm server runs as that user and refuses to start as root.
   `lym gate farm start`, which a gate call runs in the background while no farm is connected, writes the hub's start script on the farm machine over SSH and starts it.
   The start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
   a start that finds a farm server running hands that server its pairing.

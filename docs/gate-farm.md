@@ -25,14 +25,25 @@ lym gate farm pair --ssh ssh://lymfarm@<farm machine>:2222
 It refuses a destination that logs in as any other user, root above all, and names `ssh://lymfarm@...` as the way forward.
 The port is the one the distribution's sshd is to take; it must not be one Windows itself serves.
 The verb creates the hub's farm token when there is none, keeps the `lymfarm` installed beside `lym`,
-starts the hub's listener and writes the farm machine's setup script, `.lym/farm/lymfarm-setup.cmd` in the hub, whose path it prints.
-It refuses while no identity file `ssh` offers at the destination has a public key file beside it;
+starts the hub's listener and writes the farm machine's setup script, whose path it prints.
+The hub's machine pairs with a farm machine once: the setup script is one per farm machine,
+shared by every hub on the hub's machine that reaches the farm machine at that SSH host and port.
+It sits at `farm-machines/<host>-<port>/lymfarm-setup.cmd` under the per-user lym state directory,
+`~/.local/state/lym` unless `XDG_STATE_HOME` names another base,
+and installs the packages of every hub that paired with the farm machine.
+The verb refuses while no identity file `ssh` offers at the destination has a public key file beside it;
 `ssh-keygen -t ed25519` makes one.
 It also refuses a package of `gate.farm.packages` whose name is no Debian package name, since the script installs it.
 
-Copy the setup script to the farm machine and run it,
-and again after a reboot, after its `lymfarm SSH` window was closed,
-and after `gate.farm.packages` or `gate.farm.toolchains` changes and `lym gate farm pair` wrote it anew.
+The verb then logs in to the farm machine over SSH as the farm user and asks which of the hub's packages it holds:
+
+- a farm machine that does not answer, or refuses the hub machine's key, needs the setup script run there, and the verb says so;
+- one that trusts the key and holds every package needs no step there for this hub;
+- one that trusts the key but lacks a package the hub needs, such as one `gate.farm.packages` gained,
+  needs the script run once more, and the verb names the packages it lacks.
+
+Copy the setup script to the farm machine and run it when the verb asks for it,
+and again after a reboot or after its `lymfarm SSH` window was closed.
 It asks for administrator rights, and then:
 
 - in `%UserProfile%\.wslconfig`, under `[wsl2]`, adds `networkingMode=nat`, `vmIdleTimeout=-1` and `swap=0` where the key is missing;
@@ -45,7 +56,8 @@ It asks for administrator rights, and then:
 - adds to `/etc/fstab` the farm's RAM root: a 16 GB tmpfs at `/srv/lf`, owned by the farm user and mounted at every start of the distribution, and mounts it;
 - stops a farm server still running as root from an earlier setup, drops the RAM root it mounted, and hands its install directory to the farm user;
 - runs sshd on the port with root login off,
-  authorizes the hub machine's public key for `lymfarm` alone, under `restrict`, which allows no forwarding and no terminal,
+  authorizes each public key the paired hubs' `ssh` offers there for `lymfarm` alone,
+  under `restrict`, which allows no forwarding and no terminal,
   and removes the key an earlier setup authorized for root;
   other users' password login stays as the distribution's sshd sets it, and the opened port reaches it;
 - keeps the distribution running in a minimized window titled `lymfarm SSH`;
@@ -79,8 +91,14 @@ Each start keeps the hub's `lymfarm` in `.lym/farm/lymfarm-bin/` and removes the
 A start that finds a farm server running hands it the pairing.
 The start's output goes to `/var/lib/lymfarm/start-<hub>.log` in the distribution,
 and a gate call's background start logs to `.lym/farm/start.log` in the hub.
-Pairing a second hub with the same farm machine runs `lym gate farm pair` from that hub,
-and that hub's setup script, run once on the farm machine, authorizes that hub's key and installs its packages.
+Pairing a second hub on the same machine with the farm machine runs `lym gate farm pair` from that hub.
+The farm machine already trusts the machine's key, so the second hub sets up its own token, listener and start script over SSH,
+with no step on the farm machine unless the farm machine lacks one of its packages.
+The farm user cannot install a package, since that needs root, so a lacking package is the one case that runs the setup script again.
+A hub that reaches the farm machine at another SSH host or port pairs with it as with another farm machine, under a script of its own.
+The script authorizes the key each hub offered at its last pairing.
+After replacing a key, run `lym gate farm pair` from every paired hub before the script runs again,
+so that it does not authorize the old key once more.
 
 ## Moving a root-paired farm to the farm user
 
@@ -89,7 +107,7 @@ To move it:
 
 1. On the hub's machine, run `lym gate farm pair --ssh ssh://lymfarm@<farm machine>:<port>` with the port the farm uses.
    It writes the new setup script.
-   Its start fails until the script has run, since the farm machine has no farm user yet, and the refusal names the script.
+   The farm machine has no farm user yet, so it refuses the key: pair names the script to run there and starts nothing.
 2. Copy the script to the farm machine and run it.
    It stops the farm server that runs as root, which cuts the runs it holds,
    hands `/var/lib/lymfarm` to the farm user, drops the root server's RAM root with the trees, builds and caches it held,
@@ -98,7 +116,8 @@ To move it:
 3. On the hub's machine, run `lym gate farm start`.
    The farm user's server is sent each toolchain once more, into `/var/lib/lymfarm-toolchains`.
 
-Repeat steps 1 and 2 from every other hub paired with the farm machine.
+Repeat steps 1 and 3 from every other hub on the machine paired with the farm machine;
+the script step 2 ran already authorized the machine's key for the farm user.
 The old toolchain directories `/var/lib/lymfarm-go` and `/var/lib/lymfarm-dotnet`, their lock files `/var/lib/lymfarm-toolchains*.lock`
 and the old run user `lymfarm-run` stay behind; remove them as root on the farm machine once every hub has moved.
 
@@ -189,8 +208,8 @@ The setup script installs them: git, tmux, the OS packages `gate.farm.packages` 
 and the libraries the toolchains of the hub's farm languages load.
 A farm that lacks one of those packages serves without it, and names it in its log;
 a git or tmux below lym's floor keeps the farm from taking the hub's runs until it is upgraded on the farm machine.
-After a change of `gate.farm.packages` or `gate.farm.toolchains`, run `lym gate farm pair` again
-and run the setup script it writes once more on the farm machine.
+After a change of `gate.farm.packages` or `gate.farm.toolchains`, run `lym gate farm pair` again.
+It names the packages the farm machine lacks, and then the setup script runs once more on the farm machine.
 The farm installs its own toolchain of the hub's language, which the hub's listener sends when the farm lacks the version a run needs:
 the Go distribution of the hub's `go env GOVERSION`, or under `gate.scoper` dotnet the .NET distribution of the hub's `dotnet --version`, with that one SDK.
 Under `gate.scoper` python, the language table's `python` row, it is the uv-managed CPython the anchor worktree's `.venv` was made from.

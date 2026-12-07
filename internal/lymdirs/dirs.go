@@ -292,10 +292,19 @@ const FarmStartStampName = "start.at"
 // It sits on the calling machine.
 const FarmStartLogName = "start.log"
 
-// FarmSetupScriptName is the file under the farm directory that holds the farm machine's setup script.
+// FarmSetupScriptName is the file under a farm machine's directory that holds that farm machine's setup script.
 // The operator runs it on the farm machine, and again after a reboot or a closed keeper window.
 // It sits on the calling machine.
 const FarmSetupScriptName = "lymfarm-setup.cmd"
+
+// FarmMachinesDirName is the directory under the per-user lym state directory that holds one directory per farm machine.
+// Each is named by the farm machine's SSH host and port.
+// It holds what every hub on the calling machine shares of that farm machine.
+const FarmMachinesDirName = "farm-machines"
+
+// FarmMachineRecordName is the file in a farm machine's directory that records each paired hub's packages and public key.
+// Its lock sits beside it.
+const FarmMachineRecordName = "machine.json"
 
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
 // It holds the installed farm server and that server's lock, pid file and handoff socket.

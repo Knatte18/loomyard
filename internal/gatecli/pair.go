@@ -1,6 +1,7 @@
 // pair.go implements `lym gate farm pair`, which pairs a farm machine with this hub.
 // It keeps the hub's token and farm server binary and starts the listener.
-// It writes the farm machine's setup script and starts the farm over SSH.
+// It writes the farm machine's one setup script and asks the farm machine over SSH whether it needs running.
+// It then starts the farm.
 // It also renders the start script the farm machine keeps.
 
 package gatecli
@@ -46,6 +47,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -88,16 +90,16 @@ It refuses a destination that logs in as any other user, root above all.
 The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
-It writes the farm machine's setup script into the hub's farm directory and names it.
-Run that script on the farm machine, and again after a reboot, a closed keeper window or a change of ` + keyName(gateslot.FarmPackagesKey) + ` or ` + keyName(gateslot.FarmToolchainsKey) + `.
+It writes the farm machine's setup script, one per farm machine for every hub on this machine, into the per-user lym state directory and names it.
+The script installs the OS packages of every hub on this machine paired with that farm machine.
 It does every step there that needs root: OS packages, the farm user, its directories and RAM root,
 and SSH access for this machine as that user alone, never as root.
-It keeps WSL running while its keeper window is open, starts nothing at boot or logon, and removes an earlier setup's scheduled tasks.
-pair then writes and starts this hub's start script on the farm machine over SSH, handing a running farm server the pairing again.
+pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
+A farm machine that refuses this machine's key or does not answer needs the script run there.
+One that trusts the key needs nothing more for this hub, or the script run once more when it lacks a package this hub names.
+Run the script again after the farm machine reboots or the script's keeper window closes.
+pair then starts the farm's server over SSH as lym gate farm start does, handing a running farm server the pairing again.
 It says which run slot count holds: a running farm server keeps the larger of its own count and the one ` + keyName(gateslot.FarmSlotsKey) + ` names.
-While no farm server runs there, a start whose installed lymfarm is another build than this hub's, one the farm did not refuse,
-first fetches this hub's by its SHA-256 and installs and runs it once its probe passes.
-Otherwise it runs the installed lymfarm, or else the kept previous one, once its probe passes, and otherwise fetches this hub's.
 A farm machine that does not answer yet is started by the hub's gate calls once it does.
 A start that fails for another cause is a refusal naming it.`,
 		Args: cobra.NoArgs,
@@ -130,8 +132,8 @@ type pairSeams struct {
 	startBound time.Duration
 }
 
-// runFarmPair pairs the hub that contains the seam directory and writes the setup script.
-// It starts the farm and returns the verb's exit code.
+// runFarmPair pairs the hub that contains the seam directory and writes the farm machine's setup script.
+// It starts the farm once the farm machine trusts this machine's key, and returns the verb's exit code.
 // A non-empty destination is written as the farm's SSH destination once ssh resolves it and a public key is found.
 // A non-empty listenHost is the host the hub's listener is to serve.
 func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost string, seams pairSeams) int {
@@ -271,32 +273,67 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		return refuse("start the farm listener: %v; way forward: re-run the same command", err)
 	}
 
-	setupScript := filepath.Join(filepath.Dir(farmTokenPath(location)), lymdirs.FarmSetupScriptName)
-	if err := fsx.AtomicWriteBytes(setupScript, []byte(renderFarmSetupScript(target.port, publicKey, packages))); err != nil {
-		return refuse("write the farm machine's setup script: %v; way forward: re-run the same command", err)
-	}
-	starting, err := lock.AcquireWriteLock(filepath.Join(filepath.Dir(paths.Lock), lymdirs.FarmStartLockName))
+	stateDir, err := standalonestate.UserStateDir()
 	if err != nil {
-		return refuse("lock the farm's start: %v; way forward: re-run the same command", err)
+		return refuse("locate the per-user lym state directory: %v; way forward: set HOME, or on Windows LOCALAPPDATA, to an absolute path, then re-run the same command", err)
 	}
-	defer starting.Release()
-	farmStart, err := startFarmOverSSH(ctx, location, cfg, true)
+	setupScript, setupPackages, err := writeFarmMachineSetup(stateDir, location.HubPath, target, publicKey, packages)
+	if err != nil {
+		return refuse("write the farm machine's setup script: %v", err)
+	}
+	lacking, probeErr := probeFarmPackages(ctx, cfg.Farm.SSH, target, packages)
+	var setupLine, farmStart string
+	// trustsKey stays nil, which encodes as null, for a farm machine that did not answer.
+	var trustsKey any
 	switch {
-	case errors.Is(err, errFarmUnreachable):
-		farmStart = fmt.Sprintf("the farm's server is not started yet: %v; the hub's gate calls start it once the farm machine answers over SSH", err)
-	case err != nil:
-		return refuse("wrote the farm machine's setup script %s, but the farm's start failed: %v", setupScript, err)
+	case probeErr == nil:
+		trustsKey = true
+	case errors.Is(probeErr, errFarmKeyRefused):
+		trustsKey = false
+	}
+	switch {
+	case errors.Is(probeErr, errFarmUnreachable), errors.Is(probeErr, errFarmKeyRefused):
+		setupLine = fmt.Sprintf("Run %s on the farm machine.\n"+
+			"It asks for administrator rights, installs %s, creates the farm user %s and its RAM root, "+
+			"gives this machine SSH access as that user alone to its WSL distribution on port %s, and keeps WSL running while its window %s is open; "+
+			"a reboot leaves the farm down until the script runs again. It serves every hub on this machine paired with that farm machine.",
+			setupScript, strings.Join(setupPackages, ", "), lymdirs.FarmUserName, target.port, farmSetupTitle)
+		startsOnce := "the farm machine answers over SSH"
+		if errors.Is(probeErr, errFarmKeyRefused) {
+			startsOnce = "the setup script has authorized this machine's key there"
+		}
+		farmStart = fmt.Sprintf("the farm's server is not started yet: %v; the hub's gate calls start it once %s", probeErr, startsOnce)
+	case probeErr != nil:
+		return refuse("wrote the farm machine's setup script %s, but %v", setupScript, probeErr)
+	case len(lacking) > 0:
+		setupLine = fmt.Sprintf("The farm machine at %s already trusts this machine's key, but lacks %s, which this hub's runs need: "+
+			"run %s on it once more, which installs them.", cfg.Farm.SSH, strings.Join(lacking, ", "), setupScript)
+	default:
+		setupLine = fmt.Sprintf("The farm machine at %s already trusts this machine's key and holds this hub's packages, so this hub needs no setup step there; "+
+			"%s, the farm machine's one setup script, runs there again after a reboot or a closed %s window.", cfg.Farm.SSH, setupScript, farmSetupTitle)
+	}
+	if probeErr == nil {
+		starting, err := lock.AcquireWriteLock(filepath.Join(filepath.Dir(paths.Lock), lymdirs.FarmStartLockName))
+		if err != nil {
+			return refuse("lock the farm's start: %v; way forward: re-run the same command", err)
+		}
+		defer starting.Release()
+		farmStart, err = startFarmOverSSH(ctx, location, cfg, true)
+		switch {
+		case errors.Is(err, errFarmUnreachable):
+			farmStart = fmt.Sprintf("the farm's server is not started yet: %v; the hub's gate calls start it once the farm machine answers over SSH", err)
+		case err != nil:
+			return refuse("wrote the farm machine's setup script %s, but the farm's start failed: %v", setupScript, err)
+		}
 	}
 	farmSlots := farmSlotsLine(cfg.Farm.Slots)
-	if _, err := fmt.Fprintf(out, "Run %s on the farm machine.\n"+
-		"It asks for administrator rights, installs %s, creates the farm user %s and its RAM root, "+
-		"gives this machine SSH access as that user alone to its WSL distribution on port %s, and keeps WSL running while its window %s is open; a reboot leaves the farm down until the script runs again.\n"+
-		"%s\n%s\n\n", setupScript, strings.Join(packages, ", "), lymdirs.FarmUserName, target.port, farmSetupTitle, farmStart, farmSlots); err != nil {
+	if _, err := fmt.Fprintf(out, "%s\n%s\n%s\n\n", setupLine, farmStart, farmSlots); err != nil {
 		return refuse("print the setup script's path: %v; way forward: re-run the same command", err)
 	}
 	return output.Ok(out, map[string]any{
 		"hub": hubName, "listen": address, "sha256": digest, "listen_changed": changed,
-		"ssh": cfg.Farm.SSH, "setup_script": setupScript, "farm_start": farmStart, "farm_slots": farmSlots,
+		"ssh": cfg.Farm.SSH, "setup_script": setupScript, "farm_trusts_key": trustsKey, "farm_lacks": lacking,
+		"farm_start": farmStart, "farm_slots": farmSlots,
 	})
 }
 

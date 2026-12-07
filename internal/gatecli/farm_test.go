@@ -5,6 +5,7 @@ package gatecli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -543,18 +544,19 @@ func TestRenderFarmSetupScript(t *testing.T) {
 	t.Parallel()
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH"
 
-	script := renderFarmSetupScript("2222", key, []string{"git", "tmux", "libunwind8"})
+	script := renderFarmSetupScript("2222", []string{key}, []string{"git", "tmux", "libunwind8"})
 
 	if strings.Contains(strings.ReplaceAll(script, "\r\n", ""), "\n") {
 		t.Errorf("setup script holds a line feed with no carriage return before it; a batch script needs Windows line endings")
 	}
-	for _, placeholder := range []string{"{port}", "{key}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}"} {
+	for _, placeholder := range []string{"{port}", "{authorize}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}"} {
 		if strings.Contains(script, placeholder) {
 			t.Errorf("setup script keeps the placeholder %s", placeholder)
 		}
 	}
 	for _, want := range []string{
-		"openssh-server git tmux libunwind8)",
+		"for p in git tmux libunwind8; do",
+		"m=$m' openssh-server'",
 		"echo 'restrict " + key + " lymfarm' >>$h/.ssh/authorized_keys",
 		"PermitRootLogin no",
 		"echo tmpfs /srv/lf tmpfs size=",
@@ -630,6 +632,103 @@ func TestFarmSetupPackages(t *testing.T) {
 			}
 			if err != nil || !slices.Equal(got, tt.want) {
 				t.Errorf("farmSetupPackages() = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestWriteFarmMachineSetup(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const keyA, keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIQxPcMQU8khzI"
+	stateDir, hubs := t.TempDir(), t.TempDir()
+	hubA, hubB := filepath.Join(hubs, "a"), filepath.Join(hubs, "b")
+	for _, hub := range []string{hubA, hubB} {
+		if err := os.Mkdir(hub, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := sshTarget{user: "lymfarm", host: "fe80::1", port: "2222"}
+	write := func(hub, key string, packages ...string) (string, []string) {
+		t.Helper()
+		script, installed, err := writeFarmMachineSetup(stateDir, hub, target, key, packages)
+		if err != nil {
+			t.Fatalf("writeFarmMachineSetup(%s) error = %v", hub, err)
+		}
+		return script, installed
+	}
+	authorizes := func(script, key string) bool {
+		t.Helper()
+		data, err := os.ReadFile(script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(string(data), "echo 'restrict "+key+" lymfarm' >>")
+	}
+
+	write(hubA, keyA, "git", "tmux", "jq")
+	script, installed := write(hubB, keyB, "git", "tmux", "libunwind8")
+
+	wantScript := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "fe80__1-2222", lymdirs.FarmSetupScriptName)
+	if want := []string{"git", "tmux", "jq", "libunwind8"}; script != wantScript || !slices.Equal(installed, want) {
+		t.Errorf("writeFarmMachineSetup() = %s, %q; want %s, %q", script, installed, wantScript, want)
+	}
+	if data, err := os.ReadFile(script); err != nil || !strings.Contains(string(data), "for p in git tmux jq libunwind8; do") {
+		t.Errorf("setup script = %q, %v; want it to install every paired hub's packages", data, err)
+	}
+
+	if !authorizes(script, keyA) || !authorizes(script, keyB) {
+		t.Errorf("setup script does not authorize both hubs' keys")
+	}
+
+	// A hub's later pairing replaces its own packages and keeps the other hub's.
+	if _, installed := write(hubA, keyA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux", "libunwind8"}) {
+		t.Errorf("writeFarmMachineSetup() after hub a paired again installs %q; want git, tmux and hub b's libunwind8", installed)
+	}
+
+	if err := os.Remove(hubB); err != nil {
+		t.Fatal(err)
+	}
+	if _, installed := write(hubA, keyA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux"}) || authorizes(script, keyB) {
+		t.Errorf("writeFarmMachineSetup() after hub b was removed installs %q; want git and tmux alone, and no key of hub b", installed)
+	}
+
+	record := filepath.Join(filepath.Dir(script), lymdirs.FarmMachineRecordName)
+	for _, tt := range []struct{ name, record, want string }{
+		{"NoDebianPackageName", fmt.Sprintf(`{"packages":{%q:["gcc; rm -rf /"]}}`, hubs), `names "gcc; rm -rf /"`},
+		{"NoPublicKey", fmt.Sprintf(`{"packages":{%q:[]},"keys":{%q:"ssh-ed25519 x'; rm -rf /"}}`, hubs, hubs), "no SSH public key"},
+		{"NoRecord", "not json", "way forward: remove " + record},
+	} {
+		if err := os.WriteFile(record, []byte(tt.record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := writeFarmMachineSetup(stateDir, hubA, target, keyA, []string{"git", "tmux"}); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("writeFarmMachineSetup() over the record of %s = %v; want a refusal holding %q", tt.name, err, tt.want)
+		}
+	}
+}
+
+func TestLackingPackages(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	wanted := []string{"git", "tmux", "libicu-dev"}
+	tests := []struct {
+		name    string
+		printed string
+		want    []string
+	}{
+		{"EveryPackageInstalled", "git installed\ntmux installed\nlibicu-dev installed\n", nil},
+		{"APackageDpkgDoesNotKnowIsLacking", "git installed\ntmux installed\n", []string{"libicu-dev"}},
+		{"APackageNotInstalledIsLacking", "git installed\ntmux config-files\nlibicu-dev not-installed\n", []string{"tmux", "libicu-dev"}},
+		{"NoOutputLacksEveryPackage", "", wanted},
+		{"ANameAnInstalledPackageProvidesIsHeld", "git installed\n+installed \n+installed tmux:any (= 3.5), libicu-dev\n", nil},
+		{"ANameOnlyARemovedPackageProvidesIsLacking", "git installed\ntmux installed\n+config-files libicu-dev\n", []string{"libicu-dev"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := lackingPackages(tt.printed, wanted); !slices.Equal(got, tt.want) {
+				t.Errorf("lackingPackages(%q) = %q; want %q", tt.printed, got, tt.want)
 			}
 		})
 	}

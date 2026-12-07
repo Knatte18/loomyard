@@ -35,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -452,6 +453,24 @@ func isolatedSSH(t *testing.T) (program, pathEntry string) {
 	return program, "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 
+// answeringSSH writes an ssh program that stands in for a farm machine that trusts this machine's key.
+// It answers the package probe with the content of the file answer, and refuses every other connection as unreachable.
+// It resolves a destination as isolatedSSH's program does.
+// It returns the environment entry that makes a started process find it as ssh.
+func answeringSSH(t *testing.T, answer string) (pathEntry string) {
+	t.Helper()
+	resolver, _ := isolatedSSH(t)
+	dir := t.TempDir()
+	quote := shell.Posix().Quote
+	writeExecutable(t, filepath.Join(dir, sshProgram), []byte("#!/bin/sh\n"+
+		"[ \"$1\" = -G ] && exec "+quote(resolver)+" \"$@\"\n"+
+		"program=$(cat)\n"+
+		"case $program in "+quote(farmPackagesProbeHeader)+"*) exec cat "+quote(answer)+" ;; esac\n"+
+		"echo 'ssh: connect to host 127.0.0.1: Connection refused' >&2\n"+
+		"exit 255\n"))
+	return "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
 // sshHome returns the environment entries of a process that pairs over SSH, and the public key its home holds.
 // The home directory holds a public key file beside each identity file under `~`.
 // Those are the identity files ssh offers at destination under those entries, which keep the operator's ssh config out.
@@ -602,7 +621,11 @@ func TestFarmPair(t *testing.T) {
 	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != destination {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, destination)
 	}
-	setupScript := filepath.Join(filepath.Dir(tokenPath), lymdirs.FarmSetupScriptName)
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	setupScript := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "127.0.0.1-"+sshPort, lymdirs.FarmSetupScriptName)
 	script, err := os.ReadFile(setupScript)
 	if err != nil {
 		t.Fatal(err)
@@ -641,5 +664,22 @@ func TestFarmPair(t *testing.T) {
 	fourth, renewed, _ := pair()
 	if fourth != moved || renewed.PID == listener.PID {
 		t.Errorf("pair after the token was removed: address %s pid %d; want %s and a new listener", fourth, renewed.PID, moved)
+	}
+
+	// A farm machine that answers over SSH already trusts this machine's key.
+	// pair then asks for the script only for a lacking package.
+	answer := filepath.Join(t.TempDir(), "answer")
+	if err := os.WriteFile(answer, []byte("git installed\ntmux not-installed\ngcc installed\njq installed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env = []string{env[0], answeringSSH(t, answer)}
+	if _, _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run "+setupScript+" on it once more") {
+		t.Errorf("gate farm pair with tmux lacking printed %q; want the lacking tmux and the setup script named", lacking)
+	}
+	if err := os.WriteFile(answer, []byte("git installed\ntmux installed\ngcc installed\njq installed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, held := pair(); !strings.Contains(held, "holds this hub's packages, so this hub needs no setup step there") {
+		t.Errorf("gate farm pair with every package held printed %q; want no setup step asked for", held)
 	}
 }
