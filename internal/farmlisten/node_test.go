@@ -113,8 +113,8 @@ func TestNodeDistRoot(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tt.wantCause) || !strings.Contains(err.Error(), "official Node tarball") {
-				t.Errorf("NodeDistRoot(node, %q) error = %v; want one holding %q and naming an official Node tarball", tt.resolved, err, tt.wantCause)
+			if err == nil || !strings.Contains(err.Error(), tt.wantCause) {
+				t.Errorf("NodeDistRoot(node, %q) error = %v; want one holding %q", tt.resolved, err, tt.wantCause)
 			}
 		})
 	}

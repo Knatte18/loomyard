@@ -30,7 +30,9 @@
 // A node-dist toolchain is the official Node.js distribution two levels above the node program on PATH, resolved.
 // Its version is what `node --version` prints.
 // A root of /usr or /usr/local, a root not laid out as the official tarball, or a version manager's shim is none.
-// The read then names an official Node tarball, nvm or fnm as the way forward.
+// UnreadToolchainCause names a failed read and the way forward of the toolchain's kind:
+// go or dotnet on PATH, an official Node tarball, nvm or fnm,
+// or a worktree's .venv made by the hub's build step, whose command it names.
 // When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
 // A .NET distribution travels with that one SDK of its sdk directory's SDKs.
 // A CPython install travels with the uv on this machine's PATH in its bin directory.

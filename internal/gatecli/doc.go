@@ -425,6 +425,19 @@
 // The scope needs the `go` scoper, and a listing failure refuses the call, since the scope would run nothing.
 // The template's `gateslot.UpkeepGateKey` is such a key.
 //
+// # Farm pairing
+//
+// `lym gate farm pair` writes the farm machine's setup script,
+// which installs the OS packages of every hub on this machine paired with that farm machine.
+// It does every step there that needs root: OS packages, the farm user, its directories and RAM root,
+// and SSH access for this machine as that user alone, never as root.
+//
+// When this machine's toolchain of the hub's farm language cannot be read in the hub's anchor worktree,
+// as a Python hub's with no `.venv`, pair says so and names the way forward,
+// such as the hub's build command that makes the `.venv`.
+// The farm listener then provisions no such toolchain,
+// so a tier run whose toolchain the farm does not already hold stays on this machine until it can be read.
+//
 // # Hub resolution
 //
 // The directory is resolved with lymcwd.ResolveWorktree from any directory inside a worktree, a nested module included.

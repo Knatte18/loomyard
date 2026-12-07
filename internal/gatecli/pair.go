@@ -2,6 +2,7 @@
 // It keeps the hub's token and farm server binary and starts the listener.
 // It writes the farm machine's one setup script and asks the farm machine over SSH whether it needs running.
 // It then starts the farm.
+// It names a toolchain of the hub's farm language that the anchor worktree cannot be read for, with the way forward.
 // It also renders the start script the farm machine keeps.
 
 package gatecli
@@ -91,9 +92,7 @@ The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 It writes the farm machine's setup script, one per farm machine for every hub on this machine, into the per-user lym state directory and names it.
-The script installs the OS packages of every hub on this machine paired with that farm machine.
-It does every step there that needs root: OS packages, the farm user, its directories and RAM root,
-and SSH access for this machine as that user alone, never as root.
+The script does every step there that needs root.
 pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
 A farm machine that refuses this machine's key or does not answer needs the script run there.
 One that trusts the key needs nothing more for this hub, or the script run once more when it lacks a package this hub names.
@@ -101,7 +100,9 @@ Run the script again after the farm machine reboots or the script's keeper windo
 pair then starts the farm's server over SSH as lym gate farm start does, handing a running farm server the pairing again.
 It says which run slot count holds: a running farm server keeps the larger of its own count and the one ` + keyName(gateslot.FarmSlotsKey) + ` names.
 A farm machine that does not answer yet is started by the hub's gate calls once it does.
-A start that fails for another cause is a refusal naming it.`,
+A start that fails for another cause is a refusal naming it.
+When the hub's anchor worktree holds no readable toolchain of the hub's farm language, such as a Python hub's .venv,
+pair says so and names the way forward.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -327,14 +328,39 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		}
 	}
 	farmSlots := farmSlotsLine(cfg.Farm.Slots)
-	if _, err := fmt.Fprintf(out, "%s\n%s\n%s\n\n", setupLine, farmStart, farmSlots); err != nil {
+	lines := []string{setupLine, farmStart, farmSlots}
+	toolchainUnread := anchorToolchainLine(ctx, cfg, location)
+	if toolchainUnread != "" {
+		lines = append(lines, toolchainUnread)
+	}
+	if _, err := fmt.Fprintf(out, "%s\n\n", strings.Join(lines, "\n")); err != nil {
 		return refuse("print the setup script's path: %v; way forward: re-run the same command", err)
 	}
 	return output.Ok(out, map[string]any{
 		"hub": hubName, "listen": address, "sha256": digest, "listen_changed": changed,
 		"ssh": cfg.Farm.SSH, "setup_script": setupScript, "farm_trusts_key": trustsKey, "farm_lacks": lacking,
-		"farm_start": farmStart, "farm_slots": farmSlots,
+		"farm_start": farmStart, "farm_slots": farmSlots, "toolchain_unread": toolchainUnread,
 	})
+}
+
+// anchorToolchainLine returns why the listener provisions no toolchain of the hub's farm language, with a way forward.
+// It returns "" when the anchor worktree of location resolves this machine's toolchain of that language.
+// It returns "" too when the hub names no farm language.
+// The listener reads the toolchain there, and drains once it can, so the next gate call starts one that provisions it.
+func anchorToolchainLine(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location) string {
+	language := farmLanguage(cfg)
+	if language == "" {
+		return ""
+	}
+	anchor := location.AnchorPath()
+	if _, _, err := farmlisten.CallerToolchain(ctx, cfg.Languages, language, anchor); err != nil {
+		build := buildCommandLine(cfg.Build, location.AnchorRel, location.AnchorRel)
+		return fmt.Sprintf("The farm listener reads no %s toolchain in the hub's anchor worktree, "+
+			"so a tier run whose toolchain the farm does not already hold stays on this machine: %s; "+
+			"the farm listener then drains, and the next gate call starts one that provisions it.",
+			language, farmlisten.UnreadToolchainCause(cfg.Languages, language, "the hub's anchor worktree "+anchor, build, err))
+	}
+	return ""
 }
 
 // farmSlotsLine says which run slot count the farm's server offers once a start names slots, the hub's configured count.

@@ -4,6 +4,7 @@
 package gatecli
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -45,6 +47,8 @@ func TestFarmBar(t *testing.T) {
 	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
 	extraHub := gateslot.Config{Scoper: "extra", Languages: extraTable, Farm: farmOn}
 	pythonHub := gateslot.Config{Scoper: "python", Languages: langtable.Shipped(), Farm: farmOn}
+	pythonBuildHub := pythonHub
+	pythonBuildHub.Build = gateslot.BuildStep{Command: "uv venv .venv"}
 	junit := gateslot.Tier{Counter: counterPytest, Results: resultsJUnit}
 	goJSON := gateslot.Tier{Counter: counterGoJSON}
 	noFarm := gateslot.Tier{Counter: counterGoJSON, NoFarm: true}
@@ -72,65 +76,75 @@ func TestFarmBar(t *testing.T) {
 		inherited bool
 		// copies is the call's --copies count.
 		copies int
-		want   string
+		// toolchainErr is the failure of the call's read of the worktree's toolchain.
+		toolchainErr error
+		want         string
+		// wantPrinted says the cause is printed on a call that does not ask for the farm.
+		wantPrinted bool
 	}{
-		{"a go-json tier goes", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, ""},
-		{"a scoper whose row names no farm language stays local", extraHub, nil, "", false, goJSON, 1, false, "", "", "", false, 0,
-			"the extra scoper names no farm language, so its tier runs stay on this machine"},
-		{"a hub with the farm off stays local", gateslot.Config{Farm: gateslot.FarmConfig{Listen: "127.0.0.1:1"}}, nil, "", false, goJSON, 1, false, "", farmHost, "", false, 0, "gate.farm.enabled is false"},
-		{"a machine with no listen address stays local", gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}, nil, "", false, goJSON, 1, false, "", farmHost, "", false, 0, "gate.farm.listen is empty"},
-		{"an overlay flag with its file stays local", on, []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", false, goJSON, 1, false, "", "", "", false, 0,
-			"the call holds an -overlay flag, whose files are on this machine alone"},
-		{"an overlay flag spelled apart from its file stays local", on, []string{"--overlay", "/tmp/overlay.json"}, "", false, goJSON, 1, false, "", "", "", false, 0,
-			"the call holds an -overlay flag, whose files are on this machine alone"},
-		{"a run on a temp checkout stays local", on, nil, "/tmp/checkout", false, goJSON, 1, false, "", "", "", false, 0, "the call runs on a temp checkout, which only this machine holds"},
-		{"a call in a plain worktree stays local", on, nil, "", true, goJSON, 1, false, "", "", "", false, 0,
-			"the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine"},
-		{"a call inside an enclosing run's slot stays local", on, nil, "", false, goJSON, 1, false, "", "", "", true, 0,
-			"the call runs inside the slot an enclosing gate run holds"},
-		{"a call that runs copies stays local", on, nil, "", false, goJSON, 1, false, "", "", "", false, 1, "the call runs --copies"},
-		{"a vstest tier with no results file goes", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 1, false, "", "", "", false, 0, ""},
-		{"a vstest tier with two invocations stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 2, false, "", "", "", false, 0,
-			"the run has 2 invocations, and the farm counts the output of every invocation together"},
-		{"a go-json tier with two invocations goes", on, nil, "", false, goJSON, 2, false, "", "", "", false, 0, ""},
-		{"a vstest tier with a TRX results file stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}, 1, false, "", "", "", false, 0,
-			"gate.tiers.tier0.results asks for a results file, which the farm would keep"},
-		{"a junit tier with one invocation goes", on, nil, "", false, junit, 1, false, "", "", "", false, 0, ""},
-		{"a junit tier with two invocations stays local", on, nil, "", false, junit, 2, false, "", "", "", false, 0,
-			"the run has 2 invocations, and one results file would hold the runs of every invocation"},
-		{"a shared-build tier goes", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, SharedBuild: true}, 1, false, "", "", "", false, 0, ""},
-		{"a shared-build run of the build alone stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, SharedBuild: true}, 0, true, "", "", "", false, 0,
-			"the run builds only, since its scope selected no test class, and the build alone runs on this machine"},
-		{"a tier with a memory cap stays local", on, nil, "", false, gateslot.Tier{Counter: counterGoJSON, MemoryMB: 512}, 1, false, "", "", "", false, 0,
-			"gate.tiers.tier0.memory_mb is set, and a tier with a memory cap runs on this machine alone"},
-		{"a call whose host is local stays local", on, nil, "", false, goJSON, 1, false, beamsetting.GateHostLocal, "", "", false, 0, "the call's host is local"},
-		{"a call whose host is farm goes", on, nil, "", false, goJSON, 1, false, farmHost, "", "", false, 0, ""},
-		{"a tier kept off the farm stays local", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, "", "", false, 0,
-			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`},
-		{"a tier kept off the farm stays local when the setting names the farm", on, nil, "", false, noFarm, 1, false, farmHost, "", "", false, 0,
-			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`},
-		{"a tier kept off the farm goes when the call's --host names the farm", on, nil, "", false, noFarm, 1, false, farmHost, farmHost, "", false, 0, ""},
-		{"a tier kept off the farm goes on an upkeep call", on, nil, "", false, noFarm, 1, false, farmHost, "", "upkeep", false, 0, ""},
-		{"a tier kept off the farm stays local on an upkeep call whose --host is auto", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, beamsetting.GateHostAuto, "upkeep", false, 0,
-			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`},
-		{"a python hub whose worktree holds no uv.lock stays local", pythonHub, nil, "", false, junit, 1, false, "", "", "", false, 0,
-			"the worktree holds no readable uv.lock (open {root}/uv.lock: no such file or directory), so the Python packages its runs need are unknown"},
+		{"a go-json tier goes", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil, "", false},
+		{"a scoper whose row names no farm language stays local", extraHub, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
+			"the extra scoper names no farm language, so its tier runs stay on this machine", false},
+		{"a hub with the farm off stays local", gateslot.Config{Farm: gateslot.FarmConfig{Listen: "127.0.0.1:1"}}, nil, "", false, goJSON, 1, false, "", farmHost, "", false, 0, nil, "gate.farm.enabled is false", false},
+		{"a machine with no listen address stays local", gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}, nil, "", false, goJSON, 1, false, "", farmHost, "", false, 0, nil, "gate.farm.listen is empty", false},
+		{"an overlay flag with its file stays local", on, []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
+			"the call holds an -overlay flag, whose files are on this machine alone", false},
+		{"an overlay flag spelled apart from its file stays local", on, []string{"--overlay", "/tmp/overlay.json"}, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
+			"the call holds an -overlay flag, whose files are on this machine alone", false},
+		{"a run on a temp checkout stays local", on, nil, "/tmp/checkout", false, goJSON, 1, false, "", "", "", false, 0, nil, "the call runs on a temp checkout, which only this machine holds", false},
+		{"a call in a plain worktree stays local", on, nil, "", true, goJSON, 1, false, "", "", "", false, 0, nil,
+			"the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine", false},
+		{"a call inside an enclosing run's slot stays local", on, nil, "", false, goJSON, 1, false, "", "", "", true, 0, nil,
+			"the call runs inside the slot an enclosing gate run holds", false},
+		{"a call that runs copies stays local", on, nil, "", false, goJSON, 1, false, "", "", "", false, 1, nil, "the call runs --copies", false},
+		{"a vstest tier with no results file goes", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 1, false, "", "", "", false, 0, nil, "", false},
+		{"a vstest tier with two invocations stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 2, false, "", "", "", false, 0, nil,
+			"the run has 2 invocations, and the farm counts the output of every invocation together", false},
+		{"a go-json tier with two invocations goes", on, nil, "", false, goJSON, 2, false, "", "", "", false, 0, nil, "", false},
+		{"a vstest tier with a TRX results file stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}, 1, false, "", "", "", false, 0, nil,
+			"gate.tiers.tier0.results asks for a results file, which the farm would keep", false},
+		{"a junit tier with one invocation goes", on, nil, "", false, junit, 1, false, "", "", "", false, 0, nil, "", false},
+		{"a junit tier with two invocations stays local", on, nil, "", false, junit, 2, false, "", "", "", false, 0, nil,
+			"the run has 2 invocations, and one results file would hold the runs of every invocation", false},
+		{"a shared-build tier goes", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, SharedBuild: true}, 1, false, "", "", "", false, 0, nil, "", false},
+		{"a shared-build run of the build alone stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, SharedBuild: true}, 0, true, "", "", "", false, 0, nil,
+			"the run builds only, since its scope selected no test class, and the build alone runs on this machine", false},
+		{"a tier with a memory cap stays local", on, nil, "", false, gateslot.Tier{Counter: counterGoJSON, MemoryMB: 512}, 1, false, "", "", "", false, 0, nil,
+			"gate.tiers.tier0.memory_mb is set, and a tier with a memory cap runs on this machine alone", false},
+		{"a call whose host is local stays local", on, nil, "", false, goJSON, 1, false, beamsetting.GateHostLocal, "", "", false, 0, nil, "the call's host is local", false},
+		{"a call whose host is farm goes", on, nil, "", false, goJSON, 1, false, farmHost, "", "", false, 0, nil, "", false},
+		{"a tier kept off the farm stays local", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, "", "", false, 0, nil,
+			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`, false},
+		{"a tier kept off the farm stays local when the setting names the farm", on, nil, "", false, noFarm, 1, false, farmHost, "", "", false, 0, nil,
+			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`, false},
+		{"a tier kept off the farm goes when the call's --host names the farm", on, nil, "", false, noFarm, 1, false, farmHost, farmHost, "", false, 0, nil, "", false},
+		{"a tier kept off the farm goes on an upkeep call", on, nil, "", false, noFarm, 1, false, farmHost, "", "upkeep", false, 0, nil, "", false},
+		{"a tier kept off the farm stays local on an upkeep call whose --host is auto", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, beamsetting.GateHostAuto, "upkeep", false, 0, nil,
+			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`, false},
+		{"a python hub whose worktree holds no uv.lock stays local", pythonHub, nil, "", false, junit, 1, false, "", "", "", false, 0, nil,
+			"the worktree holds no readable uv.lock (open {root}/uv.lock: no such file or directory), so the Python packages its runs need are unknown", false},
+		{"a worktree with an unread toolchain stays local naming the build step", pythonBuildHub, nil, "", false, junit, 1, false, "", "", "", false, 0, errors.New("no interpreter"),
+			"this machine's python toolchain cannot be read in the worktree {native}: no interpreter; way forward: " +
+				"install a CPython with `uv python install`, then make the .venv of the worktree {native} by running the hub's build step there: `uv venv .venv`", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			// Every row's worktree is an empty directory, so a row's dependency read never meets this package's own files.
 			root := t.TempDir()
-			want := strings.ReplaceAll(tt.want, "{root}", filepath.ToSlash(root))
+			want := strings.NewReplacer("{root}", filepath.ToSlash(root), "{native}", root).Replace(tt.want)
 			exe := &execution{cfg: tt.cfg, pool: &gateslot.Pool{}, plain: tt.plain, inherited: tt.inherited, placeOn: tt.host,
+				ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."},
 				request: testRequest{root: root, args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag, gate: tt.gate, copies: tt.copies}}
 			// The call's one read of the worktree's toolchain is settled here, so no row starts a toolchain program.
-			exe.toolchainOnce.Do(func() { exe.toolchain = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"} })
+			exe.toolchainOnce.Do(func() {
+				exe.toolchain, exe.toolchainErr = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}, tt.toolchainErr
+			})
 			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations), buildOnly: tt.buildOnly}
 
-			if got := farmBar(tt.cfg, run, exe); got != want {
-				t.Errorf("farmBar(args %q, plain %t, tier %+v, %d invocations, build only %t, host %q, --host %q, gate %q) = %q; want %q",
-					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, tt.gate, got, want)
+			if got, printed := farmBar(tt.cfg, run, exe); got != want || printed != tt.wantPrinted {
+				t.Errorf("farmBar(args %q, plain %t, tier %+v, %d invocations, build only %t, host %q, --host %q, gate %q) = %q, %t; want %q, %t",
+					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, tt.gate, got, printed, want, tt.wantPrinted)
 			}
 		})
 	}

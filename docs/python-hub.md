@@ -217,12 +217,16 @@ These keep a Python tier run on this machine, naming the reason on stderr:
 
 - a worktree with no readable `uv.lock`, or one of another `version` than 1;
 - a reached package from a git source or a URL, or one with no wheel that fits the farm, such as an sdist-only package;
-- a worktree whose interpreter is no uv-managed CPython;
+- a worktree whose toolchain cannot be read, as one with no `.venv` or whose interpreter is no uv-managed CPython;
+  the line names the `gate.build` command that makes the `.venv`, and it prints on an `auto` call as on a `farm` one;
 - a worktree whose toolchain is neither the one the listener provisions nor one the farm holds,
   such as a `.venv` made from another CPython patch or uv version than the anchor's;
   the line names both versions, and the way forward is to remake the worktree's `.venv` as the anchor's,
   or, to move the hub to the worktree's, to rebuild the anchor's;
-- an anchor worktree whose toolchain the listener could not read, as one with no `.venv`; the line names that.
+- an anchor worktree whose toolchain the listener could not read, as one with no `.venv`;
+  the line names that and the `gate.build` command that makes the `.venv`.
+
+`lym gate farm pair` reads the anchor's toolchain too, and when it cannot, it names the `gate.build` command the same way.
 
 The listener drains once the anchor's toolchain resolves to another version than the one it provisions,
 so the next gate call starts a listener that provisions the rebuilt one.

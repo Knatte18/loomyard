@@ -6,12 +6,15 @@ package gatecli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -21,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shell"
 )
 
 // scopeBuild labels the run record of the build step.
@@ -126,6 +130,39 @@ func (e *execution) buildPlan(run tierRun) gatecore.BuildPlan {
 	return gatecore.PlanBuild(gatecore.BuildFacts{
 		OptsIn: run.tier.SharedBuild, GuardStep: run.guardStep, VetStep: run.vetStep, Done: e.buildDone, Failed: e.buildFailure != "",
 	})
+}
+
+// buildCommandLine returns the POSIX shell line that does by hand what the build step does.
+// It is "" for a hub with no build step.
+// anchorRel is the hub's anchor directory relative to a worktree root, where a step with no dir runs.
+// from is the directory the user runs the line in, relative to the worktree root too.
+// A step with no env that runs in from is its command alone.
+func buildCommandLine(step gateslot.BuildStep, anchorRel, from string) string {
+	if step.Command == "" {
+		return ""
+	}
+	quote := shell.Posix().Quote
+	dir := cmp.Or(step.Dir, anchorRel)
+	if !filepath.IsAbs(dir) {
+		relative, err := filepath.Rel(from, dir)
+		if err != nil {
+			panic(fmt.Sprintf("gate test: no path from %q to the build's dir %q: %v", from, dir, err))
+		}
+		dir = relative
+	}
+	var setup []string
+	if dir != "." {
+		setup = append(setup, "cd "+quote(filepath.ToSlash(dir))+" || exit")
+	}
+	for _, entry := range renderBuildEnv(step) {
+		key, value, _ := strings.Cut(entry, "=")
+		setup = append(setup, "export "+key+"="+quote(value))
+	}
+	if len(setup) == 0 {
+		return step.Command
+	}
+	// The subshell keeps the directory and the env out of the user's shell, and they reach every part of the command.
+	return "(" + strings.Join(setup, "; ") + "; " + step.Command + ")"
 }
 
 // renderBuildEnv returns the build's env as KEY=VALUE entries in key order.

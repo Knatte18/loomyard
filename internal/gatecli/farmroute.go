@@ -143,10 +143,13 @@ func farmLanguage(cfg gateslot.Config) farmwire.Language {
 
 // farmBar returns why run may not go to the farm under cfg, as the cause a call prints and records, or "" when it may.
 // It reads the call's and the tier's facts for the farm's placement rules and names the bar they find.
-// With no bar there, a run still stays when no farm run can be sent the dependencies its worktree names.
+// With no bar there, a run still stays when the worktree resolves no toolchain of the hub's farm language.
+// That cause names the way forward, such as the hub's build step that makes a .venv.
+// That cause is printed on a call whose host is auto or farm, which printed reports.
+// A run stays too when no farm run can be sent the dependencies its worktree names.
 // A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
 // Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
-func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
+func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, printed bool) {
 	tier := tierName(run.number)
 	var counted langtable.Counter
 	if kind, declared := run.tier.CounterKind(); declared {
@@ -175,40 +178,45 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 	})
 	switch bar {
 	case farmcore.BarNone:
-		return e.dependencyCause()
+		// A cancelled call kills the toolchain's programs, so its failed read says nothing of the toolchain.
+		if _, err := e.worktreeToolchain(); err != nil && e.ctx.Err() == nil {
+			build := buildCommandLine(cfg.Build, e.location.AnchorRel, ".")
+			return farmlisten.UnreadToolchainCause(cfg.Languages, farmLanguage(cfg), "the worktree "+e.request.root, build, err), true
+		}
+		return e.dependencyCause(), false
 	case farmcore.BarFarmOff:
-		return keyName(gateslot.FarmEnabledKey) + " is false"
+		return keyName(gateslot.FarmEnabledKey) + " is false", false
 	case farmcore.BarNoListen:
-		return keyName(gateslot.FarmListenKey) + " is empty"
+		return keyName(gateslot.FarmListenKey) + " is empty", false
 	case farmcore.BarNoFarmLanguage:
-		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", cfg.Scoper)
+		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", cfg.Scoper), false
 	case farmcore.BarHostLocal:
-		return "the call's host is local"
+		return "the call's host is local", false
 	case farmcore.BarOverlay:
-		return "the call holds an -overlay flag, whose files are on this machine alone"
+		return "the call holds an -overlay flag, whose files are on this machine alone", false
 	case farmcore.BarCheckout:
-		return "the call runs on a temp checkout, which only this machine holds"
+		return "the call runs on a temp checkout, which only this machine holds", false
 	case farmcore.BarPlainWorktree:
-		return "the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine"
+		return "the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine", false
 	case farmcore.BarOutsideHub:
-		return "the call runs outside a hub"
+		return "the call runs outside a hub", false
 	case farmcore.BarInheritedSlot:
-		return "the call runs inside the slot an enclosing gate run holds"
+		return "the call runs inside the slot an enclosing gate run holds", false
 	case farmcore.BarCopies:
-		return "the call runs --copies"
+		return "the call runs --copies", false
 	case farmcore.BarResultsFile:
-		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which the farm would keep"
+		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which the farm would keep", false
 	case farmcore.BarCountedInvocations:
-		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", len(run.invocations))
+		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", len(run.invocations)), false
 	case farmcore.BarResultsInvocations:
-		return fmt.Sprintf("the run has %d invocations, and one results file would hold the runs of every invocation", len(run.invocations))
+		return fmt.Sprintf("the run has %d invocations, and one results file would hold the runs of every invocation", len(run.invocations)), false
 	case farmcore.BarBuildOnly:
-		return "the run builds only, since its scope selected no test class, and the build alone runs on this machine"
+		return "the run builds only, since its scope selected no test class, and the build alone runs on this machine", false
 	case farmcore.BarMemoryCap:
-		return tierKeyName(tier, tierMemoryMBLeaf) + " is set, and a tier with a memory cap runs on this machine alone"
+		return tierKeyName(tier, tierMemoryMBLeaf) + " is set, and a tier with a memory cap runs on this machine alone", false
 	case farmcore.BarKeptOffFarm:
 		return fmt.Sprintf("%s is false, which only the call's own --%s %s, or the %q gate key with no --%s, overrides",
-			tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm, gateslot.UpkeepGateKey, hostFlag)
+			tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm, gateslot.UpkeepGateKey, hostFlag), false
 	}
 	panic(fmt.Sprintf("gate test: farm bar %d has no cause", bar))
 }
@@ -225,12 +233,13 @@ func upkeepOnFarm(request testRequest) bool {
 // Otherwise the run is the caller's to run on this machine.
 // It runs in held when the weighing already took local slots, and in slots of its own when held is nil.
 // Every placement is logged to the trace and kept for the run's records.
-// A run that stays here prints why, a barred run only when the call asks for the farm.
+// A run that stays here prints why.
+// A barred run prints it only when the call asks for the farm or farmBar says to print it.
 func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlots) {
 	local := gateslot.MachineLocal.String()
-	if bar := farmBar(e.cfg, run, e); bar != "" {
+	if bar, printed := farmBar(e.cfg, run, e); bar != "" {
 		e.notePlacement(run, gateslot.PlacementRecord{Machine: local, Cause: bar})
-		if e.asksForFarm() {
+		if printed || e.asksForFarm() {
 			printLine(e.request.stderr, stayLine(run, bar))
 		}
 		return runEnd{}, false, nil
@@ -376,7 +385,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	language := farmLanguage(e.cfg)
 	tree := worktreeTree{
 		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
-		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), fetchRoot: farmFetchRoot(e.location),
+		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), fetchRoot: farmFetchRoot(e.location), build: buildCommandLine(e.cfg.Build, e.location.AnchorRel, "."),
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
 	if result.fallback != "" {

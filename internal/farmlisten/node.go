@@ -35,7 +35,7 @@ var npmCLIFiles = map[string]string{"npm": "npm-cli.js", "npx": "npx-cli.js"}
 var systemNodeRoots = []string{"/usr", "/usr/local"}
 
 // nodeDistWayForward is the way forward when the node program on PATH is no node-dist toolchain.
-const nodeDistWayForward = "way forward: put on the PATH the hub's gate calls run with the bin directory of an official Node tarball " +
+const nodeDistWayForward = "put on the PATH the hub's gate calls run with the bin directory of an official Node tarball " +
 	"from nodejs.org, or the node that nvm or fnm installs from one"
 
 // nodeDistToolchain is an official Node.js Linux distribution, laid out as nodejs.org's tarball.
@@ -48,7 +48,7 @@ type nodeDistToolchain struct{}
 func (nodeDistToolchain) callerToolchain(ctx context.Context, language farmwire.Language, programs []string, dir string) (farmwire.Toolchain, string, error) {
 	found, err := exec.LookPath(programs[0])
 	if err != nil {
-		return farmwire.Toolchain{}, "", fmt.Errorf("farmlisten: find %s: %w; %s", programs[0], err, nodeDistWayForward)
+		return farmwire.Toolchain{}, "", fmt.Errorf("farmlisten: find %s: %w", programs[0], err)
 	}
 	resolved, err := filepath.EvalSymlinks(found)
 	if err != nil {
@@ -67,7 +67,7 @@ func (nodeDistToolchain) callerToolchain(ctx context.Context, language farmwire.
 
 // nodeDistRoot returns the root of the official Node.js distribution whose node program resolves to resolved.
 // program is node's name, and resolved the path the program on PATH resolves to through its links.
-// It returns an error, naming the way forward, for a root of /usr or /usr/local, where a system package installs node.
+// It returns an error for a root of /usr or /usr/local, where a system package installs node.
 // The name the program resolves to there does not matter, so a Debian system's nodejs gets this error too.
 // It does so too for a version manager's shim: a program elsewhere that resolves to another name.
 // It does so too for a root not laid out as the tarball, such as the directory of a shim script.
@@ -76,15 +76,15 @@ func (nodeDistToolchain) callerToolchain(ctx context.Context, language farmwire.
 func nodeDistRoot(program, resolved string) (string, error) {
 	root := filepath.Dir(filepath.Dir(resolved))
 	if slices.Contains(systemNodeRoots, root) {
-		return "", fmt.Errorf("farmlisten: %s lies in %s, where a system package installs node; %s", resolved, root, nodeDistWayForward)
+		return "", fmt.Errorf("farmlisten: %s lies in %s, where a system package installs node", resolved, root)
 	}
 	if filepath.Base(resolved) != program {
-		return "", fmt.Errorf("farmlisten: %s resolves to %s, a version manager's shim rather than node itself; %s", program, resolved, nodeDistWayForward)
+		return "", fmt.Errorf("farmlisten: %s resolves to %s, a version manager's shim rather than node itself", program, resolved)
 	}
 	for _, entry := range nodeDistLayout {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(entry))); err != nil {
-			return "", fmt.Errorf("farmlisten: %s lacks %s, so it is not laid out as an official Node tarball, as a version manager's shim is not; %s",
-				root, entry, nodeDistWayForward)
+			return "", fmt.Errorf("farmlisten: %s lacks %s, so it is not laid out as an official Node tarball, as a version manager's shim is not",
+				root, entry)
 		}
 	}
 	return root, nil
@@ -128,7 +128,7 @@ func (nodeDistToolchain) dependencyProgram(string) string {
 	return "npm"
 }
 
-// anchorWayForward implements hubToolchain.
-func (nodeDistToolchain) anchorWayForward() string {
-	return "put node from an official Node tarball, or one nvm or fnm installs, on the PATH the hub's gate calls run with"
+// wayForward implements hubToolchain.
+func (nodeDistToolchain) wayForward(string, string) string {
+	return nodeDistWayForward
 }

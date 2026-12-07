@@ -143,7 +143,8 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	if language == "" {
 		logger.Info("gate farm listen: the hub's scoper names no farm language, so the farm runs none of its tiers", "scoper", cfg.Scoper)
 	} else if own, root, err := farmlisten.CallerToolchain(ctx, cfg.Languages, language, location.AnchorPath()); err != nil {
-		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown", "err", err)
+		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown",
+			"cause", farmlisten.UnreadToolchainCause(cfg.Languages, language, "the hub's anchor worktree "+location.AnchorPath(), buildCommandLine(cfg.Build, location.AnchorRel, location.AnchorRel), err))
 	} else {
 		toolchain, toolchainRoot = own, root
 	}
@@ -223,7 +224,7 @@ func farmExtraToolchains(ctx context.Context, languages langtable.Table, names [
 		toolchain, root, err := farmlisten.CallerToolchain(ctx, languages, language, dir)
 		if err != nil {
 			logger.Warn("gate farm listen: the farm's runs get no toolchain of a language the gate config names, since this machine's is unknown",
-				"language", language, "err", err)
+				"language", language, "cause", farmlisten.UnreadToolchainCause(languages, language, dir, "", err))
 			continue
 		}
 		extras = append(extras, farmlisten.ExtraToolchain{Toolchain: toolchain, Root: root})

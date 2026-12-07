@@ -34,8 +34,9 @@ type hubToolchain interface {
 	// dependencyProgram returns the toolchain program that finds and fetches the dependencies.
 	// goBinary is the call's own go binary, and an empty result names the language's program on PATH.
 	dependencyProgram(goBinary string) string
-	// anchorWayForward is the way forward when the hub's anchor worktree resolves no toolchain of the kind.
-	anchorWayForward() string
+	// wayForward is the way forward when worktree, a phrase naming a worktree, resolves no toolchain of the kind.
+	// build is the hub's build command, empty when the hub declares none.
+	wayForward(worktree, build string) string
 }
 
 // hubToolchains holds the hub's code for every toolchain kind.
@@ -89,6 +90,25 @@ func hubLanguageOf(languages langtable.Table, name farmwire.Language) (hubLangua
 	}, nil
 }
 
+// UnreadToolchainCause returns why a farm run gets no toolchain of language from worktree, and the way forward.
+// worktree is a phrase naming a worktree, and err is the failed read of the toolchain there.
+// build is the hub's build command, which the way forward names for a kind the build step makes, such as a .venv.
+// It is empty when the hub declares none.
+func UnreadToolchainCause(languages langtable.Table, language farmwire.Language, worktree, build string, err error) string {
+	return fmt.Sprintf("this machine's %s toolchain cannot be read in %s: %v; way forward: %s",
+		language, worktree, err, toolchainWayForward(languages, language, worktree, build))
+}
+
+// toolchainWayForward returns the way forward when worktree resolves no toolchain of language.
+// worktree is a phrase naming a worktree, and build is the hub's build command, empty when the hub declares none.
+func toolchainWayForward(languages langtable.Table, language farmwire.Language, worktree, build string) string {
+	row, err := hubLanguageOf(languages, language)
+	if err != nil {
+		return "make this machine's toolchain readable in " + worktree
+	}
+	return row.toolchain.wayForward(worktree, build)
+}
+
 // callerToolchain returns this machine's toolchain of the language as it resolves in the directory dir.
 // It also returns the root of the toolchain's distribution.
 func (l hubLanguage) callerToolchain(ctx context.Context, dir string) (farmwire.Toolchain, string, error) {
@@ -131,8 +151,8 @@ func (goEnvToolchain) dependencyProgram(goBinary string) string {
 	return goBinary
 }
 
-// anchorWayForward implements hubToolchain.
-func (goEnvToolchain) anchorWayForward() string {
+// wayForward implements hubToolchain.
+func (goEnvToolchain) wayForward(string, string) string {
 	return "put go on the PATH the hub's gate calls run with"
 }
 
@@ -182,9 +202,9 @@ func (dotnetSDKToolchain) dependencyProgram(string) string {
 	return ""
 }
 
-// anchorWayForward implements hubToolchain.
-func (dotnetSDKToolchain) anchorWayForward() string {
-	return "put dotnet on the PATH the hub's gate calls run with, with the SDK the anchor worktree's global.json names"
+// wayForward implements hubToolchain.
+func (dotnetSDKToolchain) wayForward(worktree, _ string) string {
+	return "put dotnet on the PATH the hub's gate calls run with, with the SDK the global.json of " + worktree + " names"
 }
 
 // uvPythonToolchain is a uv-managed CPython install, whose interpreter uv finds in a worktree.
@@ -241,8 +261,8 @@ func uvInstallOf(installs, interpreter string) (string, string, error) {
 	relative, err := filepath.Rel(resolvedInstalls, resolved)
 	first, rest, nested := strings.Cut(filepath.ToSlash(relative), "/")
 	if err != nil || !filepath.IsLocal(relative) || !nested || rest == "" {
-		return "", "", fmt.Errorf("farmlisten: the interpreter %s resolves to %s, outside uv's Python directory %s, so it is no uv-managed CPython; "+
-			"way forward: make the worktree's .venv from a CPython that `uv python install` installs", interpreter, resolved, resolvedInstalls)
+		return "", "", fmt.Errorf("farmlisten: the interpreter %s resolves to %s, outside uv's Python directory %s, so it is no uv-managed CPython",
+			interpreter, resolved, resolvedInstalls)
 	}
 	return filepath.Join(resolvedInstalls, first), resolved, nil
 }
@@ -283,9 +303,14 @@ func (uvPythonToolchain) dependencyProgram(string) string {
 	return ""
 }
 
-// anchorWayForward implements hubToolchain.
-func (uvPythonToolchain) anchorWayForward() string {
-	return "run the hub's build step in the anchor worktree, which makes its .venv from a uv-managed CPython"
+// wayForward implements hubToolchain: make the worktree's .venv, through the hub's build step when it declares one.
+func (uvPythonToolchain) wayForward(worktree, build string) string {
+	// The install comes first, since uv falls back to a system Python while it manages none.
+	const install = "install a CPython with `uv python install`, then make the .venv of"
+	if build == "" {
+		return fmt.Sprintf("%s %s with `uv venv`", install, worktree)
+	}
+	return fmt.Sprintf("%s %s by running the hub's build step there: `%s`", install, worktree, build)
 }
 
 // noDependencies is the dependency kind of a language whose worktree names no dependency.

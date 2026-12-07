@@ -42,6 +42,11 @@ The verb then logs in to the farm machine over SSH as the farm user and asks whi
 - one that trusts the key but lacks a package the hub needs, such as one `gate.farm.packages` gained,
   needs the script run once more, and the verb names the packages it lacks.
 
+When this machine's toolchain of the hub's farm language cannot be read in the hub's anchor worktree,
+the verb says the farm listener reads none, so a tier run whose toolchain the farm does not already hold stays on this machine.
+It names what the anchor lacks and the way forward: a program on `PATH`, or, for a Python hub's `.venv`, the `gate.build` command that makes it.
+A gate call whose worktree's toolchain cannot be read names it the same way, on an `auto` call as on a `farm` one.
+
 Copy the setup script to the farm machine and run it when the verb asks for it,
 and again after a reboot or after its `lymfarm SSH` window was closed.
 It asks for administrator rights, and then:

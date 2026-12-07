@@ -82,9 +82,10 @@ type State struct {
 // It returns "" when the farm holds that toolchain or the listener provisions it.
 // It also returns "" when the record lists no provisioned toolchain, which leaves the toolchain for the farm to judge.
 // It names the worktree's version and the provisioned one.
-// When the listener provisions no version of that language, it names what the hub's anchor worktree lacks instead.
+// When the listener provisions no version of that language, it names what the hub's anchor worktree lacks instead,
+// and the way forward names build, the hub's build command, for a toolchain the build step makes.
 // languages is the table whose farm block of the toolchain's language names its toolchain kind.
-func (s State) ToolchainCause(languages langtable.Table, worktree farmwire.Toolchain) string {
+func (s State) ToolchainCause(languages langtable.Table, worktree farmwire.Toolchain, build string) string {
 	if slices.Contains(s.Provisioned, worktree) || slices.Contains(s.Held, worktree) {
 		return ""
 	}
@@ -99,10 +100,7 @@ func (s State) ToolchainCause(languages langtable.Table, worktree farmwire.Toolc
 	}
 	const redrain = "the farm listener then drains, and the next gate call starts one that provisions it"
 	if provisioned == "" {
-		way := "make this machine's toolchain readable in the hub's anchor worktree"
-		if row, err := hubLanguageOf(languages, worktree.Language); err == nil {
-			way = row.toolchain.anchorWayForward()
-		}
+		way := toolchainWayForward(languages, worktree.Language, "the hub's anchor worktree", build)
 		return fmt.Sprintf("the worktree's %s toolchain %s is on neither the farm nor the farm listener's provision, "+
 			"since the listener read no %s toolchain in the hub's anchor worktree; way forward: %s; %s",
 			worktree.Language, worktree.Version, worktree.Language, way, redrain)

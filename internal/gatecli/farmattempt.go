@@ -102,6 +102,8 @@ type worktreeTree struct {
 	// fetchRoot is this machine's fetch root, which keeps the dependencies fetched for the farm.
 	// Its parent may still hold the retired fetch root, which Dependencies removes before it fetches.
 	fetchRoot string
+	// build is the hub's build command, which a toolchain cause names when the build step makes the toolchain's source.
+	build string
 }
 
 // toolchainStaysLocal is why the farm can run no attempt with the worktree's toolchain, with the way forward.
@@ -236,7 +238,7 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 	if err != nil || !found {
 		return toolchain, nil
 	}
-	if cause := record.ToolchainCause(t.languages, toolchain); cause != "" {
+	if cause := record.ToolchainCause(t.languages, toolchain, t.build); cause != "" {
 		return farmwire.Toolchain{}, toolchainStaysLocal(cause)
 	}
 	return toolchain, nil
