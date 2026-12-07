@@ -106,6 +106,7 @@ var nilLegal = map[string]bool{
 	"Landing.ParentPushState":      true,
 	"Landing.OwedPushWayForward":   true,
 	"Landing.RemoveLeftovers":      true,
+	"Landing.Lock.Sleep":           true,
 	"InnerRun.OwnerCheck":          true,
 	"InnerRun.ParentHoldsTaskWork": true,
 	"InnerRun.Restepped":           true,
@@ -245,6 +246,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 			Owner:          func() (parentlock.Owner, error) { return parentlock.Owner{Slug: "fixture", RunID: "fixture"}, nil },
 			WaitPath:       parentlock.WaitRecordPath(filepath.Join(dir, "landing-scratch")),
 			PauseRequested: func() (bool, error) { return false, nil },
+			Sleep:          func(context.Context, time.Duration) error { return nil },
 		},
 		ReadParentTips: func(bool) (fabriclayout.ParentTips, error) {
 			return fabriclayout.ParentTips{Local: "tip", Upstream: "tip", Relation: fabriclayout.ParentEqual}, nil

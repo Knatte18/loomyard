@@ -125,6 +125,7 @@ func (q *queueHub) restoreUpstream() {
 }
 
 // deps returns the production landing deps of the run slug with gate as its gate command and idle session seams.
+// Its parent lock wait polls on a short timer.
 func (q *queueHub) deps(slug string, squash bool, gate string) landingshed.Deps {
 	q.t.Helper()
 	_, deps := q.finalize(slug, squash)
@@ -136,7 +137,20 @@ func (q *queueHub) deps(slug string, squash bool, gate string) landingshed.Deps 
 	deps.TraceFailure = nil
 	deps.Shuttle = &shedfake.MergeShuttle{}
 	deps.FixerSeats = &spentFixerSeats{}
+	deps.Lock.Sleep = shortLockPoll
 	return deps
+}
+
+// shortLockPoll waits out a parent lock poll delay on a short timer in its place, or returns ctx's error once ctx ends.
+func shortLockPoll(ctx context.Context, _ time.Duration) error {
+	timer := time.NewTimer(10 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (q *queueHub) call(deps landingshed.Deps) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -569,9 +583,9 @@ func (q *queueHub) requireLandingStop(deps landingshed.Deps) {
 }
 
 // TestFinalizeQueue_SingleRunFlow lands single queued runs one after another over one hub.
-// Its phases cover what a run writes to the queue and how it merges under and out of the parent lock.
-// They also cover what the parent's backstop seams read from the real repository and what a pull-request landing writes.
-// Its session phases use the standing session fakes, shedfake.MergeShuttle and a fixer seat fake.
+// Its phases cover what a run writes to the queue and how it lands alone under the parent lock.
+// They also cover what a pull-request landing writes.
+// Its conflict phase uses the standing session fake, shedfake.MergeShuttle.
 // That is a stated exception to PATTERN-test-stand-ins, since no recorded session stand-in exists.
 // The phases share one hub and run one after another, so the test's subtests are not parallel.
 func TestFinalizeQueue_SingleRunFlow(t *testing.T) {
@@ -715,6 +729,19 @@ func TestFinalizeQueue_SingleRunFlow(t *testing.T) {
 			t.Errorf("parent clashing.txt = %q; want the resolved content landed", got)
 		}
 	})
+}
+
+// TestFinalizeQueue_SingleRunLockAndBackstop lands single queued runs one after another over one hub.
+// Its phases cover how a run frees and retakes the parent lock around a session or a fixer.
+// They also cover what the parent's backstop seams read from the real repository.
+// Its session phases use the standing session fakes, shedfake.MergeShuttle and a fixer seat fake.
+// That is a stated exception to PATTERN-test-stand-ins, since no recorded session stand-in exists.
+// The phases share one hub and run one after another, so the test's subtests are not parallel.
+func TestFinalizeQueue_SingleRunLockAndBackstop(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	q := newQueueHub(t)
 
 	for _, tt := range []struct {
 		name    string

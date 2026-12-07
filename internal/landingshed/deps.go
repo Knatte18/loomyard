@@ -639,4 +639,7 @@ type ParentLockDeps struct {
 	// The request comes with a `--after` naming the row waiting in the parent lock's queue.
 	// Nil reads as never.
 	PauseRequested func() (bool, error)
+	// Sleep waits out one poll delay of the queue wait, or returns the context's error once ctx ends first.
+	// Nil waits on a real timer.
+	Sleep func(ctx context.Context, d time.Duration) error
 }

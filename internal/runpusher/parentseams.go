@@ -118,6 +118,25 @@ func resetUnderParentLock(parent *lymcwd.Location, branch, head string) error {
 	return fabricengine.ResetParentToOrigin(parent, head)
 }
 
+// BoardDoneWrite returns the done write of the board of the hub at hubPath:
+// it marks a run's board entry done and pushes the board, and an entry the board no longer holds counts as done.
+// backoffSleep sleeps one delay of the backoff between the retries of the board's push; nil sleeps for real.
+func BoardDoneWrite(hubPath string, backoffSleep func(time.Duration)) func(run string) error {
+	return func(run string) error {
+		cfg, err := boardengine.HubConfig(hubPath)
+		if err != nil {
+			return err
+		}
+		cfg.BackoffSleep = backoffSleep
+		done := boardengine.StatusDone
+		// A board sync prunes only a done entry, so an entry gone from the board was settled already.
+		if err := boardengine.New(cfg).SetStatusPushed(run, &done); err != nil && !errors.Is(err, boardengine.ErrTaskNotFound) {
+			return err
+		}
+		return nil
+	}
+}
+
 // parentSeams fills every parent seam of t but PushTip and HandOver, which the caller adds.
 // A beam parent also leaves Refresh to the caller. Every read happens at call time.
 func parentSeams(t Target) ParentDeps {
@@ -281,18 +300,7 @@ func parentSeams(t Target) ParentDeps {
 				return entry, true, nil
 			})
 		},
-		DoneWrite: func(run string) error {
-			board, err := boardengine.OpenHub(hubPath)
-			if err != nil {
-				return err
-			}
-			done := boardengine.StatusDone
-			// A board sync prunes only a done entry, so an entry gone from the board was settled already.
-			if err := board.SetStatusPushed(run, &done); err != nil && !errors.Is(err, boardengine.ErrTaskNotFound) {
-				return err
-			}
-			return nil
-		},
+		DoneWrite: BoardDoneWrite(hubPath, nil),
 		WakePair: func(run string) error {
 			pair, standing, err := pairOf(hubPath, run)
 			if err != nil || !standing {

@@ -48,6 +48,8 @@ type parentFixture struct {
 	branch string
 	// branches maps each run added to its pair's code branch.
 	branches map[string]string
+	// boardRefusesPushes is set once the board's origin rejects every push, which no later scenario undoes.
+	boardRefusesPushes bool
 }
 
 func newParentFixture(t *testing.T) *parentFixture {
@@ -129,6 +131,7 @@ func (f *parentFixture) makeBoardOriginRefusePushes() {
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho 'pushes are refused' >&2\nexit 1\n"), 0o755); err != nil {
 		f.t.Fatalf("write the pre-receive hook: %v", err)
 	}
+	f.boardRefusesPushes = true
 }
 
 func (f *parentFixture) setOwners(request boardengine.OwnerRequest) {
@@ -215,6 +218,8 @@ func (f *parentFixture) requireHandedOver(slug, records string) {
 	}
 }
 
+// deps returns the pusher's production seams of target, with a pre-push check that skips and a wait that ends the pass.
+// Once the board's origin refuses pushes, its done write retries a refused push with no sleep between the attempts.
 func (f *parentFixture) deps(target runpusher.Target) runpusher.Deps {
 	f.t.Helper()
 	check := prePushCheck{skip: func() (bool, error) { return true, nil }}
@@ -223,6 +228,9 @@ func (f *parentFixture) deps(target runpusher.Target) runpusher.Deps {
 		return err
 	})
 	deps.Wait = func(context.Context, time.Duration, <-chan struct{}) error { return errPassWaits }
+	if deps.Parent.DoneWrite != nil && f.boardRefusesPushes {
+		deps.Parent.DoneWrite = runpusher.BoardDoneWrite(f.h.Path, func(time.Duration) {})
+	}
 	return deps
 }
 

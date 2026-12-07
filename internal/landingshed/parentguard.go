@@ -30,6 +30,7 @@ func newParentGuard(deps Deps) parentGuard {
 		lock:         deps.Lock,
 		parentBranch: deps.ParentBranch,
 		waitMark:     deps.VerifyWaitMark,
+		sleep:        deps.Lock.Sleep,
 	}
 }
 

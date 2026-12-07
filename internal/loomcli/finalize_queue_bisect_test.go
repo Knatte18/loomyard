@@ -1,5 +1,5 @@
 // finalize_queue_bisect_test.go drives a failed batch gate over a hubforge hub with the production landing wiring.
-// Its phases run one after another over one hub.
+// Each flow runs its phases one after another over one hub.
 // They cover which run the bisection blames, what lands then and when a gate halts it.
 // How a gate result routes the batch, and what follows a bisection, is pinned at tier0 in internal/landingshed.
 
@@ -181,10 +181,22 @@ func TestFinalizeQueue_BisectsAFailedBatch(t *testing.T) {
 		}
 		q.requireOutcome("fourth", "")
 	})
+}
+
+// TestFinalizeQueue_BisectionStops covers a failed batch that stops short of a fixer.
+// Its leader has no fixer attempt left, or its gates meet the memory pressure stop or fail over budget alone.
+// Its fixer phases run on spentFixerSeats.
+// That is a stated exception to PATTERN-test-stand-ins, since no recorded session stand-in exists.
+// Its phases run over one hub, one after another, so the test's subtests are not parallel.
+func TestFinalizeQueue_BisectionStops(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	q := newQueueHub(t)
 
 	q.phase(t, "ACulpritLeaderWithNoAttemptLeftStopsWithNoFixer", func(q *queueHub) {
-		q.clearQueue()
 		q.addFailing("spent")
+		q.addWorked("fourth")
 		q.join("fourth", true)
 		gate, _, _ := q.failingGate("spent")
 		deps := q.leader("spent", 5, gate)

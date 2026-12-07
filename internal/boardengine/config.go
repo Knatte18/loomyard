@@ -274,12 +274,23 @@ func decodeLabels(key string, node *yaml.Node) ([]Label, error) {
 // No worktree link is followed, and `ApplySkipEnv` is applied so render and sync behave as they do for `lym board`.
 // It is told only a hub path, so it loads with no anchor and therefore no local layer.
 func OpenHub(hubPath string) (*Board, error) {
-	boltDir := fabriclayout.BoltDir(hubPath)
-	boardDir := fabriclayout.BoardDir(hubPath)
-	cfg, err := LoadConfig(configengine.Dirs{Board: boltDir}, "board")
+	cfg, err := HubConfig(hubPath)
 	if err != nil {
 		return nil, err
 	}
-	cfg.Path = boardDir
-	return New(ApplySkipEnv(cfg)), nil
+	return New(cfg), nil
+}
+
+// HubConfig loads the board config of the hub at hubPath from the hub's own Bolt checkout.
+// Its Path is the hub's board directory.
+// It loads with no anchor and therefore no local layer,
+// and `ApplySkipEnv` is applied so render and sync behave as they do for `lym board`.
+// A caller sets a seam such as BackoffSleep on it before it opens the board.
+func HubConfig(hubPath string) (Config, error) {
+	cfg, err := LoadConfig(configengine.Dirs{Board: fabriclayout.BoltDir(hubPath)}, "board")
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Path = fabriclayout.BoardDir(hubPath)
+	return ApplySkipEnv(cfg), nil
 }

@@ -190,6 +190,16 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 				q.parentHolds("six.txt"), q.parentHolds("ok.txt"), q.parentHolds("fixed.txt"), q.parentHolds("clash.txt"))
 		}
 	})
+}
+
+// TestFinalizeQueue_BatchLeavesOutRuns covers the runs a leader's batch leaves out:
+// a chain shorter than two and every member that cannot land.
+// Its phases run over one hub, one after another, so the test's subtests are not parallel.
+func TestFinalizeQueue_BatchLeavesOutRuns(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	q := newQueueHub(t)
 
 	q.phase(t, "AChainShorterThanTwoLandsTheLeaderAloneWithNoBatchGate", func(q *queueHub) {
 		t := q.t
@@ -429,6 +439,17 @@ func TestFinalizeQueue_BatchMeetsAMovingParent(t *testing.T) {
 		}
 		q.requireOutcome("movingwaiter", landingqueue.OutcomeLanded)
 	})
+}
+
+// TestFinalizeQueue_BatchGivenUpForItsLeader covers a batch given up so that its leader lands alone.
+// The causes are a parent moved at every batch gate and a fast-forward holding the leader's work.
+// A chain gate failing over budget alone is the third.
+// Its phases run over one hub, one after another, so the test's subtests are not parallel.
+func TestFinalizeQueue_BatchGivenUpForItsLeader(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	q := newQueueHub(t)
 
 	// The waiter joins once and stays in the queue through the phases that land only their leader.
 	q.phase(t, "AParentMovedAtEveryBatchGateLandsTheLeaderAloneAfterTheRebuilds", func(q *queueHub) {

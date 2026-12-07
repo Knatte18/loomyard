@@ -1,5 +1,6 @@
-// finalize_queue_landing_test.go drives queued Finalize runs over real parents, one run after another over one hub.
-// One flow reads the index row each landing keeps.
+// finalize_queue_landing_test.go drives queued Finalize runs over real parents.
+// Each flow lands its runs one after another over one hub.
+// Two flows read the index row each landing keeps.
 // Another acts on a run whose entry or parent already says how its landing stands.
 // What a run does with its entry's outcome is pinned at tier0 in internal/landingshed.
 
@@ -93,6 +94,16 @@ func TestFinalize_IndexRowOverRealParents(t *testing.T) {
 
 		q.requireRow("stale", q.wantRow("stale", q.primeHead()))
 	})
+}
+
+// TestFinalize_IndexRowOfHandLandings reads the index row each landing keeps.
+// Its runs were landed already by a hand merge or squash, or their commits leave no net change.
+// Its phases run over one hub, one after another, so the test's subtests are not parallel.
+func TestFinalize_IndexRowOfHandLandings(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	q := newQueueHub(t)
 
 	q.phase(t, "AHandMergeWithAnotherRunsCommitOnTopThatFinalizeMergesIntoTheTaskNamesTheHandMerge", func(q *queueHub) {
 		t := q.t
