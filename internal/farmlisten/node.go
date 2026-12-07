@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,8 +26,10 @@ var nodeDistLayout = []string{"bin/node", npmPackageDir, "LICENSE"}
 
 // keptNodeDistEntries are the slash paths of a node-dist distribution that travel to a farm.
 // Everything below each travels too.
-// bin/npm and bin/npx link into npm's package, and travel resolved.
-var keptNodeDistEntries = []string{"bin/node", "bin/npm", "bin/npx", npmPackageDir}
+var keptNodeDistEntries = []string{"bin/node", npmPackageDir}
+
+// npmCLIFiles maps each npm program of a node-dist bin directory to the JavaScript file it runs in npm's package.
+var npmCLIFiles = map[string]string{"npm": "npm-cli.js", "npx": "npx-cli.js"}
 
 // systemNodeRoots are the roots where a system package installs node beside the machine's other programs.
 var systemNodeRoots = []string{"/usr", "/usr/local"}
@@ -87,7 +90,7 @@ func nodeDistRoot(program, resolved string) (string, error) {
 	return root, nil
 }
 
-// keepsDistributionEntry implements hubToolchain: node, npm and npx, npm's package, and the directories above them.
+// keepsDistributionEntry implements hubToolchain: node, npm's package, and the directories above them.
 func (nodeDistToolchain) keepsDistributionEntry(farmwire.Toolchain) func(string) bool {
 	return func(name string) bool {
 		return slices.ContainsFunc(keptNodeDistEntries, func(kept string) bool {
@@ -99,6 +102,25 @@ func (nodeDistToolchain) keepsDistributionEntry(farmwire.Toolchain) func(string)
 // carriedFiles implements hubToolchain: a Node distribution carries nothing from outside it.
 func (nodeDistToolchain) carriedFiles([]string) (map[string]string, error) {
 	return nil, nil
+}
+
+// writtenPrograms implements hubToolchain: bin/npm and bin/npx, as scripts that run npm's JavaScript file of each.
+// The tarball's own are links into npm's package, and npm's file finds the rest of npm from its own path,
+// so a copy in bin fails to load it.
+func (nodeDistToolchain) writtenPrograms() map[string]string {
+	programs := make(map[string]string, len(npmCLIFiles))
+	for program, cliFile := range npmCLIFiles {
+		programs[path.Join("bin", program)] = npmLauncherScript(cliFile)
+	}
+	return programs
+}
+
+// npmLauncherScript returns a POSIX shell script that runs cliFile of npm's package with the node beside the script.
+// It takes its own directory from $0 by parameter expansion, so it runs with no other program on PATH.
+func npmLauncherScript(cliFile string) string {
+	return "#!/bin/sh\n" +
+		`bin="${0%/*}"` + "\n" +
+		`exec "$bin/node" "$bin/../` + path.Join(npmPackageDir, "bin", cliFile) + `" "$@"` + "\n"
 }
 
 // dependencyProgram implements hubToolchain: the npm program on PATH.

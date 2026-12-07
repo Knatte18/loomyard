@@ -193,7 +193,7 @@ func TestWriteToolchainRoot(t *testing.T) {
 		}
 	})
 
-	t.Run("ANodeDistributionKeepsNodeAndNpmAlone", func(t *testing.T) {
+	t.Run("ANodeDistributionKeepsNodeAndNpmAloneAndWritesNpmsPrograms", func(t *testing.T) {
 		t.Parallel()
 		root := filepath.Join(t.TempDir(), "node-v20.11.1-linux-x64")
 		writeNodeDist(t, root, true)
@@ -206,8 +206,6 @@ func TestWriteToolchainRoot(t *testing.T) {
 		want := []entry{
 			{"bin/", tar.TypeDir, ""},
 			{"bin/node", tar.TypeReg, "node binary"},
-			{"bin/npm", tar.TypeReg, "npm cli"},
-			{"bin/npx", tar.TypeReg, "npx cli"},
 			{"lib/", tar.TypeDir, ""},
 			{"lib/node_modules/", tar.TypeDir, ""},
 			{"lib/node_modules/npm/", tar.TypeDir, ""},
@@ -215,6 +213,8 @@ func TestWriteToolchainRoot(t *testing.T) {
 			{"lib/node_modules/npm/bin/npm-cli.js", tar.TypeReg, "npm cli"},
 			{"lib/node_modules/npm/bin/npx-cli.js", tar.TypeReg, "npx cli"},
 			{"lib/node_modules/npm/package.json", tar.TypeReg, "{}"},
+			{"bin/npm", tar.TypeReg, "#!/bin/sh\nbin=\"${0%/*}\"\nexec \"$bin/node\" \"$bin/../lib/node_modules/npm/bin/npm-cli.js\" \"$@\"\n"},
+			{"bin/npx", tar.TypeReg, "#!/bin/sh\nbin=\"${0%/*}\"\nexec \"$bin/node\" \"$bin/../lib/node_modules/npm/bin/npx-cli.js\" \"$@\"\n"},
 		}
 		if got := entriesOf(t, stream.Bytes()); !slices.Equal(got, want) {
 			t.Errorf("WriteToolchainRoot() entries = %+v; want %+v", got, want)

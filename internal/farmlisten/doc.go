@@ -34,7 +34,8 @@
 // When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
 // A .NET distribution travels with that one SDK of its sdk directory's SDKs.
 // A CPython install travels with the uv on this machine's PATH in its bin directory.
-// A Node distribution travels with bin/node, bin/npm, bin/npx and npm's package alone.
+// A Node distribution travels with bin/node and npm's package alone.
+// Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.
 // Every symbolic link in it is resolved, so a link's target content travels under the link's name.
 // The farm's answer goes to the state record.
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.

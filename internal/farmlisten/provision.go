@@ -180,7 +180,8 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 // writeToolchainRoot writes the distribution of toolchain at root to w as a tar stream of regular files and directories.
 // A .NET distribution travels with the SDK of toolchain's version alone of its sdk directory's SDKs.
 // A uv-managed CPython travels with the uv on this machine's PATH in its bin directory, after the install's own entries.
-// A Node.js distribution travels with node, npm and npx and npm's package alone.
+// A Node.js distribution travels with node and npm's package alone.
+// Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.
 // Every symbolic link is resolved: its target's content travels under the link's own name.
 // It refuses a link that leads back to a directory it is within, whose stream would never end.
 // It refuses a toolchain of a language that languages gives no farm block.
@@ -193,8 +194,13 @@ func writeToolchainRoot(w io.Writer, languages langtable.Table, toolchain farmwi
 	if err != nil {
 		return err
 	}
+	written := row.toolchain.writtenPrograms()
 	archive := tar.NewWriter(w)
-	keep := row.toolchain.keepsDistributionEntry(toolchain)
+	kindKeeps := row.toolchain.keepsDistributionEntry(toolchain)
+	keep := func(name string) bool {
+		_, isWritten := written[name]
+		return !isWritten && kindKeeps(name)
+	}
 	if err := writeTree(archive, root, "", nil, keep); err != nil {
 		return err
 	}
@@ -209,6 +215,15 @@ func writeToolchainRoot(w io.Writer, languages langtable.Table, toolchain farmwi
 		}
 		if err := writeEntry(archive, carried[name], name, info, nil, keep); err != nil {
 			return err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(written)) {
+		header := &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o755, Size: int64(len(written[name]))}
+		if err := archive.WriteHeader(header); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(archive, written[name]); err != nil {
+			return fmt.Errorf("farmlisten: send %s: %w", name, err)
 		}
 	}
 	return archive.Close()

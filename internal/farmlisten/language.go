@@ -28,6 +28,9 @@ type hubToolchain interface {
 	// carriedFiles returns the files from outside the distribution's root that travel with it.
 	// They are keyed by the slash path they take in the distribution, and programs are the farm block's.
 	carriedFiles(programs []string) (map[string]string, error)
+	// writtenPrograms returns the executable scripts the hub writes into the distribution, keyed by slash path.
+	// Each takes the place of the distribution's own entry at its path.
+	writtenPrograms() map[string]string
 	// dependencyProgram returns the toolchain program that finds and fetches the dependencies.
 	// goBinary is the call's own go binary, and an empty result names the language's program on PATH.
 	dependencyProgram(goBinary string) string
@@ -118,6 +121,11 @@ func (goEnvToolchain) carriedFiles([]string) (map[string]string, error) {
 	return nil, nil
 }
 
+// writtenPrograms implements hubToolchain: a Go distribution travels with its own programs.
+func (goEnvToolchain) writtenPrograms() map[string]string {
+	return nil
+}
+
 // dependencyProgram implements hubToolchain: the call's own go binary.
 func (goEnvToolchain) dependencyProgram(goBinary string) string {
 	return goBinary
@@ -162,6 +170,11 @@ func (dotnetSDKToolchain) keepsDistributionEntry(toolchain farmwire.Toolchain) f
 // carriedFiles implements hubToolchain: a .NET distribution carries nothing from outside it.
 func (dotnetSDKToolchain) carriedFiles([]string) (map[string]string, error) {
 	return nil, nil
+}
+
+// writtenPrograms implements hubToolchain: a .NET distribution travels with its own programs.
+func (dotnetSDKToolchain) writtenPrograms() map[string]string {
+	return nil
 }
 
 // dependencyProgram implements hubToolchain: the dotnet program on PATH.
@@ -258,6 +271,11 @@ func (uvPythonToolchain) carriedFiles(programs []string) (map[string]string, err
 		return nil, fmt.Errorf("farmlisten: find %s, which travels with the CPython install: %w", programs[1], err)
 	}
 	return map[string]string{path.Join("bin", programs[1]): uv}, nil
+}
+
+// writtenPrograms implements hubToolchain: a CPython install travels with its own programs.
+func (uvPythonToolchain) writtenPrograms() map[string]string {
+	return nil
 }
 
 // dependencyProgram implements hubToolchain: none, since the wheels are fetched from the URLs the lock names.
