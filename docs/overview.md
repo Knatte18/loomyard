@@ -422,7 +422,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs and the area registry in the hub directory under the per-user state directory, which map a hub's shortname to its path, creel socket and repository, over `internal/state`, the Bolt shortname record and `internal/areaengine`
-├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the inside test over `/proc`, the Landlock ruleset and the restriction sequence, a task session's own ruleset nested below it, and the supervisor, its launcher and its client
+├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled` and its grant list `area.grants`, the inside test over `/proc`, the Landlock ruleset and the restriction sequence, a task session's own ruleset nested below it, and the supervisor, its launcher and its client
 ├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `session`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, and the Go client with its reply probe
@@ -1096,13 +1096,16 @@ User-facing modules each get one `lym <module>` namespace:
   Off, the hub runs with no area, whether or not it has an area file;
   with one, every verb that tells reed its geometry logs a warning naming the file and `lym config area --set enabled=true`.
   The area file's keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
-  Outside the hub lym derives write on its machine-wide Claude account directory, read on `~/.ssh/known_hosts`
+  Outside the hub lym derives write on its machine-wide Claude account directory
   and connect on the ssh agent's socket `SSH_AUTH_SOCK` names when the area starts, which the area's environment carries,
-  so a session reserves its account and git pushes to an ssh origin;
+  so a session reserves its account and git pushes to an ssh origin.
+  What else the area reaches outside the hub beyond lym's own layout comes from the grant list `area.grants`
+  in the hub-wide `area.yaml`: lym's template holds the defaults, and a hub adds grants by name;
   a session inside logs in to Claude through the area's own config directories, under the hub.
   A launch there marks Claude's first-run setup done in its directory and judges the account's login by that directory;
   with none it refuses, naming `lym claude login` in a shell of the area that `lym reed attach` opens,
-  and a pane's shell inside starts with its flag that skips the startup file, since the home folder that holds them is not granted;
+  and a pane's bash inside starts from the area's own rc file with `--rcfile`,
+  while zsh and fish start with their flag that skips the startup file, since the home folder that holds them is not granted;
   the area contract names what zsh and fish still read.
   [area-contract.md](area-contract.md) walks through an area hub's first boot.
   `tmux` names the tmux binary, `shortname` and `repository` name the hub,

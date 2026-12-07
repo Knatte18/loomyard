@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
@@ -37,6 +38,8 @@ const (
 )
 
 const (
+	// pathEnv names the host's search path, from which the area's PATH is built.
+	pathEnv = "PATH"
 	// supervisorLogName is the file in the area state directory that takes the supervisor's output.
 	supervisorLogName = "supervisor.log"
 	// privateDirMode is the mode of a directory a start creates outside the hub.
@@ -83,7 +86,17 @@ func start(hubPath string) error {
 	if err != nil {
 		return err
 	}
-	geom, err := hostGeometry(hubPath, file)
+	cfg, err := areaengine.HubConfig(hubPath)
+	if err != nil {
+		return err
+	}
+	// The machine record exists before the geometry is gathered, so its read grant takes a rule.
+	if len(areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindMachineID)) > 0 {
+		if _, err := boardengine.EnsureIdentity(); err != nil {
+			return fmt.Errorf("area: write this machine's id before the area starts: %w", err)
+		}
+	}
+	geom, err := hostGeometry(hubPath, file, cfg)
 	if err != nil {
 		return err
 	}
@@ -110,7 +123,7 @@ func start(hubPath string) error {
 	if !outside.none() {
 		return fmt.Errorf("area: the hub has processes outside the area: %s; %s", outside.describe(), restartWayForward)
 	}
-	if err := prepareStart(hubPath, file, geom, p); err != nil {
+	if err := prepareStart(hubPath, file, cfg, geom, p); err != nil {
 		return err
 	}
 	pid, err := spawnSupervisor(hubPath, p)
@@ -189,9 +202,9 @@ func askBoot(client *areaengine.Client, worktree string) error {
 }
 
 // prepareStart creates what the ruleset grants and the area's readers need, opens the area root.
-// It records the hub in the area registry.
+// It writes the area shell's rc file from cfg's shell rc grant, and records the hub in the area registry.
 // It removes every socket left in the hub's creel directory, so the area starts with no outside daemon's socket in it.
-func prepareStart(hubPath string, file areaengine.File, geom areaengine.Geometry, p places) error {
+func prepareStart(hubPath string, file areaengine.File, cfg areaengine.Config, geom areaengine.Geometry, p places) error {
 	socket := hubgeom.CreelSocketPath(geom.HostTempRoot, file.Shortname, hubPath)
 	const creelWayForward = "way forward: remove the directory, or give it to the user with mode 0700, then run `lym area start`"
 	if err := hubgeom.MakeCreelSocketDir(socket); err != nil {
@@ -214,6 +227,9 @@ func prepareStart(hubPath string, file areaengine.File, geom areaengine.Geometry
 			return fmt.Errorf("area: create the cache %s: %w; way forward: remove the link or file on that path, then run `lym area start`", cache, err)
 		}
 	}
+	if err := writeShellRC(hubPath, cfg, file, geom, p); err != nil {
+		return err
+	}
 	records, err := hubregistry.Open(p.userStateDir)
 	if err != nil {
 		return err
@@ -232,6 +248,35 @@ func prepareStart(hubPath string, file areaengine.File, geom areaengine.Geometry
 		SocketPath: socket,
 		RecordedAt: time.Now().UTC(),
 	})
+}
+
+// writeShellRC writes the area shell's rc file under the hub at hubPath from the first shell rc grant of cfg.
+// The file sets the PATH the area's environment takes.
+// It writes nothing when cfg holds no shell rc grant.
+// It follows no symbolic link under the hub, since agents write it.
+func writeShellRC(hubPath string, cfg areaengine.Config, file areaengine.File, geom areaengine.Geometry, p places) error {
+	rcs := areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindShellRC)
+	if len(rcs) == 0 {
+		return nil
+	}
+	history, err := areaengine.ExpandGrantPath(rcs[0].History, grantPlaces(hubPath, p, geom))
+	if err != nil {
+		return fmt.Errorf("area: the shell rc grant's history file %w", err)
+	}
+	rcFile := areaengine.ShellRCFile(hubPath)
+	relative, err := filepath.Rel(hubPath, rcFile)
+	if err != nil {
+		return fmt.Errorf("area: name the shell's rc file %s under the hub: %w", rcFile, err)
+	}
+	const wayForward = "way forward: remove the link or file on that path, then run `lym area start`"
+	if err := mkdirBeneath(hubPath, filepath.Dir(relative)); err != nil {
+		return fmt.Errorf("area: create the directory of the shell's rc file %s: %w; %s", rcFile, err, wayForward)
+	}
+	rc := areaengine.ShellRC(rcs[0].Prompt, history, areaPathOf(cfg, file, geom, os.Getenv(pathEnv)))
+	if err := replaceBeneath(hubPath, relative, []byte(rc), 0o644); err != nil {
+		return fmt.Errorf("area: write the shell's rc file %s: %w; %s", rcFile, err, wayForward)
+	}
+	return nil
 }
 
 // spawnSupervisor starts `lym area supervise` detached, moves it into the supervisor's scope and then releases it,

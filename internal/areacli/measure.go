@@ -56,7 +56,11 @@ func RestrictionToMeasure(lymBinary string) (MeasuredRestriction, error) {
 	if err != nil {
 		return MeasuredRestriction{}, err
 	}
-	geom, err := hostGeometryOf(hubPath, file, m)
+	cfg, err := areaengine.HubConfig(hubPath)
+	if err != nil {
+		return MeasuredRestriction{}, err
+	}
+	geom, err := hostGeometryOf(hubPath, file, cfg, m)
 	if err != nil {
 		return MeasuredRestriction{}, err
 	}

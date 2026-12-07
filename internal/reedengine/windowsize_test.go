@@ -126,21 +126,24 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 		}
 	})
 
-	t.Run("AnAreaSessionStartsItsShellWithNoStartupFile", func(t *testing.T) {
+	t.Run("AnAreaSessionStartsItsShellWithNoHostStartupFile", func(t *testing.T) {
 		tests := []struct {
 			name        string
 			shell       string
 			inArea      bool
+			rcFile      string
 			wantCommand string
 		}{
-			{"BashInAnArea", "/usr/bin/bash", true, "/usr/bin/bash --norc"},
-			{"ZshInAnArea", "/usr/bin/zsh", true, "/usr/bin/zsh --no-rcs"},
-			{"FishInAnArea", "/usr/bin/fish", true, "/usr/bin/fish --no-config"},
-			{"AShellWithNoSuchFlagInAnArea", "/bin/sh", true, "/bin/sh"},
-			{"BashOutsideAnArea", "/usr/bin/bash", false, "/usr/bin/bash"},
+			{"BashInAnAreaWithItsRCFile", "/usr/bin/bash", true, "/h/.lym/area/shell/bashrc", "/usr/bin/bash --rcfile '/h/.lym/area/shell/bashrc'"},
+			{"BashInAnAreaWithNoRCFile", "/usr/bin/bash", true, "", "/usr/bin/bash --norc"},
+			{"ZshInAnAreaWithAnRCFile", "/usr/bin/zsh", true, "/h/.lym/area/shell/bashrc", "/usr/bin/zsh --no-rcs"},
+			{"FishInAnArea", "/usr/bin/fish", true, "", "/usr/bin/fish --no-config"},
+			{"AShellWithNoSuchFlagInAnArea", "/bin/sh", true, "", "/bin/sh"},
+			{"BashOutsideAnAreaWithAnRCFile", "/usr/bin/bash", false, "/h/.lym/area/shell/bashrc", "/usr/bin/bash"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
+				t.Setenv(AreaShellRCEnv, tt.rcFile)
 				e := newTestEngine(t)
 				if tt.inArea {
 					e.geom.BootArea = func() error { return nil }

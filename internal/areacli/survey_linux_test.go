@@ -540,6 +540,8 @@ func (w *surveyWalk) startArea(t *testing.T) (bool, string) {
 	file.Write = []string{rig.hub.CodeBare, rig.hub.RecordsBare}
 	rig.writeAreaFile(t, file)
 	rig.enableArea(t)
+	// The walk's stand-in programs reach the area through these variables, which no default grant keeps.
+	rig.addHubGrant(t, "survey-stand-ins", map[string]any{"kind": areaengine.GrantKindEnvKeep, "names": []string{"LYM_REED_CLAUDE", "LYM_SHUTTLE_CLAUDE"}})
 	output, err := os.Create(filepath.Join(w.raw, "area-start.txt"))
 	if err != nil {
 		t.Fatal(err)

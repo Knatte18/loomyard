@@ -1,0 +1,137 @@
+// grants_test.go covers the area config's grant list: its load and check, and what a grant makes of the area.
+
+package areaengine_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// loadHubConfig writes body as the area config of a board under a new temp directory and loads it.
+func loadHubConfig(t *testing.T, body string) (areaengine.Config, error) {
+	t.Helper()
+	board := t.TempDir()
+	path := configengine.ConfigFile(board, areaengine.ConfigModule)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return areaengine.LoadConfig(configengine.Dirs{Board: board})
+}
+
+func TestGrants(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("AHubGrantAddsToTheDefaults", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := loadHubConfig(t, "grants:\n  extra:\n    kind: path\n    path: /srv/extra\n    access: [read]\n")
+		if err != nil {
+			t.Fatalf("LoadConfig() error = %v; want nil", err)
+		}
+		want := areaengine.Grant{Kind: areaengine.GrantKindPath, Path: "/srv/extra", Access: []string{"read"}}
+		if diff := cmp.Diff(want, cfg.Grants["extra"]); diff != "" {
+			t.Errorf("LoadConfig() grant extra mismatch (-want +got):\n%s", diff)
+		}
+		for _, name := range []string{"dev-tty", "ssh-config", "ssh-public-keys", "machine-id", "creel-approved-hubs", "shell-rc", "path-from-exec", "lym-variables"} {
+			if _, found := cfg.Grants[name]; !found {
+				t.Errorf("LoadConfig() holds no default grant %s beside the hub's own", name)
+			}
+		}
+	})
+
+	t.Run("AGrantTheCheckRefusesFailsTheLoad", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name  string
+			grant string
+		}{
+			{"UnknownKind", "kind: socket"},
+			{"PathWithNoAccess", "kind: path\n    path: /srv/x"},
+			{"UnknownAccess", "kind: path\n    path: /srv/x\n    access: [own]"},
+			{"RelativePath", "kind: path\n    path: srv/x\n    access: [read]"},
+			{"UnknownPlaceholder", "kind: path\n    path: '{hub}/x'\n    access: [read]"},
+			{"ShellRCWithRelativeHistory", "kind: shell_rc\n    history: history"},
+			{"KeptVariableOutsideLym", "kind: env_keep\n    names: [GH_TOKEN]"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				_, err := loadHubConfig(t, "grants:\n  bad:\n    "+tt.grant+"\n")
+				if err == nil || !strings.Contains(err.Error(), "area.grants.bad") {
+					t.Errorf("LoadConfig() error = %v; want one naming area.grants.bad", err)
+				}
+			})
+		}
+	})
+
+	t.Run("ExpandGrantPath", func(t *testing.T) {
+		t.Parallel()
+		places := areaengine.GrantPlaces{Home: "/home/u", AreaDir: "/h/.lym/area", LymConfig: "/home/u/.config/lym", CreelRoot: "/tmp/lym-1000/creel"}
+		tests := []struct {
+			path    string
+			want    string
+			wantErr bool
+		}{
+			{"/dev/tty", "/dev/tty", false},
+			{"~/.ssh/config", "/home/u/.ssh/config", false},
+			{"~", "/home/u", false},
+			{"{area}/shell/history", "/h/.lym/area/shell/history", false},
+			{"{lym_config}/machine.json", "/home/u/.config/lym/machine.json", false},
+			{"{creel_root}", "/tmp/lym-1000/creel", false},
+			{"~u/.ssh", "", true},
+			{"{area}x/y", "", true},
+			{"", "", true},
+		}
+		for _, tt := range tests {
+			got, err := areaengine.ExpandGrantPath(tt.path, places)
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("ExpandGrantPath(%q) = %q, %v; want %q and an error %v", tt.path, got, err, tt.want, tt.wantErr)
+			}
+		}
+	})
+
+	t.Run("AreaPathKeepsTheHostsExecutableDirectories", func(t *testing.T) {
+		t.Parallel()
+		host := "/usr/local/bin:/usr/bin:/home/u/go/bin:/home/u/.local/bin:relative:/usr/bin/"
+		got := areaengine.AreaPath(host, []string{"/usr", "/home/u/.local/bin/claude"})
+		if want := "/usr/local/bin:/usr/bin:/home/u/.local/bin"; got != want {
+			t.Errorf("AreaPath(%q) = %q; want %q", host, got, want)
+		}
+	})
+
+	t.Run("ShellRCSetsThePromptHistoryAndPath", func(t *testing.T) {
+		t.Parallel()
+		got := areaengine.ShellRC(`(area) \u:\w\$ `, "/h/.lym/area/shell/history", "/usr/bin:/opt/it's")
+		want := "# The rc file of a shell inside this hub's closed area; the area's start writes it again.\n" +
+			`PS1='(area) \u:\w\$ '` + "\n" +
+			"HISTFILE='/h/.lym/area/shell/history'\n" +
+			`PATH='/usr/bin:/opt/it'\''s'` + "\nexport PATH\n"
+		if got != want {
+			t.Errorf("ShellRC() = %q; want %q", got, want)
+		}
+	})
+
+	t.Run("KeptNamesJoinEveryEnvKeepGrant", func(t *testing.T) {
+		t.Parallel()
+		grants := map[string]areaengine.Grant{
+			"a": {Kind: areaengine.GrantKindEnvKeep, Names: []string{"LYM_TRACE", "LYM_LOG_LEVEL"}},
+			"b": {Kind: areaengine.GrantKindEnvKeep, Names: []string{"LYM_REED_CLAUDE", "LYM_TRACE"}},
+			"c": {Kind: areaengine.GrantKindPath, Path: "/srv", Access: []string{"read"}},
+		}
+		want := []string{"LYM_LOG_LEVEL", "LYM_REED_CLAUDE", "LYM_TRACE"}
+		if diff := cmp.Diff(want, areaengine.KeptNames(grants)); diff != "" {
+			t.Errorf("KeptNames() mismatch (-want +got):\n%s", diff)
+		}
+	})
+}

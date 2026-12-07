@@ -87,15 +87,16 @@ func switchValue(hubPath string, setPairs []string, otherFlags bool) (string, er
 }
 
 // writeSwitch sets the area switch in the file at path, under the hub at hubPath, to value.
-// It keeps every other line of the file, and starts from the template for a file that is absent.
+// It keeps every other line of the file and adds none of the template's other keys,
+// so the hub's file keeps only what the hub tuned, and the grants of a later template reach it.
 // It follows no symbolic link on the way, since agents write the hub.
 func writeSwitch(hubPath, path, value string) error {
 	existing, err := readSwitchFile(hubPath, path)
 	if err != nil {
 		return err
 	}
-	set, err := yamlengine.SetValues([]byte(areaengine.ConfigTemplate()), existing,
-		[]yamlengine.KV{{Key: areaengine.EnabledKey, Value: value}}, nil, nil)
+	set, err := yamlengine.SetSparse([]byte(areaengine.ConfigTemplate()), existing,
+		[]yamlengine.KV{{Key: areaengine.EnabledKey, Value: value}}, areaengine.ConfigPerNameMaps(), nil)
 	if err != nil {
 		return fmt.Errorf("area: set %s in %s: %w; way forward: fix or remove the file from a host shell",
 			configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), path, err)

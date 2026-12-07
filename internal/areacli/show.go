@@ -127,11 +127,15 @@ func describeArea(hubPath, task string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := areaengine.HubConfig(hubPath)
+	if err != nil {
+		return nil, err
+	}
 	m, err := gatherMachine()
 	if err != nil {
 		return nil, err
 	}
-	geom, err := hostGeometryOf(hubPath, file, m)
+	geom, err := hostGeometryOf(hubPath, file, cfg, m)
 	if err != nil {
 		return nil, err
 	}

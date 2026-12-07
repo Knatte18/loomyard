@@ -33,7 +33,6 @@ const (
 	langEnv      = "LANG"
 	timeZoneEnv  = "TZ"
 	localePrefix = "LC_"
-	lymPrefix    = "LYM_"
 
 	// logFileEnv names the file outside the area the logger writes to, which no area process takes.
 	logFileEnv = "LYM_LOG_FILE"
@@ -81,12 +80,21 @@ type EnvRoots struct {
 	LymBinary string
 	// SSHAgentSocket is the ssh agent's socket the area may connect to, empty for none.
 	SSHAgentSocket string
+	// Path is the area's PATH, which replaces the host's; empty keeps the host's.
+	Path string
+	// KeptNames are the LYM_ variables the area keeps from the host.
+	KeptNames []string
+	// ShellRC is the rc file an area shell starts from, empty for none.
+	ShellRC string
 }
 
 // Env builds the environment of the area's processes from the host's environment host and the supervisor's roots.
-// Of host it keeps only PATH, HOME, USER, LOGNAME, SHELL, TERM, COLORTERM, LANG, LC_*, TZ and LYM_*.
+// Of host it keeps only PATH, HOME, USER, LOGNAME, SHELL, TERM, COLORTERM, LANG, LC_* and TZ.
+// It also keeps the LYM_ variables roots keeps.
 // It drops LYM_LOG_FILE and the spawning process's trace and strand identity.
+// It replaces PATH when roots names one.
 // It sets the temp directories, the Go caches, the area directory and the git credential helper from roots.
+// It names the area shell's rc file when roots names one.
 // It sets SSH_AUTH_SOCK only to the agent socket roots names.
 // So no bus variable or token the operator exports reaches a process of the area.
 // Of the ssh agent, only the socket the area is granted reaches it.
@@ -94,12 +102,18 @@ func Env(host []string, roots EnvRoots) []string {
 	var kept []string
 	for _, entry := range host {
 		name, _, _ := strings.Cut(entry, "=")
-		if name == AreaDirEnv || name == logFileEnv || !keepsInArea(name) {
+		if name == AreaDirEnv || name == logFileEnv || !keepsInArea(name, roots.KeptNames) {
 			continue
+		}
+		if name == pathEnv && roots.Path != "" {
+			entry = pathEnv + "=" + roots.Path
 		}
 		kept = append(kept, entry)
 	}
 	env := reedengine.StripSpawnIdentity(kept)
+	if roots.ShellRC != "" {
+		env = append(env, reedengine.AreaShellRCEnv+"="+roots.ShellRC)
+	}
 	env = append(env,
 		tempDirEnv+"="+roots.RunDirectory,
 		goTempDirEnv+"="+roots.RunDirectory,
@@ -137,8 +151,9 @@ func ClientEnv(host []string) []string {
 }
 
 // keepsInArea reports whether the area's environment keeps the host variable name.
-func keepsInArea(name string) bool {
-	return slices.Contains(keptNames, name) || strings.HasPrefix(name, localePrefix) || strings.HasPrefix(name, lymPrefix)
+// lymNames are the LYM_ variables it keeps.
+func keepsInArea(name string, lymNames []string) bool {
+	return slices.Contains(keptNames, name) || strings.HasPrefix(name, localePrefix) || slices.Contains(lymNames, name)
 }
 
 // EngineConfigDir answers the directory of the engine called name inside an area, and whether this process is inside one.

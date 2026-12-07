@@ -137,7 +137,7 @@ func initialAreaFile(hubPath string, m machine) (areaengine.File, error) {
 		exec = append(exec, install.Programs...)
 	}
 	exec = append(exec, m.lymDir)
-	read := []string{m.gitConfigFile, m.gitConfigDir, m.machineRecord}
+	var read []string
 	for _, dir := range m.marketplaces {
 		// An engine's own setup directory holds its login, and the area installs its own plugins.
 		inSetup := slices.ContainsFunc(m.installs, func(install shuttleengine.HostInstall) bool { return isWithin(dir, install.ConfigHome) })

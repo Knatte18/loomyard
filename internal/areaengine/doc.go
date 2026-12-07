@@ -5,8 +5,9 @@
 // A hub's area is keyed by its hub key, the tmux server name reed derives from the hub's canonical path.
 // The hub's area file is `area-<hub key>.yaml` in the user's lym config directory.
 // The area is on while that file exists and the hub's switch area.enabled is on.
-// The switch is the one key of the hub-wide area config module, off in its template.
-// Its one reader from a path, Enabled, opens the hub's board config with no symbolic link followed,
+// The switch is a key of the hub-wide area config module, off in its template.
+// The module's other key, area.grants, is the list of what the area reaches outside the hub.
+// Its reader from a path, HubConfig, opens the hub's board config with no symbolic link followed,
 // so a process outside the area reads nothing else under the hub to tell whether its area is on.
 // Every scope of an area is named with the hub key.
 // The supervisor's is `lym-area-<hub key>.scope`.
@@ -29,8 +30,20 @@
 // so a switch turned off, or a file removed, ends an area that runs only once it stops.
 //
 // The ruleset is a pure function of the hub's geometry and its area file, which the caller gathers.
-// Outside the hub it grants write on lym's machine-wide Claude account directory, where a session reserves its account.
-// It grants read on the user's ssh known hosts and connect on the ssh agent's socket, so git reaches an ssh origin.
+// The geometry carries the path grants of the grant list, resolved to the paths that exist on the machine.
+// Outside the hub it derives write on lym's machine-wide Claude account directory, where a session reserves its account.
+// It derives connect on the ssh agent's socket, so git reaches an ssh origin through the agent.
+//
+// The grant list is a per-name map: lym's template holds the defaults, and a hub's own file adds a grant by name.
+// A path grant gives its access on a path that is absolute or opens with `~` or a placeholder.
+// The defaults grant read on the user's git configuration, ssh config, known hosts and public keys.
+// They also grant read on the machine record and connect on every hub's creel socket.
+// On the caller's terminal `/dev/tty` they grant read, write and ioctl.
+// The other kinds are no path rule.
+// A shell rc grant starts an area shell from an rc file of the area's own, ShellRC's content at ShellRCFile.
+// A machine id grant has the start write the machine id on the host, so lym inside only reads the record.
+// A path_from_exec grant builds the area's PATH with AreaPath, and an env_keep grant keeps LYM_ variables by name.
+// LoadConfig refuses a grant the check refuses, naming it.
 // The checks that refuse a start, over write grants and over marketplace directories, are pure too.
 // ContractOf states a ruleset as a plain contract, pure as well.
 // Inside, it lists the paths a process may read, execute and write.
@@ -73,6 +86,8 @@
 //
 // The area's processes and the attach client get environments built from allow lists.
 // Neither is built from the host shell's environment.
+// The area's keeps only the LYM_ variables the grant list names.
+// It may take a PATH built from its execute grants, and it names the area shell's rc file for reed.
 // The area's carries SSH_AUTH_SOCK only as the agent socket its ruleset grants.
 // The inside test alone decides whether a process is inside;
 // the area directory variable only places the engines' config directories within the area's own grants.

@@ -108,7 +108,11 @@ func supervise(ctx context.Context, hubPath string) error {
 	if err != nil {
 		return err
 	}
-	geom, err := hostGeometry(hubPath, file)
+	areaConfig, err := areaengine.HubConfig(hubPath)
+	if err != nil {
+		return err
+	}
+	geom, err := hostGeometry(hubPath, file, areaConfig)
 	if err != nil {
 		return err
 	}
@@ -143,6 +147,9 @@ func supervise(ctx context.Context, hubPath string) error {
 			GitHost:          gitHost,
 			LymBinary:        binary,
 			SSHAgentSocket:   geom.SSHAgentSocket,
+			Path:             areaPathOf(areaConfig, file, geom, os.Getenv(pathEnv)),
+			KeptNames:        areaengine.KeptNames(areaConfig.Grants),
+			ShellRC:          shellRCOf(areaConfig, hubPath),
 		}),
 		Tmux:        tmux,
 		LymBinary:   binary,

@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
-	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
@@ -31,14 +30,16 @@ const (
 	goModCacheDirName   = "go-mod"
 )
 
-// Names of the user's own files and directories under the home directory.
-const (
-	gitConfigFileName = ".gitconfig"
-	gitConfigDirPath  = ".config/git"
-	knownHostsPath    = ".ssh/known_hosts"
-)
+// globMeta is the one pattern character a path grant's last element may hold.
+const globMeta = "*"
 
-// userDirsRunByTheDesktop are the directories under the home directory whose content the user's session runs.
+// pseudoTerminalDir holds the pseudo-terminals.
+const pseudoTerminalDir = "/dev/pts"
+
+// terminalAndSinkDevices are the device files outside pseudoTerminalDir that name a terminal or a sink.
+var terminalAndSinkDevices = []string{"/dev/tty", "/dev/ptmx", "/dev/null"}
+
+// userDirsRunByTheDesktopare the directories under the home directory whose content the user's session runs.
 var userDirsRunByTheDesktop = []string{".config/autostart", ".config/systemd", ".local/bin"}
 
 // Names of tmux's socket directory: the variable that places it, its default parent and the prefix before the user's id.
@@ -68,12 +69,6 @@ type machine struct {
 	toolchain    goInstall
 	// lymDir is the directory of the lym binary the area executes, links resolved, and empty for none.
 	lymDir string
-	// gitConfigFile, gitConfigDir and machineRecord are each empty when the file or directory does not exist.
-	gitConfigFile string
-	gitConfigDir  string
-	machineRecord string
-	// knownHosts is the user's ssh known hosts file, empty when it does not exist.
-	knownHosts string
 	// sshAgentSocket is the ssh agent's socket SSH_AUTH_SOCK names, empty when it names no socket.
 	sshAgentSocket string
 }
@@ -108,17 +103,7 @@ func gatherMachineFor(lymBinary string) (machine, error) {
 		}
 		m.lymDir = filepath.Dir(resolved)
 	}
-	m.gitConfigFile = ifExists(filepath.Join(home, gitConfigFileName))
-	m.gitConfigDir = ifExists(filepath.Join(home, filepath.FromSlash(gitConfigDirPath)))
-	m.knownHosts = ifExists(filepath.Join(home, filepath.FromSlash(knownHostsPath)))
 	m.sshAgentSocket = agentSocket()
-	record, _, ok, err := machinename.FilePath()
-	if err != nil {
-		return machine{}, err
-	}
-	if ok {
-		m.machineRecord = ifExists(record)
-	}
 	return m, nil
 }
 
@@ -202,21 +187,21 @@ func hostTmuxDir() string {
 	return filepath.Join(parent, fmt.Sprintf("%s%d", tmuxDirPrefix, os.Getuid()))
 }
 
-// hostGeometry gathers the geometry of the area of the hub at hubPath, a canonical path, with the area file file.
-// A git configuration file, git configuration directory, machine record or known hosts file that does not exist is empty.
-// An ssh agent socket that SSH_AUTH_SOCK does not name is empty too.
+// hostGeometry gathers the geometry of the area of the hub at hubPath, a canonical path.
+// It takes the area file file and the area config cfg.
+// A path grant whose path does not exist gets no rule, and an ssh agent socket that SSH_AUTH_SOCK does not name is empty.
 // It creates the lym temp root and the machine-wide Claude account directory when absent, and nothing in the hub.
-func hostGeometry(hubPath string, file areaengine.File) (areaengine.Geometry, error) {
+func hostGeometry(hubPath string, file areaengine.File, cfg areaengine.Config) (areaengine.Geometry, error) {
 	m, err := gatherMachine()
 	if err != nil {
 		return areaengine.Geometry{}, err
 	}
-	return hostGeometryOf(hubPath, file, m)
+	return hostGeometryOf(hubPath, file, cfg, m)
 }
 
 // hostGeometryOf gathers the geometry of the area of the hub at hubPath, a canonical path, on the machine m.
 // It creates the lym temp root and the machine-wide Claude account directory when absent, and nothing in the hub.
-func hostGeometryOf(hubPath string, file areaengine.File, m machine) (areaengine.Geometry, error) {
+func hostGeometryOf(hubPath string, file areaengine.File, cfg areaengine.Config, m machine) (areaengine.Geometry, error) {
 	p, err := placesOf(hubPath)
 	if err != nil {
 		return areaengine.Geometry{}, err
@@ -251,19 +236,101 @@ func hostGeometryOf(hubPath string, file areaengine.File, m machine) (areaengine
 		HubDir:            hubregistry.HubDir(p.userStateDir),
 		TokenDir:          p.tokenDir(),
 		SlackDir:          filepath.Join(p.stateDir, lymdirs.SlackDirName),
-		GitConfigFile:     m.gitConfigFile,
-		GitConfigDir:      m.gitConfigDir,
-		MachineRecord:     m.machineRecord,
 		ClaudeAccountsDir: claudeAccountsDir,
-		KnownHostsFile:    m.knownHosts,
 		SSHAgentSocket:    m.sshAgentSocket,
 		Home:              m.home,
 	}
 	geom.Files = singleFiles(file)
+	if geom.Grants, err = resolvePathGrants(cfg, grantPlaces(hubPath, p, geom)); err != nil {
+		return areaengine.Geometry{}, err
+	}
 	if geom.HostInputs, err = hostInputs(geom, file, p, m, hubs); err != nil {
 		return areaengine.Geometry{}, err
 	}
 	return geom, nil
+}
+
+// grantPlaces answers the directories the placeholders of a grant's path stand for.
+// They are those of the area of geom, which is the area of the hub at hubPath with the places p.
+func grantPlaces(hubPath string, p places, geom areaengine.Geometry) areaengine.GrantPlaces {
+	return areaengine.GrantPlaces{
+		Home:      geom.Home,
+		AreaDir:   areaengine.HubAreaDir(hubPath),
+		LymConfig: p.configDir,
+		CreelRoot: geom.CreelRoot,
+	}
+}
+
+// resolvePathGrants resolves the path grants of cfg on this machine, with places for their placeholders.
+// A path whose last element holds a `*` stands for every path it matches.
+// A path that does not exist gets no grant, so a default naming a file this machine lacks grants nothing.
+// A grant carries the path with every symbolic link resolved, which is what its rule covers,
+// so the write check judges a link's target.
+func resolvePathGrants(cfg areaengine.Config, places areaengine.GrantPlaces) ([]areaengine.PathGrant, error) {
+	var resolved []areaengine.PathGrant
+	for _, grant := range areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindPath) {
+		path, err := areaengine.ExpandGrantPath(grant.Path, places)
+		if err != nil {
+			return nil, fmt.Errorf("area: the grant on %s %w", grant.Path, err)
+		}
+		matches := []string{path}
+		if strings.Contains(filepath.Base(path), globMeta) {
+			if matches, err = filepath.Glob(path); err != nil {
+				return nil, fmt.Errorf("area: the grant on %s holds no valid pattern: %w", grant.Path, err)
+			}
+		}
+		for _, match := range matches {
+			target, err := filepath.EvalSymlinks(match)
+			if err != nil {
+				continue
+			}
+			info, err := os.Stat(target)
+			if err != nil {
+				continue
+			}
+			resolved = append(resolved, areaengine.PathGrant{
+				Path:   target,
+				Named:  match,
+				Access: areaengine.GrantAccess(grant.Access),
+				Dir:    info.IsDir(),
+				Device: isTerminalOrSink(target, info.Mode()),
+			})
+		}
+	}
+	return resolved, nil
+}
+
+// isTerminalOrSink reports whether path, of the file mode mode, is a character device that names a terminal or a sink.
+func isTerminalOrSink(path string, mode fs.FileMode) bool {
+	if mode&fs.ModeCharDevice == 0 {
+		return false
+	}
+	return slices.Contains(terminalAndSinkDevices, path) || filepath.Dir(path) == pseudoTerminalDir
+}
+
+// areaPathOf answers the area's PATH from hostPath, the host's PATH, when cfg holds a path_from_exec grant.
+// It keeps the directories of hostPath that lie within, or hold, an execute row of file or an execute grant of geom.
+// With no such grant it answers empty, which keeps the host's PATH.
+func areaPathOf(cfg areaengine.Config, file areaengine.File, geom areaengine.Geometry, hostPath string) string {
+	if len(areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindPathFromExec)) == 0 {
+		return ""
+	}
+	execRows := slices.Clone(file.Exec)
+	for _, grant := range geom.Grants {
+		if grant.Executes() {
+			// The host's PATH may spell the directory either way.
+			execRows = append(execRows, grant.Path, grant.Named)
+		}
+	}
+	return areaengine.AreaPath(hostPath, execRows)
+}
+
+// shellRCOf answers the area shell's rc file of the hub at hubPath when cfg holds a shell_rc grant, and empty otherwise.
+func shellRCOf(cfg areaengine.Config, hubPath string) string {
+	if len(areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindShellRC)) == 0 {
+		return ""
+	}
+	return areaengine.ShellRCFile(hubPath)
 }
 
 // singleFiles answers the paths among the rows of file that exist and are no directory.
@@ -278,15 +345,20 @@ func singleFiles(file areaengine.File) []string {
 }
 
 // hostInputs lists every input of the programs outside the area that a write grant of geom and file must not reach.
-// They are what the area only reads or executes outside the hub.
+// They are what the area only reads or executes outside the hub, the config's path grants that write nothing included.
 // They are the directories on PATH and the home directory's dot entries.
 // They are the other recorded hubs and their area roots, lym's own state, and the user's setup, tools and caches.
 func hostInputs(geom areaengine.Geometry, file areaengine.File, p places, m machine, hubs []hubregistry.Entry) ([]string, error) {
 	inputs := []string{
 		"/proc", "/sys", "/dev", "/run",
 		geom.HubDir, geom.TokenDir, geom.SlackDir, p.areaFile(), p.stateDir, geom.HostTempRoot, hostTmuxDir(),
-		filepath.Join(m.home, gitConfigFileName), filepath.Join(m.home, filepath.FromSlash(gitConfigDirPath)),
-		geom.MachineRecord, m.lymDir, m.toolchain.Root, m.toolchain.BuildCache, m.toolchain.ModCache,
+		m.lymDir, m.toolchain.Root, m.toolchain.BuildCache, m.toolchain.ModCache,
+	}
+	for _, grant := range geom.Grants {
+		if !grant.Writes() {
+			// A write on the link's own place would change what the name leads to.
+			inputs = append(inputs, grant.Path, grant.Named)
+		}
 	}
 	for _, dir := range userDirsRunByTheDesktop {
 		inputs = append(inputs, filepath.Join(m.home, filepath.FromSlash(dir)))

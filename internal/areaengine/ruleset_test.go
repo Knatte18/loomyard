@@ -26,14 +26,15 @@ func geometryOfHub() areaengine.Geometry {
 		HubDir:            "/s/hubs",
 		TokenDir:          "/c/lym/area-token-lym-hub-0123abcd",
 		SlackDir:          "/s/area/lym-hub-0123abcd/slack",
-		GitConfigFile:     "/home/u/.gitconfig",
-		GitConfigDir:      "/home/u/.config/git",
-		MachineRecord:     "/c/lym/machine.json",
 		ClaudeAccountsDir: "/s/claude-accounts",
-		KnownHostsFile:    "/home/u/.ssh/known_hosts",
 		SSHAgentSocket:    "/run/user/1000/gcr/ssh",
 		Home:              "/home/u",
 		Files:             []string{"/usr/bin/tmux", "/run/area.sock"},
+		Grants: []areaengine.PathGrant{
+			{Path: "/dev/tty", Access: areaengine.GrantAccess([]string{"read", "write", "ioctl"}), Device: true},
+			{Path: "/home/u/.gitconfig", Access: areaengine.GrantAccess([]string{"read"})},
+			{Path: "/tmp/lym-1000/creel", Access: areaengine.GrantAccess([]string{"connect"}), Dir: true},
+		},
 		HostInputs: []string{
 			"/usr", "/opt/lym/bin", "/home/u/.claude", "/home/u/.codex", "/home/u/.config", "/home/u/.gitconfig", "/home/u/.local",
 			"/tmp/lym-1000", "/tmp/tmux-1000", "/s/hubs", "/s/area", "/c/lym", "/home/u/Code/other",
@@ -55,6 +56,8 @@ func TestRuleset(t *testing.T) {
 		devPts   = read | 1<<1 | 1<<15
 		devNull  = readFile | 1<<1 | 1<<15
 		devPtmx  = 1<<1 | 1<<15
+		// A write grant on a file takes every file right but executing: write, read, truncate and ioctl.
+		devTTY = 1<<1 | 1<<2 | 1<<14 | 1<<15
 	)
 	file := areaengine.File{
 		Read:      []string{"/usr/share"},
@@ -76,10 +79,6 @@ func TestRuleset(t *testing.T) {
 		{"/s/hubs", read, "derived", true},
 		{"/c/lym/area-token-lym-hub-0123abcd", read, "derived", true},
 		{"/s/area/lym-hub-0123abcd/slack", read, "derived", true},
-		{"/home/u/.gitconfig", readFile, "derived", false},
-		{"/home/u/.config/git", read, "derived", true},
-		{"/c/lym/machine.json", readFile, "derived", false},
-		{"/home/u/.ssh/known_hosts", readFile, "derived", false},
 		{"/usr/share", read, "file", true},
 		{"/usr/bin/tmux", readFile | 1<<0, "file", false},
 		{"/home/u/Code/hub", writable, "derived", true},
@@ -93,10 +92,12 @@ func TestRuleset(t *testing.T) {
 		{"/dev/pts", devPts, "derived", true},
 		{"/dev/ptmx", devPtmx, "derived", false},
 		{"/s/area/lym-hub-0123abcd/supervisor.sock", areaengine.AccessResolveUnix, "derived", false},
-		{"/tmp/lym-1000/creel", areaengine.AccessResolveUnix, "derived", true},
 		{"/run/user/1000/gcr/ssh", areaengine.AccessResolveUnix, "derived", false},
 		{"/run/area.sock", areaengine.AccessResolveUnix, "file", false},
 		{"/run/dir", areaengine.AccessResolveUnix, "file", true},
+		{"/dev/tty", devTTY, "config", false},
+		{"/home/u/.gitconfig", readFile, "config", false},
+		{"/tmp/lym-1000/creel", areaengine.AccessResolveUnix, "config", true},
 	}
 	var want []areaengine.Rule
 	for _, row := range rows {
@@ -115,19 +116,19 @@ func TestRuleset(t *testing.T) {
 		wantInside := areaengine.InsideContract{
 			Read: []string{
 				"/proc", "/sys", "/dev", "/run", "/s/hubs", "/c/lym/area-token-lym-hub-0123abcd", "/s/area/lym-hub-0123abcd/slack",
-				"/home/u/.gitconfig", "/home/u/.config/git", "/c/lym/machine.json", "/home/u/.ssh/known_hosts", "/usr/share",
+				"/usr/share", "/home/u/.gitconfig",
 			},
 			Execute: []string{"/usr/bin/tmux"},
 			Write: []string{
 				"/home/u/Code/hub", "/tmp/lyma-1000-0123abcd", "/home/u/Code/hub/state/area/gocache", "/home/u/Code/hub/state/area/gomodcache",
-				"/s/claude-accounts", "/srv/scratch", "/dev/null", "/dev/pts", "/dev/ptmx",
+				"/s/claude-accounts", "/srv/scratch", "/dev/null", "/dev/pts", "/dev/ptmx", "/dev/tty",
 			},
 			Sockets: []string{"/tmp/lym-1000/creel/lym-hub-0123abcd"},
 		}
 		if diff := cmp.Diff(wantInside, contract.Inside); diff != "" {
 			t.Errorf("ContractOf().Inside mismatch (-want +got):\n%s", diff)
 		}
-		wantConnect := []string{"/s/area/lym-hub-0123abcd/supervisor.sock", "/tmp/lym-1000/creel", "/run/user/1000/gcr/ssh", "/run/area.sock", "/run/dir"}
+		wantConnect := []string{"/s/area/lym-hub-0123abcd/supervisor.sock", "/run/user/1000/gcr/ssh", "/run/area.sock", "/run/dir", "/tmp/lym-1000/creel"}
 		if diff := cmp.Diff(wantConnect, contract.Outside.Connect); diff != "" {
 			t.Errorf("ContractOf().Outside.Connect mismatch (-want +got):\n%s", diff)
 		}
@@ -160,14 +161,9 @@ func TestRuleset(t *testing.T) {
 	t.Run("EmptyHostPathGetsNoRule", func(t *testing.T) {
 		t.Parallel()
 		geom := geometryOfHub()
-		geom.GitConfigFile = ""
-		geom.GitConfigDir = ""
-		geom.MachineRecord = ""
-		geom.KnownHostsFile = ""
 		geom.SSHAgentSocket = ""
 		for _, rule := range areaengine.Ruleset(geom, file) {
-			if rule.Path == "" || strings.HasSuffix(rule.Path, ".gitconfig") || strings.HasSuffix(rule.Path, "machine.json") ||
-				strings.HasSuffix(rule.Path, "known_hosts") || strings.HasSuffix(rule.Path, "gcr/ssh") {
+			if rule.Path == "" || strings.HasSuffix(rule.Path, "gcr/ssh") {
 				t.Errorf("Ruleset() holds the rule %+v; want none for a path the geometry leaves empty", rule)
 			}
 		}
@@ -179,33 +175,41 @@ func TestCheckWrites(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	gitconfigWrite := areaengine.PathGrant{Path: "/home/u/.gitconfig", Access: areaengine.GrantAccess([]string{"read", "write"})}
 	tests := []struct {
 		name    string
 		hubRoot string
 		write   []string
+		grants  []areaengine.PathGrant
 		wantErr string
 	}{
-		{"WriteRowOnHome", "/home/u/Code/hub", []string{"/home/u"}, "/home/u"},
-		{"WriteRowAboveHome", "/home/u/Code/hub", []string{"/home"}, "/home"},
-		{"WriteRowOnDotConfig", "/home/u/Code/hub", []string{"/home/u/.config"}, "/home/u/.config"},
-		{"WriteRowOnInstalledLymDirectory", "/home/u/Code/hub", []string{"/opt/lym/bin"}, "/opt/lym/bin"},
-		{"WriteRowOnTmp", "/home/u/Code/hub", []string{"/tmp"}, "/tmp"},
-		{"WriteRowOnHostTempRoot", "/home/u/Code/hub", []string{"/tmp/lym-1000"}, "/tmp/lym-1000"},
-		{"WriteRowOnGitconfig", "/home/u/Code/hub", []string{"/home/u/.gitconfig"}, "/home/u/.gitconfig"},
-		{"WriteRowOnLocalBin", "/home/u/Code/hub", []string{"/home/u/.local/bin"}, "/home/u/.local"},
-		{"WriteRowUnderDotConfig", "/home/u/Code/hub", []string{"/home/u/.config/autostart"}, "/home/u/.config"},
-		{"WriteRowOnAnotherHubRoot", "/home/u/Code/hub", []string{"/home/u/Code/other"}, "/home/u/Code/other"},
-		{"WriteRowAboveAnotherHubRoot", "/home/u/Code/hub", []string{"/home/u/Code"}, "/home/u/Code/other"},
-		{"HubRootAboveDotConfig", "/home/u", nil, "/home/u"},
-		{"HubRootAboveAnotherHubRoot", "/home/u/Code", nil, "/home/u/Code/other"},
-		{"NoWriteRowUnderCode", "/home/u/Code/hub", nil, ""},
-		{"WriteRowBesideAnInput", "/home/u/Code/hub", []string{"/usrx"}, ""},
+		{"ConfigWriteGrantOnGitconfig", "/home/u/Code/hub", nil, []areaengine.PathGrant{gitconfigWrite}, "/home/u/.gitconfig"},
+		{"ConfigWriteGrantOnADeviceUnderDev", "/home/u/Code/hub", nil, nil, ""},
+		{"WriteRowOnHome", "/home/u/Code/hub", []string{"/home/u"}, nil, "/home/u"},
+		{"WriteRowAboveHome", "/home/u/Code/hub", []string{"/home"}, nil, "/home"},
+		{"WriteRowOnDotConfig", "/home/u/Code/hub", []string{"/home/u/.config"}, nil, "/home/u/.config"},
+		{"WriteRowOnInstalledLymDirectory", "/home/u/Code/hub", []string{"/opt/lym/bin"}, nil, "/opt/lym/bin"},
+		{"WriteRowOnTmp", "/home/u/Code/hub", []string{"/tmp"}, nil, "/tmp"},
+		{"WriteRowOnHostTempRoot", "/home/u/Code/hub", []string{"/tmp/lym-1000"}, nil, "/tmp/lym-1000"},
+		{"WriteRowOnGitconfig", "/home/u/Code/hub", []string{"/home/u/.gitconfig"}, nil, "/home/u/.gitconfig"},
+		{"WriteRowOnLocalBin", "/home/u/Code/hub", []string{"/home/u/.local/bin"}, nil, "/home/u/.local"},
+		{"WriteRowUnderDotConfig", "/home/u/Code/hub", []string{"/home/u/.config/autostart"}, nil, "/home/u/.config"},
+		{"WriteRowOnAnotherHubRoot", "/home/u/Code/hub", []string{"/home/u/Code/other"}, nil, "/home/u/Code/other"},
+		{"WriteRowAboveAnotherHubRoot", "/home/u/Code/hub", []string{"/home/u/Code"}, nil, "/home/u/Code/other"},
+		{"HubRootAboveDotConfig", "/home/u", nil, nil, "/home/u"},
+		{"HubRootAboveAnotherHubRoot", "/home/u/Code", nil, nil, "/home/u/Code/other"},
+		{"NoWriteRowUnderCode", "/home/u/Code/hub", nil, nil, ""},
+		{"WriteRowBesideAnInput", "/home/u/Code/hub", []string{"/usrx"}, nil, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			geom := geometryOfHub()
 			geom.HubRoot = tt.hubRoot
+			geom.HostInputs = append(geom.HostInputs, "/dev")
+			if tt.grants != nil {
+				geom.Grants = tt.grants
+			}
 			file := areaengine.File{Write: tt.write, Shortname: "hub"}
 			err := areaengine.CheckWrites(geom, file)
 			if tt.wantErr == "" {

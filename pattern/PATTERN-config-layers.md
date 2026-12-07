@@ -65,8 +65,9 @@ A key meeting no category is `CategoryNone` and the local layer may hold it.
   the local layer must not widen it.
 - A hub's area file, `~/.config/lym/area-<hub key>.yaml`, lies outside every layer.
   Only `internal/areaengine` reads it, from outside the area.
-  The one area setting a hub layer holds is the hub-wide `area` module's switch, `area.enabled`,
-  which `internal/areaengine` reads with no symbolic link followed.
+  The area settings a hub layer holds are the hub-wide `area` module's switch, `area.enabled`,
+  and its grant list, `area.grants`, a per-name map the hub adds to;
+  `internal/areaengine` reads both with no symbolic link followed.
   The area is on only while the area file exists and the switch is on.
 
 ### Template overlay

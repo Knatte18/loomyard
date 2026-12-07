@@ -25,12 +25,12 @@ The contract puts each path in one list, by the widest thing it allows:
 
 - **read** — read files and list folders, nothing more.
   The system's `/proc`, `/sys`, `/dev` and `/run`, the user's git configuration,
-  the user's `~/.ssh/known_hosts`, so ssh can check an origin's host key,
+  the user's `~/.ssh/config`, `~/.ssh/known_hosts` and public keys, so ssh can check an origin's host key,
   and the few lym records outside the hub the area needs.
   No grant covers a private ssh key.
 - **execute** — read and run programs, never change them.
 - **write** — change files.
-  The hub folder, the area's own temp folder and Go caches, and the terminals a session draws in.
+  The hub folder, the area's own temp folder and Go caches, and the terminals a session draws in, `/dev/tty` among them.
   Also lym's machine-wide Claude account folder, `claude-accounts` in lym's per-user state folder,
   where every agent session's launch reserves its account.
 - **sockets** — make its own socket in one folder, where other hubs reach this hub's messages.
@@ -42,16 +42,64 @@ The Claude account folder is the one exception:
 lym outside the area reads its records to pick an account, and runs nothing from them.
 Nothing grants the user's own Claude folders, `~/.claude` and `~/.claude-account<n>`:
 an agent session inside logs in and keeps its settings in the area's own Claude folders, under the hub.
-A terminal pane's shell inside starts with no startup file: bash with `--norc`, zsh with `--no-rcs`, fish with `--no-config`.
+A terminal pane's shell inside reads none of the host's startup files.
+bash starts from an rc file of the area's own with `--rcfile`, zsh with `--no-rcs`, fish with `--no-config`.
 Those files live in the home folder, which no grant covers, and one may export a token the area keeps out.
 tmux starts that line through the configured shell with `-c`, which bash reads no startup file for unless `BASH_ENV` names one;
 zsh still reads `~/.zshenv` and fish its `config.fish` there.
+The area's rc file sets a prompt that opens with `(area)`, keeps the shell's history in the hub's area folder,
+and sets the area's `PATH`.
 
-The grants of the known hosts file, the Claude account folder and the ssh agent's socket below are derived, as the hub folder's are;
-none comes from the area file.
+lym derives the grants of the hub folder, the Claude account folder and the ssh agent's socket from its own layout.
+Every other grant outside the hub comes from the area's grant list, below, or from the area file.
 
 The hub's owner adds paths beyond these through the area file's `read`, `write`, `exec` and `connect` rows,
 and the contract lists them with the rest.
+
+### The grant list
+
+What the area reaches outside the hub beyond lym's own layout is a list:
+`area.grants`, in the hub-wide config file `area.yaml`.
+lym's template holds the default list, which every hub gets.
+Each grant has a name, and a hub's own `area.yaml` adds a grant under a new name, or replaces a default under its name;
+every grant it does not name stays as the template has it, so a hub never restates the defaults.
+The area takes the list at its next start, from a shell outside it.
+
+A grant has a `kind`:
+
+- `path` gives its `access`, some of `read`, `write`, `exec`, `ioctl` and `connect`, on its `path`.
+  The path is absolute, or opens with `~` for the home folder, `{area}` for the hub's area folder,
+  `{lym_config}` for lym's per-user config folder, or `{creel_root}` for the folder of every hub's message socket.
+  A `*` in its last element matches files, and a path that does not exist on the machine gets no rule.
+- `shell_rc` starts an area shell from the area's own rc file, with its `prompt` and its `history` file.
+- `machine_id` has the start write this machine's id on the host, so lym inside only reads the machine record.
+- `path_from_exec` builds the area's `PATH` from the host's folders that lie within an execute grant or hold one.
+  A lookup in a folder that only holds one may find a program the area cannot run beside the one it may.
+  When no folder is left, `PATH` is `/dev/null`, so a lookup finds nothing.
+- `env_keep` keeps the `LYM_` variables it `names` from the shell that starts the area; the area keeps no other.
+
+The defaults grant `/dev/tty`, so a passphrase prompt works, the user's git configuration,
+`~/.ssh/config`, `~/.ssh/known_hosts` and `~/.ssh/*.pub`, the machine record and connect on every hub's message socket,
+so an orchestrator posts mail to every hub that trusts it.
+They also start the area shell from the area's rc file, have the start write the machine id, build `PATH`,
+and keep `LYM_LOG_LEVEL` and `LYM_TRACE`.
+Any other `LYM_` variable, `LYM_REED_TMUX_CONF` among them, reaches the area only through an `env_keep` grant the hub adds.
+
+A hub adds a grant with an entry like this one in its `area.yaml`:
+
+```yaml
+grants:
+  nscd:
+    kind: path
+    path: /var/run/nscd/socket
+    access: [connect]
+```
+
+A path grant covers what its path resolves to, every symbolic link followed.
+A write grant passes the same check as an area file's write row;
+one on `/dev/tty`, `/dev/ptmx`, `/dev/null` or a terminal under `/dev/pts` is no write on a host input.
+Agents inside the area write the hub's config, so a grant they add takes effect at the operator's next start;
+`lym area show` lists every grant with the source `config` before that start.
 
 ### Per session
 

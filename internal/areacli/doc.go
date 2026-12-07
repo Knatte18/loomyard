@@ -24,9 +24,13 @@
 // It starts nothing.
 //
 // start checks the area file and the kernel, and asks a live supervisor to boot.
+// It reads the hub's area config, whose grant list it resolves on the machine, with no symbolic link followed.
+// With a machine id grant it first writes this machine's id into the machine record on the host.
+// lym inside the area then only reads the record.
 // With none, it refuses while a scope of the area holds a process or the hub has a process outside the area.
 // Else it spawns the supervisor in a scope of its own.
 // It writes only the creel directories and the area's token, Slack and cache directories.
+// With a shell rc grant it writes the area shell's rc file under the hub's area directory, following no link.
 // It also creates lym's machine-wide Claude account directory when absent.
 // Besides those it writes only the lock files of the hub records and the area root.
 // It also writes only the area registry entry and the area state directory.
@@ -92,6 +96,7 @@
 // `lym config area` lets the operator turn the area on or off while the hub is stopped.
 // ConfigAreaFromHost is that verb from a host shell over an area hub.
 // It rewrites the switch file with no symbolic link followed and runs no git, since agents write the Bolt checkout.
+// It writes only the switch beside what the file holds, so the template's later grants still reach the hub.
 // It takes a single `--set enabled=true` or `--set enabled=false` and refuses every other form.
 //
 // BeamStartFromHost is `lym beam start` from a host shell over a hub whose area is on.

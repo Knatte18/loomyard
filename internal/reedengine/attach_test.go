@@ -198,7 +198,7 @@ func TestAttachArgv_PreflightOnAKnownGoodSession(t *testing.T) {
 	wantShellPins := 0
 	if runtime.GOOS != "windows" {
 		e.cfg.Shell = "sh"
-		wantShellPins = len(shellOptionArgvs("", "sh", false))
+		wantShellPins = len(shellOptionArgvs("", "sh", "sh"))
 	}
 
 	stateBefore, err := LoadState(e.stateDir())

@@ -3,6 +3,7 @@
 package areaengine_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -18,6 +19,7 @@ func TestEnv(t *testing.T) {
 		"PATH=/usr/bin", "GH_TOKEN=secret", "GITHUB_TOKEN=secret", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
 		"XDG_RUNTIME_DIR=/run/user/1000", "SSH_AUTH_SOCK=/run/ssh", "ANTHROPIC_API_KEY=secret", "HOME=/home/u",
 		"LYM_LOG_FILE=/host/log", "LYM_TRACE_ID=abc", "LYM_STRAND_NAME=ly:task:driver", "LC_ALL=C", "LYM_LOG_LEVEL=debug",
+		"LYM_REED_CLAUDE=/host/claude",
 	}
 	roots := areaengine.EnvRoots{
 		RunDirectory:     "/tmp/lyma-1000-0123abcd/run",
@@ -28,12 +30,16 @@ func TestEnv(t *testing.T) {
 		GitHost:          "github.com",
 		LymBinary:        "/opt/lym/bin/lym",
 		SSHAgentSocket:   "/run/user/1000/gcr/ssh",
+		Path:             "/usr/bin:/opt/lym/bin",
+		KeptNames:        []string{"LYM_LOG_LEVEL", "LYM_TRACE"},
+		ShellRC:          "/h/.lym/area/shell/bashrc",
 	}
 
 	t.Run("AreaEnvKeepsTheAllowListAndSetsTheRoots", func(t *testing.T) {
 		t.Parallel()
 		want := []string{
-			"PATH=/usr/bin", "HOME=/home/u", "LC_ALL=C", "LYM_LOG_LEVEL=debug",
+			"PATH=/usr/bin:/opt/lym/bin", "HOME=/home/u", "LC_ALL=C", "LYM_LOG_LEVEL=debug",
+			"LYM_AREA_SHELL_RC=/h/.lym/area/shell/bashrc",
 			"TMPDIR=/tmp/lyma-1000-0123abcd/run", "GOTMPDIR=/tmp/lyma-1000-0123abcd/run", "TMUX_TMPDIR=/tmp/lyma-1000-0123abcd",
 			"GOCACHE=/h/.lym/area/gocache", "GOMODCACHE=/h/.lym/area/gomodcache", "LYM_AREA_DIR=/h/.lym/area",
 			"GIT_CONFIG_COUNT=2",
@@ -43,6 +49,21 @@ func TestEnv(t *testing.T) {
 		}
 		if diff := cmp.Diff(want, areaengine.Env(host, roots)); diff != "" {
 			t.Errorf("Env() mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("NoPathKeepsTheHostsAndNoShellRCIsNamed", func(t *testing.T) {
+		t.Parallel()
+		bare := roots
+		bare.Path, bare.ShellRC = "", ""
+		got := areaengine.Env(host, bare)
+		if got[0] != "PATH=/usr/bin" {
+			t.Errorf("Env() with no PATH of its own starts %q; want the host's PATH=/usr/bin", got[0])
+		}
+		for _, entry := range got {
+			if strings.HasPrefix(entry, "LYM_AREA_SHELL_RC=") {
+				t.Errorf("Env() with no rc file holds %q", entry)
+			}
 		}
 	})
 

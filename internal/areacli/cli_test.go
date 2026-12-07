@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/areaengine"
@@ -81,6 +83,32 @@ func (h *areaHub) enableArea(t *testing.T) {
 	if !strings.Contains(output, "takes effect at the hub's next start") {
 		t.Errorf("lym config %s --set %s=true printed %s; want the notice of when it takes effect", areaengine.ConfigModule, areaengine.EnabledKey, output)
 	}
+}
+
+// addHubGrant adds grant under name to the grants of the hub's own area config, keeping what the file holds.
+// The area takes it at its next start.
+func (h *areaHub) addHubGrant(t *testing.T, name string, grant map[string]any) {
+	t.Helper()
+	path := configengine.ConfigFile(fabriclayout.BoltDir(h.hub.Path), areaengine.ConfigModule)
+	doc := map[string]any{}
+	if data, err := os.ReadFile(path); err == nil {
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	grants, _ := doc[areaengine.GrantsKey].(map[string]any)
+	if grants == nil {
+		grants = map[string]any{}
+	}
+	grants[name] = grant
+	doc[areaengine.GrantsKey] = grants
+	data, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, string(data))
 }
 
 // run runs the built lym with args in dir under the user's environment.
@@ -222,6 +250,9 @@ func TestAreaCLI(t *testing.T) {
 			"is an area hub", "sets "+configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey)+" alone")
 		bolt := fabriclayout.BoltDir(h.hub.Path)
 		headBefore := gitkit.Git(t, bolt, "rev-parse", "HEAD")
+		// The file holds the hub's own settings alone, so what the write adds to it shows.
+		writeFile(t, configengine.ConfigFile(bolt, areaengine.ConfigModule), areaengine.EnabledKey+": true\n")
+		h.addHubGrant(t, "hub-own", map[string]any{"kind": areaengine.GrantKindPath, "path": outside, "access": []string{"read"}})
 		h.mustRun(t, prime, "config", areaengine.ConfigModule, "--set", areaengine.EnabledKey+"=false")
 		if headAfter := gitkit.Git(t, bolt, "rev-parse", "HEAD"); headAfter != headBefore {
 			t.Errorf("the Bolt checkout's HEAD = %s after the host-shell set; want %s, since the host runs no git", headAfter, headBefore)
@@ -229,6 +260,9 @@ func TestAreaCLI(t *testing.T) {
 		switchFile, err := os.ReadFile(configengine.ConfigFile(bolt, areaengine.ConfigModule))
 		if err != nil || !strings.Contains(string(switchFile), areaengine.EnabledKey+": false") {
 			t.Errorf("the switch file holds %q, %v; want %s: false", switchFile, err, areaengine.EnabledKey)
+		}
+		if got := string(switchFile); !strings.Contains(got, "hub-own") || strings.Contains(got, "dev-tty") {
+			t.Errorf("the switch file holds %q; want the hub's grant hub-own and no grant of the template", got)
 		}
 		h.refuses(t, []string{"area", "start"}, "is an area hub", "--set "+areaengine.EnabledKey+"=true")
 		h.enableArea(t)

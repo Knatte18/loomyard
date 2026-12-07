@@ -53,7 +53,8 @@ const gitIdentity = "[user]\n\tname = Test\n\temail = test@test.com\n"
 
 // secretNames are host variables no process of an area may carry as the flow sets them.
 // The flow's SSH_AUTH_SOCK names no socket, so the area takes no agent from it.
-var secretNames = []string{"GH_TOKEN", "GITHUB_TOKEN", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"}
+// LYM_UNLISTED is a LYM_ variable no grant keeps.
+var secretNames = []string{"GH_TOKEN", "GITHUB_TOKEN", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY", "LYM_UNLISTED"}
 
 // areaRig is a hub with an area, a second hub outside every area, and what a test needs to look into both.
 type areaRig struct {
@@ -202,6 +203,11 @@ func (r *areaRig) wantProbe(t *testing.T, want string, args ...string) {
 	if got := r.probes(t, args...); got != want {
 		t.Errorf("the pane's probe %v answered %q; want %q", args, got, want)
 	}
+}
+
+// isUnder reports whether path is dir or lies below it.
+func isUnder(path, dir string) bool {
+	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
 
 // supervisorPID is the pid the area's supervisor recorded.
@@ -574,6 +580,14 @@ func TestArea(t *testing.T) {
 	file.Write = []string{rig.hub.CodeBare, rig.hub.RecordsBare}
 	rig.writeAreaFile(t, file)
 	rig.enableArea(t)
+	// A grant of the hub's own, beside the defaults, and the user's ssh files the defaults name.
+	granted, ungranted := filepath.Join(base, "granted"), filepath.Join(base, "ungranted")
+	writeFile(t, granted, "granted\n")
+	writeFile(t, ungranted, "ungranted\n")
+	rig.addHubGrant(t, "rig-granted", map[string]any{"kind": areaengine.GrantKindPath, "path": granted, "access": []string{"read"}})
+	sshConfig, publicKey := filepath.Join(rig.home, ".ssh", "config"), filepath.Join(rig.home, ".ssh", "id_rig.pub")
+	writeFile(t, sshConfig, "Host origin\n")
+	writeFile(t, publicKey, "ssh-ed25519 public\n")
 	t.Cleanup(func() {
 		rig.run(t, prime, "area", "stop")
 		rig.other.run(t, otherPrime, "reed", "down")
@@ -585,7 +599,7 @@ func TestArea(t *testing.T) {
 	t.Run("StartBootsAServerInsideTheDomain", func(t *testing.T) {
 		withSecrets := *rig.areaHub
 		withSecrets.env = slices.Clone(rig.env)
-		for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"} {
+		for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY", "LYM_UNLISTED"} {
 			withSecrets.env = append(withSecrets.env, name+"=secret")
 		}
 		// The start holds a descriptor open for write on a file outside the area's grants, one an exec does not close.
@@ -602,6 +616,11 @@ func TestArea(t *testing.T) {
 		start.Env = append(os.Environ(), withSecrets.env...)
 		// The descriptor lands above the one a start hands its supervisor.
 		start.ExtraFiles = []*os.File{nil, nil, carriedFile}
+		// The record holds no id yet, so the one a later step reads is the start's own write.
+		record, err := os.ReadFile(filepath.Join(rig.configDir, "lym", "machine.json"))
+		if (err != nil && !os.IsNotExist(err)) || strings.Contains(string(record), `"id"`) {
+			t.Fatalf("the machine record before the start is %s, %v; want it to hold no id", record, err)
+		}
 		if output, err := start.CombinedOutput(); err != nil {
 			t.Fatalf("lym area start: %v: %s", err, output)
 		}
@@ -698,6 +717,60 @@ func TestArea(t *testing.T) {
 		for _, name := range []string{"TMPDIR=", "GOTMPDIR=", "TMUX_TMPDIR=", "GOCACHE=", "GOMODCACHE=", "GIT_CONFIG_COUNT=", "GIT_CONFIG_VALUE_1="} {
 			if !strings.Contains("\n"+held, "\n"+name) {
 				t.Errorf("the pane holds no %s", name)
+			}
+		}
+	})
+
+	t.Run("APaneStartsFromTheAreasShellAndTakesTheGrantList", func(t *testing.T) {
+		primeSession := ""
+		for _, line := range strings.Split(rig.tmuxRun(t, "list-sessions", "-F", "#{@lym_prime_session} #{session_name}"), "\n") {
+			if mark, name, _ := strings.Cut(line, " "); mark == "1" {
+				primeSession = name
+			}
+		}
+		if primeSession == "" {
+			t.Fatal("the area's server holds no prime session")
+		}
+		// A new window takes the session's own shell line, as every pane an operator opens does.
+		shellPane := rig.tmuxRun(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "="+primeSession+":")
+		said := filepath.Join(hub, "probe", "shell-said")
+		rig.tmuxRun(t, "send-keys", "-t", shellPane, `echo "$HISTFILE|$PS1" > '`+said+`'`, "Enter")
+		var answer []byte
+		eventually(t, "the area shell's answer", func() bool {
+			var err error
+			answer, err = os.ReadFile(said)
+			return err == nil && strings.HasSuffix(string(answer), "\n")
+		})
+		wantHistory := filepath.Join(areaengine.HubAreaDir(hub), "shell", "history")
+		if got := strings.TrimSpace(string(answer)); !strings.HasPrefix(got, wantHistory+"|(area) ") {
+			t.Errorf("the area shell answered %q; want its history under the hub's area directory and the area's prompt", got)
+		}
+		if screen := rig.tmuxRun(t, "capture-pane", "-p", "-t", shellPane); strings.Contains(screen, "Permission denied") {
+			t.Errorf("the area shell's pane shows a denial:\n%s", screen)
+		}
+		rig.tmuxRun(t, "kill-pane", "-t", shellPane)
+
+		for _, path := range []string{granted, sshConfig, publicKey} {
+			if output, code := rig.pane(t, "cat '"+path+"'"); code != 0 {
+				t.Errorf("the pane reads %s as %d, %s; want the file", path, code, output)
+			}
+		}
+		if output, code := rig.pane(t, "cat '"+ungranted+"'"); code == 0 || !strings.Contains(output, "Permission denied") {
+			t.Errorf("the pane reads %s as %d, %s; want it denied", ungranted, code, output)
+		}
+		if output, code := rig.pane(t, "printf '' > /dev/tty"); code != 0 {
+			t.Errorf("the pane writes its terminal /dev/tty as %d, %s; want it written", code, output)
+		}
+		if record, err := os.ReadFile(filepath.Join(rig.configDir, "lym", "machine.json")); err != nil || !strings.Contains(string(record), `"id"`) {
+			t.Errorf("the machine record after the start is %s, %v; want it to hold the machine id", record, err)
+		}
+		execRows := rig.areaFile(t).Exec
+		// This reads the server's own environment.
+		// A pane takes the PATH of the tmux client that opens it, which here is the test's.
+		path := strings.TrimPrefix(rig.tmuxRun(t, "show-environment", "-g", "PATH"), "PATH=")
+		for _, dir := range filepath.SplitList(path) {
+			if !slices.ContainsFunc(execRows, func(row string) bool { return isUnder(dir, row) || isUnder(row, dir) }) {
+				t.Errorf("the pane's PATH %s holds %s, which no execute row of %v covers or holds", path, dir, execRows)
 			}
 		}
 	})

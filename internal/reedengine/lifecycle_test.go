@@ -196,6 +196,17 @@ func TestServerSpawnArgv(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("AnAreaStartsTheFirstPaneFromItsRCFile", func(t *testing.T) {
+		t.Setenv(AreaShellRCEnv, "/h/.lym/area/shell/bashrc")
+		area := newTestEngine(t)
+		area.geom.BootArea = func() error { return nil }
+		area.cfg.Shell = "bash"
+		argv := area.serverSpawnArgv("linux", nil)
+		if got, want := argv[slices.Index(argv, ";")-1], "bash --rcfile '/h/.lym/area/shell/bashrc'"; got != want {
+			t.Errorf("serverSpawnArgv in an area starts the first pane with %q, want %q", got, want)
+		}
+	})
 }
 
 // TestStatus_ReadsPlacementAsUnreadWhenTheServerWideLookupFails pins how Status reads a failed server-wide pane lookup.
