@@ -20,7 +20,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -649,7 +648,7 @@ func runnerCrash(result tierResult) string {
 	if result.refusal != "" || result.buildFailed || result.record.TimedOut || result.record.Failed > 0 || len(result.record.Failures) > 0 {
 		return ""
 	}
-	return gaterun.CrashSignals[syscall.Signal(result.record.ExitCode-128)]
+	return crashSignalOf(result.record.ExitCode)
 }
 
 // stoppedOnSlicePressure reports whether a tier run that ran and did not time out ended on slice-pressure kills alone.

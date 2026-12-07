@@ -191,6 +191,10 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"before any test ran", "a red-first gate passes this exit"},
 		},
 		{
+			name: "ARunWhoseToolchainCrashedBeforeAnyTestRanNamesTheCrash", tierExit: 134, tierOutput: "Internal CLR error. (0x80131506)\n", wantRuns: addsTwoRun,
+			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"ended with exit 134 before any test ran, as its toolchain crashed (SIGABRT)"},
+		},
+		{
 			name: "AFilterThatSelectedNoTestCannotBeJudged", tierExit: 0, tierOutput: tierSummary(0, 0), wantRuns: addsTwoRun,
 			wantExit:     gateslot.RedFirstUnjudgedExit,
 			wantContains: []string{"selected no test", "FullyQualifiedName~Calc.Tests.CalcTests.AddsTwo", "a red-first gate passes this exit"},

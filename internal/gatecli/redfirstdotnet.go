@@ -17,8 +17,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -159,11 +161,21 @@ func redFirstCannotJudge(out io.Writer, reason string) int {
 
 // noTestRanReason says why the tier run of project, which exited with exitCode, discovered no test.
 // An exit code 0 means the filter terms selected none; any other means a restore or build failure ended the run.
+// An exit code that reports a crash signal names the signal, since a crashed toolchain says nothing of the tests.
 func noTestRanReason(project string, terms []string, exitCode int) string {
 	if exitCode == 0 {
 		return fmt.Sprintf("the filter of %s (%s) selected no test", project, strings.Join(terms, ", "))
 	}
+	if signal := crashSignalOf(exitCode); signal != "" {
+		return fmt.Sprintf("the run of %s ended with exit %d before any test ran, as its toolchain crashed (%s)", project, exitCode, signal)
+	}
 	return fmt.Sprintf("the run of %s ended with exit %d before any test ran", project, exitCode)
+}
+
+// crashSignalOf returns the name of the crash signal an exit code of 128 plus its number reports, as a shell reports it.
+// It returns "" for any other exit code.
+func crashSignalOf(exitCode int) string {
+	return gaterun.CrashSignals[syscall.Signal(exitCode-128)]
 }
 
 // changedTests returns the test methods the working tree adds or changes against the base, in the changed `.cs` files.
