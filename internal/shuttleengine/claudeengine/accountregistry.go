@@ -48,7 +48,7 @@ func (c *Claude) userStateDir() (string, error) {
 }
 
 // machineDir returns the machine-wide Claude account directory under the per-user lym state directory.
-// It holds the account registry, the usage records, the session ledger and the sample logs.
+// It holds the account registry, the usage records, the session ledger, the sample logs and the cached status lines.
 func (c *Claude) machineDir() (string, error) {
 	stateDir, err := c.userStateDir()
 	if err != nil {
@@ -315,7 +315,11 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}
-	launchArgs, err := operatorStatusLineArgs(number, args)
+	machineDir, err := c.machineDir()
+	if err != nil {
+		return shuttleengine.OperatorLaunch{}, err
+	}
+	launchArgs, err := operatorStatusLineArgs(number, args, machineDir)
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}

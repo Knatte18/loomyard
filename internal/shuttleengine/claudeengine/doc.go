@@ -266,6 +266,14 @@
 // `--activity` is a run's activity stamp, which every tool call, a fork's included, and every compaction touch.
 // The kind is a run's row name, `orch`, `operator` for the operator's own session, or the role name.
 // Its refreshInterval is the sample spacing, a minute, since the event-driven runs can go quiet while forks work.
+// The command first reads the launch's cached status line, `statusline/<launch>` in the machine-wide directory.
+// While that line stands it prints it through shell builtins and starts no process but `date`;
+// once the line falls due, or with no cache, it runs lym.
+// The cache holds the Unix second the line falls due, then the line.
+// A call naming its launch rewrites it to stand half the sample spacing,
+// so the timed run of a quiet session always finds it due and samples the account.
+// A launch's cache is removed when its ledger entry is pruned,
+// and each ledger stamp removes any cache file older than the pruning age.
 // It records the usage reading under the launched number in the machine-wide record;
 // a reading on the `default` a session an older build launched names is shown and not recorded.
 // A call naming its launch also stamps the launch in the machine-wide session ledger `ledger.json`.

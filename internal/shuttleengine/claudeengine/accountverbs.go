@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/durfmt"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -336,6 +337,9 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 // It also samples the account's windows and active launches when the payload holds a reading.
 // The last activity is the modification time of call.Activity, the launch's activity stamp.
 // Without a stamp it is the newest write of the payload's transcript_path or of the session's subagents' transcripts.
+// It then caches the status bar's line for the launch, standing statusLineCacheSpan from now,
+// so the launch's status line command prints it without running lym until then.
+// A cache that cannot be written is logged, and the line is still returned.
 // A call naming no launch, from a session an older build launched, records the reading alone.
 // It returns the status bar's line, `<account>: [5h: <n>%] [7d: <n>%]`.
 // `<account>` is `account<n>` for a number and `default` for a session an older build launched with no account.
@@ -370,6 +374,7 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 			return "", fmt.Errorf("claudeengine: record the usage of account %s: %w", call.Account, err)
 		}
 	}
+	line := statusBarLine(fmt.Sprintf("%s%d", numberedAccountLabelPrefix, number), record)
 	if call.Launch != "" {
 		entry := ledgerEntry{
 			Account: call.Account, Hub: call.Hub, Kind: call.Kind, Model: call.Model,
@@ -378,8 +383,11 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 		if err := recordLaunch(dir, call.Launch, entry, read, now); err != nil {
 			return "", fmt.Errorf("claudeengine: record launch %s of account %s in the session ledger: %w", call.Launch, call.Account, err)
 		}
+		if err := writeStatusLineCache(dir, call.Launch, line, now.Add(statusLineCacheSpan)); err != nil {
+			logger.Warn("claudeengine: the status line was not cached", "launch", call.Launch, "error", err)
+		}
 	}
-	return statusBarLine(fmt.Sprintf("%s%d", numberedAccountLabelPrefix, number), record), nil
+	return line, nil
 }
 
 // statusLineTranscript returns the transcript_path of a status line payload, empty when it names none or does not decode.

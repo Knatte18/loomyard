@@ -699,7 +699,7 @@ func TestOpenLaunch(t *testing.T) {
 				if statusLineAccount == "" {
 					statusLineAccount = "1"
 				}
-				checkOpenCreelFiles(t, launch, dir, boardDir, sh, fmt.Sprintf("'%s' claude statusline '%s'", testLymPath, statusLineAccount))
+				checkOpenCreelFiles(t, launch, dir, boardDir, machineDirOf(t, engine), sh, fmt.Sprintf("'%s' claude statusline '%s'", testLymPath, statusLineAccount))
 				return
 			}
 			if launch.CreelHooks {
@@ -724,7 +724,7 @@ func TestOpenLaunch(t *testing.T) {
 			if readErr != nil || json.Unmarshal(settingsData, &settingsDoc) != nil || json.Unmarshal(settingsData, &settingsKeys) != nil {
 				t.Fatalf("read the status line settings %s = %q, %v; want a JSON document", settingsPath, settingsData, readErr)
 			}
-			if wantEnd := " --launch '" + launch.SessionID + "'"; len(settingsKeys) != 1 || !strings.Contains(settingsDoc.StatusLine.Command, "claude statusline") || !strings.HasSuffix(settingsDoc.StatusLine.Command, wantEnd) {
+			if wantEnd := " --launch '" + launch.SessionID + "'; fi"; len(settingsKeys) != 1 || !strings.Contains(settingsDoc.StatusLine.Command, "claude statusline") || !strings.HasSuffix(settingsDoc.StatusLine.Command, wantEnd) {
 				t.Errorf("settings = %s; want the status line alone, a command running claude statusline and ending %q", settingsData, wantEnd)
 			}
 			if _, statErr := os.Stat(filepath.Join(dir, appendPromptFileName)); !os.IsNotExist(statErr) {
@@ -741,11 +741,12 @@ func TestOpenLaunch(t *testing.T) {
 // CreelHooks is set, and both launch lines name the settings and append-prompt files in dir.
 // The settings document holds creel's hooks and the session scope.
 // It also holds a status line command when wantStatusLine is set.
-// That command is wantStatusLine followed by the kind `explore` and the model `default`.
+// That command prints the launch's cached line under machineDir while it stands.
+// Otherwise it runs wantStatusLine followed by the kind `explore` and the model `default`.
 // Every board row's spec gives both.
 // It then names the launch's session id as its launch, with no activity stamp.
 // The append prompt holds the trust sentence alone.
-func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDir string, sh shell.Shell, wantStatusLine string) {
+func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDir, machineDir string, sh shell.Shell, wantStatusLine string) {
 	t.Helper()
 	if !launch.CreelHooks {
 		t.Errorf("Launch.CreelHooks = false; want true for an engine told a board directory")
@@ -801,7 +802,10 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 			Type    string `json:"type"`
 			Command string `json:"command"`
 		}
-		wantCommand := wantStatusLine + " --kind 'explore' --model 'default' --launch '" + launch.SessionID + "'"
+		wantLym := wantStatusLine + " --kind 'explore' --model 'default' --launch '" + launch.SessionID + "'"
+		wantCommand := fmt.Sprintf(`if { read -r due && read -r line; } 2>/dev/null <'%s' && [ "$(date +%%s)" -lt "$due" ] 2>/dev/null`+
+			`; then while read -r payload; do :; done; printf '%%s\n' "$line"; else exec %s; fi`,
+			filepath.Join(machineDir, "statusline", launch.SessionID), wantLym)
 		if err := json.Unmarshal(keys["statusLine"], &statusLine); err != nil || statusLine.Type != "command" || statusLine.Command != wantCommand {
 			t.Errorf("statusLine = %s, err %v; want a command entry running %q", keys["statusLine"], err, wantCommand)
 		}

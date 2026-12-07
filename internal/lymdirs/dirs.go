@@ -170,6 +170,7 @@ const HubsDirName = "hubs"
 // ClaudeRegistryDirName is the machine-wide Claude account directory under the per-user lym state directory.
 // It is a sibling of the hub directory.
 // It holds the registry of Claude account numbers, the usage records, the session ledger and the sample logs.
+// It also holds the cached status lines.
 // It holds their locks too.
 const ClaudeRegistryDirName = "claude-accounts"
 
@@ -183,6 +184,10 @@ const ClaudeLedgerFileName = "ledger.json"
 // ClaudeSamplesDirName is the directory that holds one sample log per account.
 // It sits under the machine-wide Claude account directory.
 const ClaudeSamplesDirName = "samples"
+
+// ClaudeStatusLineDirName is the directory that holds one cached status line per launch, named by the launch's id.
+// It sits under the machine-wide Claude account directory.
+const ClaudeStatusLineDirName = "statusline"
 
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
 // It holds the ask record and the parent orch's report for each answered ask.

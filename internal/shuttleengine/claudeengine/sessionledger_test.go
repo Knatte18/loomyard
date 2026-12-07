@@ -3,7 +3,9 @@
 package claudeengine
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -132,6 +134,11 @@ func TestClaude_RecordStatusLineStampsTheLedger(t *testing.T) {
 		if len(samples) == 0 || !samples[0].At.Equal(wantFirst.At) || !reflect.DeepEqual(samples[0].Windows, wantFirst.Windows) || !reflect.DeepEqual(samples[0].Active, wantFirst.Active) {
 			t.Errorf("first sample = %+v; want %+v", samples, wantFirst)
 		}
+		cachePath := filepath.Join(machineDirOf(t, rig.engine), "statusline", "L1")
+		wantCache := fmt.Sprintf("%d\naccount1: [5h: 12%%]\n", rig.clock.Add(30*time.Second).Unix())
+		if cache, err := os.ReadFile(cachePath); err != nil || string(cache) != wantCache {
+			t.Errorf("status line cache = %q, %v; want %q, the last line standing half a minute", cache, err, wantCache)
+		}
 	})
 
 	t.Run("AReservationHoldsUntilItsLaunchsFirstStamp", func(t *testing.T) {
@@ -245,6 +252,12 @@ func TestClaude_RecordStatusLineStampsTheLedger(t *testing.T) {
 		}
 		stamp := filepath.Join(t.TempDir(), shuttleengine.ActivityStampFileName)
 		touch(t, stamp, start)
+		if err := writeStatusLineCache(dir, "old", "account1", old); err != nil {
+			t.Fatalf("seed the old launch's status line cache: %v", err)
+		}
+		// An old file no ledger entry names, as an interrupted write leaves.
+		orphan := filepath.Join(dir, "statusline", ".tmp-orphan")
+		touch(t, orphan, old)
 
 		rig.record(t, shuttleengine.StatusLineCall{Account: "1", Launch: "new", Kind: "orch", Model: "opus", Activity: stamp, Input: rig.payload(10, "")})
 
@@ -253,6 +266,14 @@ func TestClaude_RecordStatusLineStampsTheLedger(t *testing.T) {
 		_, unreadHeld := ledger.Launches["unread"]
 		if oldHeld || !unreadHeld || len(ledger.Launches) != 2 {
 			t.Errorf("ledger = %+v; want the new launch and the unread one, and the old one pruned", ledger.Launches)
+		}
+		if _, err := os.Stat(orphan); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Stat(old orphan cache file) error = %v; want it removed", err)
+		}
+		for launch, wantHeld := range map[string]bool{"old": false, "new": true} {
+			if _, err := os.Stat(filepath.Join(dir, "statusline", launch)); (err == nil) != wantHeld {
+				t.Errorf("Stat(status line cache of %s) error = %v; want held %v", launch, err, wantHeld)
+			}
 		}
 		if samples, _ := rig.samples(t, "1"); len(samples) != 1 || !samples[0].At.Equal(start) {
 			t.Errorf("samples = %+v; want the new sample alone", samples)

@@ -74,7 +74,7 @@ type Claude struct {
 	// home, when set, replaces the process's home directory as the parent of the default and numbered config directories.
 	home string
 	// stateDir, when set, replaces the per-user lym state directory.
-	// The machine-wide account registry, usage records, session ledger and sample logs sit under it, beside the hub record.
+	// The machine-wide Claude account directory sits under it, beside the hub record.
 	stateDir string
 	// areaDir answers the directory called name inside a closed area, and whether this process is inside one.
 	// Nil reads as outside every area.
@@ -328,7 +328,11 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 			return shuttleengine.Launch{}, fmt.Errorf("add the read-only edit deny to the settings: %w", err)
 		}
 	}
-	statusLine := statusLineCommand(lymPath, launched.statusLineAccount(), statusLineLaunch{
+	machineDir, err := c.machineDir()
+	if err != nil {
+		return shuttleengine.Launch{}, err
+	}
+	statusLine := statusLineCommand(lymPath, launched.statusLineAccount(), machineDir, statusLineLaunch{
 		kind:     sessionKind(spec.RowName, spec.Role, spec.ConfigRole),
 		model:    modelKey(spec.Model),
 		id:       cmp.Or(launchID, sessionID),

@@ -24,6 +24,7 @@
 // Its `--kind`, `--model`, `--launch` and `--activity` flags name the launch it stamps in the machine's session ledger,
 // and it passes the hub the working directory lies in, or none outside every hub.
 // It is hidden, carries the internal audience, and reads the provider's status line payload on standard input.
+// It carries the stencil seed skip, since it reads no stencils, and resolves the working directory once.
 // It prints one short line to standard output for the provider to show, and a refusal goes through output.Err.
 //
 // The machine-wide verbs run anywhere; in a worktree of a hub their keeper reads that hub's claude.yaml.

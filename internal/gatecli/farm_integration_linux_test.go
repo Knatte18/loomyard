@@ -107,7 +107,8 @@ func waitFarmStatus(t *testing.T, bin, dir string, holds func(farmStatusDoc) boo
 		t.Logf("gate status output with no farm object: %s", last)
 		return false
 	}
-	for deadline := time.Now().Add(30 * time.Second); !satisfied(); time.Sleep(10 * time.Millisecond) {
+	// Each poll starts a lym process, so the tick stays well above one process's run time.
+	for deadline := time.Now().Add(30 * time.Second); !satisfied(); time.Sleep(250 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for gate status to show what the test waits for; last output: %s", last)
 		}

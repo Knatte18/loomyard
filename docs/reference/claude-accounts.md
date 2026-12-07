@@ -339,6 +339,9 @@ so a beam never launches its first orch on an account that refuses it.
   The ledger also keeps reservations, a record of each pick and each launch waiting for account room,
   which is dropped three minutes after its last ask; entries, picks and samples older than a day are dropped.
   Both live under `claude-accounts` in the per-user lym state directory.
+- A launch's status line also caches its line under `claude-accounts`.
+  For half a minute after each recorded call it prints that line without running lym,
+  so it records a reading at most about every half minute, and its refresh each minute still samples the account.
 - When an account's reading is stale, with none of its windows read in the last ten minutes,
   lym takes the reading itself from Claude's account usage endpoint
   as it weighs the account for an admission, a pick or the account views.

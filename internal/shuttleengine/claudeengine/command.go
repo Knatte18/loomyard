@@ -518,7 +518,11 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	}
 	statusLine := ""
 	if lymErr == nil {
-		statusLine = statusLineCommand(lymPath, launched.statusLineAccount(), statusLineLaunch{
+		machineDir, err := c.machineDir()
+		if err != nil {
+			return shuttleengine.Launch{}, err
+		}
+		statusLine = statusLineCommand(lymPath, launched.statusLineAccount(), machineDir, statusLineLaunch{
 			kind: sessionKind("", spec.Role, ""), model: modelKey(spec.Model), id: sessionID,
 		})
 	}

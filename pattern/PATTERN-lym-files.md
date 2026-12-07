@@ -67,12 +67,15 @@ A fact every hub on the machine shares lives once, outside every hub, so no hub 
   Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names.
 - The hub directory `lymdirs.HubsDirName` holds the machine record of hubs and the area registry.
 - The machine-wide Claude account directory `lymdirs.ClaudeRegistryDirName` holds the account registry,
-  each account's usage record, the session ledger and each account's sample log.
+  each account's usage record, the session ledger, each account's sample log,
+  and the cached status lines, one per launch under `lymdirs.ClaudeStatusLineDirName`.
   An account's usage, its window readings and its usage-limit block, is the machine's:
   every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
-  It is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
-- Each file's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.
+  Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
+- Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.
+- A cached status line is no record: it is a plain-text file, the due Unix second then the line.
+  It is replaced atomically and takes no lock, since the launch's status line shell command reads it.
 - A move of state from a hub's `.lym` to the machine-wide directory keeps every hub's older copy readable across the upgrade.
   The Claude usage record takes the newest per-hub reading once, and a per-hub usage-limit block counts until it passes.
 
