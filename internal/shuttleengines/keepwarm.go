@@ -3,6 +3,7 @@
 package shuttleengines
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -24,17 +25,26 @@ type KeepWarmAnswer struct {
 }
 
 // KeepWarm resolves the keep-warm caps of strand, the full agent name of the caller, over the config layers of dirs.
+// The caps are those of the engine shuttle.engine names.
 // It answers the fallback, never an error, when the strand does not parse.
 // It does the same when the shuttle config, the engine set or the engine's caps cannot be resolved:
 // both caps are shuttleengine.DefaultAwaitCap, MaxReruns is 0 and Fallback holds the cause.
 // It never logs; the caller logs a fallback at its own level.
 func KeepWarm(dirs configengine.Dirs, strand string) KeepWarmAnswer {
-	return keepWarmWith(dirs, strand, registeredConstructors())
+	return keepWarmWith(dirs, strand, "", registeredConstructors())
+}
+
+// KeepWarmOn resolves the keep-warm caps of strand on the engine named engine, over the config layers of dirs.
+// It is for a caller that sizes the wait of a session whose engine its model choice picks.
+// It answers the fallback, never an error, when the strand or the caps do not resolve, and never logs.
+func KeepWarmOn(dirs configengine.Dirs, strand, engine string) KeepWarmAnswer {
+	return keepWarmWith(dirs, strand, engine, registeredConstructors())
 }
 
 // keepWarmWith resolves the keep-warm caps of strand from the engines that constructors build.
+// An empty engineName takes the engine shuttle.engine names.
 // A numbered role such as implementer-2 resolves as its base role.
-func keepWarmWith(dirs configengine.Dirs, strand string, constructors map[string]constructor) KeepWarmAnswer {
+func keepWarmWith(dirs configengine.Dirs, strand, engineName string, constructors map[string]constructor) KeepWarmAnswer {
 	fallback := func(cause error) KeepWarmAnswer {
 		return KeepWarmAnswer{Cap: shuttleengine.DefaultAwaitCap, LongCap: shuttleengine.DefaultAwaitCap, Fallback: cause}
 	}
@@ -50,7 +60,7 @@ func keepWarmWith(dirs configengine.Dirs, strand string, constructors map[string
 	if err != nil {
 		return fallback(err)
 	}
-	engine, err := set.Lookup(cfg.Engine)
+	engine, err := set.Lookup(cmp.Or(engineName, cfg.Engine))
 	if err != nil {
 		return fallback(err)
 	}

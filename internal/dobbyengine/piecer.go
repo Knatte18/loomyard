@@ -46,6 +46,10 @@ const (
 	// piecerContextCap is the most tokens a piecer's context holds.
 	// The provider compacts the session before its context reaches the cap, so a piecer stays under 100k tokens.
 	piecerContextCap = 100_000
+	// piecerNudgeWaitCeiling is the longest the nudge verb waits for a reply.
+	// The piecer runs the verb in the foreground, where its tool kills a command after one hour,
+	// so the wait ends in time for the command to print its outcome.
+	piecerNudgeWaitCeiling = 55 * time.Minute
 )
 
 // The verdicts a piecer writes.
@@ -67,7 +71,7 @@ var piecerStallKinds = []string{
 
 // piecerVerb is one verb a piecer may run.
 // It holds the verb's name, the settlement-table row that decides it, and how the prompt words it.
-// The wording's %[1]s is the run's task worktree and %[2]s its slug.
+// The wording's %[1]s is the run's task worktree, %[2]s its slug and %[3]s how long the nudge verb waits for a reply.
 type piecerVerb struct {
 	name   string
 	action stopclass.Action
@@ -78,13 +82,14 @@ type piecerVerb struct {
 var piecerVerbs = []piecerVerb{
 	{"resume", stopclass.ActionPiecerResume, "`env -C %[1]s lym loom resume --why \"<why>\"` wakes the run's halted driver, or re-steps a halted run that has none."},
 	{"respawn", stopclass.ActionPiecerRespawn, "`env -C %[1]s lym loom start` brings a dead driver back; `lym tender revive %[2]s` gives each session of the run stalled on an API error its carry-on line."},
-	{"nudge", stopclass.ActionPiecerNudge, "`lym creel post <agent> \"<text>\"` asks an agent of the run for its state, or tells it to carry on; it never answers a question about the run's content or design."},
+	{"nudge", stopclass.ActionPiecerNudge, "`lym creel post --wait-reply --timeout %[3]s <agent> \"<text>\"` asks an agent of the run for its state, or tells it to carry on, and prints its reply, or that none came within %[3]s; it never answers a question about the run's content or design."},
 	{"goto", stopclass.ActionPiecerGoto, "`env -C %[1]s lym loom goto --to <row> --why \"<why>\"` moves a halted run back onto the row it stands at or an earlier one and leaves it paused for a resume."},
 	{"hold", stopclass.ActionPiecerHold, "`lym tender pause %[2]s --hold \"<why>\"` holds the run when no other verb settles the stop and the run must not go on."},
 }
 
 // PiecerDeps are the seams of the piecer, which the hub wiring gives to every dobby.
-// A nil Shuttle, Resolve or Level starts no piecer, and every run notice and chase goes to the orch as before.
+// A nil Shuttle, Resolve, Level or KeepWarmCap starts no piecer,
+// and every run notice and chase goes to the orch as before.
 type PiecerDeps struct {
 	// Shuttle starts and stops the piecers.
 	Shuttle AgentShuttle
@@ -92,6 +97,9 @@ type PiecerDeps struct {
 	Resolve func(spec string) (shuttleengine.ModelChoice, error)
 	// Level reads the beam.autonomy level of the run slug; a failed read is an error, never a level.
 	Level func(slug string) (AutonomyLevel, error)
+	// KeepWarmCap is the longest a piecer on engine may block on one wait and keep its prompt cache warm;
+	// zero means the engine keeps nothing warm.
+	KeepWarmCap func(engine string) time.Duration
 }
 
 // StopPlace is where a run's child stood when a piecer started on one of its stops.
@@ -170,7 +178,8 @@ type PiecerPromptInput struct {
 }
 
 // PiecerPrompt composes a piecer's launch prompt for the engine named engine.
-// It reads the piecer stencil from stencilsDir at call time and fills its markers from in.
+// It reads the piecer stencil from stencilsDir at call time, with its engine blocks worded for engine.
+// It fills the stencil's markers from in.
 // The hand-back parent directive names in.Parent, since the verdict file is the piecer's channel to the orch.
 // A stencil read or fill error is returned wrapped with the stencil's name.
 func PiecerPrompt(stencilsDir, engine string, in PiecerPromptInput) (string, error) {
@@ -182,7 +191,7 @@ func PiecerPrompt(stencilsDir, engine string, in PiecerPromptInput) (string, err
 	if err != nil {
 		return "", err
 	}
-	template, err := stencilstore.Read(stencilsDir, piecerStencilName)
+	template, err := stencilstore.ReadForEngine(stencilsDir, engine, piecerStencilName)
 	if err != nil {
 		return "", fmt.Errorf("dobby: piecer prompt: read stencil %q: %w", piecerStencilName, err)
 	}
@@ -228,7 +237,7 @@ func PiecerSpec(prompt, verdictPath, engine string, model shuttleengine.ModelCho
 // Any failure to start reports false, so the stop goes to the orch as before.
 func (d *daemon) offerPiecer(ctx context.Context, now time.Time, stop piecerStop) bool {
 	seams := d.deps.Piecer
-	if seams.Shuttle == nil || seams.Resolve == nil || seams.Level == nil || stop.child.PairDir == "" {
+	if seams.Shuttle == nil || seams.Resolve == nil || seams.Level == nil || seams.KeepWarmCap == nil || stop.child.PairDir == "" {
 		return false
 	}
 	level, err := seams.Level(stop.slug)
@@ -325,11 +334,17 @@ func (d *daemon) startPiecer(now time.Time, stop piecerStop, verbs []piecerVerb)
 		return err
 	}
 	verdictPath := filepath.Join(dir, piecerVerdictFile)
+	timeout := time.Duration(cfg.PiecerTimeoutMin) * time.Minute
+	// The nudge verb waits at most half the piecer's time for the reply, so the piecer keeps the rest to act on what it read.
+	nudgeWait := min(timeout/2, piecerNudgeWaitCeiling)
+	if keepWarm := seams.KeepWarmCap(engine); keepWarm > 0 {
+		nudgeWait = min(nudgeWait, keepWarm)
+	}
 	names := make([]string, len(verbs))
 	items := make([]string, len(verbs))
 	for i, verb := range verbs {
 		names[i] = verb.name
-		items[i] = fmt.Sprintf("- `%s`: %s", verb.name, fmt.Sprintf(verb.how, stop.child.PairDir, stop.slug))
+		items[i] = fmt.Sprintf("- `%s`: %s", verb.name, fmt.Sprintf(verb.how, stop.child.PairDir, stop.slug, nudgeWait))
 	}
 	prompt, err := PiecerPrompt(d.deps.StencilsDir, engine, PiecerPromptInput{
 		Slug: stop.slug, PairDir: stop.child.PairDir, Class: piecerClassWords(stop.class), Line: stop.line,
@@ -339,7 +354,6 @@ func (d *daemon) startPiecer(now time.Time, stop piecerStop, verbs []piecerVerb)
 	if err != nil {
 		return err
 	}
-	timeout := time.Duration(cfg.PiecerTimeoutMin) * time.Minute
 	guid, err := seams.Shuttle.Start(PiecerSpec(prompt, verdictPath, engine, choice, timeout))
 	if err != nil {
 		return fmt.Errorf("start the piecer: %w", err)

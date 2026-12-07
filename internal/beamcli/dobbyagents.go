@@ -11,15 +11,18 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -59,10 +62,25 @@ func (s *runnerAgentShuttle) StartNamed(spec shuttleengine.Spec) (guid, name str
 // autonomy reads each run's beam.autonomy level from the tick's board reading.
 func dobbyPiecerDeps(worktree *lymcwd.Location, dirs configengine.Dirs, autonomy *runAutonomyStamps) dobbyengine.PiecerDeps {
 	return dobbyengine.PiecerDeps{
-		Shuttle: &runnerAgentShuttle{worktree: worktree},
-		Resolve: func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
-		Level:   autonomy.readLevelOrError,
+		Shuttle:     &runnerAgentShuttle{worktree: worktree},
+		Resolve:     func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+		Level:       autonomy.readLevelOrError,
+		KeepWarmCap: func(engine string) time.Duration { return piecerKeepWarmCap(worktree, dirs, engine) },
 	}
+}
+
+// piecerKeepWarmCap resolves the keep-warm cap of a piecer on engine in the hub of worktree.
+// dirs are the config layers of worktree.
+// A hub with no usable shortname takes the resolver's fallback cap.
+func piecerKeepWarmCap(worktree *lymcwd.Location, dirs configengine.Dirs, engine string) time.Duration {
+	shortname, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(worktree.HubPath))
+	// The cap goes by role alone, so the name carries no run slug.
+	strand := agentname.Name{Shortname: shortname, Role: agentname.RolePiecer}.String()
+	answer := shuttleengines.KeepWarmOn(dirs, strand, engine)
+	if answer.Fallback != nil {
+		logger.Debug("beamcli: the piecer's keep-warm cap is the fallback", "error", answer.Fallback)
+	}
+	return answer.Cap
 }
 
 // beamDescribeDeps fills the description rewrite's seams for the beam slug over the hub of prime.

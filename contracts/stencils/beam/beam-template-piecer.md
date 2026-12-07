@@ -7,7 +7,8 @@
      {{.verbs}} the verbs the settlement table opened to the piecer, one list item each with its commands,
      {{.verb_names}} the verb names a settled verdict may record, {{.verdict_path}} the one file the piecer writes,
      {{.parent_directive}} the hand-back variant of the shared parent directive rendered by internal/parentdirective,
-     and {{.edit_directive}} the edit directive of the engine the prompt launches on, rendered by internal/editdirective. -->
+     and {{.edit_directive}} the edit directive of the engine the prompt launches on, rendered by internal/editdirective.
+     The foreground-timeout engine block is written in place for that engine before the fill. -->
 
 # Piecer for run `{{.slug}}`
 
@@ -28,8 +29,11 @@ The dobby read {{.stop_class}}:
 
 - `env -C {{.pair_dir}} lym loom status` for where the run stands now.
 - The files and agents the stop's line names, and nothing beyond them.
-- `lym creel log` for what the run's agents said last, when the stop is about an agent and its line does not already carry what came of the dobby's nudge.
-  When it does, the agent was asked and its reply, or its lack of one, is in the line: nudge it again only for something new.
+- When the stop is about an agent and its line does not already carry what came of the dobby's nudge,
+  ask the agent with the `nudge` verb when it is among your verbs: it waits for the reply and prints it.
+  Without that verb, `lym creel log` shows what the run's agents said last.
+  When the line carries the nudge's outcome, the agent was asked and its reply, or its lack of one, is in the line:
+  nudge it again only for something new.
 
 Read at most a few files.
 When the stop is no longer as the line says, because the run has moved on, settle it with the verb `none`.
@@ -40,6 +44,7 @@ Run only these verbs, each as written:
 
 {{.verbs}}
 
+When `nudge` is among your verbs, run it in the foreground {{template "engine-foreground-timeout"}}, since it waits for the reply.
 Give every verb that takes `--why` a why naming the stop and what you saw.
 Read-only `lym` commands and reads are always open to you.
 

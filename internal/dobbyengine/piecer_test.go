@@ -46,7 +46,8 @@ func wirePiecer(t *testing.T, h *passHarness, level AutonomyLevel) *piecerFake {
 		Resolve: func(string) (shuttleengine.ModelChoice, error) {
 			return shuttleengine.ModelChoice{Engine: "claude"}, nil
 		},
-		Level: readLevel,
+		Level:       readLevel,
+		KeepWarmCap: func(string) time.Duration { return 4 * time.Minute },
 	}
 	h.d.deps.Report.Level = readLevel
 	load := h.d.deps.LoadConfig
@@ -308,6 +309,10 @@ func TestPiecer_RunNotice(t *testing.T) {
 				spec := p.shuttle.started[0]
 				if spec.Role != PiecerRole || !strings.Contains(spec.Prompt, "[dobby notice] task: running at Plan-Write; driver strand is dead") {
 					t.Errorf("piecer spec role %q, prompt naming the notice %v; want %q and true", spec.Role, strings.Contains(spec.Prompt, "[dobby notice]"), PiecerRole)
+				}
+				// Half of the harness piecer's ten minutes is above its four-minute keep-warm cap, so the nudge verb waits four.
+				if want := "lym creel post --wait-reply --timeout 4m0s <agent>"; !strings.Contains(spec.Prompt, want) {
+					t.Errorf("piecer prompt holds %q = false; want true", want)
 				}
 				if spec.ContextCap != 100000 {
 					t.Errorf("piecer spec ContextCap = %d; want 100000", spec.ContextCap)

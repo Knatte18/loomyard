@@ -2282,6 +2282,8 @@ and each chase of an operational stall of the run's child, to a piecer in place 
 The piecer is a cold agent, one per stop, so stops settle in parallel.
 Its model is the worktree-wide `beam.piecer`, `haiku` by default, read at each start, so a change to `sonnet` takes effect on the next stop.
 `beam.piecer_timeout_min`, 10 by default, bounds its run.
+Its creel nudge waits for the agent's reply and prints it,
+for half of `beam.piecer_timeout_min`, capped at the piecer's keep-warm cap and at 55 minutes.
 Its launch caps its context at 100k tokens, whatever the model:
 Claude Code compacts the session before it fills that auto-compact window, and Codex compacts at a limit below the cap.
 The settlement table's piecer rows open its verbs: `lym loom resume`, `lym loom start` or `lym tender revive`, a creel nudge, `lym loom goto` and `lym tender pause --hold`.

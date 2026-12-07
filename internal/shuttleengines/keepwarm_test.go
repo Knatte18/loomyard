@@ -29,6 +29,8 @@ func TestKeepWarm(t *testing.T) {
 		claudeLocal  string
 		shuttleLocal string
 		strand       string
+		// engine names the engine to resolve on, empty for the one shuttle.engine names.
+		engine       string
 		want         KeepWarmAnswer
 		wantFallback bool
 	}{
@@ -36,6 +38,7 @@ func TestKeepWarm(t *testing.T) {
 		{name: "numbered_role_takes_the_base_entry", claudeLocal: "keep_warm_cap_roles:\n  implementer: 120s\n", strand: "sh:slug:implementer-2", want: KeepWarmAnswer{Cap: 120 * time.Second, LongCap: 55 * time.Minute, MaxReruns: 10}},
 		{name: "prime_strand_takes_the_entry", claudeLocal: "keep_warm_cap_roles:\n  implementer: 120s\n", strand: "sh:implementer", want: KeepWarmAnswer{Cap: 120 * time.Second, LongCap: 55 * time.Minute, MaxReruns: 10}},
 		{name: "unmatched_suffix_is_its_own_role", claudeLocal: "keep_warm_cap_roles:\n  implementer: 120s\n", strand: "sh:slug:implementer-x", want: KeepWarmAnswer{Cap: 250 * time.Second, LongCap: 55 * time.Minute, MaxReruns: 10}},
+		{name: "a_named_engine_wins_over_the_configured_one", shuttleLocal: "engine: codex\n", strand: "sh:slug:implementer", engine: "claude", want: KeepWarmAnswer{Cap: 250 * time.Second, LongCap: 55 * time.Minute, MaxReruns: 10}},
 		{name: "empty_strand", strand: "", wantFallback: true},
 		{name: "unparsable_strand", strand: "not a strand", wantFallback: true},
 		{name: "invalid_claude_layer", claudeLocal: "binary: /x\n", strand: "sh:slug:implementer", wantFallback: true},
@@ -52,7 +55,11 @@ func TestKeepWarm(t *testing.T) {
 			if tt.shuttleLocal != "" {
 				writeLocalLayer(t, anchor, "shuttle", tt.shuttleLocal)
 			}
-			got := KeepWarm(configengine.Dirs{Anchor: anchor}, tt.strand)
+			dirs := configengine.Dirs{Anchor: anchor}
+			got := KeepWarm(dirs, tt.strand)
+			if tt.engine != "" {
+				got = KeepWarmOn(dirs, tt.strand, tt.engine)
+			}
 			if tt.wantFallback {
 				if !fallback(got) {
 					t.Errorf("KeepWarm(%q) = %+v; want the fallback with a cause", tt.strand, got)
@@ -73,7 +80,7 @@ func TestKeepWarm(t *testing.T) {
 				return &shuttlefake.Engine{}
 			},
 		}
-		got := keepWarmWith(configengine.Dirs{Anchor: t.TempDir()}, "sh:slug:implementer", constructors)
+		got := keepWarmWith(configengine.Dirs{Anchor: t.TempDir()}, "sh:slug:implementer", "", constructors)
 		if got.Fallback != nil || got.Cap != 0 {
 			t.Errorf("keepWarmWith over a fake engine = %+v; want a zero Cap and no fallback", got)
 		}

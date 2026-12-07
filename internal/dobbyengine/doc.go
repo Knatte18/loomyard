@@ -258,6 +258,10 @@
 //     on the model beam.piecer names, read from the dobby's own beam.yaml at each start, for beam.piecer_timeout_min.
 //     Its launch caps its context at 100k tokens, so the provider compacts it before it grows past that bound.
 //     Its prompt names only the verbs whose settlement-table piecer row answers lym at the run's level.
+//   - The piecer's nudge verb is a creel post that waits for the agent's reply and prints it,
+//     so the piecer reads no message journal for the reply.
+//     It waits half of beam.piecer_timeout_min,
+//     capped at the piecer's keep-warm cap, read through Piecer.KeepWarmCap, and at 55 minutes.
 //   - A stop whose child has moved on is dropped before its piecer starts, and again before the stop goes on.
 //   - The state record keeps each piecer in flight, so a re-exec settles it.
 //     A chased stall gets no knock-off post while its piecer works.
