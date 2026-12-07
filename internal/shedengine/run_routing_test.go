@@ -1039,6 +1039,67 @@ func TestRun_BlockPathArithmetic(t *testing.T) {
 	}
 }
 
+func TestRun_BudgetHaltNamesTheStuckThatRoutedThere(t *testing.T) {
+	tiergate.Require(t, 0)
+	const (
+		fixReason = "gate did not pass after 2 attempts; findings: /run/gate.md"
+		named     = "bounce budget exhausted for Bouncer; Fix routed here stuck: " + fixReason + "; way forward: resume the run"
+		at        = "2020-01-01T00:00:00Z"
+	)
+	// The bouncer's seed Stuck already spent its one bounce, so its next Stuck halts.
+	spent := HistoryEntry{Producer: "Bouncer", Outcome: Stuck, At: at, RoutedTo: "Fix"}
+	routedIn := HistoryEntry{Producer: "Fix", Outcome: Stuck, At: at, RoutedTo: "Bouncer", Reason: fixReason}
+	tests := []struct {
+		name       string
+		current    string
+		history    []HistoryEntry
+		wantReason string
+		wantLen    int
+	}{
+		{"RoutedInByStuck", "Fix", []HistoryEntry{spent}, named, 3},
+		{"GotoAfterTheStuck", "Bouncer", []HistoryEntry{spent, routedIn, {Producer: "Bouncer", Outcome: OutcomeGoto, At: at}}, "bounce budget exhausted for Bouncer; way forward: resume the run", 4},
+		{"RowsOwnHaltAfterTheStuck", "Bouncer", []HistoryEntry{spent, routedIn, {Producer: "Bouncer", Outcome: Awaiting, At: at}}, named, 4},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			shed, statusPath, _, statusLockPath := newTestShed(t)
+			shed.MaxBounces = 1
+			shed.BudgetWayForward = "resume the run"
+			fix := &funcProducer{fn: func(context.Context) (Outcome, OutputPointer, error) {
+				return Stuck, OutputPointer{Reason: "gate did not pass after 2 attempts;\nfindings: /run/gate.md"}, nil
+			}}
+			bouncer := &funcProducer{fn: func(context.Context) (Outcome, OutputPointer, error) {
+				return Stuck, OutputPointer{Reason: "no round 1 report"}, nil
+			}}
+			shed.Producers = []ProducerDef{
+				{Name: "Fix", Producer: fix, OnStuck: "Bouncer"},
+				{Name: "Bouncer", Producer: bouncer, OnStuck: "Fix"},
+			}
+			seed := commonSeed(tt.current)
+			seed.History = tt.history
+			seedStatus(t, statusPath, statusLockPath, seed)
+
+			result, err := shed.Run(context.Background())
+			if err != nil {
+				t.Fatalf("Run(...) = _, %v; want nil error", err)
+			}
+			if result.Outcome != RunBlocked || result.HaltedProducer != "Bouncer" || result.Reason != tt.wantReason {
+				t.Errorf("Run(...) = %q at %q with reason %q; want %q at %q with reason %q", result.Outcome, result.HaltedProducer, result.Reason, RunBlocked, "Bouncer", tt.wantReason)
+			}
+			got := readStatus(t, statusPath, statusLockPath)
+			if got.Error != tt.wantReason {
+				t.Errorf("persisted Error = %q; want %q", got.Error, tt.wantReason)
+			}
+			if len(got.History) != tt.wantLen {
+				t.Fatalf("len(History) = %d; want %d", len(got.History), tt.wantLen)
+			}
+			if entry := got.History[1]; entry.Producer != "Fix" || entry.Reason != fixReason {
+				t.Errorf("History[1] = %+v; want Fix's stuck entry with its one-line reason", entry)
+			}
+		})
+	}
+}
+
 func TestRun_StuckReasonReachesResult(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, statusPath, _, statusLockPath := newTestShed(t)

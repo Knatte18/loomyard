@@ -403,7 +403,7 @@ func TestBouncer_ReBounceProbesForALiveSeed(t *testing.T) {
 			if ptr.Path != "" || ptr.GateAttempts != nil {
 				t.Errorf("Call() pointer = %+v; want empty Path and no GateAttempts", ptr)
 			}
-			if want := "bouncer segment already seeded; round producer returned no report"; ptr.Reason != want {
+			if want := "bouncer segment already seeded; no round 1 report is on disk"; ptr.Reason != want {
 				t.Errorf("Call() Reason = %q; want %q", ptr.Reason, want)
 			}
 			got, err := os.ReadFile(FocusPath(cfg.RunDir, 1))

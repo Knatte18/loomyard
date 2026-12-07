@@ -16,6 +16,8 @@
 // The bounce budget is per-producer and counted from the persisted history[],
 // so it spans invocations, crashes, and human resumes.
 // A resume of a budget halt grants exactly one more budget; a goto never gives budget back.
+// A Stuck routed by OnStuck keeps its producer's reason on its history entry,
+// and a budget halt in the visit it began at the row it routed to names that producer and reason as its cause.
 // An Awaiting outcome is the planned human hand-off: the run halts in state "awaiting" and spends no budget.
 // A Yield outcome is a producer at a wait its own next call re-checks:
 // Shed persists nothing, and Run returns RunYielded.

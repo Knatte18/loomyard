@@ -53,6 +53,8 @@ It carries `state: "running"`, empty `history`, and a `product` with only `slug`
     // a blocked halt carries the producer's own stuck reason, or "stuck with no OnStuck target" when it supplied none
     // an exhausted bounce budget starts "bounce budget exhausted" and carries the told resume clause after it,
     // which names the parent's resume, never a goto
+    // before that clause it names the producer and one-line reason of the Stuck that routed the run into the halted row,
+    // when a Stuck began this visit of the row and named a reason
     // a precondition the run cannot settle on its own starts "precondition unmet",
     // continues with what is unmet and a trailing way-forward clause;
     // the driver hands such a halt back and never resumes it
@@ -68,6 +70,7 @@ It carries `state: "running"`, empty `history`, and a `product` with only `slug`
   "history": [                                 // Shed-owned: one entry per producer call
     {"producer": "Preflight", "outcome": "done", "output": "", "at": "2026-07-17T10:01:30Z"}
     // a reroute entry also carries "routed_to": "<target row>"; so does a Stuck entry whose on_stuck edge bounced the run
+    // such a Stuck entry also carries "reason", the producer's one-line reason, omitted when it named none
     // the Stuck entry of a reroute-cap halt carries "reroute_capped": true
     // a Stuck entry whose producer named a cause carries "stuck_cause": "gate-attempts", "gate-parent" or "session-timeout",
     // omitted otherwise, and two halts fold into one entry only when their causes match

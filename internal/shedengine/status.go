@@ -123,7 +123,9 @@ type HistoryEntry struct {
 	// By is the caller label of the goto or resume that wrote this entry, empty on every other entry.
 	// A status file written before the field existed decodes as empty.
 	By string `json:"by,omitempty"`
-	// Reason is the entry gate's text on a skipped entry, empty on every other entry.
+	// Reason is the entry gate's text on a skipped entry,
+	// and the producer's one-line reason on a Stuck entry its row's OnStuck edge routed onward.
+	// It is empty on every other entry.
 	// A status file written before the field existed decodes as empty.
 	Reason string `json:"reason,omitempty"`
 	// Machine is the machine whose shed appended this entry; empty when none was given, and on goto or resume entries.

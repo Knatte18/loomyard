@@ -568,11 +568,11 @@ func (b *Bouncer) Call(ctx context.Context) (shedengine.Outcome, shedengine.Outp
 			if attached {
 				b.recordPass(1, true, attachedResult)
 			}
-			logger.Warn("shedadapters: bouncer segment already seeded; round producer returned no report", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", 1)
+			logger.Warn("shedadapters: bouncer segment already seeded; no round 1 report is on disk", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", 1)
 			if cerr := cancelErr(ctx, b.cfg.Name, bouncerEngineLabel); cerr != nil {
 				return "", shedengine.OutputPointer{}, cerr
 			}
-			return shedengine.Stuck, shedengine.OutputPointer{Reason: "bouncer segment already seeded; round producer returned no report"}, nil
+			return shedengine.Stuck, shedengine.OutputPointer{Reason: "bouncer segment already seeded; no round 1 report is on disk"}, nil
 		}
 		return b.seedCall(ctx)
 	}

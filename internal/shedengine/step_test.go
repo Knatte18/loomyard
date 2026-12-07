@@ -594,12 +594,12 @@ func TestStep_StuckReasonPersistence(t *testing.T) {
 	}
 }
 
-func TestStep_StuckReasonIgnoredWhenBouncing(t *testing.T) {
+func TestStep_BouncingStuckKeepsItsReasonOutOfTheError(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, statusPath, _, statusLockPath := newTestShed(t)
 	shed.Producers = []ProducerDef{{Name: "A", OnStuck: "A", Producer: &funcProducer{
 		fn: func(context.Context) (Outcome, OutputPointer, error) {
-			return Stuck, OutputPointer{Reason: "ignored"}, nil
+			return Stuck, OutputPointer{Reason: "gate failed"}, nil
 		},
 	}}}
 	seedStatus(t, statusPath, statusLockPath, commonSeed("A"))
@@ -608,11 +608,15 @@ func TestStep_StuckReasonIgnoredWhenBouncing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step(...) = _, %v; want nil error", err)
 	}
-	if res.State != StateRunning || res.Reason != "" {
-		t.Errorf("State, Reason = %q, %q; want running, empty", res.State, res.Reason)
+	if res.State != StateRunning || res.Reason != "gate failed" {
+		t.Errorf("State, Reason = %q, %q; want running, %q", res.State, res.Reason, "gate failed")
 	}
-	if got := readStatus(t, statusPath, statusLockPath); got.Error != "" {
+	got := readStatus(t, statusPath, statusLockPath)
+	if got.Error != "" {
 		t.Errorf("persisted Error = %q; want empty", got.Error)
+	}
+	if len(got.History) != 1 || got.History[0].Reason != "gate failed" {
+		t.Errorf("persisted History = %+v; want one entry with reason %q", got.History, "gate failed")
 	}
 }
 

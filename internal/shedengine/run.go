@@ -27,8 +27,10 @@ const ReasonNoOnStuckTarget = "stuck with no OnStuck target"
 
 // ReasonBounceBudgetExhausted is the exact prefix of the error the budget-exhausted blocked arm persists, regardless
 // of any OutputPointer.Reason the producer supplied.
-// The persisted error continues with the exhausted row and the told resume clause as its way forward,
-// so a reader matches it with strings.HasPrefix, never equality.
+// The persisted error continues with the exhausted row and the told resume clause as its way forward.
+// Between them it names the row and reason of the Stuck that brought the run into the halting visit.
+// The clause is left out when no Stuck did, or when it named no reason.
+// A reader therefore matches it with strings.HasPrefix, never equality.
 const ReasonBounceBudgetExhausted = "bounce budget exhausted"
 
 // ReasonPreconditionUnmet is the exact prefix of a blocked halt's reason for an unmet precondition.
@@ -121,6 +123,7 @@ type StepResult struct {
 	// It is a fired pause condition's reason, "pause requested" for a pause, or "cancelled" for a cancelled context.
 	// A pause request or condition that carries a caller label has " by <label>" appended.
 	// On a paused step it is the same text the status file records as pause_reason.
+	// On a Stuck routed by OnStuck that leaves the run running, it is the producer's reason, empty when it named none.
 	Reason string
 	// ParentNotice is the producer's one-line notice for the run's parent, populated only alongside StateAwaiting.
 	ParentNotice string
@@ -437,19 +440,25 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 			// The halting entry is marked budget_capped, so a resume grants one more budget and a goto onto it grants none.
 			nextHistory := appendHistory("")
 			nextHistory[len(nextHistory)-1].BudgetCapped = true
-			reason := fmt.Sprintf("%s for %s; way forward: %s", ReasonBounceBudgetExhausted, def.Name, s.budgetWayForward())
+			reason := fmt.Sprintf("%s for %s%s; way forward: %s", ReasonBounceBudgetExhausted, def.Name, routedInCause(st.History, def.Name), s.budgetWayForward())
 			if err := s.persist(st.CurrentProducer, StateBlocked, reason, nextHistory, false, ""); err != nil {
 				return StepResult{}, err
 			}
 			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, History: nextHistory}, nil
 		default:
 			nextHistory := appendHistory(def.OnStuck)
+			// The producer's reason stays on its entry, so a budget halt at the row it routed to can name it.
+			routedReason := oneLine(output.Reason)
+			nextHistory[len(nextHistory)-1].Reason = routedReason
 			next, reason, err := s.routedState(def)
 			if err != nil {
 				return StepResult{}, err
 			}
 			if err := s.persistRouted(def.OnStuck, next, nextHistory, next == StatePaused, def.OnStuck, reason); err != nil {
 				return StepResult{}, err
+			}
+			if next == StateRunning {
+				reason = routedReason
 			}
 			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.OnStuck, State: next, Reason: reason, History: nextHistory}, nil
 		}
@@ -763,6 +772,27 @@ func appendOrFold(history []HistoryEntry, entry HistoryEntry) []HistoryEntry {
 		return next
 	}
 	return append(next, entry)
+}
+
+// routedInCause returns the clause a budget halt at row adds to name its cause:
+// the producer and reason of the Stuck whose OnStuck edge brought the run into its current visit of row.
+// It returns the empty string when the run arrived any other way, or when that Stuck recorded no reason.
+func routedInCause(history []HistoryEntry, row string) string {
+	for i := len(history) - 1; i >= 0; i-- {
+		entry := history[i]
+		// The row's own halts and failures route nowhere, so they keep the run in the same visit.
+		// Its goto, Done and skip entries each end or begin a visit.
+		stayed := entry.Producer == row && entry.RoutedTo == "" &&
+			entry.Outcome != OutcomeGoto && entry.Outcome != Done && entry.Outcome != OutcomeSkipped
+		if stayed {
+			continue
+		}
+		if entry.Outcome != Stuck || entry.RoutedTo != row || entry.Reason == "" {
+			return ""
+		}
+		return fmt.Sprintf("; %s routed here stuck: %s", entry.Producer, entry.Reason)
+	}
+	return ""
 }
 
 // stuckCause returns the cause a Stuck verdict's pointer names, and none for every other outcome.
