@@ -51,17 +51,24 @@ var selfGeometry = creelengine.Geometry{HubPath: "/hubs/self", Shortname: "ly"}
 
 // recordsOutside returns the records of stateDir read from outside an area, where no area registry entry is off.
 func recordsOutside(stateDir string) hubregistry.Records {
-	return hubregistry.Records{StateDir: stateDir, AreaOff: func(string) (bool, error) { return true, nil }}
+	return hubregistry.Records{StateDir: stateDir, AreaOff: fixedAreaCheck(true)}
 }
 
 // recordsInside returns the records of stateDir read from inside an area.
 func recordsInside(stateDir string) hubregistry.Records {
-	return hubregistry.Records{StateDir: stateDir, Inside: true, AreaOff: func(string) (bool, error) { return false, nil }}
+	return hubregistry.Records{StateDir: stateDir, Inside: true, AreaOff: fixedAreaCheck(false)}
 }
 
 // recordsWithAreas returns the records of stateDir read from outside an area, where every area registry entry is live.
 func recordsWithAreas(stateDir string) hubregistry.Records {
-	return hubregistry.Records{StateDir: stateDir, AreaOff: func(string) (bool, error) { return false, nil }}
+	return hubregistry.Records{StateDir: stateDir, AreaOff: fixedAreaCheck(false)}
+}
+
+// fixedAreaCheck returns an area check that answers off for every hub, or for none.
+func fixedAreaCheck(off bool) func() hubregistry.AreaCheck {
+	return func() hubregistry.AreaCheck {
+		return func(string) (bool, error) { return off, nil }
+	}
 }
 
 // writeCorruptRecord writes an undecodable machine record in the hub directory under stateDir.

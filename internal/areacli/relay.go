@@ -35,7 +35,9 @@ func SupervisedRelay(hubPath string) bool {
 // Each function builds the hub's Slack geometry anew, so a machine that cannot build one fails the call alone.
 func wireSlackRelay(cfg *areaengine.SuperviseConfig, binary, shortname string) {
 	hubPath := cfg.HubRoot
-	geometry := func() (slackengine.Geometry, error) { return hubgeom.SlackGeometryOf(hubPath, shortname) }
+	geometry := func() (slackengine.Geometry, error) {
+		return hubgeom.SlackGeometryOf(areaengine.HostProc().NewAreaJudge(), hubPath, shortname)
+	}
 	cfg.RelayArgv = []string{binary, "slack", "relay", "--hub-path", hubPath, "--" + AreaSupervisedFlag}
 	cfg.RelayStatus = func() (string, error) {
 		geom, err := geometry()

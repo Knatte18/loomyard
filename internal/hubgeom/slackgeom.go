@@ -44,7 +44,7 @@ func SlackGeometry(hubPath string) (slackengine.Geometry, error) {
 	if _, err := SlackMachine(); err != nil {
 		return slackengine.Geometry{}, err
 	}
-	inside, outside, err := areaStanding(hubPath)
+	inside, outside, err := areaStanding(areaengine.HostProc().NewAreaJudge(), hubPath)
 	if err != nil {
 		return slackengine.Geometry{}, err
 	}
@@ -67,9 +67,10 @@ func SlackGeometry(hubPath string) (slackengine.Geometry, error) {
 // It reads no Bolt record.
 // The machine's own files come from SlackMachine, and its errors are returned as they are.
 // A machine whose name cannot be read is an error, which is machinename.Name's own.
-// It fails when it cannot tell whether the hub runs in a closed area.
-func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
-	inside, outside, err := areaStanding(hubPath)
+// It fails when it cannot tell whether the hub runs in a closed area, which judge settles.
+// A caller that builds several hubs' geometries at one moment passes them all one judge, so the processes are read once.
+func SlackGeometryOf(judge *areaengine.AreaJudge, hubPath, shortname string) (slackengine.Geometry, error) {
+	inside, outside, err := areaStanding(judge, hubPath)
 	if err != nil {
 		return slackengine.Geometry{}, err
 	}

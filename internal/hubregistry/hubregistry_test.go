@@ -40,7 +40,9 @@ func newHub(t *testing.T, root, name, shortname string) string {
 
 // hostRecords returns Records over dir outside an area, with no area hub on.
 func hostRecords(dir string) hubregistry.Records {
-	return hubregistry.Records{StateDir: dir, AreaOff: func(string) (bool, error) { return true, nil }}
+	return hubregistry.Records{StateDir: dir, AreaOff: func() hubregistry.AreaCheck {
+		return func(string) (bool, error) { return true, nil }
+	}}
 }
 
 // record upserts a machine-record entry of hub, shortname and at, failing the test on an error.

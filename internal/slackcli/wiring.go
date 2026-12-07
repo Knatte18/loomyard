@@ -188,8 +188,9 @@ func liveHubGeometries() ([]slackengine.Geometry, error) {
 		return nil, fmt.Errorf("slack: read the records of hubs in %s: %w", hubregistry.HubDir(dir), err)
 	}
 	geometries := make([]slackengine.Geometry, 0, len(entries))
+	judge := areaengine.HostProc().NewAreaJudge()
 	for _, entry := range entries {
-		geom, err := hubgeom.SlackGeometryOf(entry.HubPath, entry.Shortname)
+		geom, err := hubgeom.SlackGeometryOf(judge, entry.HubPath, entry.Shortname)
 		if err != nil {
 			return nil, fmt.Errorf("slack: build the Slack geometry of the hub at %s: %w", entry.HubPath, err)
 		}

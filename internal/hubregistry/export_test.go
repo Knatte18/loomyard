@@ -2,8 +2,12 @@
 
 package hubregistry
 
-// AreaOff is the production check that tells whether a hub's area is off.
-var AreaOff = areaOff
+import "github.com/Knatte18/loomyard/internal/areaengine"
+
+// AreaOff is the production check that tells whether the area of the hub at hubPath is off, in a pass of its own.
+func AreaOff(proc areaengine.Proc, hubPath string) (bool, error) {
+	return areaCheck(proc)(hubPath)
+}
 
 // LookupRepository answers the repository name of the one hub in the records that recorded shortname.
 // It refuses as Lookup does when the shortname names no hub or several, and as RepositoryName does after that.

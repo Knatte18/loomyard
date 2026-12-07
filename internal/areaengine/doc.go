@@ -28,6 +28,8 @@
 // the state directory, the supervisor's socket, the token file and the hub's area directory.
 // A hub is an area hub while its area is on or a scope of its area holds a process,
 // so a switch turned off, or a file removed, ends an area that runs only once it stops.
+// Telling that a hub with no area on is no area hub reads the cgroup file of every process on the machine;
+// an AreaJudge makes that reading once for every hub a caller judges in one pass.
 //
 // The ruleset is a pure function of the hub's geometry and its area file, which the caller gathers.
 // The geometry carries the path grants of the grant list, resolved to the paths that exist on the machine.

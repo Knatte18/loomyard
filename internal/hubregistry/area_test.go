@@ -24,11 +24,13 @@ import (
 // areaRecords returns Records over dir whose area check answers off for the hubs in off and errs for the hubs in errs.
 // Every other hub's area is on.
 func areaRecords(dir string, off map[string]bool, errs map[string]error) hubregistry.Records {
-	return hubregistry.Records{StateDir: dir, AreaOff: func(hubPath string) (bool, error) {
-		if err, ok := errs[hubPath]; ok {
-			return false, err
+	return hubregistry.Records{StateDir: dir, AreaOff: func() hubregistry.AreaCheck {
+		return func(hubPath string) (bool, error) {
+			if err, ok := errs[hubPath]; ok {
+				return false, err
+			}
+			return off[hubPath], nil
 		}
-		return off[hubPath], nil
 	}}
 }
 
@@ -271,6 +273,42 @@ func TestAreaHubsInLiveLookupAndFind(t *testing.T) {
 		}
 		if got := recordedPaths(t, records); len(got) != 0 {
 			t.Errorf("Live() paths = %v; want none", got)
+		}
+	})
+
+	t.Run("EachReadOrWriteJudgesEveryHubByOneCheck", func(t *testing.T) {
+		t.Parallel()
+		dir, root := t.TempDir(), t.TempDir()
+		seed := areaRecords(dir, nil, nil)
+		for _, shortname := range []string{"aa", "bb"} {
+			recordArea(t, seed, newHub(t, root, "area-"+shortname, shortname), shortname, now)
+			machine := hubregistry.Entry{HubPath: newHub(t, root, "machine-"+shortname, shortname), Shortname: shortname, RecordedAt: now}
+			if err := seed.Record(machine); err != nil {
+				t.Fatalf("Record() error = %v; want nil", err)
+			}
+		}
+		checks := 0
+		counting := hubregistry.Records{StateDir: dir, AreaOff: func() hubregistry.AreaCheck {
+			checks++
+			return func(string) (bool, error) { return true, nil }
+		}}
+		added := hubregistry.Entry{HubPath: newHub(t, root, "added", "cc"), Shortname: "cc", RecordedAt: now}
+		passes := []struct {
+			name string
+			run  func() error
+		}{
+			{"Live", func() error { _, err := counting.Live(); return err }},
+			{"Record", func() error { return counting.Record(added) }},
+			{"RecordArea", func() error { return counting.RecordArea(added) }},
+		}
+		for _, pass := range passes {
+			checks = 0
+			if err := pass.run(); err != nil {
+				t.Fatalf("%s() error = %v; want nil", pass.name, err)
+			}
+			if checks != 1 {
+				t.Errorf("%s() asked for %d area checks; want 1", pass.name, checks)
+			}
 		}
 	})
 

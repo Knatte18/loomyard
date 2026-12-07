@@ -1,5 +1,5 @@
 // inside.go applies the inside test to a process from its `/proc` entries.
-// It also finds whether an area's scopes hold any process.
+// It also finds whether an area's scopes hold any process, and judges which hubs are area hubs.
 
 package areaengine
 
@@ -100,13 +100,76 @@ func (p Proc) ScopeMembers(unit string) ([]int, error) {
 	return p.processesIn(func(scope string) bool { return scope == unit })
 }
 
+// AreaJudge tells area hubs apart for a caller that judges several hubs at one moment.
+// It reads the scope of every process at most once: on the first hub whose area file and switch leave the answer open.
+// Judging many hubs so costs one pass over the proc file system instead of one pass per hub.
+// Every later answer stands on that one reading, so a judge is made for one pass and then dropped.
+// It is not safe for concurrent use.
+type AreaJudge struct {
+	proc Proc
+	// read is true once heldScopes and scopesErr hold the one reading of the processes.
+	read       bool
+	heldScopes map[string]bool
+	scopesErr  error
+}
+
+// NewAreaJudge returns a judge that has read no process yet.
+func (p Proc) NewAreaJudge() *AreaJudge {
+	return &AreaJudge{proc: p}
+}
+
+// IsAreaHub reports whether the hub at hubPath, a canonical path, is an area hub.
+// Its area is on, with its area file in lymConfigDir and its area.enabled on, or a scope of its area holds a process.
+// A hub whose file was removed, or whose switch was turned off, while a process of its area lives stays an area hub.
+// A switch that cannot be read counts as on, since processes inside the area write it and could otherwise lift the guard.
+// The processes are read at most once for every hub this judge is asked about.
+func (j *AreaJudge) IsAreaHub(lymConfigDir, hubPath string) (bool, error) {
+	on, err := AreaOn(lymConfigDir, hubPath)
+	if err != nil || on {
+		return true, nil
+	}
+	if !j.read {
+		j.heldScopes, j.scopesErr = j.proc.heldScopes()
+		j.read = true
+	}
+	if j.scopesErr != nil {
+		return false, j.scopesErr
+	}
+	hubKey := HubKey(hubPath)
+	for scope := range j.heldScopes {
+		if IsScopeOf(scope, hubKey) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// heldScopes answers the set of the scopes that hold a process, by the last element of their cgroup v2 path.
+// A scope removed under its process keeps the kernel's ` (deleted)` mark, so it names no live scope.
+func (p Proc) heldScopes() (map[string]bool, error) {
+	held := map[string]bool{}
+	err := p.eachScope(func(_ int, scope string) { held[scope] = true })
+	return held, err
+}
+
 // processesIn answers the process ids of the processes whose scope match accepts.
 func (p Proc) processesIn(match func(scope string) bool) ([]int, error) {
+	var pids []int
+	err := p.eachScope(func(pid int, scope string) {
+		if match(scope) {
+			pids = append(pids, pid)
+		}
+	})
+	return pids, err
+}
+
+// eachScope reads the scope of every process under Root and hands each process id and scope to visit.
+// A process that ends during the scan, or whose cgroup file holds no cgroup v2 line, is skipped.
+func (p Proc) eachScope(visit func(pid int, scope string)) error {
 	entries, err := os.ReadDir(p.Root)
 	if err != nil {
-		return nil, fmt.Errorf("area: list the processes under %s: %w", p.Root, err)
+		return fmt.Errorf("area: list the processes under %s: %w", p.Root, err)
 	}
-	var pids []int
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil || !entry.IsDir() {
@@ -117,13 +180,11 @@ func (p Proc) processesIn(match func(scope string) bool) ([]int, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if match(scope) {
-			pids = append(pids, pid)
-		}
+		visit(pid, scope)
 	}
-	return pids, nil
+	return nil
 }
 
 // errNoUnifiedCgroup marks a cgroup file with no cgroup v2 line.

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/areacli"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -72,7 +73,7 @@ func (c *slackCLI) areaSetup(ctx context.Context, operator string) (map[string]a
 		return nil, fmt.Errorf("slack: no area hub lies at or above %s; way forward: run `%s` from a directory of an area hub, or `lym slack setup` in a hub with no area", canonical, areaSetupCommand)
 	}
 	// Only the setup file and the machine's token are used, and neither depends on the hub's shortname.
-	geom, err := hubgeom.SlackGeometryOf(hubPath, "")
+	geom, err := hubgeom.SlackGeometryOf(areaengine.HostProc().NewAreaJudge(), hubPath, "")
 	if err != nil {
 		return nil, err
 	}

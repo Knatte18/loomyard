@@ -26,7 +26,7 @@ import (
 // So does the boot of a hub whose area.enabled is on while it has no area file.
 // It fails when it cannot tell whether the hub is an area hub, or read its switch.
 func areaBoot(hubPath string) (func() error, error) {
-	inside, outside, err := areaStanding(hubPath)
+	inside, outside, err := areaStanding(areaengine.HostProc().NewAreaJudge(), hubPath)
 	switch {
 	case err != nil:
 		return nil, err
@@ -85,7 +85,7 @@ func RefuseSpawnOutsideArea(hubPath string) error {
 	if err := RefuseHubDaemonFromNarrowedSession("hub-wide daemon"); err != nil {
 		return err
 	}
-	inside, outside, err := areaStanding(hubPath)
+	inside, outside, err := areaStanding(areaengine.HostProc().NewAreaJudge(), hubPath)
 	switch {
 	case err != nil:
 		return err
@@ -134,13 +134,13 @@ func RefuseHubDaemonFromNarrowedSession(daemon string) error {
 // inside that area, or outside the area of a hub that runs in one.
 // Both are false for a hub with no area, and everywhere but Linux.
 // It fails when it cannot tell whether the hub is an area hub.
-func areaStanding(hubPath string) (inside, outside bool, err error) {
+// A caller that asks about several hubs at one moment passes them all one judge, so the processes are read once.
+func areaStanding(judge *areaengine.AreaJudge, hubPath string) (inside, outside bool, err error) {
 	if runtime.GOOS != "linux" {
 		return false, false, nil
 	}
 	hubKey := areaengine.HubKey(hubPath)
-	proc := areaengine.HostProc()
-	ownKey, insideAny, err := proc.Self()
+	ownKey, insideAny, err := areaengine.HostProc().Self()
 	if err != nil {
 		return false, false, fmt.Errorf("hubgeom: tell whether this process runs inside an area: %w", err)
 	}
@@ -154,7 +154,7 @@ func areaStanding(hubPath string) (inside, outside bool, err error) {
 	if !ok {
 		return false, false, errors.New("hubgeom: the user's lym config directory does not resolve; way forward: set HOME or XDG_CONFIG_HOME")
 	}
-	isAreaHub, err := proc.IsAreaHub(configDir, hubPath)
+	isAreaHub, err := judge.IsAreaHub(configDir, hubPath)
 	if err != nil {
 		return false, false, fmt.Errorf("hubgeom: tell whether the hub runs in an area: %w", err)
 	}

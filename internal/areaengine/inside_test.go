@@ -203,12 +203,32 @@ func TestProcScopeHoldsProcess(t *testing.T) {
 			if tt.switchOn {
 				writeTestFile(t, configengine.ConfigFile(fabriclayout.BoltDir(hub), areaengine.ConfigModule), areaengine.EnabledKey+": true\n")
 			}
-			got, err := areaengine.Proc{Root: root}.IsAreaHub(configDir, hub)
+			got, err := areaengine.Proc{Root: root}.NewAreaJudge().IsAreaHub(configDir, hub)
 			if err != nil || got != tt.want {
 				t.Errorf("IsAreaHub(%q) = %v, %v; want %v, nil", hub, got, err, tt.want)
 			}
 		})
 	}
+
+	t.Run("AreaJudge_JudgesEveryHubByOneReadingOfTheProcesses", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		prockit.WriteEntry(t, root, "100", filtered, session)
+		configDir := t.TempDir()
+		judge := areaengine.Proc{Root: root}.NewAreaJudge()
+		if got, err := judge.IsAreaHub(configDir, canonicalTempDir(t)); err != nil || got {
+			t.Fatalf("AreaJudge.IsAreaHub(other hub) = %v, %v; want false, nil", got, err)
+		}
+		// A process that joins a scope of recordedHub after the judge's one reading is not seen by it.
+		prockit.WriteEntry(t, root, "200", filtered, recordedPane)
+		if got, err := judge.IsAreaHub(configDir, recordedHub); err != nil || got {
+			t.Errorf("AreaJudge.IsAreaHub(%q) = %v, %v; want false, nil", recordedHub, got, err)
+		}
+		fresh := areaengine.Proc{Root: root}.NewAreaJudge()
+		if got, err := fresh.IsAreaHub(configDir, recordedHub); err != nil || !got {
+			t.Errorf("new AreaJudge.IsAreaHub(%q) = %v, %v; want true, nil", recordedHub, got, err)
+		}
+	})
 
 	t.Run("IsAreaHub_AreaFileAndUnreadableSwitchCountsAsOn", func(t *testing.T) {
 		t.Parallel()
@@ -218,7 +238,7 @@ func TestProcScopeHoldsProcess(t *testing.T) {
 		configDir := t.TempDir()
 		writeTestFile(t, areaengine.AreaFilePath(configDir, areaengine.HubKey(hub)), "shortname: hub\n")
 		writeTestFile(t, configengine.ConfigFile(fabriclayout.BoltDir(hub), areaengine.ConfigModule), areaengine.EnabledKey+": [\n")
-		got, err := areaengine.Proc{Root: root}.IsAreaHub(configDir, hub)
+		got, err := areaengine.Proc{Root: root}.NewAreaJudge().IsAreaHub(configDir, hub)
 		if err != nil || !got {
 			t.Errorf("IsAreaHub(%q) = %v, %v; want true, nil", hub, got, err)
 		}

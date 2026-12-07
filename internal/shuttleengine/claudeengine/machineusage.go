@@ -138,11 +138,8 @@ func (c *Claude) recordedHubAccountDirs() ([]string, error) {
 	}
 	dirs := make([]string, 0, len(hubs))
 	for _, hub := range hubs {
-		area, err := records.IsAreaHub(hub.HubPath)
-		if err != nil {
-			return nil, fmt.Errorf("claudeengine: tell whether %s is an area hub: %w", hub.HubPath, err)
-		}
-		if area {
+		// Outside an area the live hubs are the area registry's entries, marked Area, and hubs judged no area hub.
+		if hub.Area {
 			continue
 		}
 		dirs = append(dirs, fabriclayout.ClaudeAccountsDir(hub.HubPath))

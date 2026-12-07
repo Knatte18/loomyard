@@ -504,7 +504,7 @@ func TestCreelCLI(t *testing.T) {
 			if err != nil {
 				t.Fatalf("registryDir() = %v", err)
 			}
-			records := hubregistry.Records{StateDir: registry, AreaOff: func(string) (bool, error) { return true, nil }}
+			records := hubregistry.Records{StateDir: registry, AreaOff: fixedAreaCheck(true)}
 			for _, other := range hubs {
 				entry := hubregistry.Entry{HubPath: other.hub.Path, Shortname: other.short, SocketPath: other.geometry.SocketPath, RecordedAt: epoch}
 				if err := records.Record(entry); err != nil {

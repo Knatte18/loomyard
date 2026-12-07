@@ -75,9 +75,10 @@ func findAreaHub(canonicalPath, skipKey string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	proc := areaengine.HostProc()
+	// One judge for the whole walk reads the processes once, however many ancestors leave the answer open.
+	judge := areaengine.HostProc().NewAreaJudge()
 	for dir := filepath.Clean(canonicalPath); ; dir = filepath.Dir(dir) {
-		isHub, err := proc.IsAreaHub(configDir, dir)
+		isHub, err := judge.IsAreaHub(configDir, dir)
 		if err != nil {
 			return "", false, err
 		}

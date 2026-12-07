@@ -1,5 +1,5 @@
 // file.go owns the area file: its type, its one reader and its one writer.
-// It also names the area's directories and tells whether a hub is an area hub.
+// It also names the area's directories.
 
 package areaengine
 
@@ -212,16 +212,4 @@ const beamStartOutputPrefix = "beam-start-"
 // Each run has a file of its own, so a later start never truncates the file an earlier start's caller has yet to read.
 func BeamStartOutput(hubRoot, worktreeName string, run uint64) string {
 	return filepath.Join(HubAreaDir(hubRoot), fmt.Sprintf("%s%s-%d.json", beamStartOutputPrefix, worktreeName, run))
-}
-
-// IsAreaHub reports whether the hub at hubPath, a canonical path, is an area hub:
-// its area is on, with its area file in lymConfigDir and its area.enabled on, or a scope of its area holds a process.
-// A hub whose file was removed, or whose switch was turned off, while a process of its area lives stays an area hub.
-// A switch that cannot be read counts as on, since processes inside the area write it and could otherwise lift the guard.
-func (p Proc) IsAreaHub(lymConfigDir, hubPath string) (bool, error) {
-	on, err := AreaOn(lymConfigDir, hubPath)
-	if err != nil || on {
-		return true, nil
-	}
-	return p.ScopeHoldsProcess(HubKey(hubPath))
 }

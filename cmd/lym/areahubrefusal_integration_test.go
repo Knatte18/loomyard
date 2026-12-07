@@ -128,7 +128,9 @@ func TestAreaHubRefusal(t *testing.T) {
 
 	t.Run("MachineStartSkipsTheAreaHub", func(t *testing.T) {
 		other := hubforge.NewHub(t, ".")
-		records := hubregistry.Records{StateDir: filepath.Join(stateHome, "lym"), AreaOff: func(string) (bool, error) { return false, nil }}
+		records := hubregistry.Records{StateDir: filepath.Join(stateHome, "lym"), AreaOff: func() hubregistry.AreaCheck {
+			return func(string) (bool, error) { return false, nil }
+		}}
 		if err := records.RecordArea(hubregistry.Entry{HubPath: area.Path, Shortname: hubforge.TestShortname}); err != nil {
 			t.Fatal(err)
 		}

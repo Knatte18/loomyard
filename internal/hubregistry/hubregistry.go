@@ -73,6 +73,10 @@ func HubDir(stateDir string) string {
 	return filepath.Join(stateDir, lymdirs.HubsDirName)
 }
 
+// AreaCheck reports whether the area of the hub at hubPath is off and no scope of it holds a process.
+// A true answer ends the hub's place in the area registry.
+type AreaCheck func(hubPath string) (bool, error)
+
 // Records reads and writes the machine record and the area registry of one machine.
 // The zero Records is not valid: StateDir and AreaOff must be set.
 type Records struct {
@@ -82,26 +86,27 @@ type Records struct {
 	// Inside, a hub's entry is taken as recorded, since no other hub's files are read there,
 	// and an older binary's record is not read.
 	Inside bool
-	// AreaOff reports whether the area of the hub at hubPath is off and no scope of it holds a process.
-	// A true answer ends the hub's place in the area registry.
-	AreaOff func(hubPath string) (bool, error)
+	// AreaOff answers the check one read or write of the records judges every hub's area by.
+	// Each read or write asks for a check of its own, so a check may hold what it read for the life of that one pass.
+	AreaOff func() AreaCheck
 }
 
 // Open returns the Records of the hub directory under stateDir.
 // It learns from this process's own `/proc` entries whether it runs inside an area.
 // It judges an area off from the hub's area file, its area.enabled and the processes of its scopes.
+// It reads the processes at most once per read or write of the records.
 func Open(stateDir string) (Records, error) {
 	proc := areaengine.HostProc()
 	_, inside, err := proc.Self()
 	if err != nil {
 		return Records{}, fmt.Errorf("creel: tell whether this process runs inside an area: %w", err)
 	}
-	return Records{StateDir: stateDir, Inside: inside, AreaOff: func(hubPath string) (bool, error) {
+	return Records{StateDir: stateDir, Inside: inside, AreaOff: func() AreaCheck {
 		// No area runs off Linux, where there are no processes to scan.
 		if runtime.GOOS != "linux" {
-			return true, nil
+			return func(string) (bool, error) { return true, nil }
 		}
-		return areaOff(proc, hubPath)
+		return areaCheck(proc)
 	}}, nil
 }
 
@@ -110,21 +115,24 @@ func Open(stateDir string) (Records, error) {
 // A switch that cannot be read counts as on.
 // The area registry lists a hub only while that holds.
 func (r Records) IsAreaHub(hubPath string) (bool, error) {
-	off, err := r.AreaOff(hubPath)
+	off, err := r.AreaOff()(hubPath)
 	if err != nil {
 		return false, err
 	}
 	return !off, nil
 }
 
-// areaOff reports whether the area of the hub at hubPath is off and no scope of it holds a process.
-func areaOff(proc areaengine.Proc, hubPath string) (bool, error) {
-	configDir, err := areaengine.UserConfigDir()
-	if err != nil {
-		return false, err
+// areaCheck returns the check of one pass, which reads the processes of proc at most once for every hub it judges.
+func areaCheck(proc areaengine.Proc) AreaCheck {
+	judge := proc.NewAreaJudge()
+	return func(hubPath string) (bool, error) {
+		configDir, err := areaengine.UserConfigDir()
+		if err != nil {
+			return false, err
+		}
+		isAreaHub, err := judge.IsAreaHub(configDir, hubPath)
+		return !isAreaHub, err
 	}
-	isAreaHub, err := proc.IsAreaHub(configDir, hubPath)
-	return !isAreaHub, err
 }
 
 // Record upserts entry into the machine record.
@@ -135,6 +143,7 @@ func areaOff(proc areaengine.Proc, hubPath string) (bool, error) {
 func (r Records) Record(entry Entry) error {
 	path, lockPath := r.recordPaths()
 	entry.Area = false
+	areaOff := r.AreaOff()
 	var areaErr error
 	err := state.UpdateJSON(path, lockPath, func(cur recordFile, _ bool) (recordFile, error) {
 		next := recordFile{Hubs: []Entry{entry}}
@@ -142,11 +151,11 @@ func (r Records) Record(entry Entry) error {
 			if kept.HubPath == entry.HubPath {
 				continue
 			}
-			area, err := r.IsAreaHub(kept.HubPath)
+			off, err := areaOff(kept.HubPath)
 			if err != nil {
 				areaErr = err
 			}
-			if err == nil && !area && entryGone(kept) {
+			if err == nil && off && entryGone(kept) {
 				continue
 			}
 			next.Hubs = append(next.Hubs, kept)
@@ -165,6 +174,7 @@ func (r Records) Record(entry Entry) error {
 func (r Records) RecordArea(entry Entry) error {
 	path, lockPath := r.areaPaths()
 	entry.Area = false
+	areaOff := r.AreaOff()
 	var offErr error
 	err := state.UpdateJSON(path, lockPath, func(cur recordFile, _ bool) (recordFile, error) {
 		next := recordFile{Hubs: []Entry{entry}}
@@ -172,7 +182,7 @@ func (r Records) RecordArea(entry Entry) error {
 			if kept.HubPath == entry.HubPath {
 				continue
 			}
-			off, err := r.AreaOff(kept.HubPath)
+			off, err := areaOff(kept.HubPath)
 			if err != nil {
 				offErr = err
 			}
@@ -192,6 +202,11 @@ func (r Records) RecordArea(entry Entry) error {
 // AreaHubs answers the entries of the area registry whose hub is still an area hub, in shortname order.
 // An entry whose area is off with no scope of it holding a process is left out.
 func (r Records) AreaHubs() ([]Entry, error) {
+	return r.areaHubs(r.AreaOff())
+}
+
+// areaHubs answers what AreaHubs does, judging each entry's area by areaOff.
+func (r Records) areaHubs(areaOff AreaCheck) ([]Entry, error) {
 	path, lockPath := r.areaPaths()
 	file, _, err := state.ReadJSON[recordFile](path, lockPath)
 	if err != nil {
@@ -199,7 +214,7 @@ func (r Records) AreaHubs() ([]Entry, error) {
 	}
 	var hubs []Entry
 	for _, entry := range file.Hubs {
-		off, err := r.AreaOff(entry.HubPath)
+		off, err := areaOff(entry.HubPath)
 		if err != nil {
 			return nil, err
 		}
@@ -259,7 +274,8 @@ func (r Records) Lookup(shortname string) (string, error) {
 // and the entries of an older binary's record count for the hubs the machine record lacks.
 // Outside an area the machine-record entry of an area hub the registry does not list is left out unread.
 func (r Records) Live() ([]Entry, error) {
-	live, err := r.AreaHubs()
+	areaOff := r.AreaOff()
+	live, err := r.areaHubs(areaOff)
 	if err != nil {
 		return nil, err
 	}
@@ -272,11 +288,11 @@ func (r Records) Live() ([]Entry, error) {
 			continue
 		}
 		if !r.Inside {
-			area, err := r.IsAreaHub(entry.HubPath)
+			off, err := areaOff(entry.HubPath)
 			if err != nil {
 				return nil, err
 			}
-			if area {
+			if !off {
 				continue
 			}
 			if got, found := fabricengine.ReadShortname(fabriclayout.BoltDir(entry.HubPath)); !found || got != entry.Shortname {

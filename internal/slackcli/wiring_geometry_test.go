@@ -49,7 +49,9 @@ func TestLiveHubGeometries(t *testing.T) {
 		if err := fabricengine.WriteShortname(boltDir, "hub"); err != nil {
 			t.Fatalf("WriteShortname() = %v", err)
 		}
-		records := hubregistry.Records{StateDir: stateDir, AreaOff: func(string) (bool, error) { return true, nil }}
+		records := hubregistry.Records{StateDir: stateDir, AreaOff: func() hubregistry.AreaCheck {
+			return func(string) (bool, error) { return true, nil }
+		}}
 		if err := records.Record(hubregistry.Entry{HubPath: hubPath, Shortname: "hub", RecordedAt: time.Now()}); err != nil {
 			t.Fatalf("Record() = %v", err)
 		}

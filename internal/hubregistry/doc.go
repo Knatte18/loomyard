@@ -16,6 +16,7 @@
 // Its Bolt shortname record and its prime's origin remote are never read for them.
 // The entry stays while the hub's area file exists and its area.enabled is on, or a scope of its area holds a process;
 // after that every reader leaves it out and every writer drops it.
+// One read or write of the records reads the processes of the machine at most once, however many hubs it judges.
 // Outside an area nothing under an area hub is read but its area switch, opened with no symbolic link followed:
 // its machine-record entry is left out of every lookup until the registry lists it, and is kept in the record unread.
 // Outside an area a hub's Bolt shortname record decides what its machine-record entry still means,
