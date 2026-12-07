@@ -3,6 +3,7 @@
 package farmserve
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -210,7 +211,100 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		// The server keeps the copy once the run ends, so later runs of the key start from the build's output.
 		attempt.FirstPassed = func() { keepBuiltTree(tree, opts.RunDir) }
 	}
-	return wireResult(gaterun.RunAttempt(ctx, attempt, opts.Output)), nil
+	result := wireResult(gaterun.RunAttempt(ctx, attempt, opts.Output))
+	patterns := []string{lang.toolchain.crashReportPattern()}
+	for _, extra := range extras {
+		patterns = append(patterns, extra.lang.toolchain.crashReportPattern())
+	}
+	result.CrashReports = copyCrashReportsToOutput(opts.Output, temp, patterns)
+	return result, nil
+}
+
+// maxCrashReportBytes bounds the bytes of one crash report that the runner copies into a run's output.
+const maxCrashReportBytes = 256 << 10
+
+// maxCrashReports bounds the crash reports of one run that the runner copies and names.
+// The run's result travels as one frame, which too many names would overflow.
+const maxCrashReports = 16
+
+// copyCrashReportsToOutput copies into output the crash reports below temp that patterns match.
+// It returns the copied reports' names.
+// An empty pattern matches none.
+// It takes the first maxCrashReports matches, and a line in output counts those it leaves out.
+// A report's copy opens and closes with a line naming it, and one longer than maxCrashReportBytes is cut there.
+// A report that cannot be read, or is no regular file, is named with the reason in place of its text.
+func copyCrashReportsToOutput(output io.Writer, temp string, patterns []string) []string {
+	var paths []string
+	for _, pattern := range patterns {
+		if pattern == "" {
+			continue
+		}
+		matches, err := filepath.Glob(filepath.Join(temp, pattern))
+		if err != nil {
+			panic(fmt.Sprintf("farmserve: the crash report pattern %q is malformed: %v", pattern, err))
+		}
+		paths = append(paths, matches...)
+	}
+	leftOut := max(len(paths)-maxCrashReports, 0)
+	var names []string
+	for _, path := range paths[:len(paths)-leftOut] {
+		name := filepath.Base(path)
+		names = append(names, name)
+		logger.Warn("farmserve: a crashed runtime of the run wrote a crash report", "report", name)
+		if _, err := output.Write(crashReportText(path, name)); err != nil {
+			logger.Warn("farmserve: a crash report did not reach the run's output", "report", name, "err", err)
+		}
+	}
+	if leftOut > 0 {
+		logger.Warn("farmserve: left crash reports of the run out of its output", "count", leftOut)
+		if _, err := fmt.Fprintf(output, "farm runner: crash reports left out past the first %d: %d\n", maxCrashReports, leftOut); err != nil {
+			logger.Warn("farmserve: the count of left out crash reports did not reach the run's output", "err", err)
+		}
+	}
+	return names
+}
+
+// crashReportText returns the copy of the crash report at path, named name, that the run's output gets.
+func crashReportText(path, name string) []byte {
+	var text bytes.Buffer
+	fmt.Fprintf(&text, "farm runner: the crash report %s a crashed runtime of the run wrote:\n", name)
+	writeCrashReportBody(&text, path, name)
+	fmt.Fprintf(&text, "farm runner: end of the crash report %s\n", name)
+	return text.Bytes()
+}
+
+// writeCrashReportBody writes into text the content of the crash report at path, named name, or why it is left out.
+// It opens a regular file alone: the run's code owns the directory, and opening a FIFO blocks until a writer comes.
+func writeCrashReportBody(text *bytes.Buffer, path, name string) {
+	info, err := os.Lstat(path)
+	if err == nil && !info.Mode().IsRegular() {
+		fmt.Fprintf(text, "farm runner: the crash report %s is not a regular file\n", name)
+		return
+	}
+	var file *os.File
+	if err == nil {
+		file, err = os.Open(path)
+	}
+	if err != nil {
+		fmt.Fprintf(text, "farm runner: the crash report %s cannot be read: %v\n", name, err)
+		return
+	}
+	defer file.Close()
+	content, err := io.ReadAll(io.LimitReader(file, maxCrashReportBytes+1))
+	cut := len(content) > maxCrashReportBytes
+	if cut {
+		content = content[:maxCrashReportBytes]
+	}
+	text.Write(content)
+	if len(content) > 0 && content[len(content)-1] != '\n' {
+		text.WriteByte('\n')
+	}
+	switch {
+	case err != nil:
+		fmt.Fprintf(text, "farm runner: the crash report %s could not be read whole: %v\n", name, err)
+	case cut:
+		fmt.Fprintf(text, "farm runner: the crash report %s is cut at %d bytes\n", name, maxCrashReportBytes)
+	}
 }
 
 // findToolchain returns the language of toolchain and the program a run of toolchain uses.

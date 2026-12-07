@@ -150,6 +150,9 @@
 // It also names the added Go flags, whether a run prebuilds, the system packages, a toolchain kind and a dependency kind.
 // The toolchain kind owns its caches in the RAM root and the settings it derives at run time.
 // .NET's DOTNET_ROOT is one, resolved from the program the run uses.
+// The toolchain kind also names the crash reports its runtime writes in a run's temp directory, if any.
+// Once a run's commands end, the runner copies such reports into the run's output and names them in the result.
+// It bounds how many it takes, so the result still fits in its one frame.
 // The toolchain kind also names the directories its program needs in a run's home, which every run's home holds:
 // .NET's is the runtime's shared-memory directory, which runtimes that start at once in a fresh home race to create.
 // The dependency kind owns the dependency cache, the settings that point a run at it and the walk of its items.
@@ -306,6 +309,7 @@
 // They put the CLI's home in the run's HOME and name the global packages folder as NUGET_PACKAGES.
 // They keep NuGet's other caches in the run's temp directory.
 // They also turn off telemetry, first-run notices, the developer certificate, workload notices and build node reuse.
+// A .NET runtime that crashes writes a crash report of its threads' stacks in the run's temp directory, and no dump.
 // A .NET restore so takes its packages from the global packages folder alone, since the run reaches no feed.
 // A Python run's settings make uv offline, with the run's interpreter, its cache in the run's temp directory,
 // and the wheel root's wheel directory as its find-links directory, so an install takes its wheels from there alone.

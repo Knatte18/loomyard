@@ -31,8 +31,13 @@ func (uvPythonToolchain) homeDirs() []string {
 }
 
 // settings implements serverToolchain: none, since the python row's run settings state each of uv's settings.
-func (uvPythonToolchain) settings(string, string) []string {
+func (uvPythonToolchain) settings(string, string, string) []string {
 	return nil
+}
+
+// crashReportPattern implements serverToolchain: none.
+func (uvPythonToolchain) crashReportPattern() string {
+	return ""
 }
 
 // cacheItems implements serverToolchain: none.

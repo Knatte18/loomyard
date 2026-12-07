@@ -24,8 +24,11 @@ type serverToolchain interface {
 	// Every run's home holds them, whatever its language, since a run of one language may start another's program.
 	homeDirs() []string
 	// settings returns the entries the kind sets over every build and command of a run.
-	// root is the RAM root and toolchain the toolchain program the run uses.
-	settings(root, toolchain string) []string
+	// temp is the run's temp directory, root the RAM root and toolchain the toolchain program the run uses.
+	settings(temp, root, toolchain string) []string
+	// crashReportPattern is the glob, below a run's temp directory, of the crash reports the kind's runtime writes.
+	// It is empty for a kind whose runtime writes none.
+	crashReportPattern() string
 	// cacheItems returns the items of the kind's caches in the RAM root at root, which a trim may remove.
 	cacheItems(root string) ([]cacheItem, error)
 }
@@ -132,7 +135,7 @@ func (l *language) cachePath(name string) string {
 // home and temp are the run's own, root is the RAM root and toolchain the toolchain program the run uses.
 // None of them points outside the run or the shared caches.
 func (l *language) runSettings(home, temp, root, toolchain string) []string {
-	return slices.Concat(l.toolchain.settings(root, toolchain), l.dependencies.settings(root), l.farm.Settings(home, temp, root, toolchain))
+	return slices.Concat(l.toolchain.settings(temp, root, toolchain), l.dependencies.settings(root), l.farm.Settings(home, temp, root, toolchain))
 }
 
 // goFlags returns what is appended to GOFLAGS of every build and command of a run; empty for none.

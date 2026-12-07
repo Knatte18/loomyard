@@ -76,6 +76,8 @@
 // A RunRequest that names a build key runs the caller's build as its first command.
 // The farm keeps the tree as that build left it.
 // A later run of the same key starts from that tree and skips the build, and its RunResult reports the reuse.
+// A RunResult names a bounded number of the crash reports the run's crashed runtimes wrote.
+// The run's output carries what the farm could read of them.
 // The messages travel as JSON, and a listener's unix socket wraps them in a SocketMessage.
 // A change to their shape bumps ProtocolVersion.
 //

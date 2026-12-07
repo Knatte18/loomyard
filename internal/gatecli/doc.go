@@ -77,8 +77,8 @@
 // A tier run that fails without timing out is rerun once after a delay in three cases.
 // The first is an output that holds a resource-shortage marker and no NuGet restore error such as `error NU1301`.
 // The markers are `resource temporarily unavailable`, `failed to create new OS thread` and `cannot fork`.
-// The second is a run that reports no failing test and exits 128 plus a crash signal number.
-// That code is what a shell reports when a runtime aborted and crashed its test runner.
+// The second is a run with no failing test that exits 128 plus a crash signal's number, as a shell reports a crash.
+// A farm run copies a bounded number of a crashed runtime's crash reports into its output, and a stderr line names them.
 // The third is a run whose only stops were the memory guard's slice-pressure kills.
 // Such a run has no failing test and no failed package but those whose test binary was killed.
 // The rerun's result is the tier's.

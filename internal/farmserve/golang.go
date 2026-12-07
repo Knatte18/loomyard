@@ -29,8 +29,13 @@ func (goEnvToolchain) homeDirs() []string {
 
 // settings implements serverToolchain.
 // The build cache sits in the RAM root, so runs of trees at different paths share it.
-func (goEnvToolchain) settings(root, _ string) []string {
+func (goEnvToolchain) settings(_, root, _ string) []string {
 	return []string{"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName)}
+}
+
+// crashReportPattern implements serverToolchain: none.
+func (goEnvToolchain) crashReportPattern() string {
+	return ""
 }
 
 // cacheItems implements serverToolchain: each file of the build cache.

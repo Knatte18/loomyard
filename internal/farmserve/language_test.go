@@ -179,6 +179,8 @@ func TestRunSettings(t *testing.T) {
 				return []string{
 					"DOTNET_ROOT=" + distribution, "DOTNET_CLI_HOME=" + home,
 					"NUGET_PACKAGES=" + filepath.Join(root, "nugetpackages"),
+					"DOTNET_DbgEnableMiniDump=1", "DOTNET_EnableCrashReportOnly=1",
+					"DOTNET_DbgMiniDumpName=" + filepath.Join(temp, "dotnet-crash-%p"),
 				}
 			}, nil},
 		{"DotnetRootIsTheDirectoryOfAProgramThatIsNoLink", "dotnet", false,

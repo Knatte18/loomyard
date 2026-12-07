@@ -143,6 +143,20 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "the crash reports of a crashed runtime are named",
+			lease: endedLease{
+				output: "Fatal error.\nInternal CLR error. (0x80131506)\n",
+				result: farmwire.RunResult{Started: true, ExitCode: 134, CrashReports: []string{"dotnet-crash-7.crashreport.json", "dotnet-crash-9.crashreport.json"}},
+			},
+			check: func(t *testing.T, got tierResult, stderr string) {
+				want := "gate test: tier6 on the farm machine septim: a crashed runtime of the run wrote crash reports, " +
+					"copied into the run's output: dotnet-crash-7.crashreport.json, dotnet-crash-9.crashreport.json"
+				if !strings.Contains(stderr, want+"\n") || !strings.Contains(string(got.log), want+"\n") || !slices.Contains(got.causes, want) {
+					t.Errorf("stderr %q, log %q, causes %q; want each to hold %q", stderr, got.log, got.causes, want)
+				}
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

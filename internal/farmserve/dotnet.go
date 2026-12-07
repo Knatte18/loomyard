@@ -33,14 +33,33 @@ func (dotnetSDKToolchain) homeDirs() []string {
 	return []string{dotnetSharedMemoryDir}
 }
 
-// settings implements serverToolchain: DOTNET_ROOT, the directory of the host program the run uses.
+// dotnetCrashDumpPrefix opens the name of each dump a crashed .NET runtime of a run writes in the run's temp directory.
+// The runtime puts the crashed process's pid after it, and names the crash report of the dump `<dump>.crashreport.json`.
+const dotnetCrashDumpPrefix = "dotnet-crash-"
+
+// settings implements serverToolchain: DOTNET_ROOT and the runtime's crash report.
+// DOTNET_ROOT is the directory of the host program the run uses.
 // A host program on PATH is often a link into its distribution, whose directory is the root the host needs.
-func (dotnetSDKToolchain) settings(_, toolchain string) []string {
+// A runtime that crashes, as on an internal CLR error, writes a JSON crash report of its threads' stacks in temp.
+// It writes no dump beside it; a runtime too old for the report-only setting writes a mini dump too.
+func (dotnetSDKToolchain) settings(temp, _, toolchain string) []string {
 	resolved, err := filepath.EvalSymlinks(toolchain)
 	if err != nil {
 		resolved = toolchain
 	}
-	return []string{"DOTNET_ROOT=" + filepath.Dir(resolved)}
+	return []string{
+		"DOTNET_ROOT=" + filepath.Dir(resolved),
+		"DOTNET_DbgEnableMiniDump=1",
+		"DOTNET_DbgMiniDumpType=1",
+		"DOTNET_DbgMiniDumpName=" + filepath.Join(temp, dotnetCrashDumpPrefix+"%p"),
+		"DOTNET_EnableCrashReport=1",
+		"DOTNET_EnableCrashReportOnly=1",
+	}
+}
+
+// crashReportPattern implements serverToolchain: the crash report of each dump the runtime's settings name.
+func (dotnetSDKToolchain) crashReportPattern() string {
+	return dotnetCrashDumpPrefix + "*.crashreport.json"
 }
 
 // cacheItems implements serverToolchain: none.

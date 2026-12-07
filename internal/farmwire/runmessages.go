@@ -181,6 +181,9 @@ type RunResult struct {
 	CommandSeconds  float64 `json:"command_seconds"`
 	// BuildReused reports that the run started from the tree a kept build left, and skipped its build.
 	BuildReused bool `json:"build_reused,omitempty"`
+	// CrashReports names the crash reports of the run's crashed runtimes that the run's output holds.
+	// The farm bounds how many it takes, so there may be more than it names.
+	CrashReports []string `json:"crash_reports,omitempty"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.

@@ -687,6 +687,13 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			markToolchainCrash(&farm, request.stderr, tierName(run.number), answer.Machine, marker)
 		}
 	}
+	if len(result.CrashReports) > 0 {
+		line := fmt.Sprintf("gate test: %s on the farm machine %s: a crashed runtime of the run wrote crash reports, "+
+			"copied into the run's output: %s", tierName(run.number), answer.Machine, strings.Join(result.CrashReports, ", "))
+		printLine(request.stderr, line)
+		farm.log = append(farm.log, line+"\n"...)
+		farm.causes = append(farm.causes, line)
+	}
 	farm.record.Host = answer.Machine
 	farm.record.TransferSec = transfer.Seconds()
 	if dependenciesSent {

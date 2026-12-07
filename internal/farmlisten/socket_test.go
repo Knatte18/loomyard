@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -92,8 +93,8 @@ func TestSocket(t *testing.T) {
 
 		answer := message.LeaseAnswer
 		if answer == nil || answer.Granted || !strings.Contains(answer.Refusal, "protocol 1") ||
-			!strings.Contains(answer.Refusal, "protocol 10") {
-			t.Errorf("answer = %+v; want a refusal naming protocols 1 and 10", answer)
+			!strings.Contains(answer.Refusal, "protocol "+strconv.Itoa(farmwire.ProtocolVersion)) {
+			t.Errorf("answer = %+v; want a refusal naming protocols 1 and %d", answer, farmwire.ProtocolVersion)
 		}
 	})
 
