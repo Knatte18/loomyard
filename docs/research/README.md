@@ -343,6 +343,8 @@ and leaves the rest of the report as it was.
   Outcome: lym runs each agent as its own `claude` in a pane with `--session-id` and a `Stop` hook, not under the native supervisor; it denied the Agent tool (`ecb89ed63`) until that deny was lifted (`1ceaa0275`).
 - [tmux-control-mode-probe](reed/tmux-control-mode-probe/report.md) — which tmux reads lym makes on timers, what they cost a hub server against one tmux control-mode client, measured with [its test](reed/tmux-control-mode-probe/probe_linux_test.go), and how far psmux supports control mode.
   Outcome: open; nothing has yet acted on the study.
+- [typing-lag](reed/typing-lag/report.md) — key-to-echo time through plain tmux 3.6 and a reed server, with reed's options taken away one at a time and with busy sibling panes, measured with [its test](reed/typing-lag/typinglag_linux_test.go), and what a live hub's tmux server spends its CPU on and waits for.
+  Outcome: open; nothing has yet acted on the study.
 
 ## retro — audits of landed runs
 
