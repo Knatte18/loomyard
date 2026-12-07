@@ -218,7 +218,7 @@ type TamperSeam struct {
 // goDriver settles one run's stops over its seams.
 // rules and attempts are what the stop report quotes for the stop in hand.
 // pendingAttempt is the arbiter attempt the next step consumes;
-// pendingNotice is the outcome line held until that step consumes it.
+// pendingSettled is the arbiter's settle of an awaiting stop, logged once that step consumes it.
 // judged is whether the tackler or the arbiter was asked to judge a stop.
 // judgedKey is the key of the stop it was asked about.
 // A stop other than that one is not a judged stop, whatever judged says.
@@ -231,7 +231,7 @@ type goDriver struct {
 	rules           []string
 	attempts        []driveAttemptNote
 	pendingAttempt  string
-	pendingNotice   *arbiterSettledNotice
+	pendingSettled  *arbiterSettled
 	judged          bool
 	judgedKey       StopKey
 	waitSince       time.Time
@@ -298,7 +298,7 @@ func (d *goDriver) run(ctx context.Context) error {
 				d.closeStop()
 			}
 			if attemptHeld && !attemptRefused {
-				d.noticeArbiterSettled()
+				d.logArbiterSettled()
 			}
 			// A yield decides nothing: no envelope, rule row, report, repair or budget applies,
 			// and the pass ends with the run as it was.

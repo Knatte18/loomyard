@@ -496,6 +496,11 @@
 //     A stop is new when the derived state, batten's state, the child's state, whether the child is read
 //     or the episode changed.
 //     The episode is a history length plus its newest entry's folded repeats, so a repeated block at one row counts.
+//   - A halted child's stop that Deps.RunWatch.ArbiterHolds reads as held by its arbiter keeps no reading and owes no line.
+//     A resume by the arbiter then leaves no stop to tell, and its hand-on or a passed deadline tells the stop.
+//     A hold that does not read holds nothing.
+//     Only a stop the child's halt alone makes is asked about:
+//     one that batten's state, a paused, cancelling or cancelled run or a died wait also makes is told.
 //   - A run listed Waiting, whose live driver waits out a network failure, keeps its last reading and owes no line.
 //   - A run listed WaitDied, whose driver died while it waited, reads as one stop,
 //     and its line names the producer and failure class the wait record holds.

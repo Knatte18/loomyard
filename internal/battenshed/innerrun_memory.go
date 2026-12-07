@@ -199,6 +199,19 @@ func (p *innerRunProducer) saveMemory() {
 	}
 }
 
+// StopEpisode returns the child's current state episode as the record under scratchDir holds it for producer:
+// the child's state, when the episode began, and when the arbiter was first seen off in it, zero for never.
+// A rewrite of the child's status in the same state does not move that beginning,
+// so a reader outside the row times a stop by it.
+// A missing record returns an empty state.
+func StopEpisode(scratchDir, producer string) (childState shedengine.State, since, arbiterOffAt time.Time, err error) {
+	memory, found, err := state.ReadJSON[innerRunMemory](innerRunMemoryFile(scratchDir, producer), innerRunMemoryLockFile(scratchDir, producer))
+	if err != nil || !found {
+		return "", time.Time{}, time.Time{}, err
+	}
+	return memory.Episode.State, memory.Episode.Since, memory.Episode.ArbiterOffAt, nil
+}
+
 // RespawnCap is how many times the row respawns a running child with no progress in between.
 // A write to the child's status file or progress record is progress.
 // Past the cap the row leaves the child to the operator.

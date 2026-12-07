@@ -42,6 +42,10 @@ type watchFake struct {
 	postErr   error
 	postCalls int
 	lines     []string
+
+	// arbiterHolds is whether the arbiter holds the child's stop, and arbiterErr fails that read.
+	arbiterHolds bool
+	arbiterErr   error
 }
 
 func newWatchFake(t *testing.T) *watchFake {
@@ -61,6 +65,7 @@ func newWatchFake(t *testing.T) *watchFake {
 			w.lines = append(w.lines, line)
 			return true, nil
 		},
+		ArbiterHolds: func(string, time.Time) (bool, error) { return w.arbiterHolds, w.arbiterErr },
 	}
 	w.writeChild("running", "Plan-Write")
 	return w
@@ -151,6 +156,60 @@ func TestRunWatch(t *testing.T) {
 			},
 			want:  []string{blocked + "; needs a decision; since 2026-10-25T11:00:02Z"},
 			exact: true,
+		},
+		{
+			name: "AStopTheArbiterHoldsIsToldOnlyOnceTheHoldEnds",
+			act: func(t *testing.T, w *watchFake) {
+				w.tick()
+				w.arbiterHolds = true
+				w.writeChild("awaiting", "Code-Bouncer")
+				w.tick()
+				w.tick()
+				if len(w.lines) != 0 {
+					t.Errorf("lines while the arbiter holds the stop = %q; want none", w.lines)
+				}
+				w.arbiterHolds = false
+				w.tick()
+			},
+			want: []string{head + "awaiting at Code-Bouncer"},
+		},
+		{
+			name: "AStopTheArbiterSettlesIsNeverTold",
+			act: func(_ *testing.T, w *watchFake) {
+				w.tick()
+				w.arbiterHolds = true
+				w.writeChild("awaiting", "Code-Bouncer")
+				w.tick()
+				w.writeChild("running", "Code-Fixer")
+				w.tick()
+			},
+		},
+		{
+			name: "AHeldChildStopOfAPausedRunIsToldAtOnce",
+			act: func(_ *testing.T, w *watchFake) {
+				w.arbiterHolds = true
+				w.writeChild("awaiting", "Code-Bouncer")
+				w.tick(func(run *RunView) { run.Run = runfsm.Paused })
+			},
+			want: []string{"[run watch] task: paused; batten running at Run-Shed; child awaiting at Code-Bouncer"},
+		},
+		{
+			name: "AHeldChildStopOfAStoppedBattenIsToldAtOnce",
+			act: func(_ *testing.T, w *watchFake) {
+				w.arbiterHolds = true
+				w.writeChild("awaiting", "Code-Bouncer")
+				w.tick(func(run *RunView) { run.State = "failed" })
+			},
+			want: []string{"[run watch] task: running; batten failed at Run-Shed; child awaiting at Code-Bouncer"},
+		},
+		{
+			name: "AnArbiterHoldThatDoesNotReadHoldsNothing",
+			act: func(_ *testing.T, w *watchFake) {
+				w.arbiterHolds, w.arbiterErr = true, errors.New("unreadable")
+				w.writeChild("awaiting", "Code-Bouncer")
+				w.tick()
+			},
+			want: []string{head + "awaiting at Code-Bouncer"},
 		},
 		{
 			name: "AFoldedRepeatOfABlockAtTheSameRowPostsASecondLine",

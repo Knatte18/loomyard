@@ -581,21 +581,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			}
 			return dobbyengine.LookupLandNotice(chain)
 		},
-		RunWatch: dobbyengine.RunWatchDeps{
-			Level: func(slug string) (string, error) {
-				chain, err := settings.taskSettingChain(slug)
-				if err != nil {
-					return "", err
-				}
-				return dobbyengine.LookupRunWatch(chain)
-			},
-			// The post carries its run's tag and no topic,
-			// so no notice replaces an unread one, and the run's teardown drops it unread.
-			Post: func(_ context.Context, slug, line string) (bool, error) {
-				stamped := autonomy.stamp(slug, line)
-				return orchcli.NotifyRunFrom(worktree, geom.Slug, dobbyProgram, creelengine.PostTags{Run: slug}, stamped)
-			},
-		},
+		RunWatch: runWatchDeps(prime, worktree, geom.Slug, settings, autonomy),
 		GateHolds: dobbyengine.GateHoldDeps{
 			Holders: dobbyGateHolders(prime),
 			TaskWorktree: func(slug string) (string, error) {

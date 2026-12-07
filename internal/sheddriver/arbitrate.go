@@ -1,6 +1,6 @@
 // arbitrate.go holds the shed driver's side of the arbiter:
 // the seam a recipe wires, the request the driver hands it, the call that acts on its verdict,
-// and the outcome line the run's parent hears once a resume is consumed.
+// and the outcome line it logs once a resume is consumed.
 
 package sheddriver
 
@@ -78,9 +78,9 @@ type ArbiterOutcome struct {
 	Notes []ArbiterNote
 }
 
-// arbiterSettledNotice is what the parent hears once the arbiter's resume is consumed:
+// arbiterSettled is what the driver logs once the arbiter's resume is consumed:
 // the awaiting stop the arbiter settled and the path of its verdict.
-type arbiterSettledNotice struct {
+type arbiterSettled struct {
 	stop        Stop
 	verdictPath string
 }
@@ -126,7 +126,7 @@ func withTacklerQuestion(question, tacklerQuestion string) string {
 // from is the tackler verdict that sent the stop on, the zero envelope when no tackler verdict did:
 // an escalate hands the arbiter its case brief, and a hand-back its verdict file.
 // A resume leaves the attempt the next step consumes;
-// at an awaiting stop it also leaves the outcome notice that step sends once it has consumed the attempt.
+// at an awaiting stop it also leaves the outcome that step logs once it has consumed the attempt.
 // A refusal or a hand-on hands back, and at an awaiting stop relays its parent notice.
 // A refusal, a failed spawn among them, also asks the parent to decide the stop.
 // The question names why the arbiter did not judge it, so the parent learns of the failure at once.
@@ -204,7 +204,7 @@ func (d *goDriver) arbitrate(ctx context.Context, stop Stop, from TacklerEnvelop
 			At: d.deps.Now(), Target: outcome.Goto, Commits: outcome.Commits,
 		})
 		if stop.Key().State == string(shedengine.StateAwaiting) {
-			d.pendingNotice = &arbiterSettledNotice{stop: stop, verdictPath: outcome.VerdictPath}
+			d.pendingSettled = &arbiterSettled{stop: stop, verdictPath: outcome.VerdictPath}
 		}
 		d.pendingAttempt = strconv.Itoa(outcome.Attempt)
 		stop.Restep = true
@@ -214,25 +214,16 @@ func (d *goDriver) arbitrate(ctx context.Context, stop Stop, from TacklerEnvelop
 	return Stop{}, true, d.handBackAs(stop, h, "the arbiter handed the stop on")
 }
 
-// noticeArbiterSettled tells the run's parent that the arbiter settled the review escalation and resumed the run,
-// so the parent hears the outcome and is asked nothing.
+// logArbiterSettled logs that the arbiter settled the review escalation and resumed the run.
+// The run's parent is told nothing: a stop the arbiter settles leaves it nothing to answer.
 // It is called once a step has consumed the arbiter's resume, and does nothing when no outcome is pending;
-// a refused resume hands back and sends no outcome line.
-// With no orch strand recorded the line is logged and posted nowhere;
-// a failed send is logged, and neither stops the driver.
-func (d *goDriver) noticeArbiterSettled() {
-	pending := d.pendingNotice
+// a refused resume hands back and logs no outcome.
+func (d *goDriver) logArbiterSettled() {
+	pending := d.pendingSettled
 	if pending == nil {
 		return
 	}
-	d.pendingNotice = nil
-	line := fmt.Sprintf("Run %s: the arbiter settled the review escalation at %s and resumed the run; verdict %s. Nothing to answer.", d.deps.RunID, pending.stop.CurrentProducer, pending.verdictPath)
-	recorded, err := d.deps.HandBack.OrchRecorded()
-	if err != nil || !recorded {
-		logger.Info("sheddriver: drive: no orch strand recorded; outcome notice posted nowhere", "run", d.deps.RunID, "notice", line, "error", err)
-		return
-	}
-	if _, err := d.deps.HandBack.Notify(pending.stop, line); err != nil {
-		logger.Warn("sheddriver: drive: outcome notice send failed", "run", d.deps.RunID, "error", err)
-	}
+	d.pendingSettled = nil
+	logger.Info("sheddriver: drive: the arbiter settled the review escalation and resumed the run",
+		"run", d.deps.RunID, "producer", pending.stop.CurrentProducer, "verdict", pending.verdictPath)
 }

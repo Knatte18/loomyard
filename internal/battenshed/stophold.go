@@ -32,10 +32,13 @@ func (p *innerRunProducer) eligibleStopHold(ctx context.Context, w *childWait, n
 	if reading.Eligible && !reading.On && p.episode.arbiterOffAt.IsZero() {
 		p.episode.arbiterOffAt = now
 	}
-	return stopHold(reading, since, now, parkAt, parkFound, p.episode.arbiterOffAt)
+	return StopHold(reading, since, now, parkAt, parkFound, p.episode.arbiterOffAt)
 }
 
-// stopHold decides whether the notice of a stop whose episode began at since is held at now.
+// StopHold decides whether the notice of a stop whose episode began at since is held at now.
+// The hold lets the arbiter settle the stop first.
+// reading is the stop's arbiter facts, and parkAt is the time of the driver's park marker when parkFound.
+// offSeen is when the arbiter was first seen off at the stop, zero for never.
 // When it is not held, it also returns the time the hold ended.
 // It decides in this order:
 // a stop that is not eligible is not held, ending at since;
@@ -48,7 +51,7 @@ func (p *innerRunProducer) eligibleStopHold(ctx context.Context, w *childWait, n
 // the backstop ends it once now reaches since plus the timeout plus noticeReportWait;
 // with an attempt, it also waits for the attempt's deadline plus noticeReportWait.
 // Every end time comes from a record or the backstop, and none is before since.
-func stopHold(reading ChildArbiterStop, since, now, parkAt time.Time, parkFound bool, offSeen time.Time) (holding bool, end time.Time) {
+func StopHold(reading ChildArbiterStop, since, now, parkAt time.Time, parkFound bool, offSeen time.Time) (holding bool, end time.Time) {
 	if !reading.Eligible {
 		return false, since
 	}

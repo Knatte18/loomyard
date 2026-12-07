@@ -36,6 +36,10 @@ type RunWatchDeps struct {
 	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
 	// posted is false with a nil error while no orch strand is recorded.
 	Post func(ctx context.Context, slug, line string) (posted bool, err error)
+	// ArbiterHolds reports whether the arbiter of the run slug holds its child's halted stop at now,
+	// so the stop is the arbiter's to settle and the orch hears nothing of it yet.
+	// A nil ArbiterHolds holds no stop.
+	ArbiterHolds func(slug string, now time.Time) (bool, error)
 }
 
 // WatchReading is what the run watch reads of one run at one tick.
@@ -173,6 +177,7 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 	if watch.Level == "" || run.Waiting {
 		return watch
 	}
+	unread := watch
 	reading, ok := d.readWatchedRun(now, run, &watch)
 	if !ok {
 		return watch
@@ -195,6 +200,11 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 			reading.ChildRead == last.ChildRead && reading.Episode == last.Episode && reading.WaitDied == last.WaitDied {
 			return watch
 		}
+	}
+	// A held stop keeps no reading, so the tick after the hold ends reads it again and tells it.
+	// A resume of the run leaves no stop to tell.
+	if d.arbiterHoldsStop(now, run.Slug, reading) {
+		return unread
 	}
 	told := reading
 	if reading.WaitDied {
@@ -257,6 +267,29 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 		reading.Since = now
 	}
 	return reading, true
+}
+
+// arbiterHoldsStop reports whether the arbiter of the run slug holds the child's stop that reading shows at now.
+// Only a stop the child's halt alone makes is asked about:
+// batten still runs, the run is neither paused, cancelling nor cancelled, and no waiting driver died.
+// A hold that does not read holds nothing, so the stop is told, and the failure is warned once per episode.
+func (d *daemon) arbiterHoldsStop(now time.Time, slug string, reading WatchReading) bool {
+	childHalted := reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone
+	if d.deps.RunWatch.ArbiterHolds == nil || !childHalted || reading.WaitDied || reading.BattenState != runStateRunning {
+		return false
+	}
+	switch runfsm.State(reading.Run) {
+	case runfsm.Paused, runfsm.Cancelling, runfsm.Cancelled:
+		return false
+	}
+	key := slug + "|watch-arbiter"
+	held, err := d.deps.RunWatch.ArbiterHolds(slug, now)
+	if err != nil {
+		d.noticeFailures.Fail(key, "dobbyengine: the arbiter's hold of the stop does not read; the run watch tells the stop", "slug", slug, "error", err)
+		return false
+	}
+	d.noticeFailures.Recover(key, "dobbyengine: the arbiter's hold of the stop reads again for the run watch", "slug", slug)
+	return held
 }
 
 // watchStop reports whether reading shows a run that stopped.

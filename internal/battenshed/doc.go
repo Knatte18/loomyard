@@ -65,6 +65,9 @@
 // A done child sends none.
 // A parked stop's notice waits for the driver's stop report.
 // That way the orch is not told "report none yet" for a stop the arbiter or tackler may settle.
+// StopHold is the rule by which a notice of an arbiter-eligible stop waits for the arbiter,
+// and the dobby's run watch holds its line about such a stop by the same rule.
+// The run watch times the stop by the episode StopEpisode reads.
 // Every wait is bounded, no delay loses a notice, and a batten restart never repeats a posted one.
 //
 // A child that halts (blocked, paused or failed) is a budget-exempt wait, not a failure of the Run-Shed row:

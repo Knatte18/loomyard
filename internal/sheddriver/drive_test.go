@@ -223,9 +223,6 @@ func TestGoDriver_Settle(t *testing.T) {
 		judgesFirstReason string
 		pauseCovered      []bool
 		orchRecorded      bool
-		// orchRecordedErr is the error OrchRecorded answers with, and notifyErr the one Notify answers with.
-		orchRecordedErr error
-		notifyErr       error
 
 		// The agent seams: what Tackler and Arbiter return, and what ConsumeTackler refuses with.
 		tacklerReturns TacklerEnvelope
@@ -280,8 +277,7 @@ func TestGoDriver_Settle(t *testing.T) {
 		wantNoEnvelope bool
 		wantParked     bool
 		wantNotifies   int
-		// wantNotice is a line Notify must have received, and wantNoNotice a substring none of its lines may hold.
-		wantNotice   string
+		// wantNoNotice is a substring none of the lines Notify received may hold.
 		wantNoNotice string
 		// wantLinesHold, when set, holds one substring per line Notify received, in order.
 		wantLinesHold []string
@@ -658,33 +654,11 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports: 2, wantParked: true, wantNotifies: 2, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "an awaiting stop the arbiter settles with a resume tells the parent the outcome once and relays no notice",
+			name:  "an awaiting stop the arbiter settles with a resume tells the parent nothing and the run finishes",
 			steps: []func(*testing.T) []byte{awaiting("review is ready"), done}, escalation: true, orchRecorded: true, arbiterReturns: arbiterOutcome("resume", 1),
 			wantCalls:   []string{"step", "arbiter:", "step:1", "commit-records"},
 			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleRestep}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter},
-			wantReports: 1, wantNotifies: 1, wantExit: ExitDone,
-			wantNotice: "Run run-1: the arbiter settled the review escalation at Review and resumed the run; verdict arbiter/1/verdict.yaml. Nothing to answer.",
-		},
-		{
-			name:  "an arbiter resume at an awaiting stop with no orch recorded sends no outcome line and the run finishes",
-			steps: []func(*testing.T) []byte{awaiting("review is ready"), done}, escalation: true, arbiterReturns: arbiterOutcome("resume", 1),
-			wantCalls:   []string{"step", "arbiter:", "step:1", "commit-records"},
-			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleRestep}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter},
 			wantReports: 1, wantNotifies: 0, wantExit: ExitDone,
-		},
-		{
-			name:  "an arbiter resume at an awaiting stop whose orch lookup fails sends no outcome line and the run finishes",
-			steps: []func(*testing.T) []byte{awaiting("review is ready"), done}, escalation: true, orchRecorded: true, orchRecordedErr: errors.New("orch record unreadable"), arbiterReturns: arbiterOutcome("resume", 1),
-			wantCalls:   []string{"step", "arbiter:", "step:1", "commit-records"},
-			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleRestep}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter},
-			wantReports: 1, wantNotifies: 0, wantExit: ExitDone,
-		},
-		{
-			name:  "an arbiter resume at an awaiting stop whose outcome send fails still finishes the run",
-			steps: []func(*testing.T) []byte{awaiting("review is ready"), done}, escalation: true, orchRecorded: true, notifyErr: errors.New("creel unreachable"), arbiterReturns: arbiterOutcome("resume", 1),
-			wantCalls:   []string{"step", "arbiter:", "step:1", "commit-records"},
-			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleRestep}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter},
-			wantReports: 1, wantNotifies: 1, wantExit: ExitDone,
 		},
 		{
 			name:  "an arbiter resume carrying a note files that note once before the run goes on",
@@ -711,19 +685,12 @@ func TestGoDriver_Settle(t *testing.T) {
 			}},
 		},
 		{
-			name:  "an arbiter resume at a blocked stop sends no outcome line",
-			steps: []func(*testing.T) []byte{blocked, done}, judgesFirst: "Build", orchRecorded: true, arbiterReturns: arbiterOutcome("resume", 1),
-			wantCalls:   []string{"step", "arbiter:", "step:1", "commit-records"},
-			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleRestep}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter},
-			wantReports: 1, wantNotifies: 0, wantExit: ExitDone,
-		},
-		{
-			name:  "an arbiter resume the step refuses hands back and sends no outcome line",
+			name:  "an arbiter resume the step refuses hands back",
 			steps: []func(*testing.T) []byte{awaiting("review is ready"), guardRefusedStep}, escalation: true, orchRecorded: true, arbiterReturns: arbiterOutcome("resume", 1),
 			wantCalls:    []string{"step", "arbiter:", "step:1"},
 			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleRestep, shedrun.SettleHandBack},
 			wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter, shedrun.SettlerParent},
-			wantReports:  2, wantParked: true, wantNotifies: 1, wantNoNotice: "Nothing to answer.", wantHandBack: true, wantExit: ExitHandBack,
+			wantReports:  2, wantParked: true, wantNotifies: 1, wantHandBack: true, wantExit: ExitHandBack,
 			wantReportHas: map[int][]string{2: {guardRefusal}},
 		},
 		{
@@ -1127,9 +1094,9 @@ func TestGoDriver_Settle(t *testing.T) {
 						notified++
 						lines = append(lines, line)
 						order = append(order, "notify")
-						return tt.notifyErr == nil, tt.notifyErr
+						return true, nil
 					},
-					OrchRecorded: func() (bool, error) { return tt.orchRecorded, tt.orchRecordedErr },
+					OrchRecorded: func() (bool, error) { return tt.orchRecorded, nil },
 					Park: func(reportPath string) error {
 						if err := os.MkdirAll(filepath.Dir(markerPath), 0o755); err != nil {
 							return err
@@ -1400,9 +1367,6 @@ func TestGoDriver_Settle(t *testing.T) {
 			}
 			if tt.wantLinesHold != nil && !slices.EqualFunc(lines, tt.wantLinesHold, strings.Contains) {
 				t.Errorf("Notify lines = %q; want them to hold %q in order", lines, tt.wantLinesHold)
-			}
-			if tt.wantNotice != "" && !slices.Contains(lines, tt.wantNotice) {
-				t.Errorf("Notify lines = %q; want one equal to %q", lines, tt.wantNotice)
 			}
 			if tt.wantNoNotice != "" {
 				for _, line := range lines {

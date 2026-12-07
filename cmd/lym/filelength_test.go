@@ -28,7 +28,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/battencli/arm.go":               1223,
 	"internal/battencli/wire.go":              1778,
 	"internal/battenshed/innerrun.go":         1275,
-	"internal/beamcli/dobbydeps.go":           1424,
+	"internal/beamcli/dobbydeps.go":           1410,
 	"internal/boardcli/cli.go":                1599,
 	"internal/boardengine/render.go":          1110,
 	"internal/boardengine/store.go":           1298,
