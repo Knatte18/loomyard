@@ -128,12 +128,15 @@ func (c *loomCLI) fmtCmd() *cobra.Command {
 formatting, in-process, with no formatter binary. The file's extension picks
 its language row, and the row's formatter kind picks the formatter: lym ships
 one for Go, its go/format form. It is the sanctioned way to fix the formatting
-internal/testkit/gofmt_test.go fails. A relative path resolves against the
-current directory. Every file is checked and formatted before any is written:
-one path that does not exist, lies outside this worktree, is of a language lym
-ships no formatter for or does not parse refuses the whole call and writes
-nothing. The envelope's "changed" lists the files it rewrote; a file already
-formatted is left untouched and unreported.
+internal/testkit/gofmt_test.go fails. It runs from the worktree's anchored
+directory, any directory below it, or anywhere in the worktree's records
+sibling, and from each it formats files of the same worktree. A relative path
+resolves against the current directory. Every file is checked and formatted
+before any is written: one path that does not exist, lies outside the
+worktree, is of a language lym ships no formatter for or does not parse
+refuses the whole call and writes nothing, and the refusal names the worktree.
+The envelope's "changed" lists the files it rewrote; a file already formatted
+is left untouched and unreported.
 
 Example:
   lym loom fmt internal/x/y.go
@@ -152,7 +155,7 @@ Example:
 
 			rewrites, refused := planFormat(langtable.Shipped(), c.env.WorktreeRoot, c.cwd, args)
 			if len(refused) > 0 {
-				clihelp.SetExit(cmd.Context(), output.ErrFields(out, `loom fmt: refused a named file; way forward: name only files inside this worktree, of a language lym ships a formatter for, that parse, then re-run "lym loom fmt"`, map[string]any{
+				clihelp.SetExit(cmd.Context(), output.ErrFields(out, fmt.Sprintf(`loom fmt: refused a named file; way forward: name only files inside the worktree %s, of a language lym ships a formatter for, that parse, then re-run "lym loom fmt"`, c.env.WorktreeRoot), map[string]any{
 					"refused": refused,
 				}))
 				return nil

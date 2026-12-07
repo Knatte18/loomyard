@@ -295,8 +295,12 @@ func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err == nil {
-		// A cwd that does not resolve is left to the verb's own resolve, which refuses it.
-		if location, resolveErr := lymcwd.Resolve(cwd); resolveErr == nil {
+		// A cwd the verb's resolver refuses is left to the verb's own resolve.
+		resolve := lymcwd.Resolve
+		if verbActsOnWorktreeFiles(cmd.Name()) {
+			resolve = lymcwd.ResolveWithin
+		}
+		if location, resolveErr := resolve(cwd); resolveErr == nil {
 			hubgeom.ReconcileBeforeLoad(location)
 		}
 	}
@@ -311,8 +315,8 @@ func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 
 	armed, err := c.arm(cwd, cmd.Name(), args)
 	if err != nil {
-		// The error arm returns from lymcwd.Resolve already says it is not a git repository.
-		// Report it as it is, so that text is not printed twice.
+		// The error arm returns from its cwd resolve is already self-describing.
+		// Report it as it is, so its text is not printed twice.
 		clihelp.Abort(ctx, c.reportArmFailure(out, cmd, args, err))
 		return nil
 	}

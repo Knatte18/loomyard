@@ -205,18 +205,36 @@ func refuseVerbOffRecipe(verb, recipe string) error {
 // arm is the entry point of loom's own subtree:
 // the `lym loom` pre-run reaches it for every verb it arms, so cwd is resolved once per invocation.
 // It resolves cwd into a *lymcwd.Location and hands it, with the raw positional args, to armAt.
+// A verb that acts on the worktree's files also accepts a cwd below the anchor or in the records sibling.
+// It keeps cwd as the caller's directory, so a relative path it is given names a file from where the caller stands.
 func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, error) {
-	location, err := lymcwd.Resolve(cwd)
+	resolve := lymcwd.Resolve
+	if verbActsOnWorktreeFiles(verb) {
+		resolve = lymcwd.ResolveWithin
+	}
+	location, err := resolve(cwd)
 	if err != nil {
-		// lymcwd.Resolve's error is already self-describing, since it is the "not a git repository" sentinel;
-		// pass it through bare rather than doubling that same text on top of it.
+		// lymcwd's resolve errors are already self-describing, the "not a git repository" sentinel among them;
+		// pass them through bare rather than doubling that same text on top of them.
 		return shedverbs.Spec{}, err
 	}
 	// Recorded before armAt so a refusal from any later arming stage finds the location set.
 	c.location = location
 	c.loomPath = true
 
-	return c.armAt(location, verb, args)
+	spec, err := c.armAt(location, verb, args)
+	if err == nil && verbActsOnWorktreeFiles(verb) {
+		c.cwd = cwd
+	}
+	return spec, err
+}
+
+// verbActsOnWorktreeFiles reports whether the named loom subcommand acts only on files of the worktree's code checkout.
+// Such a verb runs from the anchored directory, any directory below it, or anywhere in the worktree's records sibling.
+// From each it acts on the same checkout:
+// a session anchored at the records sibling reaches the code it edits without changing directory.
+func verbActsOnWorktreeFiles(name string) bool {
+	return name == "fmt" || name == "lint-comments"
 }
 
 // armAt resolves and records the addressed run-id.
@@ -235,7 +253,8 @@ func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, e
 // The seed-presence refusal runs before either wiring call has touched the filesystem,
 // so a refused verb writes nothing to disk.
 //
-// The wiring takes location.AnchorPath() as its cwd, which equals the cwd the location was resolved from.
+// The wiring takes location.AnchorPath() as its cwd.
+// Under the strict cwd gate that equals the cwd the location was resolved from.
 func (c *loomCLI) armAt(location *lymcwd.Location, verb string, args []string) (shedverbs.Spec, error) {
 	c.caller = agentname.CallerLabel(os.Getenv(agentname.StrandNameEnv))
 	if err := c.resolveRunID(location, verb, args); err != nil {

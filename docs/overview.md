@@ -89,7 +89,7 @@ the module that constructs each of those owns it.
 - `ResolveWorktree(root)` — the ungated variant.
   It serves callers that hold a worktree root rather than an acting cwd; see `docs/shared-libs/lymcwd.md`.
 - `ResolveWithin(cwd)` — accepts a cwd anywhere under the anchored directory or in the records sibling.
-  It serves a read-only verb a session runs from wherever its harness moved the cwd.
+  It serves a verb that only reads, or rewrites only files its caller names, which a session runs from wherever its harness moved the cwd.
 - `NamedWorktree(hubPath, name)` → `*Location` — the coordinates of another worktree of the hub, at that worktree's own anchor.
 
 `Location` carries `RepoName`, `HubPath`, `WorktreeName` and `AnchorRel`, plus the derived accessors `WorktreePath()` and `AnchorPath()`.
@@ -1550,6 +1550,9 @@ User-facing modules each get one `lym <module>` namespace:
   the language row whose source extensions hold the file's extension picking the formatter.
   It refuses the whole call and writes nothing.
   A named path that is missing, outside the worktree, of an extension no language row holds, of a row with no formatter, or unparsable triggers the refusal.
+  The refusal names the worktree.
+  `fmt` and `lint-comments` run from the anchored directory, any directory below it, or anywhere in the records sibling,
+  and from each they act on the same worktree's code checkout.
   A review segment's escalation to the run's parent halts the run `awaiting`, the planned hand-off state:
   it behaves like `blocked` for resume.
   It spends no bounce budget, triggers no friction reflection and raises no anomaly.

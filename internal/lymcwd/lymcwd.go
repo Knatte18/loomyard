@@ -157,7 +157,8 @@ func resolveCore(cwd string, applyGate bool) (*Location, error) {
 }
 
 // ResolveWithin builds the Location of the worktree whose anchored directory or records sibling holds cwd.
-// It serves a read-only verb that a session runs from wherever its harness has moved the working directory.
+// It serves a verb that a session runs from wherever its harness has moved the working directory.
+// Such a verb only reads, or rewrites only files its caller names.
 // An example is a directory in the records sibling, where the strict cwd gate of Resolve refuses.
 // A cwd anywhere in a records sibling resolves to the Location of the worktree that sibling belongs to.
 //

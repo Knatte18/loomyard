@@ -186,7 +186,10 @@
 // lym ships one for Go, the `go/format` form, and runs it in-process with no `gofmt` binary.
 // A path that is missing, outside the worktree, unreadable or unparseable refuses the whole call.
 // So does a path of an extension no row holds or of a row with no formatter.
-// Such a call writes nothing.
+// Such a call writes nothing, and its refusal names the worktree.
+// `fmt` and `lint-comments` run from the anchored directory, any directory below it, or anywhere in the records sibling.
+// From each they act on the same worktree's code checkout;
+// a relative path `fmt` is given resolves against the directory the caller stands in.
 // A file already formatted is left untouched and unreported.
 //
 // # Validate plan card checks

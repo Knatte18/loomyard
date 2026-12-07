@@ -39,7 +39,10 @@ answer that read no file carries a "linted" field saying so. A finding is
 a line of a // comment block that a new break leaves ending in the middle of
 a sentence, or a new or changed line whose text reaches the comment
 line-length limit; the envelope lists each as file:line: rule: text. It
-takes no arguments.
+takes no arguments. It runs from the worktree's anchored directory, any
+directory below it, or anywhere in the worktree's records sibling, and lints
+the same worktree from each, which a clean answer and a findings answer name in
+their "worktree" field.
 
 Example:
   lym loom lint-comments
@@ -64,6 +67,7 @@ Example:
 			if len(findings) > 0 {
 				clihelp.SetExit(cmd.Context(), output.ErrFields(out, "loom: comment lines wrap at a fixed column or run past the line-length limit", map[string]any{
 					"findings": renderCommentFindings(findings),
+					"worktree": c.env.WorktreeRoot,
 				}))
 				return nil
 			}

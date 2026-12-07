@@ -256,7 +256,7 @@ func TestFmtCmd(t *testing.T) {
 			if exitCode != 1 || env.OK {
 				t.Fatalf("exit code = %d, ok = %v; want 1, false", exitCode, env.OK)
 			}
-			wantEnd := `way forward: name only files inside this worktree, of a language lym ships a formatter for, that parse, then re-run "lym loom fmt"`
+			wantEnd := `way forward: name only files inside the worktree ` + dir + `, of a language lym ships a formatter for, that parse, then re-run "lym loom fmt"`
 			if !strings.HasSuffix(env.Error, wantEnd) {
 				t.Errorf("error = %q; want it to end %q", env.Error, wantEnd)
 			}

@@ -71,6 +71,9 @@ func TestLintCommentsCmd_OverARepository(t *testing.T) {
 		if want := []any{"wrapped.go:3: wrapped break: // a comment that wraps in the"}; !slices.Equal(findings, want) {
 			t.Errorf("findings = %v; want %v", findings, want)
 		}
+		if got, _ := env.Raw["worktree"].(string); got != dir {
+			t.Errorf("worktree = %q; want %q", got, dir)
+		}
 	})
 	t.Run("an overview grown past the line fails with the bytes to cut", func(t *testing.T) {
 		exitCode, env := lint("lint-pattern")
