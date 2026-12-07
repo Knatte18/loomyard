@@ -45,6 +45,32 @@ type codeEdit struct {
 
 func appendText(path, text string) codeEdit { return codeEdit{path: path, new: text} }
 
+// applyEdits applies edits to the files of the fixture copy at root.
+// Each non-empty old must occur exactly once in its file,
+// so a stale edit fails loudly instead of silently changing nothing.
+func applyEdits(t *testing.T, root string, edits []codeEdit) {
+	t.Helper()
+	for _, e := range edits {
+		full := filepath.Join(root, filepath.FromSlash(e.path))
+		data, err := os.ReadFile(full)
+		if err != nil {
+			t.Fatalf("read %q: %v", full, err)
+		}
+		text := string(data)
+		if e.old == "" {
+			text += e.new
+		} else {
+			if n := strings.Count(text, e.old); n != 1 {
+				t.Fatalf("edit of %s: %q occurs %d times; want exactly once", e.path, e.old, n)
+			}
+			text = strings.Replace(text, e.old, e.new, 1)
+		}
+		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+			t.Fatalf("write %q: %v", full, err)
+		}
+	}
+}
+
 func replaceText(path, old, new string) codeEdit { return codeEdit{path: path, old: old, new: new} }
 
 // shapeRow is one member shape class and the legs the chain runs on it; a nil leg is not run for the row.

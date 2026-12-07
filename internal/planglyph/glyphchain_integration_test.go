@@ -39,29 +39,9 @@ func newGlyphChainRepo(t *testing.T) (*deltaFixtureRepo, string) {
 }
 
 // commitEdits applies edits to the fixture repository's files, commits them and returns the commit's SHA.
-// Each non-empty old must occur exactly once in its file,
-// so a stale edit fails loudly instead of silently changing nothing.
 func (f *deltaFixtureRepo) commitEdits(edits []codeEdit) string {
 	f.t.Helper()
-	for _, e := range edits {
-		full := filepath.Join(f.root, filepath.FromSlash(e.path))
-		data, err := os.ReadFile(full)
-		if err != nil {
-			f.t.Fatalf("read %q: %v", full, err)
-		}
-		text := string(data)
-		if e.old == "" {
-			text += e.new
-		} else {
-			if n := strings.Count(text, e.old); n != 1 {
-				f.t.Fatalf("edit of %s: %q occurs %d times; want exactly once", e.path, e.old, n)
-			}
-			text = strings.Replace(text, e.old, e.new, 1)
-		}
-		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
-			f.t.Fatalf("write %q: %v", full, err)
-		}
-	}
+	applyEdits(f.t, f.root, edits)
 	f.git("add", "-A")
 	f.git("commit", "--quiet", "-m", "edit")
 	return f.git("rev-parse", "HEAD")
