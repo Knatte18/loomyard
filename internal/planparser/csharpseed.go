@@ -20,6 +20,7 @@ type CSharpSeed struct {
 // CardCSharpSeeds returns one seed per target ref of every target group of cards, in card and body order.
 // seeded reports whether the plan's language seeds C# targets at all.
 // A plan whose language row's plan kind seeds none yields nil and false, since its refs name no C# file or type.
+// A plan with no glyph alphabet seeds the files its paths name.
 // Every group type counts, a Rename group contributing both sides of each pair, and Uses is left out, since it is read rather than written.
 // A ref that names a file seeds that File.
 // A member glyph or `plan:` handle seeds each name of its owner chain, and a glyph with no owner seeds its own name as a type, since C# has no namespace-level members.

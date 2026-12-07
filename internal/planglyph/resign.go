@@ -1,4 +1,5 @@
-// resign.go names every Edit re-sign arrow's head before the plan's batched resolve and checks the accepted C# arrows against one another and against the tree:
+// resign.go names every Edit re-sign arrow's head before the plan's batched resolve.
+// It checks the accepted arrows that mint a new id against one another and against the tree:
 // the resign-head-mismatch and resign-overload-collision checks.
 
 package planglyph
@@ -15,7 +16,8 @@ import (
 )
 
 // resignName is one accepted re-sign arrow: its card, the glyph it re-signs, its declaration head, and the id quarry minted for that head.
-// The id is the target's own for a Go arrow, and differs from it by at most the parameter list for a C# arrow.
+// The id is the target's own under an alphabet whose ids hold no parameter list.
+// For a C# arrow it differs from the target by at most the parameter list.
 type resignName struct {
 	card   string
 	target glyph.Glyph
@@ -33,8 +35,8 @@ type resignArrow struct {
 
 // nameResigns names the head of every Edit re-sign arrow on plan's cards whose target ParseRef parses to a member glyph, in one batched quarry call.
 // It returns each accepted arrow, and the blocking resign-head-mismatch finding for every arrow whose head quarry cannot name, or names as a member the arrow does not re-sign.
-// A Go arrow is accepted when the minted id is its target's.
-// A C# arrow is accepted when the minted id is its target's apart from the parameter list, with both written with parentheses or both without.
+// The head is named under the owner the target's alphabet hands quarry.
+// The alphabet's code judges whether the minted id names the target.
 // An error is ErrQuarryUnavailable-wrapped, since only quarry's own call can fail.
 func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 	var arrows []resignArrow
@@ -47,10 +49,7 @@ func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 			if err != nil || g.IsSelf() {
 				continue // resign-not-member and glyph-malformed already report these.
 			}
-			decl := quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Decl: r.Decl}
-			if g.Lang == glyph.CSharp {
-				decl.Owner = csharpOwner(g, r.Decl)
-			}
+			decl := quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Owner: codeOf(g.Lang).declarationOwner(g, r.Decl), Decl: r.Decl}
 			arrows = append(arrows, resignArrow{card: c.ID(), target: g, head: r.Decl, decl: decl})
 		}
 	}
@@ -80,7 +79,7 @@ func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 			})
 			continue
 		}
-		if !resignAccepted(a.target, res) {
+		if !codeOf(a.target.Lang).resignAccepted(a.target, res) {
 			findings = append(findings, resignHeadMismatch(a.card, a.target, a.head, res))
 			continue
 		}
@@ -89,13 +88,11 @@ func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 	return names, findings, nil
 }
 
-// resignAccepted reports whether res names the member target re-signs.
-func resignAccepted(target glyph.Glyph, res quarry.NameResult) bool {
+// csharpResignAccepted reports whether res names the C# member target re-signs:
+// the minted id is target's apart from the parameter list, with both written with parentheses or both without.
+func csharpResignAccepted(target glyph.Glyph, res quarry.NameResult) bool {
 	if res.Error != "" {
 		return false
-	}
-	if target.Lang != glyph.CSharp {
-		return res.ID == target.String()
 	}
 	minted, err := planparser.ParseMintedCSharpID(res.ID)
 	return err == nil && sameMemberIgnoringParams(target, minted) && (minted.Params == nil) == (target.Params == nil)
@@ -113,10 +110,7 @@ func resignHeadMismatch(card string, target glyph.Glyph, head string, res quarry
 	if res.Error != "" {
 		answer = fmt.Sprintf("failed: %s (%s)", res.Error, res.Reason)
 	}
-	way := "write the member's new declaration head, receiver included for a method"
-	if target.Lang == glyph.CSharp {
-		way = csharpResignWay(target, head, res)
-	}
+	way := codeOf(target.Lang).resignWay(target, head, res)
 	return Finding{
 		Check:    "resign-head-mismatch",
 		Card:     card,
@@ -141,12 +135,13 @@ func csharpResignWay(target glyph.Glyph, head string, res quarry.NameResult) str
 	return "use a Rename pair for a name change, or write a head that declares the member"
 }
 
-// mintedResignIDs returns the ids of the accepted C# arrows that differ from their own target, sorted and distinct.
+// mintedResignIDs returns the ids of the accepted arrows that differ from their own target, sorted and distinct.
+// Only a C# arrow's id can differ, by its parameter list.
 // Each is a member the arrow's head would declare beside the existing ones, so it is resolved to find an overload it would collide with.
 func mintedResignIDs(names []resignName) []string {
 	var ids []string
 	for _, n := range names {
-		if n.target.Lang == glyph.CSharp && n.id != n.target.String() {
+		if n.id != n.target.String() {
 			ids = append(ids, n.id)
 		}
 	}
@@ -154,7 +149,8 @@ func mintedResignIDs(names []resignName) []string {
 	return slices.Compact(ids)
 }
 
-// resignCollisionFindings reports the blocking resign-overload-collision for each accepted C# arrow whose minted id differs from its target and collides with another declaration:
+// resignCollisionFindings reports the blocking resign-overload-collision for each accepted arrow that mints a new id.
+// It does so when that id collides with another declaration:
 // an overload that resolves found, a Create or Rename handle that binds to the same id, or another arrow's minted id on a different target.
 // A collision is attributed to the later of the two cards and its detail names the earlier one.
 // A collision is lifted when a card in the span between the two declarations, the later one included, deletes the colliding member, renames it away or re-signs it away.
@@ -192,7 +188,7 @@ func resignCollisionFindings(plan *planparser.Plan, names []resignName, answers 
 
 	var findings []Finding
 	for i, arrow := range names {
-		if arrow.target.Lang != glyph.CSharp || arrow.id == arrow.target.String() {
+		if arrow.id == arrow.target.String() {
 			continue
 		}
 		at, ok := cardIndex[arrow.card]
@@ -279,7 +275,7 @@ func cardRetires(c planparser.Card, names []resignName, id string) bool {
 // It names each arrow's head again, and resolves the minted id of every arrow that differs from its target against worktreeRoot's tree.
 // An id that does not resolve found means the card's edit does not match its arrow, which is the blocking resign-not-done finding for that card, and nothing is rewritten.
 // When every id resolves found it rewrites each old glyph to its minted id plan-wide in one plan.RewriteRefs call, so a later card naming the member by its old glyph names the minted id.
-// A plan whose language row re-signs no member, a Go arrow and an arrow whose minted id is its target do nothing.
+// A plan whose language row re-signs no member and an arrow whose minted id is its target do nothing.
 // An infrastructure error from quarry is wrapped in ErrQuarryUnavailable.
 func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]Finding, error) {
 	if !plan.ResignsMembers() {
@@ -312,7 +308,7 @@ func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot 
 	var findings []Finding
 	subs := make(map[string]string, len(minted))
 	for _, n := range names {
-		if n.target.Lang != glyph.CSharp || n.id == n.target.String() {
+		if n.id == n.target.String() {
 			continue
 		}
 		// Fail closed: only a found answer shows the card's edit declares the arrow's head.

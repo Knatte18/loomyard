@@ -28,6 +28,12 @@ func TestCardPythonSeeds(t *testing.T) {
 		{name: "a go plan seeds nothing", language: "go", cards: edit("internal/x/x.go"), unseeded: true},
 		{name: "a csharp plan seeds nothing", language: "csharp", cards: edit("NORCE.Models#Foo.Bar"), unseeded: true},
 		{
+			name:     "a plan with no glyph alphabet seeds the files its paths name",
+			language: "none",
+			cards:    edit("src/shapes/circle.py", "src/shapes/"),
+			want:     []planparser.PythonSeed{{Ref: "src/shapes/circle.py", File: "src/shapes/circle.py"}, {Ref: "src/shapes/"}},
+		},
+		{
 			name:  "a .py path seeds that file",
 			cards: edit("src/shapes/circle.py"),
 			want:  []planparser.PythonSeed{{Ref: "src/shapes/circle.py", File: "src/shapes/circle.py"}},

@@ -35,6 +35,9 @@ Rule: Code that a row cannot say as data sits behind a kind the row names.
     and `serverDependencyKinds` in `internal/farmserve`.
 - A farm kind's code spans both ends of a farm run, so it has one registry in each farm package that holds code for it.
 - A new kind is a new name in `internal/langtable` and a new entry in its concern's registry.
+- A row's glyph alphabet keys the code of the glyph checks, since quarry supplies the closed set of alphabets:
+  `alphabetCodes` in `internal/planglyph` holds one entry per alphabet, no alphabet stands in for another,
+  and a tier0 test there fails when an alphabet a row names has no entry.
 
 ## Literals
 

@@ -1,6 +1,7 @@
 // handle.go implements CanonicalizeHandles, the batched-Name boundary that turns every draft plan: handle a plan declares into its canonical plan:<expected-glyph> form.
 // A handle comes from a Create sub-bullet or from a Rename pair's computed to-side.
 // Every occurrence across the plan is rewritten on disk in one planparser.RewriteRefs pass.
+// How a declaration is derived for each glyph alphabet sits behind that alphabet's code in alphabetCodes.
 // quarry.Name is never called from a planning-loop caller and never exposed through the CLI:
 // nameDeclarations is its one call site, and CanonicalizeHandles and nameResigns, which resolvePass calls once each, are its only callers.
 
@@ -74,63 +75,107 @@ func renameSignature(signature, oldName, newName string) (string, bool) {
 }
 
 // renameDeclSource derives a Rename pair's to-side declaration from the Old side's declaration renameOldSymbol finds.
-// It takes that declaration's text (Symbol.Signature) verbatim.
-// renameSignature swaps its declared identifier (Symbol.Glyph.Name) for the bare identifier of the draft handle.
+// The code of the alphabet that declaration is written in derives it.
 // The derived Declaration's Unit is Old's resolved unit (Symbol.Glyph.Unit), never the draft handle's unit half.
-// A Rename keeps its symbol in its package, and a draft that misspells the unit is corrected by canonicalization.
+// A Rename keeps its symbol in its unit, and a draft that misspells the unit is corrected by canonicalization.
 // Only the identifier comes from the draft handle; quarry.Name computes the glyph spelling.
-// A var or const carries its whole spec as its signature, which can declare several names and which quarry.Name rejects then;
-// its declaration is derived as a one-name spec from the kind and the new identifier alone, since the declaration only feeds quarry.Name's glyph prediction.
-// An interface method's signature is its bare method spec, with no "func" and no receiver, which quarry.Name rejects;
-// the declaration is then derived as a method on the symbol's owner, "func (Owner) Spec".
-// A C# symbol takes none of those paths: its head is derived by renameCSharpHead and the declaration is the head under the old symbol's unit and owner chain.
 // It reports ok false with a rename-old-unresolved Finding when renameOldSymbol finds no declaration.
-// It does the same when the new-side handle carries no member name or Old's signature does not hold Old's identifier.
+// It does the same when none can be derived from it.
 func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRoot string, results map[string]quarry.ResolveResult) (declSource, Finding, bool) {
 	sym, finding, ok := renameOldSymbol(plan, card, oldRef, worktreeRoot, results)
 	if !ok {
 		return declSource{}, finding, false
 	}
+	decl, finding, ok := codeOf(sym.Glyph.Lang).renameDeclaration(plan, card, oldRef, newHandle, sym)
+	if !ok {
+		return declSource{}, finding, false
+	}
+	return declSource{handle: newHandle, decl: decl}, Finding{}, true
+}
 
-	if sym.Glyph.Lang == glyph.CSharp {
-		head, finding, ok := renameCSharpHead(plan, card, oldRef, newHandle, sym)
-		if !ok {
-			return declSource{}, finding, false
-		}
-		decl := quarry.Declaration{Lang: glyph.CSharp, Unit: sym.Glyph.Unit, Owner: csharpOwner(sym.Glyph, head), Decl: head}
-		return declSource{handle: newHandle, decl: decl}, Finding{}, true
+// goRenameDeclaration derives a Go Rename pair's to-side declaration from sym, the old side's declaration.
+// It takes sym's signature verbatim, with its declared identifier swapped for the new handle's.
+// A var or const carries its whole spec as its signature, which can declare several names and which quarry.Name rejects then;
+// its declaration is derived as a one-name spec from the kind and the new identifier alone, since the declaration only feeds quarry.Name's glyph prediction.
+// An interface method's signature is its bare method spec, with no "func" and no receiver, which quarry.Name rejects;
+// the declaration is then derived as a method on the symbol's owner, "func (Owner) Spec".
+// It reports ok false with a rename-old-unresolved Finding when the new handle carries no member name.
+// It does the same when sym's signature does not hold sym's identifier.
+func goRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+	identifier, finding, ok := renameIdentifier(card, newHandle)
+	if !ok {
+		return quarry.Declaration{}, finding, false
 	}
 
+	switch sym.Kind {
+	case quarry.KindVar:
+		return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Decl: "var " + identifier + " int"}, Finding{}, true
+	case quarry.KindConst:
+		return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Decl: "const " + identifier + " = 0"}, Finding{}, true
+	}
+	signature := sym.Signature
+	if goInterfaceMethod(sym) {
+		signature = "func (" + strings.Join(sym.Glyph.Owner, ".") + ") " + signature
+	}
+	decl, renamed := renameSignature(signature, sym.Glyph.Name, identifier)
+	if !renamed {
+		return quarry.Declaration{}, renameSignatureUnrenamed(card, oldRef, sym), false
+	}
+	return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Decl: decl}, Finding{}, true
+}
+
+// pythonRenameDeclaration derives a Python Rename pair's to-side declaration from sym, the old side's declaration.
+// It takes sym's def or class head verbatim, with its declared identifier swapped for the new handle's.
+// The declaration sits under sym's own unit and the classes sym sits in.
+// It reports ok false with a rename-old-unresolved Finding when the new handle carries no member name.
+// It does the same when sym's head does not hold sym's identifier.
+func pythonRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+	identifier, finding, ok := renameIdentifier(card, newHandle)
+	if !ok {
+		return quarry.Declaration{}, finding, false
+	}
+	decl, renamed := renameSignature(sym.Signature, sym.Glyph.Name, identifier)
+	if !renamed {
+		return quarry.Declaration{}, renameSignatureUnrenamed(card, oldRef, sym), false
+	}
+	return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Owner: pythonOwner(sym.Glyph, decl), Decl: decl}, Finding{}, true
+}
+
+// csharpRenameDeclaration derives a C# Rename pair's to-side declaration from sym, the old side's declaration:
+// the head renameCSharpHead derives, under sym's unit and owner chain.
+// It reports ok false with renameCSharpHead's rename-old-unresolved Finding when no head can be derived.
+func csharpRenameDeclaration(plan *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+	head, finding, ok := renameCSharpHead(plan, card, oldRef, newHandle, sym)
+	if !ok {
+		return quarry.Declaration{}, finding, false
+	}
+	return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Owner: csharpOwner(sym.Glyph, head), Decl: head}, Finding{}, true
+}
+
+// renameIdentifier returns the bare member name of a Rename pair's new side newHandle on card.
+// It reports ok false with a rename-old-unresolved Finding when the handle carries none.
+func renameIdentifier(card, newHandle string) (string, Finding, bool) {
 	identifier, ok := planparser.HandleIdentifier(newHandle)
 	if !ok {
-		return declSource{}, Finding{
+		return "", Finding{
 			Check:    "rename-old-unresolved",
 			Card:     card,
 			Detail:   fmt.Sprintf("Rename pair's new side %q carries no member name to derive a declaration from", newHandle),
 			Severity: SeverityBlocking,
 		}, false
 	}
+	return identifier, Finding{}, true
+}
 
-	switch sym.Kind {
-	case quarry.KindVar:
-		return declSource{handle: newHandle, decl: quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Decl: "var " + identifier + " int"}}, Finding{}, true
-	case quarry.KindConst:
-		return declSource{handle: newHandle, decl: quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Decl: "const " + identifier + " = 0"}}, Finding{}, true
+// renameSignatureUnrenamed is the rename-old-unresolved Finding for a Rename pair whose old side oldRef declares sym.
+// sym's signature does not hold sym's own identifier.
+func renameSignatureUnrenamed(card, oldRef string, sym quarry.Symbol) Finding {
+	return Finding{
+		Check:    "rename-old-unresolved",
+		Card:     card,
+		Detail:   fmt.Sprintf("Rename pair's old side %q declares %q, which does not appear in its own signature %q; no declaration can be derived", oldRef, sym.Glyph.Name, sym.Signature),
+		Severity: SeverityBlocking,
 	}
-	signature := sym.Signature
-	if isInterfaceMethod(sym) {
-		signature = "func (" + strings.Join(sym.Glyph.Owner, ".") + ") " + signature
-	}
-	decl, renamed := renameSignature(signature, sym.Glyph.Name, identifier)
-	if !renamed {
-		return declSource{}, Finding{
-			Check:    "rename-old-unresolved",
-			Card:     card,
-			Detail:   fmt.Sprintf("Rename pair's old side %q declares %q, which does not appear in its own signature %q; no declaration can be derived", oldRef, sym.Glyph.Name, sym.Signature),
-			Severity: SeverityBlocking,
-		}, false
-	}
-	return declSource{handle: newHandle, decl: quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Decl: decl}}, Finding{}, true
 }
 
 // renameOldSymbol returns the one declaration a Rename pair's Old side names.
@@ -235,10 +280,11 @@ func partitionedRenameOldDetail(oldRef string, candidates []constrainedCandidate
 // pair's Old side, which is glyph-shaped like any other target — so this function issues no
 // Resolve call of its own, preserving the one-batched-Resolve invariant.
 //
-// Declarations are collected from two sources, covered by the one batched Name call: every
-// planparser.CardDeclaration across every card (Unit from planparser.HandleUnit, Decl from the
-// declaration head verbatim), and every Rename pair whose New side is a handle (its declaration
-// computed via renameDeclSource, never trusted from the planner's draft spelling).
+// Declarations are collected from two sources, covered by the one batched Name call.
+// One is every planparser.CardDeclaration across every card:
+// its unit and owner come from the handle's body as createHandleGlyph parses it; Decl is the head verbatim.
+// The other is every Rename pair whose New side is a handle:
+// its declaration is computed via renameDeclSource, never trusted from the planner's draft spelling.
 //
 // Under plan.Language "none" this function returns nil findings and performs no call and no
 // rewrite.
@@ -259,22 +305,15 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 	for _, c := range plan.Cards {
 		card := c.ID()
 		for _, d := range c.Declarations {
-			unit, ok := planparser.HandleUnit(d.Handle)
-			if !ok {
+			if _, ok := planparser.HandleUnit(d.Handle); !ok {
 				continue // handle-malformed already reports this; nothing to derive.
 			}
-			lang, finding, ok := createDeclarationLanguage(plan, card, d.Handle)
+			g, finding, ok := createHandleGlyph(plan, card, d.Handle)
 			if !ok {
 				findings = append(findings, finding)
 				continue
 			}
-			declaration := quarry.Declaration{Lang: lang, Unit: unit, Decl: d.Decl}
-			if lang == glyph.CSharp {
-				// createDeclarationLanguage parsed this body as C#, so the parse here cannot fail.
-				body, _ := planparser.HandleBody(d.Handle)
-				g, _ := planparser.ParseRef(plan, body)
-				declaration = quarry.Declaration{Lang: glyph.CSharp, Unit: g.Unit, Owner: csharpOwner(g, d.Decl), Decl: d.Decl}
-			}
+			declaration := quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Owner: codeOf(g.Lang).declarationOwner(g, d.Decl), Decl: d.Decl}
 			sources = append(sources, declSource{handle: d.Handle, card: card, decl: declaration})
 		}
 		for _, p := range c.Pairs {
@@ -318,9 +357,7 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 		}
 		if res.Error != "" {
 			detail := fmt.Sprintf("handle %q failed naming its declaration %q: %s (%s)", src.handle, src.decl.Decl, res.Error, res.Reason)
-			if src.decl.Lang == glyph.CSharp && res.Reason == quarry.NameReasonInvalidContainer {
-				detail += canonicalQualifierWay(plan, src.handle, src.decl.Decl)
-			}
+			detail += codeOf(src.decl.Lang).nameFailureWay(plan, src.handle, src.decl.Decl, res)
 			findings = append(findings, Finding{
 				Check:    "handle-name-failed",
 				Card:     src.card,
@@ -391,23 +428,41 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 	return findings, true, nil
 }
 
-// createDeclarationLanguage returns the language a Create declaration's handle is named in: the Lang of ParseRef over the handle's body.
-// A body ParseRef rejects keeps the language of its parse error, so a Go draft still reaches quarry.Name and is answered there.
-// A body rejected as C# comes back as the blocking handle-name-failed finding with ok false, since it names no declaration quarry could be asked about.
-func createDeclarationLanguage(plan *planparser.Plan, card, handle string) (glyph.Language, Finding, bool) {
+// csharpNameFailureWay is the way forward a handle-name-failed finding adds for a C# head res failed to name:
+// the canonical spelling of an explicit-interface qualifier quarry rejected as no valid container, or nothing.
+func csharpNameFailureWay(plan *planparser.Plan, handle, head string, res quarry.NameResult) string {
+	if res.Reason != quarry.NameReasonInvalidContainer {
+		return ""
+	}
+	return canonicalQualifierWay(plan, handle, head)
+}
+
+// createHandleGlyph returns the member glyph a Create declaration's handle on card names:
+// the handle's body as ParseRef parses it in the plan's alphabet.
+// The declaration is named under that glyph's language, unit and owner.
+// A body the alphabet rejects is still named when the alphabet's code names rejected bodies:
+// the glyph is then the handle's unit alone under the parse error's language, and quarry.Name answers the draft.
+// Under any other alphabet it comes back as the blocking handle-name-failed finding with ok false.
+// Such a body names no declaration quarry could be asked about.
+func createHandleGlyph(plan *planparser.Plan, card, handle string) (glyph.Glyph, Finding, bool) {
 	body, _ := planparser.HandleBody(handle)
 	g, err := planparser.ParseRef(plan, body)
 	if err == nil {
-		return g.Lang, Finding{}, true
+		return g, Finding{}, true
 	}
 	var parseErr *glyph.ParseError
-	if !errors.As(err, &parseErr) || parseErr.Lang != glyph.CSharp {
-		return glyph.Go, Finding{}, true
+	if !errors.As(err, &parseErr) {
+		panic(fmt.Sprintf("planglyph: ParseRef(%q) under a glyph alphabet failed with no glyph parse error: %v", body, err))
 	}
-	return "", Finding{
+	code := codeOf(parseErr.Lang)
+	if code.namesRejectedBodies {
+		unit, _ := planparser.HandleUnit(handle)
+		return glyph.Glyph{Lang: parseErr.Lang, Unit: unit}, Finding{}, true
+	}
+	return glyph.Glyph{}, Finding{
 		Check:    "handle-name-failed",
 		Card:     card,
-		Detail:   fmt.Sprintf("handle %q is not a C# glyph: %s; spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types", handle, err),
+		Detail:   fmt.Sprintf("handle %q is not a %s glyph: %s; %s", handle, code.displayName, err, code.rejectedBodyWay),
 		Severity: SeverityBlocking,
 	}, false
 }

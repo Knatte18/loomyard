@@ -19,6 +19,11 @@
 // It is returned alongside whatever pure findings were already collected.
 // Degrading to format-only validation would let a plan look validated when it was not.
 //
+// Where its handling of a plan differs by glyph alphabet, it runs the code that alphabet's entry in alphabetCodes holds;
+// no alphabet stands in for another.
+// A plan whose language has no glyph alphabet runs none of the resolve-backed passes.
+// Its cards name files by path alone.
+//
 // The finding types and ErrQuarryUnavailable are declared in internal/planindex, which links no tree-sitter;
 // this package aliases them, so errors.Is matches under either name.
 // NewSlottedIndex returns the real planindex.Index.

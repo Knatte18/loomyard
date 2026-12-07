@@ -45,6 +45,12 @@ func TestCardCSharpSeeds(t *testing.T) {
 			unseeded: true,
 		},
 		{
+			name:  "a plan with no glyph alphabet seeds the files its paths name",
+			plan:  &planparser.Plan{Language: "none"},
+			cards: []planparser.Card{{Number: 1, TargetGroups: []planparser.TargetGroup{group(planparser.CardTypeEdit, "src/Models/Circle.cs", "src/Models")}}},
+			want:  []planparser.CSharpSeed{{Ref: "src/Models/Circle.cs", File: "src/Models/Circle.cs"}, {Ref: "src/Models"}},
+		},
+		{
 			name:  "a .cs path seeds that file",
 			cards: []planparser.Card{{Number: 1, TargetGroups: []planparser.TargetGroup{group(planparser.CardTypeEdit, "src/Models/Circle.cs")}}},
 			want:  []planparser.CSharpSeed{{Ref: "src/Models/Circle.cs", File: "src/Models/Circle.cs"}},

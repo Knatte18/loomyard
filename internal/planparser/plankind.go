@@ -20,7 +20,8 @@ type planKind struct {
 
 // planKinds maps each plan kind to its code.
 var planKinds = map[langtable.PlanKind]planKind{
-	langtable.PlanNone:   {},
+	// A plan of the none kind names files by path alone, and those files seed a C# or Python test scoper.
+	langtable.PlanNone:   {seedsCSharp: true, seedsPython: true},
 	langtable.PlanGo:     {goToolchain: true},
 	langtable.PlanCSharp: {resignsMembers: true, seedsCSharp: true},
 	langtable.PlanPython: {seedsPython: true},

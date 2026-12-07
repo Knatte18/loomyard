@@ -134,6 +134,7 @@
 // Those checks leave plans of every other kind alone.
 // Plan.ResignsMembers is true under a row of the csharp plan kind, whose re-signed members get minted glyphs.
 // A plan of the python kind runs no check of its own; its kind seeds a Python test scoper from its cards.
+// A plan of the none kind runs no glyph check, and the files its cards name by path seed a C# or Python test scoper.
 //
 // plan-language-mismatch refuses a plan whose Targets name only files of another row with a glyph alphabet;
 // a member glyph, a `plan:` handle or an extensionless self glyph lifts the refusal.

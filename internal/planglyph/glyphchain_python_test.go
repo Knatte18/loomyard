@@ -45,8 +45,6 @@ func TestGlyphChain_Python(t *testing.T) {
 			// doneChecks is the exact finding set DoneChecks reports over every card once build is applied.
 			// DoneChecks runs when either field is set.
 			doneChecks []findingKey
-			// gap names a known defect the row's assertions record rather than fix.
-			gap string
 		}{
 			{
 				name:  "a module function, a method, a property and a nested class resolve found",
@@ -94,12 +92,10 @@ func TestGlyphChain_Python(t *testing.T) {
 				doneChecks: []findingKey{{"create-not-done", "1-card1", SeverityBlocking}},
 			},
 			{
-				name:       "a Create handle of a method canonicalizes to a module function and fails its done-check once built",
-				cards:      []string{createCard(&createLeg{draft: "plan:shapes.circle#Circle.draft", head: "def perimeter(self):"})},
-				canonical:  "plan:shapes.circle#perimeter",
-				build:      []codeEdit{replaceText(circleFile, "    class Style:", "    def perimeter(self):\n        return 2 * self._radius\n\n    class Style:")},
-				doneChecks: []findingKey{{"create-not-done", "1-card1", SeverityBlocking}},
-				gap:        "a Python Create head is named with no owner, so a method's handle drops its class",
+				name:      "a Create handle of a method canonicalizes to a method of its class and passes its done-check once built",
+				cards:     []string{createCard(&createLeg{draft: "plan:shapes.circle#Circle.draft", head: "def perimeter(self):"})},
+				canonical: "plan:shapes.circle#Circle.perimeter",
+				build:     []codeEdit{replaceText(circleFile, "    class Style:", "    def perimeter(self):\n        return 2 * self._radius\n\n    class Style:")},
 			},
 			{
 				name:         "a Create of a name the module already declares is create-already-exists",
@@ -108,11 +104,10 @@ func TestGlyphChain_Python(t *testing.T) {
 				dispatch:     []findingKey{{"create-already-exists", "1-card1", SeverityBlocking}},
 			},
 			{
-				name:         "a Create handle body the Python alphabet rejects is handle-name-failed and create-new-unit",
+				name:         "a Create handle body the Python alphabet rejects is handle-name-failed and resolves nothing",
 				cards:        []string{createCard(&createLeg{draft: "plan:shapes.circle#Circle.draw(int)", head: "def draw(self, count):"})},
-				planFindings: []findingKey{{"create-new-unit", "1-card1", SeverityInformational}, {"handle-name-failed", "1-card1", SeverityBlocking}},
-				dispatch:     []findingKey{{"create-new-unit", "1-card1", SeverityInformational}, {"handle-name-failed", "1-card1", SeverityBlocking}},
-				gap:          "a handle body the Python alphabet rejects is named as Go, so its unit reads as a missing Go directory",
+				planFindings: []findingKey{{"handle-name-failed", "1-card1", SeverityBlocking}},
+				dispatch:     []findingKey{{"handle-name-failed", "1-card1", SeverityBlocking}},
 			},
 			{
 				name:      "a module function renames to the canonical handle and passes its done-check once renamed",
@@ -132,12 +127,11 @@ func TestGlyphChain_Python(t *testing.T) {
 				},
 			},
 			{
-				name:         "a method rename is handle-name-failed at both gates",
-				cards:        []string{renameCard("shapes.circle#Circle.scale", "plan:shapes.circle#Circle.resize")},
-				sections:     []plankit.Section{renameMechanic},
-				planFindings: []findingKey{{"handle-name-failed", "1-card1", SeverityBlocking}},
-				dispatch:     []findingKey{{"handle-name-failed", "1-card1", SeverityBlocking}},
-				gap:          "a Python method reads as a Go interface method, so its rename head gets a Go receiver quarry cannot name",
+				name:      "a method renames to the canonical handle in its class and passes its done-check once renamed",
+				cards:     []string{renameCard("shapes.circle#Circle.scale", "plan:shapes.circle#resize")},
+				sections:  []plankit.Section{renameMechanic},
+				canonical: "plan:shapes.circle#Circle.resize",
+				build:     []codeEdit{replaceText(circleFile, "def scale(self, by):", "def resize(self, by):")},
 			},
 			{
 				name:      "a class renames to the canonical handle",
@@ -160,19 +154,19 @@ func TestGlyphChain_Python(t *testing.T) {
 				cards: []string{resignCard(resignLeg{"shapes.circle#area", "def area(radius, scale):"})},
 			},
 			{
-				name:         "a method re-signed with an arrow is resign-head-mismatch, and resign-interface-method at the plan gate",
-				cards:        []string{resignCard(resignLeg{"shapes.circle#Circle.scale", "def scale(self, by, about):"})},
-				planFindings: []findingKey{{"resign-head-mismatch", "1-card1", SeverityBlocking}, {"resign-interface-method", "1-card1", SeverityBlocking}},
+				name:  "a method re-signed with an arrow validates clean",
+				cards: []string{resignCard(resignLeg{"shapes.circle#Circle.scale", "def scale(self, by, about):"})},
+			},
+			{
+				name:         "a method re-signed with a head that renames it is resign-head-mismatch at both gates",
+				cards:        []string{resignCard(resignLeg{"shapes.circle#Circle.scale", "def resize(self, by):"})},
+				planFindings: []findingKey{{"resign-head-mismatch", "1-card1", SeverityBlocking}},
 				dispatch:     []findingKey{{"resign-head-mismatch", "1-card1", SeverityBlocking}},
-				gap:          "a Python re-sign head is named with no owner, and a Python method reads as a Go interface method",
 			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				if tt.gap != "" {
-					t.Logf("known gap: %s", tt.gap)
-				}
 				root := copyPythonChainFixture(t)
 				writeFixtureFiles(t, root, tt.files)
 				dir, plan := writeLanguagePlan(t, "python", tt.cards, tt.sections...)
