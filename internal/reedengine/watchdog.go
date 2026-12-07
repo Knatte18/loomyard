@@ -30,7 +30,7 @@ func watchdogOption(raw string) (bool, error) {
 
 // DiscoverSignalFileName is the name of the discover signal file inside the hub scratch directory.
 // A cold session boot touches the file, and the engine writes the stop marker into it when it shuts the server down.
-// The watchdog daemon's discovery loop wakes on it.
+// The watchdog daemon's discovery loop and its bar push wake on it.
 const DiscoverSignalFileName = "reed-discover.signal"
 
 // DiscoverStopMarker is the fixed content of the discover signal file that asks the watchdog daemon to stop.

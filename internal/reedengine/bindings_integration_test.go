@@ -48,8 +48,7 @@ type bindingsFixture struct {
 }
 
 // recorderScript returns the shell script the fixture's executable runs.
-// The bar's state jobs also run it at every redraw, and it records nothing for those.
-// The jobs are `slack bar`, `beam autonomy-bar` and `fabric sync-status`.
+// It records nothing for a `slack`, `orch`, `fabric` or `beam` verb.
 // Otherwise it records one per line: its working directory, whether the strand name variables are set, and its arguments.
 // A `reed button` call then exits 3, so a click on a button shows whether a failing verb opens view mode.
 func recorderScript(recordPath string) string {

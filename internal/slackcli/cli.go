@@ -96,7 +96,7 @@ type slackCLI struct {
 	// worktreeOrch returns the creel name of the orch that runs in the verb's worktree and has a slack button:
 	// the hub's own orch in the prime and a beam's orch in a beam, and the empty string in any other worktree.
 	worktreeOrch func() (string, error)
-	// machine returns the paths of the machine's own Slack files, which `bar` reads with no hub.
+	// machine returns the paths of the machine's own Slack files, which the status bar's state line reads with no hub.
 	machine func() (slackengine.MachinePaths, error)
 	// orchAutonomous reports whether the autonomy of the orch that runs in the verb's worktree is halts or full.
 	// It is read at each call.
@@ -109,6 +109,9 @@ type slackCLI struct {
 	// showToggle redraws the clicking client's status bar, showing message on it first when message is not empty.
 	// It needs no hub, so it is set before any wiring and serves a toggle whose wiring failed.
 	showToggle func(tmuxPath, socketPath, client, message string)
+	// requestBarRefresh asks reed's watchdog for the hub at hubPath to push the status bars' state at once.
+	// It needs no hub wiring, so it is set before any wiring.
+	requestBarRefresh func(hubPath string)
 	// ensure starts the relay when it is down, for the hub's prime.
 	// It reports whether the relay started or was already live.
 	ensure func(geom slackengine.Geometry) (slackengine.StartOutcome, error)
@@ -163,7 +166,7 @@ bar shows the orch's button and the presence as its slack and away toggles.`,
 		RunE: clihelp.GroupRunE,
 	}
 	slack.AddCommand(c.loginCmd(), c.setupCmd(), c.startCmd(), c.stopCmd(), c.awayCmd(), c.backCmd(), c.statusCmd(), c.relayCmd(),
-		c.hookCmd(), c.barCmd(), c.toggleCmd())
+		c.hookCmd(), c.toggleCmd())
 	// Slack reads no stencils, and the relay is a long-lived process that must never commit seed writes into the hub.
 	for _, cmd := range append([]*cobra.Command{slack}, slack.Commands()...) {
 		if cmd.Annotations == nil {
@@ -175,8 +178,8 @@ bar shows the orch's button and the presence as its slack and away toggles.`,
 }
 
 // worktreeFreeVerbs are the verbs that resolve no worktree:
-// relay runs from the hub directory, and bar from wherever reed's status bar runs it.
-var worktreeFreeVerbs = []string{relayVerb, barVerb}
+// relay runs from the hub directory.
+var worktreeFreeVerbs = []string{relayVerb}
 
 // preRun fills the seams the verb about to run reads.
 // A verb of a hub first resolves the worktree it runs in; a verb of worktreeFreeVerbs resolves none.

@@ -30,7 +30,7 @@ func rowFragment(index int, label string) string {
 const buttonRowSpecSlot = 16
 
 // TestPinButtonRowLocked pins the five options one render sets, for each shape of button context.
-// The orch directory is the session's anchor for a prime or a beam and empty for a task.
+// The orch directory is the session's anchor for a prime or a beam, with or without buttons, and empty for a task.
 // It reads Warns through logcapture, whose output is process-global, so it does not call t.Parallel.
 func TestPinButtonRowLocked(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -84,6 +84,11 @@ func TestPinButtonRowLocked(t *testing.T) {
 			beamErr:       errors.New("beam lookup failed"),
 			wantBeamCalls: 1,
 			wantWarns:     []string{"beam lookup failed"},
+		},
+		{
+			name:    "PrimeWithoutEntriesStillPinsItsDirectories",
+			place:   ButtonPlacePrime,
+			buttons: "buttons:\n",
 		},
 		{
 			name:    "PrimeTakesReedFirstThenMachineAndNeverAsksForTheBeam",
@@ -265,16 +270,18 @@ func TestPinButtonRowLocked(t *testing.T) {
 
 			wantSpec := buttonSpec{}
 			wantSpecJSON, wantDirWord, wantOrchDirWord := "", "", ""
+			if !tt.nilClosure && tt.closureErr == nil && tt.place != ButtonPlaceTask {
+				wantOrchDirWord = posix.Quote(e.geom.AnchorPath)
+				wantDirWord = wantOrchDirWord
+			}
 			if len(tt.wantEntries) > 0 {
 				dir := tt.wantDir
 				if dir == "ANCHOR" {
 					dir = e.geom.AnchorPath
 				}
-				orchDir := e.geom.AnchorPath
 				if tt.place == ButtonPlaceTask {
-					orchDir = ""
+					wantOrchDirWord = posix.Quote("")
 				}
-				wantOrchDirWord = posix.Quote(orchDir)
 				wantSpec = buttonSpec{Shell: shPath, Flag: posix.CommandFlag(), Dir: dir, Entries: tt.wantEntries}
 				wantSpecJSON = "decoded below"
 				wantDirWord = posix.Quote(dir)

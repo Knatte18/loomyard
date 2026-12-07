@@ -1,5 +1,5 @@
-// toggle.go implements the hidden verbs behind reed's two Slack toggles:
-// `bar`, which prints the Slack state the toggles draw, and `toggle`, which a click on one of them runs.
+// toggle.go implements the Slack state line reed's status bar draws for its two Slack toggles,
+// and the hidden `toggle` verb a click on one of them runs.
 
 package slackcli
 
@@ -17,8 +17,6 @@ import (
 )
 
 const (
-	// barVerb is the name of the hidden verb reed's status bar runs for the toggles' state.
-	barVerb = "bar"
 	// toggleVerb is the name of the hidden verb a click on one of reed's Slack toggles runs.
 	toggleVerb = "toggle"
 	// toggleSocketFlag, toggleTmuxFlag and toggleClientFlag name the flags of `toggle` that name the clicked bar:
@@ -33,35 +31,21 @@ const (
 	awayToggleOff = "away-off"
 )
 
-// barCmd returns the hidden `slack bar` verb.
-func (c *slackCLI) barCmd() *cobra.Command {
-	var dir string
-	cmd := &cobra.Command{
-		Use:         barVerb,
-		Short:       "print the Slack state for reed's slack and away toggles",
-		Hidden:      true,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `bar prints the Slack state on one line for reed's status bar. When --dir
-names the worktree of an orch that has a slack button, the prime's or a beam's,
-it first prints slack-on while that orch's button is on and slack-off
-otherwise; for any other directory it prints no slack word, so the bar draws no
-slack button there. It then prints away-on while the machine's presence is
-slack and away-off otherwise. A state it cannot read prints as off. reed's
-status bar runs it at each redraw.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), c.barLine(dir))
-			return nil
-		},
-	}
-	cmd.Flags().StringVar(&dir, "dir", "", "directory of the orch whose slack button the bar shows, empty for a session with no such orch")
-	return cmd
+// BarLine returns the Slack state line reed's status bar draws for the session whose orch runs in the worktree at dir.
+// When that orch has a slack button, as the prime's and a beam's have, the line starts with the slack word.
+// The slack word is lit while the orch's button is on and unlit otherwise.
+// The away word follows, lit while the machine's presence is slack.
+// An empty dir, as a task's session has, or a directory with no such orch gives the away word alone.
+// A state that cannot be read reads as off.
+// Reed's watchdog computes it and pushes it into the bar, so a redraw starts no process.
+func BarLine(dir string) string {
+	c := productionCLI()
+	// A nil location wires only the machine's paths, and that wiring has no failing step.
+	_ = c.wire(c, nil)
+	return c.barLine(dir)
 }
 
-// barLine returns the state line `bar` prints.
+// barLine returns the state line of the session whose orch runs in dir.
 // It holds the slack word of the orch that runs in dir, when it has a button, then the away word.
 // Each word is lit while its state is on.
 // A state that cannot be read prints as off.
@@ -126,7 +110,8 @@ changes the presence.
 toggle away sets the presence to terminal while it is slack, as back does, and
 otherwise does what away does.
 
-It then redraws the clicking client's status bar on the server at --socket.
+It then asks reed's watchdog to push the new state into the bars at once,
+and redraws the clicking client's status bar on the server at --socket.
 The click discards what the verb prints, so a toggle that failed, or a refusal
 before it started such as a directory that is no worktree, is shown on that bar
 first. A click run in a lym worktree also writes the refusal to that worktree's
@@ -149,7 +134,9 @@ trace log.`,
 	return cmd
 }
 
-// reportToggle ends a click on the named Slack toggle by redrawing the status bar of the client that cmd's flags name.
+// reportToggle ends a click on the named Slack toggle.
+// When the hub is known, it asks reed's watchdog to push the new state into the bars.
+// It then redraws the status bar of the client that cmd's flags name.
 // When err is not nil it first shows err on that bar and logs it at Warn.
 // The click line discards the verb's output.
 // The bar, and the trace log in a lym worktree, are therefore the only places a failed click shows.
@@ -158,6 +145,9 @@ func (c *slackCLI) reportToggle(cmd *cobra.Command, toggle string, err error) {
 	if err != nil {
 		message = "lym: " + err.Error()
 		logger.Warn("slack: a click on a Slack toggle failed", "toggle", toggle, "err", err)
+	}
+	if c.geom.HubPath != "" {
+		c.requestBarRefresh(c.geom.HubPath)
 	}
 	// Each flag is declared as a string on the toggle verb, so reading it cannot fail.
 	tmuxPath, _ := cmd.Flags().GetString(toggleTmuxFlag)

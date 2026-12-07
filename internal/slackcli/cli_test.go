@@ -209,6 +209,8 @@ type harness struct {
 	builtFor  []string
 	// redraws records each status-bar redraw the toggle verb asked for.
 	redraws []toggleRedraw
+	// refreshRequests records the hub path of each push of the bars' state the toggle verb asked reed's watchdog for.
+	refreshRequests []string
 	// calls logs the seams the verb reached, in order; stopPID and presenceAtAwait are what the stop and await seams saw.
 	calls           []string
 	stopPID         int
@@ -327,6 +329,7 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 		showToggle: func(tmuxPath, socketPath, client, message string) {
 			h.redraws = append(h.redraws, toggleRedraw{tmuxPath: tmuxPath, socketPath: socketPath, client: client, message: message})
 		},
+		requestBarRefresh: func(hubPath string) { h.refreshRequests = append(h.refreshRequests, hubPath) },
 		ensure: func(slackengine.Geometry) (slackengine.StartOutcome, error) {
 			h.calls = append(h.calls, "ensure")
 			if h.ensureOutcome != "" {
@@ -1121,7 +1124,7 @@ func TestSlackCLI(t *testing.T) {
 		})
 	})
 
-	t.Run("PreRunResolvesNoWorktreeForTheRelayAndBarButDoesForEveryOtherVerb", func(t *testing.T) {
+	t.Run("PreRunResolvesNoWorktreeForTheRelayButDoesForEveryOtherVerb", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t, nil)
 		h.installPreRun = true
@@ -1133,17 +1136,13 @@ func TestSlackCLI(t *testing.T) {
 			t.Errorf("relay resolved a worktree %d times; want none", h.resolveCalls)
 		}
 
-		if code, _ := h.runRaw("", "bar"); code != 0 || h.resolveCalls != 0 {
-			t.Errorf("bar = exit %d with %d worktree resolves; want exit 0 and none", code, h.resolveCalls)
-		}
-
 		code, env = h.run("", "status")
 		wantRefused(t, code, env, "no worktree")
 		if h.resolveCalls != 1 {
 			t.Errorf("resolver calls = %d; want one, for status alone", h.resolveCalls)
 		}
-		if diff := cmp.Diff([]bool{true, true}, h.wired); diff != "" {
-			t.Errorf("wiring nil-location calls mismatch (-want +got), only the relay and bar wired:\n%s", diff)
+		if diff := cmp.Diff([]bool{true}, h.wired); diff != "" {
+			t.Errorf("wiring nil-location calls mismatch (-want +got), only the relay wired:\n%s", diff)
 		}
 	})
 }

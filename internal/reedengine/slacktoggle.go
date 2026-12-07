@@ -13,9 +13,9 @@ import (
 // tmux's default display-time is under a second, too short to read a refusal off the bar.
 const toggleMessageMillis = "10000"
 
-// ShowToggleOutcome redraws the status bar of the clicking client on the tmux server at socketPath,
-// so the toggle's state job runs again and the new state shows at once.
+// ShowToggleOutcome redraws the status bar of the clicking client on the tmux server at socketPath.
 // It first shows message on that client for toggleMessageMillis when message is not empty.
+// The toggle's new state reaches the bar when the hub's watchdog pushes it, which RequestBarRefresh asks for.
 // It reads nothing of reed's, and a failed tmux call is logged at Debug and never returned.
 func ShowToggleOutcome(tmuxPath, socketPath, client, message string) {
 	cmd := newTmuxCmdForSocketPath(tmuxPath, socketPath)

@@ -41,23 +41,23 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 // TestStatusFormatActions_TogglesFollowTheFollowButton pins line 3's slack toggle, RC button and away toggle.
 // They come after the follow button and before the action row.
 // Each is a user range with its own label.
-// The slack and away toggles light green only on their own word of the Slack state job's output.
+// The slack and away toggles light green only on their own word of the session's pushed Slack state line.
 // The slack toggle is drawn only while the Slack state line holds slack-on or slack-off.
 // A line with neither word, such as a bare away-on, draws no slack toggle.
-// The RC button runs no state job.
+// The RC button reads no state line.
 // It is drawn while the active pane carries a strand name and the click line is pinned.
 // It also needs the session to carry the button directory.
 // It lights green while the active pane carries the RC pane option.
 // The away toggle is always drawn.
-// The autonomy toggle follows the away toggle and reads its own state job.
-// It is drawn only while that job prints an autonomy word, and it shows the level as its label:
+// The autonomy toggle follows the away toggle and reads its own pushed state line.
+// It is drawn only while that line holds an autonomy word, and it shows the level as its label:
 // lit red at full, green at halts and unlit at off.
 func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const slackJob = "#(#{E:@lym_slack_state_command})"
-	const autonomyJob = "#(#{E:@lym_autonomy_state_command})"
+	const slackJob = "#{@lym_slack_state}"
+	const autonomyJob = "#{@lym_autonomy_state}"
 	const litStyle = "bg=green fg=black bold,"
 	const rcShownWhen = "#{?#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}},"
 	const autonomyFull = "#{m:*autonomy-full*," + autonomyJob + "}"
@@ -113,6 +113,18 @@ func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 				t.Errorf("%s toggle = %q, want it to end with the label %q", tt.name, tt.segment, wantLabel)
 			}
 		})
+	}
+}
+
+// TestStatusFormats_RunNoJob pins that no line of the status bar runs a #() job.
+// tmux starts a job's process at each redraw of each client, so the bar draws only options the watchdog pushes.
+func TestStatusFormats_RunNoJob(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	for _, argv := range statusFormatPinArgvs() {
+		if option, value := argv[2], argv[3]; strings.Contains(value, "#(") {
+			t.Errorf("%s = %q; want no #() job in it", option, value)
+		}
 	}
 }
 

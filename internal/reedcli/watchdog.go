@@ -203,11 +203,26 @@ func sessionsAreIdle(names []string, err error) bool {
 // running counts those goroutines down to zero as each returns.
 //
 // repairsNames is false for a `watchdog: off` worktree, which runs no name-repair loop but still has its OOM watch.
+// orchDir is the worktree's anchor for the session of the prime or a beam, whose orch the bar's toggles show.
+// It is empty for a task's session.
+// rereadOrchDir reads orchDir again, and is non-nil only while the session's button place has not been read.
 type watchedSession struct {
-	eng          *reedengine.Engine
-	cancel       context.CancelFunc
-	running      *sync.WaitGroup
-	repairsNames bool
+	eng           *reedengine.Engine
+	cancel        context.CancelFunc
+	running       *sync.WaitGroup
+	repairsNames  bool
+	orchDir       string
+	rereadOrchDir func() (string, error)
+}
+
+// readOrchDir reads the button place of the session with geometry geom and returns the directory of its orch:
+// the worktree's anchor for the prime and a beam, and empty for a task.
+func readOrchDir(geom reedengine.Geometry) (string, error) {
+	buttons, err := geom.Buttons()
+	if err != nil || buttons.Place == reedengine.ButtonPlaceTask {
+		return "", err
+	}
+	return geom.AnchorPath, nil
 }
 
 // planSessionDiff compares one discovery cycle's live session names against the daemon's known set.
@@ -322,6 +337,8 @@ func resolveWatchedSession(hub, sessionName string) (*lymcwd.Location, error) {
 // enterSession builds the watchedSession entry for a newly-appeared live tmux session name.
 // It starts the session's OOM watch, paced by timing.
 // It also starts the name-repair goroutine, unless the worktree's own config says watchdog: off.
+// It reads the session's button place, to know whether the session has an orch for the bar's toggles;
+// a place that cannot be read is logged at Warn and leaves the session with none until a later read succeeds.
 //
 // The config loads leniently on purpose: a worktree with no _lym still resolves the embedded template.
 // The daemon therefore watches that worktree instead of refusing it.
@@ -352,6 +369,13 @@ func enterSession(hub, tmuxPath, sessionName string, timing watchdogTiming) (wat
 	cfg.Tmux = tmuxPath
 	eng := reedengine.New(cfg, geom, shuttleengines.EnvScrub())
 
+	var rereadOrchDir func() (string, error)
+	orchDir, err := readOrchDir(geom)
+	if err != nil {
+		logger.Warn("reed: watchdog could not read the session's button place, showing no orch toggles until it can", "session", sessionName, "err", err)
+		rereadOrchDir = func() (string, error) { return readOrchDir(geom) }
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	running := &sync.WaitGroup{}
 	running.Go(func() {
@@ -363,7 +387,7 @@ func enterSession(hub, tmuxPath, sessionName string, timing watchdogTiming) (wat
 	// only value this needs to recognize here is the "off" spelling itself — every other value,
 	// valid or not, behaves as enabled, failing safe toward watching for a value it cannot parse.
 	if strings.EqualFold(strings.TrimSpace(cfg.Watchdog), "off") {
-		return watchedSession{eng: eng, cancel: cancel, running: running}, nil
+		return watchedSession{eng: eng, cancel: cancel, running: running, orchDir: orchDir, rereadOrchDir: rereadOrchDir}, nil
 	}
 
 	running.Go(func() {
@@ -371,7 +395,7 @@ func enterSession(hub, tmuxPath, sessionName string, timing watchdogTiming) (wat
 			logger.Debug("reed: watchdog's name repair loop returned", "session", sessionName, "err", err)
 		}
 	})
-	return watchedSession{eng: eng, cancel: cancel, running: running, repairsNames: true}, nil
+	return watchedSession{eng: eng, cancel: cancel, running: running, repairsNames: true, orchDir: orchDir, rereadOrchDir: rereadOrchDir}, nil
 }
 
 // dispatchReap starts the one off-loop goroutine that reaps sessionName, registering it with wg and
@@ -440,7 +464,8 @@ func dispatchReap(wg *sync.WaitGroup, done chan<- string, hub, tmuxPath, shellPa
 //  5. For each name to reap, cancel and remove its known entry.
 //     That stops the goroutine polling a session about to be killed.
 //     Mark the name in-flight, log the reap at Warn naming hub and session, and dispatch the reap off-loop.
-//  6. Diff the remaining names, not the full listing, against the known entries, then enter each appeared session
+//  6. Read again the button place of each known session whose read has failed so far.
+//  7. Diff the remaining names, not the full listing, against the known entries, then enter each appeared session
 //     and tear down each departed one.
 //     The remaining names exclude this cycle's reaps and every name still in-flight from an earlier cycle.
 //     That exclusion is load-bearing: a session under reap that tmux still lists would otherwise read as appeared,
@@ -468,7 +493,11 @@ func dispatchReap(wg *sync.WaitGroup, done chan<- string, hub, tmuxPath, shellPa
 // replaced, when non-nil, is called once on each timer wake, after the session listing.
 // A true answer returns through the deferred teardown.
 // It adds no wakeup of its own and never runs on a discover-signal wake.
-func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timing watchdogTiming, open reedengine.FileWatchOpener, list func(tmuxPath, socketKey string) ([]string, error), replaced func() bool) error {
+//
+// bar, when non-nil, runs the bar push in its own goroutine for as long as the loop runs.
+// The push computes the status bar's fields for the sessions the loop has entered,
+// so an entered session joins it and a departed or reaped one leaves it.
+func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timing watchdogTiming, open reedengine.FileWatchOpener, list func(tmuxPath, socketKey string) ([]string, error), replaced func() bool, bar *barPusher) error {
 	logger.Info("reed: watchdog daemon starting", "hub", hub)
 	if shellPath == "" {
 		logger.Warn("reed: watchdog daemon starting with no shell path; the reap will kill pane root pids without their descendants on Windows", "hub", hub)
@@ -488,6 +517,17 @@ func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timin
 		// wg.Wait() runs only after every known entry's cancel has already been issued above.
 		wg.Wait()
 	}()
+
+	roster := newBarRoster()
+	if bar != nil {
+		barCtx, stopBar := context.WithCancel(ctx)
+		var barDone sync.WaitGroup
+		barDone.Go(func() { runBarPush(barCtx, hub, roster, *bar) })
+		defer func() {
+			stopBar()
+			barDone.Wait()
+		}()
+	}
 
 	signalDir := fabriclayout.HubScratchDir(hub)
 	signalPath := filepath.Join(signalDir, reedengine.DiscoverSignalFileName)
@@ -598,9 +638,24 @@ func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timin
 				ws.cancel()
 				delete(known, name)
 			}
+			roster.leave(name)
 			inFlight[name] = true
 			logger.Warn("reed: watchdog reaping orphaned session", "hub", hub, "session", name)
 			dispatchReap(&wg, reapDone, hub, tmuxPath, shellPath, name, timing.ReapTimeout)
+		}
+
+		for name, ws := range known {
+			if ws.rereadOrchDir == nil {
+				continue
+			}
+			orchDir, err := ws.rereadOrchDir()
+			if err != nil {
+				logger.Debug("reed: watchdog still cannot read the session's button place", "hub", hub, "session", name, "err", err)
+				continue
+			}
+			ws.orchDir, ws.rereadOrchDir = orchDir, nil
+			known[name] = ws
+			roster.enter(name, orchDir)
 		}
 
 		appeared, departed := planSessionDiff(remaining, known)
@@ -613,6 +668,7 @@ func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timin
 				continue
 			}
 			known[name] = ws
+			roster.enter(name, ws.orchDir)
 			logger.Debug("reed: watchdog entered session", "hub", hub, "session", name)
 		}
 		for _, name := range departed {
@@ -622,6 +678,7 @@ func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timin
 			}
 			ws.cancel()
 			delete(known, name)
+			roster.leave(name)
 			logger.Debug("reed: watchdog session departed", "hub", hub, "session", name)
 		}
 	}
@@ -873,7 +930,20 @@ Example:
 			if openWatch == nil {
 				openWatch = reedengine.OpenFileWatch
 			}
-			err = runWatchdogLoop(cmd.Context(), hubPath, tmuxPath, shellPath, timing, openWatch, list, exeWatch(exeStat))
+			var bar *barPusher
+			if c.watchdogBarSources != nil {
+				socketKey := reedengine.ServerName(hubPath)
+				bar = &barPusher{
+					sources: *c.watchdogBarSources,
+					push: func(pushed *reedengine.BarState, next reedengine.BarState) reedengine.BarState {
+						return reedengine.PushBarState(tmuxPath, socketKey, pushed, next)
+					},
+					timing: barPushDefaultTiming(),
+					open:   openWatch,
+					now:    time.Now,
+				}
+			}
+			err = runWatchdogLoop(cmd.Context(), hubPath, tmuxPath, shellPath, timing, openWatch, list, exeWatch(exeStat), bar)
 			if errors.Is(err, errWatchdogBinaryReplaced) {
 				// The successor's lock race is lost while this process still holds the lock, so release it first;
 				// the deferred release that follows is a no-op on an unlocked flock.

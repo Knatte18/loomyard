@@ -1,4 +1,4 @@
-// toggle_test.go covers the hidden bar and toggle verbs behind reed's slack and away toggles.
+// toggle_test.go covers the Slack state line and the hidden toggle verb behind reed's slack and away toggles.
 
 package slackcli
 
@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestBar(t *testing.T) {
+func TestBarLine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -41,37 +41,37 @@ func TestBar(t *testing.T) {
 		want            string
 	}{
 		{name: "BothLitForAnOrchWhoseButtonIsOnWhileAway", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: slackOn + " " + awayOn + "\n"},
+			presence: slackengine.PresenceSlack, want: slackOn + " " + awayOn},
 		{name: "OnlySlackLitForAnOrchWhoseButtonIsOnAtTheTerminal", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceTerminal, want: slackOn + " " + awayToggleOff + "\n"},
+			presence: slackengine.PresenceTerminal, want: slackOn + " " + awayToggleOff},
 		{name: "OnlyAwayLitForAnOrchWhoseButtonIsOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:b:orch",
-			presence: slackengine.PresenceSlack, want: slackOff + " " + awayOn + "\n"},
+			presence: slackengine.PresenceSlack, want: slackOff + " " + awayOn},
 		{name: "NeitherLitWithNoButtonOnAndNoPresence", dir: "/wt", orch: "hub:orch",
-			want: slackOff + " " + awayToggleOff + "\n"},
+			want: slackOff + " " + awayToggleOff},
 		{name: "ABeamOrchReadsItsOwnButton", dir: "/wt", orch: "hub:b:orch", onOrch: "hub:b:orch",
-			presence: slackengine.PresenceTerminal, want: slackOn + " " + awayToggleOff + "\n"},
+			presence: slackengine.PresenceTerminal, want: slackOn + " " + awayToggleOff},
 		{name: "AWorktreeWithNoOrchButtonDrawsOnlyTheAwayWord", dir: "/wt", orch: "", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: awayOn + "\n"},
+			presence: slackengine.PresenceSlack, want: awayOn},
 		{name: "NoDirDrawsOnlyTheAwayWord", orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: awayOn + "\n"},
+			presence: slackengine.PresenceSlack, want: awayOn},
 		{name: "ADirThatIsNoWorktreeDrawsOnlyTheAwayWord", dir: "/wt", locationUnknown: true, orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceTerminal, want: awayToggleOff + "\n"},
+			presence: slackengine.PresenceTerminal, want: awayToggleOff},
 		{name: "AFailedWiringDrawsOnlyTheAwayWord", dir: "/wt", wireErr: errors.New("no hub"), orch: "hub:orch", onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: awayOn + "\n"},
+			presence: slackengine.PresenceSlack, want: awayOn},
 		{name: "AFailedOrchLookupDrawsOnlyTheAwayWord", dir: "/wt", orchErr: errors.New("beams unreadable"), onOrch: "hub:orch",
-			presence: slackengine.PresenceSlack, want: awayOn + "\n"},
+			presence: slackengine.PresenceSlack, want: awayOn},
 		{name: "UnreadablePresenceReadsAsOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch", corruptPresence: true,
-			want: slackOn + " " + awayToggleOff + "\n"},
+			want: slackOn + " " + awayToggleOff},
 		{name: "UnreadableMachinePathsReadAwayOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch",
 			presence: slackengine.PresenceSlack, machineErr: errors.New("no state directory"),
-			want: slackOn + " " + awayToggleOff + "\n"},
+			want: slackOn + " " + awayToggleOff},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, nil)
 			h.locationOK = !tt.locationUnknown
-			h.wireErr, h.orch, h.orchErr, h.machineErr = tt.wireErr, tt.orch, tt.orchErr, tt.machineErr
+			h.orch, h.orchErr, h.machineErr = tt.orch, tt.orchErr, tt.machineErr
 			if tt.onOrch != "" {
 				h.storeForwarding(tt.onOrch)
 			}
@@ -87,10 +87,13 @@ func TestBar(t *testing.T) {
 				}
 			}
 
-			code, out := h.runRaw("", "bar", "--dir", tt.dir)
-
-			if code != 0 || out != tt.want {
-				t.Errorf("bar = exit %d printing %q; want exit 0 printing %q", code, out, tt.want)
+			if err := h.cli.wire(h.cli, nil); err != nil {
+				t.Fatalf("wire = %v", err)
+			}
+			// Only the wiring of the orch's worktree can fail, so the error is set after the machine's wiring.
+			h.wireErr = tt.wireErr
+			if got := h.cli.barLine(tt.dir); got != tt.want {
+				t.Errorf("barLine(%q) = %q; want %q", tt.dir, got, tt.want)
 			}
 		})
 	}
@@ -168,6 +171,9 @@ func TestToggle(t *testing.T) {
 			}
 			if diff := cmp.Diff(wantRedraw(""), h.redraws, cmp.AllowUnexported(toggleRedraw{})); diff != "" {
 				t.Errorf("redraws mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff([]string{h.geom.HubPath}, h.refreshRequests); diff != "" {
+				t.Errorf("bar refresh requests mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

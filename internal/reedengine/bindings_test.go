@@ -240,8 +240,8 @@ func TestPinGlobalLineLocked(t *testing.T) {
 	}
 }
 
-// TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves pins the two Slack options, the RC click option,
-// and the autonomy toggle's click and state options.
+// TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves pins the click options of the three toggles.
+// They are the Slack toggle's, the RC button's and the autonomy toggle's.
 // It also pins the click's toggle branches.
 // A resolved socket, tmux binary and executable pin each toggle's lines and bind its branch.
 // Any one failing to resolve unsets every toggle line and binds no toggle branch.
@@ -283,18 +283,12 @@ func TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves(t *testi
 
 			sh := shell.ForGOOS()
 			wantToggle, _ := composeSlackToggleCommand(sh, tt.executable, socketPath, tmuxPath)
-			wantState, _ := composeSlackStateCommand(sh, tt.executable)
 			wantRCClick, _ := composeRemoteControlClickCommand(sh, tt.executable, socketPath, tmuxPath)
-			wantSync, _ := composeSyncStatusCommand(sh, tt.executable, e.geom.HubPath)
 			wantAutonomyClick, _ := composeAutonomyClickCommand(sh, tt.executable, socketPath, tmuxPath)
-			wantAutonomyState, _ := composeAutonomyStateCommand(sh, tt.executable)
 			lines := []struct{ option, line string }{
-				{syncStatusCommandOption, wantSync},
 				{slackToggleCommandOption, wantToggle},
-				{slackStateCommandOption, wantState},
 				{remoteControlClickCommandOption, wantRCClick},
 				{autonomyClickCommandOption, wantAutonomyClick},
-				{autonomyStateCommandOption, wantAutonomyState},
 			}
 			var wantCalls [][]string
 			for _, line := range lines {

@@ -1,5 +1,5 @@
-// pushsyncstatus_integration_test.go drives the fabric CLI's push, status and sync-status verbs over one hub.
-// It covers the idle interval `sync-status` prints and the failed-push records `status` prints.
+// pushsyncstatus_integration_test.go drives the fabric CLI's push and status verbs and `SyncStatusLine` over one hub.
+// It covers the idle interval the sync field shows and the failed-push records `status` prints.
 // It also covers the bypass push, and the push a held teardown lock skips.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
@@ -27,11 +27,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommand_PushStatusAndSyncStatusFlow runs the push, status and sync-status checks over one hub.
+// TestCommand_PushStatusAndSyncStatusFlow runs the push and status checks and the sync field check over one hub.
 // It is serial: the bypass push step asserts where the process-wide trace sink points,
 // and a parallel test's verb would repoint the sink between the push and the read.
 // Steps run in this order.
-// The sync-status step restores the fabric config and the ledger entry it changes,
+// The sync field step restores the fabric config and the ledger entry it changes,
 // so the steps after it start from a hub with no owed landing and no failed-push record.
 // The last step adds a pair, which no earlier step needs.
 func TestCommand_PushStatusAndSyncStatusFlow(t *testing.T) {
@@ -60,9 +60,8 @@ func TestCommand_PushStatusAndSyncStatusFlow(t *testing.T) {
 		}
 		requireLine := func(want string) {
 			t.Helper()
-			code, out := runFabric(t, prime, "sync-status", "--hub", h.Path)
-			if code != 0 || out != want+"\n" {
-				t.Errorf("sync-status = %d, %q; want 0 and %q", code, out, want+"\n")
+			if got := fabriccli.SyncStatusLine(h.Path, time.Now()); got != want {
+				t.Errorf("SyncStatusLine() = %q; want %q", got, want)
 			}
 		}
 

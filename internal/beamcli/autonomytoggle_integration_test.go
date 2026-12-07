@@ -43,9 +43,9 @@ func TestStepAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 	lymBinary := func() (string, error) { return lym, nil }
 
 	for _, want := range []dobbyengine.AutonomyLevel{dobbyengine.AutonomyHalts, dobbyengine.AutonomyFull} {
-		next, worktree, err := stepAutonomy(beam.AnchorPath(), lymBinary, env)
-		if err != nil || next != want || worktree != "b" {
-			t.Fatalf("stepAutonomy() = %q, %q, %v; want %q, \"b\", nil", next, worktree, err, want)
+		next, worktree, hubPath, err := stepAutonomy(beam.AnchorPath(), lymBinary, env)
+		if err != nil || next != want || worktree != "b" || hubPath != beam.HubPath {
+			t.Fatalf("stepAutonomy() = %q, %q, %q, %v; want %q, \"b\", %q, nil", next, worktree, hubPath, err, want, beam.HubPath)
 		}
 		if got := hubgeom.Autonomy(beam, beam.WorktreeName); got != want {
 			t.Errorf("the beam's autonomy = %q after the step; want %q", got, want)
@@ -61,7 +61,7 @@ func TestStepAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 	if out, err := override.CombinedOutput(); err != nil {
 		t.Fatalf("set the local override: %v\n%s", err, out)
 	}
-	_, _, err = stepAutonomy(beam.AnchorPath(), lymBinary, env)
+	_, _, _, err = stepAutonomy(beam.AnchorPath(), lymBinary, env)
 	const wayForward = "lym config beam --layer local --unset autonomy"
 	if err == nil || !strings.Contains(err.Error(), wayForward) {
 		t.Errorf("stepAutonomy() under a local override = %v; want an error naming %q", err, wayForward)

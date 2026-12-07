@@ -100,7 +100,7 @@ func startReapLoop(hubPath, tmuxPath, shellPath string, timing watchdogTiming) (
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runWatchdogLoop(ctx, hubPath, tmuxPath, shellPath, timing, reedengine.OpenFileWatch, reedengine.ListSessions, nil)
+		done <- runWatchdogLoop(ctx, hubPath, tmuxPath, shellPath, timing, reedengine.OpenFileWatch, reedengine.ListSessions, nil, nil)
 	}()
 	return cancel, done
 }

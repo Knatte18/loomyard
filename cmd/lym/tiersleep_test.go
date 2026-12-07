@@ -18,6 +18,7 @@ import (
 // allowedLongSleepers lists the files permitted to hold a literal time.Sleep(...) of at least one second.
 // Each entry is a module-relative, slash-separated file path with a one-line reason.
 var allowedLongSleepers = []scankit.Entry{
+	{Key: "internal/reedcli/barpush_test.go", Why: "its sleeps run on a testing/synctest fake clock and block no real time"},
 	{Key: "internal/loomcli/validateprogress_test.go", Why: "its sleeps run on a testing/synctest fake clock and block no real time"},
 }
 

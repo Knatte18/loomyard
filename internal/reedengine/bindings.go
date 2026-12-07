@@ -213,10 +213,8 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 // so a stale line never outlives the binary that pinned it.
 // The button click line is set in buttonCommandOption and unset the same way.
 // The Slack toggle click line in slackToggleCommandOption is set and unset the same way.
-// The Slack state line in slackStateCommandOption is set and unset the same way.
 // The RC click line in remoteControlClickCommandOption is too, and the RC button is not drawn while it is unset.
-// So are the autonomy toggle's click line in autonomyClickCommandOption and its state line in autonomyStateCommandOption,
-// and the sync field's line in syncStatusCommandOption.
+// So is the autonomy toggle's click line in autonomyClickCommandOption.
 // This binary's build stamp is then set in bindingsBuildOption, ahead of the bindings themselves.
 // It is unset for a binary with no VCS stamp.
 // Assumes the op lock is already held.
@@ -225,11 +223,8 @@ func (e *Engine) pinBindingsLocked() {
 	e.pinGlobalLineLocked(followCommandOption, lines.follow, "the follow jump line")
 	e.pinGlobalLineLocked(buttonCommandOption, lines.button, "the button click line")
 	e.pinGlobalLineLocked(slackToggleCommandOption, lines.slackToggle, "the Slack toggle click line")
-	e.pinGlobalLineLocked(slackStateCommandOption, lines.slackState, "the Slack state line")
 	e.pinGlobalLineLocked(remoteControlClickCommandOption, lines.remoteControlClick, "the RC click line")
 	e.pinGlobalLineLocked(autonomyClickCommandOption, lines.autonomyClick, "the autonomy click line")
-	e.pinGlobalLineLocked(autonomyStateCommandOption, lines.autonomyState, "the autonomy state line")
-	e.pinGlobalLineLocked(syncStatusCommandOption, lines.syncStatus, "the sync status line")
 	if stamp := bindingsBuildStamp(e.build); stamp != "" {
 		if err := e.tmux.run("set-option", "-g", bindingsBuildOption, stamp); err != nil {
 			logger.Warn("reed: failed to stamp the bindings' build", "socket", e.Socket(), "session", e.SessionName(), "err", err)
@@ -270,28 +265,25 @@ func (e *Engine) repinStaleBindingsLocked() {
 	e.pinBindingsLocked()
 }
 
-// bindingLines holds the shell lines the bindings run and the lines of the Slack and autonomy toggles' state jobs;
-// an empty one is not pinned.
+// bindingLines holds the shell lines the bindings run; an empty one is not pinned.
 type bindingLines struct {
 	// switchPrev and switchNext are the lines of M-Left and M-Right, and follow the follow button's jump.
 	switchPrev, switchNext, follow string
 	// button is the line of a click on a button range.
 	button string
-	// slackToggle is the line of a click on a Slack toggle, and slackState the Slack toggles' state job.
-	slackToggle, slackState string
+	// slackToggle is the line of a click on a Slack toggle.
+	slackToggle string
 	// remoteControlClick is the line of a click on the RC button.
 	remoteControlClick string
-	// autonomyClick is the line of a click on the autonomy toggle, and autonomyState the toggle's state job.
-	autonomyClick, autonomyState string
-	// syncStatus is the line of the sync field's job.
-	syncStatus string
+	// autonomyClick is the line of a click on the autonomy toggle.
+	autonomyClick string
 }
 
-// bindingLinesLocked returns the shell lines of the bindings and of the Slack and autonomy toggles' state jobs.
+// bindingLinesLocked returns the shell lines of the bindings.
 // Every line is empty when the socket path or the tmux path cannot be resolved.
 // The switch, follow and button lines are empty together when this binary cannot be resolved.
-// The two Slack lines are empty together when either cannot be composed, as under a test binary,
-// and the RC line and the two autonomy lines are empty then too; the other lines are still returned then.
+// The Slack toggle, RC and autonomy click lines are each empty when it cannot be composed, as under a test binary;
+// the other lines are still returned then.
 func (e *Engine) bindingLinesLocked() bindingLines {
 	socketPath, err := e.tmux.output("display-message", "-p", "#{socket_path}")
 	socketPath = strings.TrimSpace(socketPath)
@@ -309,21 +301,14 @@ func (e *Engine) bindingLinesLocked() bindingLines {
 	}
 	sh := shell.ForGOOS()
 	var lines bindingLines
-	slackToggle, slackToggleOK := composeSlackToggleCommand(sh, e.executablePath, socketPath, tmuxPath)
-	slackState, slackStateOK := composeSlackStateCommand(sh, e.executablePath)
-	if slackToggleOK && slackStateOK {
-		lines.slackToggle, lines.slackState = slackToggle, slackState
+	if slackToggle, ok := composeSlackToggleCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
+		lines.slackToggle = slackToggle
 	}
 	if remoteControlClick, ok := composeRemoteControlClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
 		lines.remoteControlClick = remoteControlClick
 	}
-	autonomyClick, autonomyClickOK := composeAutonomyClickCommand(sh, e.executablePath, socketPath, tmuxPath)
-	autonomyState, autonomyStateOK := composeAutonomyStateCommand(sh, e.executablePath)
-	if autonomyClickOK && autonomyStateOK {
-		lines.autonomyClick, lines.autonomyState = autonomyClick, autonomyState
-	}
-	if syncStatus, ok := composeSyncStatusCommand(sh, e.executablePath, e.geom.HubPath); ok {
-		lines.syncStatus = syncStatus
+	if autonomyClick, ok := composeAutonomyClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
+		lines.autonomyClick = autonomyClick
 	}
 	prev, prevOK := composeSwitchCommand(sh, e.executablePath, false, socketPath, tmuxPath)
 	next, nextOK := composeSwitchCommand(sh, e.executablePath, true, socketPath, tmuxPath)

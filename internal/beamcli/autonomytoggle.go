@@ -1,5 +1,4 @@
-// autonomytoggle.go implements the hidden verbs behind reed's autonomy toggle:
-// `autonomy-bar`, which prints the level the toggle draws, and `autonomy-step`, which a click on it runs.
+// autonomytoggle.go implements the hidden `autonomy-step` verb behind reed's autonomy toggle, which a click on it runs.
 
 package beamcli
 
@@ -37,48 +36,6 @@ func nextAutonomy(level dobbyengine.AutonomyLevel) dobbyengine.AutonomyLevel {
 	return levels[(slices.Index(levels, level)+1)%len(levels)]
 }
 
-// autonomyToggleWord returns the word of the toggle's state line that draws level.
-func autonomyToggleWord(level dobbyengine.AutonomyLevel) string {
-	words := map[dobbyengine.AutonomyLevel]string{
-		dobbyengine.AutonomyOff:   reedengine.AutonomyToggleOff,
-		dobbyengine.AutonomyHalts: reedengine.AutonomyToggleHalts,
-		dobbyengine.AutonomyFull:  reedengine.AutonomyToggleFull,
-	}
-	return words[level]
-}
-
-// autonomyBarCmd returns the hidden `beam autonomy-bar` verb.
-func autonomyBarCmd() *cobra.Command {
-	var dir string
-	cmd := &cobra.Command{
-		Use:         reedengine.AutonomyBarVerb,
-		Short:       "print the autonomy level for reed's autonomy toggle",
-		Hidden:      true,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `autonomy-bar prints, on one line for reed's status bar, the autonomy level of
-the orch that runs in the worktree --dir names: autonomy-off, autonomy-halts or
-autonomy-full. An empty --dir, as a task's session passes, one that is no
-worktree, or a level that cannot be read prints nothing, so the bar draws no
-autonomy toggle there. reed's status bar runs it at each redraw.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) || dir == "" {
-				return nil
-			}
-			location, err := lymcwd.ResolveWorktree(dir)
-			if err != nil {
-				return nil
-			}
-			if level, read := hubgeom.AutonomyQuietly(location, location.WorktreeName); read {
-				fmt.Fprintln(cmd.OutOrStdout(), autonomyToggleWord(level))
-			}
-			return nil
-		},
-	}
-	cmd.Flags().StringVar(&dir, "dir", "", "directory of the orch whose autonomy level the bar shows, empty for a session with no such orch")
-	return cmd
-}
-
 // autonomyStepCmd returns the hidden `beam autonomy-step` verb.
 func autonomyStepCmd() *cobra.Command {
 	var socketPath, tmuxPath, client string
@@ -93,8 +50,9 @@ runs at and sets the next one, off to halts, halts to full and full back to off,
 through "lym config beam --set autonomy=<level>", the same write a hand edit
 makes, so the change is committed and the orch reads it at its next decision.
 
-It then shows the new level, or the failure, on the clicking client's status
-bar on the server at --socket and redraws it. The click discards what the verb
+It then asks reed's watchdog to push the new level to the bar at once, and shows
+the new level, or the failure, on the clicking client's status bar on the server
+at --socket and redraws it. The click discards what the verb
 prints, so the bar and the lym log are the only places the outcome shows.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -103,10 +61,13 @@ prints, so the bar and the lym log are the only places the outcome shows.`,
 			}
 			var message string
 			var next dobbyengine.AutonomyLevel
-			var worktree string
+			var worktree, hubPath string
 			dir, err := lymcwd.Getwd()
 			if err == nil {
-				next, worktree, err = stepAutonomy(dir, selfexec.LymBinary, nil)
+				next, worktree, hubPath, err = stepAutonomy(dir, selfexec.LymBinary, nil)
+			}
+			if hubPath != "" {
+				reedengine.RequestBarRefresh(hubPath)
 			}
 			if err != nil {
 				logger.Warn("beam: a click on the autonomy toggle failed", "err", err)
@@ -131,29 +92,31 @@ prints, so the bar and the lym log are the only places the outcome shows.`,
 // It writes through a `config beam --set` child of the binary lymBinary resolves, run in the worktree's anchor.
 // The child gets env as its environment, or this process's when env is nil, and the step waits for it to end.
 // A per-worktree lock spans the read and the write, so each of two quick clicks takes its own step.
-// It returns the level it set and the worktree's name.
+// It returns the level it set, the worktree's name and the path of the worktree's hub.
+// The hub path is empty only when dir resolves to no worktree.
 // A failed write is an error naming the child's first line of output and the way forward.
 // So is a write whose level cannot be read back.
 // So is a write the orch does not read because a local override of the key wins over it.
-func stepAutonomy(dir string, lymBinary func() (string, error), env []string) (next dobbyengine.AutonomyLevel, worktree string, err error) {
+func stepAutonomy(dir string, lymBinary func() (string, error), env []string) (next dobbyengine.AutonomyLevel, worktree, hubPath string, err error) {
 	location, err := lymcwd.ResolveWorktree(dir)
 	if err != nil {
-		return "", "", fmt.Errorf("beam: %s is no lym worktree: %w; way forward: click the autonomy toggle on the bar of the prime's or a beam's session", dir, err)
+		return "", "", "", fmt.Errorf("beam: %s is no lym worktree: %w; way forward: click the autonomy toggle on the bar of the prime's or a beam's session", dir, err)
 	}
+	hubPath = location.HubPath
 	lockPath := lock.TrackedLockPath(location.AnchorPath(), autonomyStepLockName)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		return "", "", fmt.Errorf("beam: create the directory of the autonomy toggle's lock: %w", err)
+		return "", "", hubPath, fmt.Errorf("beam: create the directory of the autonomy toggle's lock: %w", err)
 	}
 	stepLock, err := lock.AcquireWriteLock(lockPath)
 	if err != nil {
-		return "", "", fmt.Errorf("beam: lock the autonomy toggle's step: %w", err)
+		return "", "", hubPath, fmt.Errorf("beam: lock the autonomy toggle's step: %w", err)
 	}
 	defer stepLock.Release()
 
 	next = nextAutonomy(hubgeom.Autonomy(location, location.WorktreeName))
 	exe, err := lymBinary()
 	if err != nil {
-		return "", "", err
+		return "", "", hubPath, err
 	}
 	setting := beamsetting.AutonomyKey + "=" + string(next)
 	command := exec.Command(exe, "config", beamsetting.Module, "--set", setting, "--why", autonomyStepWhy)
@@ -164,17 +127,17 @@ func stepAutonomy(dir string, lymBinary func() (string, error), env []string) (n
 	logger.Info("beam: the autonomy level write ended", "output", string(combined), "err", err)
 	if err != nil {
 		firstLine, _, _ := strings.Cut(strings.TrimSpace(string(combined)), "\n")
-		return "", "", fmt.Errorf("beam: %s was not set to %s: %v %s; way forward: run `lym config %s --set %s` in %s",
+		return "", "", hubPath, fmt.Errorf("beam: %s was not set to %s: %v %s; way forward: run `lym config %s --set %s` in %s",
 			autonomyName(), next, err, firstLine, beamsetting.Module, setting, command.Dir)
 	}
 	effective, _, read := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
 	if !read {
-		return "", "", fmt.Errorf("beam: %s was set to %s, but the level the orch reads cannot be read back; way forward: fix the cause the lym log of %s names, then click again",
+		return "", "", hubPath, fmt.Errorf("beam: %s was set to %s, but the level the orch reads cannot be read back; way forward: fix the cause the lym log of %s names, then click again",
 			autonomyName(), next, command.Dir)
 	}
 	if effective != next {
-		return "", "", fmt.Errorf("beam: %s was set to %s, but the orch still reads %s; way forward: unset the local override with `lym config %s --layer local --unset %s` in %s",
+		return "", "", hubPath, fmt.Errorf("beam: %s was set to %s, but the orch still reads %s; way forward: unset the local override with `lym config %s --layer local --unset %s` in %s",
 			autonomyName(), next, effective, beamsetting.Module, beamsetting.AutonomyKey, command.Dir)
 	}
-	return next, location.WorktreeName, nil
+	return next, location.WorktreeName, hubPath, nil
 }

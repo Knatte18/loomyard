@@ -164,7 +164,6 @@ Example:
 	addCmd.Flags().Bool("adopt-local", false, "make the pair over a local branch of the slug that already exists, instead of refusing it")
 	cmd.AddCommand(addCmd)
 	cmd.AddCommand(teardownChildCmd())
-	cmd.AddCommand(syncStatusCmd())
 
 	cmd.AddCommand(&cobra.Command{
 		Use:         "list",

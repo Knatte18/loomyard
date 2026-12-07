@@ -1,7 +1,7 @@
 //go:build !windows
 
 // slacktoggle_integration_test.go boots a real tmux server from this test binary.
-// It reads back that neither Slack line nor the follow line was pinned.
+// It reads back that neither the Slack toggle's line nor the follow line was pinned.
 
 package reedengine
 
@@ -14,8 +14,7 @@ import (
 
 // TestPinnedLines_RealTmuxBootByATestBinaryPinsNone pins that a server booted by this test binary holds no lym line.
 // The engine resolves its executable to this binary.
-// A pinned state job would run `<this binary> slack bar`, and with it the whole suite, at every redraw;
-// a pinned follow or toggle line would do the same at a click.
+// A pinned follow or toggle line would run `<this binary> slack toggle`, and with it the whole suite, at a click.
 func TestPinnedLines_RealTmuxBootByATestBinaryPinsNone(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -25,7 +24,7 @@ func TestPinnedLines_RealTmuxBootByATestBinaryPinsNone(t *testing.T) {
 		t.Fatalf("Up(): %v", err)
 	}
 
-	for _, option := range []string{slackStateCommandOption, slackToggleCommandOption, followCommandOption} {
+	for _, option := range []string{slackToggleCommandOption, followCommandOption} {
 		got, err := e.tmux.output("show-options", "-gqv", option)
 		if err != nil {
 			t.Fatalf("show-options -gqv %s: %v", option, err)

@@ -44,8 +44,8 @@ func AutonomyWithRefusal(location *lymcwd.Location, slug string) (level dobbyeng
 
 // AutonomyQuietly returns the level Autonomy returns, and whether the read succeeded.
 // A failed read is logged at Debug alone.
-// It serves a reader that runs in a fresh process at each poll.
-// A warning once per episode would repeat at every poll of such a reader.
+// It serves a caller for which a failed read is no warning:
+// one that only displays the level, or one that does nothing on a level it could not read.
 func AutonomyQuietly(location *lymcwd.Location, slug string) (level dobbyengine.AutonomyLevel, read bool) {
 	level, _, read = autonomyWithRefusal(location, slug, TaskSettingChain, func(name string, cause error) dobbyengine.AutonomyLevel {
 		logger.Debug("hubgeom: read autonomy failed, reading off", "worktree", name, "cause", cause)

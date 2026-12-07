@@ -56,13 +56,14 @@ const maxHubFileBytes = 64 << 20
 // productionCLI returns the slackCLI whose seams PersistentPreRunE fills over a real hub.
 func productionCLI() *slackCLI {
 	return &slackCLI{
-		slackBaseURL:    slackengine.DefaultBaseURL,
-		clock:           slackengine.SystemClock{},
-		resolveLocation: lymcwd.Resolve,
-		wire:            wireProduction,
-		readHiddenLine:  readHiddenTerminalLine,
-		showToggle:      reedengine.ShowToggleOutcome,
-		insideArea:      processInsideArea,
+		slackBaseURL:      slackengine.DefaultBaseURL,
+		clock:             slackengine.SystemClock{},
+		resolveLocation:   lymcwd.Resolve,
+		wire:              wireProduction,
+		readHiddenLine:    readHiddenTerminalLine,
+		showToggle:        reedengine.ShowToggleOutcome,
+		requestBarRefresh: reedengine.RequestBarRefresh,
+		insideArea:        processInsideArea,
 		areaStatus: func() (slackengine.AreaStatus, error) {
 			status, _, err := slackengine.StatusFromArea()
 			return status, err

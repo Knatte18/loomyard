@@ -19,13 +19,13 @@ const (
 
 	// buttonDirOption is the session user option holding the run directory as one word quoted in reed's shell dialect.
 	// The pinned click line reads it to change into the directory before the click verb starts.
+	// A prime's or a beam's session that draws no button holds its own anchor here, for the toggles' clicks.
 	buttonDirOption = "@lym_button_dir"
 
-	// orchDirOption is the session user option holding the directory of the orch that the session's orch toggles act on.
-	// Those toggles are the Slack toggle and the autonomy toggle, and both also read that orch's state.
+	// orchDirOption is the session user option holding the directory the autonomy toggle's click changes into.
 	// The directory is one word quoted in reed's shell dialect.
 	// It is the session's own anchor for the prime and a beam.
-	// It is the empty word for a task, whose session draws neither toggle.
+	// It holds no directory for a task, whose session draws no autonomy toggle.
 	// Like the bar's other options it is display only, and no Go decision reads it.
 	orchDirOption = "@lym_orch_dir"
 
@@ -73,7 +73,8 @@ func buttonRangeFormat(index int, label string) string {
 // It also returns the orch directory: the session's own anchor for the prime and a beam, and empty for a task.
 // The plain row is drawn in a window whose active pane is no strand pane; the agent row is drawn in every window.
 // A standalone geometry, a failed button context, an unresolvable shell or a failed beam lookup yields empty rows.
-// In each case the spec is zero, and line 3 shows follow alone.
+// In each case the spec is zero, and line 3 shows no action row.
+// The orch directory is returned whenever the button context was read, with or without rows.
 // Reed's entries come before the machine's, each valid entry numbered in that order.
 // An entry using {beam} is left out, with a Warn, when the beam's directory is absent on this machine.
 // An entry whose filled ask text holds a ',' is left out, with a Warn, since tmux splits a prompt at its commas.
@@ -86,19 +87,19 @@ func (e *Engine) composeButtonRowLocked() (plain, agent string, spec buttonSpec,
 		logger.Warn("reed: could not read the button context, rendering no buttons", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 		return "", "", buttonSpec{}, ""
 	}
+	if ctx.Place != ButtonPlaceTask {
+		orchDir = e.geom.AnchorPath
+	}
 	shellPath, err := ResolveShellPath(e.cfg.Shell)
 	if err != nil {
 		logger.Warn("reed: the shell does not resolve, rendering no buttons", "socket", e.Socket(), "session", e.SessionName(), "shell", e.cfg.Shell, "err", err)
-		return "", "", buttonSpec{}, ""
+		return "", "", buttonSpec{}, orchDir
 	}
 
 	entries := placeButtons(e.cfg.Buttons, ctx.Place, "reed.yaml (the hub base or the worktree file)")
 	entries = append(entries, placeButtons(ctx.MachineButtons, ctx.Place, "desktop.machine.yaml")...)
 	if len(entries) == 0 {
-		return "", "", buttonSpec{}, ""
-	}
-	if ctx.Place != ButtonPlaceTask {
-		orchDir = e.geom.AnchorPath
+		return "", "", buttonSpec{}, orchDir
 	}
 
 	values := map[string]string{"slug": ctx.Slug, "worktree": ctx.Worktree, "session": ctx.Session}
@@ -108,7 +109,7 @@ func (e *Engine) composeButtonRowLocked() (plain, agent string, spec buttonSpec,
 		beam, err = ctx.Beam()
 		if err != nil {
 			logger.Warn("reed: could not resolve the beam, rendering no buttons", "socket", e.Socket(), "session", e.SessionName(), "err", err)
-			return "", "", buttonSpec{}, ""
+			return "", "", buttonSpec{}, orchDir
 		}
 		if beam.Anchor != "" {
 			values["beam"] = beam.Anchor
@@ -152,7 +153,7 @@ func (e *Engine) composeButtonRowLocked() (plain, agent string, spec buttonSpec,
 		}
 	}
 	if len(spec.Entries) == 0 {
-		return "", "", buttonSpec{}, ""
+		return "", "", buttonSpec{}, orchDir
 	}
 	return plain, agent, spec, orchDir
 }
@@ -171,16 +172,21 @@ func usesBeamPlaceholder(entries []buttonEntry) bool {
 // They are the two row options, the spec option, the run directory option and the orch directory option.
 // It sets them in one tmux invocation, so no click sees a row and a spec from different renders.
 // An empty render sets all five to the empty string.
+// The two directory options are the exception: they still hold the orch directory when there is one.
 // A failure is logged at Warn and ignored, like every status pin.
 // Assumes the op lock is already held.
 func (e *Engine) pinButtonRowLocked(target string) {
 	plain, agent, spec, orchDir := e.composeButtonRowLocked()
 	var specJSON, dirWord, orchDirWord string
+	sh := shell.ForGOOS()
+	if orchDir != "" {
+		orchDirWord = sh.Quote(orchDir)
+		dirWord = orchDirWord
+	}
 	if len(spec.Entries) > 0 {
 		// A struct of strings, numbers and bools cannot fail to marshal.
 		encoded, _ := json.Marshal(spec)
 		specJSON = string(encoded)
-		sh := shell.ForGOOS()
 		dirWord = sh.Quote(spec.Dir)
 		orchDirWord = sh.Quote(orchDir)
 	}

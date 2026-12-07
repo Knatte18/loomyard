@@ -354,8 +354,8 @@ func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
 	if agentname.MatchesRole(name.Role, agentname.RoleDriver) || agentname.MatchesRole(name.Role, agentname.RoleOrch) {
 		return ""
 	}
-	// The status bar's job only reads, whatever environment its tmux server carries.
-	if cmd.Name() == fabriclayout.TeardownChildVerb || cmd.Name() == SyncStatusVerb {
+	// The hidden teardown child inherits the strand name of the removal that spawned it.
+	if cmd.Name() == fabriclayout.TeardownChildVerb {
 		return ""
 	}
 	injectedWeft, _ := cmd.Flags().GetString("weft-path")

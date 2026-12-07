@@ -247,42 +247,6 @@ func composeSlackToggleCommand(sh shell.Shell, executablePath func() (string, er
 	return sh.Chain(sh.DiscardOutput(sh.ChangeDirToWord("#{"+buttonDirOption+"}")), sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
 }
 
-// composeSlackStateCommand returns the shell line the Slack toggles' state job runs, on sh's dialect:
-// the absolute path of this binary with `slack bar --dir` and the session's orch directory.
-// It prints the state of the slack button of the orch that runs there and the machine's presence.
-// A task's session holds the empty word there, so its line prints the presence alone.
-// The job's format expands the line once more, so the orch directory's session option is left for that expansion,
-// and the pinned path has each # doubled.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so no slack toggle is drawn and away stays unlit.
-func composeSlackStateCommand(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no Slack state line", "err", err)
-		return "", false
-	}
-	return strings.ReplaceAll(sh.Invoke(exe), "#", "##") + " slack bar --dir #{" + orchDirOption + "}", true
-}
-
-// composeSyncStatusCommand returns the shell line the sync field's job runs, on sh's dialect:
-// the absolute path of this binary with `fabric sync-status --hub` and the hub directory.
-// The job's format expands the line once more, so the path and the hub have each # doubled.
-// An empty hubPath returns false.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so no sync field is drawn.
-func composeSyncStatusCommand(sh shell.Shell, executablePath func() (string, error), hubPath string) (string, bool) {
-	if hubPath == "" {
-		return "", false
-	}
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no sync status line", "err", err)
-		return "", false
-	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
-	return pinned(sh.Invoke(exe)) + " fabric sync-status --hub " + pinned(sh.Quote(hubPath)), true
-}
-
 // composeRemoteControlClickCommand returns the shell line the click binding runs for the RC button, on sh's dialect.
 // It changes into the session's run directory, as composeButtonCommand's line does.
 // Then it runs the absolute path of this binary with `orch rc-on`.
@@ -334,23 +298,6 @@ func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, 
 	}
 	changeDir := sh.OrElse(sh.DiscardOutput(sh.ChangeDirToWord("#{"+orchDirOption+"}")), sh.ExitSuccess())
 	return sh.Chain(changeDir, sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
-}
-
-// composeAutonomyStateCommand returns the shell line the autonomy toggle's state job runs, on sh's dialect:
-// the absolute path of this binary with `beam`, AutonomyBarVerb, `--dir` and the session's orch directory.
-// It prints the beam.autonomy level of the orch that runs there.
-// A task's session holds the empty word there, so its line prints nothing and draws no toggle.
-// The job's format expands the line once more, so the orch directory's session option is left for that expansion,
-// and the pinned path has each # doubled.
-// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
-// It then returns false, so no autonomy toggle is drawn.
-func composeAutonomyStateCommand(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no autonomy state line", "err", err)
-		return "", false
-	}
-	return strings.ReplaceAll(sh.Invoke(exe), "#", "##") + " beam " + AutonomyBarVerb + " --dir #{" + orchDirOption + "}", true
 }
 
 // The flags a button's prompt re-enters the click verb with.

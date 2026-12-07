@@ -94,6 +94,10 @@ type reedCLI struct {
 	// watchdogOpenWatch is the test seam for the daemon's discover signal watch; nil means reedengine.OpenFileWatch.
 	watchdogOpenWatch reedengine.FileWatchOpener
 
+	// watchdogBarSources are the sources the daemon's bar push computes the status bar's fields from.
+	// Command sets the production sources; nil runs no bar push, as in a test that builds its own reedCLI.
+	watchdogBarSources *barSources
+
 	// watchdogSinkDir is the test seam for pointing the process-global durable log sink at the hub's logs directory.
 	// nil means logger.SetDurableSinkDir.
 	watchdogSinkDir func(dir string)
@@ -148,7 +152,8 @@ func (c *reedCLI) strandEngine() strandOps {
 // The group command and the verbs the pre-run guard lists skip that resolution,
 // so a bare listing or an unknown subcommand needs no git repository.
 func Command() *cobra.Command {
-	c := &reedCLI{suppressWatchdogSpawn: testing.Testing()}
+	sources := productionBarSources()
+	c := &reedCLI{suppressWatchdogSpawn: testing.Testing(), watchdogBarSources: &sources}
 
 	parent := &cobra.Command{
 		Use:   areacli.HostAttachCommand,

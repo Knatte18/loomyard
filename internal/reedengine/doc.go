@@ -17,7 +17,7 @@
 // reedengine is told its geometry as a Geometry value (geometry.go) and derives none of it.
 // internal/lymcwd is absent from its direct production imports (the Told-Geometry Invariant).
 // hubgeom.ReedGeometry builds a Geometry from a resolved *lymcwd.Location for every hub-mode caller.
-// The one fabric call, fabriclayout.HubScratchDir in SpawnWatchdog, takes hubPath as a parameter.
+// The one fabric call, fabriclayout.HubScratchDir in SpawnWatchdog and RequestBarRefresh, takes hubPath as a parameter.
 // reedengine's production files import no internal/fabricengine.
 // The environment keys the tmux server spawn must not inherit are told as an EnvScrub passed to New;
 // reedengine carries no provider's names itself.
@@ -181,6 +181,11 @@
 // It types a session-name rename only into an idle pane with no active operator.
 // The discover signal DiscoverSignalFileName, at Geometry.DiscoverSignalPath, is touched by every cold session boot.
 // `Down` writes DiscoverStopMarker into it before kill-server to ask the daemon to stop.
+// The daemon also pushes the status bar's computed fields through PushBarState (barstate.go):
+// the server-global @lym_sync_status and each session's @lym_slack_state and @lym_autonomy_state.
+// The bar only draws those options and runs no `#()` job, so a redraw starts no process.
+// A toggle's click writes the bar signal BarSignalFileName through RequestBarRefresh, and the push wakes on it.
+// The push also wakes on the discover signal, after which it sets every field again.
 //
 // # Multiplexer contract surface
 //
