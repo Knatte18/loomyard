@@ -421,4 +421,26 @@ func TestFailedPushFilters(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("RescuesPast", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			class fabriclayout.PushFailureClass
+			want  bool
+		}{
+			{fabriclayout.PushFailureNotFastForward, true},
+			{fabriclayout.PushFailureRewound, true},
+			{fabriclayout.PushFailureGone, true},
+			{fabriclayout.PushFailureAuth, false},
+			{fabriclayout.PushFailureTransport, false},
+			{fabriclayout.PushFailureAnchorChange, false},
+			{fabriclayout.PushFailureHeldBack, false},
+			{fabriclayout.PushFailureOther, false},
+		}
+		for _, tt := range tests {
+			if got := fabriccore.RescuesPast(tt.class); got != tt.want {
+				t.Errorf("RescuesPast(%s) = %v; want %v", tt.class, got, tt.want)
+			}
+		}
+	})
 }

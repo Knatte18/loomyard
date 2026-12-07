@@ -294,6 +294,12 @@ func ParentNoticeFile(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchDir(l, runID), "pre-push-parent-notice")
 }
 
+// RescueNoticeFile returns the path to the ephemeral file, pre-push-rescue-notice under ScratchDir(l, runID).
+// It holds the key of the failed-rescue notice a run's pre-push check last posted.
+func RescueNoticeFile(l *lymcwd.Location, runID string) string {
+	return filepath.Join(ScratchDir(l, runID), "pre-push-rescue-notice")
+}
+
 // SamplerRecord returns the path to the ephemeral, never-tracked record of the run's Sampler-Session row.
 // It is sampler.json under ScratchDir(l, runID).
 func SamplerRecord(l *lymcwd.Location, runID string) string {

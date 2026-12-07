@@ -36,7 +36,7 @@ const recordsKey = pushledger.Key("wt-records")
 const conditionFails = "a condition fails"
 
 // pauseHoldsReason is the reason a pusher gives when a pause holds its push.
-const pauseHoldsReason = "a pause of the hub or a Bolt hold of its run holds the push until it lifts"
+const pauseHoldsReason = "a Bolt hold of its run holds the push until its hand-over pushes the run's tips or the hold lifts"
 
 // runFake answers each seam from a queue, and records what Run did.
 // A queue that runs out answers its default: false for the reads of work, true for the conditions and a free lock.
@@ -51,6 +51,10 @@ type runFake struct {
 	condErr     error
 	lockErr     error
 	guardErr    error
+	// parent holds the parent seams of a target runs land on, zero for any other.
+	parent runpusher.ParentDeps
+	// doneRuns records each run the done write marked.
+	doneRuns []string
 	// key is the ledger key of the target, the records key when empty.
 	key pushledger.Key
 	// onWait runs at every wait before the clock advances, and lets a row cancel the context or mark the entry.
@@ -125,6 +129,7 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 			f.pushErrs = f.pushErrs[1:]
 			return err
 		},
+		Parent:  f.parent,
 		Owed:    func(err error) bool { return errors.Is(err, errOwed) },
 		HubPath: f.hub,
 		Key:     f.targetKey(),
@@ -257,7 +262,7 @@ func TestRun(t *testing.T) {
 			wantWaits: seconds(120), wantDeclined: pauseHoldsReason, check: entryKeptWith(pauseHoldsReason, false, "push owed"),
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(2)
-				f.paused = []bool{false, true}
+				f.paused = []bool{false, false, true}
 				f.pushErrs = []error{errOwed}
 			},
 		},
@@ -266,8 +271,16 @@ func TestRun(t *testing.T) {
 			wantWaits: seconds(60), wantDeclined: pauseHoldsReason,
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(2)
+				f.paused = []bool{false, false, true}
+			},
+		},
+		{
+			name: "AHoldPlacedWhileTheGuardRanPushesNothing", pair: true, wantGuardCalls: 1, wantLocks: 1, wantDeclined: pauseHoldsReason,
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
 				f.paused = []bool{false, true}
 			},
+			check: entryKeptWith(pauseHoldsReason, false, ""),
 		},
 		{
 			name: "AGuardStopPushesNothingAndIsRecordedAsACheckStop", pair: true, wantErr: errGuardStop, wantGuardCalls: 1, wantLocks: 1,
@@ -357,6 +370,37 @@ func TestRun(t *testing.T) {
 				f.seed(t, pushledger.Entry{Landings: []pushledger.Landing{landing}})
 				f.onWait = func() {
 					f.seed(t, pushledger.Entry{Landings: []pushledger.Landing{landing}, PushNow: true})
+				}
+			},
+		},
+		{
+			name: "AGuardRescueIsAnOwedAttemptThatTheNextAttemptRunsAgain", pair: true, wantGuardCalls: 2, wantLocks: 1, wantWaits: seconds(120),
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(2)
+				f.guardErr = fmt.Errorf("%w: origin moved task (diverged)", runpusher.ErrRescueOwed)
+			},
+		},
+		{
+			name: "AGuardRescueStillSettlesALandingOriginHolds", pair: true, wantGuardCalls: 2, wantLocks: 1, wantWaits: seconds(120),
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(2)
+				f.guardErr = fmt.Errorf("%w: origin moved task (diverged)", runpusher.ErrRescueOwed)
+				f.seed(t, pushledger.Entry{Landings: []pushledger.Landing{{Run: "member", Tip: "abc", ParentBranch: "wt", At: f.now}}})
+				f.parent = runpusher.ParentDeps{
+					PushTip:        func(string) error { return errReadFailed },
+					Fetch:          func() error { return nil },
+					LandingCommits: func() (map[string]string, error) { return nil, nil },
+					OriginHolds:    func(string) (bool, error) { return true, nil },
+					RunOwner:       func(string) (string, string, error) { return "", "", nil },
+					DoneWrite:      func(run string) error { f.doneRuns = append(f.doneRuns, run); return nil },
+					WakePair:       func(string) error { return nil },
+					ClearRefusal:   func() error { return nil },
+					RefusalReason:  func() (string, error) { return "", nil },
+				}
+			},
+			check: func(t *testing.T, f *runFake) {
+				if !reflect.DeepEqual(f.doneRuns, []string{"member"}) {
+					t.Errorf("runs marked done = %q; want member alone", f.doneRuns)
 				}
 			},
 		},

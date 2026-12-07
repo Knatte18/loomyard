@@ -183,6 +183,16 @@ func IsOwedClass(class fabriclayout.PushFailureClass) bool {
 	return false
 }
 
+// RescuesPast reports whether a refusal of class leaves a pair's pusher running, its tips going to rescue branches:
+// origin moved the branch past this machine's tip, rewound it or no longer has it.
+func RescuesPast(class fabriclayout.PushFailureClass) bool {
+	switch class {
+	case fabriclayout.PushFailureNotFastForward, fabriclayout.PushFailureRewound, fabriclayout.PushFailureGone:
+		return true
+	}
+	return false
+}
+
 // OwedBy returns the records that hold the run slug's push owed, newest last-seen first.
 // A record holds a push owed when its class is a retried one and its Runs name the slug.
 func OwedBy(records []fabriclayout.FailedPush, slug string) []fabriclayout.FailedPush {

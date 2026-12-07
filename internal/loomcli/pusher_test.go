@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -26,6 +27,29 @@ type pushCall struct {
 	l     *lymcwd.Location
 	slug  string
 	push  pairteardown.RunPush
+}
+
+// TestExemptPusherFromPauseGate is not parallel: it installs the process's network gate.
+func TestExemptPusherFromPauseGate(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{}))
+
+	tests := []struct {
+		name string
+		kind runpusher.TargetKind
+		want bool
+	}{
+		{"Records", runpusher.KindRecords, true},
+		{"Landing", runpusher.KindLanding, true},
+		{"Board", runpusher.KindBoard, false},
+	}
+	for _, tt := range tests {
+		restore := exemptPusherFromPauseGate(tt.kind)
+		if got := pauserecord.GateExemptsAll(); got != tt.want {
+			t.Errorf("%s: GateExemptsAll() = %t; want %t", tt.name, got, tt.want)
+		}
+		restore()
+	}
 }
 
 // TestPusherDeps covers what the pusher verb fills over the hub's reads.

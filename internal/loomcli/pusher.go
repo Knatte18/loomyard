@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -45,8 +46,12 @@ It takes the target's pusher lock and exits at once when another pusher holds it
 With --board or --landing the target is the hub's, and --worktree names any directory directly in the hub.
 With --push-now it first marks the target to push without waiting out the interval.
 A pair's pusher runs the pre-push check before each push, under a pause of its run too; the others run none.
-It retries an owed push once per interval in force, quietly, and stops on a refused push, a hand-over,
-a hub pause, a Bolt hold of its run or a stop of the check. A pause of its run alone stops it not.
+Where origin cannot take a pair's branch, as one that diverged or that origin ended, the check pushes the tips
+of both the pair's branches to rescue branches on origin instead, pauses nothing and alarms the orch once per rescue branch.
+A rescue that fails alarms the orch once per divergence; one deferred by an unreachable origin or a held lock does not.
+It retries an owed push, a rescued one too, once per interval in force, quietly.
+It stops on a refused push, a hand-over, a Bolt hold of its run or another machine's ownership of it.
+A pause of the hub or of its run stops it not; only the board's pusher yields to a pause of the hub.
 When it leaves a push unpushed it prints why, and logs it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -103,6 +108,7 @@ When it leaves a push unpushed it prints why, and logs it.`,
 					return nil
 				}
 			}
+			defer exemptPusherFromPauseGate(target.Kind)()
 			declined, err := runpusher.Run(ctx, target, deps)
 			switch {
 			case err != nil:
@@ -120,6 +126,17 @@ When it leaves a push unpushed it prints why, and logs it.`,
 	cmd.Flags().Bool(fabriclayout.PusherPushNowFlag, false, "push without waiting out the interval")
 	_ = cmd.MarkFlagRequired(runpusher.WorktreeFlag)
 	return cmd
+}
+
+// exemptPusherFromPauseGate lets the git calls of a pusher of kind pass the pause gate, and returns the restore.
+// A pause of the hub holds no run's commits off origin; the board's branch carries none, so its pusher yields.
+// A hibernate's pause of the hub holds no such pusher either: a push in flight is marked, so hibernate waits it out.
+// A push started between hibernate's confirmation and the suspend may be cut, and is retried after wake.
+func exemptPusherFromPauseGate(kind runpusher.TargetKind) (restore func()) {
+	if kind == runpusher.KindBoard {
+		return func() {}
+	}
+	return pauserecord.SetGateExemptAll()
 }
 
 // primeOfHubHolding returns the prime of the hub whose directory holds worktree, which may be the board directory.
@@ -168,7 +185,7 @@ func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(pri
 // A records target pushes through pushRun, with the owed push's failure left unrecorded since the pusher retries it.
 // A pair pushes its pair for its slug inside the pair, so a takeover leaves the pair for the parent's dobby.
 // The prime pushes its own records and names no run, so a takeover of any batten run is handed over.
-// Guard, for a pair only, is the pre-push check: the run-scope origin reconcile, with its stops.
+// Guard, for a pair only, is the pre-push check: the run-scope origin reconcile, with its stops and its rescues.
 // The board target commits and pushes the hub's board.
 // The landing target pushes nothing but the landing tips of its parent step, and a beam pair runs both.
 // Each push is one transport attempt, since the pusher retries on its own interval.

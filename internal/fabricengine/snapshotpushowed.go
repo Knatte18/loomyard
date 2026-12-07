@@ -6,8 +6,10 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -174,6 +176,19 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 // Records are keyed by repo side and branch.
 // A refused push of the prime's records branch therefore stands for every run whose commits that branch carries.
 func RefusedPushStands(l *lymcwd.Location) (bool, error) {
+	return refusedPushStands(l, false)
+}
+
+// PairRefusalStands reports whether a refused-push record that holds a pair's pusher stands for a branch of the pair l.
+// A refusal of a branch origin moved past this machine's tip, rewound or no longer has holds none:
+// the pusher then pushes the pair's tips to rescue branches.
+func PairRefusalStands(l *lymcwd.Location) (bool, error) {
+	return refusedPushStands(l, true)
+}
+
+// refusedPushStands reports whether a refused-push record stands for a branch of l.
+// With rescued set it leaves out the refusals a rescue branch carries past.
+func refusedPushStands(l *lymcwd.Location, rescued bool) (bool, error) {
 	reader := newSnapshotReader(l.HubPath, nil)
 	recordsBranch, err := reader.checkedOutBranch(RecordsWorktree(l))
 	if err != nil {
@@ -199,6 +214,9 @@ func RefusedPushStands(l *lymcwd.Location) (bool, error) {
 	records, err := ListFailedPushes(l.HubPath)
 	if err != nil {
 		return false, err
+	}
+	if rescued {
+		records = slices.DeleteFunc(records, func(record fabriclayout.FailedPush) bool { return fabriccore.RescuesPast(record.Class) })
 	}
 	return fabriccore.RefusedPushStands(records, recordsBranch, codeBranch), nil
 }

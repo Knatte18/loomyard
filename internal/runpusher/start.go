@@ -62,9 +62,11 @@ type starter struct {
 
 // Start starts the pusher of t when its start conditions hold, and reports whether it spawned one.
 // The conditions are a free pusher lock and no refused push of the target's branch.
-// A pair also needs no hand-over mark naming it, and no hub pause or Bolt hold of its run.
-// A pause of its run alone holds no start, unless the pre-push check stopped the target's last pusher:
-// then the pause holds the start until it lifts.
+// A pair's refusal of a branch origin moved past, rewound or no longer has holds no start.
+// The pair's pusher pushes the pair's tips to rescue branches instead.
+// A pair also needs no hand-over mark naming it, and no Bolt hold of its run.
+// A pause of the hub or of its run holds no start, unless the pre-push check stopped the target's last pusher:
+// then a pause of its run holds the start until it lifts.
 // A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.
 // Each is logged when that reason changes.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
@@ -181,7 +183,7 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 }
 
 // pairHeld returns why the pause record or a hand-over mark holds the pusher of the pair t, empty when nothing does.
-// A pause of the run alone holds it only while the entry records a stop of the pre-push check.
+// A pause of the run, its own or the hub's, holds it only while the entry records a stop of the pre-push check.
 // It then answers that stop's own reason.
 func (s starter) pairHeld(t Target, ledger Deps) (string, error) {
 	pause, err := s.pause(t)
@@ -274,9 +276,10 @@ func tryLock(path string) (release func(), acquired bool, err error) {
 
 // pauseState is what the pause record says of the push of one pair.
 type pauseState struct {
-	// holds reports a live hub pause or Bolt hold of the run, either of which holds every push of the pair.
+	// holds reports a live Bolt hold of the run, which holds every push of the pair.
+	// The hold's hand-over pushes the run's tips to origin, or the hold lifts and the pusher starts again.
 	holds bool
-	// runPaused reports a live pause of the run itself.
+	// runPaused reports a live pause of the run, its own or the hub's.
 	// It stops the run's agents and leaves its push going, so its commits still reach origin.
 	runPaused bool
 }
@@ -292,9 +295,7 @@ func readPause(t Target) (pauseState, error) {
 		return pauseState{}, fmt.Errorf("runpusher: read the pause record: %w", err)
 	}
 	coverage := record.CoverageOf(geometry.Slug, time.Now())
-	// An empty slug is covered by a hub entry alone.
-	_, hubPaused := record.Covering("")
-	return pauseState{holds: hubPaused || coverage.Held, runPaused: coverage.Covered}, nil
+	return pauseState{holds: coverage.Held, runPaused: coverage.Covered}, nil
 }
 
 // handedOver reports whether this machine's hand-over mark names the run of the pair t.

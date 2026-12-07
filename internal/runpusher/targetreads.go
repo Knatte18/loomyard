@@ -99,6 +99,8 @@ func worktreeGone(path string) (bool, error) {
 // TargetRefused reports whether a refused push of t's branch stands, which no retry clears.
 // The landing target reads the refusals of the prime's code branch, which count against no other target.
 // A pair whose worktree no longer stands reads as not refused, since nothing pushes it again.
+// Every pair, beam pairs included, reads no refusal of a branch origin moved past, rewound or no longer has:
+// its pusher's pre-push check pushes the pair's tips to rescue branches instead.
 func TargetRefused(t Target) (bool, error) {
 	if t.Pair {
 		gone, err := worktreeGone(t.Location.WorktreePath())
@@ -112,6 +114,9 @@ func TargetRefused(t Target) (bool, error) {
 	case KindBoard:
 		return boardRefused(t.Location.HubPath)
 	default:
+		if t.Pair {
+			return fabricengine.PairRefusalStands(t.Location)
+		}
 		return fabricengine.RefusedPushStands(t.Location)
 	}
 }

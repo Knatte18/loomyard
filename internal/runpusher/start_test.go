@@ -24,7 +24,7 @@ type startFake struct {
 	gone     bool
 	lockFree bool
 	stands   bool
-	// paused is a hub pause or a Bolt hold of the run, and runPaused a pause of the run alone.
+	// paused is a Bolt hold of the run, and runPaused a pause of the run, its own or the hub's.
 	paused    bool
 	runPaused bool
 	marked    bool
@@ -140,7 +140,7 @@ func TestStart(t *testing.T) {
 		{name: "TheLandingTargetSpawnsWithItsFlag", target: "landing", wantSpawn: true},
 		{name: "LockHeld", target: "pair", setup: func(f *startFake) { f.lockFree = false }},
 		{name: "RefusedPushStands", target: "pair", setup: func(f *startFake) { f.stands = true }},
-		{name: "AHubPauseOrBoltHoldHoldsAPair", target: "pair", setup: func(f *startFake) { f.paused = true }},
+		{name: "ABoltHoldHoldsAPair", target: "pair", setup: func(f *startFake) { f.paused = true }},
 		{name: "APauseOfTheRunAloneSpawnsItsPusher", target: "pair", wantSpawn: true, setup: func(f *startFake) { f.runPaused = true }},
 		{
 			name: "APauseOfTheRunHoldsAPusherItsCheckStopped", target: "pair",
@@ -155,7 +155,7 @@ func TestStart(t *testing.T) {
 		},
 		{
 			name: "IfAheadWithAHoldingPauseRecordsWhy", target: "pair", ifAhead: true, setup: func(f *startFake) { f.paused = true },
-			wantEntry: true, wantDeclined: "a pause of the hub or a Bolt hold of its run holds the push until it lifts",
+			wantEntry: true, wantDeclined: "a Bolt hold of its run holds the push until its hand-over pushes the run's tips or the hold lifts",
 		},
 		{
 			name: "IfAheadWithAHandOverMarkRecordsWhy", target: "pair", ifAhead: true, setup: func(f *startFake) { f.marked = true },

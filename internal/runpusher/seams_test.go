@@ -153,8 +153,8 @@ func TestHandedOver_ReadsTheMarkOfTheRun(t *testing.T) {
 	}
 }
 
-// TestReadPause_HoldsThePushOnlyOnAHubPauseOrABoltHold pins that a pause of the run alone holds no push of its pair.
-func TestReadPause_HoldsThePushOnlyOnAHubPauseOrABoltHold(t *testing.T) {
+// TestReadPause_HoldsThePushOnlyOnABoltHold pins that a pause of the run or of the hub holds no push of its pair.
+func TestReadPause_HoldsThePushOnlyOnABoltHold(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -168,7 +168,7 @@ func TestReadPause_HoldsThePushOnlyOnAHubPauseOrABoltHold(t *testing.T) {
 		{"NoRecordPausesNothing", nil, pauseState{}},
 		{"APauseOfTheRunPausesItButHoldsNoPush", []pauserecord.Entry{{Scope: "task", Caller: "EXTERNAL", PausedAt: pausedAt}}, pauseState{runPaused: true}},
 		{"APauseOfAnotherPairDoesNothing", []pauserecord.Entry{{Scope: "other", Caller: "EXTERNAL", PausedAt: pausedAt}}, pauseState{}},
-		{"AHubPauseHoldsThePush", []pauserecord.Entry{{Scope: pauserecord.ScopeHub, Caller: "EXTERNAL", PausedAt: pausedAt}}, pauseState{holds: true, runPaused: true}},
+		{"AHubPausePausesTheRunButHoldsNoPush", []pauserecord.Entry{{Scope: pauserecord.ScopeHub, Caller: "EXTERNAL", PausedAt: pausedAt}}, pauseState{runPaused: true}},
 		{
 			"ABoltHoldOfTheRunHoldsThePush",
 			[]pauserecord.Entry{{Scope: "task", Caller: pauserecord.BoltHoldCaller, Machine: "oslo", PausedAt: pausedAt}},

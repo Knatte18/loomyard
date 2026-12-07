@@ -29,6 +29,20 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   The hub's push ledger (`internal/pushledger`) keeps it, so the timing holds across pusher processes.
 - An owed push, on an unreachable origin or a held teardown lock, is retried in the pusher with no record and no notice.
   A refused push leaves its record and notice and stops the pusher until the record's way forward clears it.
+- Nothing stops a run's commits from reaching origin.
+  A pair's pusher never forces the run's branch and never pauses the run for what origin did to it.
+  Where origin moved a branch of the pair past this machine's tip, rewound it or no longer has it, or ended the run,
+  the pre-push check of the pusher pushes the tips of both the pair's branches to rescue branches on origin instead,
+  each named from its branch and the time.
+  The pusher pushes them again on each attempt, fast-forward only, until origin takes the branch;
+  a tip rewritten again opens a new rescue branch.
+  Each rescue branch it opens alarms the orch once, naming it and the way forward,
+  and a rescue that fails alarms once per divergence.
+  A rescue deferred by an unreachable origin or a held teardown lock alarms no one.
+  A refusal of those classes stops no pair's pusher.
+- A pair's pusher yields to a Bolt hold of its run alone, whose hand-over pushes the run's tips to origin.
+  A pause of the hub or of the run holds no push but the board's.
+  The other pushers pass a pause of the hub through the pause gate.
 - `lym fabric push` keeps the records-then-code order in `coalescePushSides`.
 - The prime's records pusher stays records-only.
   The landing target pushes the prime's code branch only to a tip a landing recorded as owed, fast-forward only.

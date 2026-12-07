@@ -62,6 +62,9 @@ type Entry struct {
 	CheckStop bool `json:"check_stop,omitempty"`
 	// LastFailure is the failure of the last push attempt or of the pusher that ended on it, empty once a push lands.
 	LastFailure string `json:"last_failure,omitempty"`
+	// Rescues are the rescue branches on origin that carry the target's tips while origin cannot take one of its branches.
+	// It holds one per repository side, and the target's pusher pushes each again on every attempt.
+	Rescues []fabriclayout.Rescue `json:"rescues,omitempty"`
 	// Landings are the landings on the target's branch that are not yet pushed, in landing order.
 	Landings []Landing `json:"landings,omitempty"`
 	// HeldRecords is the records commit a dropped landing leaves held on the run's own pair target until the pair goes.

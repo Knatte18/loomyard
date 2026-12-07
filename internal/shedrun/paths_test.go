@@ -87,6 +87,8 @@ func TestPathConstructors(t *testing.T) {
 			}},
 		{"ParentNoticeFile", func(l *lymcwd.Location) string { return ParentNoticeFile(l, "self") },
 			func(l *lymcwd.Location) string { return filepath.Join(ScratchDir(l, "self"), "pre-push-parent-notice") }},
+		{"RescueNoticeFile", func(l *lymcwd.Location) string { return RescueNoticeFile(l, "self") },
+			func(l *lymcwd.Location) string { return filepath.Join(ScratchDir(l, "self"), "pre-push-rescue-notice") }},
 		{"SamplerRecord", func(l *lymcwd.Location) string { return SamplerRecord(l, "self") },
 			func(l *lymcwd.Location) string { return filepath.Join(ScratchDir(l, "self"), "sampler.json") }},
 		{"SamplerRecordLock", func(l *lymcwd.Location) string { return SamplerRecordLock(l, "self") },

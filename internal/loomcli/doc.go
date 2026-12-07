@@ -276,6 +276,7 @@
 // --push-now marks the target's ledger entry before the lock is tried, so a running pusher wakes on it.
 // A pair's pusher, not the commit, runs the pre-push reconcile before each push, under a pause of the run too.
 // A stop of the check that would pause a run a pause already covers pauses nothing.
+// A pause of the hub holds no pusher but the board's, so every other pusher's git calls pass the pause gate.
 // A pusher that leaves a push unpushed prints why in its output's declined field.
 // The prime's pusher pushes its records for every batten run and runs no check.
 // The board's pusher commits and pushes through Board.PusherSync,
@@ -300,8 +301,17 @@
 // A pause skips it too, except for the pusher's.
 // An unreachable origin or a failed check lets the push go, so the push's own failure is recorded.
 // A run another machine owns stops the push with no pause, naming `lym adopt <subject>`.
-// A run a branch stops is paused naming `lym tender resume <slug>`,
-// and a run origin ended is paused naming `lym cleanup --apply`.
+// The landing's and the pull-request record's pushes stop with no pause on a run origin ended.
+// They stop the same way on a run whose own branch origin moved past, rewound, rewrote or no longer has.
+// The notice of an ended run names `lym cleanup --apply`.
+// Any other branch stop pauses the run, naming `lym tender resume <slug>`.
+// The pusher's check stops no push but for another machine's ownership.
+// A run origin ended sends the tips of its branches to rescue branches on origin, named from the branch and the time.
+// So does a run with a branch of its own that origin moved past, rewound, rewrote or no longer has.
+// The pusher pushes them again on each attempt and pauses nothing; each rescue branch it opens alarms the orch once.
+// A rescue that fails alarms the orch once per divergence.
+// One deferred by an unreachable origin or a held teardown lock alarms no one.
+// Any other stop of the pusher's check pauses the run and lets its push go.
 // The check reads origin once per commit and push,
 // so a move between the check and the push is caught only by the push's refusal.
 //

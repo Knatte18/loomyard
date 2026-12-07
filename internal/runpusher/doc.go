@@ -14,8 +14,9 @@
 //
 // Start and StartIfAhead spawn the pusher verb, `lym loom pusher`, when every start condition holds:
 // the lock is free, and no refused push of the target's branch stands, as TargetRefused reads it.
-// For a pair, no hand-over mark may name the run, and no hub pause or Bolt hold of it may stand.
-// A pause of the run alone stops its agents and not its push, so the run's commits still reach origin.
+// A pair reads no refusal of a branch origin moved past, rewound or no longer has.
+// For a pair, no hand-over mark may name the run, and no Bolt hold of it may stand.
+// A pause of the hub or of the run stops its agents and not its push, so the run's commits still reach origin.
 // It holds the start only after the pre-push check stopped the target's last pusher, until the pause lifts.
 // A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.
 // A pair whose worktree no longer stands starts none and logs nothing.
@@ -40,8 +41,13 @@
 // Run is the pusher's body.
 // It takes the lock, then pushes until the target is level with origin, and releases the lock.
 // It pushes the target at most once per interval in force, one push attempt with no transport retry of its own.
-// Each attempt reads the pause first, then runs the guard, then pushes.
-// A pair's pusher yields to a hub pause or a Bolt hold of its run, and never to a pause of its run alone.
+// Each attempt reads the pause first, then runs the guard, reads the pause again and pushes.
+// A pair's pusher yields to a Bolt hold of its run alone, whose hand-over pushes the run's tips to origin.
+// It never yields to a pause of the hub or of its run.
+// A guard error wrapping ErrRescueOwed is an owed attempt.
+// The guard pushed the pair's tips to rescue branches.
+// The next attempt runs the guard again, so the rescue branches stay current until origin takes the branches.
+// A parent target's landings are settled on such an attempt too, with no push of its branch.
 // The board's pause read is the pause gate's, so its pusher yields to a pause that covers the hub.
 // An owed push doubles the interval up to the ceiling, and a push that lands returns it to the base.
 // No owed push posts a notice.
@@ -78,5 +84,5 @@
 // It waits for no one: a lock that is not free at the first attempt leaves the reset owing.
 // It pushes the newest tip nothing holds back, and never a commit the parent no longer holds.
 // Nothing moves while another machine owns the parent or a carried run: the push is refused and recorded.
-// A refused parent target starts no pusher; SettleRefused settles it once its way forward ran.
+// A parent target TargetRefused reads as refused starts no pusher; SettleRefused settles it once its way forward ran.
 package runpusher

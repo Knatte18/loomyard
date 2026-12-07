@@ -13,9 +13,9 @@ The rest of a Finalize already past its parent-side merge finishes on the run's 
 - Every comparison of a recorded machine name with this machine goes through `boardengine.OwnedElsewhere` over the registry.
   A former name of a registered machine reads as that machine.
 - A start, a resume, a claim and a landing proceed only when the entry does not read as owned by another machine.
-- A pair's pusher runs the run-scope origin reconcile before each push, and the push proceeds only once it reads the entry as active.
+- A pair's pusher runs the run-scope origin reconcile before each push, and its check stops no push but an owned-elsewhere one.
   The pusher runs it under a pause of the run too, since a pause of the run alone stops its agents and not its push.
-  A hub pause or a Bolt hold of the run stops the pusher's push, and so does a pause of the run once the check stopped it.
+  Of the pauses, only a Bolt hold of the run stops the pusher's push.
   The commit runs no check.
   The exceptions are a run with git or pushes off, a run in the prime, and Finalize, which judges itself.
   The reconcile judges.
@@ -24,7 +24,11 @@ The rest of a Finalize already past its parent-side merge finishes on the run's 
   It covers a failed read of whether the parent holds the run's work too.
   An ended entry whose parent already holds the run's work goes on too, as after its own landing.
   An entry owned elsewhere is handed over by the catch-up, naming `lym adopt`.
-  An entry a branch stops, or origin ended while the parent lacks its work, is paused naming what moved.
+  In the pusher's check, a run origin ended while the parent lacks its work sends its tips to rescue branches.
+  So does a run with a branch of its own that origin moved past, rewound, rewrote or no longer has; neither is paused.
+  Any other stop of that check pauses the run and lets the push go.
+  The other checks stop their push on an ended run or such an own branch without pausing the run, naming what moved.
+  On any other branch stop they pause the run.
 - The rest of a Finalize already past its parent-side merge finishes on the run's owner.
   A landing in flight is therefore never stranded.
 - The parent target's pusher reads the parent's owner and the owner of each run its push carries before each parent push.

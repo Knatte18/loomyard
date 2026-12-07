@@ -40,7 +40,7 @@
 //
 // A lift that lifted at least one entry then spawns the pushes:
 // for a pair, its pusher when it holds commits origin lacks.
-// A hub pause, a Bolt hold or a stop of its pre-push check may have held that pusher back.
+// A Bolt hold or a stop of its pre-push check may have held that pusher back.
 // It spawns through `Deps.PushPair`, `Deps.PushPrimeRecords` and `Deps.SyncBoardIfOwed`;
 // a nil seam spawns nothing.
 // The report lists the spawns under `spawned` and a failure under `spawn_failed`; neither fails the lift.

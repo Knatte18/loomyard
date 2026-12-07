@@ -14,8 +14,29 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// recordCodeRefusal returns a block that records a refused push of class for the code branch of the pair task1.
+// With beam set it also makes task1 a beam on the board.
+func recordCodeRefusal(class fabriclayout.PushFailureClass, beam bool) func(*testing.T, *hubforge.Hub, *lymcwd.Location) {
+	return func(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location) {
+		t.Helper()
+		if beam {
+			boardkit.WriteBoard(t, fabriclayout.BoardDir(h.Path), `{"slug":"task1","title":"task1","beam":true}`)
+		}
+		record := fabriclayout.FailedPush{
+			Repo:     fabriclayout.RepoCode,
+			RepoPath: pair.WorktreePath(),
+			Branch:   gitkit.CurrentBranch(t, pair.WorktreePath()),
+			Class:    class,
+		}
+		if err := fabricengine.RecordPushFailure(h.Path, record, time.Now()); err != nil {
+			t.Fatalf("RecordPushFailure() = %v; want nil", err)
+		}
+	}
+}
 
 func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -48,6 +69,12 @@ func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 				t.Fatal("PushPairAnchored() against a refusing remote = nil; want the refusal")
 			}
 		}, "a refused push of its branch stands until its way forward runs"},
+		{"ANotFastForwardRefusalHoldsNoPair", recordCodeRefusal(fabriclayout.PushFailureNotFastForward, false), ""},
+		{"ARewoundRefusalHoldsNoPair", recordCodeRefusal(fabriclayout.PushFailureRewound, false), ""},
+		{"AGoneRefusalHoldsNoPair", recordCodeRefusal(fabriclayout.PushFailureGone, false), ""},
+		{"ANotFastForwardRefusalHoldsNoBeamPair", recordCodeRefusal(fabriclayout.PushFailureNotFastForward, true), ""},
+		{"AnAuthRefusalStopsAPair", recordCodeRefusal(fabriclayout.PushFailureAuth, false),
+			"a refused push of its branch stands until its way forward runs"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

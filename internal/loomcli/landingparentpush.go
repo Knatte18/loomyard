@@ -1,0 +1,87 @@
+// landingparentpush.go reads the push state of the parent branch a run lands on:
+// whether its landing tips are still owed to origin, whether a refused push stands, and that refusal's way forward.
+
+package loomcli
+
+import (
+	"fmt"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/runpusher"
+)
+
+// parentAheadByOwed returns the seam that reads the parent branch of the run of l.
+// The seam reports whether that branch is ahead of origin by none but landing tips whose push is still owed.
+func parentAheadByOwed(l *lymcwd.Location) func() (bool, error) {
+	return func() (bool, error) {
+		parent, err := landingParentTarget(l)
+		if err != nil {
+			return false, err
+		}
+		tips, err := pushledger.OwedTips(l.HubPath, parentLedgerKey(parent))
+		if err != nil {
+			return false, err
+		}
+		return fabricengine.AheadByOnly(parent.Location, tips)
+	}
+}
+
+// parentPushState returns the seam that reads the state of the push the parent branch of the run of l owes.
+// A refusal of any class counts for the parent, since a landing cannot reach origin past one.
+func parentPushState(l *lymcwd.Location) func() (landingshed.ParentPush, error) {
+	return func() (landingshed.ParentPush, error) {
+		parent, err := landingParentTarget(l)
+		if err != nil {
+			return landingshed.ParentPush{}, err
+		}
+		tips, err := pushledger.OwedTips(l.HubPath, parentLedgerKey(parent))
+		if err != nil {
+			return landingshed.ParentPush{}, err
+		}
+		state := landingshed.ParentPush{Owed: len(tips) > 0}
+		if parent.Pair {
+			state.Refused, err = fabricengine.RefusedPushStands(parent.Location)
+		} else {
+			state.Refused, err = runpusher.TargetRefused(parent)
+		}
+		if err != nil || !state.Refused {
+			return state, err
+		}
+		state.WayForward, err = parentFailedPushWayForward(parent, false)
+		return state, err
+	}
+}
+
+// parentFailedPushWayForward returns the way forward of a failed-push record that stands for the parent target.
+// With owed set it reads a record of a push still owed, and otherwise one of a refused push.
+// The prime's target reads its code branch's record alone, and a beam pair's also its records branch's.
+// It is empty when no such record stands.
+func parentFailedPushWayForward(parent runpusher.Target, owed bool) (string, error) {
+	codeBranch, err := gitrepo.New(parent.Location.WorktreePath()).CurrentBranch()
+	if err != nil {
+		return "", fmt.Errorf("read the branch of the parent pair %s: %w", parent.Location.WorktreePath(), err)
+	}
+	recordsBranch := ""
+	if parent.Kind != runpusher.KindLanding {
+		if recordsBranch, err = gitrepo.New(fabricengine.RecordsWorktree(parent.Location)).CurrentBranch(); err != nil {
+			return "", fmt.Errorf("read the records branch of the parent pair %s: %w", parent.Location.WorktreePath(), err)
+		}
+	}
+	records, err := fabricengine.ListFailedPushes(parent.Location.HubPath)
+	if err != nil {
+		return "", err
+	}
+	for _, record := range records {
+		named := record.Repo == fabriclayout.RepoCode && record.Branch == codeBranch ||
+			record.Repo == fabriclayout.RepoRecords && record.Branch == recordsBranch
+		if named && fabricengine.IsPushOwed(&fabricengine.PushFailedError{Record: record}) == owed {
+			return fabricengine.FailedPushWayForward(record), nil
+		}
+	}
+	return "", nil
+}

@@ -52,6 +52,30 @@ const (
 	RepoBolt = "bolt"
 )
 
+// RescueBranchPrefix opens the name of every rescue branch on origin.
+// A rescue branch carries the local tip of a pair's branch while origin cannot take one of the pair's branches,
+// so the tip still reaches origin.
+const RescueBranchPrefix = "rescue/"
+
+// rescueStampLayout is the UTC time a rescue branch name ends in.
+const rescueStampLayout = "20060102T150405Z"
+
+// RescueBranchName returns the name of the rescue branch opened at the time at for the local tip of branch.
+func RescueBranchName(branch string, at time.Time) string {
+	return RescueBranchPrefix + branch + "/" + at.UTC().Format(rescueStampLayout)
+}
+
+// Rescue is one rescue branch on origin and the local tip it carries.
+// Repo is the repository side of Branch, the pair's branch whose tip it carries; Name is the rescue branch.
+// Ref is the ref origin holds it under when that is not the branch Name, and empty otherwise.
+type Rescue struct {
+	Repo   string `json:"repo"`
+	Branch string `json:"branch"`
+	Name   string `json:"name"`
+	Ref    string `json:"ref,omitempty"`
+	Tip    string `json:"tip"`
+}
+
 // FailedPush is the record of a push origin refused, one per repository side and branch.
 // Repo is "code", "records" or "bolt", the last being the records repository's board branch.
 // CodeWorktree is set for a records record only: the pair's code worktree, where every fabric verb runs.

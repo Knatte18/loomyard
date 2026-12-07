@@ -1,24 +1,29 @@
 // prepush_test.go pins the pre-push check's verdicts over stub seams.
-// It covers when a push goes or stops and whether it pauses;
+// It covers when a push goes, stops or goes to rescue branches, and whether it pauses;
 // the notices it posts, the skip condition, and how a stop reaches the seams it guards.
 
 package loomcli
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestPrePushCheckGuard asserts each origin verdict maps to a push or a stop, with the right pause and notice.
+// The pusher's check pushes the tips origin cannot take to rescue branches instead, pausing nothing.
+// On any other stop but another machine's ownership it pauses the run and lets the push go.
 func TestPrePushCheckGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -37,6 +42,16 @@ func TestPrePushCheckGuard(t *testing.T) {
 	entry := func(state fabriclayout.EntryState) fabriclayout.EntryOutcome {
 		return fabriclayout.EntryOutcome{Slug: slug, State: state}
 	}
+	diverged := fabriclayout.OriginReport{
+		Branches: []fabriclayout.BranchOutcome{
+			{Branch: slug, Repo: fabriclayout.RepoCode, Slug: slug, State: fabriclayout.BranchDiverged, WayForward: "merge origin's task"},
+			parent(fabriclayout.BranchLevel),
+		},
+		Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "commit the dirty work"}},
+	}
+	codeRescue := fabriclayout.Rescue{Repo: fabriclayout.RepoCode, Branch: slug, Name: "rescue/task/20261207T101500Z"}
+	recordsRescue := fabriclayout.Rescue{Repo: fabriclayout.RepoRecords, Branch: "task-records", Name: "rescue/task-records/20261207T101500Z"}
+	const rescueAlarm = "; this machine's %s is kept on origin's rescue branch %s, pushed again on each attempt until that is settled; the run is not paused"
 	tests := []struct {
 		name         string
 		skip         bool
@@ -51,9 +66,14 @@ func TestPrePushCheckGuard(t *testing.T) {
 		alreadyPaused bool
 		notifyErr     error
 		repeat        bool
-		wantStop      bool
-		wantCalls     []string
-		wantNotices   []string
+		// pusher builds the pusher's check, whose rescue seam answers rescued and rescueErr.
+		pusher      bool
+		rescued     []rescued
+		rescueErr   error
+		wantStop    bool
+		wantOwed    bool
+		wantCalls   []string
+		wantNotices []string
 	}{
 		{name: "Skipped", skip: true},
 		{name: "SkipUnreadable", skipErr: errors.New("status locked")},
@@ -134,8 +154,8 @@ func TestPrePushCheckGuard(t *testing.T) {
 				Entries:  []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "merge origin's task"}},
 			},
 			wantStop:    true,
-			wantCalls:   []string{"reconcile", "pause"},
-			wantNotices: []string{"task: paused before its push: origin moved task (diverged): merge origin's task; then `lym tender resume task`"},
+			wantCalls:   []string{"reconcile"},
+			wantNotices: []string{"task: stopped before its push: origin moved task (diverged): merge origin's task"},
 		},
 		{
 			name:        "NoticePostFails",
@@ -171,8 +191,8 @@ func TestPrePushCheckGuard(t *testing.T) {
 				Entries:  []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "merge origin's task"}},
 			},
 			wantStop:    true,
-			wantCalls:   []string{"reconcile", "pause"},
-			wantNotices: []string{"task: paused before its push: origin moved task (diverged): merge origin's task; then `lym tender resume task`"},
+			wantCalls:   []string{"reconcile"},
+			wantNotices: []string{"task: stopped before its push: origin moved task (diverged): merge origin's task"},
 		},
 		{
 			name: "StoppedNamesOnlyTheStoppingOwnBranch",
@@ -185,8 +205,8 @@ func TestPrePushCheckGuard(t *testing.T) {
 				Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "merge origin's task"}},
 			},
 			wantStop:    true,
-			wantCalls:   []string{"reconcile", "pause"},
-			wantNotices: []string{"task: paused before its push: origin moved task (diverged): merge origin's task; then `lym tender resume task`"},
+			wantCalls:   []string{"reconcile"},
+			wantNotices: []string{"task: stopped before its push: origin moved task (diverged): merge origin's task"},
 		},
 		{
 			name: "StoppedNamesTheParentBranch",
@@ -235,14 +255,80 @@ func TestPrePushCheckGuard(t *testing.T) {
 			name:        "EndedElsewhere",
 			report:      fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryEnded, How: "removed"}}},
 			wantStop:    true,
-			wantCalls:   []string{"reconcile", "landed", "pause"},
-			wantNotices: []string{"task: paused before its push: origin shows the run removed; `lym cleanup --apply` from the prime removes its pair"},
+			wantCalls:   []string{"reconcile", "landed"},
+			wantNotices: []string{"task: stopped before its push: origin shows the run removed; `lym cleanup --apply` from the prime removes its pair"},
 		},
 		{
 			name:      "EndedWithUnreadableLanding",
 			report:    fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryEnded, How: "removed"}}},
 			landedErr: errors.New("prime unreadable"),
 			wantCalls: []string{"reconcile", "landed"},
+		},
+		{
+			name:        "PusherRescuesADivergedOwnBranchAndPausesNothing",
+			report:      diverged,
+			pusher:      true,
+			rescued:     []rescued{{Rescue: codeRescue, opened: true}},
+			wantOwed:    true,
+			wantCalls:   []string{"reconcile", "rescue code records"},
+			wantNotices: []string{"task: origin moved task (diverged): merge origin's task" + fmt.Sprintf(rescueAlarm, "task", codeRescue.Name)},
+		},
+		{
+			name:      "PusherKeepsAnOpenRescueBranchCurrentQuietly",
+			report:    diverged,
+			pusher:    true,
+			rescued:   []rescued{{Rescue: codeRescue}},
+			wantOwed:  true,
+			wantCalls: []string{"reconcile", "rescue code records"},
+		},
+		{
+			name:      "PusherRescueThatKeepsFailingIsOwedAndAlarmsOnce",
+			report:    diverged,
+			pusher:    true,
+			rescueErr: errors.New("origin refused"),
+			repeat:    true,
+			wantOwed:  true,
+			wantCalls: []string{"reconcile", "rescue code records", "reconcile", "rescue code records"},
+			wantNotices: []string{
+				"task: origin moved task (diverged): merge origin's task; the rescue failed (origin refused), and the pusher tries it again on each attempt; the run is not paused",
+			},
+		},
+		{
+			name:      "PusherRescueThatIsDeferredAlarmsNoOne",
+			report:    diverged,
+			pusher:    true,
+			rescueErr: fmt.Errorf("%w: origin unreachable", fabricengine.ErrRescueDeferred),
+			wantOwed:  true,
+			wantCalls: []string{"reconcile", "rescue code records"},
+		},
+		{
+			name:      "PusherRescuesBothSidesOfARunOriginEnded",
+			report:    fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryEnded, How: "removed"}}},
+			pusher:    true,
+			rescued:   []rescued{{Rescue: codeRescue, opened: true}, {Rescue: recordsRescue, opened: true}},
+			wantOwed:  true,
+			wantCalls: []string{"reconcile", "landed", "rescue code records"},
+			wantNotices: []string{
+				"task: origin shows the run removed; `lym cleanup --apply` from the prime removes its pair" + fmt.Sprintf(rescueAlarm, "task", codeRescue.Name),
+				"task: origin shows the run removed; `lym cleanup --apply` from the prime removes its pair" + fmt.Sprintf(rescueAlarm, "task-records", recordsRescue.Name),
+			},
+		},
+		{
+			name: "PusherPausesOnAParentStopAndLetsThePushGo",
+			report: fabriclayout.OriginReport{
+				Branches: []fabriclayout.BranchOutcome{own(fabriclayout.BranchAhead, false), parent(fabriclayout.BranchDiverged)},
+				Entries:  []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "merge origin's main"}},
+			},
+			pusher:      true,
+			wantCalls:   []string{"reconcile", "pause"},
+			wantNotices: []string{"task: paused, its push goes on: origin moved main (diverged): merge origin's main; then `lym tender resume task`"},
+		},
+		{
+			name:          "PusherOnAnAlreadyPausedRunPostsNothing",
+			report:        fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "lym fabric pull"}}},
+			pusher:        true,
+			alreadyPaused: true,
+			wantCalls:     []string{"reconcile", "pause"},
 		},
 		{
 			name:          "AlreadyPaused",
@@ -292,6 +378,13 @@ func TestPrePushCheckGuard(t *testing.T) {
 					return tt.notifyErr
 				},
 			}
+			if tt.pusher {
+				check.rescueFailureNoticed = check.parentNoticed
+				check.rescue = func(repos []string) ([]rescued, error) {
+					calls = append(calls, "rescue "+strings.Join(repos, " "))
+					return tt.rescued, tt.rescueErr
+				}
+			}
 
 			err := check.guard()
 			if tt.repeat {
@@ -300,6 +393,12 @@ func TestPrePushCheckGuard(t *testing.T) {
 
 			if got := errors.Is(err, errPushStopped); got != tt.wantStop {
 				t.Errorf("guard() = %v; want stopped %t", err, tt.wantStop)
+			}
+			if got := errors.Is(err, runpusher.ErrRescueOwed); got != tt.wantOwed {
+				t.Errorf("guard() = %v; want owed for its rescue %t", err, tt.wantOwed)
+			}
+			if !tt.wantStop && !tt.wantOwed && err != nil {
+				t.Errorf("guard() = %v; want nil", err)
 			}
 			if !reflect.DeepEqual(calls, tt.wantCalls) {
 				t.Errorf("calls = %q; want %q", calls, tt.wantCalls)

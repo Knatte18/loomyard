@@ -34,7 +34,7 @@ const (
 	reasonGone          = "its worktree is gone"
 	reasonRefused       = "a refused push of its branch stands until its way forward runs"
 	reasonHandedOver    = "a hand-over mark names its run, so another machine pushes it"
-	reasonPaused        = "a pause of the hub or a Bolt hold of its run holds the push until it lifts"
+	reasonPaused        = "a Bolt hold of its run holds the push until its hand-over pushes the run's tips or the hold lifts"
 	reasonParentRefused = "its parent push is refused while another machine owns the parent or a carried run"
 	// checkStopPrefix opens the reason of a stop of the pre-push check, followed by the check's own reason.
 	checkStopPrefix = "its pre-push check stopped it: "
@@ -62,7 +62,16 @@ func (s *owedStreak) note(key pushledger.Key, pushErr error) {
 	}
 }
 
-// errPauseHolds ends an attempt before the guard and the push, since a pause holds the push.
+// ErrRescueOwed is wrapped by a guard error that leaves the attempt owed rather than stopping the pusher.
+// The guard pushed the pair's tips to rescue branches, or failed to, so the next attempt pushes them again.
+var ErrRescueOwed = errors.New("runpusher: origin cannot take the run's branch, so its tip goes to a rescue branch")
+
+// isOwed reports whether pushErr leaves the attempt owed, so the pusher retries it on its interval.
+func isOwed(deps Deps, pushErr error) bool {
+	return errors.Is(pushErr, ErrRescueOwed) || deps.Owed(pushErr)
+}
+
+// errPauseHolds ends an attempt before its push, since a pause holds the push.
 var errPauseHolds = errors.New("runpusher: a pause holds the push")
 
 // stopError wraps the failure of a read or the guard that ends the pusher, so no retry treats it as an owed push.
@@ -97,6 +106,7 @@ type Deps struct {
 	// PauseHolds reports whether a pause holds the push, and is nil for the prime and the landing target.
 	PauseHolds func() (bool, error)
 	// Guard runs before each push and stops the pusher with an error, and is nil for the prime.
+	// An error wrapping ErrRescueOwed instead leaves the attempt owed, pushing nothing.
 	Guard func() error
 	// Push pushes the worktree once.
 	Push func() error
@@ -120,7 +130,7 @@ type Deps struct {
 }
 
 // NewDeps fills every seam of t that reads the worktree, the hub or the clock, pushing on timing.
-// A pair's push is held by a hub pause or a Bolt hold of its run, and never by a pause of its run alone.
+// A pair's push is held by a Bolt hold of its run alone, never by a pause of the hub or of the run.
 // The board's is held by the pause gate's coverage, and the prime's and the landing target's by none.
 // The landing target and a beam pair also get their parent seams.
 // The caller fills Push and Guard, and for a parent target its PushTip, HandOver and, for a beam, Refresh.
@@ -229,9 +239,10 @@ func waitForPushNow(hubPath string, key pushledger.Key) func(context.Context, ti
 // It takes the pusher lock and returns at once when another pusher holds it.
 // It pushes at most once per interval in force, measured from the last attempt the ledger holds.
 // A target's entry that asks for a push now skips that wait.
-// Each push attempt reads the pause first, then runs the guard, then pushes.
-// A pause holding the push ends the pusher before the guard and the push.
+// Each push attempt reads the pause first, then runs the guard, reads the pause again and pushes.
+// A pause holding the push ends the pusher with nothing pushed.
 // A guard stop returns its error, pushing nothing.
+// A guard error wrapping ErrRescueOwed pushes nothing and is an owed attempt.
 // A failure deps.Owed does not read as owed returns, a refused push and a hand-over among them.
 // An owed push is retried quietly after an interval that doubles up to the ceiling.
 // Once a few attempts in a row fail with one cause, each further such attempt is logged at Warn with it.
@@ -394,7 +405,7 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why
 		if err := recordAttempt(t, deps, pushErr); err != nil {
 			return false, decline{}, err
 		}
-		if pushErr != nil && !deps.Owed(pushErr) {
+		if pushErr != nil && !isOwed(deps, pushErr) {
 			return true, decline{}, pushErr
 		}
 		streak.note(deps.Key, pushErr)
@@ -493,7 +504,8 @@ func awaitInterval(ctx context.Context, t Target, deps Deps) error {
 }
 
 // recordAttempt writes the time and failure of a push attempt into the target's entry, with the interval its result sets.
-// A landed push returns the interval to the base and clears the failure.
+// A landed push returns the interval to the base, clears the failure and forgets the rescue branches,
+// so a later divergence opens new ones.
 // An owed failure doubles the interval up to the ceiling.
 func recordAttempt(t Target, deps Deps, pushErr error) error {
 	return updateEntry(t, deps, func(entry *pushledger.Entry) {
@@ -502,7 +514,8 @@ func recordAttempt(t Target, deps Deps, pushErr error) error {
 		switch {
 		case pushErr == nil:
 			entry.IntervalS = int(baseInterval(deps) / time.Second)
-		case deps.Owed(pushErr):
+			entry.Rescues = nil
+		case isOwed(deps, pushErr):
 			current := max(time.Duration(entry.IntervalS)*time.Second, baseInterval(deps))
 			entry.IntervalS = int(min(current*2, ceilingInterval(deps)) / time.Second)
 			entry.LastFailure = pushErr.Error()
@@ -537,6 +550,7 @@ func settleLevelEntry(t Target, deps Deps) error {
 		entry.Declined = ""
 		entry.CheckStop = false
 		entry.LastFailure = ""
+		entry.Rescues = nil
 		return entry, true, nil
 	})
 }
@@ -601,26 +615,49 @@ func whyNotPush(deps Deps) (string, error) {
 	return deps.Conditions()
 }
 
+// readPauseHold returns the error that ends an attempt when a pause holds the push or cannot be read.
+func readPauseHold(deps Deps) error {
+	if deps.PauseHolds == nil {
+		return nil
+	}
+	held, err := deps.PauseHolds()
+	if err != nil {
+		return &stopError{cause: err}
+	}
+	if held {
+		return errPauseHolds
+	}
+	return nil
+}
+
 // attemptPush makes one push attempt: the pause read, the guard, the parent step when it has work, then the push.
 // A failed pause read, a holding pause and a guard stop are returned without pushing.
+// The pause is read again after a guard that passed, so a hold placed while it ran holds this attempt's push.
+// A guard error wrapping ErrRescueOwed is returned as it is, after the check stop is cleared, since the check passed on.
+// A parent target's landings are settled before it returns, pushing nothing.
 // A held-back or failed parent step is returned before the push, which would otherwise clear the parent's refusal.
 func attemptPush(ctx context.Context, t Target, deps Deps) error {
-	if deps.PauseHolds != nil {
-		held, err := deps.PauseHolds()
-		if err != nil {
-			return &stopError{cause: err}
-		}
-		if held {
-			return errPauseHolds
-		}
+	if err := readPauseHold(deps); err != nil {
+		return err
 	}
 	if deps.Guard != nil {
-		if err := deps.Guard(); err != nil {
+		if err := deps.Guard(); errors.Is(err, ErrRescueOwed) {
+			if clearErr := clearCheckStop(t, deps); clearErr != nil {
+				return &stopError{cause: clearErr}
+			}
+			settleBesideRescue(ctx, t, deps)
+			return err
+		} else if err != nil {
 			return &stopError{cause: err, check: true}
 		}
 	}
 	if err := clearCheckStop(t, deps); err != nil {
 		return &stopError{cause: err}
+	}
+	if deps.Guard != nil {
+		if err := readPauseHold(deps); err != nil {
+			return err
+		}
 	}
 	if deps.Parent.PushTip != nil {
 		work, err := hasParentWork(deps)
@@ -634,4 +671,20 @@ func attemptPush(ctx context.Context, t Target, deps Deps) error {
 		}
 	}
 	return deps.Push()
+}
+
+// settleBesideRescue settles the landings of a parent target whose branch origin cannot take, and pushes nothing.
+// Origin may already hold a landing, and the reset past a dropped one may be what ends the divergence.
+// A failure is only logged, since the next attempt settles again.
+func settleBesideRescue(ctx context.Context, t Target, deps Deps) {
+	if deps.Parent.PushTip == nil {
+		return
+	}
+	work, err := hasParentWork(deps)
+	if err == nil && work {
+		err = SettleRefused(ctx, t, deps)
+	}
+	if err != nil {
+		logger.Warn("runpusher: the landings of a rescued parent target are not settled", "target", deps.Key, "error", err)
+	}
 }
