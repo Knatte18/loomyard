@@ -158,6 +158,8 @@ type RunNoticeState struct {
 	APIReviveKey        string    `json:"api_revive_key,omitempty"`
 	APIRevives          int       `json:"api_revives,omitempty"`
 	APIReviveStatusTime time.Time `json:"api_revive_status_time,omitzero"`
+	// NudgeHeldKey is the quiet episode last held back for a nudge, so each is logged once.
+	NudgeHeldKey string `json:"nudge_held_key,omitempty"`
 }
 
 // noticeDelivery is the record of the attempts to post one run notice.
@@ -214,7 +216,7 @@ func (d *daemon) runNotices(ctx context.Context, now time.Time) {
 			continue
 		}
 		listed[run.Slug] = true
-		d.runNotice(ctx, now, run.Slug, current.Runs[run.Slug].Notice, current.Sleeps)
+		d.runNotice(ctx, now, run, current.Runs[run.Slug].Notice, current.Sleeps)
 	}
 	for key := range d.deliveries {
 		if slug, _, _ := strings.Cut(key, "|"); !listed[slug] {
@@ -223,10 +225,12 @@ func (d *daemon) runNotices(ctx context.Context, now time.Time) {
 	}
 }
 
-// runNotice sends the notice the child of slug calls for, once per episode.
+// runNotice sends the notice the child of run calls for, once per episode.
 // It records the episode keys and the memory.
 // A child that is not running is in no condition, and its keys are dropped.
-func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memory RunNoticeState, sleeps []pauserecord.Interval) {
+// A quiet notice is held back, with no key recorded, while the dobby's nudge takes its idle stall.
+func (d *daemon) runNotice(ctx context.Context, now time.Time, run RunView, memory RunNoticeState, sleeps []pauserecord.Interval) {
+	slug := run.Slug
 	seams := d.deps.RunNotices
 	child, found, err := seams.ReadChild(slug)
 	if err != nil {
@@ -276,6 +280,17 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memo
 	}
 	if finding.condition == conditionAPIError && seams.ReviveAPIError != nil && !d.apiErrorNoticeDue(ctx, slug, key, child.Modified, &memory) {
 		return
+	}
+	if finding.condition == conditionQuiet {
+		takes, read := d.nudgeTakesIdle(run, child, activity.agent)
+		// One failed read must not release a notice already held back.
+		if takes || (!read && memory.NudgeHeldKey == key) {
+			if memory.NudgeHeldKey != key {
+				d.logLine(now, fmt.Sprintf("held the quiet notice %s of %s back for the nudge of its idle stall", key, slug))
+				memory.NudgeHeldKey = key
+			}
+			return
+		}
 	}
 	line := renderRunNotice(slug, conditionText(finding, child), child, memory.Since)
 	piecer := piecerStop{slug: slug, key: key, class: hubevents.ClassRunNotice, line: line, child: child}

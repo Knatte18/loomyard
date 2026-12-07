@@ -61,6 +61,28 @@ func nudgeTakesStall(stall StallState) bool {
 	return stall.Kind == stallKindIdle || stall.Kind == stallKindOverrun
 }
 
+// nudgeTakesIdle reports whether the idle stall a quiet finding opens for the running run goes to the dobby's nudge.
+// child is the run's child, and agent the strand the run notices read with the newest activity, empty for none.
+// It holds where the run's level reads and gives lym both the chase and the nudge.
+// Both nudge seams must be wired, an agent read, and no declared wait may hold the idle stall off.
+// Such a stall's chase spends a piecer only once the nudge has gone unheeded.
+// read is false when the level or the declared wait does not read, and takes is then false.
+func (d *daemon) nudgeTakesIdle(run RunView, child ChildReading, agent string) (takes, read bool) {
+	seams := d.deps.KnockOff
+	if agent == "" || seams.Level == nil || seams.Nudge == nil || seams.NudgeReply == nil {
+		return false, true
+	}
+	level, err := seams.Level(run.Slug)
+	if err != nil {
+		return false, false
+	}
+	if !lymActs(stopclass.ActionChase, level) || !lymActs(stopclass.ActionNudgeAwait, level) {
+		return false, true
+	}
+	waiting, read := d.declaredWait(run.Slug, run, child)
+	return read && !waiting, read
+}
+
 // nudgeFirst runs the dobby's nudge for stall, whose chase is due, before the stall goes on.
 // It answers waiting while the nudge is sent or its wait runs, and the stall then goes nowhere this tick.
 // Otherwise it answers the nudge's outcome, which the stall's line carries, or "" when no nudge went.

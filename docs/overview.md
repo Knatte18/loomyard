@@ -2273,7 +2273,8 @@ Once per `beam.report_batch_min`, 60 by default, each dobby sends its orch one `
 listing every batched event of its runs not yet reported, one line each with its run, class, actor and why, and sends nothing while there is none.
 Its mark of the reported event ids is a never-tracked cache under `.lym/beam/`.
 
-For a run at `full`, the dobby gives each run notice, and each chase of an operational stall of the run's child, to a piecer in place of waking the orch.
+For a run at `full`, the dobby gives each run notice, bar a quiet one whose idle stall its nudge takes,
+and each chase of an operational stall of the run's child, to a piecer in place of waking the orch.
 The piecer is a cold agent, one per stop, so stops settle in parallel.
 Its model is the worktree-wide `beam.piecer`, `haiku` by default, read at each start, so a change to `sonnet` takes effect on the next stop.
 `beam.piecer_timeout_min`, 10 by default, bounds its run.
@@ -2296,6 +2297,8 @@ batched as `beam.orch_wake_batched` decides.
 A stall that stands after that time, or whose question creel records unanswered or returns, goes on to the piecer, or the orch,
 with its line ending in the reply or its lack of one, so neither reads the creel journal for it.
 A row visit gets one nudge: a later stall at the same visit goes on with the first nudge's outcome once that nudge's wait has ended.
+The quiet run notice of an idle episode the nudge takes goes to no piecer and wakes no orch,
+so the episode spends a piecer only once the nudge has gone unheeded.
 
 At `full`, a dobby gives each `[dobby triage]` line to a triage agent in place of posting it to the orch.
 The triage agent is a cold agent, at most one per dobby, counting one whose line still owes the orch its hand-on;
@@ -2332,6 +2335,11 @@ a run agent's `lym creel post --parent` and the dobby's lines go to the module i
 With the module down or its tick record stale, the post goes to the orch as at `off`.
 A level change applies per item: the module reads the level as it takes each item.
 At `off` it still drains its mailbox, each item going to the orch.
+A run agent the module relayed an answer to, and that has posted nothing since, waits on purpose:
+for an hour after the answer, each held-turn notice of the agent goes to the batched report in place of the orch.
+A notice taken at `off`, or past the hour, goes to the orch, ends the wait and drops the one batched.
+A post or question of the agent's own ends the wait;
+a wait that outlasts the hour sends the orch the newest notice it batched.
 
 At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
@@ -2342,6 +2350,8 @@ and the running or released tasks sharing one of its module labels.
 Its instruction has the orch release the draft only when its body records no operator hold:
 an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
 A draft the orch leaves is offered again only once its entry changes.
+The module reads the board again as it mails each offer,
+and drops an offer naming a task no longer in draft; the next tick plans what is left of it.
 The drafts triage makes at `full` reach the orch through the same offers.
 The module also holds a run, with `lym tender pause --hold`, over a review round no accept or continue passes,
 posting one `[operator] held <slug>:` line to Slack, and over a halt stamped `settle: operator`, whose knock-off already stands.

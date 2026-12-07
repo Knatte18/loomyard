@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -54,6 +55,8 @@ type relayRecord struct {
 	// Offered maps the slug of each draft offer the orch was mailed to the fingerprint of its entries then,
 	// so an offer goes out again only once one of its entries changes.
 	Offered map[string]string `json:"offered,omitempty"`
+	// Waits maps each run agent the module relayed an answer to, and that has posted nothing since, to its wait.
+	Waits map[string]agentWait `json:"waits,omitempty"`
 }
 
 // originalState is where a forwarded question's original stands in creel.
@@ -145,11 +148,12 @@ func (m *Module) originalStateOf(id int64) (originalState, error) {
 	return originalHeld, nil
 }
 
-// relay answers entry's original with the orch's reply, signed as the module, and removes the entry.
+// relay answers entry's original with the orch's reply, signed as the module, at now, and removes the entry.
 // It first reads the original's log: a settled, moved or removed original takes no answer, so the reply is dropped.
 // A reply creel refuses is dropped as well, since a refusal repeats on every retry and would block the mailbox.
 // Any other failure is returned and leaves the reply unread for the next tick.
-func (m *Module) relay(_ context.Context, reply creelengine.Message, entry relayEntry) error {
+// A relayed answer starts the asker's wait.
+func (m *Module) relay(_ context.Context, now time.Time, reply creelengine.Message, entry relayEntry) error {
 	standing, err := m.originalStateOf(entry.OriginalID)
 	if err != nil {
 		return err
@@ -178,6 +182,7 @@ func (m *Module) relay(_ context.Context, reply creelengine.Message, entry relay
 	}
 	m.record(entry.Run, fmt.Sprintf("relayed %s's answer to question #%d to %s", reply.From, entry.OriginalID, entry.Asker),
 		"the orch answered the forward of the question")
+	m.startWait(entry.Asker, entry.Run, now)
 	return m.removeForward(reply.ReplyTo)
 }
 

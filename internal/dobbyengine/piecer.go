@@ -1,5 +1,5 @@
 // piecer.go implements the dobby's piecer, a cold agent it starts under full autonomy in place of waking the orch.
-// It takes each run notice, and each chase of an operational stop.
+// It takes each run notice, bar a quiet one held back for the dobby's nudge, and each chase of an operational stop.
 // It also settles the piecers in flight: a settled stop records a lym-settle event with the piecer as actor.
 // A stop the piecer escalates or leaves past its deadline goes on to the orch, unless its run has moved on.
 

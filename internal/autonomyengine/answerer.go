@@ -329,7 +329,7 @@ func (m *Module) settleAnswerer(ctx context.Context, now time.Time, entry answer
 		m.stopAnswerer(entry)
 		level, read := m.deps.Level(entry.Run)
 		if stopclass.Decide(stopclass.ActionAnswererStart, level, read) == stopclass.VerdictLym {
-			return m.relayAnswer(ctx, entry, verdict.Answer)
+			return m.relayAnswer(ctx, now, entry, verdict.Answer)
 		}
 		return m.startHandOn(ctx, entry, "the run's autonomy level no longer lets the module relay the answerer's answer, which was: "+verdict.Answer)
 	case written && err == nil:
@@ -386,11 +386,12 @@ func (m *Module) answererDeadline(entry answererEntry, now time.Time) time.Time 
 	return entry.Deadline.Add(waited)
 }
 
-// relayAnswer answers entry's question with answer, signed as the module, and removes the entry.
+// relayAnswer answers entry's question with answer, signed as the module, at now, and removes the entry.
 // The reply opens with the instruction naming the answer as the answerer's reading of the run's records.
 // Under it comes the answer, quoted as data.
 // A reply creel refuses hands the question on to the orch with the answer, since a refusal repeats on every retry.
-func (m *Module) relayAnswer(ctx context.Context, entry answererEntry, answer string) error {
+// A relayed answer starts the asker's wait.
+func (m *Module) relayAnswer(ctx context.Context, now time.Time, entry answererEntry, answer string) error {
 	instruction, err := stencilstore.Read(m.deps.StencilsDir, answererReplyStencilName)
 	if err != nil {
 		return fmt.Errorf("read the answerer's reply instruction: %w", err)
@@ -405,6 +406,7 @@ func (m *Module) relayAnswer(ctx context.Context, entry answererEntry, answer st
 	}
 	m.record(entry.Run, fmt.Sprintf("relayed the answerer's answer to question #%d to %s", entry.OriginalID, entry.Asker),
 		"the answerer answered within the run's records")
+	m.startWait(entry.Asker, entry.Run, now)
 	return m.removeAnswerer(entry.OriginalID)
 }
 

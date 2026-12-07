@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -97,6 +98,10 @@ type moduleWorld struct {
 	runsUnknown bool
 	// answerer is the module's answerer seams, zero for a module that starts none.
 	answerer autonomyengine.AnswererDeps
+	// board opens the board the module offers drafts from, nil for a module that offers none.
+	board func() (*boardengine.Board, boardengine.Config, error)
+	// onLevel runs on each level read with the slug read, nil for none.
+	onLevel func(slug string)
 }
 
 // newModuleWorld opens a creel store over a fake delivery and clock, with the orch and the asker hooked in.
@@ -131,14 +136,20 @@ func newModuleWorld(t *testing.T, level stopclass.Level) *moduleWorld {
 
 func (w *moduleWorld) newModule() *autonomyengine.Module {
 	return autonomyengine.New(autonomyengine.Deps{
-		Creel:       storeCreel{store: w.store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: &w.refuseReplies},
-		Sender:      moduleSender,
-		Orch:        func() (string, bool) { return orchStrand, w.orchRecords },
-		Level:       func(string) (stopclass.Level, bool) { return w.level, true },
+		Creel:  storeCreel{store: w.store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: &w.refuseReplies},
+		Sender: moduleSender,
+		Orch:   func() (string, bool) { return orchStrand, w.orchRecords },
+		Level: func(slug string) (stopclass.Level, bool) {
+			if w.onLevel != nil {
+				w.onLevel(slug)
+			}
+			return w.level, true
+		},
 		Runs:        func() ([]string, bool) { return w.listedRuns, !w.runsUnknown },
 		StencilsDir: w.stencil,
 		Paths:       w.paths,
 		Record:      func(draft hubevents.Draft) { w.events = append(w.events, draft) },
+		Board:       w.board,
 		Answerer:    w.answerer,
 	})
 }

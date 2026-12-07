@@ -171,6 +171,8 @@ func reaches(waitsOn map[string][]string, from, to string) bool {
 // an entry that changes is offered again.
 // An offer leaves the record once the board no longer holds its slug as a draft task or a project with draft members.
 // One that stops qualifying for a while, such as on a failed level read, is thus not mailed again unchanged.
+// An offer naming a task released while the plan was made is dropped as it is mailed, and not recorded,
+// so the next tick plans what is left of it.
 // A board that does not open or read fails the step, and the next tick tries again.
 // An offer that does not reach the orch is not recorded, so the next tick makes it again.
 func (m *Module) offerDrafts(ctx context.Context) error {
@@ -207,8 +209,12 @@ func (m *Module) offerDrafts(ctx context.Context) error {
 			continue
 		}
 		if record.Offered[unit.Slug] != fingerprint {
-			if err := m.offer(ctx, unit, bySlug); err != nil {
+			mailed, err := m.offer(ctx, unit, bySlug)
+			if err != nil {
 				failures = append(failures, err)
+				continue
+			}
+			if !mailed {
 				continue
 			}
 		}
@@ -225,14 +231,34 @@ func (m *Module) offerDrafts(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-// offer mails the orch the draft offer of unit, whose entries bySlug holds as the board reads now.
+// offer mails the orch the draft offer of unit, whose entries bySlug holds as the board read for the plan.
+// It reads the board again first, since the orch may have released a draft while the plan was made.
+// It mails nothing when any task unit names is no longer a draft.
+// It reports whether it mailed the offer.
 // It returns dobbyengine.ErrNoOrchStrand when no orch strand is recorded.
-func (m *Module) offer(ctx context.Context, unit offerUnit, bySlug map[string]boardengine.Task) error {
+func (m *Module) offer(ctx context.Context, unit offerUnit, bySlug map[string]boardengine.Task) (bool, error) {
 	orch, recorded := m.deps.Orch()
 	if !recorded {
-		return fmt.Errorf("offer the release of %s: %w", unit.Slug, dobbyengine.ErrNoOrchStrand)
+		return false, fmt.Errorf("offer the release of %s: %w", unit.Slug, dobbyengine.ErrNoOrchStrand)
 	}
-	return m.dispatch(ctx, Item{Kind: KindDraftOffer, Slug: unit.Slug, Line: offerLine(unit, bySlug), Sender: m.deps.Sender}, orch)
+	board, _, err := m.deps.Board()
+	if err != nil {
+		return false, fmt.Errorf("open the board to check the offer of %s: %w", unit.Slug, err)
+	}
+	tasks, err := board.ListTasksFull()
+	if err != nil {
+		return false, fmt.Errorf("read the board to check the offer of %s: %w", unit.Slug, err)
+	}
+	released := func(slug string) bool {
+		return !slices.ContainsFunc(tasks, func(task boardengine.Task) bool { return task.Slug == slug && isDraftTask(task) })
+	}
+	if slices.ContainsFunc(unit.Tasks, released) {
+		m.record(unit.Slug, fmt.Sprintf("dropped the draft offer of %s", unit.Slug),
+			"a task it names is no longer a draft on the board")
+		return false, nil
+	}
+	item := Item{Kind: KindDraftOffer, Slug: unit.Slug, Line: offerLine(unit, bySlug), Sender: m.deps.Sender}
+	return true, m.dispatch(ctx, item, orch)
 }
 
 // offerFingerprint answers a digest of the entries unit names as bySlug holds them: the project, if any, and each task.

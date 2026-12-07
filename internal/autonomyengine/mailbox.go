@@ -18,6 +18,7 @@ import (
 
 // Tick runs one tick of the module at now.
 // It reads the mailbox, settles the forwards creel gave up on and the answerers in flight.
+// It ends the agents' waits past their bound, mailing the orch each held-turn notice still batched.
 // It marks what the module holds.
 // It then offers the orch the releasable draft tasks whose release the settlement table gives the orch.
 // It drops the held halts of runs gone from the dobby, and retries the holds and held lines still owed.
@@ -33,6 +34,7 @@ func (m *Module) Tick(ctx context.Context, now time.Time) error {
 		readErr,
 		m.noteStep("settle the forwards", m.settleForwards(ctx)),
 		m.noteStep("settle the answerers", m.settleAnswerers(ctx, now)),
+		m.noteStep("release the waits", m.releaseWaits(ctx, now)),
 		m.noteStep("mark the held mail", m.markHeld()),
 		m.noteStep("offer the draft tasks", m.offerDrafts(ctx)),
 		m.noteStep("prune the held halts", m.pruneHeld()),
@@ -83,7 +85,7 @@ func (m *Module) handleMessage(ctx context.Context, now time.Time, message creel
 		logger.Info("autonomyengine: creel sent a notice about the module's mail", "id", message.ID, "subject", message.Subject)
 		return nil
 	case message.ReplyTo != 0:
-		return m.handleReply(ctx, message)
+		return m.handleReply(ctx, now, message)
 	case slices.Contains(sent, message.ID):
 		return nil
 	}
@@ -96,15 +98,15 @@ func isCreelNotice(from string) bool {
 	return err == nil && name == creelengine.ChaserProgram
 }
 
-// handleReply relays a reply to a forward in the relay record, and drops any other reply.
-func (m *Module) handleReply(ctx context.Context, reply creelengine.Message) error {
+// handleReply relays a reply read at now to a forward in the relay record, and drops any other reply.
+func (m *Module) handleReply(ctx context.Context, now time.Time, reply creelengine.Message) error {
 	record, err := m.readRecord()
 	if err != nil {
 		return err
 	}
 	entry, forwarded := record.Forwards[reply.ReplyTo]
 	if forwarded {
-		return m.relay(ctx, reply, entry)
+		return m.relay(ctx, now, reply, entry)
 	}
 	logger.Info("autonomyengine: a reply answers a forward the module no longer holds an entry of, so it is dropped",
 		"id", reply.ID, "from", reply.From, "answers", reply.ReplyTo)
@@ -114,7 +116,9 @@ func (m *Module) handleReply(ctx context.Context, reply creelengine.Message) err
 
 // forwardPost dispatches a post or question that a run sent the module to the orch it names, or to the dobby's orch.
 // A question goes to an answerer instead where the answerer-start row gives lym the start at the run's level read now.
-// It records the message in the relay record's Sent list once it went out.
+// A post or question ends its sender's wait.
+// A held-turn notice of an agent within its wait is batched instead, where lym takes the item at the run's level.
+// It records the message in the relay record's Sent list once it went out or was batched.
 func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelengine.Message) error {
 	item := Item{
 		Kind:   KindRunPost,
@@ -129,6 +133,22 @@ func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelen
 	}
 	if item.Slug == "" {
 		item.Slug = agentname.TaskSlug(message.From)
+	}
+	markSent := func() error {
+		return m.updateRecord(func(record *relayRecord) { record.Sent = append(record.Sent, message.ID) })
+	}
+
+	if err := m.endWait(message.From); err != nil {
+		return err
+	}
+	if item.Kind == KindRunPost {
+		batched, err := m.batchHeldNotice(item, message.Fallback, now)
+		if err != nil {
+			return err
+		}
+		if batched {
+			return markSent()
+		}
 	}
 
 	orch := message.Fallback
@@ -145,7 +165,7 @@ func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelen
 			return err
 		}
 	}
-	return m.updateRecord(func(record *relayRecord) { record.Sent = append(record.Sent, message.ID) })
+	return markSent()
 }
 
 // markHeld marks as tended every original the relay record holds, forwarded or with an answerer.

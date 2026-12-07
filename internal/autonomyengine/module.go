@@ -196,16 +196,23 @@ func forwardLine(item Item, path string) string {
 
 // record appends a lym-settle hub event of the module for entry slug, and does nothing without a recorder.
 func (m *Module) record(slug, what, why string) {
+	m.recordDelivered(slug, what, why, "")
+}
+
+// recordDelivered appends a lym-settle hub event of the module for entry slug carrying delivery.
+// An empty delivery marks an event no report lists, and without a recorder it does nothing.
+func (m *Module) recordDelivered(slug, what, why, delivery string) {
 	if m.deps.Record == nil {
 		return
 	}
 	m.deps.Record(hubevents.Draft{
-		Actor: m.deps.Sender,
-		Entry: hubevents.Entry{Slug: slug},
-		Kind:  hubevents.KindSettle,
-		What:  what,
-		Why:   why,
-		Class: hubevents.ClassLymSettle,
+		Actor:    m.deps.Sender,
+		Entry:    hubevents.Entry{Slug: slug},
+		Kind:     hubevents.KindSettle,
+		What:     what,
+		Why:      why,
+		Class:    hubevents.ClassLymSettle,
+		Delivery: delivery,
 	})
 }
 

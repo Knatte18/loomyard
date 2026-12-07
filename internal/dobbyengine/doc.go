@@ -242,13 +242,17 @@
 //     so a re-exec sends no notice twice.
 //   - RunNotices.Post tags each notice with the run's slug, so a newer notice replaces one the orch has not read.
 //   - A notice a piecer takes, as the piecer below says, is neither posted nor batched.
+//   - A quiet notice whose idle stall goes to the dobby's nudge, as the nudge below says, is held back for that nudge:
+//     it is neither given to a piecer, posted nor batched.
+//     It goes on at the first probe tick of its episode that reads the nudge as no longer taking the stall.
 //   - A notice whose delivery reads batched, as the batched report below decides, is recorded and not posted.
 //   - While an anchor change stands no notice goes.
 //
 // The piecer:
 //
 //   - Where the settlement table's piecer-start row answers lym at a run's level, read by Piecer.Level,
-//     each run notice and each chase of an operational stall of the run's child go to a piecer in place of the orch.
+//     each run notice, bar a quiet one whose idle stall the dobby's nudge takes,
+//     and each chase of an operational stall of the run's child go to a piecer in place of the orch.
 //     A halt handed to the orch, an agent's open question and a batten run's own stop are chased to the orch as before.
 //   - Each stop gets its own piecer, a cold agent started through Piecer.Shuttle from the stencil `beam-template-piecer`,
 //     on the model beam.piecer names, read from the dobby's own beam.yaml at each start, for beam.piecer_timeout_min.
@@ -278,6 +282,8 @@
 //     batched as the batched report below decides, or else posted as a `[dobby nudge]` line.
 //     A run that stops running records none.
 //     A stall that stands goes on to the piecer, or the orch, with its line ending in the reply or its lack of one.
+//   - While the quiet run notice of the idle episode is held back it spends no piecer,
+//     so the episode reaches a piecer only through its stall.
 //   - The knock-off memory keeps the nudge of the child's current row visit, so a re-exec does not nudge twice.
 //     A visit gets one nudge: a later stall at it goes on with that nudge's outcome once the nudge's wait has ended.
 //

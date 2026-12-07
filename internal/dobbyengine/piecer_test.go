@@ -118,7 +118,13 @@ func TestPiecer_TheDobbyNudgesTheAgentBeforeAPiecerTakesAnIdleStall(t *testing.T
 		wantLineEnd string
 		// wantSettles are the settle events recorded, as kind/actor/class/delivery.
 		wantSettles []string
+		// awaiting puts the child's row in a declared wait, which the nudge takes no idle stall of.
+		awaiting bool
 	}{
+		{
+			name:     "ADeclaredWaitLeavesTheQuietNoticeToAPiecer",
+			awaiting: true,
+		},
 		{
 			name:        "NoReplyHandsTheStallOnOnceTheWaitEnds",
 			before:      9 * time.Minute,
@@ -180,7 +186,20 @@ func TestPiecer_TheDobbyNudgesTheAgentBeforeAPiecerTakesAnIdleStall(t *testing.T
 				return tt.reading, nil
 			}
 
+			if tt.awaiting {
+				h.d.deps.KnockOff.AwaitRows = []string{f.child.CurrentProducer}
+			}
+
 			h.probeAfter(46 * time.Minute)
+			if tt.awaiting {
+				if inFlight := piecers(h); len(inFlight) != 1 || inFlight[0].Class != hubevents.ClassRunNotice {
+					t.Errorf("piecers %+v once the quiet notice's condition held in a declared wait; want one for the run notice", inFlight)
+				}
+				return
+			}
+			if inFlight := piecers(h); len(inFlight) != 0 {
+				t.Fatalf("piecers %+v once the quiet notice's condition held; want none, since the nudge takes the idle episode", inFlight)
+			}
 			if tt.grewBefore {
 				f.child.HistoryLen++
 			}

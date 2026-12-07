@@ -58,6 +58,18 @@
 // Each offer is one draft-offer item, whose line names what each task depends on.
 // The line also names the tasks sharing one of its module labels that run or stand released, bar one that waits on it.
 // The relay record keeps a fingerprint of each offer's entries, so an offer goes out once until one of them changes.
+// The board is read again as each offer is mailed.
+// An offer naming a task no longer in draft is dropped, and the next tick plans what is left of it.
+//
+// An answer the module relays to a run agent starts the agent's wait, which the relay record keeps.
+// While it lasts, a held-turn notice of that agent, a run post a program signed, is batched in place of mailing it.
+// The batch is a hub event for the batched report.
+// It batches only where the autonomy-route row gives lym the notice at the run's level.
+// A held-turn notice mailed instead, at another level or past the hour, ends the wait and drops the notice batched.
+// A post or question of the agent's own ends the wait and drops the notice batched.
+// A wait that lasts an hour after the answer ends on the next tick, and its newest batched notice goes to the orch.
+// The module does not read the answer's words.
+// An answer followed by silence counts as a wait, and the bound catches a stall.
 //
 // A run post, question or run notice that carries a halt stamp may hold its run.
 // It does so only where the held-round-hold row gives lym the hold at the run's level.
