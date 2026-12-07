@@ -192,7 +192,7 @@ func (c *Claude) manifestInputsFor(launched launchArtifacts) (manifestInputs, er
 	in.candidates = append(in.candidates, promptEngineCandidate(spec))
 	in.candidates = append(in.candidates, standingCandidates(launched.standing)...)
 	in.candidates = append(in.candidates, noticeCandidates(launched)...)
-	in.candidates = append(in.candidates, guardCandidates(launched.cfg.RefuseRaw, launched.lymPath)...)
+	in.candidates = append(in.candidates, guardCandidates(launched.cfg.RefuseRaw, launched.lymPath, launched.spec.OutputFiles)...)
 	in.candidates = append(in.candidates, manifestCandidate{
 		item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
 		in:    inPostToolUseHooks,
@@ -281,10 +281,16 @@ func noticeCandidates(launched launchArtifacts) []manifestCandidate {
 // The item is keyed to this engine alone, since it guards an input field of Claude Code's Agent tool.
 const agentWorktreeDenyKey = "agent-worktree-deny"
 
+// readOnlyEditDenyKey is the guard key of the deny on an edit of any file but the run's output files.
+// The item is keyed to this engine alone.
+// It guards the file-writing tools of Claude Code, which no other engine has.
+const readOnlyEditDenyKey = "read-only-edit-deny"
+
 // guardCandidates returns one item per PreToolUse deny lym may install, keyed by its engine-neutral name.
 // The settings document holds a command only for a deny the run installs.
 // A live check in a command runs the lym binary at lymPath.
-func guardCandidates(refuseRaw []string, lymPath string) []manifestCandidate {
+// The read-only edit deny is rendered over outputFiles, the run's absolute output files.
+func guardCandidates(refuseRaw []string, lymPath string, outputFiles []string) []manifestCandidate {
 	guard := func(key, command string) manifestCandidate {
 		return manifestCandidate{
 			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: key, Delivery: shuttleengine.DeliveryDelivered},
@@ -304,7 +310,9 @@ func guardCandidates(refuseRaw []string, lymPath string) []manifestCandidate {
 	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw) {
 		candidates = append(candidates, guard(row.Name, renderShellGuard(row, lymPath).command))
 	}
-	return candidates
+	readOnlyEdit := guard(readOnlyEditDenyKey, readOnlyEditDenyCommand(outputFiles))
+	readOnlyEdit.item.Engine = engineName
+	return append(candidates, readOnlyEdit)
 }
 
 // resolvedCandidates returns the items the provider loads itself.

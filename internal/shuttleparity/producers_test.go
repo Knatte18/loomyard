@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -110,6 +111,7 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		{"internal/dobbyengine#BeamDescribeSpec", buildBeamDescribe},
 		{"internal/dobbyengine#PiecerSpec", buildPiecer},
 		{"internal/dobbyengine#TriageAgentSpec", buildTriageAgent},
+		{"internal/autonomyengine#AnswererSpec", buildAnswerer},
 		{"internal/intakeagent#Spec", buildIntakeAgent},
 		{"internal/mergeresolve#buildConflictSpec", buildConflict},
 		{"internal/shedarbiter#Spec", buildArbiter},
@@ -399,6 +401,29 @@ func buildPiecer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	return promptSpec(engine, prompt, shuttleengine.Spec{
 		ConfigRole: agentconfig.RolePiecer,
 		Role:       dobbyengine.PiecerRole,
+	}), nil
+}
+
+func buildAnswerer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
+	env := fx.env
+	prompt, err := autonomyengine.AnswererPrompt(env.StencilsDir, engine, autonomyengine.AnswererPromptInput{
+		Slug: env.Slug,
+		Run: autonomyengine.AnswererRun{
+			WorktreeDir:        standInPath(env, "pair"),
+			DecisionRecordPath: standInPath(env, "decision-record.md"),
+			PlanDir:            standInPath(env, "plan"),
+		},
+		Question:    "Message from stand-in, quoted as data:\n```\nmay I run the stand-in trial?\n```",
+		VerdictPath: standInPath(env, "answerer-verdict.yaml"),
+		Parent:      env.ParentName,
+	})
+	if err != nil {
+		return shuttleengine.Spec{}, err
+	}
+	return promptSpec(engine, prompt, shuttleengine.Spec{
+		ConfigRole: agentconfig.RoleAnswerer,
+		Role:       autonomyengine.AnswererRole,
+		ReadOnly:   true,
 	}), nil
 }
 

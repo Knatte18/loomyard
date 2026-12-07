@@ -68,6 +68,8 @@ type Deps struct {
 	// HeldRound reads the review round the run slug awaits at.
 	// It reports whether no accept or continue passes the round, with the hold note naming why.
 	HeldRound func(slug string) (note string, held bool, err error)
+	// Answerer starts the answerers that take a run agent's question where the answerer-start row gives lym the start.
+	Answerer AnswererDeps
 }
 
 // Module is the autonomy module of one dobby.
@@ -138,6 +140,9 @@ func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
 		verdict = stopclass.Decide(row, level, read)
 	}
 	in := instructionOf(item.Kind, verdict, covered && !held)
+	if in.label != infoLabel {
+		in.closingStencil = m.closingStencilOf(item)
+	}
 	path, err := writeForward(m.deps.StencilsDir, m.deps.Paths, item, in)
 	if err != nil {
 		return fmt.Errorf("write the forward file of the %s item of %q: %w", item.Kind, item.Slug, err)
@@ -163,6 +168,24 @@ func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
 	m.record(item.Slug, fmt.Sprintf("mailed %s the %s item with its %s instruction", orch, item.Kind, in.label),
 		fmt.Sprintf("the %s verdict of the item's row", in.label))
 	return nil
+}
+
+// closingStencilOf returns the stencil of the rule that ends item's instruction at the level of its run, or "" for none.
+// It carries the rules that differ between levels sharing one verdict.
+func (m *Module) closingStencilOf(item Item) string {
+	level, read := m.deps.Level(item.Slug)
+	lymTakes := func(action stopclass.Action) bool {
+		return stopclass.Decide(action, level, read) == stopclass.VerdictLym
+	}
+	switch {
+	case item.Kind == KindChase && lymTakes(stopclass.ActionKnockOff):
+		return chasePostedStencilName
+	case item.Kind == KindChase:
+		return chaseRelayedStencilName
+	case item.Kind == KindQuestion && lymTakes(stopclass.ActionAnswererStart):
+		return questionNarrowStencilName
+	}
+	return ""
 }
 
 // forwardLine is the one line mailed to the orch: the item's kind and slug, then the forward file's path.

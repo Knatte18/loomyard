@@ -26,6 +26,14 @@ type guardInputs struct {
 	denyPython bool
 	// denyPublish follows the `DenyPublish` field of the launch spec.
 	denyPublish bool
+	// readOnly follows the `ReadOnly` field of the launch spec.
+	// It installs the read-only shell rows alone.
+	// Codex has no edit deny of the spec's output files:
+	// the hooks of this engine run on Bash and on the question tools.
+	// The one hook the engine places on apply_patch is the PostToolUse edit record, which runs after the patch.
+	// It cannot refuse the patch.
+	// The engine therefore meets no read-only requirement, so a start refuses a read-only run on it.
+	readOnly bool
 	// allowRawTmux follows the `AllowRawTmux` field of the launch spec; it leaves out the tmux and script row.
 	allowRawTmux bool
 }
@@ -47,6 +55,7 @@ var switchInstalled = map[shellguard.Switch]func(guardInputs) bool{
 	shellguard.SwitchNone:        func(guardInputs) bool { return true },
 	shellguard.SwitchDenyPython:  func(guardInputs) bool { return true },
 	shellguard.SwitchDenyPublish: func(in guardInputs) bool { return in.denyPublish },
+	shellguard.SwitchReadOnly:    func(in guardInputs) bool { return in.readOnly },
 	shellguard.SwitchDenyRawTmux: func(in guardInputs) bool { return !in.allowRawTmux },
 }
 
@@ -57,6 +66,7 @@ var switchAnnounced = map[shellguard.Switch]func(guardInputs) bool{
 	shellguard.SwitchNone:        func(guardInputs) bool { return true },
 	shellguard.SwitchDenyPython:  func(in guardInputs) bool { return in.denyPython },
 	shellguard.SwitchDenyPublish: func(in guardInputs) bool { return in.denyPublish },
+	shellguard.SwitchReadOnly:    func(in guardInputs) bool { return in.readOnly },
 	shellguard.SwitchDenyRawTmux: func(in guardInputs) bool { return !in.allowRawTmux },
 }
 

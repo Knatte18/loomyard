@@ -17,7 +17,8 @@ import (
 )
 
 // Tick runs one tick of the module at now.
-// It reads the mailbox, settles the forwards creel gave up on and marks what the module holds.
+// It reads the mailbox, settles the forwards creel gave up on and the answerers in flight.
+// It marks what the module holds.
 // It then releases the draft tasks the settlement table gives lym.
 // It drops the held halts of runs gone from the dobby, and retries the holds and held lines still owed.
 // It writes the tick record only once the mailbox read succeeded.
@@ -27,10 +28,11 @@ func (m *Module) Tick(ctx context.Context, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	readErr := m.noteStep("read the mailbox", m.readMailbox(ctx))
+	readErr := m.noteStep("read the mailbox", m.readMailbox(ctx, now))
 	failures := []error{
 		readErr,
 		m.noteStep("settle the forwards", m.settleForwards(ctx)),
+		m.noteStep("settle the answerers", m.settleAnswerers(ctx, now)),
 		m.noteStep("mark the held mail", m.markHeld()),
 		m.noteStep("release the draft tasks", m.releaseDrafts(ctx)),
 		m.noteStep("prune the held halts", m.pruneHeld()),
@@ -42,10 +44,10 @@ func (m *Module) Tick(ctx context.Context, now time.Time) error {
 	return errors.Join(failures...)
 }
 
-// readMailbox hands the module's unread mail to handleMessage in id order.
+// readMailbox hands the module's unread mail, read at now, to handleMessage in id order.
 // A message whose handling fails ends the handler, so the whole read stays unread for the next tick.
 // Once the read is acknowledged its ids leave the record's Sent list.
-func (m *Module) readMailbox(ctx context.Context) error {
+func (m *Module) readMailbox(ctx context.Context, now time.Time) error {
 	var handled []int64
 	err := m.deps.Creel.ReadAll(func(messages []creelengine.Message) error {
 		record, err := m.readRecord()
@@ -55,7 +57,7 @@ func (m *Module) readMailbox(ctx context.Context) error {
 		ordered := slices.Clone(messages)
 		slices.SortFunc(ordered, func(a, b creelengine.Message) int { return int(a.ID - b.ID) })
 		for _, message := range ordered {
-			if err := m.handleMessage(ctx, message, record.Sent); err != nil {
+			if err := m.handleMessage(ctx, now, message, record.Sent); err != nil {
 				return err
 			}
 			handled = append(handled, message.ID)
@@ -73,9 +75,9 @@ func (m *Module) readMailbox(ctx context.Context) error {
 	})
 }
 
-// handleMessage takes one message of the mailbox.
+// handleMessage takes one message of the mailbox at now.
 // sent holds the ids of messages an earlier, unacknowledged read already sent on, which are not sent twice.
-func (m *Module) handleMessage(ctx context.Context, message creelengine.Message, sent []int64) error {
+func (m *Module) handleMessage(ctx context.Context, now time.Time, message creelengine.Message, sent []int64) error {
 	switch {
 	case isCreelNotice(message.From):
 		logger.Info("autonomyengine: creel sent a notice about the module's mail", "id", message.ID, "subject", message.Subject)
@@ -85,7 +87,7 @@ func (m *Module) handleMessage(ctx context.Context, message creelengine.Message,
 	case slices.Contains(sent, message.ID):
 		return nil
 	}
-	return m.forwardPost(ctx, message)
+	return m.forwardPost(ctx, now, message)
 }
 
 // isCreelNotice reports whether from is creel's own program.
@@ -111,8 +113,9 @@ func (m *Module) handleReply(ctx context.Context, reply creelengine.Message) err
 }
 
 // forwardPost dispatches a post or question that a run sent the module to the orch it names, or to the dobby's orch.
+// A question goes to an answerer instead where the answerer-start row gives lym the start at the run's level read now.
 // It records the message in the relay record's Sent list once it went out.
-func (m *Module) forwardPost(ctx context.Context, message creelengine.Message) error {
+func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelengine.Message) error {
 	item := Item{
 		Kind:   KindRunPost,
 		Slug:   message.Run,
@@ -136,13 +139,17 @@ func (m *Module) forwardPost(ctx context.Context, message creelengine.Message) e
 		}
 		orch = strand
 	}
-	if err := m.dispatch(ctx, item, orch); err != nil {
-		return err
+	answered := item.Kind == KindQuestion && m.offerAnswerer(now, item, orch)
+	if !answered {
+		if err := m.dispatch(ctx, item, orch); err != nil {
+			return err
+		}
 	}
 	return m.updateRecord(func(record *relayRecord) { record.Sent = append(record.Sent, message.ID) })
 }
 
-// markHeld marks every original the relay record holds and every message in its Sent list as tended.
+// markHeld marks as tended every original the relay record holds, forwarded or with an answerer.
+// It marks every message in the record's Sent list too.
 // So creel's fallback sweep leaves them with the module while it ticks.
 func (m *Module) markHeld() error {
 	record, err := m.readRecord()
@@ -152,6 +159,9 @@ func (m *Module) markHeld() error {
 	ids := slices.Clone(record.Sent)
 	for _, entry := range record.Forwards {
 		ids = append(ids, entry.OriginalID)
+	}
+	for id := range record.Answerers {
+		ids = append(ids, id)
 	}
 	if len(ids) == 0 {
 		return nil

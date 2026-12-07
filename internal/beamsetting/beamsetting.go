@@ -80,6 +80,15 @@ const (
 	TriageAgentTimeoutMinKey = "triage_agent_timeout_min"
 )
 
+// The worktree-wide keys of the autonomy module's answerer.
+// A worktree's beam.yaml sets them, and no run's run_settings does.
+const (
+	// AnswererKey is the model-spec the answerer runs on.
+	AnswererKey = "answerer"
+	// AnswererTimeoutMinKey is the minutes one answerer may run before its question goes on to the orch.
+	AnswererTimeoutMinKey = "answerer_timeout_min"
+)
+
 // TaskKeys returns the keys of beam.yaml's per-task settings.
 func TaskKeys() []string {
 	return []string{

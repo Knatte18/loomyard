@@ -22,10 +22,8 @@ Only a design question goes to the operator:
 what to build, a change of a task's scope, or a choice between designs the board entry leaves open.
 Never record a call, and never rule a finding in scope, that asks a run's agents for a whole run of the tmux tier on a hub under the `go` scoper:
 `lym gate test` refuses a run agent's `--tier` or `--upto` call of that tier that names no package, on the farm too.
-Ask the operator for that run, or name the package's or the one test's run that counts as the proof;
-at autonomy `full`, always name that narrower run.
-At autonomy `full` no question goes to the operator, and some accepts below are forbidden:
-`role-autonomy.md` says what takes their place.
+Ask the operator for that run, or name the package's or the one test's run that counts as the proof.
+Where the autonomy module's instruction says no question goes to the operator, it says what takes its place.
 
 Put every call in as early as you can: a task's scope closes when its first Code-Review round starts.
 From the recipe's first Code-Review row until Finalize, `lym loom decision add` and `replace` refuse every caller, yours and the operator's included,
@@ -119,7 +117,7 @@ When the answer is a call you record with `lym loom decision add`, record it fir
 and send no reply that only promises a later one:
 the agent's turn end is held only until it reads your reply, and its row's gate then runs on its output.
 Settle a run-level call yourself; put a design question to the operator first, then answer the agent with the operator's answer.
-At autonomy `full`, `role-autonomy.md` says how you answer instead.
+A question the autonomy module forwards is answered as its instruction says.
 An agent that asked in its pane instead reaches you as a hold notice; answer it as the role's Messaging says.
 A session the operator chose to sit in, an interactive Discussion, PR-Review, sampler or `drift.judge_interactive` judge, asks the operator in its pane.
 A checkout you make for a run's agent, such as one of an older commit for a before measurement, stays until the run's Code-Review loop ends, whatever the agent reports:
@@ -154,7 +152,7 @@ Never edit a card yourself.
 A spent Plan-Review bounce budget pauses the judge for `lym loom resume`.
 That bounds your repeats by your own judgment.
 A code fix never goes to a fork and never edits the prime:
-it runs in a task worktree, as a board note, released as the role's run loop and `role-autonomy.md` say,
+it runs in a task worktree, as a board note, released as the role's run loop says,
 and extras it could fold in become notes of their own.
 
 ## Which role can do what

@@ -1,9 +1,10 @@
 package orchengine
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/contracts/orchrole"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -26,32 +26,22 @@ func seedStencils(t *testing.T) string {
 	return stencilkit.Seed(t)
 }
 
-//testtiming:keep pins the pointer's one-line shape and the autonomy line with no presence path
-func TestWithLaunchFacts(t *testing.T) {
+//testtiming:keep pins the pointer's one-line shape, and that a pointer carries no autonomy line, with no presence path
+func TestWithPresence(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const pointer = "Read the role at /orch/role.md."
-	offLine, haltsLine, fullLine := autonomyLines[stopclass.LevelOff], autonomyLines[stopclass.LevelHalts], autonomyLines[stopclass.LevelFull]
 	tests := []struct {
 		name string
 		// presence is the presence the file holds; noPath leaves the presence path empty instead.
 		presence slackengine.Presence
 		noPath   bool
-		// autonomy is the seam's answer; nilSeam leaves the seam nil instead.
-		autonomy stopclass.Level
-		nilSeam  bool
 		want     string
 	}{
-		{name: "HaltsUnderSlack", presence: slackengine.PresenceSlack, autonomy: stopclass.LevelHalts, want: pointer + presenceLine + haltsLine},
-		{name: "OffUnderSlack", presence: slackengine.PresenceSlack, autonomy: stopclass.LevelOff, want: pointer + presenceLine + offLine},
-		{name: "FullUnderSlack", presence: slackengine.PresenceSlack, autonomy: stopclass.LevelFull, want: pointer + presenceLine + fullLine},
-		{name: "HaltsUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: stopclass.LevelHalts, want: pointer + haltsLine},
-		{name: "OffUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: stopclass.LevelOff, want: pointer + offLine},
-		{name: "FullUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: stopclass.LevelFull, want: pointer + fullLine},
-		{name: "HaltsWithNoPresencePath", noPath: true, autonomy: stopclass.LevelHalts, want: pointer + haltsLine},
-		{name: "OffWithNoPresencePath", noPath: true, autonomy: stopclass.LevelOff, want: pointer + offLine},
-		{name: "NilSeamReadsOff", presence: slackengine.PresenceSlack, nilSeam: true, want: pointer + presenceLine + offLine},
+		{name: "UnderSlack", presence: slackengine.PresenceSlack, want: pointer + presenceLine},
+		{name: "UnderTerminal", presence: slackengine.PresenceTerminal, want: pointer},
+		{name: "WithNoPresencePath", noPath: true, want: pointer},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,15 +50,12 @@ func TestWithLaunchFacts(t *testing.T) {
 			if !tt.noPath {
 				p.SlackPresencePath = presenceFileIn(t, tt.presence)
 			}
-			if !tt.nilSeam {
-				p.Autonomy = func() stopclass.Level { return tt.autonomy }
-			}
-			got := WithLaunchFacts(p, pointer)
+			got := WithPresence(p, pointer)
 			if got != tt.want {
-				t.Errorf("WithLaunchFacts = %q, want %q", got, tt.want)
+				t.Errorf("WithPresence = %q, want %q", got, tt.want)
 			}
-			if strings.Contains(got, "\n") {
-				t.Errorf("WithLaunchFacts = %q, want one line", got)
+			if strings.Contains(got, "\n") || strings.Contains(strings.ToLower(got), "autonomy") {
+				t.Errorf("WithPresence = %q, want one line with no autonomy line", got)
 			}
 		})
 	}
@@ -122,7 +109,8 @@ func TestRenderFiles_WriteWithoutLeadingComment(t *testing.T) {
 
 // TestRenderRoleFile_RendersWhatTheWorktreeHasActive pins the view a render reads.
 // The role points to a request mail's file only for a request that can reach the orch.
-// The autonomy file holds the settlement table's column of the orch's own level, and the levels file the whole table.
+// The render carries no autonomy level, and it writes none of the on-demand files an earlier release rendered:
+// a stale copy of one left beside the role is deleted.
 // Every on-demand file is written beside the role, free of its comment and of unfilled markers.
 // The role names each on-demand file that no request owns.
 func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
@@ -143,19 +131,17 @@ func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 	for request := range requestFiles {
 		everyRequest[request] = true
 	}
+	removedFiles := []string{"role-autonomy.md", "role-autonomy-levels.md", "role-cold-agents.md"}
 	tests := []struct {
 		name     string
-		level    stopclass.Level
 		requests map[RoleRequest]bool
-		// nilSeams leaves the autonomy and request seams nil, which read the off level with every request on.
+		// nilSeams leaves the request seam nil, which reads every request on.
 		nilSeams bool
-		// header is the autonomy file's table header.
-		header string
 	}{
-		{name: "NoRequestAtFull", level: stopclass.LevelFull, requests: map[RoleRequest]bool{}, header: "| Action | full |"},
-		{name: "CodeReviewAtHalts", level: stopclass.LevelHalts, requests: map[RoleRequest]bool{RequestCodeReview: true}, header: "| Action | halts |"},
-		{name: "DriftAndRowsAtOff", level: stopclass.LevelOff, requests: map[RoleRequest]bool{RequestDriftJudge: true, RequestRowReached: true}, header: "| Action | off |"},
-		{name: "NilSeamsReadOffWithEveryRequest", level: stopclass.LevelOff, requests: everyRequest, nilSeams: true, header: "| Action | off |"},
+		{name: "NoRequest", requests: map[RoleRequest]bool{}},
+		{name: "CodeReview", requests: map[RoleRequest]bool{RequestCodeReview: true}},
+		{name: "DriftAndRows", requests: map[RoleRequest]bool{RequestDriftJudge: true, RequestRowReached: true}},
+		{name: "NilSeamsReadEveryRequest", requests: everyRequest, nilSeams: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -163,8 +149,16 @@ func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "orch", "role.md")
 			p := Paths{RolePath: path}
 			if !tt.nilSeams {
-				p.Autonomy = func() stopclass.Level { return tt.level }
 				p.Requests = func() map[RoleRequest]bool { return tt.requests }
+			}
+			for _, name := range removedFiles {
+				stale := filepath.Join(filepath.Dir(path), name)
+				if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(stale, []byte("# a copy an earlier render left\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := RenderRoleFile(p); err != nil {
 				t.Fatal(err)
@@ -199,21 +193,13 @@ func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 				if named := strings.Contains(string(role), "`"+name+"`"); named != wantNamed {
 					t.Errorf("role names %s = %v; want %v", name, named, wantNamed)
 				}
-				switch name {
-				case autonomyRoleFile:
-					if !slices.Contains(strings.Split(string(data), "\n"), tt.header) {
-						t.Errorf("%s lacks the header %q", name, tt.header)
-					}
-					if !strings.Contains(string(data), AutonomyTableAt(tt.level)) {
-						t.Errorf("%s lacks the table column of level %s", name, tt.level)
-					}
-				case autonomyLevelsRoleFile:
-					if !slices.Contains(strings.Split(string(data), "\n"), "| Action | off | halts | full |") {
-						t.Errorf("%s lacks the whole table's header", name)
-					}
-					if !strings.Contains(string(data), AutonomyTable()) {
-						t.Errorf("%s lacks the whole autonomy table", name)
-					}
+			}
+			for _, name := range removedFiles {
+				if _, err := os.Stat(filepath.Join(filepath.Dir(path), name)); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("removed on-demand file %s is still beside the role: %v", name, err)
+				}
+				if _, kept := orchrole.OnDemand[name]; kept {
+					t.Errorf("orchrole.OnDemand still holds %s", name)
 				}
 			}
 		})

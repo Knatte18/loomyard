@@ -1,7 +1,7 @@
 # PATTERN-autonomy-table
 
 Deciding what an autonomy level lets lym or the orch do without the operator: only `stopclass`'s settlement table;
-Go branches ask it and the orch's autonomy text renders it.
+Go asks it, and the overview renders it.
 
 ## One table answers per action and level
 
@@ -15,13 +15,13 @@ A site whose action the table lacks gets a row with today's behaviour in the sam
 A refusal that a verdict causes names that verdict and its way forward.
 A level a site could not read answers the row's unread column, never a comparison against an empty level.
 
-## The text renders the table
+## Go asks the table and the overview renders it
 
-Rule: The orch's autonomy text and the overview's autonomy block are rendered from the table, never written by hand.
+Rule: Go asks the table, the autonomy module and `internal/orchroute` included, and the overview's autonomy block is rendered from it, never written by hand.
 
-`stopclass.RenderActions` renders the rows, and `orchengine.AutonomyTable` fills `role-autonomy-levels.md`'s marker with them;
-`stopclass.RenderActionsAt` renders one level's column, which `orchengine.AutonomyTableAt` fills `role-autonomy.md`'s marker with.
-The overview's autonomy subsection holds the same rendering between its markers.
+The orch's role text does not render the table.
+`stopclass.RenderActions` renders the rows, and `orchengine.AutonomyTable` names each config key in full.
+The overview's autonomy subsection holds that rendering between its markers.
 
 Held by `TestOverviewAutonomyTable_MatchesTheRenderer` in `internal/orchengine`.
 

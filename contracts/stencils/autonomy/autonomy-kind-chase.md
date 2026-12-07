@@ -4,5 +4,4 @@ Settle the stall yourself with the verbs your own role text gives you.
 A stall is a knock-off when it is an owner halt, a scope change, giving a run up, a step only the operator can take outside lym,
 a repeating stop, or a run that cannot finish within its decision record.
 Relay such a stall with a line opening `[operator] knock-off <slug>:`, then what you tried and the one action you ask for.
-At your own autonomy `full`, leave a stall you find no settling action for open: it is posted as a knock-off after its chase.
-At any other level, relay it yourself as a knock-off.
+A chase that ends with a cold agent's reason was handed on by that agent: weigh the reason before you settle the stall.

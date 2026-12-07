@@ -200,6 +200,8 @@ const (
 	RequirementForks Requirement = "forks"
 	// RequirementBackgroundWake: the engine's sessions wake on the completion of their own background work.
 	RequirementBackgroundWake Requirement = "background-wake"
+	// RequirementReadOnly: the engine can refuse a read-only run's edits of every file but its output files.
+	RequirementReadOnly Requirement = "read-only"
 )
 
 // RequirementSupporter is an optional capability of an engine:

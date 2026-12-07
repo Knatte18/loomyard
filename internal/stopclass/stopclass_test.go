@@ -5,7 +5,6 @@ package stopclass_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/stopclass"
@@ -181,6 +180,7 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionAutonomyRoute, none, lym, lym, lym},
 		{stopclass.ActionTidyRemoveNote, operator, operator, lym, operator},
 		{stopclass.ActionHeldRoundHold, none, none, lym, none},
+		{stopclass.ActionAnswererStart, none, none, lym, none},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.action), func(t *testing.T) {
@@ -222,70 +222,6 @@ func TestDecide_ActionRows(t *testing.T) {
 	slices.Sort(sorted)
 	if !slices.Equal(tableActions, sorted) {
 		t.Errorf("TableActions() = %v; want the actions of Actions() = %v", tableActions, sorted)
-	}
-}
-
-// TestRenderActionsAt pins one level's column.
-// It checks the header, a row the orch or the operator takes, and the rows lym takes, which it leaves out.
-func TestRenderActionsAt(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	keys := map[stopclass.SettingKey]string{}
-	for _, key := range []stopclass.SettingKey{
-		stopclass.KeyAutonomy, stopclass.KeyTriageCadence, stopclass.KeyTriageTypes, stopclass.KeyTriageBatchMin,
-		stopclass.KeyTriageBatchCount, stopclass.KeyDiscussionInteractive, stopclass.KeyRaddleAutoApprove,
-		stopclass.KeyDriftJudgeAskParent, stopclass.KeyOrchWakeBatched, stopclass.KeyReportBatchMin,
-	} {
-		keys[key] = "key." + string(key)
-	}
-	tests := []struct {
-		level stopclass.Level
-		// lines are the lines the table must hold, and gone the row texts it must leave out.
-		lines []string
-		gone  []string
-	}{
-		{
-			level: stopclass.LevelOff,
-			lines: []string{
-				"| Action | off |",
-				"| --- | --- |",
-				"| hold a run with `lym tender pause --hold` | orch |",
-				"| run a Discussion with no operator interview; key.discussion-interactive decides at the level off | setting: key.discussion-interactive |",
-			},
-			gone: []string{"chase the orch over an unsettled stall", "a piecer resumes a run"},
-		},
-		{
-			level: stopclass.LevelHalts,
-			lines: []string{"| Action | halts |", "| give a run up with `lym batten cancel` | operator |"},
-			gone:  []string{"chase the orch over an unsettled stall", "run a Discussion with no operator interview", "the arbiter accepts a review round"},
-		},
-		{
-			level: stopclass.LevelFull,
-			lines: []string{
-				"| Action | full |",
-				"| accept a review round over an open BLOCKING finding, a red gate or an input that could not be read | held |",
-				"| deliver a run event of a batchable class to the orch: at once, or in the batched report when key.orch-wake-batched lists its class | setting: key.orch-wake-batched |",
-			},
-			gone: []string{"a piecer resumes a run", "post a stall still standing after its chase", "the arbiter accepts a review round"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(string(tt.level), func(t *testing.T) {
-			t.Parallel()
-			got := stopclass.RenderActionsAt(keys, tt.level)
-			held := strings.Split(got, "\n")
-			for _, line := range tt.lines {
-				if !slices.Contains(held, line) {
-					t.Errorf("RenderActionsAt(%s) lacks the line %q:\n%s", tt.level, line, got)
-				}
-			}
-			for _, text := range tt.gone {
-				if strings.Contains(got, text) {
-					t.Errorf("RenderActionsAt(%s) holds the row %q, which the orch takes no step on:\n%s", tt.level, text, got)
-				}
-			}
-		})
 	}
 }
 

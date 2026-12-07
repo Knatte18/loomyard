@@ -1046,6 +1046,21 @@ var AutonomyKindRunNotice []byte
 //go:embed autonomy/autonomy-kind-chase.md
 var AutonomyKindChase []byte
 
+// AutonomyChasePosted is the closing rule of a chase whose standing stall is posted as a knock-off without the orch.
+//
+//go:embed autonomy/autonomy-chase-posted.md
+var AutonomyChasePosted []byte
+
+// AutonomyChaseRelayed is the closing rule of a chase whose standing stall only the orch relays as a knock-off.
+//
+//go:embed autonomy/autonomy-chase-relayed.md
+var AutonomyChaseRelayed []byte
+
+// AutonomyQuestionNarrow is the closing rule of a question the orch answers where it takes the narrower reading.
+//
+//go:embed autonomy/autonomy-question-narrow.md
+var AutonomyQuestionNarrow []byte
+
 // AutonomyKindGateHold is the rules fragment for a review round or run the settlement table holds.
 //
 //go:embed autonomy/autonomy-kind-gate-hold.md
@@ -1080,6 +1095,23 @@ var AutonomyKindNotice []byte
 //
 //go:embed autonomy/autonomy-reply.md
 var AutonomyReply []byte
+
+// AutonomyReplyAnswerer is the instruction a relayed answer opens with when the module's answerer wrote it.
+//
+//go:embed autonomy/autonomy-reply-answerer.md
+var AutonomyReplyAnswerer []byte
+
+// AutonomyHandOn is the note a forward file carries under a question the module's answerer handed on.
+//
+//go:embed autonomy/autonomy-hand-on.md
+var AutonomyHandOn []byte
+
+// AutonomyAnswerer is the answerer's shipped-default opening prompt.
+// It opens the cold session a worktree's autonomy module starts under full autonomy for one question a run's agent asked.
+// The session answers the question within the run's records, or hands it on to the orch.
+//
+//go:embed autonomy/autonomy-answerer.md
+var AutonomyAnswerer []byte
 
 // registryEntry pairs one stencil's registered name with the embedded default bytes behind it.
 type registryEntry struct {
@@ -1268,6 +1300,9 @@ var entries = []registryEntry{
 	{"autonomy-kind-run-post", &AutonomyKindRunPost},
 	{"autonomy-kind-run-notice", &AutonomyKindRunNotice},
 	{"autonomy-kind-chase", &AutonomyKindChase},
+	{"autonomy-chase-posted", &AutonomyChasePosted},
+	{"autonomy-chase-relayed", &AutonomyChaseRelayed},
+	{"autonomy-question-narrow", &AutonomyQuestionNarrow},
 	{"autonomy-kind-gate-hold", &AutonomyKindGateHold},
 	{"autonomy-kind-run-watch", &AutonomyKindRunWatch},
 	{"autonomy-kind-triage", &AutonomyKindTriage},
@@ -1275,6 +1310,9 @@ var entries = []registryEntry{
 	{"autonomy-kind-report", &AutonomyKindReport},
 	{"autonomy-kind-notice", &AutonomyKindNotice},
 	{"autonomy-reply", &AutonomyReply},
+	{"autonomy-reply-answerer", &AutonomyReplyAnswerer},
+	{"autonomy-hand-on", &AutonomyHandOn},
+	{"autonomy-answerer", &AutonomyAnswerer},
 }
 
 // roleOpeningStencils maps each spawned role other than the orch to the stencils that open its session.
@@ -1319,6 +1357,7 @@ var roleOpeningStencils = map[string][]string{
 	"beam-describe":        {"beam-template-describe"},
 	"piecer":               {"beam-template-piecer"},
 	"triage":               {"beam-template-triage-agent"},
+	"answerer":             {"autonomy-answerer"},
 }
 
 // askOperatorPhrases is the closed list of phrases that tell an agent to put a question to the operator in its pane.

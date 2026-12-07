@@ -326,6 +326,7 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 		gate        string
 		denyPython  bool
 		denyPublish bool
+		readOnly    bool
 		// allowRawTmux is the spec's exemption from the tmux and script row.
 		allowRawTmux bool
 		wantRefuse   []string
@@ -334,6 +335,7 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 	}{
 		{name: "PythonSwitchAlone", denyPython: true, wantInputs: guardInputs{denyPython: true}},
 		{name: "PublishGuardAlone", denyPublish: true, wantInputs: guardInputs{denyPublish: true}},
+		{name: "ReadOnlyGuardsAlone", readOnly: true, wantInputs: guardInputs{readOnly: true}},
 		{name: "RawTmuxExemption", allowRawTmux: true, wantInputs: guardInputs{allowRawTmux: true}},
 		{name: "SeededRefuseRaw", gate: "slots: 2\nrefuse_raw: [\"go test\", \"dotnet test\"]\n", wantRefuse: []string{"go test", "dotnet test"}, wantInputs: guardInputs{}},
 		{name: "ScopelessGateKeyStillLaunches", gate: "slots: 2\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", wantRefuse: []string{"go test"}, wantInputs: guardInputs{}},
@@ -352,7 +354,7 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 			engine, _ := newEngine(anchor)
 			runDir := t.TempDir()
 
-			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, DenyPublish: tt.denyPublish, AllowRawTmux: tt.allowRawTmux}, shuttleengine.Config{DenyPython: tt.denyPython})
+			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, DenyPublish: tt.denyPublish, ReadOnly: tt.readOnly, AllowRawTmux: tt.allowRawTmux}, shuttleengine.Config{DenyPython: tt.denyPython})
 			promptPath := filepath.Join(runDir, "prompt.md")
 			if tt.wantErr {
 				if err == nil || !strings.HasPrefix(err.Error(), "codexengine:") {

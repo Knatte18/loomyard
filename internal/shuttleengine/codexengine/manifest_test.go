@@ -115,7 +115,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelStandingPassage, Key: "house", Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
 				delivered(shuttleengine.ChannelInstructionSource, "heddle-file/house-file"),
 			),
-			wantAbsent: append(guards(shellRowNames(shellguard.SwitchDenyPublish)), delivered(shuttleengine.ChannelSkillLoad, "gone:missing"), delivered(shuttleengine.ChannelGuard, shuttleengine.WebsterForkDenyKey)),
+			wantAbsent: append(slices.Concat(guards(shellRowNames(shellguard.SwitchDenyPublish)), guards(shellRowNames(shellguard.SwitchReadOnly))), delivered(shuttleengine.ChannelSkillLoad, "gone:missing"), delivered(shuttleengine.ChannelGuard, shuttleengine.WebsterForkDenyKey)),
 		},
 		{
 			name: "HandWrittenPrompt", spec: func() shuttleengine.Spec {
@@ -151,6 +151,16 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			}(),
 			denyPython: true,
 			want:       switched,
+		},
+		{
+			// Codex has no edit deny of the output files, so the read-only rows are the whole of its read-only guard.
+			name: "ReadOnlySpecHoldsTheReadOnlyRows", spec: func() shuttleengine.Spec {
+				spec := base
+				spec.ReadOnly = true
+				return spec
+			}(),
+			want:       guards(shellRowNames(shellguard.SwitchReadOnly)),
+			wantAbsent: guards([]string{"read-only-edit-deny"}),
 		},
 		{
 			name: "BatchingNudgeOffHoldsNoNudge", spec: base, codexExtra: "batching_nudge:\n  enabled: false\n",

@@ -916,7 +916,7 @@ func (c *orchCLI) launchOrch(st orchengine.State, note, remoteControlName string
 	if err != nil {
 		return startedSession{}, "", abandoned, false, err
 	}
-	prompt = orchengine.WithLaunchFacts(c.paths, prompt)
+	prompt = orchengine.WithPresence(c.paths, prompt)
 	if note != "" {
 		prompt += "\n\n" + note
 	}
@@ -937,7 +937,7 @@ func (c *orchCLI) resumeOrch(st orchengine.State, remoteControlName string) (sta
 	if err != nil {
 		return startedSession{}, false, err
 	}
-	spec := c.orchSpec(orchengine.WithLaunchFacts(c.paths, restart), time.Now(), remoteControlName)
+	spec := c.orchSpec(orchengine.WithPresence(c.paths, restart), time.Now(), remoteControlName)
 	spec.ResumeSessionID, spec.ResumeRunDir, spec.SkipSkillLoadTurn = st.SessionID, st.RunDir, true
 	started, err = c.starter.StartSession(spec)
 	var held *shuttleengine.SessionHeldError

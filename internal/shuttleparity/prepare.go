@@ -55,10 +55,13 @@ func PromptItems(stencilsDir, engine, prompt string) []shuttleengine.ManifestIte
 }
 
 // Unmet returns the requirements of spec that engine does not meet, in the order a start refuses them.
-// A spec that authorizes fork subagents requires fork support.
+// A spec that authorizes fork subagents requires fork support, and a read-only spec requires read-only support.
 // An engine that answers no requirement meets none.
 func Unmet(engine shuttleengine.Engine, spec shuttleengine.Spec) []shuttleengine.Requirement {
 	required := slices.Clone(spec.Requires)
+	if spec.ReadOnly && !slices.Contains(required, shuttleengine.RequirementReadOnly) {
+		required = append(required, shuttleengine.RequirementReadOnly)
+	}
 	if spec.ForkSubagents && !slices.Contains(required, shuttleengine.RequirementForks) {
 		required = append(required, shuttleengine.RequirementForks)
 	}

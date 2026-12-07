@@ -37,6 +37,7 @@ func defaultsWith(change func(*Config)) Config {
 		OrchWakeBatched: "landing,lym-settle", ReportBatchMin: 60,
 		Piecer: "haiku", PiecerTimeoutMin: 10,
 		TriageAgent: "sonnet", TriageAgentTimeoutMin: 20,
+		Answerer: "sonnet", AnswererTimeoutMin: 15,
 	}
 	change(&cfg)
 	return cfg
@@ -116,6 +117,8 @@ func TestLoadConfig(t *testing.T) {
 		{name: "an orch_wake_batched naming chase is refused naming the batchable classes", local: "orch_wake_batched: chase\n", wantErr: []string{`"beam.orch_wake_batched"`, "names chase", "run-notice, landing, lym-settle"}},
 		{name: "a report_batch_min of 0 is refused naming the key in full", worktree: "report_batch_min: 0\n", wantErr: []string{`"beam.report_batch_min"`, "at least 1", "lym config beam --set report_batch_min=<value>"}},
 		{name: "a triage_agent_timeout_min of 0 is refused naming the key in full", local: "triage_agent_timeout_min: 0\n", wantErr: []string{`"beam.triage_agent_timeout_min"`, "at least 1", "lym config beam --set triage_agent_timeout_min=<value>"}},
+		{name: "an answerer and an answerer_timeout_min resolve as set", worktree: "answerer: opus\nanswerer_timeout_min: 5\n", want: defaultsWith(func(c *Config) { c.Answerer, c.AnswererTimeoutMin = "opus", 5 })},
+		{name: "an answerer_timeout_min of 0 is refused naming the key in full", worktree: "answerer_timeout_min: 0\n", wantErr: []string{`"beam.answerer_timeout_min"`, "at least 1", "lym config beam --set answerer_timeout_min=<value>"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

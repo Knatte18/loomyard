@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // Paths holds the absolute paths orch operates on, filled by the caller.
@@ -43,8 +42,6 @@ type Paths struct {
 	// PresenceReader reads the presence for the record at path; nil reads the record itself.
 	PresenceReader func(path string) (slackengine.Presence, error)
 
-	// Autonomy answers the orch's autonomy level, read each time a pointer is built or the role renders; nil reads off.
-	Autonomy func() stopclass.Level
 	// Requests answers, per request mail, whether it can reach the orch, read each time the role renders:
 	// the orch's own config or a released task's run settings turn it on.
 	// nil reads every request mail as one that can.

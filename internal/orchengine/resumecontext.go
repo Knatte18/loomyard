@@ -40,7 +40,7 @@ func ResumeContext(p Paths, stencilsDir string, now time.Time) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		text = WithLaunchFacts(p, text)
+		text = WithPresence(p, text)
 	}
 	if err := WriteResumeMark(p, ResumeMark{At: now, Text: text}); err != nil {
 		return "", err

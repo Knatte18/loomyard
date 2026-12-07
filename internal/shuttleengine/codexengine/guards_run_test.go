@@ -66,7 +66,7 @@ func TestGuardCommand_DeniesAMatchingCommand(t *testing.T) {
 	t.Parallel()
 
 	rows := map[string]shellguard.Row{}
-	for _, row := range installedGuards(sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true}) {
+	for _, row := range installedGuards(sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true}) {
 		rows[row.Name] = row
 	}
 	tests := []struct {

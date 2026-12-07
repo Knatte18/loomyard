@@ -27,7 +27,7 @@ func rowNames(rows []shellguard.Row) []string {
 // TestInstalledGuards_CoverEveryRow pins that a launch with every switch on installs every row, in table order.
 // The refuse-raw row is included for a non-empty refuse list.
 // The python row is installed under every input.
-// The publish row follows its switch.
+// The publish row and the read-only rows each follow their own switch.
 // The tmux-script row is installed unless the launch exempts itself.
 //
 //testtiming:keep pins the literal installed row names per input, which TestPrepare_InstallsGuardsFromItsInputs derives from installedGuards itself
@@ -36,16 +36,19 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	t.Parallel()
 
 	every := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw))
+	// switchedRows are the rows a launch spec turns on: the publish row and the read-only rows.
+	switchedRows := []string{"publish", "read-only-lym", "read-only-git", "read-only-write"}
 	tests := []struct {
 		name      string
 		refuseRaw []string
 		in        guardInputs
 		want      []string
 	}{
-		{"EverySwitchOn", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true}, every},
-		{"SwitchesOff", sampleRefuseRaw, guardInputs{}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "publish" })},
-		{"RawTmuxAllowed", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, allowRawTmux: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "tmux-script" })},
-		{"NoRefuseList", nil, guardInputs{denyPython: true, denyPublish: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "refuse-raw" })},
+		{"EverySwitchOn", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true}, every},
+		{"SwitchesOff", sampleRefuseRaw, guardInputs{}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return slices.Contains(switchedRows, name) })},
+		{"ReadOnlyAlone", sampleRefuseRaw, guardInputs{readOnly: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "publish" })},
+		{"RawTmuxAllowed", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true, allowRawTmux: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "tmux-script" })},
+		{"NoRefuseList", nil, guardInputs{denyPython: true, denyPublish: true, readOnly: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "refuse-raw" })},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,7 +73,7 @@ func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
 	if got, want := denyDecision("x"), `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"x"}}`; got != want {
 		t.Errorf("denyDecision(x) = %s; want %s", got, want)
 	}
-	every := guardInputs{denyPython: true, denyPublish: true}
+	every := guardInputs{denyPython: true, denyPublish: true, readOnly: true}
 	rows := installedGuards(sampleRefuseRaw, every)
 	entries := guardEntries(rows, testLymPath)
 	if len(entries) != len(rows) {
@@ -98,7 +101,7 @@ func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
 	if got, want := denyNotice(true, rows, every), noticeQuestionDeny+" "+strings.Join(notices, " "); got != want {
 		t.Errorf("denyNotice(true, rows) = %q; want %q", got, want)
 	}
-	if got, want := denyNotice(false, rows, guardInputs{denyPublish: true}), strings.Join(noticesWithoutPython, " "); got != want {
+	if got, want := denyNotice(false, rows, guardInputs{denyPublish: true, readOnly: true}), strings.Join(noticesWithoutPython, " "); got != want {
 		t.Errorf("denyNotice(false, rows) with python allowed = %q; want %q", got, want)
 	}
 	if got := denyNotice(false, rows, every); strings.Contains(got, "with Read") || !strings.Contains(got, "apply_patch") {

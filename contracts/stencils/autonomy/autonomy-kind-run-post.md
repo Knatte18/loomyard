@@ -5,4 +5,6 @@ Once the task's scope is closed, record the choice as a ruling with `lym loom de
 and file only work the run does not do as a board note in the task's project.
 Resume a halted run on your own judgment, without waiting for the operator's word.
 A run the operator has held stays held until the operator's word.
+Never ask the operator for a whole run of the tmux tier on a hub under the `go` scoper:
+name the package's or the one test's run that counts as the proof.
 Give a why on every call that settles a stop, writes the board or changes config.

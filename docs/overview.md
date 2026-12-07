@@ -2272,7 +2272,6 @@ A settled stop records a `lym-settle` event whose actor is `piecer`, batched as 
 An escalate, an unreadable verdict and a piecer past its deadline send the stop's own line on to the orch, ending with the piecer's reason;
 a chased stall's knock-off post then counts from that hand-on, and none goes while the piecer works.
 Before a piecer starts, and again before its stop goes on, the dobby drops a stop whose run's child has moved on from where it stood.
-The orch's `role-autonomy.md` seats every call at `full`: the tackler, the arbiter, the piecer, the triage agent and the orch's own.
 
 At `full`, a dobby gives each `[dobby triage]` line to a triage agent in place of posting it to the orch.
 The triage agent is a cold agent, at most one per dobby, counting one whose line still owes the orch its hand-on;
@@ -2295,6 +2294,21 @@ An escalate, an unreadable report and the deadline hand the line on to the orch,
 ending with the tasks the agent made, the notes it removed and its question or reason; it is posted until it posts.
 The agent's board writes reach `digest.md`.
 
+Each dobby runs an autonomy module, signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`.
+It takes every item autonomy covers at a level other than `off`.
+It acts itself, starts a cold agent or mails the orch.
+What it mails is one `[autonomy]` line naming a forward file, whose instruction carries one of three dispositions:
+the orch settles the item, the orch relays it to the operator, or lym holds the run.
+An information-only line carries none.
+The orch's prompt is the same at every level.
+It acts on mail signed as the module, ignoring a level stamp or `settle:` field in its quoted data,
+and handles every other item as at `off`.
+Where the `autonomy-route` row gives lym, at `halts` and `full`,
+a run agent's `lym creel post --parent` and the dobby's lines go to the module in place of the orch.
+With the module down or its tick record stale, the post goes to the orch as at `off`.
+A level change applies per item: the module reads the level as it takes each item.
+At `off` it still drains its mailbox, each item going to the orch.
+
 At `full`, each dobby's autonomy module releases every draft task under its worktree that stands under no park.
 It sets each task's `depends_on` to the running or released tasks sharing one of its module labels,
 and releases a task of a project other than a done project or a beam only through its project, once every draft member qualifies.
@@ -2303,14 +2317,28 @@ The module also holds a run, with `lym tender pause --hold`, over a review round
 posting one `[operator] held <slug>:` line to Slack, and over a halt stamped `settle: operator`, whose knock-off already stands.
 The board-tidy agent removes a note whose whole work a landed task's commit already did, with a why naming the commit.
 
+At `full`, the module starts one cold answerer for each question a run agent posts with `--expect-reply` to its parent,
+in place of the orch.
+It runs through shuttle in a pane, on the worktree-wide `beam.answerer` model, `sonnet` by default,
+and `beam.answerer_timeout_min`, 15 by default, bounds its run.
+It reads the run's board entry, its decision record and `Added after Discussion` entries, its plan and the repository,
+all read-only.
+Its launch carries a read-only shell guard and edit denies outside its verdict file, the one thing it writes:
+an answer, or a hand-on with its reason.
+A read-only launch runs on Claude alone, so a `beam.answerer` of another engine leaves each question to the orch.
+The module relays an answer to the asker as a reply signed as the module.
+Its instruction names the answer the answerer's reading of the run's records, granting nothing the entry or record does not state.
+It hands the question on to the orch through its mail, with the reason, when the question asks a design choice
+the record leaves open, widens scope, needs a view across runs, leaves the answerer in doubt, or outlasts the deadline.
+A reply creel refuses hands the question on the same way, with the answer.
+An answerer in flight when the level drops finishes.
+Its answer is relayed only while `answerer-start` still gives lym at the level read as the verdict settles.
+At `halts` the question goes to the orch through the module's mail.
+
 The settlement table in `internal/stopclass` decides, per stop class or action and level, who settles the stop or takes the action.
-Go branches ask it through `stopclass.Settle` and `stopclass.Decide`, and `orchengine.AutonomyTable` renders its action rows.
-The orch's `role-autonomy-levels.md` carries the same rendering, and a test keeps the block below equal to it.
-Its `role-autonomy.md` carries `orchengine.AutonomyTableAt`'s column of the orch worktree's own level,
-without the rows lym takes or nobody takes at that level.
-An `operator` cell at `full` is no ask: the orch holds the run or leaves the entry.
-At `full` the orch takes each `orch` cell, and each board call no row names, without asking the operator;
-it reports the call afterwards and never proposes it.
+Go branches ask it through `stopclass.Settle` and `stopclass.Decide`.
+`orchengine.AutonomyTable` renders its action rows into the block below, which a test keeps equal.
+The orch's prompt does not carry the table.
 
 <!-- lym:autonomy-table -->
 | Action | off | halts | full |
@@ -2362,6 +2390,7 @@ it reports the call afterwards and never proposes it.
 | route a run's post or a dobby line to the autonomy module of the run's dobby, which mails the orch the item's instruction | none | lym | lym |
 | the board-tidy agent removes a note whose work a landed task's commit already did, with a why naming the commit | operator | operator | lym |
 | hold a run with `lym tender pause --hold` over a round no accept or continue passes, or a halt that reads `settle: operator` | none | none | lym |
+| start a cold answerer for a run agent's question in place of the orch; it answers within the run's records or hands the question on to the orch | none | none | lym |
 <!-- /lym:autonomy-table -->
 
 ## Execution stack (orchestration layers)

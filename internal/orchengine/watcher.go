@@ -1187,7 +1187,7 @@ func (w *Watcher) startClearing(st State, now time.Time) error {
 		return w.toIdle(st, fmt.Sprintf("resume stencil %s failed to render: %v", resumeStencilName, err))
 	}
 	st.LastHandoff = st.PendingHandoff
-	st.PendingResume = WithLaunchFacts(w.paths, resume)
+	st.PendingResume = WithPresence(w.paths, resume)
 	_, err = w.enter(st, PhaseClearing, now)
 	return err
 }
@@ -1259,7 +1259,7 @@ func (w *Watcher) startAutoReload(st State, now time.Time) error {
 	}
 	st.PointerMarkSince = st.CompactionBaseline
 	st.CompactionBaseline = w.compactedAt
-	st.PendingResume = WithLaunchFacts(w.paths, pointer)
+	st.PendingResume = WithPresence(w.paths, pointer)
 	w.compactedAt = time.Time{}
 	return w.startReload(st, now, true)
 }

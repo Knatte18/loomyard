@@ -33,7 +33,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/statuspane"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -1529,8 +1528,6 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		stopFirst bool
 		// presence sets the machine's presence to slack, so the pointer the launch carries ends with the presence line.
 		presence bool
-		// autonomous sets the autonomy seam to halts; without it the paths carry no seam, which reads off.
-		autonomous bool
 		// carried is the count of operator instructions the starter reports a launch carried over.
 		carried int
 		// roleCurrent renders the role files and records the session as launched after them,
@@ -1592,15 +1589,6 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			name: "presence slack: a launch from the last note carries the presence line", note: true, presence: true,
 			wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id",
 		},
-		{
-			name: "autonomy halts: a recorded id is resumed with the restart pointer and the halts line", strands: corpse, recorded: recordedTestSessionID, autonomous: true,
-			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
-		},
-		{
-			name: "autonomy halts: a launch from the last note carries the halts line", note: true, autonomous: true,
-			wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id",
-		},
-		{name: "autonomy halts: a fresh launch carries the halts line", autonomous: true, wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: "minted-id"},
 		{name: "no id recorded and a last note launches from the note", note: true, wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id"},
 		{name: "no id recorded and no note launches the start stencil", wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: "minted-id"},
 		{name: "a launch naming no id records none", noSessionID: true, wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: ""},
@@ -1622,9 +1610,6 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 				h.starter.sessionID = ""
 			}
 			h.cli.cfg.PermissionMode = "bypass"
-			if c.autonomous {
-				h.cli.paths.Autonomy = func() stopclass.Level { return stopclass.LevelHalts }
-			}
 			if c.presence {
 				h.cli.paths.SlackPresencePath = filepath.Join(t.TempDir(), "presence.json")
 				if _, err := slackengine.WritePresence(h.cli.paths.SlackPresencePath, slackengine.PresenceSlack, time.Now()); err != nil {
@@ -1724,14 +1709,8 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 					t.Errorf("fresh spec = %+v; want the start stencil %q, no resume id and a skill-load turn", launched, wantPrompt)
 				}
 			}
-			// The literal fragments of the autonomy line the pointer ends with, one per value.
-			const haltsFragment, offFragment = "Autonomy is halts: settle every halt yourself", "Autonomy is off."
-			wantFragment, otherFragment := offFragment, haltsFragment
-			if c.autonomous {
-				wantFragment, otherFragment = haltsFragment, offFragment
-			}
-			if !strings.Contains(launched.Prompt, wantFragment) || strings.Contains(launched.Prompt, otherFragment) {
-				t.Errorf("prompt = %q; want it to hold %q and not %q", launched.Prompt, wantFragment, otherFragment)
+			if strings.Contains(launched.Prompt, "Autonomy is") {
+				t.Errorf("prompt = %q; want it to carry no autonomy line", launched.Prompt)
 			}
 			wantNote := "/keep/me.md"
 			if c.note {

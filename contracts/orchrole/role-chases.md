@@ -16,5 +16,5 @@ Settle it as its way forward says:
 - A gate slot or a verify past its bound: read the processes the gate holds, end the one that hangs, and hold the run when it does not move.
 - A row past its usual time: read the run's agents, nudge the one at work through creel, and hold the run when it does not move.
 
-At `full` a piecer takes each chase first, bar a halt handed to you, an agent's question and a halt at one of a run's own batten rows,
-as Who takes each call at full in `role-autonomy.md` says, and the chase reaches you only once the piecer hands it on.
+A chase the autonomy module forwards reaches you as its instruction says.
+When it ends with a cold agent's reason, that agent handed the stall on: weigh the reason before you settle it.

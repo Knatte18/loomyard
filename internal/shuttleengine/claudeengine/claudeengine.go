@@ -314,9 +314,15 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 
 	scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
 	scope.Env = subagentEffortEnv(cfg.Agents, spec.ConfigRole)
-	settingsJSON, err := buildSettings(eventsPathForHook, spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish, spec.AllowRawTmux, spec.ContextAfterCompaction, spec.TurnHookCommand, creelFlagDirForHook, spec.Advisor, spec.ContextCap, lymPath, scope)
+	settingsJSON, err := buildSettings(eventsPathForHook, spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish, spec.ReadOnly, spec.AllowRawTmux, spec.ContextAfterCompaction, spec.TurnHookCommand, creelFlagDirForHook, spec.Advisor, spec.ContextCap, lymPath, scope)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("build settings: %w", err)
+	}
+	if spec.ReadOnly {
+		settingsJSON, err = addReadOnlyEditDeny(settingsJSON, spec.OutputFiles)
+		if err != nil {
+			return shuttleengine.Launch{}, fmt.Errorf("add the read-only edit deny to the settings: %w", err)
+		}
 	}
 	statusLine := statusLineCommand(lymPath, launched.statusLineAccount(), statusLineLaunch{
 		kind:     sessionKind(spec.RowName, spec.Role, spec.ConfigRole),
@@ -352,7 +358,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("resolve append system prompt path: %w", err)
 	}
-	notice := buildDenyNotice(spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish, spec.AllowRawTmux)
+	notice := buildDenyNotice(spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish, spec.ReadOnly, spec.AllowRawTmux)
 	// The told Board dir is the hub's Bolt checkout, empty outside a hub.
 	standing := shuttleengine.StandingPassages(c.dirs.Board, "claude", spec.Role)
 	var passages []string

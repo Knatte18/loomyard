@@ -25,7 +25,7 @@ var (
 // Supports reports whether Claude Code meets req; it meets each requirement the seam names.
 func (c *Claude) Supports(req shuttleengine.Requirement) bool {
 	switch req {
-	case shuttleengine.RequirementForks, shuttleengine.RequirementBackgroundWake:
+	case shuttleengine.RequirementForks, shuttleengine.RequirementBackgroundWake, shuttleengine.RequirementReadOnly:
 		return true
 	}
 	return false

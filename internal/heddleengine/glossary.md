@@ -10,11 +10,13 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **account**: one Claude login on a machine, numbered `<n>`, its login in `~/.claude-account<n>`; a hub and its board name one by a letter each machine maps to a number, or `auto`. Never: profile, plan.
 - **board**: the hub's list of entries. Never: backlog, tracker.
 - **entry**: one item on the board, a task, a note or a project. Never: card, kort, ticket, issue.
-- **task**: an entry a run works; only the operator makes or promotes one, or under full autonomy the triage agent or the orch from notes buildable without the operator. Never: card, job.
+- **task**: an entry a run works; only the operator makes or promotes one, or, under full autonomy, the triage agent and the autonomy module from the notes they can build on their own. Never: card, job.
 - **note**: an entry that is not work yet, such as an idea, a finding or a Sketch. Never: card, draft.
 - **project**: an entry that groups tasks under one aim. Never: epic.
 - **intake agent**: the agent that takes the hub repository's open issues onto the board as notes or folds, or closes them, opened by the dobby under full autonomy or by `lym board intake start` on the operator's word. Never: intake fork.
 - **triage agent**: the cold agent the dobby starts under full autonomy for a `[dobby triage]` line or a sweep line over the notes triage did not take, which bundles the notes into draft darn or motif tasks or marks a note `triage_skip`, and hands the rest to the orch. Never: triage fork, triage bot.
+- **autonomy module**: the Go module each dobby runs that takes every item autonomy covers, acting itself, starting a cold agent or mailing the orch, signed `<shortname>:AUTONOMY`. Never: autopilot, autonomy agent.
+- **answerer**: the cold agent the autonomy module starts at full autonomy for a run agent's question, which answers within the run's records or hands the question on. Never: question agent.
 - **event record**: the hub's one rolling record, in Bolt, of every event lym, the orch and the operator made, in time order with the reason for each choice, pruned by age. Never: audit log, history, journal.
 - **decision record**: what a run's change must do, from Discussion or the entry. Never: log, logg.
 - **support log**: Discussion's interview, rejected alternatives and review rounds, beside the decision record.
@@ -36,7 +38,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **area**: a hub's closed area: one Landlock domain around its tmux server and every process under it, its supervisor outside. Never: jail, container.
 - **orch**: the operator's delegate session, which talks with the operator, writes the board and parents runs.
 - **parent**: the session a run's agents ask and report to, the orch or a run above them.
-- **autonomy**: how far a worktree's or a task's orch settles halts and run-level calls without the operator, at one of three levels, `off`, `halts` and `full`; "auto" is fine. Never: autopilot.
+- **autonomy**: how far a worktree's or a task's lym and orch settle halts and run-level calls without the operator, at one of three levels, `off`, `halts` and `full`; "auto" is fine. Never: autopilot.
 - **halts**: autonomy's middle level, beam.autonomy `halts`: the orch settles every halt and run-level call, and the operator still makes and releases tasks from notes, bar a motif run's Sketch. Never: on, true.
 - **full autonomy**: autonomy's highest level, `beam.autonomy: full`: the orch never asks the operator, and only a knock-off reaches them, on Slack; "full auto" and "auto full" are fine. Never: unattended mode, overnight mode, autopilot.
 - **knock-off**: a stop that waits for the operator, posted to Slack when the slack button is on; under autonomy, a halt in one of autonomy's closed classes, which the settlement table or the orch classifies. Never: severe halt, critical halt, blocker.

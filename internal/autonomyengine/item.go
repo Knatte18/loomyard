@@ -58,6 +58,9 @@ type Item struct {
 	// Nil means the module's own orch resolution.
 	// A seam whose line goes to one orch alone sets it, so the module sends the item where the seam sends it.
 	Orch func() (strand string, recorded bool)
+	// HandOn is the reason the module's answerer handed the question on, quoted under it in the forward file.
+	// It is empty for an item no answerer took.
+	HandOn string
 }
 
 // rowOf maps kind to the settlement row the module asks for its verdict, and reports false for a kind no row covers.
@@ -80,6 +83,10 @@ const (
 	verdictStencilPrefix = "autonomy-verdict-"
 	kindStencilPrefix    = "autonomy-kind-"
 	infoLabel            = "info"
+	// The closing rules an instruction may end with.
+	chasePostedStencilName    = "autonomy-chase-posted"
+	chaseRelayedStencilName   = "autonomy-chase-relayed"
+	questionNarrowStencilName = "autonomy-question-narrow"
 )
 
 // instruction names what a forward file's instruction is built from.
@@ -90,6 +97,8 @@ type instruction struct {
 	verdictStencil string
 	// kindStencil is the stencil whose text fills the frame's rules.
 	kindStencil string
+	// closingStencil is the stencil whose text ends the frame's rules, empty for none.
+	closingStencil string
 }
 
 // instructionOf picks the stencils for an item of kind whose row answered verdict.

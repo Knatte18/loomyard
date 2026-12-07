@@ -31,7 +31,7 @@ func recordingHookCommands(t *testing.T, eventsPath string) map[string]string {
 	t.Helper()
 	commands := map[string]string{}
 	for _, interactive := range []bool{false, true} {
-		data, err := buildSettings(eventsPath, interactive, shuttleengine.Config{}, Config{}, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+		data, err := buildSettings(eventsPath, interactive, shuttleengine.Config{}, Config{}, false, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
 		if err != nil {
 			t.Fatalf("buildSettings() error: %v", err)
 		}
@@ -298,7 +298,7 @@ func (fx turnHookFixture) commands(t *testing.T, turnHook string, inHub bool) (p
 	if inHub {
 		flagDir = fx.flagDir
 	}
-	data, err := buildSettings(fx.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", turnHook, flagDir, "", 0, testLymPath, sessionScope{})
+	data, err := buildSettings(fx.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, false, "", turnHook, flagDir, "", 0, testLymPath, sessionScope{})
 	if err != nil {
 		t.Fatalf("buildSettings() error: %v", err)
 	}
@@ -473,6 +473,8 @@ func TestStandingDenies_RenderedCommandsGrepThePayload(t *testing.T) {
 	}
 	agent := denies[agentIndex]
 	bash := func(command string) map[string]any { return map[string]any{"command": command} }
+	outputFiles := []string{"/work/verdict.md"}
+	readOnlyEdit := standingDeny{command: readOnlyEditDenyCommand(outputFiles), steer: steerReadOnlyEditDeny(outputFiles)}
 
 	tests := []struct {
 		name   string
@@ -491,6 +493,13 @@ func TestStandingDenies_RenderedCommandsGrepThePayload(t *testing.T) {
 		{"AgentWorktreeIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "isolation": "worktree"}, true},
 		{"AgentNoIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "subagent_type": "general-purpose"}, false},
 		{"AgentPromptQuotesTheField", agent, "Agent", map[string]any{"description": "d", "prompt": `never pass "isolation": "worktree"`}, false},
+		{"ReadOnlyEdit_OutputFile", readOnlyEdit, "Edit", map[string]any{"file_path": "/work/verdict.md", "old_string": "a", "new_string": "b"}, false},
+		{"ReadOnlyWrite_OutputFile", readOnlyEdit, "Write", map[string]any{"file_path": "/work/verdict.md", "content": "x"}, false},
+		{"ReadOnlyNotebookEdit_OutputFile", readOnlyEdit, "NotebookEdit", map[string]any{"notebook_path": "/work/verdict.md", "new_source": "x"}, false},
+		{"ReadOnlyEdit_OtherFile", readOnlyEdit, "Edit", map[string]any{"file_path": "/work/other.go", "old_string": "a", "new_string": "b"}, true},
+		{"ReadOnlyWrite_PathExtendingTheOutputFile", readOnlyEdit, "Write", map[string]any{"file_path": "/work/verdict.md.bak", "content": "x"}, true},
+		{"ReadOnlyWrite_OutputFileNamedInTheContentOnly", readOnlyEdit, "Write", map[string]any{"file_path": "/work/other.go", "content": `"file_path": "/work/verdict.md"`}, true},
+		{"ReadOnlyWrite_NoPathField", readOnlyEdit, "Write", map[string]any{"content": "x"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

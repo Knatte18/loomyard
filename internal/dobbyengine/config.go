@@ -167,6 +167,11 @@ type Config struct {
 	// TriageAgentTimeoutMin is beam.triage_agent_timeout_min, the minutes one triage agent may run.
 	// Past them its line goes on to the orch.
 	TriageAgentTimeoutMin int `yaml:"triage_agent_timeout_min"`
+	// Answerer is beam.answerer, the model-spec the autonomy module's answerer runs on.
+	Answerer string `yaml:"answerer"`
+	// AnswererTimeoutMin is beam.answerer_timeout_min, the minutes one answerer may run.
+	// Past them its question goes on to the orch.
+	AnswererTimeoutMin int `yaml:"answerer_timeout_min"`
 }
 
 // ConfigSpec returns beam's layered-load spec: a per-worktree module.
@@ -208,6 +213,8 @@ func ConfigSpec() configengine.Spec {
 			beamsetting.PiecerTimeoutMinKey:      configengine.CategoryNone,
 			beamsetting.TriageAgentKey:           configengine.CategoryNone,
 			beamsetting.TriageAgentTimeoutMinKey: configengine.CategoryNone,
+			beamsetting.AnswererKey:              configengine.CategoryNone,
+			beamsetting.AnswererTimeoutMinKey:    configengine.CategoryNone,
 			beamsetting.TriageCadenceKey:         configengine.CategoryNone,
 			beamsetting.TriageTypesKey:           configengine.CategoryNone,
 			beamsetting.TriageBatchMinKey:        configengine.CategoryNone,
@@ -225,7 +232,8 @@ func ConfigSpec() configengine.Spec {
 // A negative value is refused, naming its key.
 // So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min or beam.halt_chase_min below 1.
 // So is a beam.intake_interval_min below 5.
-// So is a beam.triage_wait_h, beam.report_batch_min, beam.piecer_timeout_min or beam.triage_agent_timeout_min below 1.
+// So is a beam.triage_wait_h, beam.report_batch_min or beam.piecer_timeout_min below 1.
+// So is a beam.triage_agent_timeout_min or beam.answerer_timeout_min below 1.
 // So is a beam.orch_wake_batched naming a class other than run-notice, landing or lym-settle, the batchable ones.
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
@@ -279,6 +287,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		{beamsetting.ReportBatchMinKey, cfg.ReportBatchMin, 1},
 		{beamsetting.PiecerTimeoutMinKey, cfg.PiecerTimeoutMin, 1},
 		{beamsetting.TriageAgentTimeoutMinKey, cfg.TriageAgentTimeoutMin, 1},
+		{beamsetting.AnswererTimeoutMinKey, cfg.AnswererTimeoutMin, 1},
 	} {
 		if key.value < key.least {
 			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least %d; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.least, key.name))

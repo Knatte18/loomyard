@@ -49,6 +49,8 @@ type relayRecord struct {
 	Sent []int64 `json:"sent,omitempty"`
 	// Held maps each run's slug and halt key the module took up to what it holds of it, so one halt is taken up once.
 	Held map[string]heldHalt `json:"held,omitempty"`
+	// Answerers maps the id of each question an answerer works on to what the module keeps of it.
+	Answerers map[int64]answererEntry `json:"answerers,omitempty"`
 }
 
 // originalState is where a forwarded question's original stands in creel.
@@ -87,12 +89,14 @@ func (m *Module) updateRecord(mutate func(*relayRecord)) error {
 }
 
 // addForward records that forwardID stands for entry's original.
+// The same write drops an answerer's entry of that original, so a forwarded question has no answerer left to settle.
 func (m *Module) addForward(forwardID int64, entry relayEntry) error {
 	return m.updateRecord(func(record *relayRecord) {
 		if record.Forwards == nil {
 			record.Forwards = map[int64]relayEntry{}
 		}
 		record.Forwards[forwardID] = entry
+		delete(record.Answerers, entry.OriginalID)
 	})
 }
 
@@ -101,11 +105,14 @@ func (m *Module) removeForward(forwardID int64) error {
 	return m.updateRecord(func(record *relayRecord) { delete(record.Forwards, forwardID) })
 }
 
-// forwardsOriginal reports whether an entry of the relay record stands for the question originalID.
+// forwardsOriginal reports whether a forward or an answerer of the relay record stands for the question originalID.
 func (m *Module) forwardsOriginal(originalID int64) (bool, error) {
 	record, err := m.readRecord()
 	if err != nil {
 		return false, err
+	}
+	if _, answering := record.Answerers[originalID]; answering {
+		return true, nil
 	}
 	for _, entry := range record.Forwards {
 		if entry.OriginalID == originalID {

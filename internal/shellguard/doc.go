@@ -83,6 +83,16 @@
 // Only the session that sets it cannot run git push or a gh call outside what the row's table lets through:
 // reads, comments, and title and body edits.
 // A generated pattern matches any word but the listed ones, so a new gh subcommand is refused until listed.
+// SwitchReadOnly, which the three read-only rows hang on, is turned on only by a launch spec.
+// The session that sets it may only read and write its one output file.
+// The read-only lym row refuses every lym verb but the listed reads, and lym config unless it carries --resolved.
+// The read-only git row refuses every git subcommand but the listed reads.
+// It also refuses a git branch that creates, moves, copies or deletes.
+// The read-only write row refuses an output redirect to anything but /dev/null or a fd duplication.
+// It also refuses in-place sed and perl, and the commands that change files.
+// The first two generate their patterns as the publish row does.
+// A new lym verb or git subcommand is therefore refused until listed.
+// An engine whose edit tools can refuse a path installs a deny of every path but the run's output files beside them.
 // A SwitchDenyRawTmux row is installed and announced for every run whose launch spec does not set `AllowRawTmux`.
 // The tmux and script row hangs on it, so an interactive session carries it too.
 // A tmux server or a script an agent starts outlives the command and every memory cap,

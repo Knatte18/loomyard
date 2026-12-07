@@ -321,6 +321,7 @@ type denyInputs struct {
 	claude        Config
 	forkSubagents bool
 	denyPublish   bool
+	readOnly      bool
 	allowRawTmux  bool
 }
 
@@ -399,6 +400,7 @@ var shellSwitchInstalled = map[shellguard.Switch]func(denyInputs) bool{
 	shellguard.SwitchNone:        func(denyInputs) bool { return true },
 	shellguard.SwitchDenyPython:  func(denyInputs) bool { return true },
 	shellguard.SwitchDenyPublish: func(in denyInputs) bool { return in.denyPublish },
+	shellguard.SwitchReadOnly:    func(in denyInputs) bool { return in.readOnly },
 	shellguard.SwitchDenyRawTmux: func(in denyInputs) bool { return !in.allowRawTmux },
 }
 
@@ -409,6 +411,7 @@ var shellSwitchAnnounced = map[shellguard.Switch]func(denyInputs) bool{
 	shellguard.SwitchNone:        func(denyInputs) bool { return true },
 	shellguard.SwitchDenyPython:  func(in denyInputs) bool { return in.cfg.DenyPython },
 	shellguard.SwitchDenyPublish: func(in denyInputs) bool { return in.denyPublish },
+	shellguard.SwitchReadOnly:    func(in denyInputs) bool { return in.readOnly },
 	shellguard.SwitchDenyRawTmux: func(in denyInputs) bool { return !in.allowRawTmux },
 }
 
@@ -476,8 +479,9 @@ func renderShellGuard(row shellguard.Row, lymPath string) standingDeny {
 
 // buildDenyNotice returns the one-line system-prompt notice that announces each deny the given inputs announce.
 // The notice is "" when they announce none.
-func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, forkSubagents, denyPublish, allowRawTmux bool) string {
-	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, forkSubagents: forkSubagents, denyPublish: denyPublish, allowRawTmux: allowRawTmux}
+// readOnly adds the sentence announcing the read-only edit deny after the shell guard rows' sentences.
+func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, forkSubagents, denyPublish, readOnly, allowRawTmux bool) string {
+	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, forkSubagents: forkSubagents, denyPublish: denyPublish, readOnly: readOnly, allowRawTmux: allowRawTmux}
 	var sentences []string
 	// The notice reads no command, so the denies are rendered over no lym path.
 	for _, deny := range standingDeniesFor(cfg.RefuseRaw, "") {
@@ -488,6 +492,9 @@ func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, 
 		if deny.notice != "" && announced(in) {
 			sentences = append(sentences, deny.notice)
 		}
+	}
+	if readOnly {
+		sentences = append(sentences, noticeReadOnlyEditDeny)
 	}
 	return strings.Join(sentences, " ")
 }
@@ -514,8 +521,12 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // a Stop hook and the other recording hooks append their events to eventsPathPosix.
 // That path must be a git-bash POSIX path, and it is shell-quoted, so an apostrophe in it cannot break the command.
 // The PreToolUse guardrails follow from interactive, cfg, claude and forkSubagents.
-// PreToolUse always ends with the web hook, which logs each web search and page fetch in the background.
+// PreToolUse ends with the web hook, bar the edit deny addReadOnlyEditDeny appends after it for a read-only run.
+// The web hook logs each web search and page fetch in the background.
 // denyPublish adds a deny of git push and of gh calls beyond reads, comments, and title and body edits.
+// readOnly adds the shell guard rows that refuse every lym verb but the reads, every git write and a shell write.
+// The edit deny of its output files is added to the finished document by addReadOnlyEditDeny.
+// That function needs the run's files.
 // allowRawTmux leaves out the deny of a raw tmux or script command, which every other run carries.
 // Every SessionStart source is recorded exactly once.
 // A non-empty contextAfterCompaction splits the SessionStart hook in two:
@@ -544,7 +555,7 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // A contextCap above zero is written as `autoCompactWindow`; zero leaves the key out.
 // lymPath is the lym binary the python row's live check runs, shell-quoted into its command.
 // scope is the session's scope, carried as the document's last keys; the zero scope adds none.
-func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, forkSubagents, denyPublish, allowRawTmux bool, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel string, contextCap int, lymPath string, scope sessionScope) ([]byte, error) {
+func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, forkSubagents, denyPublish, readOnly, allowRawTmux bool, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel string, contextCap int, lymPath string, scope sessionScope) ([]byte, error) {
 	quotedEventsPath := shQuote(eventsPathPosix)
 	recordingHook := func(hookEventName string, alwaysSucceeds bool) []hookEntry {
 		command := recordingCommand(hookEventName, quotedEventsPath)
@@ -590,7 +601,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 		}
 	}
 
-	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, forkSubagents: forkSubagents, denyPublish: denyPublish, allowRawTmux: allowRawTmux}
+	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, forkSubagents: forkSubagents, denyPublish: denyPublish, readOnly: readOnly, allowRawTmux: allowRawTmux}
 	for _, deny := range standingDeniesFor(cfg.RefuseRaw, lymPath) {
 		if deny.installed(in) {
 			doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, hookEntry{

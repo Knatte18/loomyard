@@ -933,12 +933,12 @@ func (fz *Finalize) readConfigBeforeMerge() {
 // Per changed file and its module it names each key whose tip value differs from both the fork point and the parent.
 // Each named key comes with its base, tip and parent values;
 // a file that changes no key, such as a comments-only edit, and a key the parent already holds are not named.
-// Nor are beam.autonomy, beam.orch_wake_batched, beam.report_batch_min and the beam.triage_ and beam.piecer keys.
+// Nor are beam.autonomy, beam.orch_wake_batched and beam.report_batch_min.
+// Nor are the beam.triage_, beam.piecer and beam.answerer keys.
 // Each is the worktree's own setting, so a child's value is never meant for its parent.
 // A beam's landing also leaves out beam.account and beam.task_account.
 // A new beam drops the values its file holds before its first mark.
-// A value set after that mark is its own.
-// Neither an absent key nor a changed one is therefore meant for the parent.
+// A value set after that mark is its own, so neither an absent key nor a changed one is meant for the parent.
 // Finalize never carries those files to the parent,
 // so the notice tells the orchestrator to re-apply each change meant for the parent.
 // A read or parse failure is logged and reported in the notice instead of stopping the landing.
@@ -959,7 +959,7 @@ func (fz *Finalize) configChangeNotice() string {
 		return strings.Join(strings.Fields(line), " ")
 	}
 
-	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey, beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey}
+	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey, beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey, beamsetting.AnswererKey, beamsetting.AnswererTimeoutMinKey}
 	if fz.deps.PullRequest.BeamRecord != nil {
 		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey)
 	}

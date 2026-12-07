@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -21,11 +22,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchroute"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/tendercli"
@@ -37,7 +41,8 @@ import (
 // It mails the nearest live orch up the beam chain from worktree.
 // It reads the level of a run slug through autonomy, and the level of the dobby's own worktree for the empty slug.
 // runs lists the runs under the dobby, and record appends the module's hub events.
-func dobbyAutonomy(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, autonomy *runAutonomyStamps, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (*autonomyengine.Module, error) {
+// The module's answerers read their model and timeout from the dobby's config layers dirs.
+func dobbyAutonomy(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyStamps, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (*autonomyengine.Module, error) {
 	client, err := creelcli.NewScopedProgramClient(worktree, geom.Slug, autonomyengine.ProgramName)
 	if err != nil {
 		return nil, fmt.Errorf("open the autonomy module's creel client: %w", err)
@@ -87,7 +92,30 @@ func dobbyAutonomy(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, 
 		},
 		Slack:     slackProgramPost(prime, worktree, geom.Slug),
 		HeldRound: heldRoundReading(prime, autonomy),
+		Answerer:  moduleAnswererDeps(prime, worktree, dirs),
 	}), nil
+}
+
+// moduleAnswererDeps fills the answerer's seams for the module of the dobby of worktree, whose config layers are dirs.
+// An answerer runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.
+// A run's records are read from its task worktree over the hub of prime.
+func moduleAnswererDeps(prime, worktree *lymcwd.Location, dirs configengine.Dirs) autonomyengine.AnswererDeps {
+	return autonomyengine.AnswererDeps{
+		Shuttle:    &runnerAgentShuttle{worktree: worktree},
+		Resolve:    func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+		LoadConfig: func() (dobbyengine.Config, error) { return dobbyengine.LoadConfig(dirs) },
+		Run: func(slug string) (autonomyengine.AnswererRun, error) {
+			pair, err := pairLocation(prime, slug)
+			if err != nil {
+				return autonomyengine.AnswererRun{}, err
+			}
+			return autonomyengine.AnswererRun{
+				WorktreeDir:        pair.WorktreePath(),
+				DecisionRecordPath: loomengine.DiscussionDecisionRecord(pair),
+				PlanDir:            planparser.PlanDir(pair.AnchorPath()),
+			}, nil
+		},
+	}
 }
 
 // heldRoundReading returns a read of the review round the run slug's pair awaits at, as arbiterstop.RoundHeld judges it.

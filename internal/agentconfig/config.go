@@ -20,6 +20,7 @@ type Role string
 const (
 	RoleAgent             Role = "agent"
 	RoleAheadCheck        Role = "ahead-check"
+	RoleAnswerer          Role = "answerer"
 	RoleArbiter           Role = "arbiter"
 	RoleBoardTidy         Role = "board-tidy"
 	RoleBouncerJudge      Role = "bouncer-judge"
@@ -51,7 +52,7 @@ const (
 
 // roles is every Role, in sort order.
 var roles = []Role{
-	RoleAgent, RoleAheadCheck, RoleArbiter, RoleBoardTidy, RoleBouncerJudge, RoleBouncerSeed, RoleBurler, RoleConflictResolver,
+	RoleAgent, RoleAheadCheck, RoleAnswerer, RoleArbiter, RoleBoardTidy, RoleBouncerJudge, RoleBouncerSeed, RoleBurler, RoleConflictResolver,
 	RoleDarn, RoleDescriber, RoleDiscussion, RoleDiscussionAdvisor, RoleDriftExpect, RoleDriftJudge,
 	RoleDriver, RoleFixReview, RoleFriction, RoleGateFixer, RoleIntake, RoleMergeFixer, RoleOrch, RolePiecer, RolePlan,
 	RolePRReviewer, RoleRaddle, RoleSampler, RoleTackler, RoleTriage, RoleWebster,

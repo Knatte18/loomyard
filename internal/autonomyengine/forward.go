@@ -31,6 +31,7 @@ const (
 
 // writeForward writes the forward file of item under paths' forwards directory and returns its path.
 // The file opens with a line naming the kind and verdict, then the instruction, then the quoted original.
+// A question an answerer handed on ends with the hand-on note and the answerer's reason, quoted.
 // Its name follows from the item's kind, slug, line and creel id, so a retry of one item rewrites one file.
 func writeForward(stencilsDir string, paths Paths, item Item, in instruction) (string, error) {
 	frame, err := stencilstore.Read(stencilsDir, in.verdictStencil)
@@ -41,8 +42,16 @@ func writeForward(stencilsDir string, paths Paths, item Item, in instruction) (s
 	if err != nil {
 		return "", fmt.Errorf("read the kind's rules: %w", err)
 	}
+	kindRules := strings.TrimSpace(stencil.StripLeadingComment(string(rules)))
+	if in.closingStencil != "" {
+		closing, err := stencilstore.Read(stencilsDir, in.closingStencil)
+		if err != nil {
+			return "", fmt.Errorf("read the closing rule: %w", err)
+		}
+		kindRules += "\n" + strings.TrimSpace(stencil.StripLeadingComment(string(closing)))
+	}
 	values := map[string]string{
-		kindRulesMarker: strings.TrimSpace(stencil.StripLeadingComment(string(rules))),
+		kindRulesMarker: kindRules,
 		slugMarker:      item.Slug,
 	}
 	rendered, err := stencil.FillOptional(frame, values, []string{slugMarker})
@@ -53,6 +62,13 @@ func writeForward(stencilsDir string, paths Paths, item Item, in instruction) (s
 	content := fmt.Sprintf("kind: %s; verdict: %s\n\n", item.Kind, in.label) +
 		strings.TrimSpace(string(rendered)) + "\n\n" +
 		quote(item.Sender, stripStamp(item.Line))
+	if item.HandOn != "" {
+		note, err := stencilstore.Read(stencilsDir, handOnStencilName)
+		if err != nil {
+			return "", fmt.Errorf("read the hand-on note: %w", err)
+		}
+		content += "\n" + strings.TrimSpace(stencil.StripLeadingComment(string(note))) + "\n\n" + quote(answererLabel, item.HandOn)
+	}
 	if err := os.MkdirAll(paths.ForwardsDir, 0o755); err != nil {
 		return "", fmt.Errorf("create the forwards directory: %w", err)
 	}

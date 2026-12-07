@@ -30,6 +30,7 @@ func TestClaude_Capabilities(t *testing.T) {
 	}{
 		{shuttleengine.RequirementForks, true},
 		{shuttleengine.RequirementBackgroundWake, true},
+		{shuttleengine.RequirementReadOnly, true},
 		{shuttleengine.Requirement("other"), false},
 	}
 	for _, tt := range supports {

@@ -472,7 +472,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		}
 		return runs, err
 	}
-	module, err := dobbyAutonomy(prime, worktree, geom, autonomy, recordEvents, listRuns)
+	module, err := dobbyAutonomy(prime, worktree, geom, dirs, autonomy, recordEvents, listRuns)
 	if err != nil {
 		return dobbyengine.Deps{}, err
 	}

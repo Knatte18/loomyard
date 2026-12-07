@@ -139,6 +139,7 @@ func TestCompare(t *testing.T) {
 		}{
 			{name: "ForkSubagentsOnAnEngineMeetingNone", engine: newManifestEngine(false, nil), spec: shuttleengine.Spec{ForkSubagents: true}, want: []shuttleengine.Requirement{shuttleengine.RequirementForks}},
 			{name: "PlainSpec", engine: newManifestEngine(false, nil), spec: shuttleengine.Spec{}},
+			{name: "ReadOnlyOnAnEngineMeetingNone", engine: newManifestEngine(false, nil), spec: shuttleengine.Spec{ReadOnly: true}, want: []shuttleengine.Requirement{shuttleengine.RequirementReadOnly}},
 			{name: "ListedRequirementThenForks", engine: newManifestEngine(false, nil), spec: shuttleengine.Spec{ForkSubagents: true, Requires: []shuttleengine.Requirement{shuttleengine.RequirementBackgroundWake}}, want: []shuttleengine.Requirement{shuttleengine.RequirementBackgroundWake, shuttleengine.RequirementForks}},
 			{name: "ForkSubagentsOnAnEngineWithForks", engine: newManifestEngine(true, nil), spec: shuttleengine.Spec{ForkSubagents: true}},
 		}

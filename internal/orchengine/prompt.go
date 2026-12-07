@@ -7,12 +7,13 @@
 // Every other render is one creel text line or a shuttle launch pointer, so it must render to one line;
 // an operator override that breaks that fails here, naming the stencil to fix.
 // WithPresence appends the presence line to a pointer while the machine's presence is slack.
-// WithLaunchFacts adds the orch's autonomy line to it.
 
 package orchengine
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // presenceLine is appended to a pointer's own line while the machine's presence is slack.
@@ -52,29 +52,6 @@ func WithPresence(p Paths, pointer string) string {
 		return pointer
 	}
 	return pointer + presenceLine
-}
-
-// autonomyLines holds, for each autonomy level, the line appended to a pointer, naming that level.
-var autonomyLines = map[stopclass.Level]string{
-	stopclass.LevelOff:   " Autonomy is off.",
-	stopclass.LevelHalts: " Autonomy is halts: settle every halt yourself and reach the operator only for a knock-off, a merge-ready beam or a raddle split's approval, as role-autonomy.md beside your role says.",
-	stopclass.LevelFull:  " Autonomy is full: settle every halt yourself and never ask the operator; only a knock-off reaches them, as role-autonomy.md beside your role says.",
-}
-
-// WithLaunchFacts returns WithPresence(p, pointer) with the orch's autonomy line appended to the same line.
-// The autonomy level is read from p.Autonomy each time, and a nil seam reads off.
-// The line informs only.
-// It stands beside the presence step, never inside it, and appears under any presence.
-func WithLaunchFacts(p Paths, pointer string) string {
-	return WithPresence(p, pointer) + autonomyLines[autonomyOf(p)]
-}
-
-// autonomyOf returns the orch's autonomy level read from p.Autonomy, off for a nil seam.
-func autonomyOf(p Paths) stopclass.Level {
-	if p.Autonomy == nil {
-		return stopclass.LevelOff
-	}
-	return p.Autonomy()
 }
 
 // RoleRequest names a request mail lym sends the orch only while a config key turns its feature on.
@@ -131,12 +108,9 @@ const (
 // exitRelaunchBeamMarker is the exit-relaunch note's marker for the beam's slug, empty for the prime.
 const exitRelaunchBeamMarker = "beam"
 
-// The on-demand files that carry the settlement table:
-// the autonomy file holds the column of the orch's own level, and the levels file every column.
-const (
-	autonomyRoleFile       = "role-autonomy.md"
-	autonomyLevelsRoleFile = "role-autonomy-levels.md"
-)
+// removedRoleFiles names the on-demand files an earlier release rendered beside the role and no release renders now.
+// RenderRoleFile deletes a copy of each, so a role directory never keeps a file the role no longer points to.
+var removedRoleFiles = []string{"role-autonomy.md", "role-autonomy-levels.md", "role-cold-agents.md"}
 
 // decisionNoteTitleMarker is the role's marker that the decision-note title form fills.
 const decisionNoteTitleMarker = "decision_note_title"
@@ -152,23 +126,21 @@ const requestUnpointedMarker = "request_unpointed"
 // The role points to a request mail's on-demand file only for a request p.Requests reports as able to reach the orch.
 // While any request has no pointer, the role also says what to read for a mail from a run released after the render.
 // The decision-note title marker is filled with the title form for the placeholder slug "<slug>".
-// The autonomy file's marker is filled with AutonomyTableAt for the level p.Autonomy reads.
-// The levels file's is filled with AutonomyTable, and every other on-demand file renders with no values.
+// The render is the same at every autonomy level, and every on-demand file renders with no values.
+// A copy of a file in removedRoleFiles that an earlier render left beside the role is deleted.
 // The on-demand files are written first, so a role a session reads never names a file not yet there.
 // Each write is a temporary file and a rename, so a reader never sees a partial file when two renders overlap.
 // A file that already holds its text is left untouched, so a file's modification time moves only when its text changes.
 func RenderRoleFile(p Paths) error {
-	tables := map[string]string{
-		autonomyRoleFile:       AutonomyTableAt(autonomyOf(p)),
-		autonomyLevelsRoleFile: AutonomyTable(),
-	}
+	dir := filepath.Dir(p.RolePath)
 	for name, text := range orchrole.OnDemand {
-		var values map[string]string
-		if table, ok := tables[name]; ok {
-			values = map[string]string{autonomyTableMarker: table}
-		}
-		if _, err := writeFilled(name, text, filepath.Join(filepath.Dir(p.RolePath), name), values); err != nil {
+		if _, err := writeFilled(name, text, filepath.Join(dir, name), nil); err != nil {
 			return err
+		}
+	}
+	for _, name := range removedRoleFiles {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("orch: remove the stale role file %s: %w", name, err)
 		}
 	}
 	values := map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>")}

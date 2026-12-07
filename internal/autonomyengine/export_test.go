@@ -7,6 +7,8 @@ var (
 	WriteForward = writeForward
 	// InstructionOf exposes instructionOf.
 	InstructionOf = instructionOf
+	// RowOf exposes rowOf.
+	RowOf = rowOf
 )
 
 // Instruction exposes the instruction type.

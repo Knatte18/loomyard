@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/slackengine"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // orchDirName is the module's own subdirectory name, beneath the anchor's .lym directory.
@@ -21,8 +20,7 @@ func PrimePaths(location *lymcwd.Location) orchengine.Paths {
 }
 
 // orchPaths returns every path orch operates on, rooted at location's anchor.
-// It also sets the machine's presence record, which the rendered pointers read,
-// and the autonomy level of the orch's own worktree, read each time a pointer is built or the role renders.
+// It also sets the machine's presence record, which the rendered pointers read.
 // It sets the request mails that can reach the orch, read each time the role renders.
 // They are read from the worktree's config and the run settings of the released tasks the worktree parents.
 // A hub whose Slack geometry cannot be built leaves the presence path empty, which reads as no presence line.
@@ -32,9 +30,6 @@ func orchPaths(location *lymcwd.Location) orchengine.Paths {
 		paths.SlackPresencePath = geometry.PresencePath
 		// Inside an area the record is withheld, and the area's supervisor answers the presence.
 		paths.PresenceReader = slackengine.CurrentPresence
-	}
-	paths.Autonomy = func() stopclass.Level {
-		return hubgeom.Autonomy(location, location.WorktreeName)
 	}
 	paths.Requests = func() map[orchengine.RoleRequest]bool {
 		return roleRequests(location)

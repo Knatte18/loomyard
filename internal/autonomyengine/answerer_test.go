@@ -1,0 +1,230 @@
+// answerer_test.go pins the module's answerer over a real creel store driven in process and a fake agent shuttle:
+// its start on a question at full, the relay of its answer, its hand-ons, and a level dropped to off meanwhile.
+
+package autonomyengine_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// answererTimeoutMin is the beam.answerer_timeout_min the module reads.
+const answererTimeoutMin = 15
+
+// shuttleFake implements dobbyengine.AgentShuttle: it records each spec it starts and each strand it stops.
+type shuttleFake struct {
+	started []shuttleengine.Spec
+	stopped []string
+}
+
+func (s *shuttleFake) EngineName(shuttleengine.ModelChoice) (string, error) { return "claude", nil }
+
+func (s *shuttleFake) Start(spec shuttleengine.Spec) (string, error) {
+	s.started = append(s.started, spec)
+	return fmt.Sprintf("guid-%d", len(s.started)), nil
+}
+
+func (s *shuttleFake) StopStrand(guid string) error {
+	s.stopped = append(s.stopped, guid)
+	return nil
+}
+
+func (s *shuttleFake) UsageLimitWaitWithin(string, time.Time, time.Time) (time.Duration, error) {
+	return 0, nil
+}
+
+// withAnswerer gives w's module answerer seams over shuttle.
+func (w *moduleWorld) withAnswerer(shuttle *shuttleFake) {
+	w.answerer = autonomyengine.AnswererDeps{
+		Shuttle: shuttle,
+		Resolve: func(string) (shuttleengine.ModelChoice, error) {
+			return shuttleengine.ModelChoice{Engine: "claude"}, nil
+		},
+		LoadConfig: func() (dobbyengine.Config, error) {
+			return dobbyengine.Config{Answerer: "sonnet", AnswererTimeoutMin: answererTimeoutMin}, nil
+		},
+		Run: func(string) (autonomyengine.AnswererRun, error) {
+			return autonomyengine.AnswererRun{WorktreeDir: "/hub/p", DecisionRecordPath: "/hub/p/record.md", PlanDir: "/hub/p/plan"}, nil
+		},
+	}
+}
+
+// writeVerdict writes document as the verdict of the answerer shuttle started last.
+func writeVerdict(t *testing.T, shuttle *shuttleFake, document string) {
+	t.Helper()
+	path := shuttle.started[len(shuttle.started)-1].OutputFiles[0]
+	if err := os.WriteFile(path, []byte(document), 0o644); err != nil {
+		t.Fatalf("os.WriteFile(%q) = %v; want nil", path, err)
+	}
+}
+
+// forwardFileOf reads the forward file the line forward names.
+func forwardFileOf(t *testing.T, forward creelengine.Message, prefix string) string {
+	t.Helper()
+	path := strings.TrimPrefix(forward.Body, prefix)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%q) = %v; want nil", path, err)
+	}
+	return string(raw)
+}
+
+func TestModule_AnswersAQuestionAtFull(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const questionPrefix = "[autonomy] question p: "
+	w := newModuleWorld(t, stopclass.LevelFull)
+	shuttle := &shuttleFake{}
+	w.withAnswerer(shuttle)
+	module := w.newModule()
+	w.tick(module)
+
+	// A question starts one read-only answerer on its own verdict file, and nothing reaches the orch.
+	first := w.post("may I run the two measurement calls?", true)
+	w.tick(module)
+	w.tick(module)
+	if len(shuttle.started) != 1 {
+		t.Fatalf("the module started %d answerers for one question; want 1", len(shuttle.started))
+	}
+	spec := shuttle.started[0]
+	if !spec.ReadOnly || len(spec.OutputFiles) != 1 || filepath.Base(spec.OutputFiles[0]) != "verdict.yaml" {
+		t.Errorf("answerer spec = ReadOnly %v, OutputFiles %v; want a read-only launch writing one verdict.yaml", spec.ReadOnly, spec.OutputFiles)
+	}
+	if spec.Role != "answerer" || !strings.Contains(spec.Prompt, "may I run the two measurement calls?") {
+		t.Errorf("answerer spec = Role %q with a prompt lacking the question; want role answerer quoting it", spec.Role)
+	}
+	if mail := w.readAll(orchStrand); len(mail) != 0 {
+		t.Errorf("the orch holds %d lines while the answerer works; want 0", len(mail))
+	}
+
+	// An answer is relayed to the asker as the module's reply, quoting it under the instruction.
+	writeVerdict(t, shuttle, "verdict: answer\nanswer: \"yes, both calls; the record's Goal allows them\"\n")
+	w.tick(module)
+	replies := w.readAll(askerStrand)
+	if len(replies) != 1 || replies[0].From != moduleSender || replies[0].ReplyTo != first ||
+		!strings.Contains(replies[0].Body, "yes, both calls; the record's Goal allows them") ||
+		!strings.Contains(replies[0].Body, "answerer's reading of your run's records") {
+		t.Errorf("the asker's mail = %+v; want one reply to #%d from %s quoting the answer under its instruction", replies, first, moduleSender)
+	}
+	if len(shuttle.stopped) != 1 || shuttle.stopped[0] != "guid-1" {
+		t.Errorf("stopped strands = %v; want [guid-1]", shuttle.stopped)
+	}
+
+	// An escalate hands the question on to the orch, its reason quoted under the question.
+	w.post("which schema?", true)
+	w.tick(module)
+	writeVerdict(t, shuttle, "verdict: escalate\nreason: the record leaves the schema open\n")
+	w.tick(module)
+	escalated := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix)
+	if header, _, _ := strings.Cut(escalated, "\n"); header != "kind: question; verdict: orch" {
+		t.Errorf("escalated forward's first line = %q; want %q", header, "kind: question; verdict: orch")
+	}
+	for _, want := range []string{"which schema?", "the answerer escalated: the record leaves the schema open", "with the narrower reading"} {
+		if !strings.Contains(escalated, want) {
+			t.Errorf("escalated forward lacks %q:\n%s", want, escalated)
+		}
+	}
+
+	// An answerer past its deadline is stopped, and its question goes on to the orch with that reason.
+	w.post("which index?", true)
+	w.tick(module)
+	w.tickAt(module, w.clock.Now().Add(answererTimeoutMin*time.Minute+time.Second))
+	late := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix)
+	if !strings.Contains(late, "the answerer wrote no verdict by its deadline") {
+		t.Errorf("the late answerer's forward lacks its reason:\n%s", late)
+	}
+	if len(shuttle.started) != 3 || len(shuttle.stopped) != 3 {
+		t.Errorf("the module started %d and stopped %d answerers; want 3 and 3", len(shuttle.started), len(shuttle.stopped))
+	}
+
+	// An answer creel refuses to relay goes on to the orch with the question.
+	w.post("which lock?", true)
+	w.tick(module)
+	writeVerdict(t, shuttle, "verdict: answer\nanswer: the lock the record names\n")
+	w.refuseReplies = true
+	w.tick(module)
+	w.refuseReplies = false
+	if refused := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix); !strings.Contains(refused, "the lock the record names") {
+		t.Errorf("the refused answer's forward lacks the answer:\n%s", refused)
+	}
+
+	// A second module over the same paths stands for a restart and relays the answer of an answerer it did not start.
+	w.readAll(askerStrand)
+	restartedOn := w.post("which cache?", true)
+	w.tick(module)
+	writeVerdict(t, shuttle, "verdict: answer\nanswer: the cache the plan names\n")
+	restarted := w.newModule()
+	w.tick(restarted)
+	relayed := w.readAll(askerStrand)
+	if len(relayed) != 1 || relayed[0].ReplyTo != restartedOn || !strings.Contains(relayed[0].Body, "the cache the plan names") {
+		t.Errorf("the asker's mail after the restart = %+v; want one reply to #%d quoting the answer", relayed, restartedOn)
+	}
+
+	// An answerer whose run left the dobby is stopped, and its question is settled unanswered.
+	orphaned := w.post("which queue?", true)
+	w.tick(restarted)
+	w.listedRuns = nil
+	w.tick(restarted)
+	if want := "guid-6"; len(shuttle.stopped) != 6 || shuttle.stopped[5] != want {
+		t.Errorf("stopped strands = %v; want %s last of 6", shuttle.stopped, want)
+	}
+	assertSettled(t, w, orphaned)
+}
+
+func TestModule_LevelDroppedToOffSendsItemsToTheOrch(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const questionPrefix = "[autonomy] question p: "
+	w := newModuleWorld(t, stopclass.LevelFull)
+	shuttle := &shuttleFake{}
+	w.withAnswerer(shuttle)
+	module := w.newModule()
+	w.tick(module)
+
+	inFlight := w.post("may I run the trial?", true)
+	w.tick(module)
+	if len(shuttle.started) != 1 {
+		t.Fatalf("the module started %d answerers; want 1", len(shuttle.started))
+	}
+
+	// A question still in the mailbox once the level drops goes to the orch under the operator instruction.
+	w.level = stopclass.LevelOff
+	w.post("which port?", true)
+	w.tick(module)
+	queued := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix)
+	if header, _, _ := strings.Cut(queued, "\n"); header != "kind: question; verdict: operator" || !strings.Contains(queued, "which port?") {
+		t.Errorf("the queued question's forward opens %q; want %q over the question", header, "kind: question; verdict: operator")
+	}
+	if len(shuttle.started) != 1 {
+		t.Errorf("the module started %d answerers after the drop; want still 1", len(shuttle.started))
+	}
+
+	// The answerer in flight finishes, and its answer goes to the orch, not to the asker.
+	writeVerdict(t, shuttle, "verdict: answer\nanswer: run the trial as the record describes\n")
+	w.tick(module)
+	handedOn := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix)
+	if header, _, _ := strings.Cut(handedOn, "\n"); header != "kind: question; verdict: operator" {
+		t.Errorf("the handed-on question's forward opens %q; want %q", header, "kind: question; verdict: operator")
+	}
+	if !strings.Contains(handedOn, "run the trial as the record describes") {
+		t.Errorf("the handed-on question's forward lacks the answerer's answer:\n%s", handedOn)
+	}
+	for _, reply := range w.readAll(askerStrand) {
+		if reply.ReplyTo == inFlight {
+			t.Errorf("the asker got reply %+v after the level dropped; want none until the orch answers", reply)
+		}
+	}
+}

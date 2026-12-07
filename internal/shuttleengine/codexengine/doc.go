@@ -44,6 +44,10 @@
 //
 // Every installed row of the shell guard table rides the launch line as a PreToolUse hook matching Bash.
 // A hook that fails to run fails open in Codex, so a guard is a guardrail and not a barrier.
+// A spec that sets `ReadOnly` installs the read-only rows alone.
+// Codex has no deny of a path other than the output files:
+// the engine's only hook on `apply_patch` runs after the patch and cannot refuse it.
+// So the engine meets no read-only requirement, and a start refuses a read-only run on it.
 // An autonomous launch also denies Codex's question tools, the counterpart of Claude's AskUserQuestion deny.
 //
 // The batching nudge (BatchingNudger) is a PostToolUse hook.

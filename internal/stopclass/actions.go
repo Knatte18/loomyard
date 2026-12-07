@@ -117,6 +117,8 @@ const (
 	// ActionHeldRoundHold is lym holding a run over a review round that no accept or continue passes.
 	// It also holds a run whose halt the table leaves to the operator.
 	ActionHeldRoundHold Action = "held-round-hold"
+	// ActionAnswererStart is the autonomy module starting a cold answerer for a run agent's question in place of the orch.
+	ActionAnswererStart Action = "answerer-start"
 )
 
 // The setting keys an action row's text or setting verdict names.
@@ -169,7 +171,7 @@ var actionOrder = []Action{
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
-	ActionAutonomyRoute, ActionTidyRemoveNote, ActionHeldRoundHold,
+	ActionAutonomyRoute, ActionTidyRemoveNote, ActionHeldRoundHold, ActionAnswererStart,
 }
 
 // actionTable is the action rows of the settlement table, one per action.
@@ -370,6 +372,10 @@ var actionTable = map[Action]actionRow{
 		text: "hold a run with `lym tender pause --hold` over a round no accept or continue passes, or a halt that reads `settle: operator`",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
+	ActionAnswererStart: {
+		text: "start a cold answerer for a run agent's question in place of the orch; it answers within the run's records or hands the question on to the orch",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
 }
 
 // Decide answers the verdict of action's row at level.
@@ -406,24 +412,6 @@ func RenderActions(keys map[SettingKey]string) string {
 	for _, action := range actionOrder {
 		row := actionTable[action]
 		lines = append(lines, "| "+names.text(row)+" | "+names.cell(row, row.off)+" | "+names.cell(row, row.halts)+" | "+names.cell(row, row.full)+" |")
-	}
-	return strings.Join(lines, "\n")
-}
-
-// RenderActionsAt renders the column of level as one markdown table, in the order of the table's rows.
-// The header reads `| Action | <level> |`.
-// A row whose verdict at level is lym or none is left out, since the orch takes no step on it at that level.
-// Row texts and setting cells are filled from keys as RenderActions fills them, and it panics as RenderActions does.
-func RenderActionsAt(keys map[SettingKey]string, level Level) string {
-	names := rowNames{keys: keys}
-	lines := []string{"| Action | " + string(level) + " |", "| --- | --- |"}
-	for _, action := range actionOrder {
-		verdict := Decide(action, level, true)
-		if verdict == VerdictLym || verdict == VerdictNone {
-			continue
-		}
-		row := actionTable[action]
-		lines = append(lines, "| "+names.text(row)+" | "+names.cell(row, verdict)+" |")
 	}
 	return strings.Join(lines, "\n")
 }

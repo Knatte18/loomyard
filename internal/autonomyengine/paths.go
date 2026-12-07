@@ -25,11 +25,12 @@ const StaleAfter = 5 * time.Minute
 
 // The names of the files and directory under the module's directory.
 const (
-	tickFileName    = "tick.json"
-	tickLockName    = "tick.lock"
-	relayFileName   = "relay.json"
-	relayLockName   = "relay.lock"
-	forwardsDirName = "forwards"
+	tickFileName     = "tick.json"
+	tickLockName     = "tick.lock"
+	relayFileName    = "relay.json"
+	relayLockName    = "relay.lock"
+	forwardsDirName  = "forwards"
+	answerersDirName = "answerers"
 )
 
 // Sender answers the program name the module of one dobby sends under.
@@ -51,6 +52,8 @@ type Paths struct {
 	RelayLockPath string
 	// ForwardsDir is the directory of the module's forward files.
 	ForwardsDir string
+	// AnswerersDir holds one directory per answerer, named by its question's id, which holds the answerer's verdict.
+	AnswerersDir string
 }
 
 // PathsAt answers the module's paths for the worktree whose anchor is anchorPath.
@@ -63,5 +66,6 @@ func PathsAt(anchorPath string) Paths {
 		RelayPath:     filepath.Join(dir, relayFileName),
 		RelayLockPath: filepath.Join(dir, relayLockName),
 		ForwardsDir:   filepath.Join(dir, forwardsDirName),
+		AnswerersDir:  filepath.Join(dir, answerersDirName),
 	}
 }

@@ -67,6 +67,12 @@ type Spec struct {
 	// DenyPublish, when true, makes the engine install a shell guard for this one run and announce it.
 	// The guard refuses git push and gh calls beyond reads, comments, and title and body edits.
 	DenyPublish bool
+	// ReadOnly, when true, makes the engine install the read-only guard for this one run and announce it.
+	// The shell guard refuses every lym verb but the reads, every git write, and a shell write to a file.
+	// The run's edit tools refuse a path other than OutputFiles.
+	// A guardrail, not a barrier: a shell spelling the guard does not read still passes.
+	// A start refuses an engine that cannot refuse those edits.
+	ReadOnly bool
 	// AllowRawTmux, when true, exempts this one run from the shell guard that refuses a raw tmux or script command.
 	// Only a session whose task is to start tmux servers of its own, such as the sampler's trials, sets it.
 	AllowRawTmux bool
@@ -210,6 +216,7 @@ type Spec struct {
 	// Start refuses an unknown entry and an engine that does not meet every entry.
 	// Attach checks the engine the run's record names in the same way.
 	// A ForkSubagents spec requires RequirementForks without listing it, and duplicates are harmless.
+	// A ReadOnly spec requires RequirementReadOnly at Start without listing it.
 	Requires []Requirement
 }
 

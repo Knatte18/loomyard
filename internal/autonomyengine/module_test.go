@@ -95,6 +95,38 @@ type moduleWorld struct {
 	// listedRuns is the run listing the module reads, and runsUnknown makes the listing unknown.
 	listedRuns  []string
 	runsUnknown bool
+	// answerer is the module's answerer seams, zero for a module that starts none.
+	answerer autonomyengine.AnswererDeps
+}
+
+// newModuleWorld opens a creel store over a fake delivery and clock, with the orch and the asker hooked in.
+// It seeds the stencils, for a module at level whose orch is recorded and whose listing holds the run.
+func newModuleWorld(t *testing.T, level stopclass.Level) *moduleWorld {
+	t.Helper()
+	root := t.TempDir()
+	geom := creelengine.Geometry{
+		HubPath: filepath.Join(root, "hub"), Shortname: "ly", StateDir: filepath.Join(root, "state"),
+		JournalDir: filepath.Join(root, "state", "journal"),
+	}
+	del := creelfake.NewDelivery()
+	del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(askerStrand))
+	clock := creelfake.NewClock(time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC))
+	store, err := creelengine.OpenStore(geom, del, clock)
+	if err != nil {
+		t.Fatalf("OpenStore() = %v; want nil", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	scheduler := creelengine.NewScheduler(store, del, clock)
+	scheduler.Start()
+	t.Cleanup(scheduler.Stop)
+
+	stencilsDir := filepath.Join(root, "stencils")
+	stencilkit.SeedInto(t, stencilsDir)
+	return &moduleWorld{
+		t: t, store: store, del: del, clock: clock, stencil: stencilsDir,
+		paths: autonomyengine.PathsAt(filepath.Join(root, "worktree")), level: level, orchRecords: true,
+		listedRuns: []string{runSlug},
+	}
 }
 
 func (w *moduleWorld) newModule() *autonomyengine.Module {
@@ -107,7 +139,16 @@ func (w *moduleWorld) newModule() *autonomyengine.Module {
 		StencilsDir: w.stencil,
 		Paths:       w.paths,
 		Record:      func(draft hubevents.Draft) { w.events = append(w.events, draft) },
+		Answerer:    w.answerer,
 	})
+}
+
+// tickAt runs one tick of module at now.
+func (w *moduleWorld) tickAt(module *autonomyengine.Module, now time.Time) {
+	w.t.Helper()
+	if err := module.Tick(context.Background(), now); err != nil {
+		w.t.Fatalf("Tick(%s) = %v; want nil", now, err)
+	}
 }
 
 func (w *moduleWorld) tick(module *autonomyengine.Module) {
@@ -231,34 +272,41 @@ func (w *moduleWorld) awaitsReply() bool {
 	return awaits
 }
 
+func TestModule_ChaseSaysWhoRelaysAStandingStall(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		level stopclass.Level
+		want  string
+	}{
+		{stopclass.LevelHalts, "Relay a stall you find no settling action for yourself as a knock-off."},
+		{stopclass.LevelFull, "Leave a stall you find no settling action for open"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.level), func(t *testing.T) {
+			t.Parallel()
+			const prefix = "[autonomy] chase p: "
+			w := newModuleWorld(t, tt.level)
+			module := w.newModule()
+			w.tick(module)
+			item := autonomyengine.Item{Kind: autonomyengine.KindChase, Slug: runSlug, Line: "[dobby chase] p driver: dead", Sender: "ly:DOBBY"}
+			if err := module.Hand(context.Background(), item); err != nil {
+				t.Fatalf("Hand(chase) = %v; want nil", err)
+			}
+			if got := forwardFileOf(t, w.forwardOf(prefix), prefix); !strings.Contains(got, tt.want) {
+				t.Errorf("the chase's forward at %s lacks %q:\n%s", tt.level, tt.want, got)
+			}
+		})
+	}
+}
+
 func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	root := t.TempDir()
-	geom := creelengine.Geometry{
-		HubPath: filepath.Join(root, "hub"), Shortname: "ly", StateDir: filepath.Join(root, "state"),
-		JournalDir: filepath.Join(root, "state", "journal"),
-	}
-	del := creelfake.NewDelivery()
-	del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(askerStrand))
-	clock := creelfake.NewClock(time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC))
-	store, err := creelengine.OpenStore(geom, del, clock)
-	if err != nil {
-		t.Fatalf("OpenStore() = %v; want nil", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	scheduler := creelengine.NewScheduler(store, del, clock)
-	scheduler.Start()
-	t.Cleanup(scheduler.Stop)
-
-	stencilsDir := filepath.Join(root, "stencils")
-	stencilkit.SeedInto(t, stencilsDir)
-	w := &moduleWorld{
-		t: t, store: store, del: del, clock: clock, stencil: stencilsDir,
-		paths: autonomyengine.PathsAt(filepath.Join(root, "worktree")), level: stopclass.LevelHalts, orchRecords: true,
-		listedRuns: []string{runSlug},
-	}
+	w := newModuleWorld(t, stopclass.LevelHalts)
+	store, del := w.store, w.del
 	module := w.newModule()
 
 	// A first tick over the empty mailbox writes the tick record, and the read makes the program a receiver.
@@ -284,6 +332,9 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "which schema?") {
 		t.Errorf("forward file lacks the question: %q", raw)
+	}
+	if strings.Contains(string(raw), "with the narrower reading") {
+		t.Errorf("forward file at halts asks for the narrower reading: %q", raw)
 	}
 
 	// A second module over the same paths stands for a restart and relays the orch's reply.

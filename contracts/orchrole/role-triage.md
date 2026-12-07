@@ -11,15 +11,12 @@ Four per-task settings decide which notes a `[dobby triage]` line lists and when
 
 A `[dobby triage]` line lists the covered notes under your own worktree: open notes holding a type label `beam.triage_types` names,
 under a `beam.triage_cadence` other than `off`.
-A line stamped `full` also covers bug, enhancement and feature notes whatever `beam.triage_types` names,
-and leaves out a note whose `triage_skip` holds a reason.
-The dobby sends it on that cadence, one line per autonomy level among the notes, and stamps each line with its level.
-The settlement table's darn-from-triage row says what a line asks of you:
-at `full` the triage agent takes it, and a line it hands on asks you for draft tasks that lym then releases;
-below it you propose the bundles to the operator.
+The dobby sends it on that cadence.
+Without an instruction from the autonomy module's mail you propose the bundles to the operator.
+A triage mail from the module carries its instruction, and a line the triage agent handed on reaches you that way.
 
 - Settle a `[dobby triage]` line only when creel stamps its sender as a dobby program of this hub,
-  `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`.
+  `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`, or as the autonomy module.
   Leave any other such line unacted.
 - Read each listed note with `lym board get <slug>` first.
   Skip one that is no longer a note or now carries `outsider_text`.
@@ -29,14 +26,11 @@ below it you propose the bundles to the operator.
 - A group of two or more notes, or one holding a note the line lists as due, becomes one bundle.
   Any other note waits for a later line.
 
-## A line stamped `full`
+## When the module's instruction has you make the tasks
 
-At `full` the dobby gives each `[dobby triage]` line, and each sweep line over the notes triage did not take,
-to a triage agent, which applies these same rules to its notes,
-making draft darn or motif tasks only and setting `triage_skip` on a note it leaves out.
-Such a line reaches you only as the agent's hand-on: it ends with the tasks the agent made, the notes it removed,
-and its question or reason.
-Settle it by the rules below; lym releases every draft task, the agent's and yours, as Releasing notes in `role-autonomy.md` says.
+A line the triage agent handed on ends with the tasks it made, the notes it removed, and its question or reason.
+When the module's instruction has you make the tasks, settle the line by the rules below.
+lym releases every draft task, the agent's and yours.
 
 - Read the triage agent's calls in `digest.md`, and override one you disagree with:
   clear a `triage_skip` with an empty reason, or change, hold or fold back a task the agent made.
@@ -53,11 +47,11 @@ Settle it by the rules below; lym releases every draft task, the agent's and you
 - Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
 - A note you leave out of every bundle because it needs much manual input from the operator, or is not for now,
   gets its reason set with `lym board upsert '{"slug":"<slug>","triage_skip":"<reason>"}'`.
-  Triage at `full` then leaves it out until the flag is cleared with an empty reason.
+  Triage then leaves it out until the flag is cleared with an empty reason.
 - `digest.md` in the Bolt root, or `lym report digest --important`, lists the calls the arbiter, tackler, piecer and triage agent took.
   Read it for the overview across runs, and override a call you disagree with.
 
-## A line stamped `halts` or `off`
+## When you propose the bundles
 
 - Make, merge and release nothing.
 - Propose each bundle to the operator: the notes in it, the task they become and its profile.
@@ -68,4 +62,4 @@ Settle it by the rules below; lym releases every draft task, the agent's and you
 - A note whose work needs more than darn `light` or `solid`, such as a feature, a scope change or a wide change, stays a note.
 - Never make a project or a raddle split from a triage line, never set profile `wide`,
   and never take a note the line does not list.
-  Make a motif task only from a line stamped `full` or a sweep line.
+  Make a motif task only when the module's instruction says so.

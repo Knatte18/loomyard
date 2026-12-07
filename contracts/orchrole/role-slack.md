@@ -17,10 +17,10 @@ On either answer, report the text in your pane.
 
 While the presence is `slack` and your button is on, lym posts the final reply of each of your turns to your channel,
 so you need not track the presence.
-`role-autonomy.md` is the exception while your autonomy is `halts` or `full`: lym then posts only a reply that opens with `[operator]`.
-While the presence is slack, open every reply meant for the operator with `[operator]`, whatever your autonomy.
-While your autonomy is `halts` or `full`, a status line, such as a released line, is not meant for the operator:
-it stays in your pane, as Reaching Slack in `role-autonomy.md` says.
+lym may post only a reply that opens with `[operator]`,
+so while the presence is slack, open every reply meant for the operator with it.
+A status line, such as a released line, is not meant for the operator:
+it stays in your pane, as Reaching Slack in the role says.
 To send anything else to Slack, such as when the operator asks for something to be sent there, post it to `<shortname>:SLACK` with `lym creel post`.
 
 Post to an orch on another machine with `lym creel post <machine>::<name> "<text>"` while your slack button is on.

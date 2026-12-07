@@ -86,7 +86,9 @@ func TestRunner_Requires(t *testing.T) {
 		want []string
 	}{
 		{"an unknown requirement", Spec{Requires: []Requirement{"peer-messaging"}},
-			[]string{`shuttle: start: unknown requirement "peer-messaging"; known requirements: forks, background-wake`}},
+			[]string{`shuttle: start: unknown requirement "peer-messaging"; known requirements: forks, background-wake, read-only`}},
+		{"a ReadOnly spec on an engine that cannot hold it", Spec{ModelChoice: ModelChoice{Engine: "wake"}, ReadOnly: true},
+			[]string{`engine "wake"`, "read-only", startWayForward}},
 		{"a requirement the engine does not meet names the engine, the requirement and the meeting engine", Spec{ModelChoice: ModelChoice{Engine: "wake"}, Requires: []Requirement{RequirementBackgroundWake, RequirementForks}},
 			[]string{`engine "wake"`, "forks", "engines that meet them all: full", startWayForward}},
 		{"a ForkSubagents spec on an engine without forks", Spec{ModelChoice: ModelChoice{Engine: "wake"}, ForkSubagents: true},

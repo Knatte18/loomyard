@@ -1,5 +1,5 @@
 // requires.go checks a run's Spec.Requires against the engine that would drive it, at Start and at attach.
-// The checks only refuse runs: an empty list with no ForkSubagents passes every engine.
+// The checks only refuse runs: an empty list with no ForkSubagents and no ReadOnly passes every engine.
 
 package shuttleengine
 
@@ -71,7 +71,7 @@ func (k ModelKey) Wrap(err error) error {
 }
 
 // knownRequirements lists the closed set of requirements, in the order a refusal names them.
-var knownRequirements = []Requirement{RequirementForks, RequirementBackgroundWake}
+var knownRequirements = []Requirement{RequirementForks, RequirementBackgroundWake, RequirementReadOnly}
 
 // knownRequirement reports whether req is one of the Requirement constants.
 func knownRequirement(req Requirement) bool {
@@ -154,7 +154,11 @@ func (r *Runner) checkRequirementsAtStart(spec Spec, engine Engine, engineName s
 	if err := refuseUnknownRequirement("start", spec.Requires); err != nil {
 		return err
 	}
-	err := unmetRequirements(r.engines, engineName, engine, requiredOf(spec.Requires, spec.ForkSubagents))
+	listed := spec.Requires
+	if spec.ReadOnly {
+		listed = append(slices.Clone(listed), RequirementReadOnly)
+	}
+	err := unmetRequirements(r.engines, engineName, engine, requiredOf(listed, spec.ForkSubagents))
 	if err != nil {
 		return &startRequirementsError{refusal: err}
 	}

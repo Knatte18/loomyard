@@ -585,7 +585,7 @@ func notWordFrom(wordBreakers string, suffixes []string, firstExcluded string) s
 		children[suffix[0]] = append(children[suffix[0]], suffix[1:])
 	}
 	letters := slices.Sorted(maps.Keys(children))
-	excluded := wordBreakers + string(letters) + firstExcluded
+	excluded := bracketBody(wordBreakers, string(letters), firstExcluded)
 	alternatives := []string{`[^` + excluded + `][^` + wordBreakers + `]*`}
 	for _, letter := range letters {
 		alternatives = append(alternatives, string(letter)+notWordFrom(wordBreakers, children[letter], ""))
@@ -728,7 +728,7 @@ func Rows(foreground string, refuseRaw []string) []Row {
 	if len(refuseRaw) > 0 {
 		rows = append(rows, refuseRawRow(foreground, refuseRaw))
 	}
-	return openSteersWithWholeCommandRefusal(append(rows, rowsAfterRawGo()...))
+	return openSteersWithWholeCommandRefusal(append(append(rows, rowsAfterRawGo()...), readOnlyRows()...))
 }
 
 // compileCheckForms are the package-scoped compile checks the raw go row's steer offers in place of a refused ./... or all run.

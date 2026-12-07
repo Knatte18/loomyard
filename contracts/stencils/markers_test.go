@@ -36,8 +36,6 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		{"burler-fix-check-rubric", BurlerFixCheckRubric, nil},
 		{"loom-template-prior-plan", LoomTemplatePriorPlan, []string{"archive_dir", "moved_files"}},
 		{"orch-role", orchrole.Role, []string{"decision_note_title"}},
-		{"orch-role-autonomy", orchrole.OnDemand["role-autonomy.md"], []string{"autonomy_table"}},
-		{"orch-role-autonomy-levels", orchrole.OnDemand["role-autonomy-levels.md"], []string{"autonomy_table"}},
 		{"loom-block-plan-glyphs", LoomBlockPlanGlyphs, nil},
 		{"loom-block-plan-format", LoomBlockPlanFormat, []string{"specs_dir"}},
 		{"loom-block-plan-overview", LoomBlockPlanOverview, []string{"specs_dir"}},

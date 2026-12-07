@@ -60,6 +60,8 @@ const (
 	RolePiecer = "piecer"
 	// RoleTriage is the role of a triage strand, which bundles a dobby's listed notes into draft tasks.
 	RoleTriage = "triage"
+	// RoleAnswerer is the role of an answerer strand, which answers a run agent's question within the run's records.
+	RoleAnswerer = "answerer"
 
 	// CallerOperator is the caller label of a process with no strand, the operator at a terminal.
 	CallerOperator = "operator"

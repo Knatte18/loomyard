@@ -150,7 +150,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				item(shuttleengine.ChannelPluginContext, "scribe@market/emit", shuttleengine.DeliveryNative),
 				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSettings, Key: "settings", Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
 			),
-			wantAbsent: append(guards(shellRowNames(shellguard.SwitchDenyPublish)), guard(shuttleengine.WebsterForkDenyKey)),
+			wantAbsent: append(slices.Concat(guards(shellRowNames(shellguard.SwitchDenyPublish)), guards(shellRowNames(shellguard.SwitchReadOnly))), guard(shuttleengine.WebsterForkDenyKey), guard(readOnlyEditDenyKey)),
 		},
 		{
 			name: "HandWrittenPrompt", spec: func() shuttleengine.Spec {
@@ -194,6 +194,17 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			}(),
 			denyPython: true,
 			want:       switched,
+		},
+		{
+			// The edit deny is keyed to this engine, so a Codex launch is never compared on it.
+			name: "ReadOnlySpecHoldsTheReadOnlyRowsAndTheEditDeny", spec: func() shuttleengine.Spec {
+				spec := base
+				spec.ReadOnly = true
+				spec.OutputFiles = []string{"/work/verdict.md"}
+				return spec
+			}(),
+			want: append(guards(shellRowNames(shellguard.SwitchReadOnly)),
+				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: readOnlyEditDenyKey, Engine: engineName, Delivery: shuttleengine.DeliveryDelivered}),
 		},
 		{
 			name: "BatchingNudgeOffHoldsNoNudge", spec: base, claudeYAML: "batching_nudge:\n  enabled: false\n",

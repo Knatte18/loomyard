@@ -26,6 +26,28 @@
 // An original that is settled, moved to the orch or gone takes no reply, and the answer is dropped.
 // Only the instruction is the module's text: a quoted message and a relayed answer are data under it.
 //
+// A question goes to an answerer instead where the answerer-start row gives lym the start at its run's level.
+// The answerer is a cold agent started through shuttle in a pane.
+// It runs on the model beam.answerer names, for beam.answerer_timeout_min.
+// Both are read from the dobby's own beam.yaml at each start.
+// It reads the run's board entry, decision record and plan and the repository, and writes only its verdict file.
+// Its launch is read-only, so its shell guard and edit denies refuse every write but the verdict.
+// The relay record keeps each answerer in flight, so a restarted module settles it.
+// Tick reads each verdict.
+// An answer goes to the asker as a reply signed as the module.
+// The reply's instruction names the answer as the answerer's reading of the run's records.
+// The answer is quoted under it.
+// It goes only while the answerer-start row still gives lym at the level read when the verdict settles.
+// Other ends send the question to the orch as the module forwards any question.
+// The answerer's reason is quoted under it.
+// The ends are these: an escalate; a level changed meanwhile; a reply creel refuses;
+// a verdict that does not read past the deadline; and a deadline past.
+// The deadline moves out by the answerer's waits at a usage limit.
+// A question settled, moved to the orch or gone, or whose run left the dobby, ends its answerer with no hand-on.
+// The module reads the level per item.
+// So a level dropped to off sends each item still in the mailbox to the orch under its off instruction.
+// An answerer in flight then finishes.
+//
 // Tick also releases the draft tasks under the module's worktree where the release-draft row gives lym the release.
 // It skips a parked draft.
 // A task of a project other than a done project or a beam goes only through its project.
@@ -51,7 +73,7 @@
 // Sender names the module's program.
 // That is `<shortname>:AUTONOMY` for the prime's dobby and `<shortname>:<slug>:AUTONOMY` for a beam's.
 // Paths holds the files under the module's directory, a never-tracked cache that a fresh machine starts without:
-// the tick record, the relay record and the forwards directory.
+// the tick record, the relay record, the forwards directory and the answerers' directory.
 // The tick record holds the time of the module's last tick whose mailbox read succeeded.
 // It is fresh while younger than StaleAfter.
 // A reader that routes to the module, or that holds off a fallback, reads it so.
@@ -61,6 +83,7 @@
 // The module mails the orch a line that names a forward file under Paths' forwards directory.
 // The file opens with one line naming the item's kind and verdict, which a test reads.
 // Under it comes the instruction, built from a verdict stencil and a kind stencil read at call time.
+// A chase or question may end with one more rule, from a stencil the level picks.
 // Under that comes the original message, quoted as data in a fence the message cannot close.
 // A notice's trailing autonomy stamp, which begins at StampSeparator, is left out of the quote.
 // The instruction already applies the level.

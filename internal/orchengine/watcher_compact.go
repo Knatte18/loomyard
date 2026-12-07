@@ -51,7 +51,7 @@ func (w *Watcher) reloadAfterCompaction(st State, now time.Time) error {
 	if err != nil {
 		return w.toIdle(st, fmt.Sprintf("resume stencil %s failed to render: %v", resumeStencilName, err))
 	}
-	st.PendingResume = WithLaunchFacts(w.paths, resume)
+	st.PendingResume = WithPresence(w.paths, resume)
 	return w.startReload(st, now, true)
 }
 

@@ -484,6 +484,12 @@
 // so a change of `shuttle.deny_python` reaches running sessions with no restart;
 // a lym that is missing or fails keeps the deny.
 // The publish row is installed only for a run whose spec sets `DenyPublish`.
+// The read-only rows are installed only for a run whose spec sets `ReadOnly`.
+// Such a run also carries one PreToolUse hook on Edit, Write, MultiEdit and NotebookEdit.
+// The hook refuses a call whose `file_path` or `notebook_path` is not one of the spec's output files,
+// and the deny notice announces it.
+// Prepare adds it to the finished settings document, since it is rendered over the run's own files.
+// The manifest lists it as the guard `read-only-edit-deny`, keyed to this engine and never compared.
 // The tmux and script row is installed in every run whose spec does not set `AllowRawTmux`, interactive runs included.
 // The refuse-raw row denies a Bash command starting with a prefix the hub lists in `gate.refuse_raw`,
 // so every test run in an agent session goes through `lym gate test`.
