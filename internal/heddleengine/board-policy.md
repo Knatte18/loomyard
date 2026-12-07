@@ -21,7 +21,7 @@ A rule under "This repository's instructions" at the end of this skill is this h
 - Every entry, an imported issue included, carries its type label and the labels of the modules it touches.
 - Set a priority only when the operator names one.
 - Keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,
-  and change the board only once the operator decides, bar lym's full-autonomy bundling and release (Tasks).
+  and change the board only once the operator decides, bar the full-autonomy bundling and draft offers (Tasks).
 
 ## Tasks
 
@@ -30,9 +30,12 @@ A rule under "This repository's instructions" at the end of this skill is this h
   The orch's exceptions, per its autonomy file:
   - Under full, the triage agent bundles notes into draft darn tasks by package,
     or a draft motif task for a note that needs a Discussion,
-    and lym sets every draft task's `depends_on` and releases it, with no proposal or approval.
+    and the autonomy module offers the orch every draft task that stands under no park.
+    The orch sets an offered task's `depends_on` and releases it with no proposal or approval,
+    but only when its body records no operator hold:
+    an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
     The orch bundles into draft tasks only the notes of a line the triage agent hands on,
-    sets no `depends_on` and releases none.
+    and sets no `depends_on` and releases none until their offer comes.
     A note that waits on something outside lym, such as another machine, a credential or the operator's own trial,
     stays a note.
   - Under halts or full, it promotes a motif run's Sketch, which releases its raddle run.

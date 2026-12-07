@@ -1091,6 +1091,12 @@ var AutonomyKindReport []byte
 //go:embed autonomy/autonomy-kind-notice.md
 var AutonomyKindNotice []byte
 
+// AutonomyKindDraftOffer is the rules fragment for the module's offer of a releasable draft task.
+// It names the operator holds that keep a draft unreleased.
+//
+//go:embed autonomy/autonomy-kind-draft-offer.md
+var AutonomyKindDraftOffer []byte
+
 // AutonomyReply is the instruction a relayed answer opens with, naming the answer's author.
 //
 //go:embed autonomy/autonomy-reply.md
@@ -1309,6 +1315,7 @@ var entries = []registryEntry{
 	{"autonomy-kind-intake", &AutonomyKindIntake},
 	{"autonomy-kind-report", &AutonomyKindReport},
 	{"autonomy-kind-notice", &AutonomyKindNotice},
+	{"autonomy-kind-draft-offer", &AutonomyKindDraftOffer},
 	{"autonomy-reply", &AutonomyReply},
 	{"autonomy-reply-answerer", &AutonomyReplyAnswerer},
 	{"autonomy-hand-on", &AutonomyHandOn},

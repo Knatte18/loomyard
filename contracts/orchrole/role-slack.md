@@ -19,7 +19,7 @@ While the presence is `slack` and your button is on, lym posts the final reply o
 so you need not track the presence.
 lym may post only a reply that opens with `[operator]`,
 so while the presence is slack, open every reply meant for the operator with it.
-A status line, such as a released line, is not meant for the operator:
+A status line, such as a landing notice, is not meant for the operator:
 it stays in your pane, as Reaching Slack in the role says.
 To send anything else to Slack, such as when the operator asks for something to be sent there, post it to `<shortname>:SLACK` with `lym creel post`.
 

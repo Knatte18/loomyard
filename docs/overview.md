@@ -502,7 +502,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym board labels` prints both in file order.
   `board.default_recipe` names the recipe a task with no recipe field runs, `darn` in the template.
   `board.bundled_fixes_project` names the project bundled fixes go to, none in the template;
-  the autonomy module releases each draft task in it on its own.
+  the autonomy module offers the orch each draft task in it on its own.
   A Sketch, or any discussed note whose decision record is stored, becomes a task only as a raddle run's entry.
   A plain `lym board promote` of it makes that entry.
   `lym board raddle <slug>` prints the approved proposal from the raddle store on the Bolt.
@@ -948,7 +948,8 @@ User-facing modules each get one `lym <module>` namespace:
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer.
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
-  at `full` the line asks for draft tasks, which lym releases, and below it the orch proposes the bundles.
+  at `full` the line asks for draft tasks, which reach the orch as the autonomy module's draft offers,
+  and below it the orch proposes the bundles.
   At `full` the triage also covers enhancement and feature notes, and leaves out a note whose `triage_skip` holds a reason.
   At `full` the line goes to a triage agent in place of the orch, which gets only what the agent hands on, as the Autonomy section says.
   A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
@@ -2311,11 +2312,16 @@ With the module down or its tick record stale, the post goes to the orch as at `
 A level change applies per item: the module reads the level as it takes each item.
 At `off` it still drains its mailbox, each item going to the orch.
 
-At `full`, each dobby's autonomy module releases every draft task under its worktree that stands under no park.
-It sets each task's `depends_on` to the running or released tasks sharing one of its module labels,
-and releases a task of a project other than a done project, a beam or the project `board.bundled_fixes_project` names
-only through its project, once every draft member qualifies.
-It mails the orch one `released <slug>:` line per release, for information.
+At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
+and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
+A task of a project other than a done project, a beam or the project `board.bundled_fixes_project` names
+is offered only through its project, once every draft member qualifies and the project's own level reads `full`.
+Each offer is one `[autonomy] draft-offer <slug>:` line, whose forward file names what each task depends on
+and the running or released tasks sharing one of its module labels.
+Its instruction has the orch release the draft only when its body records no operator hold:
+an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
+A draft the orch leaves is offered again only once its entry changes.
+The drafts triage makes at `full` reach the orch through the same offers.
 The module also holds a run, with `lym tender pause --hold`, over a review round no accept or continue passes,
 posting one `[operator] held <slug>:` line to Slack, and over a halt stamped `settle: operator`, whose knock-off already stands.
 The board-tidy agent removes a note whose whole work a landed task's commit already did, with a why naming the commit.
@@ -2357,7 +2363,7 @@ The orch's prompt does not carry the table.
 | hold a run with `lym tender pause --hold` | orch | orch | orch |
 | hand triaged notes to the triage agent, to bundle into a darn task | operator | operator | lym |
 | hand a note triage did not take to the triage agent, to bundle into a darn task | operator | operator | lym |
-| release a draft task | operator | operator | lym |
+| release a draft task the autonomy module offers, when its body records no operator hold | operator | operator | orch |
 | move a task in the start queue | operator | operator | operator |
 | promote a motif run's Sketch to its raddle run | operator | orch | orch |
 | run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym |

@@ -6,5 +6,5 @@ A note that needs a Discussion becomes a draft motif task of its own.
 A note that needs a project or profile `wide` stays a note.
 A line that ends with the triage agent's question or reason was handed on by it:
 settle the notes it left by these same rules.
-Set no `depends_on` and release none of the tasks, since lym does both.
+Set no `depends_on` and release none of the tasks here: each comes back to you as the module's draft offer.
 Give a why on each write naming the notes bundled.

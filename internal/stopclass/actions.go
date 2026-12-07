@@ -41,6 +41,7 @@ const (
 	// Where lym takes it, the note goes to the triage agent on a sweep line.
 	ActionDarnFromNote Action = "darn-from-note"
 	// ActionReleaseDraft is releasing a draft task.
+	// Where the orch takes it, the autonomy module offers it each releasable draft task, and the orch judges the release.
 	ActionReleaseDraft Action = "release-draft"
 	// ActionQueueMove is moving a task in the start queue.
 	ActionQueueMove Action = "queue-move"
@@ -221,8 +222,8 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
 	},
 	ActionReleaseDraft: {
-		text: "release a draft task",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
+		text: "release a draft task the autonomy module offers, when its body records no operator hold",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
 	},
 	ActionQueueMove: {
 		text: "move a task in the start queue",

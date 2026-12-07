@@ -58,7 +58,11 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 		},
 		{name: "QuestionTakenByAnAnswerer", action: stopclass.ActionAnswererStart, off: "none", halts: "none", full: "lym", unread: "none"},
 		{name: "StaleRulingNote", action: stopclass.ActionTidyRemoveNote, off: "operator", halts: "operator", full: "lym", unread: "operator"},
-		{name: "DraftTask", action: stopclass.ActionReleaseDraft, off: "operator", halts: "operator", full: "lym", unread: "operator"},
+		{
+			name: "DraftOffer",
+			item: &autonomyengine.Item{Kind: autonomyengine.KindDraftOffer, Slug: "p", Sender: "ly:AUTONOMY", Line: "draft task p can be released"},
+			off:  "operator", halts: "operator", full: "orch", unread: "operator",
+		},
 		{name: "HeldRound", action: stopclass.ActionHeldRoundHold, off: "none", halts: "none", full: "lym", unread: "none"},
 	}
 	for _, tt := range tests {

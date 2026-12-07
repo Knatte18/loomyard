@@ -30,7 +30,7 @@ A triage mail from the module carries its instruction, and a line the triage age
 
 A line the triage agent handed on ends with the tasks it made, the notes it removed, and its question or reason.
 When the module's instruction has you make the tasks, settle the line by the rules below.
-lym releases every draft task, the agent's and yours.
+Every draft task, the agent's and yours, comes back to you as the autonomy module's draft offer, whose rules decide its release.
 
 - Read the triage agent's calls in `digest.md`, and override one you disagree with:
   clear a `triage_skip` with an empty reason, or change, hold or fold back a task the agent made.
@@ -43,7 +43,7 @@ lym releases every draft task, the agent's and yours.
 - The task's recipe is `darn`, or `motif` for a note that needs a Discussion,
   and its profile `light` for one note and `solid` for a bundle, as `ly:board-policy` picks profiles.
 - It stays in the project of the kept note, or the project `board.bundled_fixes_project` names for bundled fixes.
-- Set no `depends_on` and release nothing: lym does both.
+- Set no `depends_on` and release nothing here: you do both when the task's draft offer reaches you.
 - Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
 - A note you leave out of every bundle because it needs much manual input from the operator, or is not for now,
   gets its reason set with `lym board upsert '{"slug":"<slug>","triage_skip":"<reason>"}'`.

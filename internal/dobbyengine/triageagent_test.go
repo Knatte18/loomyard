@@ -350,7 +350,7 @@ func TestTriageAgent(t *testing.T) {
 		triageTick(h, triageMinute(1))
 
 		lines := h.postsWith(triageLinePrefix)
-		if len(lines) != 1 || !strings.Contains(lines[0].line, "since lym releases") || h.state().TriageAgent != nil || recordListing(t, h) != nil {
+		if len(lines) != 1 || !strings.Contains(lines[0].line, "draft offer") || h.state().TriageAgent != nil || recordListing(t, h) != nil {
 			t.Errorf("triage lines %+v; want the line posted at full, no agent and no record", lines)
 		}
 	})

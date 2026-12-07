@@ -702,7 +702,8 @@
 //     It lists every covered note of the level outside the held set with its handle, slug, labels less its triage types
 //     and age, marking each new or due.
 //     Where the settlement table gives bundling triaged notes to lym at the level,
-//     the line asks the orch for draft tasks alone, since lym releases every draft task, and otherwise for proposals.
+//     the line asks the orch for draft tasks alone, since each comes back as the autonomy module's draft offer,
+//     and otherwise for proposals.
 //   - A note enters the seen set, or is recorded as listed due, only once its line posts, and a failed post is retried.
 //     The owed flag clears at a tick with no fresh note,
 //     and otherwise once every line holding a fresh note has posted.

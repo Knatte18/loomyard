@@ -41,7 +41,7 @@ Bug, enhancement and feature notes are covered whatever the hub's triage types n
 4. After the merges and before the promote, read the kept entry again.
    When it now carries `outsider_text`, leave the bundle a note and report it `waits`.
 5. Set no `depends_on` and release nothing: every task you make stays draft,
-   and lym sets its `depends_on` and releases it.
+   and the orch sets its `depends_on` and judges its release.
 6. Keep the task in the kept note's project or a merged note's project,
    or in the project `board.bundled_fixes_project` names for bundled fixes, which `lym config board --print` shows.
 7. Give every write a `"why"` naming the notes and the rule that made it.

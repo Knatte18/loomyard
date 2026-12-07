@@ -1,47 +1,52 @@
-// release.go holds the module's release of the draft tasks under its worktree:
-// the plan of which drafts go and the depends_on each takes, and the board writes that carry it out.
+// release.go holds the module's offer of the releasable draft tasks under its worktree to the orch:
+// the plan of which drafts could go and what each would wait on, and the offers that mail it.
 
 package autonomyengine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// releaseWhy is the why every write of a release carries, after the entry it names.
-const releaseWhy = "the release-draft row gives lym the release of a draft task; " +
-	"its depends_on names each running or released task, and each task released ahead of it, that shares a module label with it"
+// offerFingerprintLength is the count of hex digits of an offer's fingerprint the relay record keeps.
+const offerFingerprintLength = 16
 
-// releaseUnit is one release the plan makes: a draft task on its own, or a project with every draft member task.
-type releaseUnit struct {
-	// Slug is the entry the release write names: the task, or the project.
+// offerUnit is one release the plan offers: a draft task on its own, or a project with every draft member task.
+type offerUnit struct {
+	// Slug is the entry the release would name: the task, or the project.
 	Slug string
 	// Project reports that Slug is a project, whose release releases Tasks with it.
 	Project bool
-	// Tasks are the draft tasks the write releases, in store order.
+	// Tasks are the draft tasks the release would release, in store order.
 	Tasks []string
-	// Deps maps a task of Tasks to what its depends_on gains before the release; a task that gains nothing is absent.
-	Deps map[string][]string
+	// Waits maps a task of Tasks to the tasks sharing a module label with it that run or stand released.
+	// It holds only those its depends_on lacks, and a task with none is absent.
+	Waits map[string][]string
 }
 
-// planReleases returns the releases of the draft tasks of tasks under beam, in store order.
+// planOffers returns the releases of the draft tasks of tasks under beam that the orch is offered, in store order.
 // The empty beam is the prime.
-// A draft task qualifies when it stands under no park and releases answers true for it.
-// A task in no project, in a done project, in a beam project or in a project the reading lacks is released on its own.
+// A draft task qualifies when it stands under no park and offered answers true for it.
+// A task in no project, in a done project, in a beam project or in a project the reading lacks is offered on its own.
 // So is a task in the project bundledFixes names.
-// A task in any other project is released only through its project:
-// once the project carries no status, stands under no park, and every draft member task qualifies.
-// Each released task's depends_on gains every task that shares a module label with it and runs or stands released.
-// It also gains each such task this plan releases ahead of it.
+// A task in any other project is offered only through its project:
+// once the project carries no status, stands under no park, offered answers true for the project itself,
+// and every draft member task qualifies.
+// Each offered task's waits name every task that shares a module label with it and runs or stands released.
 // A task that waits on it already is left out, since the board refuses a cycle.
 // It waits directly or through other entries, a project waiting on its member tasks and projects.
-func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bundledFixes, beam string, releases func(slug string) bool) []releaseUnit {
+func planOffers(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bundledFixes, beam string, offered func(slug string) bool) []offerUnit {
 	bySlug := make(map[string]boardengine.Task, len(tasks))
 	for _, task := range tasks {
 		bySlug[task.Slug] = task
@@ -52,10 +57,10 @@ func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, b
 		return parkedBy == ""
 	}
 	qualifies := func(task boardengine.Task) bool {
-		return boardengine.ParentBeam(tasks, task.Slug) == beam && unparked(task.Slug) && releases(task.Slug)
+		return boardengine.ParentBeam(tasks, task.Slug) == beam && unparked(task.Slug) && offered(task.Slug)
 	}
 
-	var units []releaseUnit
+	var units []offerUnit
 	planned := map[string]bool{}
 	for _, task := range tasks {
 		if !isDraftTask(task) {
@@ -66,7 +71,7 @@ func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, b
 			boardengine.IsDoneStatus(project.Status) || project.Beam
 		if onItsOwn {
 			if qualifies(task) {
-				units = append(units, releaseUnit{Slug: task.Slug, Tasks: []string{task.Slug}})
+				units = append(units, offerUnit{Slug: task.Slug, Tasks: []string{task.Slug}})
 			}
 			continue
 		}
@@ -74,7 +79,7 @@ func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, b
 			continue
 		}
 		planned[project.Slug] = true
-		if !boardengine.IsEmptyStatus(project.Status) || !unparked(project.Slug) {
+		if !boardengine.IsEmptyStatus(project.Status) || !unparked(project.Slug) || !offered(project.Slug) {
 			continue
 		}
 		var members []string
@@ -86,7 +91,7 @@ func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, b
 			}
 		}
 		if allQualify {
-			units = append(units, releaseUnit{Slug: project.Slug, Project: true, Tasks: members})
+			units = append(units, offerUnit{Slug: project.Slug, Project: true, Tasks: members})
 		}
 	}
 
@@ -100,26 +105,24 @@ func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, b
 			waitsOn[project.Slug] = append(waitsOn[project.Slug], task.Slug)
 		}
 	}
-	releasedAhead := map[string]bool{}
 	for i := range units {
 		for _, slug := range units[i].Tasks {
 			task := bySlug[slug]
-			var added []string
+			var waits []string
 			for _, other := range tasks {
-				if other.Slug == slug || other.Kind != boardengine.KindTask || !(releasedAhead[other.Slug] || isStartable(other)) || slices.Contains(task.DependsOn, other.Slug) ||
+				if other.Slug == slug || other.Kind != boardengine.KindTask || !isStartable(other) || slices.Contains(task.DependsOn, other.Slug) ||
 					len(boardengine.SharedModuleLabels(task, other, vocabulary)) == 0 || reaches(waitsOn, other.Slug, slug) {
 					continue
 				}
-				added = append(added, other.Slug)
+				waits = append(waits, other.Slug)
 				waitsOn[slug] = append(waitsOn[slug], other.Slug)
 			}
-			if len(added) > 0 {
-				if units[i].Deps == nil {
-					units[i].Deps = map[string][]string{}
+			if len(waits) > 0 {
+				if units[i].Waits == nil {
+					units[i].Waits = map[string][]string{}
 				}
-				units[i].Deps[slug] = added
+				units[i].Waits[slug] = waits
 			}
-			releasedAhead[slug] = true
 		}
 	}
 	return units
@@ -133,6 +136,13 @@ func isStartable(task boardengine.Task) bool {
 // isDraftTask reports whether task is a task in draft.
 func isDraftTask(task boardengine.Task) bool {
 	return task.Kind == boardengine.KindTask && task.Status != nil && *task.Status == boardengine.StatusDraft
+}
+
+// namesDraft reports whether slug is a draft task of tasks, or a project of tasks with a draft member task.
+func namesDraft(tasks []boardengine.Task, slug string) bool {
+	return slices.ContainsFunc(tasks, func(task boardengine.Task) bool {
+		return isDraftTask(task) && (task.Slug == slug || task.Project == slug)
+	})
 }
 
 // reaches reports whether from waits on to, directly or through other entries, over the edges in waitsOn.
@@ -154,10 +164,16 @@ func reaches(waitsOn map[string][]string, from, to string) bool {
 	return false
 }
 
-// releaseDrafts releases the draft tasks under the module's worktree that the release-draft row gives lym at their level.
+// offerDrafts mails the orch one draft offer per releasable draft task under the module's worktree.
+// A task qualifies where the release-draft row gives the orch the release at the task's level.
+// The module writes no release: the orch judges each offer.
+// An offer the relay record holds for the entries as they stand now goes out once;
+// an entry that changes is offered again.
+// An offer leaves the record once the board no longer holds its slug as a draft task or a project with draft members.
+// One that stops qualifying for a while, such as on a failed level read, is thus not mailed again unchanged.
 // A board that does not open or read fails the step, and the next tick tries again.
-// Each release is carried out by release.
-func (m *Module) releaseDrafts(ctx context.Context) error {
+// An offer that does not reach the orch is not recorded, so the next tick makes it again.
+func (m *Module) offerDrafts(ctx context.Context) error {
 	if m.deps.Board == nil {
 		return nil
 	}
@@ -169,103 +185,88 @@ func (m *Module) releaseDrafts(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the board: %w", err)
 	}
-	releases := func(slug string) bool {
-		level, read := m.deps.Level(slug)
-		return stopclass.Decide(stopclass.ActionReleaseDraft, level, read) == stopclass.VerdictLym
-	}
-	for _, unit := range planReleases(tasks, config.Vocabulary(), config.BundledFixesProject, m.deps.Beam, releases) {
-		m.release(ctx, board, unit)
-	}
-	return nil
-}
-
-// release carries out unit.
-// It reads the board again, adds to each task's depends_on what the plan gave it, and releases the unit.
-// A slug that by then neither runs nor stands released, such as one whose own release was dropped, is left out;
-// a member of unit itself stays.
-// A task no longer in draft or now parked, or a write the board refuses, drops the release for this tick;
-// a refusal is recorded once until the release passes or refuses otherwise.
-// Each release records a hub event and mails the orch one `released <slug>:` line for information.
-func (m *Module) release(ctx context.Context, board *boardengine.Board, unit releaseUnit) {
-	tasks, err := board.ListTasksFull()
+	record, err := m.readRecord()
 	if err != nil {
-		logger.Info("autonomyengine: the board does not read again, so the release waits", "slug", unit.Slug, "error", err)
-		return
+		return err
 	}
 	bySlug := make(map[string]boardengine.Task, len(tasks))
 	for _, task := range tasks {
 		bySlug[task.Slug] = task
 	}
-	parks := boardengine.NewParks(tasks)
-	for _, slug := range unit.Tasks {
-		if _, parkedBy := parks.Of(slug); parkedBy != "" || !isDraftTask(bySlug[slug]) {
-			logger.Info("autonomyengine: a draft task is parked or no longer in draft, so its release waits", "slug", slug)
-			return
-		}
+	offered := func(slug string) bool {
+		level, read := m.deps.Level(slug)
+		return stopclass.Decide(stopclass.ActionReleaseDraft, level, read) == stopclass.VerdictOrch
 	}
 
-	depsWriter := board.WithWhy(fmt.Sprintf("depends_on for the release of %s: %s", unit.Slug, releaseWhy))
-	added := map[string][]string{}
-	for _, slug := range unit.Tasks {
-		deps := slices.Clone(bySlug[slug].DependsOn)
-		for _, dep := range unit.Deps[slug] {
-			if !(isStartable(bySlug[dep]) || slices.Contains(unit.Tasks, dep)) || slices.Contains(deps, dep) {
-				continue
-			}
-			deps = append(deps, dep)
-			added[slug] = append(added[slug], dep)
-		}
-		if len(added[slug]) == 0 {
+	standing := map[string]string{}
+	var failures []error
+	for _, unit := range planOffers(tasks, config.Vocabulary(), config.BundledFixesProject, m.deps.Beam, offered) {
+		fingerprint, err := offerFingerprint(unit, bySlug)
+		if err != nil {
+			failures = append(failures, err)
 			continue
 		}
-		if _, err := depsWriter.SetDeps(slug, deps); err != nil {
-			m.dropRelease(unit, err)
-			return
+		if record.Offered[unit.Slug] != fingerprint {
+			if err := m.offer(ctx, unit, bySlug); err != nil {
+				failures = append(failures, err)
+				continue
+			}
+		}
+		standing[unit.Slug] = fingerprint
+	}
+	for slug, fingerprint := range record.Offered {
+		if _, set := standing[slug]; !set && namesDraft(tasks, slug) {
+			standing[slug] = fingerprint
 		}
 	}
-	if _, err := board.WithWhy(fmt.Sprintf("released %s: %s", unit.Slug, releaseWhy)).SetStatusReleasingProject(unit.Slug, nil); err != nil {
-		m.dropRelease(unit, err)
-		return
+	if !maps.Equal(record.Offered, standing) {
+		failures = append(failures, m.updateRecord(func(record *relayRecord) { record.Offered = standing }))
 	}
-	delete(m.refusedReleases, unit.Slug)
+	return errors.Join(failures...)
+}
 
-	line := releasedLine(unit, added)
-	m.record(unit.Slug, line, releaseWhy)
+// offer mails the orch the draft offer of unit, whose entries bySlug holds as the board reads now.
+// It returns dobbyengine.ErrNoOrchStrand when no orch strand is recorded.
+func (m *Module) offer(ctx context.Context, unit offerUnit, bySlug map[string]boardengine.Task) error {
 	orch, recorded := m.deps.Orch()
 	if !recorded {
-		logger.Info("autonomyengine: no orch strand is recorded, so the release line goes nowhere", "slug", unit.Slug)
-		return
+		return fmt.Errorf("offer the release of %s: %w", unit.Slug, dobbyengine.ErrNoOrchStrand)
 	}
-	if err := m.dispatch(ctx, Item{Kind: KindNotice, Slug: unit.Slug, Line: line, Sender: m.deps.Sender}, orch); err != nil {
-		logger.Warn("autonomyengine: the release line did not reach the orch", "slug", unit.Slug, "error", err)
-	}
+	return m.dispatch(ctx, Item{Kind: KindDraftOffer, Slug: unit.Slug, Line: offerLine(unit, bySlug), Sender: m.deps.Sender}, orch)
 }
 
-// dropRelease records once that the board refused unit's release with err, and leaves it for a later tick.
-func (m *Module) dropRelease(unit releaseUnit, err error) {
-	if m.refusedReleases[unit.Slug] == err.Error() {
-		return
+// offerFingerprint answers a digest of the entries unit names as bySlug holds them: the project, if any, and each task.
+// Any change to one of them, its body, labels, depends_on or park included, changes the digest.
+func offerFingerprint(unit offerUnit, bySlug map[string]boardengine.Task) (string, error) {
+	var entries []boardengine.Task
+	if unit.Project {
+		entries = append(entries, bySlug[unit.Slug])
 	}
-	m.refusedReleases[unit.Slug] = err.Error()
-	logger.Info("autonomyengine: the board refused a release, so it is dropped this tick", "slug", unit.Slug, "error", err)
-	m.record(unit.Slug, fmt.Sprintf("dropped the release of %s", unit.Slug), fmt.Sprintf("the board refused it: %v", err))
-}
-
-// releasedLine is the status line of unit's release: the task or project released,
-// and the slugs the release added to each task's depends_on, as added holds them.
-func releasedLine(unit releaseUnit, added map[string][]string) string {
-	var waits []string
 	for _, slug := range unit.Tasks {
-		if deps, changed := added[slug]; changed {
-			waits = append(waits, fmt.Sprintf("%s waits on %s", slug, strings.Join(deps, ", ")))
+		entries = append(entries, bySlug[slug])
+	}
+	raw, err := json.Marshal(entries)
+	if err != nil {
+		return "", fmt.Errorf("fingerprint the offer of %s: %w", unit.Slug, err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])[:offerFingerprintLength], nil
+}
+
+// offerLine is the line of unit's offer: the task or project that can be released.
+// For each task it then names what its depends_on holds and the tasks sharing a module label with it that it lacks.
+func offerLine(unit offerUnit, bySlug map[string]boardengine.Task) string {
+	parts := []string{fmt.Sprintf("draft task %s can be released", unit.Slug)}
+	if unit.Project {
+		parts[0] = fmt.Sprintf("project %s can be released with its draft member tasks %s", unit.Slug, strings.Join(unit.Tasks, ", "))
+	}
+	for _, slug := range unit.Tasks {
+		if deps := bySlug[slug].DependsOn; len(deps) > 0 {
+			parts = append(parts, fmt.Sprintf("%s depends on %s", slug, strings.Join(deps, ", ")))
+		}
+		if waits, found := unit.Waits[slug]; found {
+			parts = append(parts, fmt.Sprintf("%s shares a module label with %s, which run or stand released", slug, strings.Join(waits, ", ")))
 		}
 	}
-	what := "a draft task"
-	if unit.Project {
-		what = "the project with its draft member tasks " + strings.Join(unit.Tasks, ", ")
-	}
-	if len(waits) == 0 {
-		return fmt.Sprintf("released %s: %s", unit.Slug, what)
-	}
-	return fmt.Sprintf("released %s: %s; %s", unit.Slug, what, strings.Join(waits, "; "))
+	return strings.Join(parts, "; ")
 }

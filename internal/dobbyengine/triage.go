@@ -331,14 +331,14 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 }
 
 // sweepLine is the `[dobby triage]` sweep line listing listed, each note marked due.
-// It asks for draft darn or motif tasks and releases none, since lym releases every draft task.
+// It asks for draft darn or motif tasks and releases none, since each comes back as the autonomy module's draft offer.
 func sweepLine(listed []NoteView, now time.Time) string {
 	slugs := make([]string, len(listed))
 	for i, note := range listed {
 		slugs[i] = note.Slug
 	}
 	return triageLinePrefix + "sweep of the notes triage did not take, to bundle into draft darn or motif tasks, " +
-		"releasing none, since lym releases every draft task: " + strings.Join(triageItems(listed, nil, slugs, now), "; ")
+		"releasing none, since each comes back as the autonomy module's draft offer: " + strings.Join(triageItems(listed, nil, slugs, now), "; ")
 }
 
 // runTriage concludes the triage agent the state record holds, whatever hold stands.
@@ -465,12 +465,12 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 
 // triageLine is the `[dobby triage]` line listing every covered note of level outside the held set.
 // Each note is worded with its handle, slug, labels less its triage types, age and marks, oldest first.
-// The settlement table may give bundling triaged notes to lym at level, which then releases every draft task.
+// The settlement table may give bundling triaged notes to lym at level, whose drafts then come back as draft offers.
 // Then the line asks the orch to bundle the notes into draft tasks and release none; otherwise it asks for proposals.
 func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
 	ask := "notes to propose to the operator as darn-task bundles, releasing none until they approve: "
 	if stopclass.Decide(stopclass.ActionDarnFromTriage, level, true) == stopclass.VerdictLym {
-		ask = "notes to bundle into draft darn tasks, releasing none, since lym releases every draft task: "
+		ask = "notes to bundle into draft darn tasks, releasing none, since each comes back as the autonomy module's draft offer: "
 	}
 	return triageLinePrefix + ask + strings.Join(triageItems(listed, fresh, due, now), "; ")
 }

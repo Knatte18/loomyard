@@ -48,16 +48,16 @@
 // So a level dropped to off sends each item still in the mailbox to the orch under its off instruction.
 // An answerer in flight then finishes.
 //
-// Tick also releases the draft tasks under the module's worktree where the release-draft row gives lym the release.
+// Tick also offers the orch the releasable draft tasks under the module's worktree.
+// It does so where the release-draft row gives the orch the release.
+// The module writes no release itself: the orch judges each offer and releases the draft or leaves it.
 // It skips a parked draft.
-// A task of a done project or a beam goes on its own, as does one of the project board.bundled_fixes_project names.
-// A task of any other project goes only through its project.
-// The project goes once every draft member qualifies.
-// Before each release it writes the task's depends_on.
-// That adds every task sharing one of its module labels that runs or stands released.
-// It also adds each such task the tick releases ahead of it, and leaves out one that already waits on it.
-// It reads the board again before it writes, so an edge added meanwhile stays and a parked or started draft waits.
-// It drops a release the board refuses, and mails the orch one `released` line per release.
+// A task of a done project or a beam is offered on its own, as is one of the project board.bundled_fixes_project names.
+// A task of any other project is offered only through its project.
+// That takes every draft member qualifying, and the row giving the orch the release at the project's own level too.
+// Each offer is one draft-offer item, whose line names what each task depends on.
+// The line also names the tasks sharing one of its module labels that run or stand released, bar one that waits on it.
+// The relay record keeps a fingerprint of each offer's entries, so an offer goes out once until one of them changes.
 //
 // A run post, question or run notice that carries a halt stamp may hold its run.
 // It does so only where the held-round-hold row gives lym the hold at the run's level.

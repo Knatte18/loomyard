@@ -32,6 +32,8 @@ const (
 	KindIntake Kind = "intake"
 	// KindReport is a `[dobby report]` batch.
 	KindReport Kind = "report"
+	// KindDraftOffer is the module's offer of a releasable draft task, or a project with its draft member tasks.
+	KindDraftOffer Kind = "draft-offer"
 	// KindNotice is any other line the dobby posts.
 	// Examples are a landing line, an orphan-pair notice, a push summary and the Slack reach warning.
 	KindNotice Kind = "notice"
@@ -74,6 +76,8 @@ func rowOf(kind Kind) (stopclass.Action, bool) {
 		return stopclass.ActionHold, true
 	case KindTriage:
 		return stopclass.ActionDarnFromTriage, true
+	case KindDraftOffer:
+		return stopclass.ActionReleaseDraft, true
 	}
 	return "", false
 }

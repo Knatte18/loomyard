@@ -55,9 +55,9 @@ type Deps struct {
 	// Nil records none.
 	Record func(hubevents.Draft)
 	// Board opens the hub's board, its writes signed as Sender, with the board config it was opened from.
-	// The module releases draft tasks through it; nil releases none.
+	// The module reads the draft tasks it offers the orch through it; nil offers none.
 	Board func() (*boardengine.Board, boardengine.Config, error)
-	// Beam is the slug of the dobby's beam, empty for the prime's dobby; the module releases only the draft tasks under it.
+	// Beam is the slug of the dobby's beam, empty for the prime's dobby; the module offers only the draft tasks under it.
 	Beam string
 	// Hold holds the run slug with a hold whose reason is note, as `lym tender pause --hold` does.
 	// Nil holds no run.
@@ -80,13 +80,11 @@ type Module struct {
 	mu sync.Mutex
 	// failing holds the steps whose last run failed, so a step logs its failure once per episode.
 	failing map[string]bool
-	// refusedReleases maps the slug of each release the board last refused to the refusal, so a refusal is recorded once.
-	refusedReleases map[string]string
 }
 
 // New builds the module over deps and reads nothing.
 func New(deps Deps) *Module {
-	return &Module{deps: deps, failing: map[string]bool{}, refusedReleases: map[string]string{}}
+	return &Module{deps: deps, failing: map[string]bool{}}
 }
 
 // Hand takes one line the dobby would mail the orch.

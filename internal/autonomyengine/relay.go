@@ -51,6 +51,9 @@ type relayRecord struct {
 	Held map[string]heldHalt `json:"held,omitempty"`
 	// Answerers maps the id of each question an answerer works on to what the module keeps of it.
 	Answerers map[int64]answererEntry `json:"answerers,omitempty"`
+	// Offered maps the slug of each draft offer the orch was mailed to the fingerprint of its entries then,
+	// so an offer goes out again only once one of its entries changes.
+	Offered map[string]string `json:"offered,omitempty"`
 }
 
 // originalState is where a forwarded question's original stands in creel.

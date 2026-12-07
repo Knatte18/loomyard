@@ -144,7 +144,7 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionHold, orch, orch, orch, orch},
 		{stopclass.ActionDarnFromTriage, operator, operator, lym, operator},
 		{stopclass.ActionDarnFromNote, operator, operator, lym, operator},
-		{stopclass.ActionReleaseDraft, operator, operator, lym, operator},
+		{stopclass.ActionReleaseDraft, operator, operator, orch, operator},
 		{stopclass.ActionQueueMove, operator, operator, operator, operator},
 		{stopclass.ActionPromoteSketch, operator, orch, orch, operator},
 		{stopclass.ActionDiscussion, setting, lym, lym, setting},
