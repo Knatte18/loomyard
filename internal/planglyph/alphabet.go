@@ -139,10 +139,11 @@ func noUnitHold(glyph.Glyph, glyph.Glyph) bool {
 }
 
 // pythonModuleHolds reports whether the Python self glyph target names member's module,
-// or the package that module sits directly in.
-// A module is one file and a package one directory,
-// so this matches a file or directory scope with no source root to map the unit through.
-// A package does not hold the modules of its subpackages.
+// or the package one dotted segment above that module.
+// It compares units alone, with no source root to map them to files.
+// A package therefore holds the symbols of a direct subpackage's own `__init__.py`.
+// Python imports that subpackage as one of the package's modules.
+// A package does not hold the modules inside its subpackages.
 func pythonModuleHolds(target, member glyph.Glyph) bool {
 	if member.Unit == target.Unit {
 		return true

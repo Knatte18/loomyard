@@ -44,7 +44,8 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 // A symbol with several files is covered only when every one is.
 // A Python unit is no path, so under python a self glyph covers by the symbol's own glyph instead.
 // A module self glyph covers every symbol of that module.
-// A package self glyph covers every symbol of a module directly in that package, never one of a subpackage's module.
+// A package self glyph covers every symbol of a module directly in that package.
+// It also covers a direct subpackage's own `__init__.py`, never a module inside a subpackage.
 // A renamed symbol is covered when each of its old and new sides is, by its file or by its glyph's unit.
 //
 // It also reports, at file level, each entry of delta.Files that no symbol of the delta lives in, every disposition included, unless some card target covers it.

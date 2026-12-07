@@ -256,11 +256,13 @@ func TestGlyphChain_Python(t *testing.T) {
 
 	t.Run("scope guard", func(t *testing.T) {
 		t.Parallel()
-		created := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: []quarry.Symbol{{ID: "shapes.circle#Circle.perimeter", File: circleFile}}}}
+		perimeter := quarry.Symbol{ID: "shapes.circle#Circle.perimeter", File: circleFile}
 		tests := []struct {
 			name    string
 			targets []string
-			// want is the files of the scope-outside-plan findings, nil when the targets cover the created method.
+			// created is the symbol the delta creates, the circle's perimeter method when zero.
+			created quarry.Symbol
+			// want is the files of the scope-outside-plan findings, nil when the targets cover the created symbol.
 			want []string
 		}{
 			{name: "the method's own glyph covers it", targets: []string{"shapes.circle#Circle.perimeter"}},
@@ -272,13 +274,23 @@ func TestGlyphChain_Python(t *testing.T) {
 			{name: "another function of its module does not cover it", targets: []string{"shapes.circle#area"}, want: []string{circleFile}},
 			{name: "another module does not cover it", targets: []string{"shapes.geo.square#"}, want: []string{circleFile}},
 			{name: "a subpackage of its package does not cover it", targets: []string{"shapes.geo#"}, want: []string{circleFile}},
+			{
+				name:    "a package self glyph covers a direct subpackage's init",
+				targets: []string{"shapes#"},
+				created: quarry.Symbol{ID: "shapes.geo#tile", File: "src/shapes/geo/__init__.py"},
+			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
+				created := tt.created
+				if created.ID == "" {
+					created = perimeter
+				}
+				delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: []quarry.Symbol{created}}}
 				cards := []planparser.Card{{Number: 1, Slug: "one", Targets: tt.targets}}
 				var got []string
-				for _, f := range ScopeGuard(&planparser.Plan{Language: "python"}, cards, created) {
+				for _, f := range ScopeGuard(&planparser.Plan{Language: "python"}, cards, delta) {
 					if f.Check != "scope-outside-plan" || f.Severity != SeverityInformational {
 						t.Errorf("finding = %+v; want an informational scope-outside-plan", f)
 					}
