@@ -35,6 +35,14 @@
 // a heredoc that writes a script, followed by a line that runs it.
 // A command substitution inside a double-quoted string is not read as command position, so a command behind it passes.
 // The same holds for a < before a quote or a backslash, as in <"f" or <<<"f".
+// The shell-edit row also refuses a python, perl, ruby, node or php run given its script in the command:
+// through an inline script flag such as -c or -e, or a heredoc or here-string on its command.
+// At the top level only, it also refuses a heredoc whose operator line pipes into such a run.
+// It refuses such a run only when the rest of the command string holds a file write call from a closed list.
+// The list holds calls such as .write(, writeFileSync and an open with a write mode.
+// The rest of the string is read past every quote and line, so a write call in a later command is falsely denied.
+// A single-dash flag word ending in c, e, r, p or E counts as an inline script flag, node -r and perl -c included.
+// Such a later write call is thus denied even when the interpreter runs a script file.
 // Every row is a guardrail over static text and not a barrier;
 // each pattern's comment states what it lets through and what it falsely denies.
 //
@@ -89,7 +97,7 @@
 // The read-only git row refuses every git subcommand but the listed reads.
 // It also refuses a git branch that creates, moves, copies or deletes.
 // The read-only write row refuses an output redirect to anything but /dev/null or a fd duplication.
-// It also refuses in-place sed and perl, and the commands that change files.
+// It also refuses in-place sed, perl and ruby, and the commands that change files.
 // The first two generate their patterns as the publish row does.
 // A new lym verb or git subcommand is therefore refused until listed.
 // An engine whose edit tools can refuse a path installs a deny of every path but the run's output files beside them.

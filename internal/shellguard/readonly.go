@@ -46,7 +46,7 @@ var gitReadOnlyAllowed = []string{
 }
 
 // shellWriteCommands are the commands the read-only write row refuses in command position.
-// An in-place sed or perl edit is refused beside them.
+// An in-place sed, perl or ruby edit is refused beside them.
 var shellWriteCommands = []string{"tee", "rm", "rmdir", "mv", "cp", "mkdir", "touch", "ln", "chmod", "truncate", "dd", "install"}
 
 // readOnlyWayForward ends the read-only lym row's steer and notice: what the session may do in place of what is refused.
@@ -97,7 +97,7 @@ func readOnlyGitRefusal() string {
 
 // readOnlyWriteRefusal is what the read-only write row refuses.
 // It must contain no single/double quote or backslash (checked at init).
-const readOnlyWriteRefusal = "a shell write to a file is refused in this session: an output redirect to anything but /dev/null, tee, rm, rmdir, mv, cp, mkdir, touch, ln, chmod, truncate, dd, install, and sed -i or perl -i"
+const readOnlyWriteRefusal = "a shell write to a file is refused in this session: an output redirect to anything but /dev/null, tee, rm, rmdir, mv, cp, mkdir, touch, ln, chmod, truncate, dd, install, and sed -i, perl -i or ruby -i"
 
 // readOnlyLymCommandPattern returns the grep -E pattern the read-only lym row matches against the raw payload JSON.
 // In command position and optionally path-prefixed, it matches lym followed by any flag words.
@@ -172,7 +172,7 @@ const devNullRedirectTargetBreakers = `[:space:]"\\;&|()<>'` + "`"
 
 // readOnlyWritePattern is the grep -E pattern the read-only write row matches against the raw PreToolUse payload JSON.
 // It matches a redirect to any target but /dev/null and a fd duplication,
-// and an in-place sed or perl edit or a command of shellWriteCommands in command position.
+// and an in-place sed, perl or ruby edit or a command of shellWriteCommands in command position.
 // The target must end where its word ends, so a prefix of /dev/null never stands for a target of its own.
 var readOnlyWritePattern = `(` + commandRowPattern(func(scope shellScope) string {
 	return `(` + inPlaceEditCommandIn(scope) + `|(` + strings.Join(shellWriteCommands, "|") + `)` + wordEndPattern + `)`
