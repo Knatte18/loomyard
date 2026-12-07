@@ -13,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
@@ -36,14 +37,12 @@ type Tier struct {
 	TimeoutMin int
 	// TestTimeoutMin is the per-binary bound the {test_timeout} placeholder renders, in minutes; 0 when there is none.
 	TestTimeoutMin int
-	// Counter names how the command's output is counted: go-json, vstest or CounterPytest.
+	// Counter names how the command's output is counted: the name of a counter kind `internal/langtable` declares.
 	Counter string
-	// Results is ResultsTRX, ResultsJUnit or empty.
-	// Either value makes the gate ask the command for a results file.
-	// That file then decides the run's counts and failures.
-	// ResultsTRX fits only a vstest tier and ResultsJUnit only a CounterPytest tier.
-	// Each needs {args} in its command, where the gate puts the options that write the file.
-	// A CounterPytest tier must set ResultsJUnit.
+	// Results names a results format `internal/langtable` declares, empty for none.
+	// A format makes the gate ask the command for a results file, which then decides the run's counts and failures.
+	// It must be the format the counter kind reads, and a kind whose results are not optional needs it set.
+	// It needs {args} in the command, where the gate puts the options that write the file.
 	Results string
 	// Covers lists lower tier numbers whose tests this tier's run executes too.
 	Covers []int
@@ -82,6 +81,19 @@ func (t Tier) MemoryLimit() int64 {
 	return int64(t.MemoryMB) << 20
 }
 
+// CounterKind returns the counter kind the tier's counter names, and whether it names a declared one.
+// The counter of a tier a gate config loads always does.
+func (t Tier) CounterKind() (langtable.CounterKind, bool) {
+	return langtable.CounterKindNamed(t.Counter)
+}
+
+// ResultsFormat returns the results format the tier sets.
+// A value that names no format reads as none; a tier a gate config loads holds no such value.
+func (t Tier) ResultsFormat() langtable.ResultsFormat {
+	format, _ := langtable.ResultsFormatNamed(t.Results)
+	return format
+}
+
 // tierFile is a tier as gate.yaml spells it, before defaults and validation.
 type tierFile struct {
 	About          string            `yaml:"about"`
@@ -115,15 +127,6 @@ const TestTimeoutPlaceholder = "{test_timeout}"
 // They are the packages that hold a test of the tier.
 // It stands where the targets reach `go test`, so a run starts no test binary that would find no test to run.
 const TestTargetsPlaceholder = "{test_targets}"
-
-// ResultsTRX is the Tier.Results value that makes the gate ask a vstest tier for a TRX results file.
-const ResultsTRX = "trx"
-
-// ResultsJUnit is the Tier.Results value that makes the gate ask a pytest tier for a JUnit XML results file.
-const ResultsJUnit = "junit"
-
-// CounterPytest is the Tier.Counter value that counts a run from the JUnit XML file pytest writes.
-const CounterPytest = "pytest"
 
 // HoldsTargets reports whether command takes a run's targets, through {targets} or TestTargetsPlaceholder.
 func HoldsTargets(command string) bool {
@@ -310,40 +313,11 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		}
 		tier.MemoryMB = *file.MemoryMB
 	}
-	switch tier.Counter {
-	case "go-json", "vstest", CounterPytest:
-	case "":
-		return Tier{}, refuse("counter", "missing; want go-json, vstest or pytest")
-	default:
-		return Tier{}, refuse("counter", fmt.Sprintf("%q; want go-json, vstest or pytest", tier.Counter))
-	}
-	if tier.TestCache && tier.Counter != "go-json" {
-		return Tier{}, refuse("test_cache", fmt.Sprintf("true, but the counter is %q; want counter go-json, whose go test keeps the result cache, or no test_cache", tier.Counter))
+	if err := checkTierCounter(tier, refuse); err != nil {
+		return Tier{}, err
 	}
 	if tier.DiffOnly && tier.NoCarry {
 		return Tier{}, refuse("diff_only", "true beside "+keyName("tiers."+key+".carry")+" false, which runs the tier whole; want one of the two dropped")
-	}
-	switch tier.Results {
-	case "":
-	case ResultsTRX:
-		if tier.Counter != "vstest" {
-			return Tier{}, refuse("results", fmt.Sprintf("%q, but the counter is %q; want counter vstest or no results", tier.Results, tier.Counter))
-		}
-		if !strings.Contains(tier.Command, "{args}") {
-			return Tier{}, refuse("results", fmt.Sprintf("%q, but the command holds no {args}; want {args} in the command, where the gate puts the options that write the results file, or no results", tier.Results))
-		}
-	case ResultsJUnit:
-		if tier.Counter != CounterPytest {
-			return Tier{}, refuse("results", fmt.Sprintf("%q, but the counter is %q; want counter %s or no results", tier.Results, tier.Counter, CounterPytest))
-		}
-		if !strings.Contains(tier.Command, "{args}") {
-			return Tier{}, refuse("results", fmt.Sprintf("%q, but the command holds no {args}; want {args} in the command, where the gate puts the option that writes the results file, or no results", tier.Results))
-		}
-	default:
-		return Tier{}, refuse("results", fmt.Sprintf("%q; want %s, %s or no results", tier.Results, ResultsTRX, ResultsJUnit))
-	}
-	if tier.Counter == CounterPytest && tier.Results != ResultsJUnit {
-		return Tier{}, refuse("counter", fmt.Sprintf("%q, but no results %s is set; want results %s, since the counts come from the JUnit XML file the gate asks pytest for", tier.Counter, ResultsJUnit, ResultsJUnit))
 	}
 	for _, covered := range tier.Covers {
 		if covered < 0 || covered >= number {
@@ -362,6 +336,64 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		}
 	}
 	return tier, nil
+}
+
+// checkTierCounter checks the tier's counter, results and test_cache against the counter kind the counter names.
+// The counter must name a declared kind.
+// The results must name the format the kind reads, or none when the kind's results are optional.
+// A results format needs {args} in the command, and test_cache needs a kind that may keep a test cache.
+// refuse builds the refusal of the tier's field it is handed.
+func checkTierCounter(tier Tier, refuse func(field, want string) error) error {
+	var kindNames, cacheKindNames []string
+	for _, kind := range langtable.CounterKinds() {
+		kindNames = append(kindNames, kind.String())
+		if kind.Declaration().TestCache {
+			cacheKindNames = append(cacheKindNames, kind.String())
+		}
+	}
+	kind, declared := tier.CounterKind()
+	switch {
+	case tier.Counter == "":
+		return refuse("counter", "missing; want "+wordList(kindNames, "or"))
+	case !declared:
+		return refuse("counter", fmt.Sprintf("%q; want %s", tier.Counter, wordList(kindNames, "or")))
+	}
+	declaration := kind.Declaration()
+	if tier.TestCache && !declaration.TestCache {
+		return refuse("test_cache", fmt.Sprintf("true, but the counter %q keeps no test result cache; want counter %s, or no test_cache", tier.Counter, wordList(cacheKindNames, "or")))
+	}
+	var formatNames []string
+	for _, format := range []langtable.ResultsFormat{langtable.ResultsTRX, langtable.ResultsJUnit} {
+		formatNames = append(formatNames, format.String())
+	}
+	format, known := langtable.ResultsFormatNamed(tier.Results)
+	switch {
+	case !known:
+		return refuse("results", fmt.Sprintf("%q; want %s or no results", tier.Results, strings.Join(formatNames, ", ")))
+	case format == langtable.ResultsNone && declaration.Results != langtable.ResultsNone && !declaration.ResultsOptional:
+		return refuse("counter", fmt.Sprintf("%q, but no results %s is set; want results %s, since the counts come from the results file the gate asks for", tier.Counter, declaration.Results, declaration.Results))
+	case format == langtable.ResultsNone:
+		return nil
+	case format != declaration.Results && declaration.Results == langtable.ResultsNone:
+		return refuse("results", fmt.Sprintf("%q, but the counter %q reads no results file; want no results", tier.Results, tier.Counter))
+	case format != declaration.Results:
+		want := "results " + declaration.Results.String()
+		if declaration.ResultsOptional {
+			want += ", or no results"
+		}
+		return refuse("results", fmt.Sprintf("%q, but the counter %q reads results %s; want %s", tier.Results, tier.Counter, declaration.Results, want))
+	case !strings.Contains(tier.Command, "{args}"):
+		return refuse("results", fmt.Sprintf("%q, but the command holds no {args}; want {args} in the command, where the gate puts the words that write the results file, or no results", tier.Results))
+	}
+	return nil
+}
+
+// wordList joins words as prose: `a`, `a or b`, `a, b or c`, with conjunction before the last.
+func wordList(words []string, conjunction string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " " + conjunction + " " + words[len(words)-1]
 }
 
 // decodeRefuseRaw checks that every gate.refuse_raw entry is one or more plain words separated by single spaces.

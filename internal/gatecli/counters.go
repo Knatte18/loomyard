@@ -6,7 +6,6 @@ package gatecli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"maps"
 	"path/filepath"
@@ -18,11 +17,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
-)
-
-const (
-	counterGoJSON = "go-json"
-	counterVSTest = "vstest"
 )
 
 // vstestSummary matches a VSTest summary line, whose `Passed!` and `Failed!` forms carry the same four counts.
@@ -162,26 +156,6 @@ func (k *keptLines) add(line string) {
 // killedBinaryLine is the output go test adds to a package whose test binary SIGKILL ended.
 // The event carries the test that was running, when one was.
 const killedBinaryLine = "signal: killed"
-
-// newCounter returns the counter for kind, which writes the tier's text output to out.
-// Any kind but `go-json`, `vstest` and `pytest` is an error.
-func newCounter(kind string, out io.Writer) (counter, error) {
-	switch kind {
-	case gateslot.CounterPytest:
-		c := &pytestCounter{}
-		c.lines = lineReader{out: out, handle: c.handle}
-		return c, nil
-	case counterGoJSON:
-		c := &goJSONCounter{}
-		c.lines = lineReader{out: out, handle: c.handle}
-		return c, nil
-	case counterVSTest:
-		c := &vstestCounter{}
-		c.lines = lineReader{out: out, handle: c.handle}
-		return c, nil
-	}
-	return nil, fmt.Errorf("gate counter %q is not %q, %q or %q", kind, counterGoJSON, counterVSTest, gateslot.CounterPytest)
-}
 
 // lineReader splits written bytes into lines and hands each to handle, serialising concurrent writers.
 // A line is handed over without its newline, and terminated says whether a newline ended it.

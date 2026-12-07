@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="1" failures="1" errors="0" time="0">
+    <testsuite name="src/broken.test.ts" timestamp="2026-12-07T13:27:44.683Z" hostname="Neve" tests="1" failures="1" errors="0" skipped="0" time="0">
+        <testcase classname="src/broken.test.ts" name="src/broken.test.ts" time="0">
+            <failure message="Cannot find module &apos;./module-that-does-not-exist&apos; imported from /tmp/lym-1000/ri9t1/TestVitestJUnitContract704579532/001/src/broken.test.ts" type="Error">
+Error: Cannot find module &apos;./module-that-does-not-exist&apos; imported from /tmp/lym-1000/ri9t1/TestVitestJUnitContract704579532/001/src/broken.test.ts
+ ❯ src/broken.test.ts:2:1
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+Serialized Error: { code: &apos;ERR_MODULE_NOT_FOUND&apos; }
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>

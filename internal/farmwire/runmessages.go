@@ -2,7 +2,11 @@
 
 package farmwire
 
-import "time"
+import (
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/langtable"
+)
 
 // RunEnv is set to 1 in the environment of every command a farm run starts,
 // so a test can tell that it runs inside a farm run's sandbox.
@@ -125,9 +129,16 @@ type RunRequest struct {
 	// Once that command passed, the farm keeps the run's tree as it stood then, under the key, for the caller's hub.
 	// A later run of a key the farm keeps starts from that tree in place of the one it sends, and skips its first command.
 	BuildKey string `json:"build_key,omitempty"`
-	// JUnitResults asks the farm to set JUnitFileEnv to a file outside the tree.
+	// ResultsFormat names the tier's results format as `internal/langtable` spells it, empty for none.
+	// The JUnit format asks the farm to set JUnitFileEnv to a file outside the tree.
 	// The farm sends that file back in ResultsChunk frames ahead of the run's end frame.
-	JUnitResults bool `json:"junit_results,omitempty"`
+	ResultsFormat string `json:"results_format,omitempty"`
+}
+
+// AsksForJUnitFile reports whether the request names the JUnit results format.
+// The farm then names the run's JUnit file in JUnitFileEnv and sends it back.
+func (r RunRequest) AsksForJUnitFile() bool {
+	return r.ResultsFormat == langtable.ResultsJUnit.String()
 }
 
 // DependencyStream is one tar stream of dependency files of a run's data.

@@ -247,7 +247,7 @@ const HardenDirName = "harden"
 
 // FarmDirName is the directory under the hub's board-level `.lym`, on the calling machine, for the hub's gate farm.
 // It holds the hub's farm token, the kept farm server binaries and the listener's state record, locks, log and socket.
-// It also keeps the Python wheels fetched on this machine for its farm.
+// It also keeps the dependencies fetched on this machine for its farm.
 const FarmDirName = "farm"
 
 // FarmTokenFileName is the file under the farm directory, on the calling machine, that holds the hub's farm token.
@@ -417,13 +417,20 @@ const FarmGoModCacheDirName = "gomodcache"
 // Every .NET run shares that folder.
 const FarmNuGetPackagesDirName = "nugetpackages"
 
-// FarmPythonWheelsDirName is the directory under the farm's RAM root that keeps the wheels every Python run shares.
-// The python row's run settings name its wheel directory as uv's find-links directory.
-const FarmPythonWheelsDirName = "pythonwheels"
+// FarmDependencyRootName is the directory under the farm's RAM root that keeps the dependencies every run shares.
+// A dependency kind that keeps its files there keeps them in a directory of its own, named after the kind.
+// The kind's settings point a run at that directory.
+const FarmDependencyRootName = "deps"
 
-// FarmFetchedWheelsDirName is the directory under the farm directory that keeps the Python wheels fetched for the farm.
-// A gate call fetches a wheel there from the URL a worktree's uv.lock names, and sends it to a farm that lacks it.
-const FarmFetchedWheelsDirName = "wheels"
+// FarmFetchRootName is the directory under the farm directory that keeps the dependencies fetched for the farm.
+// A dependency kind keeps its fetched files in a directory of its own there, named after the kind.
+// A gate call fetches a dependency there and sends it to a farm that lacks it.
+const FarmFetchRootName = "fetched"
+
+// FarmRetiredFetchRootName is the directory under the farm directory that kept the farm's fetched Python wheels.
+// FarmFetchRootName keeps them now.
+// A gate call removes it before it fetches, so its wheels are fetched again once.
+const FarmRetiredFetchRootName = "wheels"
 
 // FarmLogName is the file under the farm's RAM root that holds the log of the farm server and its runners.
 const FarmLogName = "lymfarm.log"

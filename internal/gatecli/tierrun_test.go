@@ -651,7 +651,7 @@ func TestRunTierNoTestNotice(t *testing.T) {
 	}
 }
 
-// TestRunTierReadsTheJUnitFile pins how a pytest tier is counted from the JUnit XML file the gate asks for.
+// TestRunTierReadsTheJUnitFile pins how a pytest or vitest tier is counted from the JUnit XML file the gate asks for.
 // The tier's command copies a recording into the file the gate's word names, when the row has one, and exits with a code.
 func TestRunTierReadsTheJUnitFile(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -662,6 +662,8 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 
 	tests := []struct {
 		name string
+		// counter is the tier's counter, pytest when empty.
+		counter string
 		// recording is the file of testdata/junit the command copies, "" for a command that writes none.
 		recording string
 		exit      int
@@ -690,6 +692,22 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 			wantCauses: []string{"gate test: tier0 wrote no readable JUnit XML file at {file}: open {file}: no such file or directory"},
 		},
 		{name: "AFileTheCallerNamedStaysAfterCounting", recording: "passed.xml", namedFile: true, wantCounts: [4]int{3, 2, 0, 1}},
+		{name: "AVitestPassingFileCountsItsTests", counter: counterVitest, recording: "vitest-passed.xml", wantCounts: [4]int{3, 2, 0, 1}},
+		{
+			name: "AVitestFailedTestIsNamedByItsFileAndTitle", counter: counterVitest, recording: "vitest-failed.xml", exit: 1, wantExit: 1,
+			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"src/failing.test.ts.halves > breaks"},
+			wantCauses: []string{"gate test: vitest of tier0 exited with code 1"},
+		},
+		{
+			name: "AVitestFileThatFailsToLoadIsAFailedTest", counter: counterVitest, recording: "vitest-load-error.xml", exit: 1, wantExit: 1,
+			wantCounts: [4]int{1, 0, 1, 0}, wantFailures: []string{"src/broken.test.ts.src/broken.test.ts"},
+			wantCauses: []string{"gate test: vitest of tier0 exited with code 1"},
+		},
+		{name: "AVitestRunThatFoundNoTestPasses", counter: counterVitest, recording: "vitest-no-tests.xml"},
+		{
+			name: "AVitestRunThatWritesNoFileFailsNamingIt", counter: counterVitest, namedFile: true, wantExit: 1,
+			wantCauses: []string{"gate test: tier0 wrote no readable JUnit XML file at {file}: open {file}: no such file or directory"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -701,13 +719,17 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				copyRecording = "cp '" + recording + "' \"${a#--junit-xml=}\""
+				copyRecording = "cp '" + recording + "' \"${a#*=}\""
 			}
-			command := "for a in {args}; do case \"$a\" in --junit-xml=*) " + copyRecording + ";; esac; done; exit " + fmt.Sprint(tt.exit)
+			command := "for a in {args}; do case \"$a\" in --junit-xml=*|--outputFile.junit=*) " + copyRecording + ";; esac; done; exit " + fmt.Sprint(tt.exit)
 			file := filepath.Join(dir, "named.xml")
+			counter := tt.counter
+			if counter == "" {
+				counter = counterPytest
+			}
 			run := tierRun{
 				number:      0,
-				tier:        gateslot.Tier{Command: command, Counter: gateslot.CounterPytest, Results: gateslot.ResultsJUnit, TimeoutMin: 1},
+				tier:        gateslot.Tier{Command: command, Counter: counter, Results: resultsJUnit, TimeoutMin: 1},
 				invocations: []invocation{{dir: dir}},
 			}
 			if tt.namedFile {

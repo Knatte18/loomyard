@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,11 +272,34 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	}
 	rig.startFarm(t)
 	rig.awaitProvisioned(t)
+	// A hub's wheels under the retired fetch root are fetched again, so the call removes that root before it fetches.
+	fetchRoot := farmFetchRoot(rig.hub.Location)
+	retiredWheel := filepath.Join(filepath.Dir(fetchRoot), "wheels", "wheels", farmHalfWheel)
+	if err := os.MkdirAll(filepath.Dir(retiredWheel), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(retiredWheel, []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	out, farm := gate(t, "--host", beamsetting.GateHostFarm)
 
 	if farm.Host != rig.machine {
 		t.Errorf("the run went to %q; want the farm %s; the gate call printed:\n%s", farm.Host, rig.machine, out)
+	}
+	if _, err := os.Stat(filepath.Dir(filepath.Dir(retiredWheel))); !os.IsNotExist(err) {
+		t.Errorf("stat of the retired fetch root after the farm run = %v; want it removed", err)
+	}
+	// The hub fetched the wheels into the uv-lock kind's directory, and the farm's install found them in its own.
+	// uv-lock's settings name that directory as uv's find-links directory.
+	// The farm's RAM root is a mount of the server's own, so it is read through the server's root.
+	for _, wheels := range []string{
+		filepath.Join(fetchRoot, "uv-lock", "wheels"),
+		filepath.Join("/proc", strconv.Itoa(rig.server.Process.Pid), "root", rig.ramRoot, "deps", "uv-lock", "wheels"),
+	} {
+		if held, err := filepath.Glob(filepath.Join(wheels, "*.whl")); err != nil || len(held) == 0 {
+			t.Errorf("wheels in %s after the farm run = %q, %v; want the sent packages' wheels", wheels, held, err)
+		}
 	}
 	var sent []string
 	for _, dependency := range farm.SentDependencies {

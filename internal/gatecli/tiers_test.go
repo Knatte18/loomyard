@@ -39,7 +39,7 @@ func withManualTier3(cfg *gateslot.Config) {
 
 // describe renders a run as `tier<N> <scope> dir=<dir> <targets>`.
 // It joins one `dir=… …` part per invocation with ` | `, and renders no invocations as `none`.
-// An invocation that carries terms adds ` terms=<terms>`, and a partial one adds ` partial`.
+// An invocation that carries terms adds ` terms=<terms>`, a partial one ` partial` and a narrowed share's ` share`.
 // The guard step adds ` guard`.
 // A run with args adds ` args=<args>`, and one with watch skips adds ` skip=<names>`.
 func describe(run tierRun) string {
@@ -51,6 +51,9 @@ func describe(run tierRun) string {
 		}
 		if invocation.partial {
 			parts[i] += " partial"
+		}
+		if invocation.share {
+			parts[i] += " share"
 		}
 	}
 	if len(parts) == 0 {
@@ -269,7 +272,7 @@ func TestPlanTierRuns(t *testing.T) {
 		{
 			name:  "guard tests in tier0 and tier1 files plan two groups under their own tiers, ascending",
 			scope: narrowerWithBothTiers,
-			want:  []string{"tier0 computed dir=. ./a ./b | dir=nested .", "tier0 guard dir=. guard", "tier1 guard dir=. guard"},
+			want:  []string{"tier0 computed dir=. ./a ./b share | dir=nested . share", "tier0 guard dir=. guard", "tier1 guard dir=. guard"},
 		},
 		{
 			name:    "a group is skipped when the call ran its tier whole",
@@ -298,7 +301,7 @@ func TestPlanTierRuns(t *testing.T) {
 		{
 			name:  "a per-module scope runs the tier once per module, then the guard group in the scope's guard dir",
 			scope: narrower,
-			want:  []string{"tier0 computed dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+			want:  []string{"tier0 computed dir=. ./a ./b share | dir=nested . share", "tier1 guard dir=. guard"},
 		},
 		{
 			name:       "a command without {targets} runs once, whole, under a narrower scope, naming it",
@@ -315,7 +318,7 @@ func TestPlanTierRuns(t *testing.T) {
 				cfg.Tiers["tier0"] = t0
 			},
 			scope: narrower,
-			want:  []string{"tier0 computed dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+			want:  []string{"tier0 computed dir=. ./a ./b share | dir=nested . share", "tier1 guard dir=. guard"},
 		},
 		{
 			name:  "an empty scope runs no listed tier's command, and the guard group is still planned",
@@ -337,25 +340,25 @@ func TestPlanTierRuns(t *testing.T) {
 			name:    "a narrower scope plans the guard group although the listed tier is the group's tier",
 			request: testRequest{tiers: []int{1}},
 			scope:   narrower,
-			want:    []string{"tier1 computed dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+			want:    []string{"tier1 computed dir=. ./a ./b share | dir=nested . share", "tier1 guard dir=. guard"},
 		},
 		{
 			name:           "a --card scope vets each tag tier no listed tier runs, after the listed tiers and before the guard group",
 			mutate:         withManualTier3,
 			scope:          card,
-			want:           []string{"tier0 card dir=. ./a ./b | dir=nested .", "tier1 vet dir=. ./a ./b | dir=nested .", "tier3 vet dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+			want:           []string{"tier0 card dir=. ./a ./b share | dir=nested . share", "tier1 vet dir=. ./a ./b | dir=nested .", "tier3 vet dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
 			wantOtherTiers: []int{1, 3},
 		},
 		{
 			name:    "a --card scope vets no tier a listed tier covers",
 			request: testRequest{tiers: []int{1}},
 			scope:   cardOfTier0And1,
-			want:    []string{"tier1 card dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+			want:    []string{"tier1 card dir=. ./a ./b share | dir=nested . share", "tier1 guard dir=. guard"},
 		},
 		{
 			name:  "a --card scope runs an edited tier over its share after the listed tiers and before the vet runs",
 			scope: edited,
-			want:  []string{"tier0 card dir=. ./a ./b | dir=nested .", "tier1 card dir=. ./a", "tier1 vet dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+			want:  []string{"tier0 card dir=. ./a ./b share | dir=nested . share", "tier1 card dir=. ./a share", "tier1 vet dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
 		},
 		{
 			name:   "a --card scope under the none scoper plans no vet run",
@@ -367,7 +370,7 @@ func TestPlanTierRuns(t *testing.T) {
 			name:   "a narrowed dotnet share runs one partial invocation per project with its terms",
 			mutate: dotnet,
 			scope:  scope{form: scopeComputed, tiers: map[int]tierScope{0: projects}},
-			want:   []string{"tier0 computed dir=. A/A.csproj terms=T1,T2 partial | dir=. B/B.csproj terms=T3 partial"},
+			want:   []string{"tier0 computed dir=. A/A.csproj terms=T1,T2 partial share | dir=. B/B.csproj terms=T3 partial share"},
 		},
 		{
 			name: "a narrowed dotnet share for a command without {targets} runs once, whole, with no terms",
@@ -386,7 +389,7 @@ func TestPlanTierRuns(t *testing.T) {
 			mutate:  dotnet,
 			request: testRequest{tiers: []int{0, 1}},
 			scope:   scope{form: scopeComputed, tiers: map[int]tierScope{0: {whole: true}, 1: projects}},
-			want:    []string{"tier0 computed dir=. ./...", "tier1 computed dir=. A/A.csproj terms=T1,T2 partial | dir=. B/B.csproj terms=T3 partial"},
+			want:    []string{"tier0 computed dir=. ./...", "tier1 computed dir=. A/A.csproj terms=T1,T2 partial share | dir=. B/B.csproj terms=T3 partial share"},
 		},
 		{
 			name: "a dotnet scope that selected no test class gives a shared_build tier no invocation and runs another tier whole",
@@ -473,7 +476,7 @@ func TestPlanTierRuns(t *testing.T) {
 			name:       "a narrowed share with skip names gets -skip after the call's own words, the skip names and a stderr line",
 			request:    testRequest{args: []string{"-v"}},
 			scope:      scope{form: scopeComputed, modules: narrower.modules, skip: []string{"TestA", "TestB"}},
-			want:       []string{"tier0 computed dir=. ./a ./b | dir=nested . args=-v -skip ^(TestA|TestB)$ skip=TestA,TestB"},
+			want:       []string{"tier0 computed dir=. ./a ./b share | dir=nested . share args=-v -skip ^(TestA|TestB)$ skip=TestA,TestB"},
 			wantStderr: "gate test: tier0 skips TestA, TestB, since no changed file matches their //lym:watch patterns",
 		},
 		{
@@ -486,7 +489,7 @@ func TestPlanTierRuns(t *testing.T) {
 			mutate:     finalizeKey,
 			request:    testRequest{gate: "finalize", args: []string{"-v"}, held: []string{"TestH"}},
 			scope:      scope{form: scopeComputed, modules: narrower.modules, skip: []string{"TestA"}},
-			want:       []string{"tier0 computed dir=. ./a ./b | dir=nested . args=-v -skip ^(TestA|TestH)$ skip=TestA,TestH held=TestH recorded=-v -skip ^(TestA)$"},
+			want:       []string{"tier0 computed dir=. ./a ./b share | dir=nested . share args=-v -skip ^(TestA|TestH)$ skip=TestA,TestH held=TestH recorded=-v -skip ^(TestA)$"},
 			wantStderr: heldLine,
 		},
 		{
@@ -507,7 +510,7 @@ func TestPlanTierRuns(t *testing.T) {
 			name:    "a call whose args carry -run gets no -skip, for a watched or a held test",
 			request: testRequest{args: []string{"-run", "X"}, held: []string{"TestH"}},
 			scope:   scope{form: scopeComputed, modules: narrower.modules, skip: []string{"TestA"}},
-			want:    []string{"tier0 computed dir=. ./a ./b | dir=nested . args=-run X"},
+			want:    []string{"tier0 computed dir=. ./a ./b share | dir=nested . share args=-run X"},
 		},
 		{
 			name: "a tier whose command lacks {args} gets no -skip",
@@ -517,7 +520,7 @@ func TestPlanTierRuns(t *testing.T) {
 				cfg.Tiers["tier0"] = t0
 			},
 			scope: scope{form: scopeComputed, modules: narrower.modules, skip: []string{"TestA"}},
-			want:  []string{"tier0 computed dir=. ./a ./b | dir=nested ."},
+			want:  []string{"tier0 computed dir=. ./a ./b share | dir=nested . share"},
 		},
 		{
 			name:    "a carry: false tier narrows to explicit targets like any tier",
@@ -643,7 +646,7 @@ func TestPlanTierRuns(t *testing.T) {
 			name: "words after -- that set the results directory of a tier with results trx",
 			mutate: func(cfg *gateslot.Config) {
 				t0 := cfg.Tiers["tier0"]
-				t0.Command, t0.Counter, t0.Results = "dotnet test {targets} {args}", "vstest", gateslot.ResultsTRX
+				t0.Command, t0.Counter, t0.Results = "dotnet test {targets} {args}", "vstest", resultsTRX
 				cfg.Tiers["tier0"] = t0
 			},
 			request: testRequest{args: []string{"--results-directory", "/elsewhere"}},

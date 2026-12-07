@@ -1,5 +1,5 @@
 // trx_test.go covers reading the TRX results files of a vstest invocation and folding them into the vstest counter.
-// It also covers the call words the gate refuses for a tier that reads a results file.
+// It also covers the call words the gate refuses for a tier that reads a results file, of each kind that owns some.
 // It reads fixture files from a temporary directory and starts no process.
 
 package gatecli
@@ -132,8 +132,9 @@ func TestResultsArgsRefusal(t *testing.T) {
 		return "gate test: the words after \"--\" hold " + word + ", which the gate sets itself because tier0 reads its results file; " +
 			"way forward: drop " + word + " from the words after \"--\", then re-run the same command"
 	}
-	trxTier := gateslot.Tier{Results: gateslot.ResultsTRX}
-	junitTier := gateslot.Tier{Results: gateslot.ResultsJUnit}
+	trxTier := gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}
+	junitTier := gateslot.Tier{Counter: counterPytest, Results: resultsJUnit}
+	vitestTier := gateslot.Tier{Counter: counterVitest, Results: resultsJUnit}
 	tests := []struct {
 		name string
 		tier gateslot.Tier
@@ -147,7 +148,11 @@ func TestResultsArgsRefusal(t *testing.T) {
 		{name: "a short trx logger", tier: trxTier, args: []string{"-l", "trx"}, want: refusal("-l trx")},
 		{name: "a console logger is not refused", tier: trxTier, args: []string{"--logger", "console;verbosity=detailed"}},
 		{name: "a runtime option is not refused", tier: trxTier, args: []string{"-r", "linux-x64"}},
-		{name: "a tier that reads no results file refuses nothing", tier: gateslot.Tier{}, args: []string{"--results-directory", "/elsewhere"}},
+		{name: "a tier that reads no results file refuses nothing", tier: gateslot.Tier{Counter: counterVSTest}, args: []string{"--results-directory", "/elsewhere"}},
+		{name: "a vitest output file", tier: vitestTier, args: []string{"--outputFile", "out.xml"}, want: refusal("--outputFile")},
+		{name: "a joined vitest output file", tier: vitestTier, args: []string{"--outputFile=out.xml"}, want: refusal("--outputFile=out.xml")},
+		{name: "a vitest output file for the junit reporter", tier: vitestTier, args: []string{"--outputFile.junit=out.xml"}, want: refusal("--outputFile.junit=out.xml")},
+		{name: "a vitest tier lets a pytest junit option pass", tier: vitestTier, args: []string{"--junit-xml=out.xml"}},
 		{name: "a junit option", tier: junitTier, args: []string{"--junit-xml", "out.xml"}, want: refusal("--junit-xml")},
 		{name: "a joined junit option", tier: junitTier, args: []string{"--junit-xml=out.xml"}, want: refusal("--junit-xml=out.xml")},
 		{name: "the other junit spelling", tier: junitTier, args: []string{"--junitxml=out.xml"}, want: refusal("--junitxml=out.xml")},

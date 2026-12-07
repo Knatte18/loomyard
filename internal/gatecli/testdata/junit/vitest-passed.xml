@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="0" errors="0" time="0.005166001">
+    <testsuite name="src/passing.test.ts" timestamp="2026-12-07T13:27:42.672Z" hostname="Neve" tests="3" failures="0" errors="0" skipped="1" time="0.005166001">
+        <testcase classname="src/passing.test.ts" name="halves &gt; halves an even number" time="0.002420527">
+        </testcase>
+        <testcase classname="src/passing.test.ts" name="halves &gt; is skipped" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="src/passing.test.ts" name="adds" time="0.000581507">
+        </testcase>
+    </testsuite>
+</testsuites>

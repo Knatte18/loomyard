@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -147,25 +148,30 @@ func farmLanguage(cfg gateslot.Config) farmwire.Language {
 // Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 	tier := tierName(run.number)
+	var counted langtable.Counter
+	if kind, declared := run.tier.CounterKind(); declared {
+		counted = kind.Declaration()
+	}
 	bar := farmcore.RunBar(farmcore.RunFacts{
-		FarmEnabled:  cfg.Farm.Enabled,
-		ListenSet:    cfg.Farm.Listen != "",
-		FarmLanguage: farmLanguage(cfg) != "",
-		HostLocal:    e.placeOn == beamsetting.GateHostLocal,
-		Overlay:      slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }),
-		Checkout:     e.request.checkoutRoot != "",
-		Plain:        e.plain,
-		InHub:        e.pool != nil,
-		Inherited:    e.inherited,
-		Copies:       e.request.copies != 0,
-		VSTest:       run.tier.Counter == counterVSTest,
-		ResultsFile:  run.tier.Results != "",
-		JUnitResults: run.tier.Results == gateslot.ResultsJUnit,
-		Invocations:  len(run.invocations),
-		BuildOnly:    run.buildOnly,
-		MemoryCap:    run.tier.MemoryMB != 0,
-		KeptOffFarm:  run.tier.NoFarm,
-		FarmAsked:    e.request.host == beamsetting.GateHostFarm || upkeepOnFarm(e.request),
+		FarmEnabled:                 cfg.Farm.Enabled,
+		ListenSet:                   cfg.Farm.Listen != "",
+		FarmLanguage:                farmLanguage(cfg) != "",
+		HostLocal:                   e.placeOn == beamsetting.GateHostLocal,
+		Overlay:                     slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }),
+		Checkout:                    e.request.checkoutRoot != "",
+		Plain:                       e.plain,
+		InHub:                       e.pool != nil,
+		Inherited:                   e.inherited,
+		Copies:                      e.request.copies != 0,
+		ResultsFile:                 run.tier.ResultsFormat() != langtable.ResultsNone,
+		CountsPerInvocation:         counted.CountsPerInvocation,
+		ResultsFileStaysLocal:       counted.ResultsFileStaysLocal,
+		OneInvocationPerResultsFile: counted.OneInvocationPerResultsFile,
+		Invocations:                 len(run.invocations),
+		BuildOnly:                   run.buildOnly,
+		MemoryCap:                   run.tier.MemoryMB != 0,
+		KeptOffFarm:                 run.tier.NoFarm,
+		FarmAsked:                   e.request.host == beamsetting.GateHostFarm || upkeepOnFarm(e.request),
 	})
 	switch bar {
 	case farmcore.BarNone:
@@ -370,7 +376,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	language := farmLanguage(e.cfg)
 	tree := worktreeTree{
 		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
-		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), wheels: farmWheelDir(e.location),
+		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), fetchRoot: farmFetchRoot(e.location),
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
 	if result.fallback != "" {

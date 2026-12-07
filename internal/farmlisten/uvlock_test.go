@@ -132,7 +132,7 @@ func TestArchiveRefusesAWheelWhoseSHA256IsNotTheLocks(t *testing.T) {
 	// Each wheel's URL points at the test server; the recorded hashes stay, so the served bytes cannot match one.
 	root, cache := worktreeWithLockText(t, strings.ReplaceAll(string(recorded), recordedWheelsHost, server.URL)), t.TempDir()
 	source := farmlisten.DependencySource{
-		Language: "python", Languages: langtable.Shipped(), Dir: root, Cache: cache,
+		Language: "python", Languages: langtable.Shipped(), Dir: root, FetchRoot: cache,
 		Toolchain: func() (farmwire.Toolchain, error) {
 			return farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}, nil
 		},

@@ -2,6 +2,7 @@
 // It reads the registry packages of a worktree's uv.lock that an install on a farm reaches.
 // It also reads their wheels that fit the farm.
 // It fetches those wheels from the URLs the lock names into this machine's wheel root, from which they travel.
+// The wheel root is the uv-lock kind's directory of the fetch root.
 
 package farmlisten
 
@@ -28,6 +29,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -69,9 +71,10 @@ func (uvLockDependencies) localCause(root string, toolchain ToolchainReader) str
 // Each missing package travels as its wheels that fit the farm, and then its marker.
 // This machine's wheel root holds the wheels, or fetches them.
 func (uvLockDependencies) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
-	if source.Cache == "" || source.Toolchain == nil {
-		return nil, errors.New("farmlisten: no wheel root or toolchain on this machine is named, so no Python package can be sent")
+	if source.FetchRoot == "" || source.Toolchain == nil {
+		return nil, errors.New("farmlisten: no fetch root or toolchain on this machine is named, so no Python package can be sent")
 	}
+	wheelRoot := filepath.Join(source.FetchRoot, langtable.DependenciesUVLock.String())
 	packages, err := readLockedPackages(source.Dir, source.Toolchain)
 	if err != nil {
 		return nil, err
@@ -81,14 +84,14 @@ func (uvLockDependencies) archive(ctx context.Context, source DependencySource, 
 		dep := pkg.dependency()
 		byDependency[farmwire.Dependency{Name: farmwire.NormalizePythonName(dep.Name), Version: dep.Version}] = pkg
 	}
-	archive := &DependencyArchive{base: source.Cache}
+	archive := &DependencyArchive{base: wheelRoot}
 	var markers []string
 	for _, dep := range missing {
 		pkg, ok := byDependency[farmwire.Dependency{Name: farmwire.NormalizePythonName(dep.Name), Version: dep.Version}]
 		if !ok {
 			return nil, fmt.Errorf("farmlisten: the worktree's %s names no package %s as %s that an install on the farm reaches", uvLockName, dep.Name, dep.Version)
 		}
-		marker, err := holdWheels(ctx, source.Cache, pkg)
+		marker, err := holdWheels(ctx, wheelRoot, pkg)
 		if err != nil {
 			return nil, err
 		}

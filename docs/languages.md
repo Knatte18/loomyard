@@ -89,8 +89,9 @@ The `farm` block:
 - `system_packages` are the OS packages the farm machine's setup script installs for a hub whose farm runs the language.
 - `dependencies` is the dependency kind.
 
-The `python` row's block is one example: its `run_settings` set uv offline, `UV_PYTHON` through `{toolchain}`,
-`UV_CACHE_DIR` inside `{temp}` and `UV_FIND_LINKS` at the farm's wheel directory under `{root}`.
+The `python` row's block is one example: its `run_settings` set uv offline, `UV_PYTHON` through `{toolchain}`
+and `UV_CACHE_DIR` inside `{temp}`.
+Its `uv-lock` dependency kind's settings set `UV_FIND_LINKS` at the kind's own wheel directory in the farm's RAM root.
 [python-hub.md](python-hub.md) sets up a hub of the `python` row, its gate, red-first and farm.
 
 The farm server reads the table built into its own binary and runs exactly the rows that own a block.
@@ -114,11 +115,12 @@ bar the scope kinds' packages, the test kits and lym's own Go tooling that runs 
 | plan | `none` runs no check of its own and seeds a C# or Python `--card` scope from the files a card names by path; `go` runs the checks that read Go source or the Go toolchain, the method signature check among them; `csharp` rebinds a re-signed C# member to its minted glyph, and a re-sign draws a batch boundary; `python` runs no check of its own and seeds a `--card` scope from the Python files and modules a card names | `planKinds` in `internal/planparser/plankind.go` |
 | formatter | `none` ships no formatter, so `lym loom fmt` refuses the file; `go-format` rewrites a Go file to its go/format form | `formatters` in `internal/loomcli/fmtverb.go` |
 | farm dependencies | `none` names none; `go-sum` sends the module versions of the go.sum into the farm's module cache; `nuget-lock` sends the NuGet packages of the lock and assets files into the farm's global packages folder; `uv-lock` sends the wheels that fit the farm of the registry packages an install from the worktree's `uv.lock` reaches, fetched from the lock's URLs, into the farm's flat wheel directory | `dependencyLayouts` in `internal/farmwire/dependency.go`; `hubDependencyKinds` in `internal/farmlisten/language.go`; `serverDependencyKinds` in `internal/farmserve/language.go` |
+| counter | a hub's tier names the kind, not a row; `go-json` reads `go test -json` events; `vstest` reads VSTest's console summaries, or its TRX files with `results: trx`; `pytest` and `vitest` read the JUnit XML file their tier asks for with `results: junit` | `counterKinds` in `internal/gatecli/counterkinds.go` |
 
 ## Adding a language
 
 A language whose needs the declared kinds meet is one new row in `languages.yaml`:
-its files facts, and for each concern the kind that fits.
+its files facts, and for each concern a row names, the kind that fits.
 A language whose plans carry glyphs also names the alphabet quarry supplies for it, and its test-file patterns.
 A new alphabet also needs its entry in `alphabetCodes` in `internal/planglyph/alphabet.go`:
 how a head's owner reaches quarry, how a rename and a re-sign head are derived and judged, and how a rejected handle is worded.

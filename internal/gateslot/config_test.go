@@ -316,6 +316,50 @@ func TestCheckDirs(t *testing.T) {
 	}
 }
 
+// TestLoadConfig_TierCounterRulesComeFromTheDeclarations drives a tier through every counter kind langtable declares.
+// Each kind's tier loads with the results format the declaration names, and with none where the declaration lets it.
+// It is refused with any other format.
+// test_cache loads only on a kind whose declaration lets it keep a test cache.
+func TestLoadConfig_TierCounterRulesComeFromTheDeclarations(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	formats := []langtable.ResultsFormat{langtable.ResultsNone, langtable.ResultsTRX, langtable.ResultsJUnit}
+	tierLine := func(kind langtable.CounterKind, format langtable.ResultsFormat, testCache bool) string {
+		line := `tiers: {tier0: {command: "run {args}", timeout_min: 5, counter: ` + kind.String()
+		if format != langtable.ResultsNone {
+			line += ", results: " + format.String()
+		}
+		if testCache {
+			line += ", test_cache: true"
+		}
+		return line + "}}\n"
+	}
+	for _, kind := range langtable.CounterKinds() {
+		declared := kind.Declaration()
+		for _, format := range formats {
+			formatName := format.String()
+			if format == langtable.ResultsNone {
+				formatName = "none"
+			}
+			t.Run(kind.String()+"_Results_"+formatName, func(t *testing.T) {
+				t.Parallel()
+				_, err := LoadConfig(configengine.Dirs{Board: seedGateConfig(t, baseKeys+tierLine(kind, format, false))})
+				wantLoads := format == declared.Results || (format == langtable.ResultsNone && declared.ResultsOptional)
+				if loads := err == nil; loads != wantLoads {
+					t.Errorf("LoadConfig(counter %s, results %q) error = %v; want it to load %t", kind, format, err, wantLoads)
+				}
+			})
+		}
+		t.Run(kind.String()+"_TestCache", func(t *testing.T) {
+			t.Parallel()
+			_, err := LoadConfig(configengine.Dirs{Board: seedGateConfig(t, baseKeys+tierLine(kind, declared.Results, true))})
+			if loads := err == nil; loads != declared.TestCache {
+				t.Errorf("LoadConfig(counter %s, test_cache true) error = %v; want it to load %t", kind, err, declared.TestCache)
+			}
+		})
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -426,8 +470,8 @@ func TestLoadConfig(t *testing.T) {
 		{"tier without command", baseKeys + `tiers: {tier0: {timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.command": missing; want the shell command a run executes` + fixIt},
 		{"tier without timeout_min", baseKeys + `tiers: {tier0: {command: x, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.timeout_min": missing; want at least 1` + fixIt},
 		{"tier with timeout_min 0", baseKeys + `tiers: {tier0: {command: x, timeout_min: 0, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.timeout_min": 0; want at least 1` + fixIt},
-		{"tier without counter", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5}}`, Config{}, `config key "gate.tiers.tier0.counter": missing; want go-json, vstest or pytest` + fixIt},
-		{"tier with an unknown counter", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: tap}}`, Config{}, `config key "gate.tiers.tier0.counter": "tap"; want go-json, vstest or pytest` + fixIt},
+		{"tier without counter", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5}}`, Config{}, `config key "gate.tiers.tier0.counter": missing; want go-json, vstest, pytest or vitest` + fixIt},
+		{"tier with an unknown counter", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: tap}}`, Config{}, `config key "gate.tiers.tier0.counter": "tap"; want go-json, vstest, pytest or vitest` + fixIt},
 		{"command with {targets} and no all_targets", baseKeys + `tiers: {tier0: {command: "go test {targets}", timeout_min: 5, counter: go-json}}`, Config{}, `config key "gate.tiers.tier0.all_targets": missing; want the targets of a whole run, since the command holds {targets} or {test_targets}` + fixIt},
 		{"command with {test_targets} alone and no all_targets", baseKeys + `tiers: {tier0: {command: "go test {test_targets}", timeout_min: 5, counter: go-json}}`, Config{}, `config key "gate.tiers.tier0.all_targets": missing; want the targets of a whole run, since the command holds {targets} or {test_targets}` + fixIt},
 		{"tier with parallel 0", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest, parallel: 0}}`, Config{}, `config key "gate.tiers.tier0.parallel": 0; want at least 1` + fixIt},
@@ -481,7 +525,19 @@ inert_paths: ["*.md", "docs/*"]
 				c.Tiers["tier0"] = Tier{Command: "go test {args}", Parallel: 1, TimeoutMin: 5, Counter: "go-json", Slots: 1, TestCache: true}
 			}), "",
 		},
-		{"test_cache on a vstest tier", baseKeys + `tiers: {tier0: {command: x, test_cache: true, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.test_cache": true, but the counter is "vstest"; want counter go-json, whose go test keeps the result cache, or no test_cache` + fixIt},
+		{
+			"results trx loads on a vstest tier whose command holds {args}", baseKeys + `tiers: {tier0: {command: "dotnet test {args}", results: trx, timeout_min: 5, counter: vstest}}`,
+			hubWith(func(c *Config) {
+				c.Tiers["tier0"] = Tier{Command: "dotnet test {args}", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, Results: "trx"}
+			}), "",
+		},
+		{
+			"results junit loads on a pytest tier whose command holds {args}", baseKeys + `tiers: {tier0: {command: "python3 -m pytest {args}", results: junit, timeout_min: 5, counter: pytest}}`,
+			hubWith(func(c *Config) {
+				c.Tiers["tier0"] = Tier{Command: "python3 -m pytest {args}", Parallel: 1, TimeoutMin: 5, Counter: "pytest", Slots: 1, Results: "junit"}
+			}), "",
+		},
+		{"test_cache on a vstest tier", baseKeys + `tiers: {tier0: {command: x, test_cache: true, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.test_cache": true, but the counter "vstest" keeps no test result cache; want counter go-json, or no test_cache` + fixIt},
 		{"diff_only beside carry false", baseKeys + `tiers: {tier0: {command: x, diff_only: true, carry: false, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.diff_only": true beside gate.tiers.tier0.carry false, which runs the tier whole; want one of the two dropped` + fixIt},
 		{"filter on a command with no {filter}", baseKeys + `tiers: {tier0: {command: x, filter: "A", timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.filter": set, but the command holds no {filter}; want {filter} in the command or no filter` + fixIt},
 		{
@@ -493,24 +549,11 @@ inert_paths: ["*.md", "docs/*"]
 		},
 		{"test_timeout_min on a command with no {test_timeout}", baseKeys + `tiers: {tier0: {command: x, test_timeout_min: 25, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.test_timeout_min": set, but the command holds no {test_timeout}; want {test_timeout} in the command or no test_timeout_min` + fixIt},
 		{"test_timeout_min 0", baseKeys + `tiers: {tier0: {command: "t {test_timeout}", test_timeout_min: 0, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.test_timeout_min": 0; want at least 1` + fixIt},
-		{
-			"results trx loads on a vstest tier whose command holds {args}", baseKeys + `tiers: {tier0: {command: "dotnet test {args}", results: trx, timeout_min: 5, counter: vstest}}`,
-			hubWith(func(c *Config) {
-				c.Tiers["tier0"] = Tier{Command: "dotnet test {args}", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, Results: ResultsTRX}
-			}), "",
-		},
 		{"results other than trx", baseKeys + `tiers: {tier0: {command: "dotnet test {args}", results: xml, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.results": "xml"; want trx, junit or no results` + fixIt},
-		{
-			"results junit loads on a pytest tier whose command holds {args}", baseKeys + `tiers: {tier0: {command: "python3 -m pytest {args}", results: junit, timeout_min: 5, counter: pytest}}`,
-			hubWith(func(c *Config) {
-				c.Tiers["tier0"] = Tier{Command: "python3 -m pytest {args}", Parallel: 1, TimeoutMin: 5, Counter: CounterPytest, Slots: 1, Results: ResultsJUnit}
-			}), "",
-		},
-		{"a pytest tier with no results", baseKeys + `tiers: {tier0: {command: "python3 -m pytest {args}", timeout_min: 5, counter: pytest}}`, Config{}, `config key "gate.tiers.tier0.counter": "pytest", but no results junit is set; want results junit, since the counts come from the JUnit XML file the gate asks pytest for` + fixIt},
-		{"results junit on a vstest tier", baseKeys + `tiers: {tier0: {command: "dotnet test {args}", results: junit, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.results": "junit", but the counter is "vstest"; want counter pytest or no results` + fixIt},
-		{"results junit on a command with no {args}", baseKeys + `tiers: {tier0: {command: "python3 -m pytest", results: junit, timeout_min: 5, counter: pytest}}`, Config{}, `config key "gate.tiers.tier0.results": "junit", but the command holds no {args}; want {args} in the command, where the gate puts the option that writes the results file, or no results` + fixIt},
-		{"results trx on a go-json tier", baseKeys + `tiers: {tier0: {command: "go test {args}", results: trx, timeout_min: 5, counter: go-json}}`, Config{}, `config key "gate.tiers.tier0.results": "trx", but the counter is "go-json"; want counter vstest or no results` + fixIt},
-		{"results trx on a command with no {args}", baseKeys + `tiers: {tier0: {command: "dotnet test", results: trx, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.results": "trx", but the command holds no {args}; want {args} in the command, where the gate puts the options that write the results file, or no results` + fixIt},
+		{"a pytest tier with no results", baseKeys + `tiers: {tier0: {command: "python3 -m pytest {args}", timeout_min: 5, counter: pytest}}`, Config{}, `config key "gate.tiers.tier0.counter": "pytest", but no results junit is set; want results junit, since the counts come from the results file the gate asks for` + fixIt},
+		{"results junit on a vstest tier", baseKeys + `tiers: {tier0: {command: "dotnet test {args}", results: junit, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.results": "junit", but the counter "vstest" reads results trx; want results trx, or no results` + fixIt},
+		{"results junit on a command with no {args}", baseKeys + `tiers: {tier0: {command: "python3 -m pytest", results: junit, timeout_min: 5, counter: pytest}}`, Config{}, `config key "gate.tiers.tier0.results": "junit", but the command holds no {args}; want {args} in the command, where the gate puts the words that write the results file, or no results` + fixIt},
+		{"results trx on a go-json tier", baseKeys + `tiers: {tier0: {command: "go test {args}", results: trx, timeout_min: 5, counter: go-json}}`, Config{}, `config key "gate.tiers.tier0.results": "trx", but the counter "go-json" reads no results file; want no results` + fixIt},
 		{"build without command", baseKeys + "build: {dir: x, timeout_min: 5}\n", Config{}, `config key "gate.build.command": missing; want the shell command the build runs` + fixIt},
 		{"build without timeout_min", baseKeys + "build: {command: b}\n", Config{}, `config key "gate.build.timeout_min": missing; want at least 1` + fixIt},
 		{"build with timeout_min 0", baseKeys + "build: {command: b, timeout_min: 0}\n", Config{}, `config key "gate.build.timeout_min": 0; want at least 1` + fixIt},

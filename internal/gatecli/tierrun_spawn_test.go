@@ -162,7 +162,7 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 			request := testRequest{root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay, args: args}
 			run := tierRun{
 				number:      0,
-				tier:        gateslot.Tier{Command: command, Counter: counterVSTest, Results: gateslot.ResultsTRX, TimeoutMin: 1},
+				tier:        gateslot.Tier{Command: command, Counter: counterVSTest, Results: resultsTRX, TimeoutMin: 1},
 				invocations: invocations,
 				args:        args,
 			}

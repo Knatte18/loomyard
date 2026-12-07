@@ -193,7 +193,7 @@ The listener sends the farm that install with this machine's `uv` in its `bin`,
 and the toolchain's version is the interpreter's with uv's appended, such as `3.12.7+uv0.13.9`,
 so a new CPython patch or uv version provisions again.
 A farm run sets `UV_OFFLINE`, `UV_PYTHON` at the sent interpreter, `UV_CACHE_DIR` in the run's temp directory
-and `UV_FIND_LINKS` at the farm's wheel directory.
+and `UV_FIND_LINKS` at the `uv-lock` dependency kind's wheel directory, below `deps/uv-lock` in the farm's RAM root.
 
 A run's dependencies are the registry packages of the worktree's root `uv.lock` that an install on the farm reaches:
 from the project, over each dependency edge whose marker holds on Linux, on this machine's architecture,
@@ -201,7 +201,8 @@ for the toolchain's CPython, the edges of every extra and development group of t
 A dependency's extras are followed as the lock's edges ask.
 A package locked only for Windows, or a second version locked for another CPython, is no dependency.
 lym fetches each package's wheels from the URLs `uv.lock` names, checks each against the lock's SHA-256,
-keeps them in `.lym/farm/wheels` in the hub, and sends a farm those it lacks.
+keeps them in `.lym/farm/fetched/uv-lock` in the hub, and sends a farm those it lacks.
+A hub that kept them in `.lym/farm/wheels` fetches them again once, since a gate call removes that directory.
 Of a package's wheels it sends those whose tags fit the farm:
 a `py3` or older `pyNM` wheel, the toolchain's own `cpXY` wheel, or a stable-ABI `abi3` one of an older CPython,
 for platform `any` or a `manylinux` or `linux` platform of the machine's architecture.

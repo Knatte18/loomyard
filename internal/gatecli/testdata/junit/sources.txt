@@ -3,3 +3,7 @@ failed.xml | python3 -m pytest test_failing.py | exit 1 | 2026-12-06 | pytest 9.
 collection-error.xml | python3 -m pytest test_broken.py | exit 2 | 2026-12-06 | pytest 9.1.1
 no-tests.xml | python3 -m pytest test_passing.py -k nothing_matches | exit 5 | 2026-12-06 | pytest 9.1.1
 class-parametrized.xml | python3 -m pytest app/tests | exit 1 | 2026-12-06 | pytest 9.1.1
+vitest-passed.xml | npx vitest run src/passing.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 0 | 2026-12-07 | vitest 5.1.2, Node v22.23.5, npm 10.9.9
+vitest-failed.xml | npx vitest run src/failing.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 1 | 2026-12-07 | vitest 5.1.2, Node v22.23.5, npm 10.9.9
+vitest-load-error.xml | npx vitest run src/broken.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 1 | 2026-12-07 | vitest 5.1.2, Node v22.23.5, npm 10.9.9
+vitest-no-tests.xml | npx vitest run src/halve.ts --passWithNoTests --reporter=default --reporter=junit --outputFile.junit=<file> | exit 0 | 2026-12-07 | vitest 5.1.2, Node v22.23.5, npm 10.9.9

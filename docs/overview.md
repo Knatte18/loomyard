@@ -1142,7 +1142,7 @@ User-facing modules each get one `lym <module>` namespace:
   and posts a notice naming `lym area deploy`, which the operator runs from a host shell.
   ✅ Implemented. See the `internal/areaengine` and `internal/areacli` package documentation.
 - **gate** — the tier runner:
-  `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its `go-json` or `vstest` counter, and logged with a summary line and a run record under the board;
+  `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its counter, of a counter kind `internal/langtable` declares, and logged with a summary line and a run record under the board;
   a `--card` scope under the `go` scoper takes the cards' packages and every package whose build or tests reach one of them,
   and it also vets those packages under each other tier tag that adds a file to one of them,
   so a tag-set compile break fails at the card;

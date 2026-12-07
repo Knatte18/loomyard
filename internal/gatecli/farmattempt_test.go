@@ -285,16 +285,29 @@ func TestFarmRunRequest(t *testing.T) {
 
 	// A junit tier's command holds the gate's word ahead of its quoted args, and its build's line holds none.
 	junitRun := run
-	junitRun.tier.Command, junitRun.tier.Results = "pytest {args}", gateslot.ResultsJUnit
+	junitRun.tier.Command, junitRun.tier.Counter, junitRun.tier.Results = "pytest {args}", counterPytest, resultsJUnit
 	junitRun.args = []string{"-k", "a b"}
 	got, _, reason = farmRunRequest(context.Background(), junitRun, env, request, build, treeDir, identity)
 	wantJUnitCommands := []farmwire.TierCommand{
 		{Line: "dotnet build All.sln", Dir: "/farm/tree/sln", Env: []string{"SHADOW=b", "OUT=/farm/tree/out"}},
 		{Line: `pytest --junit-xml="$LYM_JUNIT_FILE" '-k' 'a b'`, Dir: "/farm/tree/sub"},
 	}
-	if reason != "" || !reflect.DeepEqual(got.Commands, wantJUnitCommands) || !got.JUnitResults {
-		t.Errorf("farmRunRequest(junit tier with a build) = commands %+v, JUnitResults %t, reason %q; want %+v, JUnitResults true and no reason",
-			got.Commands, got.JUnitResults, reason, wantJUnitCommands)
+	if reason != "" || !reflect.DeepEqual(got.Commands, wantJUnitCommands) || got.ResultsFormat != resultsJUnit {
+		t.Errorf("farmRunRequest(junit tier with a build) = commands %+v, results format %q, reason %q; want %+v, results format junit and no reason",
+			got.Commands, got.ResultsFormat, reason, wantJUnitCommands)
+	}
+
+	// A vitest tier's narrowed share also passes with no test, which a whole invocation never does.
+	vitestRun := junitRun
+	vitestRun.tier.Command, vitestRun.tier.Counter = "npx vitest run {args}", counterVitest
+	vitestRun.invocations = []invocation{{dir: vitestRun.invocations[0].dir, share: true}}
+	got, _, reason = farmRunRequest(context.Background(), vitestRun, env, request, farmBuildStep{}, treeDir, identity)
+	wantVitestCommands := []farmwire.TierCommand{
+		{Line: `npx vitest run --reporter=default --reporter=junit --outputFile.junit="$LYM_JUNIT_FILE" --passWithNoTests '-k' 'a b'`, Dir: "/farm/tree/sub"},
+	}
+	if reason != "" || !reflect.DeepEqual(got.Commands, wantVitestCommands) || got.ResultsFormat != resultsJUnit {
+		t.Errorf("farmRunRequest(vitest share) = commands %+v, results format %q, reason %q; want %+v, results format junit and no reason",
+			got.Commands, got.ResultsFormat, reason, wantVitestCommands)
 	}
 
 	run.invocations = []invocation{{dir: other}}

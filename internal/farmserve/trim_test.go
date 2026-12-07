@@ -107,8 +107,8 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	}
 	writeAged(t, cacheFile, 100<<10, at(2))
 	const wheelName = "cffi-2.0.0-py3-none-any.whl"
-	wheelFile := filepath.Join(dir, lymdirs.FarmPythonWheelsDirName, "wheels", wheelName)
-	wheelMarker := filepath.Join(dir, lymdirs.FarmPythonWheelsDirName, "held", "cffi", "2.0.0", "cp312")
+	wheelFile := filepath.Join(dir, uvLockDir, "wheels", wheelName)
+	wheelMarker := filepath.Join(dir, uvLockDir, "held", "cffi", "2.0.0", "cp312")
 	writeAged(t, wheelFile, 100<<10, at(2))
 	mustDo(t, os.MkdirAll(filepath.Dir(wheelMarker), 0o755))
 	mustDo(t, os.WriteFile(wheelMarker, []byte(wheelName+"\n"), 0o644))
@@ -179,7 +179,7 @@ func TestCacheItemsOfPythonMarkersSharingAWheelGiveItToTheMarkerUsedLast(t *test
 	const wheelName = "mcp-1.17.0-py3-none-any.whl"
 	const listing = wheelName + "\n"
 	dir := t.TempDir()
-	wheelRoot := filepath.Join(dir, lymdirs.FarmPythonWheelsDirName)
+	wheelRoot := filepath.Join(dir, uvLockDir)
 	wheelFile := filepath.Join(wheelRoot, "wheels", wheelName)
 	writeAged(t, wheelFile, 100, at(1))
 	for minute, tag := range []string{"cp312", "cp313"} {
@@ -220,7 +220,7 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 	}
 	const goModules = lymdirs.FarmGoModCacheDirName
 	const nugetPackages = lymdirs.FarmNuGetPackagesDirName
-	const pythonWheels = lymdirs.FarmPythonWheelsDirName
+	const pythonWheels = uvLockDir
 	const wheelListing = "cffi-2.0.0-cp312-cp312-manylinux_2_17_x86_64.whl\ncffi-2.0.0-cp313-cp313-manylinux_2_17_x86_64.whl\n"
 	tests := []struct {
 		name string
@@ -240,7 +240,7 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 			},
 			map[string]string{pythonWheels + "/held/cffi/2.0.0/cp312": wheelListing},
 			map[string]item{
-				pythonWheels + "/held/cffi/2.0.0/cp312":             {itemHeldWheels, int64(len(wheelListing)) + 30},
+				pythonWheels + "/held/cffi/2.0.0/cp312":             {itemHeldParts, int64(len(wheelListing)) + 30},
 				pythonWheels + "/wheels/stray-1.0-py3-none-any.whl": {itemFile, 3},
 			}},
 		{"GoKeepsEachDownloadedFileAnItemAndAnExtractedModuleOne", mustLanguage(t, "go"),

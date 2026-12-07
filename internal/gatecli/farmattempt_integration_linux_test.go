@@ -224,7 +224,7 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 						t.Error(err)
 					}
 				})
-				c.run.tier.Counter, c.run.tier.Results = gateslot.CounterPytest, gateslot.ResultsJUnit
+				c.run.tier.Counter, c.run.tier.Results = counterPytest, resultsJUnit
 				c.command(`cp passed.xml "$LYM_JUNIT_FILE"`)
 			},
 			check: func(t *testing.T, _ *attemptCase, got tierResult, _ string) {
@@ -235,9 +235,34 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 			},
 		},
 		{
+			// The command stands in for vitest, needing no Node: it copies a recording to the file its results word names.
+			name: "a vitest tier's JUnit file comes back over the request's results format and counts as a local one",
+			prepare: func(t *testing.T, c *attemptCase) {
+				recording, err := os.ReadFile(filepath.Join("testdata", "junit", "vitest-failed.xml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.rig.write(t, "vitest-failed.xml", string(recording))
+				t.Cleanup(func() {
+					if err := os.Remove(filepath.Join(c.rig.prime, "vitest-failed.xml")); err != nil {
+						t.Error(err)
+					}
+				})
+				c.run.tier.Counter, c.run.tier.Results = counterVitest, resultsJUnit
+				c.command(`for a in {args}; do case "$a" in --outputFile.junit=*) cp vitest-failed.xml "${a#--outputFile.junit=}";; esac; done; exit 1`)
+			},
+			check: func(t *testing.T, _ *attemptCase, got tierResult, _ string) {
+				record := got.record
+				if record.Outcome != "failed" || record.ExitCode != 1 || record.Discovered != 2 || record.Passed != 1 || record.Failed != 1 ||
+					len(record.Failures) != 1 || record.Failures[0].Test != "src/failing.test.ts.halves > breaks" {
+					t.Errorf("record = %+v; want a failure of 2 tests, 1 passed and src/failing.test.ts.halves > breaks failed, as the recording counts locally", record)
+				}
+			},
+		},
+		{
 			name: "a pytest tier that writes no JUnit file is no verdict",
 			prepare: func(_ *testing.T, c *attemptCase) {
-				c.run.tier.Counter, c.run.tier.Results = gateslot.CounterPytest, gateslot.ResultsJUnit
+				c.run.tier.Counter, c.run.tier.Results = counterPytest, resultsJUnit
 				c.command("true")
 			},
 			check: noVerdict("no JUnit XML file of at most 32 MiB"),

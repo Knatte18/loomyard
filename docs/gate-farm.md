@@ -205,7 +205,8 @@ A run sends the dependencies the farm lacks from the hub machine's own cache: Go
 and NuGet packages that the projects' `packages.lock.json` or `obj/project.assets.json` files name, from its global packages folder.
 A Python run sends the wheels of the registry packages an install from the worktree's `uv.lock` reaches on the farm.
 This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-256.
-It keeps them in `.lym/farm/wheels`.
+It keeps them in `.lym/farm/fetched/uv-lock`, the `uv-lock` dependency kind's directory of the hub's fetch root.
+The farm keeps them in `deps/uv-lock` in its RAM root, the kind's directory of its dependency root.
 The farm holds a package's wheels per CPython, so a farm whose CPython changes is sent them again.
 A Python tier stays on the hub's machine, naming why, for a worktree with no readable `uv.lock`.
 So does one whose `uv.lock` is of another version than 1.

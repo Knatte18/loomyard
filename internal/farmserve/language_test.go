@@ -18,6 +18,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// uvLockDir is the uv-lock kind's wheel root, by slash path below the RAM root.
+const uvLockDir = lymdirs.FarmDependencyRootName + "/uv-lock"
+
 // mustLanguage returns the served language named name, and fails the test for one the farm does not run.
 func mustLanguage(t *testing.T, name farmwire.Language) *language {
 	t.Helper()
@@ -98,12 +101,12 @@ func TestMissingDependencies(t *testing.T) {
 			[]farmwire.Dependency{nugetPackage}, []farmwire.Dependency{nugetPackage}},
 		{"ANuGetPackageWhoseIdNamesAnotherDirectoryIsMissing", dotnet, nil,
 			[]farmwire.Dependency{{Name: "../x", Version: "1.0.0"}}, []farmwire.Dependency{{Name: "../x", Version: "1.0.0"}}},
-		{"APythonPackageWithItsMarkerIsHeld", "python", []string{lymdirs.FarmPythonWheelsDirName + "/held/cffi/2.0.0/cp312"},
+		{"APythonPackageWithItsMarkerIsHeld", "python", []string{uvLockDir + "/held/cffi/2.0.0/cp312"},
 			[]farmwire.Dependency{{Name: "CFFI", Version: "2.0.0/cp312"}}, nil},
-		{"APythonPackageHeldForAnotherCPythonIsMissing", "python", []string{lymdirs.FarmPythonWheelsDirName + "/held/cffi/2.0.0/cp312"},
+		{"APythonPackageHeldForAnotherCPythonIsMissing", "python", []string{uvLockDir + "/held/cffi/2.0.0/cp312"},
 			[]farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp313"}}, []farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp313"}}},
 		{"APythonPackageWithItsWheelsAndNoMarkerIsMissing", "python",
-			[]string{lymdirs.FarmPythonWheelsDirName + "/wheels/cffi-2.0.0-py3-none-any.whl"},
+			[]string{uvLockDir + "/wheels/cffi-2.0.0-py3-none-any.whl"},
 			[]farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp312"}}, []farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp312"}}},
 		{"EveryDependencyOfALanguageTheFarmDoesNotRunIsMissing", "cobol", []string{goDownloads + "v1.0.0.mod"},
 			[]farmwire.Dependency{module, nugetPackage}, []farmwire.Dependency{module, nugetPackage}},
@@ -137,8 +140,8 @@ func TestMissingDependencies(t *testing.T) {
 func TestMarkHeldDependenciesUsed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const marker = lymdirs.FarmPythonWheelsDirName + "/held/cffi/2.0.0/cp312"
-	const otherMarker = lymdirs.FarmPythonWheelsDirName + "/held/six/1.0.0/cp312"
+	const marker = uvLockDir + "/held/cffi/2.0.0/cp312"
+	const otherMarker = uvLockDir + "/held/six/1.0.0/cp312"
 	old := time.Unix(60, 0)
 	root := t.TempDir()
 	for _, name := range []string{marker, otherMarker} {
@@ -197,7 +200,7 @@ func TestRunSettings(t *testing.T) {
 			func(distribution, _, temp, root string) []string {
 				return []string{
 					"UV_OFFLINE=1", "UV_PYTHON=" + filepath.Join(distribution, "dotnet"),
-					"UV_FIND_LINKS=" + filepath.Join(root, lymdirs.FarmPythonWheelsDirName, farmwire.WheelDir),
+					"UV_FIND_LINKS=" + filepath.Join(root, uvLockDir, farmwire.WheelDir),
 					"UV_CACHE_DIR=" + filepath.Join(temp, "uv-cache"),
 				}
 			}, nil},

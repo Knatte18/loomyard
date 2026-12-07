@@ -1,12 +1,11 @@
-// junit_integration_test.go pins the recordings the JUnit reader is tested on to a real pytest's output.
-// It runs the real `python3 -m pytest` over a copy of the fixture suite.
+// junit_integration_test.go pins the recordings the JUnit reader is tested on to a real pytest's and vitest's output.
+// It runs each real runner over a copy of its fixture suite.
 
 package gatecli
 
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -15,20 +14,25 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// recordJUnit makes TestPytestJUnitContract write each fresh file over its recording instead of comparing.
-// It rewrites sources.txt too.
-var recordJUnit = flag.Bool("record-junit", false, "rewrite the pytest JUnit recordings and their sources from a real pytest run")
+// recordJUnit makes each JUnit contract test write its fresh files over its recordings instead of comparing.
+// A test rewrites its own lines of sources.txt too, keeping the lines of other runners' recordings.
+var recordJUnit = flag.Bool("record-junit", false, "rewrite the JUnit recordings and their sources from real test runs")
+
+// junitSourcesMutex orders the rewrites of sources.txt by tests that record in parallel.
+var junitSourcesMutex sync.Mutex
 
 const (
 	junitRecordingsDir = "testdata/junit"
 	junitSourcesFile   = "sources.txt"
 	pytestSuiteDir     = "testdata/pytestsuite"
+	vitestSuiteDir     = "testdata/vitestsuite"
 	// junitSourceSeparator splits the fields of one line of sources.txt.
 	junitSourceSeparator = " | "
 )
@@ -44,6 +48,18 @@ var pytestRecordings = []struct {
 	{"no-tests.xml", []string{"test_passing.py", "-k", "nothing_matches"}},
 	// app holds its own pytest.ini, so it is the rootdir, and its two modules hold a Test class of one name.
 	{"class-parametrized.xml", []string{"app/tests"}},
+}
+
+// vitestRecordings are vitest's JUnit recordings: each one's file and the `vitest run` arguments that produce it.
+var vitestRecordings = []struct {
+	file string
+	args []string
+}{
+	{"vitest-passed.xml", []string{"src/passing.test.ts"}},
+	{"vitest-failed.xml", []string{"src/failing.test.ts"}},
+	{"vitest-load-error.xml", []string{"src/broken.test.ts"}},
+	// src/halve.ts matches no include glob, so the run finds no test.
+	{"vitest-no-tests.xml", []string{"src/halve.ts", "--passWithNoTests"}},
 }
 
 // TestPytestJUnitContract runs a real pytest over the fixture suite.
@@ -66,7 +82,7 @@ func TestPytestJUnitContract(t *testing.T) {
 	version = strings.TrimSpace(version)
 
 	suite := t.TempDir()
-	copyPytestSuite(t, suite)
+	copySuite(t, pytestSuiteDir, suite)
 	fresh := t.TempDir()
 
 	var sources []string
@@ -78,59 +94,132 @@ func TestPytestJUnitContract(t *testing.T) {
 		freshFile := filepath.Join(fresh, recording.file)
 		args := append([]string{"-p", "no:cacheprovider", "--junit-xml=" + freshFile}, recording.args...)
 		_, runErr := runPytest(t, python, suite, args...)
-		exit := 0
-		if runErr != nil {
-			var exitErr *exec.ExitError
-			if !errors.As(runErr, &exitErr) {
-				t.Fatalf("pytest %v: %v", recording.args, runErr)
-			}
-			exit = exitErr.ExitCode()
-		}
-
-		recorded := filepath.Join(junitRecordingsDir, recording.file)
+		exit := exitCodeOf(runErr)
 		if *recordJUnit {
-			data, err := os.ReadFile(freshFile)
-			if err != nil {
-				t.Fatalf("pytest %v wrote no JUnit file: %v", recording.args, err)
-			}
-			if err := os.WriteFile(recorded, data, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			sources = append(sources, strings.Join([]string{
-				recording.file,
-				"python3 -m pytest " + strings.Join(recording.args, " "),
-				fmt.Sprintf("exit %d", exit),
-				time.Now().UTC().Format(time.DateOnly),
-				version,
-			}, junitSourceSeparator))
+			sources = append(sources, recordJUnitFile(t, recording.file, freshFile, "python3 -m pytest "+strings.Join(recording.args, " "), exit, version))
 			continue
 		}
-
-		if want := wantExit[recording.file]; exit != want {
-			t.Errorf("pytest %v exit = %d; want %d, which %s names", recording.args, exit, want, junitSourcesFile)
-		}
-		got, err := readJUnitResults(freshFile)
-		if err != nil {
-			t.Errorf("readJUnitResults(fresh %s) = %v; want the file pytest wrote read", recording.file, err)
-			continue
-		}
-		want, err := readJUnitResults(recorded)
-		if err != nil {
-			t.Errorf("readJUnitResults(%s) = %v; want the recording read", recorded, err)
-			continue
-		}
-		if got.counts != want.counts {
-			t.Errorf("%s counts = %+v; want the recording's %+v", recording.file, got.counts, want.counts)
-		}
-		if gotNames, wantNames := failedTestNames(got), failedTestNames(want); !slices.Equal(gotNames, wantNames) {
-			t.Errorf("%s failed tests = %q; want the recording's %q", recording.file, gotNames, wantNames)
-		}
+		compareWithRecording(t, recording.file, freshFile, exit, wantExit[recording.file])
 	}
 	if *recordJUnit {
-		content := strings.Join(sources, "\n") + "\n"
-		if err := os.WriteFile(filepath.Join(junitRecordingsDir, junitSourcesFile), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
+		rewriteJUnitSources(t, sources)
+	}
+}
+
+// TestVitestJUnitContract runs a real vitest over the fixture suite.
+// It compares what the JUnit reader reads from vitest's files with what it reads from the recordings,
+// and the exit codes with the ones sources.txt names.
+// With -record-junit it rewrites the recordings and sources.txt instead.
+// It skips when Node's tools are missing or the suite's vitest cannot be installed from npm's local cache.
+func TestVitestJUnitContract(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	for _, tool := range []string{"node", "npm", "npx"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " is not on PATH")
 		}
+	}
+	suite := t.TempDir()
+	copySuite(t, vitestSuiteDir, suite)
+	if output, err := runInDir(t, suite, "npm", "install", "--offline", "--no-audit", "--no-fund"); err != nil {
+		t.Skip("vitest is not in npm's local cache: " + output)
+	}
+	versionOf := func(name string, args ...string) string {
+		output, err := runInDir(t, suite, name, args...)
+		if err != nil {
+			t.Fatalf("%s %v: %v: %s", name, args, err, output)
+		}
+		return strings.TrimSpace(output)
+	}
+	// vitest prints `vitest/<version> <platform> node-<version>`.
+	vitest, _, _ := strings.Cut(versionOf("npx", "--no-install", "vitest", "--version"), " ")
+	version := fmt.Sprintf("%s, Node %s, npm %s", strings.Replace(vitest, "/", " ", 1), versionOf("node", "--version"), versionOf("npm", "--version"))
+	fresh := t.TempDir()
+
+	var sources []string
+	wantExit := map[string]int{}
+	if !*recordJUnit {
+		wantExit = recordedExitCodes(t)
+	}
+	for _, recording := range vitestRecordings {
+		freshFile := filepath.Join(fresh, recording.file)
+		words := slices.Concat([]string{"--no-install", "vitest", "run"}, recording.args, []string{"--reporter=default", "--reporter=junit"})
+		_, runErr := runInDir(t, suite, "npx", append(words, "--outputFile.junit="+freshFile)...)
+		exit := exitCodeOf(runErr)
+		if *recordJUnit {
+			command := "npx vitest run " + strings.Join(recording.args, " ") + " --reporter=default --reporter=junit --outputFile.junit=<file>"
+			sources = append(sources, recordJUnitFile(t, recording.file, freshFile, command, exit, version))
+			continue
+		}
+		compareWithRecording(t, recording.file, freshFile, exit, wantExit[recording.file])
+	}
+	if *recordJUnit {
+		rewriteJUnitSources(t, sources)
+	}
+}
+
+// recordJUnitFile writes freshFile over the recording named file and returns the recording's line of sources.txt.
+func recordJUnitFile(t *testing.T, file, freshFile, command string, exit int, version string) string {
+	t.Helper()
+	data, err := os.ReadFile(freshFile)
+	if err != nil {
+		t.Fatalf("%s wrote no JUnit file: %v", command, err)
+	}
+	if err := os.WriteFile(filepath.Join(junitRecordingsDir, file), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join([]string{file, command, fmt.Sprintf("exit %d", exit), time.Now().UTC().Format(time.DateOnly), version}, junitSourceSeparator)
+}
+
+// compareWithRecording compares a fresh run's exit code, counts and failed tests with the recording named file.
+func compareWithRecording(t *testing.T, file, freshFile string, exit, wantExit int) {
+	t.Helper()
+	if exit != wantExit {
+		t.Errorf("%s exit = %d; want %d, which %s names", file, exit, wantExit, junitSourcesFile)
+	}
+	got, err := readJUnitResults(freshFile)
+	if err != nil {
+		t.Errorf("readJUnitResults(fresh %s) = %v; want the file the runner wrote read", file, err)
+		return
+	}
+	recorded := filepath.Join(junitRecordingsDir, file)
+	want, err := readJUnitResults(recorded)
+	if err != nil {
+		t.Errorf("readJUnitResults(%s) = %v; want the recording read", recorded, err)
+		return
+	}
+	if got.counts != want.counts {
+		t.Errorf("%s counts = %+v; want the recording's %+v", file, got.counts, want.counts)
+	}
+	if gotNames, wantNames := failedTestNames(got), failedTestNames(want); !slices.Equal(gotNames, wantNames) {
+		t.Errorf("%s failed tests = %q; want the recording's %q", file, gotNames, wantNames)
+	}
+}
+
+// rewriteJUnitSources replaces, in sources.txt, the line of each recording that lines names.
+// It appends the lines of new recordings.
+func rewriteJUnitSources(t *testing.T, lines []string) {
+	t.Helper()
+	junitSourcesMutex.Lock()
+	defer junitSourcesMutex.Unlock()
+	path := filepath.Join(junitRecordingsDir, junitSourcesFile)
+	held, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged := nonEmptyLines(string(held))
+	for _, line := range lines {
+		file, _, _ := strings.Cut(line, junitSourceSeparator)
+		at := slices.IndexFunc(merged, func(other string) bool { return strings.HasPrefix(other, file+junitSourceSeparator) })
+		if at < 0 {
+			merged = append(merged, line)
+			continue
+		}
+		merged[at] = line
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(merged, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -165,12 +254,18 @@ func recordedExitCodes(t *testing.T) map[string]int {
 	return codes
 }
 
-// runPytest runs `python -m pytest args` in dir, with no bytecode written, and returns its combined output.
+// runPytest runs `python -m pytest args` in dir and returns its combined output.
 func runPytest(t *testing.T, python, dir string, args ...string) (string, error) {
+	t.Helper()
+	return runInDir(t, dir, python, append([]string{"-m", "pytest"}, args...)...)
+}
+
+// runInDir runs name with args in dir, with no Python bytecode written, and returns its combined output.
+func runInDir(t *testing.T, dir, name string, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, python, append([]string{"-m", "pytest"}, args...)...)
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	var output bytes.Buffer
@@ -179,10 +274,10 @@ func runPytest(t *testing.T, python, dir string, args ...string) (string, error)
 	return output.String(), err
 }
 
-// copyPytestSuite copies the fixture suite into dir, so pytest leaves no cache or bytecode in the tree.
-func copyPytestSuite(t *testing.T, dir string) {
+// copySuite copies the fixture suite at source into dir, so its runner leaves nothing in the tree.
+func copySuite(t *testing.T, source, dir string) {
 	t.Helper()
-	if err := os.CopyFS(dir, os.DirFS(pytestSuiteDir)); err != nil {
+	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
 		t.Fatal(err)
 	}
 }

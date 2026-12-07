@@ -1,4 +1,4 @@
-// junit.go reads the JUnit XML results file a pytest tier's invocation writes.
+// junit.go reads the JUnit XML results file one invocation of a JUnit tier writes, such as pytest's or vitest's.
 // The tier's counts and failures come from a file the gate asked for.
 // They never come from console text, whose shape plugins and verbosity change.
 
@@ -50,6 +50,7 @@ type junitProblem struct {
 // and any other as passed.
 // A failed test is named by its node, `<classname>.<name>`.
 // When the classname is empty, as pytest writes a collection error, the name is `<name>` alone.
+// vitest's classname is the test file's path and its name the test's full title.
 // It keeps the first failureKeptLines non-empty lines of the element's message and text, and counts the rest.
 // It returns an error for a file that cannot be read or decoded.
 func readJUnitResults(path string) (junitResults, error) {

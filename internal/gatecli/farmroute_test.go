@@ -45,7 +45,7 @@ func TestFarmBar(t *testing.T) {
 	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
 	extraHub := gateslot.Config{Scoper: "extra", Languages: extraTable, Farm: farmOn}
 	pythonHub := gateslot.Config{Scoper: "python", Languages: langtable.Shipped(), Farm: farmOn}
-	junit := gateslot.Tier{Counter: gateslot.CounterPytest, Results: gateslot.ResultsJUnit}
+	junit := gateslot.Tier{Counter: counterPytest, Results: resultsJUnit}
 	goJSON := gateslot.Tier{Counter: counterGoJSON}
 	noFarm := gateslot.Tier{Counter: counterGoJSON, NoFarm: true}
 	farmHost := beamsetting.GateHostFarm
@@ -93,7 +93,7 @@ func TestFarmBar(t *testing.T) {
 		{"a vstest tier with two invocations stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 2, false, "", "", "", false, 0,
 			"the run has 2 invocations, and the farm counts the output of every invocation together"},
 		{"a go-json tier with two invocations goes", on, nil, "", false, goJSON, 2, false, "", "", "", false, 0, ""},
-		{"a vstest tier with a TRX results file stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, Results: gateslot.ResultsTRX}, 1, false, "", "", "", false, 0,
+		{"a vstest tier with a TRX results file stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}, 1, false, "", "", "", false, 0,
 			"gate.tiers.tier0.results asks for a results file, which the farm would keep"},
 		{"a junit tier with one invocation goes", on, nil, "", false, junit, 1, false, "", "", "", false, 0, ""},
 		{"a junit tier with two invocations stays local", on, nil, "", false, junit, 2, false, "", "", "", false, 0,

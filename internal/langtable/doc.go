@@ -5,6 +5,8 @@
 // A row may also own a farm block, or name the row whose block its farm runs use;
 // the rows that own one are the farm languages.
 // The package declares each concern's closed set of kinds.
+// Among them are the counter kinds a gate tier names, whatever row the hub names.
+// Beside each it declares the results format the kind's tier sets and the facts tier validation and farm placement read.
 // The package that owns a concern keeps the code behind each kind.
 // This package is the table file's sole parser.
 // A hub neither overrides a row nor adds one: it names a row through gate.scoper.

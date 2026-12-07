@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -101,7 +102,10 @@ func runResultsLease(lease *gateslot.FarmLease, asks bool, written int, output i
 	line := "head -c " + strconv.Itoa(written) + ` /dev/zero | tr '\0' x > "$` + farmwire.JUnitFileEnv + `"`
 	request := farmwire.RunRequest{
 		Tier: "unit", Commands: []farmwire.TierCommand{{Line: line, Dir: lease.Answer().Tree}},
-		TimeoutSeconds: 600, GraceSeconds: 5, PipeWaitDelay: 5 * time.Second, JUnitResults: asks,
+		TimeoutSeconds: 600, GraceSeconds: 5, PipeWaitDelay: 5 * time.Second,
+	}
+	if asks {
+		request.ResultsFormat = langtable.ResultsJUnit.String()
 	}
 	outcome := make(chan ranLease, 1)
 	go func() {

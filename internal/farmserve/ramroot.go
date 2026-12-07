@@ -49,10 +49,15 @@ func (r *ramRoot) openLog() error {
 	return nil
 }
 
-// sharedDirNames returns the directories of the root that every run shares and a sweep keeps:
-// the prebuilt binaries and every language's caches.
+// sharedDirNames returns the directories directly under the root that every run shares and a sweep keeps:
+// the prebuilt binaries and the top directory of every language's caches, such as the dependency root.
 func sharedDirNames() []string {
-	return append([]string{lymdirs.FarmPrebuiltDirName}, languageCacheDirNames()...)
+	names := []string{lymdirs.FarmPrebuiltDirName}
+	for _, name := range languageCacheDirNames() {
+		top, _, _ := strings.Cut(filepath.ToSlash(name), "/")
+		names = append(names, top)
+	}
+	return names
 }
 
 // openRAMRoot creates dir and has a tmpfs mounted at it, whose caches boundMB bounds.
@@ -84,7 +89,8 @@ func (n noRoot) freeMB() (int64, error) { return 0, n.err() }
 func (n noRoot) err() error { return fmt.Errorf("farmserve: no RAM root at %q", n.dir) }
 
 // sweep removes what an earlier server's runs left in the root.
-// The prebuilt binaries, the Go caches and the hubs' tree stores stay.
+// The prebuilt binaries, every language's caches and the hubs' tree stores stay.
+// A directory no language names any more, such as a dependency cache's old place, goes with the rest.
 func (r *ramRoot) sweep() error {
 	entries, err := os.ReadDir(r.dir)
 	if err != nil {
@@ -101,13 +107,16 @@ func (r *ramRoot) sweep() error {
 }
 
 // linkSharedCaches replaces each language's cache directory in the root with a link to its namesake in shared.
-// It creates that directory when missing.
+// It creates that directory, and the link's parent in the root, when missing.
 // Every server that links to one shared directory so shares its caches with the others.
 func (r *ramRoot) linkSharedCaches(shared string) error {
 	var failures []error
 	for _, name := range languageCacheDirNames() {
 		target, link := filepath.Join(shared, name), filepath.Join(r.dir, name)
 		err := os.MkdirAll(target, 0o755)
+		if err == nil {
+			err = os.MkdirAll(filepath.Dir(link), 0o755)
+		}
 		if err == nil {
 			err = os.RemoveAll(link)
 		}

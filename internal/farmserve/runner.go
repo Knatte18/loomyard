@@ -162,7 +162,7 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		"LANG=" + runLocale,
 	}
 	runSettings := []string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid()), farmwire.RunEnv + "=1"}
-	if request.JUnitResults {
+	if request.AsksForJUnitFile() {
 		runSettings = append(runSettings, farmwire.JUnitFileEnv+"="+junitFilePath(opts.RunDir))
 	}
 	final := gaterun.FinalEnv{

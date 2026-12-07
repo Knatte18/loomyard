@@ -37,7 +37,7 @@ func newFarmResultsFile(callerFile string) (*farmResultsFile, error) {
 	if callerFile != "" {
 		return &farmResultsFile{path: callerFile}, nil
 	}
-	dir, err := lymtemp.MkdirTemp("gate-pytest-")
+	dir, err := lymtemp.MkdirTemp("gate-junit-")
 	if err != nil {
 		return nil, fmt.Errorf("make the directory for the farm's results file: %w", err)
 	}

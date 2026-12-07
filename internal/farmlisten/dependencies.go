@@ -348,8 +348,9 @@ type DependencySource struct {
 	Env []string
 	// Toolchain returns the worktree's toolchain, whose CPython a Python package's wheels must fit; nil names none.
 	Toolchain ToolchainReader
-	// Cache is this machine's wheel root, which keeps the Python wheels fetched for a farm.
-	Cache string
+	// FetchRoot is this machine's fetch root, which keeps the dependencies fetched for a farm.
+	// A dependency kind keeps its fetched files in a directory of the root named after the kind.
+	FetchRoot string
 }
 
 // DependencyArchive is the tar stream of the dependency files a farm lacks, whose length is known before it is written.

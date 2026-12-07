@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
@@ -38,6 +39,9 @@ type invocation struct {
 	terms []string
 	// partial marks a dotnet invocation narrowed to one project, which never counts as a whole pass.
 	partial bool
+	// share marks an invocation that runs a narrowed share of the tier on a computed, base or card scope.
+	// Its {args} take the share words of the tier's counter kind.
+	share bool
 }
 
 // tierRun is one tier a call runs: the tier, the label of its scope and the invocations of its command.
@@ -50,7 +54,7 @@ type tierRun struct {
 	invocations []invocation
 	// args are the words that fill the command's {args}.
 	args []string
-	// junitFile is the file the gate's `--junit-xml` word of a `results: junit` tier names, and it stays after counting.
+	// junitFile is the file the gate's results words of a `results: junit` tier name, and it stays after counting.
 	// A tier run leaves it empty to have the gate write the file into a temp directory it removes.
 	// Every invocation writes the same file, so a caller sets it only for a run of one invocation.
 	junitFile string
@@ -300,6 +304,7 @@ func watchSkipArgs(names []string) []string {
 // A narrower scope runs the tier once per module in that module's directory, and the empty scope makes none.
 // A dotnet share's module is a selected project, whose invocation carries its class filter terms and is partial.
 // A python share's module is the tier's directory with the selected test files as its targets.
+// Each invocation of a narrower scope's modules is marked as a share.
 // A scope that selected no test makes no invocation for a tier with shared_build, and runs any other tier whole.
 // A tier with carry: false runs whole under every scope form but explicit targets, the empty scope included.
 // A command holding neither {targets} nor {test_targets} runs once, whole.
@@ -328,7 +333,7 @@ func scopeInvocations(tier gateslot.Tier, request testRequest, sc scope) (invoca
 		return runsWhole, true
 	}
 	for _, module := range sc.modules {
-		invocations = append(invocations, invocation{dir: module.dir, targets: module.targets, terms: module.terms, partial: len(module.terms) > 0})
+		invocations = append(invocations, invocation{dir: module.dir, targets: module.targets, terms: module.terms, partial: len(module.terms) > 0, share: true})
 	}
 	return invocations, false
 }
@@ -357,7 +362,7 @@ func vetStepRun(cfg gateslot.Config, number int, goBinary string, modules []modu
 			Env:        tier.Env,
 			Parallel:   tier.Parallel,
 			TimeoutMin: tier.TimeoutMin,
-			Counter:    counterGoJSON,
+			Counter:    langtable.CounterGoJSON.String(),
 			Slots:      1,
 		},
 		scopeForm:   scopeVet,

@@ -141,7 +141,7 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 	if request.BuildKey != "" {
 		s.keepBuild(request.BuildKey)
 	}
-	if ok && request.JUnitResults && s.sendResults != nil {
+	if ok && request.AsksForJUnitFile() && s.sendResults != nil {
 		chunks, err := resultsFileChunks(s.dir.path, farmwire.MaxResultsFileBytes)
 		if err != nil {
 			logger.Warn("farmserve: a run's results file is not sent", "dir", s.dir.path, "err", err)

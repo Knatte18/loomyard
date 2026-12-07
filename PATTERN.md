@@ -3,7 +3,7 @@
 ## Code
 
 - `PATTERN-code-conventions` — Writing code: a package's `doc.go` documents only that package; a name or path that can go stale is one named constant; no language, engine or code branch is hard-coded, and a branch lym owns in its records namespace is one named constant in fabric. — [background](pattern/PATTERN-code-conventions.md)
-- `PATTERN-language-table` — Choosing behaviour by a hub's language: only `langtable`'s rows, from its one shipped file; code only behind a kind a row names, one registry per concern, each covering every kind its concern declares; no row's file-name literal or named glyph alphabet elsewhere. (test) — [background](pattern/PATTERN-language-table.md)
+- `PATTERN-language-table` — Choosing behaviour by a hub's language: only `langtable`'s rows, from one shipped file; code only behind a declared kind, a row's or, for a counter, a tier's; one registry per concern, covering every kind it declares; no row's file-name literal or named glyph alphabet elsewhere. (test) — [background](pattern/PATTERN-language-table.md)
 - `PATTERN-file-length` — Writing a production Go file under `internal/` or `cmd/`: at most 1000 lines; a file the ratchet lists may only shrink, its entry lowered as it does, and leaves the list at the cap. (test) — [background](pattern/PATTERN-file-length.md)
 
 ## Docs

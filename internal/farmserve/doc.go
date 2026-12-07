@@ -125,7 +125,8 @@
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
 // So is a package version of the NuGet global packages folder.
-// So is a Python package version for one CPython: its marker, removed first, with the wheels it lists.
+// So is a held dependency: its marker, removed first, with the parts it lists.
+// A Python package version for one CPython is one.
 // Its last use is the latest grant that named the package, which touches the marker.
 // A hub's tree store is one item too, removed whole, and its last use is when it last took a tree.
 // So is a kept build, whose last use is when it was kept or last laid out.
@@ -165,6 +166,9 @@
 // Its version is the interpreter's, `+uv` and uv's, such as 3.12.7+uv0.13.9.
 // Its dependency cache is a wheel root: a flat wheel directory, and a marker per package version and CPython.
 // A marker lists the wheels of its package version that fit its CPython.
+// A dependency kind that keeps its files in the dependency root keeps them in a directory named after the kind.
+// uv-lock's wheel root is such a directory.
+// The server's start sweeps away a cache directory no kind names any more, such as the wheel root's old place.
 // Each language's toolchains sit in a toolchain directory of its own, a version per directory,
 // and the toolchain parent holds those directories.
 //
@@ -231,7 +235,8 @@
 // A run whose tree cannot be cleared ends with no result.
 // A key that is no single name, or one beside no command, is dropped, and the run neither reuses nor keeps a build.
 // A runner then runs the request, and its result is the body of the run end frame the farm sends.
-// A run that asks for its JUnit file sends it in results chunks ahead of its end frame, at most 32 MiB.
+// A run whose request names the JUnit results format sends back its JUnit file of at most 32 MiB.
+// The file travels in results chunks ahead of the run's end frame.
 // The file is junit.xml in the run's temporary directory, outside its tree,
 // and a file that is missing, linked or larger sends nothing.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
@@ -255,7 +260,7 @@
 // In the runner's user namespace a root-owned file reads as owned by the overflow uid.
 // ssh refuses an included file of an owner other than root or its own user.
 // They remount /, every disk mount and each copy read-only with bind remounts, and bring loopback up.
-// A request that asks for its JUnit file gets that file's path in every command's environment.
+// A request that names the JUnit results format gets the JUnit file's path in every command's environment.
 // The variable that holds it is farmwire.JUnitFileEnv.
 // The run's own setting wins over a sent entry of that name.
 // It then sets its core file size to 1, soft and hard, as the server sets its own.
@@ -311,8 +316,9 @@
 // They also turn off telemetry, first-run notices, the developer certificate, workload notices and build node reuse.
 // A .NET runtime that crashes writes a crash report of its threads' stacks in the run's temp directory, and no dump.
 // A .NET restore so takes its packages from the global packages folder alone, since the run reaches no feed.
-// A Python run's settings make uv offline, with the run's interpreter, its cache in the run's temp directory,
-// and the wheel root's wheel directory as its find-links directory, so an install takes its wheels from there alone.
+// A Python run's settings make uv offline, with the run's interpreter and its cache in the run's temp directory.
+// The uv-lock kind's settings name the wheel root's wheel directory as uv's find-links directory.
+// An install so takes its wheels from there alone.
 // The override set removes the session bus variables, which a sent entry could still carry.
 // A command that sees one starts in a scope of that bus, which the farm has none of.
 // The override set removes GOTMPDIR too, so a sent one cannot point a run's temp files outside the run.

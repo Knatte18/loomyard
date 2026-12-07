@@ -165,8 +165,11 @@
 // A Tier's `gate.tiers.<tier>.diff_only: true` makes a gate key of scope all run it over the packages its change reaches.
 // A tier may not set it beside `gate.tiers.<tier>.carry: false`.
 // A Tier's `carry: false` keeps a green run from being carried over an unchanged tree.
+// A Tier's `gate.tiers.<tier>.counter` names a counter kind `internal/langtable` declares,
+// and its `gate.tiers.<tier>.results` the results format that kind reads, or none where the kind lets it be none.
+// The load reads both rules from the kind's declaration.
 // A Tier's `gate.tiers.<tier>.test_cache: true` lets `go test` keep and reuse its results;
-// only a go-json tier may set it.
+// only a tier whose counter kind may keep a test cache may set it.
 // A Tier's `memory_mb` caps the memory its command holds with every process it starts.
 // A Tier's `gate.tiers.<tier>.farm: false` keeps its runs off the farm unless a call's own host names the farm,
 // or the call runs UpkeepGateKey with no host of its own.

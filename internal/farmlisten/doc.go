@@ -92,6 +92,7 @@
 // For .NET it reads the global packages folder `dotnet nuget locals global-packages --list` names,
 // and fails for a package that folder lacks, naming `dotnet restore` as the way forward.
 // For Python it fetches each fitting wheel this machine's wheel root lacks from the URL the lock names.
+// The wheel root is the uv-lock kind's directory of the fetch root the source names.
 // It checks each against the lock's SHA-256, and it writes the package's marker after its wheels.
 // A package travels whole, the files that mark it whole last, so a farm never fetches one from a feed.
 // A farm that speaks another protocol version is held but given no lease.

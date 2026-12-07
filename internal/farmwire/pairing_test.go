@@ -196,7 +196,7 @@ func TestDecodePairing(t *testing.T) {
 				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",
 				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "toolchain", "extra_toolchains",
 				"dependency_bytes", "extra_dependencies", "base_tree", "pack_bytes", "removed", "build_key,omitempty",
-				"junit_results,omitempty",
+				"results_format,omitempty",
 			}},
 			{farmwire.GuardKill{}, []string{"line", "slice_pressure", "binary", "pid", "dir", "filter", "held_mb"}},
 			{farmwire.RunResult{}, []string{

@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -222,7 +223,7 @@ func TestRunnerMode(t *testing.T) {
 			"HOME=/elsewhere", "GOCACHE=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept", "REPLACED=run",
 			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "GOTMPDIR=/elsewhere", "PATH="+sentPath,
 			farmwire.JUnitFileEnv+"=/elsewhere")
-		request.JUnitResults = true
+		request.ResultsFormat = langtable.ResultsJUnit.String()
 		// The command's own entries replace the run's, and the run's settings still win over both.
 		request.Commands[0].Env = []string{"REPLACED=command", "HOME=/command"}
 		output, result := runner.complete(t, request)

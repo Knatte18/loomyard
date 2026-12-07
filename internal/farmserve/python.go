@@ -30,7 +30,8 @@ func (uvPythonToolchain) homeDirs() []string {
 	return nil
 }
 
-// settings implements serverToolchain: none, since the python row's run settings state each of uv's settings.
+// settings implements serverToolchain: none.
+// The python row's run settings and the uv-lock dependency kind state each of uv's settings.
 func (uvPythonToolchain) settings(string, string, string) []string {
 	return nil
 }
@@ -46,16 +47,20 @@ func (uvPythonToolchain) cacheItems(string) ([]cacheItem, error) {
 }
 
 // uvLockDependencies is the dependency kind of the Python packages a uv.lock names, kept as wheels in the RAM root.
+// Its wheel root is the kind's own directory under the farm's dependency root.
 type uvLockDependencies struct{}
+
+// uvLockDirName is the wheel root's path under the RAM root.
+var uvLockDirName = filepath.Join(lymdirs.FarmDependencyRootName, langtable.DependenciesUVLock.String())
 
 // cacheDirNames implements serverDependencies: the wheel root.
 func (uvLockDependencies) cacheDirNames() []string {
-	return []string{lymdirs.FarmPythonWheelsDirName}
+	return []string{uvLockDirName}
 }
 
 // cache implements serverDependencies: the wheel root.
 func (uvLockDependencies) cache(root string) string {
-	return filepath.Join(root, lymdirs.FarmPythonWheelsDirName)
+	return filepath.Join(root, uvLockDirName)
 }
 
 // cachePath implements serverDependencies: a file lies in the wheel root as the caller names it.
@@ -63,13 +68,14 @@ func (uvLockDependencies) cachePath(name string) string {
 	return name
 }
 
-// settings implements serverDependencies: none, since the python row's run settings name the wheel directory.
-func (uvLockDependencies) settings(string) []string {
-	return nil
+// settings implements serverDependencies.
+// The wheel root's wheel directory is uv's find-links directory, so an offline install takes its wheels from there alone.
+func (d uvLockDependencies) settings(root string) []string {
+	return []string{"UV_FIND_LINKS=" + filepath.Join(d.cache(root), farmwire.WheelDir)}
 }
 
 // cacheItems implements serverDependencies.
-// A package version's marker and the wheels it lists are one item.
+// A package version's marker and the wheels it lists are one held item.
 // Its last use is the latest run that named the package, which markUsed records in the marker's modification time.
 // A wheel that markers of several CPythons list belongs to the one used last.
 // A trim removes the marker first, so a run never reads a package as held while its wheels go.
@@ -104,7 +110,7 @@ func (d uvLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 		}
 		held = append(held, item)
 	}
-	ownSharedWheels(held)
+	ownSharedParts(held)
 	items = append(items, held...)
 	for _, file := range others {
 		if !listed[file.path] {
@@ -130,43 +136,15 @@ func (uvLockDependencies) markUsed(cache string, files []string) {
 	}
 }
 
-// ownSharedWheels gives each wheel that several of the held-wheels items list to the one used last.
-// A pure-Python wheel fits every CPython, so the markers of two CPythons list one file.
-// A trim then removes such a wheel only with the last marker that lists it, since that marker is removed after the rest.
-// It sets each item's parts to the wheels it owns, and its bytes to its marker's and those wheels'.
-// A listed wheel that is missing adds no bytes.
-func ownSharedWheels(items []cacheItem) {
-	owner := map[string]int{}
-	for i, item := range items {
-		for _, wheel := range item.parts {
-			if previous, listed := owner[wheel]; !listed || !item.lastUse.Before(items[previous].lastUse) {
-				owner[wheel] = i
-			}
-		}
-	}
-	for i := range items {
-		listed := items[i].parts
-		items[i].parts = nil
-		for _, wheel := range listed {
-			if owner[wheel] != i {
-				continue
-			}
-			items[i].parts = append(items[i].parts, wheel)
-			if info, err := os.Stat(wheel); err == nil {
-				items[i].bytes += info.Size()
-			}
-		}
-	}
-}
-
-// heldWheelsItem returns the item of marker, a marker file below the wheel root dir: the marker with the wheels it lists.
-// The item's bytes are the marker's alone.
+// heldWheelsItem returns the held item of marker, a marker file below the wheel root dir.
+// Its parts are the wheels the marker lists, and its bytes are the marker's alone.
+// A pure-Python wheel fits every CPython, so the markers of two CPythons may list one wheel.
 func heldWheelsItem(dir string, marker cacheItem) (cacheItem, error) {
 	listing, err := os.ReadFile(marker.path)
 	if err != nil {
 		return cacheItem{}, err
 	}
-	item := cacheItem{path: marker.path, kind: itemHeldWheels, bytes: marker.bytes, lastUse: marker.lastUse}
+	item := cacheItem{path: marker.path, kind: itemHeldParts, bytes: marker.bytes, lastUse: marker.lastUse}
 	for line := range strings.Lines(string(listing)) {
 		name, ok := farmwire.WheelFile(strings.TrimSpace(line))
 		if !ok {

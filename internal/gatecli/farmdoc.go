@@ -124,9 +124,9 @@
 // With the farm on, a `lym gate test` call in a hub starts the listener unless one is live, draining or not.
 // A start that fails prints its cause, and the call goes on.
 // Such a call may send a tier run that takes its own slots, runs no `--copies` and holds no `-overlay` flag to the farm.
-// Its tier must count with `go-json`, `vstest` or `pytest`.
+// Its tier must count with `go-json`, `vstest`, `pytest` or `vitest`.
 // A `vstest` tier asks for no TRX file and runs one invocation at most.
-// A `pytest` tier runs one invocation at most, and its JUnit XML file comes back from the farm.
+// A `pytest` or `vitest` tier runs one invocation at most, and its JUnit XML file comes back from the farm.
 // The tier must not set `gate.tiers.<tier>.memory_mb`, and a `shared_build` run of the build alone stays local.
 // The hub's `gate.scoper` names the language of its farm runs through its row of the language table: Go, .NET or Python.
 // A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm,
@@ -175,6 +175,8 @@
 // Go's module versions of its go.sum, .NET's NuGet packages of its lock and assets files,
 // or the registry packages of a Python hub's uv.lock that an install reaches.
 // This machine fetches a Python package's wheels and checks them against the lock's SHA-256.
+// It keeps them in the uv-lock kind's directory of the hub's fetch root, `fetched` in the farm directory.
+// Before it fetches it removes the fetch root's old place, `wheels` there, whose wheels it so fetches again once.
 // It also names those the worktree names in each other language of `gate.farm.toolchains`.
 // When this machine cannot read or send such a language's, the run goes without all of that language's, with a warning.
 // The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.

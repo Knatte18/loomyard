@@ -35,8 +35,9 @@ const (
 	itemTreeStore
 	// itemKeptBuild is a hub's kept build of one key, removed whole.
 	itemKeptBuild
-	// itemHeldWheels is a Python package version: its marker, removed first, and then the wheels it lists.
-	itemHeldWheels
+	// itemHeldParts is a dependency a cache marks as held: its marker, removed first, and then the parts it lists.
+	// A dependency kind that keeps such a marker fills it, as uv-lock does for a Python package version.
+	itemHeldParts
 )
 
 // cacheItem is one thing a trim may remove.
@@ -209,6 +210,34 @@ func dirItem(path string, entry fs.DirEntry) (cacheItem, error) {
 	return cacheItem{path: path, kind: itemModuleDir, bytes: totalBytes(files), lastUse: info.ModTime()}, nil
 }
 
+// ownSharedParts gives each part that several of the held items list to the one used last.
+// A trim then removes such a part only with the last marker that lists it, since that marker is removed after the rest.
+// It sets each item's parts to the parts it owns, and its bytes to its marker's and those parts'.
+// A listed part that is missing adds no bytes.
+func ownSharedParts(items []cacheItem) {
+	owner := map[string]int{}
+	for i, item := range items {
+		for _, part := range item.parts {
+			if previous, listed := owner[part]; !listed || !item.lastUse.Before(items[previous].lastUse) {
+				owner[part] = i
+			}
+		}
+	}
+	for i := range items {
+		listed := items[i].parts
+		items[i].parts = nil
+		for _, part := range listed {
+			if owner[part] != i {
+				continue
+			}
+			items[i].parts = append(items[i].parts, part)
+			if info, err := os.Stat(part); err == nil {
+				items[i].bytes += info.Size()
+			}
+		}
+	}
+}
+
 // totalBytes returns what items hold together.
 func totalBytes(items []cacheItem) int64 {
 	var total int64
@@ -235,8 +264,8 @@ func removeItem(item cacheItem) error {
 			return nil
 		})
 		return os.RemoveAll(item.path)
-	case itemHeldWheels:
-		// The marker goes first, and the wheels stay while it does, so no run reads the package as held with its wheels gone.
+	case itemHeldParts:
+		// The marker goes first, and the parts stay while it does, so no run reads the dependency as held with its parts gone.
 		if err := os.Remove(item.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

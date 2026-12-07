@@ -66,7 +66,7 @@ func (c pythonRedFirstCall) run(ctx context.Context, out io.Writer) int {
 	tiers := c.nodeTiers()
 	if len(tiers) == 0 {
 		return redFirstCannotJudge(out, fmt.Sprintf("no tier of --gate %q holds {targets} and sets results %s, so no tier can run a test of the base's checkout by node id",
-			c.request.gate, gateslot.ResultsJUnit))
+			c.request.gate, langtable.ResultsJUnit))
 	}
 
 	dir, err := lymtemp.MkdirTemp("red-first-")
@@ -163,7 +163,7 @@ func (c pythonRedFirstCall) run(ctx context.Context, out io.Writer) int {
 func (c pythonRedFirstCall) nodeTiers() []int {
 	var numbers []int
 	for _, number := range c.tiers {
-		if tier, err := c.cfg.Tier(number); err == nil && gateslot.HoldsTargets(tier.Command) && tier.Results == gateslot.ResultsJUnit {
+		if tier, err := c.cfg.Tier(number); err == nil && gateslot.HoldsTargets(tier.Command) && tier.ResultsFormat() == langtable.ResultsJUnit {
 			numbers = append(numbers, number)
 		}
 	}

@@ -1,6 +1,6 @@
 # PATTERN-language-table
 
-Choosing behaviour by a hub's language: only `langtable`'s rows, from its one shipped file; code only behind a kind a row names, one registry per concern, each covering every kind its concern declares; no row's file-name literal or named glyph alphabet elsewhere.
+Choosing behaviour by a hub's language: only `langtable`'s rows, from one shipped file; code only behind a declared kind, a row's or, for a counter, a tier's; one registry per concern, covering every kind it declares; no row's file-name literal or named glyph alphabet elsewhere.
 
 ## The table
 
@@ -19,7 +19,7 @@ Rule: A choice that differs by a hub's language reads the hub's row, or every ro
 
 ## Kinds and registries
 
-Rule: Code that a row cannot say as data sits behind a kind the row names.
+Rule: Code that a row cannot say as data sits behind a kind the row names, and a tier's counting code behind the kind the tier names.
 
 - `internal/langtable` declares each concern's closed set of kinds.
 - Each concern has one registry, keyed by kind, in the package that owns the concern,
@@ -32,7 +32,11 @@ Rule: Code that a row cannot say as data sits behind a kind the row names.
   - formatter kinds: `formatters` in `internal/loomcli`;
   - farm toolchain kinds: `hubToolchains` in `internal/farmlisten` and `serverToolchains` in `internal/farmserve`;
   - farm dependency kinds: `dependencyLayouts` in `internal/farmwire`, `hubDependencyKinds` in `internal/farmlisten`
-    and `serverDependencyKinds` in `internal/farmserve`.
+    and `serverDependencyKinds` in `internal/farmserve`;
+  - counter kinds: `counterKinds` in `internal/gatecli`.
+- A counter kind is named by a hub's tier, not by a row, whatever row the hub names.
+  Its declaration states the results format its tier sets, whether it may keep a test cache,
+  and the facts farm placement reads, so tier validation and placement read the declaration and never a kind's name.
 - A farm kind's code spans both ends of a farm run, so it has one registry in each farm package that holds code for it.
 - A new kind is a new name in `internal/langtable` and a new entry in its concern's registry.
 - A row's glyph alphabet keys the code of the glyph checks, since quarry supplies the closed set of alphabets:

@@ -263,7 +263,7 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			if tiers == nil {
 				tiers = []int{0}
 			}
-			results := gateslot.ResultsJUnit
+			results := resultsJUnit
 			if tt.noJUnitTier {
 				results = ""
 			}

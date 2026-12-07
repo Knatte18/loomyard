@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -29,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
@@ -97,8 +99,9 @@ type worktreeTree struct {
 	toolchain farmlisten.ToolchainReader
 	// listener names the farm listener's state record, whose toolchains decide whether the worktree's may go to the farm.
 	listener farmlisten.Paths
-	// wheels is this machine's wheel root, which keeps the Python wheels fetched for the farm.
-	wheels string
+	// fetchRoot is this machine's fetch root, which keeps the dependencies fetched for the farm.
+	// Its parent may still hold the retired fetch root, which Dependencies removes before it fetches.
+	fetchRoot string
 }
 
 // toolchainStaysLocal is why the farm can run no attempt with the worktree's toolchain, with the way forward.
@@ -172,8 +175,14 @@ func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Langua
 	if language == t.language {
 		toolchain = func() (farmwire.Toolchain, error) { return t.Toolchain(ctx) }
 	}
+	if t.fetchRoot != "" {
+		retired := filepath.Join(filepath.Dir(t.fetchRoot), lymdirs.FarmRetiredFetchRootName)
+		if err := os.RemoveAll(retired); err != nil {
+			logger.Warn("gate test: could not remove the retired fetch root of the farm's dependencies", "dir", retired, "cause", err)
+		}
+	}
 	source := farmlisten.DependencySource{
-		Language: language, Languages: t.languages, Program: program, Dir: t.root, Env: t.env, Toolchain: toolchain, Cache: t.wheels,
+		Language: language, Languages: t.languages, Program: program, Dir: t.root, Env: t.env, Toolchain: toolchain, FetchRoot: t.fetchRoot,
 	}
 	return source.Archive(ctx, missing)
 }
@@ -253,10 +262,12 @@ type farmBuildStep struct {
 // and the last entry of a name wins, as it does for a local command.
 // Of the other entries it leaves out those the session's environment holds unchanged.
 // No command gets a variable that reaches a user session bus.
-// A tier with `results: junit` puts the word `--junit-xml="$LYM_JUNIT_FILE"` at the front of its command's {args}.
-// The word sits outside the quoting, so the farm's shell expands the variable the farm sets.
-// The request asks for that file.
-// The build's line never carries it.
+// A tier with `results: junit` puts its counter kind's results words at the front of its command's {args}.
+// They name the file as `"$LYM_JUNIT_FILE"`, as pytest's `--junit-xml="$LYM_JUNIT_FILE"` does.
+// An invocation of a narrowed share takes its kind's share words after them.
+// The words sit outside the quoting, so the farm's shell expands the variable the farm sets.
+// The request names the tier's results format, which asks for that file.
+// The build's line never carries them.
 // A non-empty third result is why the tier must run on this machine, with no request.
 // The request leaves the exclude patterns to the caller.
 func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build farmBuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
@@ -290,12 +301,16 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		commands = append(commands, build.step.Command)
 		sent = append(sent, farmwire.TierCommand{Line: build.step.Command, Dir: farmDir, Env: buildEnv})
 	}
-	asksForResults := run.tier.Results == gateslot.ResultsJUnit
-	gateWord := ""
-	if asksForResults {
-		gateWord = junitXMLArg + `"$` + farmwire.JUnitFileEnv + `"`
+	kind, format := counterKindOf(run.tier), run.tier.ResultsFormat()
+	var resultsWords []string
+	if format == langtable.ResultsJUnit {
+		resultsWords = kind.resultsWords(`"$` + farmwire.JUnitFileEnv + `"`)
 	}
 	for _, invocation := range run.invocations {
+		gateWords := resultsWords
+		if invocation.share {
+			gateWords = slices.Concat(resultsWords, kind.shareWords)
+		}
 		dir := resolveRunDir(request.root, invocation.dir)
 		farmDir, inside := pathOnFarm(request.root, treeDir, dir)
 		if !inside {
@@ -309,7 +324,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 				continue
 			}
 		}
-		command, err := renderTierCommand(run.number, run.tier, invocation.targets, testTargets, invocation.terms, gateWord, run.args)
+		command, err := renderTierCommand(run.number, run.tier, invocation.targets, testTargets, invocation.terms, strings.Join(gateWords, " "), run.args)
 		if err != nil {
 			return farmwire.RunRequest{}, nil, err.Error()
 		}
@@ -333,7 +348,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		Revision:         identity.Revision,
 		Modified:         identity.Modified,
 		BuildKey:         buildKey,
-		JUnitResults:     asksForResults,
+		ResultsFormat:    format.String(),
 	}, commands, ""
 }
 
@@ -477,7 +492,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // Its run gave no result in time, ran short of free space, could not run on the farm, or crashed a Go toolchain program.
 // A tier with `results: junit` has no verdict either when the farm sent no whole JUnit XML file.
 // A whole file is at most farmwire.MaxResultsFileBytes long.
-// A whole file goes to the pytest counter with the farm's exit code, and the code it judges is the run's.
+// A whole file goes to the tier's counter kind with the farm's exit code, and the code it judges is the run's.
 // The caller releases the lease.
 func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
@@ -560,8 +575,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	var output io.Writer = counter
 	var results *farmResultsFile
-	pytest, isPytest := counter.(*pytestCounter)
-	if run.tier.Results == gateslot.ResultsJUnit && isPytest {
+	kind := counterKindOf(run.tier)
+	if run.tier.ResultsFormat() == langtable.ResultsJUnit && kind.readInvocation != nil {
 		results, err = newFarmResultsFile(run.junitFile)
 		if err != nil {
 			return tierResult{fallback: err.Error()}
@@ -666,7 +681,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		}
 		exit := result.ExitCode
 		if results != nil {
-			exit = pytest.readInvocation(results.path, exit)
+			exit = kind.readInvocation(counter, results.path, exit)
 		}
 		farm = finishTierRun(run, request, counter, tierEnd{
 			started: granted, exit: exit, commands: commands, stops: stops,

@@ -155,14 +155,13 @@ languages:
       # The interpreter's version as `python --version` prints it, then `+uv` and uv's as `uv --version` prints it.
       version_pattern: '^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?\+uv[0-9]+\.[0-9]+\.[0-9]+$'
       program_path: bin/python3
-      # uv installs offline, from the farm's wheel directory alone, with the run's toolchain,
-      # and keeps its cache in the run.
+      # uv installs offline with the run's toolchain and keeps its cache in the run.
+      # The uv-lock dependency kind points it at the farm's wheel directory alone.
       run_settings:
         - UV_OFFLINE=1
         - UV_PYTHON_DOWNLOADS=never
         - UV_PYTHON={toolchain}
         - UV_CACHE_DIR={temp}/uv-cache
-        - UV_FIND_LINKS={root}/pythonwheels/wheels
       go_flags: []
       prebuilds: false
       # A uv-managed CPython is self-contained and loads no library the farm machine's base install lacks.

@@ -375,9 +375,9 @@ func farmServerBinDir(location *lymcwd.Location) string {
 	return filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmServerBinDirName)
 }
 
-// farmWheelDir returns the directory of location's hub that keeps the Python wheels fetched for its farm.
-func farmWheelDir(location *lymcwd.Location) string {
-	return filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmFetchedWheelsDirName)
+// farmFetchRoot returns the directory of location's hub that keeps the dependencies fetched for its farm.
+func farmFetchRoot(location *lymcwd.Location) string {
+	return filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmFetchRootName)
 }
 
 // farmStatus returns the farm object of `lym gate status` from the listener's state record.

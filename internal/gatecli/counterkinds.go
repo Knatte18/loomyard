@@ -1,0 +1,207 @@
+// counterkinds.go holds the gate's code for each counter kind a tier names, in the one registry counterKinds.
+// An entry builds the counter and writes the words that ask the runner for its results file.
+// It names the words a call may not give, and reads a finished invocation's results and exit code.
+
+package gatecli
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
+)
+
+// counterKind is the gate's code for one counter kind.
+// A function field is nil for a kind that has nothing to do there.
+type counterKind struct {
+	// build returns a counter of the kind, which writes the tier's text output to out.
+	build func(out io.Writer) counter
+	// resultsWords returns the words that open an invocation's {args} so the runner writes its results at path:
+	// the directory of the TRX files of a kind that reads TRX, the file of one that reads JUnit.
+	// The words hold path as one part of a word, never apart, so path may be shell text the farm's shell expands.
+	resultsWords func(path string) []string
+	// shareWords follow the results words in the {args} of an invocation that runs a narrowed share of the tier.
+	shareWords []string
+	// ownedResultsWord returns the first word of args that sets the results file the gate sets itself.
+	// It returns "" when none does, and a logger word keeps its value, as `--logger trx;LogFileName=a.trx`.
+	ownedResultsWord func(args []string) string
+	// startInvocation marks in c the start of an invocation's output.
+	startInvocation func(c counter)
+	// readInvocation reads into c the results at path of an invocation that ended with exit.
+	// It returns the exit code the invocation is judged by.
+	// path is empty when the gate could not make the place for the results.
+	readInvocation func(c counter, path string, exit int) int
+	// runMessages returns the lines naming why the run of the tier named tier failed, as its results files tell.
+	runMessages func(c counter, tier string) []string
+	// namesEmptyInvocation makes a passing invocation whose output reported no test print a line naming it.
+	// The kind's runner exits 0 over a project that skips its tests, so the gate's pass would cover none of them.
+	namesEmptyInvocation bool
+}
+
+// counterKinds holds the gate's code for every counter kind.
+var counterKinds = map[langtable.CounterKind]counterKind{
+	langtable.CounterGoJSON: {
+		build: func(out io.Writer) counter {
+			c := &goJSONCounter{}
+			c.lines = lineReader{out: out, handle: c.handle}
+			return c
+		},
+	},
+	langtable.CounterVSTest: {
+		build: func(out io.Writer) counter {
+			c := &vstestCounter{}
+			c.lines = lineReader{out: out, handle: c.handle}
+			return c
+		},
+		resultsWords:     vstestResultsArgs,
+		ownedResultsWord: vstestOwnedResultsWord,
+		startInvocation:  func(c counter) { c.(*vstestCounter).startInvocation() },
+		readInvocation: func(c counter, dir string, exit int) int {
+			if dir == "" {
+				return exit
+			}
+			if results, read := readTRXResults(dir); read {
+				c.(*vstestCounter).replaceInvocation(results)
+			}
+			return exit
+		},
+		runMessages: func(c counter, tier string) []string {
+			var lines []string
+			for _, message := range c.(*vstestCounter).RunMessages() {
+				lines = append(lines, fmt.Sprintf("gate test: the test results file of %s reports: %s", tier, message))
+			}
+			return lines
+		},
+		namesEmptyInvocation: true,
+	},
+	langtable.CounterPytest: junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil),
+	langtable.CounterVitest: junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}),
+}
+
+// junitCounterKind returns the code of a counter kind that reads the JUnit XML file runner writes.
+// resultsWords and ownedResultsWord are the runner's own words, and shareWords those of a narrowed share.
+func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ownedResultsWord func([]string) string, shareWords []string) counterKind {
+	return counterKind{
+		build:            func(out io.Writer) counter { return newJUnitCounter(runner, out) },
+		resultsWords:     resultsWords,
+		shareWords:       shareWords,
+		ownedResultsWord: ownedResultsWord,
+		readInvocation:   func(c counter, file string, exit int) int { return c.(*junitCounter).readInvocation(file, exit) },
+		runMessages:      func(c counter, tier string) []string { return c.(*junitCounter).RunMessages(tier) },
+	}
+}
+
+// newCounter returns a counter of the counter kind named name, which writes the tier's text output to out.
+// A name that no counter kind lym declares is an error.
+func newCounter(name string, out io.Writer) (counter, error) {
+	kind, declared := langtable.CounterKindNamed(name)
+	if !declared {
+		var names []string
+		for _, kind := range langtable.CounterKinds() {
+			names = append(names, kind.String())
+		}
+		return nil, fmt.Errorf("gate counter %q is no counter kind lym declares; want one of %s", name, strings.Join(names, ", "))
+	}
+	return counterKinds[kind].build(out), nil
+}
+
+// counterKindOf returns the gate's code for the counter kind tier names.
+// A tier whose counter names no declared kind gets the code of no kind, and its run is refused when its counter is built.
+func counterKindOf(tier gateslot.Tier) counterKind {
+	kind, declared := tier.CounterKind()
+	if !declared {
+		return counterKind{}
+	}
+	return counterKinds[kind]
+}
+
+// pytestJUnitArg opens the word that asks pytest for the JUnit XML file the gate reads.
+const pytestJUnitArg = "--junit-xml="
+
+// vitestPassWithNoTests makes vitest pass when it finds no test.
+// A narrowed share whose files the tier's include globs do not match finds none.
+const vitestPassWithNoTests = "--passWithNoTests"
+
+// vitestResultsWords returns the words that ask vitest for the JUnit XML file at file.
+// vitest keeps its console reporter beside it.
+func vitestResultsWords(file string) []string {
+	return []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file}
+}
+
+// pytestOwnedResultsWord returns the first word of args that names pytest's JUnit file, alone or with `=<value>`.
+func pytestOwnedResultsWord(args []string) string {
+	for _, arg := range args {
+		if name, _, _ := splitOptionWord(arg); name == "--junit-xml" || name == "--junitxml" {
+			return arg
+		}
+	}
+	return ""
+}
+
+// vitestOwnedResultsWord returns the first word of args that names an output file of vitest's reporters:
+// `--outputFile`, alone or with `=<value>`, or with a reporter's name after a dot.
+func vitestOwnedResultsWord(args []string) string {
+	for _, arg := range args {
+		if name, _, _ := splitOptionWord(arg); name == "--outputFile" || strings.HasPrefix(name, "--outputFile.") {
+			return arg
+		}
+	}
+	return ""
+}
+
+// vstestOwnedResultsWord returns the first word of args that names the results directory or a trx logger.
+// A call's own copy of either could move the file out of the gate's directory.
+// A logger word keeps its value, as `--logger trx;LogFileName=a.trx`.
+func vstestOwnedResultsWord(args []string) string {
+	for i, arg := range args {
+		name, value, joined := splitOptionWord(arg)
+		switch name {
+		case "--results-directory":
+			return arg
+		case "--logger", "-l":
+			word := arg
+			if !joined && i+1 < len(args) {
+				value, word = args[i+1], arg+" "+args[i+1]
+			}
+			if strings.HasPrefix(strings.ToLower(value), "trx") {
+				return word
+			}
+		}
+	}
+	return ""
+}
+
+// splitOptionWord splits arg at its first `=` or `:` into the option's name and value, and reports whether it held one.
+func splitOptionWord(arg string) (name, value string, joined bool) {
+	if cut := strings.IndexAny(arg, "=:"); cut >= 0 {
+		return arg[:cut], arg[cut+1:], true
+	}
+	return arg, "", false
+}
+
+// resultsArgsRefusal returns the refusal of a call whose own args hold a word the gate owns for the tier numbered number.
+// Only a tier with a results format owns such words, and its counter kind says which.
+// It returns "" for a call that holds none.
+func resultsArgsRefusal(number int, tier gateslot.Tier, args []string) string {
+	kind := counterKindOf(tier)
+	if tier.ResultsFormat() == langtable.ResultsNone || kind.ownedResultsWord == nil {
+		return ""
+	}
+	word := kind.ownedResultsWord(args)
+	if word == "" {
+		return ""
+	}
+	return fmt.Sprintf("gate test: the words after \"--\" hold %s, which the gate sets itself because %s reads its results file; way forward: drop %s from the words after \"--\", then re-run the same command", word, tierName(number), word)
+}
+
+// resultsFileLines returns one line per message the results files of run's counter c tell, naming the run's tier.
+// It returns nil for a counter kind that reads no results file.
+func resultsFileLines(run tierRun, c counter) []string {
+	kind := counterKindOf(run.tier)
+	if kind.runMessages == nil {
+		return nil
+	}
+	return kind.runMessages(c, tierName(run.number))
+}

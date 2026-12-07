@@ -413,7 +413,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	var causes []string
 	if exit != 0 {
 		// A crashed test host fails the run with no failed test, so its results file's message is the only cause.
-		for _, line := range resultsFileLines(counter, tierName(run.number)) {
+		for _, line := range resultsFileLines(run, counter) {
 			logBuffer.WriteString(line + "\n")
 			printLine(request.stderr, line)
 			causes = append(causes, line)
@@ -728,7 +728,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // and the memory guard watches its test binaries, when the request turns it on.
 // A tier with memory_mb runs each command under that cap, and a command that cannot be started under it is a refusal.
 // A kill at that cap, or at the session's cap a tier without one keeps, is among the stops.
-// It refuses a call whose own args hold a results directory or a trx logger, since the gate owns those words.
+// It refuses a call whose own args hold a word that sets the results file, since the gate owns those words.
 // Each invocation's results file is made and read by startInvocationResults and its finish.
 // After each passing invocation it hands notice the line of noTestNotice, when that line is not empty.
 // It returns that exit code, the commands it rendered, what the guards stopped,
@@ -793,7 +793,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 // and a refusal when the command could not be run at all.
 // After a passing command it hands notice the line of noTestNotice, when that line is not empty.
 func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir string, counter counter, guards gaterun.Guards, request testRequest, notice func(string)) (command string, exit int, stops gaterun.Stops, refusal string) {
-	results, args := startInvocationResults(run, counter)
+	results, args := startInvocationResults(run, counter, inv.share)
 	command, err := renderTierCommand(step.number, step.tier, step.targets, step.testTargets, inv.terms, "", args)
 	if err != nil {
 		results.discard()
@@ -829,7 +829,7 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 	return command, 0, gaterun.Stops{}, ""
 }
 
-// noTestNotice returns the line of a passing `vstest` invocation whose output reported no test, or "" for any other.
+// noTestNotice returns the line of a passing invocation of a kind that names one with no test, or "" for any other.
 // discovered is the number of tests the invocation's output reported, and dir is its run directory.
 // A test project that sets IsTestProject false unless an MSBuild property is passed builds and exits 0 this way,
 // so the line names the project, the class filter the scope gave it, and how to run its tests by hand.
@@ -838,7 +838,7 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 // The hand run is offered only while the hub's `gate.refuse_raw` does not list `dotnet test`.
 // A run whose args carry a test filter gets the line of filteredNoTestNotice instead.
 func noTestNotice(run tierRun, inv invocation, dir string, discovered int) string {
-	if run.tier.Counter != counterVSTest || discovered > 0 {
+	if !counterKindOf(run.tier).namesEmptyInvocation || discovered > 0 {
 		return ""
 	}
 	project := dir

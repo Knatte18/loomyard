@@ -29,11 +29,12 @@ const (
 	BarInheritedSlot
 	// BarCopies says the call runs copies of its tiers.
 	BarCopies
-	// BarResultsFile says a vstest tier asks for a results file, which the farm would keep.
+	// BarResultsFile says a tier asks for a results file of a kind the farm would keep.
 	BarResultsFile
-	// BarCountedInvocations says a vstest tier runs more than one invocation, whose outputs the farm counts together.
+	// BarCountedInvocations says a tier runs more than one invocation, whose outputs its counter counts apart.
+	// The farm sends those outputs back as one.
 	BarCountedInvocations
-	// BarResultsInvocations says a tier with a JUnit results file runs more than one invocation, and one file holds one run.
+	// BarResultsInvocations says a tier with a results file runs more than one invocation, and one file holds one run.
 	BarResultsInvocations
 	// BarBuildOnly says the run is the shared build alone, since its scope selected no test.
 	BarBuildOnly
@@ -65,12 +66,14 @@ type RunFacts struct {
 	Inherited bool
 	// Copies says the call runs copies of its tiers.
 	Copies bool
-	// VSTest says the tier counts its tests with the vstest counter.
-	VSTest bool
 	// ResultsFile says the tier asks for a results file of any kind.
 	ResultsFile bool
-	// JUnitResults says the tier asks for a JUnit results file.
-	JUnitResults bool
+	// CountsPerInvocation says the tier's counter kind counts each invocation's output apart.
+	CountsPerInvocation bool
+	// ResultsFileStaysLocal says the tier's counter kind reads a results file the farm does not send back.
+	ResultsFileStaysLocal bool
+	// OneInvocationPerResultsFile says the tier's counter kind reads a results file that holds one invocation.
+	OneInvocationPerResultsFile bool
 	// Invocations is the number of invocations the run has.
 	Invocations int
 	// BuildOnly says the run builds only, since its scope selected no test.
@@ -112,11 +115,11 @@ func RunBar(facts RunFacts) Bar {
 		return BarInheritedSlot
 	case facts.Copies:
 		return BarCopies
-	case facts.VSTest && facts.ResultsFile:
+	case facts.ResultsFileStaysLocal && facts.ResultsFile:
 		return BarResultsFile
-	case facts.VSTest && facts.Invocations > 1:
+	case facts.CountsPerInvocation && facts.Invocations > 1:
 		return BarCountedInvocations
-	case facts.JUnitResults && facts.Invocations > 1:
+	case facts.OneInvocationPerResultsFile && facts.ResultsFile && facts.Invocations > 1:
 		return BarResultsInvocations
 	case facts.BuildOnly:
 		return BarBuildOnly
