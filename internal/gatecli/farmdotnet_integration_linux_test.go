@@ -1,4 +1,4 @@
-// farmdotnet_integration_linux_test.go runs a vstest tier of a C# fixture on a farm, and on this machine to compare.
+// farmdotnet_integration_linux_test.go runs a vstest tier of a C# fixture on a farm.
 // The fixture's own NuGet packages come from the folder feed under testdata/nugetfeed,
 // and its test packages from this machine's global packages folder.
 
@@ -163,6 +163,7 @@ type dotnetFarmRig struct {
 	// restore restores the fixture from the feed and the test packages into hubCache, which writes its lock files.
 	restore func(t *testing.T)
 	// gate runs tier0 with args, wants it to exit with want, and returns its output and the hub's latest run record.
+	// The record is the zero one while the hub holds none, as after a call refused before any run.
 	gate func(t *testing.T, want int, args ...string) (string, gateslot.RunRecord)
 }
 
@@ -208,8 +209,11 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 			if err != nil || code != want {
 				t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d; the run records are %+v", args, code, err, out, want, rig.records(t))
 			}
-			records := rig.records(t)
-			return out, records[len(records)-1]
+			var latest gateslot.RunRecord
+			if records := rig.records(t); len(records) > 0 {
+				latest = records[len(records)-1]
+			}
+			return out, latest
 		},
 	}
 }
@@ -245,25 +249,28 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 	rig := newDotnetFarmRig(t)
 	// The test reads what the farm lacks, which packages another server's run left in shared caches would hide.
 	rig.ownCaches = true
-	hubCache, restore, gate := rig.hubCache, rig.restore, rig.gate
-	restore(t)
-	_, local := gate(t, 0)
-	if local.Host != "" || local.Passed != 2 || local.Failed != 0 {
-		t.Fatalf("local record = %+v; want both tests passed on this machine", local)
-	}
+	rig.restore(t)
 	rig.startFarm(t)
 	rig.awaitProvisioned(t)
 	farmHost := []string{"--host", beamsetting.GateHostFarm}
 
 	// The subtests share the rig's one farm and run in order.
 	t.Run("APackageThisMachineLacksFailsTheRunNamingIt", func(t *testing.T) {
-		if err := os.RemoveAll(filepath.Join(hubCache, "fixture.words")); err != nil {
+		words := filepath.Join(rig.hubCache, "fixture.words")
+		aside := filepath.Join(t.TempDir(), "fixture.words")
+		if err := os.Rename(words, aside); err != nil {
 			t.Fatal(err)
 		}
+		// Registered after TempDir, so the package is back in place for the next subtest before its copy is removed.
+		t.Cleanup(func() {
+			if err := os.Rename(aside, words); err != nil {
+				t.Errorf("put the package back: %v", err)
+			}
+		})
 
 		recorded := len(rig.records(t))
 
-		out, _ := gate(t, 1, farmHost...)
+		out, _ := rig.gate(t, 1, farmHost...)
 
 		for _, want := range []string{
 			"lacks Fixture.Words@1.0.0; way forward: run `dotnet restore` in the worktree",
@@ -282,8 +289,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		}
 	})
 
-	t.Run("TheFarmGetsWhatItLacksOnceAndMatchesTheLocalRun", func(t *testing.T) {
-		restore(t)
+	t.Run("TheFarmGetsWhatItLacksOnceAndPassesBothTests", func(t *testing.T) {
 		// A restore's obj directories name the packages too; without them the lock files alone name what is sent.
 		for _, project := range []string{"Library", "Library.Tests"} {
 			if err := os.RemoveAll(filepath.Join(rig.prime, farmDotnetDir, project, "obj")); err != nil {
@@ -292,7 +298,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		}
 
 		for run, wantSent := range [][]string{farmDotnetPackages, nil} {
-			out, record := gate(t, 0, farmHost...)
+			out, record := rig.gate(t, 0, farmHost...)
 
 			if record.Host != rig.machine {
 				t.Errorf("run %d went to %q; want the farm %s; the gate call printed:\n%s", run+1, record.Host, rig.machine, out)
@@ -300,9 +306,10 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 			if got := lowerSorted(record.SentDependencies); !slices.Equal(got, wantSent) {
 				t.Errorf("run %d sent %q; want %q", run+1, got, wantSent)
 			}
-			if record.Command != local.Command || record.RunDir != local.RunDir || record.Discovered != local.Discovered ||
-				record.Passed != local.Passed || record.Failed != local.Failed || !slices.Equal(record.Failures, local.Failures) {
-				t.Errorf("run %d record on the farm = %+v; want the results of the local %+v", run+1, record, local)
+			if record.Outcome != "passed" || record.Command != "dotnet test '"+farmDotnetTestProject+"'" ||
+				record.RunDir != filepath.Join(rig.prime, farmDotnetDir) ||
+				record.Discovered != 2 || record.Passed != 2 || record.Failed != 0 || len(record.Failures) != 0 {
+				t.Errorf("run %d record on the farm = %+v; want both tests passed; the gate call printed:\n%s", run+1, record, out)
 			}
 		}
 		// The farm's restore names no source it can reach, so its global packages folder holds what it was sent alone.

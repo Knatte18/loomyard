@@ -126,6 +126,9 @@ type farmRig struct {
 	// ownCaches keeps the caches of the rig's farm servers unshared in their RAM roots.
 	// A test that reads what a farm with empty caches lacks sets it.
 	ownCaches bool
+	// serverUmask, when set, is the umask in octal the rig's farm servers start under.
+	// The test process keeps its own.
+	serverUmask string
 	// listenerEnv holds environment entries the listener a pairing starts runs with, beside the pairing's own.
 	listenerEnv []string
 }
@@ -259,6 +262,10 @@ func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, f
 		[]string{binary, "serve", "-test-root", testRoot, "-test-backoff", farmTestWait},
 		sharedFarmFlags(t, r.ownCaches), farmkit.ProbeFlags(t), flags,
 	)
+	if r.serverUmask != "" {
+		// The shell sets the umask and execs the server in its place, so the server keeps the pid StartFarm returns.
+		argv = slices.Concat([]string{"/bin/sh", "-c", "umask " + r.serverUmask + ` && exec "$0" "$@"`}, argv)
+	}
 	return lymbin.StartFarm(t, argv, pairing, stderr)
 }
 

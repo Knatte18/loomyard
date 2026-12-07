@@ -3,7 +3,6 @@
 package gatecli
 
 import (
-	"syscall"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
@@ -11,17 +10,18 @@ import (
 )
 
 // TestFarmRunOfADotnetFixtureUnderUmask077PassesItsTests runs the fixture's tier on a farm started under umask 077.
-// The farm process keeps the umask of the test process that starts it, so the umask belongs to the process:
-// this test does not run in parallel, and a parallel test of the package waits until it ends.
+// A farm server started over SSH inherits that umask from its start program,
+// and the .NET toolchain it keeps must still run.
+// Only the farm server starts under the umask, so the test process keeps its own and the test runs in parallel.
 // A test farm runs commands as the test's own uid, so the test pins that the run passes under the umask.
 //
 //lym:only upkeep
 func TestFarmRunOfADotnetFixtureUnderUmask077PassesItsTests(t *testing.T) {
 	tiergate.Require(t, 2)
+	t.Parallel()
 	rig := newDotnetFarmRig(t)
+	rig.serverUmask = "077"
 	rig.restore(t)
-	previous := syscall.Umask(0o077)
-	t.Cleanup(func() { syscall.Umask(previous) })
 	rig.startFarm(t)
 	rig.awaitProvisioned(t)
 

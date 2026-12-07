@@ -21,7 +21,12 @@ outcome: >-
   and `internal/boardcli`'s tier1 `TestBoardServeScenario`, whose serve step waited out the server's lock wait, into a tier0 test and one tier1 test;
   `internal/gatecli`'s farm decisions were moved to `internal/farmcore` and tested at tier0, and its farm integration tests share one live farm;
   its non-farm decisions were moved to `internal/gatecore` and tested at tier0, and its non-farm integration tests run as flows over shared hubs (`ts-gatecli-nonfarm`),
-  but its tier1 and tier2 package times stay within the spread of a shared host and above their 20 s and 30 s targets, as its farm tests take most of them;
+  but its tier1 and tier2 package times stayed within the spread of a shared host and above their 20 s and 30 s targets, as its farm tests take most of them;
+  its farm integration tests were then cut (`ts-gatecli-farm`): a farm attempt's end is decided in `internal/farmcore`,
+  the live rows that only provoked one end are gone but for the one that pins how the results file facts are derived, the .NET farm test runs no local comparison,
+  and the umask 077 farm test no longer runs alone ahead of the package;
+  its tier1 wall went from 43.5 and 41.1 s to 37.2 and 34.6 s, and its tier2 wall from 56.5 and 50.7 s to 36.7 and 38.5 s,
+  the 36.7 s a call whose .NET farm run crashed the CLR and ran again on this machine, so both stay above their targets;
   no other ranked package has been acted on yet.
 ```
 

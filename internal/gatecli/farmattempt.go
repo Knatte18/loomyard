@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
@@ -622,23 +623,26 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 
 	var noVerdict string
-	switch {
-	case finished && result.LowFreeSpace:
+	switch farmcore.AttemptEndOf(farmcore.AttemptFacts{
+		Finished: finished, LowFreeSpace: result.LowFreeSpace, Refused: result.Refusal != "",
+		ResultsFile: results != nil, ResultsWhole: resultsWhole,
+		DeadlinePassed: expired, Cancelled: ctx.Err() != nil, Failed: err != nil,
+	}) {
+	case farmcore.EndVerdict:
+	case farmcore.EndLowFreeSpace:
 		noVerdict = "the farm ran short of free space during the run"
-	case finished && result.Refusal != "":
+	case farmcore.EndRefused:
 		noVerdict = "the farm could not run it: " + result.Refusal
-	case finished:
-	case expired:
-		noVerdict = fmt.Sprintf("the farm sent no result within %s of the tree", allowance)
-	case ctx.Err() != nil:
-		noVerdict = "the call was cancelled"
-	case err != nil:
-		return tierResult{fallback: err.Error()}
-	default:
-		noVerdict = "the farm run ended with no result"
-	}
-	if finished && noVerdict == "" && results != nil && !resultsWhole {
+	case farmcore.EndNoResultsFile:
 		noVerdict = fmt.Sprintf("the farm sent back no JUnit XML file of at most %d MiB", farmwire.MaxResultsFileBytes>>20)
+	case farmcore.EndDeadline:
+		noVerdict = fmt.Sprintf("the farm sent no result within %s of the tree", allowance)
+	case farmcore.EndCancelled:
+		noVerdict = "the call was cancelled"
+	case farmcore.EndFallback:
+		return tierResult{fallback: err.Error()}
+	case farmcore.EndNoResult:
+		noVerdict = "the farm run ended with no result"
 	}
 
 	var farm tierResult

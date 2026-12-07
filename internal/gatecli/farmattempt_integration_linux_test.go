@@ -14,10 +14,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -164,82 +162,6 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 // onFarm returns a shell piece that runs then on the farm alone, whose runs lie under the rig's test root.
 func (r *farmRig) onFarm(then string) string {
 	return fmt.Sprintf(`case "$PWD" in %s/*) %s ;; esac`, r.testRoot, then)
-}
-
-// shrinkRAMRootSource is a program that leaves the RAM root named by its first argument short of free space for a while.
-const shrinkRAMRootSource = `package main
-
-import (
-	"os"
-	"strconv"
-	"syscall"
-	"time"
-)
-
-func main() {
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(os.Args[1], &stat); err != nil {
-		panic(err)
-	}
-	resize := func(size string) {
-		if err := syscall.Mount("tmpfs", os.Args[1], "tmpfs", syscall.MS_REMOUNT, "size="+size); err != nil {
-			panic(err)
-		}
-	}
-	// 64 MB stay free, under the 256 MB the farm flags a run at.
-	resize(strconv.FormatUint((stat.Blocks-stat.Bfree)*uint64(stat.Bsize)+64<<20, 10))
-	// The farm reads the free space once a second.
-	time.Sleep(3 * time.Second)
-	resize("16g")
-}
-`
-
-// shrinkRAMRoot returns a shell piece that holds a run on the farm while the test shrinks the farm's RAM root.
-// The RAM root is short of free space for a while.
-// The test remounts it from the server's own user and mount namespaces, which hold the capabilities the remount needs.
-func (r *farmRig) shrinkRAMRoot(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	source := filepath.Join(dir, "main.go")
-	if err := os.WriteFile(source, []byte(shrinkRAMRootSource), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	program := filepath.Join(dir, "shrink")
-	if out, err := exec.Command("go", "build", "-o", program, source).CombinedOutput(); err != nil {
-		t.Fatalf("build the shrink program: %v\n%s", err, out)
-	}
-	reached, resume := filepath.Join(dir, "reached"), filepath.Join(dir, "resume")
-	stop, done := make(chan struct{}), make(chan struct{})
-	t.Cleanup(func() {
-		close(stop)
-		<-done
-	})
-	pid := strconv.Itoa(r.server.Process.Pid)
-	go func() {
-		defer close(done)
-		// The run is released whatever happens here.
-		defer func() {
-			if err := os.WriteFile(resume, nil, 0o644); err != nil {
-				t.Errorf("write the resume marker: %v", err)
-			}
-		}()
-		for {
-			if _, err := os.Stat(reached); err == nil {
-				break
-			}
-			select {
-			case <-stop:
-				return
-			case <-time.After(20 * time.Millisecond):
-			}
-		}
-		out, err := exec.Command("nsenter", "--target", pid, "--user", "--mount", "--preserve-credentials", "--keep-caps",
-			program, r.ramRoot).CombinedOutput()
-		if err != nil {
-			t.Errorf("shrink the RAM root from the server's namespaces: %v\n%s", err, out)
-		}
-	}()
-	return r.onFarm(fmt.Sprintf(": > '%s'; until [ -e '%s' ]; do sleep 0.1; done", reached, resume))
 }
 
 // makeUnreadable writes a file into the worktree that nothing can read, so the worktree cannot be sent.
@@ -507,11 +429,6 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 					t.Errorf("record = %+v; want a toolchain crash with no test count and no launches", record)
 				}
 			},
-		},
-		{
-			name:    "a farm refusal is no verdict",
-			prepare: func(_ *testing.T, c *attemptCase) { c.run.invocations[0].dir = "absent" },
-			check:   noVerdict("could not start the shell"),
 		},
 		{
 			name: "a run past the caller's deadline is no verdict",

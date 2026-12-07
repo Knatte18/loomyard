@@ -189,7 +189,8 @@ It holds the loom verbs' decisions as functions from plain facts; the verb that 
 
 Imports only the standard library and does no I/O.
 It holds the hub side's gate farm decisions as functions from plain facts: a tier run's placement bar,
-the listener's and the farm server's starts, the listen verb's refusals and the listener's drain.
+the listener's and the farm server's starts, the listen verb's refusals, the listener's drain
+and what a farm attempt's end makes of its tier run.
 `internal/gatecli` reads the hub, hands the facts in and renders the result.
 
 ## `internal/gatecore`

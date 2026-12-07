@@ -200,11 +200,6 @@ func fallbackCases() []fallbackCase {
 			wantPlacements: []wantPlacement{{"local", "no farm is connected"}},
 		},
 		{
-			name: "low free space", piece: func(t *testing.T, rig *farmRig) string { return rig.shrinkRAMRoot(t) },
-			wantLine: "had no verdict on the farm; running it once more", wantLocal: 1, wantRecords: []string{gateslot.OutcomeNoVerdict, "passed"},
-			wantPlacements: []wantPlacement{farmed, {"local", "had no verdict on the farm"}},
-		},
-		{
 			name: "a runner crash, and a second one locally", piece: func(*testing.T, *farmRig) string { return "exit 134" },
 			wantLine: "crashed its test runner on the farm", wantLocal: 1, wantRecords: []string{"failed", "failed"}, wantCrash: "SIGABRT",
 			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}},
