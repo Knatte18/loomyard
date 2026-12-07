@@ -8,7 +8,8 @@ status: open
 outcome: >-
   open; `internal/gatecli`'s shared farm flows now run on two farms side by side,
   and its bound on heavy process trees serves tests in order and weighs a tree by whether it builds
-  (`gatecli-speed-rest`); nothing has yet acted on `internal/loomcli`'s tier1.
+  (`gatecli-speed-rest`); `internal/loomcli`'s tier1 waits were cut and its longest flows split
+  (`83b144d63`, `loomcli-tier1-speed`), still above its target, as measured in loomcli-tier1-remeasure-2026-12-07.
 ```
 
 What the test-speed changes that followed [test-time-remeasure-2026-12-06](../test-time-remeasure-2026-12-06/report.md) gained,
