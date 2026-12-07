@@ -133,13 +133,17 @@
 // It is the one test for the checks that read Go source or Go toolchain semantics.
 // Those checks leave plans of every other kind alone.
 // Plan.ResignsMembers is true under a row of the csharp plan kind, whose re-signed members get minted glyphs.
+// Plan.ParseMintedID parses such a minted id in the alphabet the plan's kind mints it in.
 // A plan of the python kind runs no check of its own; its kind seeds a Python test scoper from its cards.
 // A plan of the none kind runs no glyph check, and the files its cards name by path seed a C# or Python test scoper.
 //
 // plan-language-mismatch refuses a plan whose Targets name only files of another row with a glyph alphabet;
 // a member glyph, a `plan:` handle or an extensionless self glyph lifts the refusal.
-// Under csharp, rename-namespace-pair refuses a Rename pair of two self glyphs.
+// Some plan kinds, such as csharp, read a slash-free self glyph as a unit that names no path.
+// Under such a kind, rename-namespace-pair refuses a Rename pair of two self glyphs.
 // It does so when the slash-free old side names nothing on disk.
+// glyph-malformed's hint names every other row whose glyph alphabet parses the malformed entry.
+// No code in this package outside the plan kind registry names one of quarry's glyph alphabets other than Go.
 // rename-leaves-test refuses a symbol Rename pair while a card lists a test named after the symbol under Edit;
 // that card has no Rename pair of its own.
 package planparser

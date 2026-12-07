@@ -298,7 +298,7 @@ func TargetHolds(plan *Plan, target, member, file string) bool {
 	}
 	memberGlyph, err := ParseRef(plan, member)
 	if err != nil {
-		memberGlyph, err = ParseMintedCSharpID(member)
+		memberGlyph, err = plan.ParseMintedID(member)
 	}
 	targetGlyph, targetErr := ParseRef(plan, body)
 	if err != nil || targetErr != nil || memberGlyph.IsSelf() {

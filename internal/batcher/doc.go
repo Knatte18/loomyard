@@ -119,9 +119,9 @@
 // A card's targets are its Create, Edit and Delete refs and the new side of each Rename pair;
 // its covers are the old side of each Rename pair and its Delete refs;
 // and planparser.RefCovers decides when a cover covers a target.
-// A card that names a C# member an earlier card re-signs also starts a new batch, in addition to the cover rule.
-// An earlier card re-signs a C# member with an Edit arrow whose target parses as a C# glyph,
-// and the naming card names it with that target's exact string among its Targets or Uses.
+// A card that names a member an earlier card re-signs also starts a new batch, in addition to the cover rule.
+// An earlier card re-signs a member with an Edit arrow under a plan whose language row re-signs members,
+// and the naming card names it with that arrow's target's exact string among its Targets or Uses.
 // The re-sign is rewritten to the member's minted id only once its batch is recorded.
 // The naming card therefore cannot share the batch.
 // The rules only add boundaries: they never merge batches, reorder cards or move a card across a dependency,

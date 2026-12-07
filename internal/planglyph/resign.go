@@ -79,8 +79,8 @@ func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 			})
 			continue
 		}
-		if !codeOf(a.target.Lang).resignAccepted(a.target, res) {
-			findings = append(findings, resignHeadMismatch(a.card, a.target, a.head, res))
+		if !codeOf(a.target.Lang).resignAccepted(plan, a.target, res) {
+			findings = append(findings, resignHeadMismatch(plan, a.card, a.target, a.head, res))
 			continue
 		}
 		names = append(names, resignName{card: a.card, target: a.target, head: a.head, id: res.ID})
@@ -88,13 +88,14 @@ func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 	return names, findings, nil
 }
 
-// csharpResignAccepted reports whether res names the C# member target re-signs:
-// the minted id is target's apart from the parameter list, with both written with parentheses or both without.
-func csharpResignAccepted(target glyph.Glyph, res quarry.NameResult) bool {
+// csharpResignAccepted reports whether res names the C# member target re-signs.
+// It does when the minted id, parsed by plan's kind, is target's apart from the parameter list.
+// Both must be written with parentheses or both without.
+func csharpResignAccepted(plan *planparser.Plan, target glyph.Glyph, res quarry.NameResult) bool {
 	if res.Error != "" {
 		return false
 	}
-	minted, err := planparser.ParseMintedCSharpID(res.ID)
+	minted, err := plan.ParseMintedID(res.ID)
 	return err == nil && sameMemberIgnoringParams(target, minted) && (minted.Params == nil) == (target.Params == nil)
 }
 
@@ -105,12 +106,12 @@ func sameMemberIgnoringParams(a, b glyph.Glyph) bool {
 
 // resignHeadMismatch is the blocking resign-head-mismatch finding for a re-sign arrow whose head quarry.Name could not name, or named as a member other than the arrow's own glyph.
 // Its detail names the way forward for the arrow's language and for how the head failed.
-func resignHeadMismatch(card string, target glyph.Glyph, head string, res quarry.NameResult) Finding {
+func resignHeadMismatch(plan *planparser.Plan, card string, target glyph.Glyph, head string, res quarry.NameResult) Finding {
 	answer := fmt.Sprintf("answered %q", res.ID)
 	if res.Error != "" {
 		answer = fmt.Sprintf("failed: %s (%s)", res.Error, res.Reason)
 	}
-	way := codeOf(target.Lang).resignWay(target, head, res)
+	way := codeOf(target.Lang).resignWay(plan, target, head, res)
 	return Finding{
 		Check:    "resign-head-mismatch",
 		Card:     card,
@@ -121,7 +122,8 @@ func resignHeadMismatch(card string, target glyph.Glyph, head string, res quarry
 }
 
 // csharpResignWay is the way forward for a C# re-sign head that res shows is not accepted.
-func csharpResignWay(target glyph.Glyph, head string, res quarry.NameResult) string {
+// plan's kind parses the minted id.
+func csharpResignWay(plan *planparser.Plan, target glyph.Glyph, head string, res quarry.NameResult) string {
 	if res.Error != "" {
 		way := "correct the head to one quarry names under the owner chain"
 		if res.Reason == quarry.NameReasonInvalidContainer {
@@ -129,7 +131,7 @@ func csharpResignWay(target glyph.Glyph, head string, res quarry.NameResult) str
 		}
 		return way
 	}
-	if minted, err := planparser.ParseMintedCSharpID(res.ID); err == nil && sameMemberIgnoringParams(target, minted) {
+	if minted, err := plan.ParseMintedID(res.ID); err == nil && sameMemberIgnoringParams(target, minted) {
 		return "keep the member's parameter list in the head, or change the member's kind through a Delete and a Create"
 	}
 	return "use a Rename pair for a name change, or write a head that declares the member"

@@ -28,9 +28,10 @@ type alphabetCode struct {
 	// interfaceMethod reports whether s is an interface method, whose own spec no head can re-sign.
 	interfaceMethod func(s quarry.Symbol) bool
 	// resignAccepted reports whether res, quarry's name for a re-sign head, names the member target re-signs.
-	resignAccepted func(target glyph.Glyph, res quarry.NameResult) bool
+	// plan is the plan holding the arrow, whose kind parses a minted id.
+	resignAccepted func(plan *planparser.Plan, target glyph.Glyph, res quarry.NameResult) bool
 	// resignWay is the way forward for a re-sign head on target that res shows is not accepted.
-	resignWay func(target glyph.Glyph, head string, res quarry.NameResult) string
+	resignWay func(plan *planparser.Plan, target glyph.Glyph, head string, res quarry.NameResult) string
 	// nameFailureWay is the way forward a handle-name-failed finding on handle adds, for a head res failed to name.
 	// Empty adds none.
 	nameFailureWay func(plan *planparser.Plan, handle, head string, res quarry.NameResult) string
@@ -118,17 +119,17 @@ func noInterfaceMethod(quarry.Symbol) bool {
 
 // resignNamesTarget reports whether res names target itself.
 // It serves an alphabet whose member id holds no parameter list a re-sign could change.
-func resignNamesTarget(target glyph.Glyph, res quarry.NameResult) bool {
+func resignNamesTarget(_ *planparser.Plan, target glyph.Glyph, res quarry.NameResult) bool {
 	return res.Error == "" && res.ID == target.String()
 }
 
 // goResignWay is the way forward for a Go re-sign head that does not name its member.
-func goResignWay(glyph.Glyph, string, quarry.NameResult) string {
+func goResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) string {
 	return "write the member's new declaration head, receiver included for a method"
 }
 
 // pythonResignWay is the way forward for a Python re-sign head that does not name its member.
-func pythonResignWay(glyph.Glyph, string, quarry.NameResult) string {
+func pythonResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) string {
 	return "write the member's new def or class line, without its class, which the member's glyph supplies"
 }
 

@@ -1,6 +1,6 @@
 # PATTERN-language-table
 
-Choosing behaviour by a hub's language: only `langtable`'s rows, from its one shipped file; code only behind a kind a row names, one registry per concern, each covering every kind its concern declares.
+Choosing behaviour by a hub's language: only `langtable`'s rows, from its one shipped file; code only behind a kind a row names, one registry per concern, each covering every kind its concern declares; no row's file-name literal or named glyph alphabet elsewhere.
 
 ## The table
 
@@ -50,3 +50,17 @@ Rule: A row's file-name facts are spelled only in the table and in the code behi
   the packages that implement a scope kind, `internal/testkit/`, and lym's own Go tooling that runs only on lym's own repository;
   `internal/langtable` spells its facts only in its YAML file, so it needs no entry.
 - A site outside the set reads the rows instead, or moves behind a kind a row names.
+
+## Glyph alphabets
+
+Rule: A branch on one of quarry's named glyph alphabets other than Go sits only in the alphabet registry or a plan kind's code.
+
+- A tier0 scan in `internal/planglyph` fails on a reference to one of quarry's alphabet constants other than Go's,
+  in a non-test Go file under `internal/` or `cmd/`.
+- Its exempt set, each entry listed by path in the test, is `internal/planglyph/alphabet.go`
+  and the files that implement a plan kind.
+- The scan fails when an alphabet a row names, other than Go, is missing from its list of scanned constants.
+- A site outside the set reads the rows, as the `glyph-malformed` hint does, or asks the plan's kind,
+  as a parse of a quarry-minted id does.
+- Bound: the Go alphabet constant stays unscanned, since quarry spells every path in the Go unit alphabet whatever the language;
+  review, not the scan, catches a Go-only branch keyed on it.

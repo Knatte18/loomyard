@@ -520,12 +520,13 @@ func checkDirectoryTarget(plan *Plan) []ValidationError {
 // A Targets or Uses entry that contains "#" but fails to parse as a glyph is a hard finding.
 // Without this check, the plan would validate clean while carrying a target that no execution engine can act on,
 // and the defect would surface only deep in a batch's done check, not at the plan gate.
-// Under a go plan, an entry that the C# alphabet accepts gets a hint to set `language: csharp`.
+// An entry that another row's glyph alphabet accepts gets a hint naming each such row's `language:` value.
 // The check is skipped when the plan's language does not enable the glyph alphabet, unrecognized languages included.
 func checkGlyphMalformed(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
-	if _, ok := planLanguage(plan); !ok {
+	own, ok := planLanguage(plan)
+	if !ok {
 		return findings
 	}
 
@@ -540,9 +541,7 @@ func checkGlyphMalformed(plan *Plan) []ValidationError {
 						"card %d entry %q looks like a glyph (contains \"#\") but fails to parse: %v",
 						c.Number, t, err,
 					)
-					if _, csharpErr := glyph.Parse(glyph.CSharp, t); csharpErr == nil && plan.GoToolchain() {
-						detail += "; it is a C# glyph, so set the plan's `language: csharp`"
-					}
+					detail += otherAlphabetsHint(plan, own, t)
 					findings = append(findings, ValidationError{
 						Check:  "glyph-malformed",
 						Card:   cardID(c),
@@ -1377,17 +1376,18 @@ func checkPartSpotTarget(plan *Plan) []ValidationError {
 }
 
 // checkRenameNamespacePair implements rename-namespace-pair.
-// Under csharp, a Rename pair of two self glyphs is refused when its old side is slash-free and names nothing on disk.
-// Under csharp such a pair is a file pair that runs `git mv`,
+// It runs under a plan kind whose slash-free self glyph names a unit, such as a namespace, rather than a disk path.
+// There a Rename pair of two self glyphs is refused when its old side is slash-free and names nothing on disk.
+// Such a pair is a file pair that runs `git mv`,
 // so a namespace pair such as `Glyphchain.Sharp# -> Glyphchain.Core#` would move a path that does not exist.
-// A slash-free self glyph maps to no disk path under csharp, so the old side is read as a path entry instead.
+// The old side is read as a path entry instead, since its self glyph maps to no disk path.
 // The check asks the disk rather than the file extension, since a dotted namespace also has an extension.
 // A path that an earlier card creates or renames into is not reported.
 // Dispatch validation drops a finding against a done card, so a pair whose `git mv` has landed is not rechecked.
-// Under go, path-missing covers the same pair, so this check stays silent there.
+// Under any other kind, path-missing covers the same pair, so this check stays silent there.
 func checkRenameNamespacePair(plan *Plan, worktreeRoot string) []ValidationError {
 	var findings []ValidationError
-	if lang, ok := planLanguage(plan); !ok || lang != glyph.CSharp {
+	if !plan.kind().slashFreeSelfNamesNoPath {
 		return findings
 	}
 
@@ -1406,8 +1406,8 @@ func checkRenameNamespacePair(plan *Plan, worktreeRoot string) []ValidationError
 				Card:  cardID(c),
 				Ref:   pair.Old,
 				Detail: fmt.Sprintf(
-					"card %d Rename pair %q -> %q names no path on disk, and under csharp a pair of two self glyphs is a file pair that runs `git mv`, so a namespace cannot be renamed this way; rename the namespace through Edit cards on the files that declare it and the files that refer to it; when the old side is meant as a root file, correct it to a file that exists; or, when a later card creates the old side, move the pair to a card after it",
-					c.Number, pair.Old, pair.New,
+					"card %d Rename pair %q -> %q names no path on disk, and under `language: %s` a pair of two self glyphs is a file pair that runs `git mv`, so a namespace cannot be renamed this way; rename the namespace through Edit cards on the files that declare it and the files that refer to it; when the old side is meant as a root file, correct it to a file that exists; or, when a later card creates the old side, move the pair to a card after it",
+					c.Number, pair.Old, pair.New, plan.Language,
 				),
 			})
 		}

@@ -44,7 +44,7 @@ const unplaced = -1
 // both target one ref;
 // it holds a Delete or Rename group;
 // it covers one of the earlier card's targets;
-// or it names a C# member the earlier card re-signs.
+// or it names a member the earlier card re-signs.
 // Two equal refs are shared.
 // So are two members when one's chain holds the other's.
 // So is a member with a file or package ref that covers it.
@@ -53,7 +53,7 @@ const unplaced = -1
 //
 // The result holds every input card exactly once.
 // No card lands in an earlier batch than a card it depends on,
-// and a card never shares a batch with one it covers or whose C# re-sign it names.
+// and a card never shares a batch with one it covers or whose re-sign it names.
 // Cards inside a batch keep plan order, so each dependency precedes its dependant.
 // Batches come in the order they were formed.
 // The k-th batch is the fork at position before + k, priced with base.
@@ -206,7 +206,7 @@ func buildCardGraph(plan *planparser.Plan, cards []planparser.Card) cardGraph {
 	}
 	for i, earlier := range cards {
 		targets := cardTargets(earlier)
-		resigned := csharpResignTargets(plan, earlier)
+		resigned := resignTargets(plan, earlier)
 		for j := i + 1; j < len(cards); j++ {
 			conflict := conflictsWithEarlier(plan, cards[j], targets, resigned)
 			// The plan's delete-order check lets an earlier card still reference what a later one removes.

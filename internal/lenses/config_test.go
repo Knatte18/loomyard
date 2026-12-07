@@ -491,6 +491,11 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 			}
 		}
 	}
+	for _, want := range []string{"go", "csharp", "python", "typescript"} {
+		if _, ok := lensSets()[want]; !ok {
+			t.Errorf("lensSets() lacks the %s layer", want)
+		}
+	}
 	for layerName, document := range lensSets() {
 		t.Run("layer "+layerName, func(t *testing.T) {
 			var raw map[string]any

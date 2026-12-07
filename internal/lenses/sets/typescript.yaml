@@ -1,0 +1,42 @@
+# typescript.yaml — the TypeScript language layer of lenses.yaml, picked with lens_set: typescript.
+# Its lenses replace the base's by name.
+
+lenses:
+  error-handling: |
+    Focus on how failures are handled in TypeScript: promises neither awaited
+    nor given a rejection handler, catch blocks that swallow the error or read
+    it as a known type without narrowing unknown, null and undefined passed on
+    unchecked or silenced with the non-null assertion !, errors thrown as
+    strings or plain objects, and failure paths that leave state inconsistent.
+    Report anything else you notice too — emphasis, never exclusion.
+  test-gaps: |
+    Focus on test coverage in the vitest style, kept to few broad tests: a
+    behavior that broke before or guards something critical (a break that
+    lands wrong code, loses data, or corrupts a record or run state) with no
+    test that would catch its break, narrow tests one test.each table could
+    hold, async code tested without awaiting the result, mocks and timers left
+    installed between tests, and assertions weak enough to pass even if the
+    code under test regressed. A missing test for any other single case, branch
+    or edge is no finding. Report anything else you notice too — emphasis,
+    never exclusion.
+  performance: |
+    Focus on runtime performance: independent awaits run one after another
+    where Promise.all runs them together, quadratic work over growing arrays
+    such as includes or find inside a loop, arrays and objects copied by spread
+    on every iteration, synchronous file or network calls on a hot path, and
+    whole files or result sets loaded where a stream serves. Report anything
+    else you notice too — emphasis, never exclusion.
+  api-design: |
+    Focus on the public surface and its types: exported names and signatures
+    consistent with the rest of the module, any or a type assertion where a
+    precise type or a type guard fits, optional fields standing in for a
+    discriminated union, compatibility of a changed exported type for its
+    importers, and whether parameter shapes make the common call easy and
+    misuse hard. Report anything else you notice too — emphasis, never
+    exclusion.
+  concurrency: |
+    Focus on concurrency on the event loop: shared state changed across an
+    await by interleaved async calls, promises created and never awaited,
+    CPU-bound work that blocks the loop, races between a timer or event
+    handler and the code it interrupts, and an AbortSignal accepted but not
+    honored. Report anything else you notice too — emphasis, never exclusion.

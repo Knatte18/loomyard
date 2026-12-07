@@ -2405,20 +2405,22 @@ func TestValidate_GlyphMalformed(t *testing.T) {
 		}
 	})
 
-	t.Run("go: a C# member glyph is malformed and its detail names language csharp", func(t *testing.T) {
-		t.Parallel()
-		card := cardOfType(1, "a", planparser.CardTypeEdit, []string{"Glyphchain.Sharp#Renderer.Draw(int)"})
-		plan := &planparser.Plan{Format: 5, Approved: true, Language: "go", Cards: []planparser.Card{card}}
-		var malformed []planparser.ValidationError
-		for _, f := range planparser.Validate(plan, t.TempDir()) {
-			if f.Check == "glyph-malformed" {
-				malformed = append(malformed, f)
+	for _, language := range []string{"go", "python"} {
+		t.Run(language+": a C# member glyph is malformed and its detail names language csharp", func(t *testing.T) {
+			t.Parallel()
+			card := cardOfType(1, "a", planparser.CardTypeEdit, []string{"Glyphchain.Sharp#Renderer.Draw(int)"})
+			plan := &planparser.Plan{Format: 5, Approved: true, Language: language, Cards: []planparser.Card{card}}
+			var malformed []planparser.ValidationError
+			for _, f := range planparser.Validate(plan, t.TempDir()) {
+				if f.Check == "glyph-malformed" {
+					malformed = append(malformed, f)
+				}
 			}
-		}
-		if len(malformed) != 1 || !strings.Contains(malformed[0].Detail, "language: csharp") {
-			t.Errorf("glyph-malformed findings = %+v; want one whose detail names `language: csharp`", malformed)
-		}
-	})
+			if len(malformed) != 1 || !strings.Contains(malformed[0].Detail, "`language: csharp`") {
+				t.Errorf("glyph-malformed findings = %+v; want one whose detail names `language: csharp`", malformed)
+			}
+		})
+	}
 
 	t.Run("csharp: a slashed member glyph neither alphabet takes is malformed", func(t *testing.T) {
 		t.Parallel()

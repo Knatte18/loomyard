@@ -6,6 +6,8 @@ package planparser
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/quarry/glyph"
@@ -33,12 +35,6 @@ func ParseRef(plan *Plan, ref string) (glyph.Glyph, error) {
 	return glyph.Glyph{}, err
 }
 
-// ParseMintedCSharpID parses an id quarry minted for a C# member, which is a C# glyph whatever the plan around it says.
-// A caller reading a quarry answer uses it so that it never chooses an alphabet itself.
-func ParseMintedCSharpID(id string) (glyph.Glyph, error) {
-	return glyph.Parse(glyph.CSharp, id)
-}
-
 // PathEntryPath returns the worktree-relative path a canonicalized path entry names, and false when ref is not a self glyph.
 // It reads ref in the Go alphabet whatever the plan's language, since quarry spells a path in the Go unit alphabet under every language.
 // It is the one place a ref is read as a path regardless of language, so a caller that compares a ref's file extension never chooses an alphabet itself.
@@ -60,6 +56,27 @@ func planLanguage(plan *Plan) (glyph.Language, bool) {
 		return glyph.Language(""), false
 	}
 	return glyph.Language(row.Plan.GlyphAlphabet), true
+}
+
+// otherAlphabetsHint returns the way forward for entry, a ref the plan's own alphabet own rejects:
+// the `language:` value of every other row whose glyph alphabet parses entry, read from the plan's table.
+// It returns "" when no other alphabet parses entry.
+func otherAlphabetsHint(plan *Plan, own glyph.Language, entry string) string {
+	var values []string
+	for _, row := range plan.Languages().Rows() {
+		alphabet := glyph.Language(row.Plan.GlyphAlphabet)
+		value := "`language: " + row.Plan.GlyphAlphabet + "`"
+		if alphabet == "" || alphabet == own || slices.Contains(values, value) {
+			continue
+		}
+		if _, err := glyph.Parse(alphabet, entry); err == nil {
+			values = append(values, value)
+		}
+	}
+	if len(values) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; it parses as a glyph under %s, so set the plan's language to match", strings.Join(values, " or "))
 }
 
 // Languages returns the language table the plan's language resolves against:

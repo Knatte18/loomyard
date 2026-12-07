@@ -1,5 +1,5 @@
 // boundary.go derives the batch boundaries two rules impose on a grouping batchifier:
-// a later card renaming or deleting an earlier card's target; a later card using a C# member an earlier card re-signs.
+// a later card renaming or deleting an earlier card's target; a later card using a member an earlier card re-signs.
 
 package batcher
 
@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
-	"github.com/Knatte18/quarry/glyph"
 )
 
 // renameBoundaries returns one entry per card: the index of the first later card that conflicts with it.
@@ -15,9 +14,9 @@ import (
 // A card's targets are the Refs of its Create, Edit, Extends and Delete groups and the New side of each Rename pair;
 // a later card covers them with the Old side of each Rename pair and the Refs of each Delete group.
 // Whether a cover reaches a target follows planparser's cover rule.
-// A later card conflicts with a card when it covers one of the card's targets or names a C# member the card re-signs.
-// A card re-signs a C# member with an Edit group arrow whose target parses as a C# glyph,
-// and a later card names it with that target's exact string among its Targets or Uses.
+// A later card conflicts with a card when it covers one of the card's targets or names a member the card re-signs.
+// A card re-signs a member with an Edit group arrow under a plan whose language row re-signs members,
+// and a later card names it with that arrow's target's exact string among its Targets or Uses.
 // The re-sign is rewritten to the member's new glyph only once its batch is recorded.
 // The naming card therefore cannot share the batch.
 // The rules only add batch boundaries:
@@ -28,7 +27,7 @@ func renameBoundaries(plan *planparser.Plan, cards []planparser.Card) []int {
 	for i, card := range cards {
 		boundaries[i] = len(cards)
 		targets := cardTargets(card)
-		resigned := csharpResignTargets(plan, card)
+		resigned := resignTargets(plan, card)
 		for j := i + 1; j < len(cards) && boundaries[i] == len(cards); j++ {
 			if conflictsWithEarlier(plan, cards[j], targets, resigned) {
 				boundaries[i] = j
@@ -38,8 +37,8 @@ func renameBoundaries(plan *planparser.Plan, cards []planparser.Card) []int {
 	return boundaries
 }
 
-// conflictsWithEarlier reports whether later covers one of an earlier card's targets or names a C# member it re-signs.
-// targets and resigned are the earlier card's cardTargets and csharpResignTargets.
+// conflictsWithEarlier reports whether later covers one of an earlier card's targets or names a member it re-signs.
+// targets and resigned are the earlier card's cardTargets and resignTargets.
 func conflictsWithEarlier(plan *planparser.Plan, later planparser.Card, targets, resigned []string) bool {
 	for _, cover := range planparser.CardCovers(later) {
 		if coversAny(plan, cover, targets) {
@@ -49,10 +48,10 @@ func conflictsWithEarlier(plan *planparser.Plan, later planparser.Card, targets,
 	return namesAny(later, resigned)
 }
 
-// csharpResignTargets returns the re-sign targets in card's Edit groups that plan's alphabet parses as C# glyphs.
+// resignTargets returns the re-sign targets in card's Edit groups.
 // It returns none under a plan whose language row re-signs no member.
 // Each target is kept as the card spells it.
-func csharpResignTargets(plan *planparser.Plan, card planparser.Card) []string {
+func resignTargets(plan *planparser.Plan, card planparser.Card) []string {
 	if !plan.ResignsMembers() {
 		return nil
 	}
@@ -62,9 +61,7 @@ func csharpResignTargets(plan *planparser.Plan, card planparser.Card) []string {
 			continue
 		}
 		for _, resign := range group.Resigns {
-			if g, err := planparser.ParseRef(plan, resign.Target); err == nil && g.Lang == glyph.CSharp {
-				targets = append(targets, resign.Target)
-			}
+			targets = append(targets, resign.Target)
 		}
 	}
 	return targets
