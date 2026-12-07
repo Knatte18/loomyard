@@ -12,7 +12,8 @@ import (
 
 // TestAutonomySettingLookup pins what the wrapper answers for a forced key, an unforced key and a failed lookup.
 // It pins each answer at every level.
-// The stub lookup answers loom.raddle.auto_approve false, as a profile's raddle block leaves it.
+// The stub lookup answers loom.raddle.auto_approve false, as a profile's raddle block leaves it;
+// autonomy forces that key at no level, since the run's parent approves a raddle proposal there.
 // It also pins that the level is read on each forced key's call.
 func TestAutonomySettingLookup(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -37,9 +38,7 @@ func TestAutonomySettingLookup(t *testing.T) {
 		want    any
 		wantErr error
 	}{
-		{"HaltsForcesRaddleAutoApprove", stopclass.LevelHalts, "loom", "raddle.auto_approve", true, nil},
-		{"FullForcesRaddleAutoApprove", stopclass.LevelFull, "loom", "raddle.auto_approve", true, nil},
-		{"OffAnswersTheLookupsRaddleAutoApprove", stopclass.LevelOff, "loom", "raddle.auto_approve", false, nil},
+		{"AutonomyLeavesRaddleAutoApproveToTheLookup", stopclass.LevelFull, "loom", "raddle.auto_approve", false, nil},
 		{"HaltsForcesJudgeInteractiveOff", stopclass.LevelHalts, "drift", "judge_interactive", false, nil},
 		{"FullForcesJudgeInteractiveOff", stopclass.LevelFull, "drift", "judge_interactive", false, nil},
 		{"OffAnswersTheLookupsJudgeInteractive", stopclass.LevelOff, "drift", "judge_interactive", true, nil},
@@ -68,12 +67,12 @@ func TestAutonomySettingLookup(t *testing.T) {
 		t.Parallel()
 		level := stopclass.LevelOff
 		lookup := autonomySettingLookup(stub, func() stopclass.Level { return level })
-		if got, _ := lookup("loom", "raddle.auto_approve"); got != false {
-			t.Errorf("lookup at off = %v; want the lookup's false", got)
+		if got, _ := lookup("drift", "judge_interactive"); got != true {
+			t.Errorf("lookup at off = %v; want the lookup's true", got)
 		}
 		level = stopclass.LevelHalts
-		if got, _ := lookup("loom", "raddle.auto_approve"); got != true {
-			t.Errorf("lookup after the level moved to halts = %v; want the forced true", got)
+		if got, _ := lookup("drift", "judge_interactive"); got != false {
+			t.Errorf("lookup after the level moved to halts = %v; want the forced false", got)
 		}
 	})
 }

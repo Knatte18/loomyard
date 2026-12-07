@@ -28,7 +28,7 @@ const arbiterRepairVerbs = "Its repair verbs, run with `<slug>` the task named a
 // A recipe with a `SamplerSession` row is described as a task's result made with the operator.
 // The result is made in one interactive session.
 // A recipe with a `RaddleFile` row is described as a run that splits a Sketch's stored decision record.
-// The record's parts become board entries the operator approves, and the run lands no code.
+// The record's parts become board entries the run files once approved, and it lands no code.
 // The `RaddleFile` case is checked before the no-Finalize case, which it would otherwise match.
 // A recipe with a `PlanWrite` row is described as a task driven from discussion to landing, labelled with its name;
 // one with no `DiscussionWrite` row is driven from its stored decision record instead.
@@ -53,7 +53,7 @@ func arbiterRecipeDescription(recipe, implementerNote string) string {
 		return "This is " + indefiniteArticle(label) + " " + label + " run, a task driven from " + origin + " to landing. " + implementerNote + " " + arbiterRepairVerbs
 	}
 	if recipeHasEngine(recipe, raddleFileEngine) {
-		return "This is a " + recipeLabel(recipe) + " run that splits a Sketch's stored decision record into board entries the operator approves; the run lands no code. " + arbiterRepairVerbs
+		return "This is a " + recipeLabel(recipe) + " run that splits a Sketch's stored decision record into board entries it files once approved; the run lands no code." + arbiterRepairVerbs
 	}
 	if !recipeHasEngine(recipe, shedrecipe.LoomFinalizeEngine) {
 		return "This is a " + recipeLabel(recipe) + " run, a task's Discussion: its decision record is written, reviewed and stored on the board entry, and the run lands no code. " + arbiterRepairVerbs

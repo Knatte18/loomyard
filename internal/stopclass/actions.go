@@ -49,7 +49,7 @@ const (
 	ActionPromoteSketch Action = "promote-sketch"
 	// ActionDiscussion is running a Discussion with no operator interview.
 	ActionDiscussion Action = "discussion"
-	// ActionRaddleProposal is filing a raddle proposal at Raddle-Write.
+	// ActionRaddleProposal is approving a raddle proposal at Raddle-Write, which files it.
 	ActionRaddleProposal Action = "raddle-proposal"
 	// ActionMotifFromNote is bundling a note that needs a Discussion into a motif task.
 	// Where lym takes it, the note goes to the triage agent on a sweep line.
@@ -239,9 +239,9 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDiscussionInteractive, unread: LevelOff,
 	},
 	ActionRaddleProposal: {
-		text: "file a raddle proposal at Raddle-Write; %s decides at the level off",
+		text: "approve a raddle proposal at Raddle-Write, which files it; %s decides at the level off",
 		keys: []SettingKey{KeyRaddleAutoApprove},
-		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyRaddleAutoApprove, unread: LevelOff,
+		off:  VerdictSetting, halts: VerdictOrch, full: VerdictOrch, settingKey: KeyRaddleAutoApprove, unread: LevelOff,
 	},
 	ActionMotifFromNote: {
 		text: "hand a note that needs a Discussion to the triage agent, to bundle into a motif task",

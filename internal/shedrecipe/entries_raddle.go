@@ -59,7 +59,7 @@ func raddleWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProd
 		field string
 		value any
 	}{
-		{"RaddleWrite.Deps.AutoApprove", deps.AutoApprove},
+		{"RaddleWrite.Deps.Mode", deps.Mode},
 		{"RaddleWrite.Deps.FreshEntry", deps.FreshEntry},
 		{"RaddleWrite.Deps.StoreCold", deps.StoreCold},
 		{"RaddleWrite.Deps.Commit", deps.Commit},

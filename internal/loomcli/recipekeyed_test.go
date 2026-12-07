@@ -48,7 +48,7 @@ func TestRecipeKeyedWiring(t *testing.T) {
 		{"Darn", shedrun.RecipeDarn, true, false, "its decision record through one build session", false},
 		{"Pawl", shedrun.RecipePawl, false, false, "a beam's life", false},
 		{"Sampler", shedrun.RecipeSampler, true, false, "made with the operator in one interactive session", false},
-		{"Raddle", shedrun.RecipeRaddle, false, false, "splits a Sketch's stored decision record into board entries the operator approves", false},
+		{"Raddle", shedrun.RecipeRaddle, false, false, "splits a Sketch's stored decision record into board entries it files once approved", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

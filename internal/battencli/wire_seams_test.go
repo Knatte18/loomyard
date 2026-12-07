@@ -210,7 +210,7 @@ var intentionallyNil = map[string]string{
 	"DependencyAwait.RealignCap":          "loom-only seam, batten runs no DependencyAwait row",
 	"DependencyAwait.RecordRealign":       "loom-only seam, batten runs no DependencyAwait row",
 	"DependencyAwait.StuckCount":          "loom-only seam, batten runs no DependencyAwait row",
-	"RaddleWrite.Deps.AutoApprove":        "raddle-only seam, batten runs no raddle row",
+	"RaddleWrite.Deps.Mode":               "raddle-only seam, batten runs no raddle row",
 	"RaddleWrite.Deps.FreshEntry":         "raddle-only seam, batten runs no raddle row",
 	"RaddleWrite.Deps.StoreCold":          "raddle-only seam, batten runs no raddle row",
 	"RaddleWrite.Deps.Commit":             "raddle-only seam, batten runs no raddle row",

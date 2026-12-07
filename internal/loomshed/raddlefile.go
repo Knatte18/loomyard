@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fsx"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -120,7 +119,7 @@ func NewRaddleFile(name string, deps RaddleFileDeps) shedengine.ShedProducer {
 // Only the entries the re-check names as landed are read, and steps 1 to 3 run so the store is written.
 // A run's entry that is already a project while neither test holds is a filing not made from the current proposal:
 // Call files nothing and is Stuck with Halt naming `lym batten cancel`.
-// Otherwise Call runs the checks, the approval match in interactive mode and the board re-check;
+// Otherwise Call runs the checks, the approval match in the interactive and parent modes and the board re-check;
 // auto mode files with no approval match.
 // A failure of one sends the proposal back, deleting the stage and the part records.
 // Step 1 stages the store files, step 2 writes the part records and commits, and step 3 files the entries.
@@ -221,7 +220,7 @@ func (p *raddleFile) haltOverProject(ctx context.Context, entry RaddleRunEntry) 
 // verify returns the reason the proposal is sent back, empty when it passes every check.
 // It also returns the board_checked entries that landed meanwhile.
 // It runs the proposal's checks.
-// In interactive mode it matches the proposal's hash against the recorded approval.
+// In the interactive and parent modes it matches the proposal's hash against the recorded approval.
 // Then it runs the board re-check.
 func (p *raddleFile) verify(current RaddleState, hash string) (reason string, landed []string, err error) {
 	findings, err := p.deps.Check()
@@ -232,10 +231,10 @@ func (p *raddleFile) verify(current RaddleState, hash string) (reason string, la
 		return "the proposal fails its checks: " + FormatRaddleFindings(findings), nil, nil
 	}
 
-	if current.Mode == loomengine.RaddleModeInteractive {
+	if current.Mode.AwaitsApproval() {
 		switch {
 		case current.Approval == nil:
-			return "the proposal has no recorded approval, so it is not filed until the operator approves it", nil, nil
+			return "the proposal has no recorded approval, so it is not filed until it is approved", nil, nil
 		case current.Approval.Hash != hash:
 			return fmt.Sprintf("the proposal was edited after it was approved: its hash is %s and the approved hash is %s", hash, current.Approval.Hash), nil, nil
 		}

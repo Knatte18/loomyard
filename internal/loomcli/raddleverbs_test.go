@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -220,6 +221,33 @@ func TestRaddleProposeVerb(t *testing.T) {
 		}
 		if cold, err := os.ReadFile(f.deps.coldPath); err != nil || !bytes.Equal(cold, first) {
 			t.Errorf("cold proposal after later passes = %q, %v; want the first proposal kept", cold, err)
+		}
+	})
+
+	t.Run("TheNoticeAndNoteNameWhoseApprovalTheProposalWaitsFor", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name       string
+			mode       loomengine.RaddleMode
+			wantNotice string
+			wantNote   string
+		}{
+			{"Interactive", loomengine.RaddleModeInteractive, "waits for the operator's approval", "put it to the operator"},
+			{"Parent", loomengine.RaddleModeParent, "waits for your approval", "put it to your parent"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				f := newRaddleVerbFixture(t, raddleTestProposal(t, "one tapestry part"))
+				f.updateState(t, func(stored *loomshed.RaddleState) { stored.Mode, stored.Session = tt.mode, 1 })
+
+				code, out := f.run(raddleProposeVerb)
+				if code != 0 || !strings.Contains(out, tt.wantNote) {
+					t.Errorf("raddleProposeVerb() = %d, %s; want exit 0 and a note containing %q", code, out, tt.wantNote)
+				}
+				if len(f.notices) != 1 || !strings.Contains(f.notices[0], tt.wantNotice) {
+					t.Errorf("notices = %q; want one containing %q", f.notices, tt.wantNotice)
+				}
+			})
 		}
 	})
 

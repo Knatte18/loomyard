@@ -549,29 +549,24 @@ type ReviewConfig struct {
 	AmendMaxBounces int `yaml:"amend_max_bounces"`
 }
 
-// The keys the run's autonomy forces: the discussion key in motif.yaml, the raddle key in loom.yaml.
-const (
-	keyDiscussionInteractive = DiscussionInteractiveKey
-	keyRaddleAutoApprove     = RaddleAutoApproveKey
-)
+// keyDiscussionInteractive is the motif.yaml key the run's autonomy forces.
+const keyDiscussionInteractive = DiscussionInteractiveKey
 
-// ApplyAutonomy returns cfg with the keys the settlement table has lym force at level:
-// the raddle auto-approval on and the discussion interview off, each where its row reads lym.
+// ApplyAutonomy returns cfg with the keys the settlement table settles at level:
+// the discussion interview off where its row reads lym,
+// and the raddle auto-approval off where its row reads anything but the setting, since the run's parent approves there.
 // The code and discussion areas' own parent asks keep their values.
 // It rewrites no layer file, so autonomy off restores each key's layered value at the next load.
 func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
 	cfg.Discussion.Interactive = cfg.Discussion.Interactive && stopclass.Decide(stopclass.ActionDiscussion, level, true) != stopclass.VerdictLym
-	cfg.Raddle.AutoApprove = cfg.Raddle.AutoApprove || stopclass.Decide(stopclass.ActionRaddleProposal, level, true) == stopclass.VerdictLym
+	cfg.Raddle.AutoApprove = cfg.Raddle.AutoApprove && stopclass.Decide(stopclass.ActionRaddleProposal, level, true) == stopclass.VerdictSetting
 	return cfg
 }
 
 // AutonomyForcedSetting answers the value the run's autonomy forces on the key of module, and whether it forces one.
-// It forces loom.raddle.auto_approve and motif.discussion.interactive, the two keys ApplyAutonomy forces, and no other.
+// It forces motif.discussion.interactive off and no other key.
 func AutonomyForcedSetting(module, key string) (value bool, forced bool) {
-	switch {
-	case module == LoomModule && key == keyRaddleAutoApprove:
-		return true, true
-	case module == MotifModule && key == keyDiscussionInteractive:
+	if module == MotifModule && key == keyDiscussionInteractive {
 		return false, true
 	}
 	return false, false

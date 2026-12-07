@@ -20,7 +20,7 @@ func TestRaddleEntries(t *testing.T) {
 		edit  func(*Env)
 	}{
 		{"WriteRelativeStatePath", "RaddleWrite.Deps.StatePath", raddleWriteEntry, nil, func(e *Env) { e.RaddleWrite.Deps.StatePath = "state.json" }},
-		{"WriteNilAutoApprove", "RaddleWrite.Deps.AutoApprove", raddleWriteEntry, nil, func(e *Env) { e.RaddleWrite.Deps.AutoApprove = nil }},
+		{"WriteNilMode", "RaddleWrite.Deps.Mode", raddleWriteEntry, nil, func(e *Env) { e.RaddleWrite.Deps.Mode = nil }},
 		{"WriteNilFreshEntry", "RaddleWrite.Deps.FreshEntry", raddleWriteEntry, nil, func(e *Env) { e.RaddleWrite.Deps.FreshEntry = nil }},
 		{"WriteNilCommit", "RaddleWrite.Deps.Commit", raddleWriteEntry, nil, func(e *Env) { e.RaddleWrite.Deps.Commit = nil }},
 		{"WriteNilTable", "RaddleWrite.Table", raddleWriteEntry, nil, func(e *Env) { e.RaddleWrite.Table = nil }},

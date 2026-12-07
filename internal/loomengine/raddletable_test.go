@@ -5,6 +5,7 @@
 package loomengine
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -23,7 +25,7 @@ func TestRaddleTable(t *testing.T) {
 	reg := discussionTableRegistry(t)
 
 	const reason = "the board moved: the entry other was revised"
-	modes := []RaddleMode{RaddleModeAuto, RaddleModeInteractive}
+	modes := []RaddleMode{RaddleModeAuto, RaddleModeInteractive, RaddleModeParent}
 	tests := []struct {
 		name         string
 		mode         RaddleMode
@@ -31,8 +33,10 @@ func TestRaddleTable(t *testing.T) {
 	}{
 		{name: "FirstSessionAuto", mode: RaddleModeAuto},
 		{name: "FirstSessionInteractive", mode: RaddleModeInteractive},
+		{name: "FirstSessionParent", mode: RaddleModeParent},
 		{name: "ReturnAuto", mode: RaddleModeAuto, returnReason: reason},
 		{name: "ReturnInteractive", mode: RaddleModeInteractive, returnReason: reason},
+		{name: "ReturnParent", mode: RaddleModeParent, returnReason: reason},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,7 +62,7 @@ func TestRaddleTable(t *testing.T) {
 			}
 			seat := table.Chair()
 			wantOutput := RaddleProposal(layout)
-			if interactive {
+			if tt.mode != RaddleModeAuto {
 				wantOutput = RaddleApproval(layout)
 			}
 			if !slices.Equal(seat.Outputs, []string{wantOutput}) {
@@ -87,7 +91,7 @@ func TestRaddleTable(t *testing.T) {
 			if tt.returnReason != "" {
 				wants = append(wants, tt.returnReason)
 			}
-			if tt.returnReason != "" && !interactive {
+			if tt.returnReason != "" && tt.mode == RaddleModeAuto {
 				wants = append(wants, RaddleReturnedProposal(layout))
 			}
 			for _, want := range wants {
@@ -113,4 +117,40 @@ func TestRaddleTable(t *testing.T) {
 			t.Error("RaddleTable() with an empty slug = nil error; want one")
 		}
 	})
+}
+
+// TestRaddleModeAt pins the mode a raddle run records at each autonomy level.
+// At halts and full the parent approves and the auto-approve setting is never read.
+func TestRaddleModeAt(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	errSetting := errors.New("setting unreadable")
+	tests := []struct {
+		name      string
+		level     stopclass.Level
+		auto      bool
+		autoErr   error
+		want      RaddleMode
+		wantErr   error
+		wantReads int
+	}{
+		{"OffWithTheKeyOffIsInteractive", stopclass.LevelOff, false, nil, RaddleModeInteractive, nil, 1},
+		{"OffWithTheKeyOnIsAuto", stopclass.LevelOff, true, nil, RaddleModeAuto, nil, 1},
+		{"OffPassesTheSettingErrorThrough", stopclass.LevelOff, false, errSetting, "", errSetting, 1},
+		{"HaltsIsParentWithTheKeyUnread", stopclass.LevelHalts, true, nil, RaddleModeParent, nil, 0},
+		{"FullIsParentWithTheKeyUnread", stopclass.LevelFull, true, nil, RaddleModeParent, nil, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			reads := 0
+			got, err := RaddleModeAt(tt.level, func() (bool, error) {
+				reads++
+				return tt.auto, tt.autoErr
+			})
+			if got != tt.want || !errors.Is(err, tt.wantErr) || reads != tt.wantReads {
+				t.Errorf("RaddleModeAt(%s) = %q, %v with %d setting reads; want %q, %v with %d", tt.level, got, err, reads, tt.want, tt.wantErr, tt.wantReads)
+			}
+		})
+	}
 }

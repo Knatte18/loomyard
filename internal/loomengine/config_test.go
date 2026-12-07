@@ -1306,15 +1306,15 @@ func TestApplyCodeProfile(t *testing.T) {
 
 // TestApplyAutonomy pins what the run's autonomy forces on the resolved config.
 // It also pins what the setting lookup answers for it.
-// Halts and full force two keys from their layered values and keep the review ask keys as layered.
+// Halts and full turn the discussion interview and the raddle auto-approval off and keep the review ask keys as layered.
 // Off keeps every layered value.
 func TestApplyAutonomy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	layered := Config{Discussion: DiscussionConfig{Interactive: true}, Code: CodeConfig{ReviewAskParent: true}}
+	layered := Config{Discussion: DiscussionConfig{Interactive: true}, Raddle: RaddleConfig{AutoApprove: true}, Code: CodeConfig{ReviewAskParent: true}}
 
 	forced := layered
-	forced.Discussion.Interactive, forced.Raddle.AutoApprove = false, true
+	forced.Discussion.Interactive, forced.Raddle.AutoApprove = false, false
 	levels := []struct {
 		level stopclass.Level
 		want  Config
@@ -1336,7 +1336,7 @@ func TestApplyAutonomy(t *testing.T) {
 		wantForced bool
 	}{
 		{"motif", "discussion.interactive", false, true},
-		{"loom", "raddle.auto_approve", true, true},
+		{"loom", "raddle.auto_approve", false, false},
 		{"loom", "code.review_ask_parent", false, false},
 		{"motif", "discussion.review_ask_parent", false, false},
 		{"loom", "raddle.model", false, false},

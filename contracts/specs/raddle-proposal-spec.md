@@ -22,7 +22,7 @@ The proposal holds these keys:
 - `sketch` — the Sketch's slug.
 - `shape` — one of `tapestry`, `tasks`, `project`, `beam`.
 - `project` — `{slug, title, type}`, present exactly when `shape` is `project` or `beam`, and absent otherwise.
-  `type` is required: one of the board's type labels other than `sketch`, the agent's pick of the kind of work, which the operator approves with the rest of the proposal.
+  `type` is required: one of the board's type labels other than `sketch`, the agent's pick of the kind of work, which is approved with the rest of the proposal.
 - `board_checked` — a list of `{slug, revised}`, one per board entry the agent weighed.
   `revised` is the entry's `revised` stamp in RFC 3339, as `lym board list` prints it.
 - `parts` — a list of parts.
@@ -137,7 +137,7 @@ A proposal edited since is not skipped: the stage then holds another hash, and e
 ## Approval hash
 
 The approval hash is the SHA-256 of the proposal file's bytes, in hex.
-`raddle-approve` records it, and in interactive mode Raddle-File files only a proposal whose hash matches the recorded approval.
+`raddle-approve` records it, and in interactive and parent mode Raddle-File files only a proposal whose hash matches the recorded approval.
 Auto mode files with no approval match.
 
 ## Example

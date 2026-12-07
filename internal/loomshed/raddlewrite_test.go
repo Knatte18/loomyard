@@ -35,20 +35,20 @@ func (r *raddleInner) Call(context.Context) (shedengine.Outcome, shedengine.Outp
 
 // raddleWriteFixture is a Raddle-Write producer over files in a temp directory and recording seams.
 type raddleWriteFixture struct {
-	deps             RaddleWriteDeps
-	inner            *raddleInner
-	commits          commitRecorder
-	autoApprove      bool
-	autoApproveErr   error
-	autoApproveCalls int
-	fresh            bool
-	position         int
+	deps      RaddleWriteDeps
+	inner     *raddleInner
+	commits   commitRecorder
+	mode      loomengine.RaddleMode
+	modeErr   error
+	modeCalls int
+	fresh     bool
+	position  int
 }
 
 func newRaddleWriteFixture(t *testing.T) *raddleWriteFixture {
 	t.Helper()
 	dir := t.TempDir()
-	f := &raddleWriteFixture{}
+	f := &raddleWriteFixture{mode: loomengine.RaddleModeInteractive}
 	f.inner = &raddleInner{outcome: shedengine.Done, fixture: f}
 	f.deps = RaddleWriteDeps{
 		StatePath:     filepath.Join(dir, "state.json"),
@@ -57,9 +57,9 @@ func newRaddleWriteFixture(t *testing.T) *raddleWriteFixture {
 		ReturnedPath:  filepath.Join(dir, "returned-proposal.yaml"),
 		ColdPath:      filepath.Join(dir, "cold-proposal.yaml"),
 		ApprovalPath:  filepath.Join(dir, "approval.json"),
-		AutoApprove: func() (bool, error) {
-			f.autoApproveCalls++
-			return f.autoApprove, f.autoApproveErr
+		Mode: func() (loomengine.RaddleMode, error) {
+			f.modeCalls++
+			return f.mode, f.modeErr
 		},
 		FreshEntry: func() (bool, int, error) { return f.fresh, f.position, nil },
 		StoreCold:  func() error { return nil },
@@ -101,35 +101,34 @@ func TestRaddleWrite(t *testing.T) {
 	t.Run("RecordsTheModeAtTheFirstCallOnlyAndRaisesTheSessionAtEveryCall", func(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct {
-			name string
-			auto bool
-			want loomengine.RaddleMode
-			// keyReads is how many times the loom.raddle.auto_approve key is read across the calls.
-			keyReads int
+			name  string
+			mode  loomengine.RaddleMode
+			later loomengine.RaddleMode
 		}{
-			{"KeyOffIsInteractive", false, loomengine.RaddleModeInteractive, 1},
-			{"KeyOnIsAuto", true, loomengine.RaddleModeAuto, 1},
+			{"Interactive", loomengine.RaddleModeInteractive, loomengine.RaddleModeAuto},
+			{"Auto", loomengine.RaddleModeAuto, loomengine.RaddleModeParent},
+			{"Parent", loomengine.RaddleModeParent, loomengine.RaddleModeInteractive},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				f := newRaddleWriteFixture(t)
-				f.autoApprove = tt.auto
+				f.mode = tt.mode
 				if outcome, err := f.call(); err != nil || outcome != shedengine.Done {
 					t.Fatalf("first Call() = %q, %v; want Done", outcome, err)
 				}
-				if got := f.state(t); got.Mode != tt.want || got.Session != 1 {
-					t.Errorf("state after the first call = %+v; want mode %q and session 1", got, tt.want)
+				if got := f.state(t); got.Mode != tt.mode || got.Session != 1 {
+					t.Errorf("state after the first call = %+v; want mode %q and session 1", got, tt.mode)
 				}
 
-				// A key changed after the first spawn changes no mode of the run.
-				f.autoApprove = !tt.auto
+				// A mode source changed after the first spawn changes no mode of the run.
+				f.mode = tt.later
 				f.call()
 				f.call()
-				if got := f.state(t); got.Mode != tt.want || got.Session != 3 {
-					t.Errorf("state after three calls = %+v; want mode %q kept and session 3", got, tt.want)
+				if got := f.state(t); got.Mode != tt.mode || got.Session != 3 {
+					t.Errorf("state after three calls = %+v; want mode %q kept and session 3", got, tt.mode)
 				}
-				if f.autoApproveCalls != tt.keyReads {
-					t.Errorf("AutoApprove calls = %d; want %d, the key is read at most once", f.autoApproveCalls, tt.keyReads)
+				if f.modeCalls != 1 {
+					t.Errorf("Mode calls = %d; want 1, the mode is read at most once", f.modeCalls)
 				}
 				if want := []int{1, 2, 3}; !slices.Equal(f.inner.sessions, want) {
 					t.Errorf("sessions the inner producer saw = %v; want %v, raised before it runs", f.inner.sessions, want)
@@ -145,7 +144,7 @@ func TestRaddleWrite(t *testing.T) {
 			setup func(f *raddleWriteFixture)
 			want  []string
 		}{
-			{"AutoApproveError", func(f *raddleWriteFixture) { f.autoApproveErr = errors.New("setting unreadable") }, []string{"setting unreadable", "raddle.auto_approve"}}} {
+			{"ModeError", func(f *raddleWriteFixture) { f.modeErr = errors.New("setting unreadable") }, []string{"setting unreadable", "raddle mode"}}} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				f := newRaddleWriteFixture(t)
@@ -174,20 +173,21 @@ func TestRaddleWrite(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name          string
-			auto          bool
+			mode          loomengine.RaddleMode
 			approvalState bool
 			returnReason  string
 		}{
-			{name: "ReturnInAutoMode", auto: true, returnReason: "the board moved"},
-			{name: "ReturnInInteractiveMode", approvalState: true, returnReason: "the board moved"},
-			{name: "GotoWithAnApprovalRecordPresent"},
-			{name: "GotoInAutoMode", auto: true},
+			{name: "ReturnInAutoMode", mode: loomengine.RaddleModeAuto, returnReason: "the board moved"},
+			{name: "ReturnInInteractiveMode", mode: loomengine.RaddleModeInteractive, approvalState: true, returnReason: "the board moved"},
+			{name: "ReturnInParentMode", mode: loomengine.RaddleModeParent, approvalState: true, returnReason: "the board moved"},
+			{name: "GotoWithAnApprovalRecordPresent", mode: loomengine.RaddleModeInteractive},
+			{name: "GotoInAutoMode", mode: loomengine.RaddleModeAuto},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				f := newRaddleWriteFixture(t)
-				f.autoApprove = tt.auto
+				f.mode = tt.mode
 				f.call()
 				f.write(t, f.deps.ProposalPath, "proposal")
 				f.write(t, f.deps.ApprovalPath, `{"hash":"h","session":1}`)
@@ -206,7 +206,7 @@ func TestRaddleWrite(t *testing.T) {
 				if got.EntryPosition != 4 || got.Approval != nil {
 					t.Errorf("state after the fresh entry = %+v; want position 4 and no approval", got)
 				}
-				if tt.auto {
+				if tt.mode == loomengine.RaddleModeAuto {
 					if exists(f.deps.ProposalPath) {
 						t.Error("proposal still in place; want it moved to the set-aside path")
 					}
@@ -218,7 +218,7 @@ func TestRaddleWrite(t *testing.T) {
 						t.Error("approval record still in place; want it removed")
 					}
 					if !exists(f.deps.ProposalPath) {
-						t.Error("proposal removed; want it kept in interactive mode")
+						t.Errorf("proposal removed; want it kept in %s mode", tt.mode)
 					}
 				}
 

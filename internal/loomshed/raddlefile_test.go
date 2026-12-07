@@ -344,7 +344,9 @@ func TestRaddleFile(t *testing.T) {
 	t.Run("AFailureAtFilingSendsTheProposalBackAndDeletesItsOutputs", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name       string
+			name string
+			// mode is the run's mode, interactive when empty.
+			mode       loomengine.RaddleMode
 			approved   bool
 			setup      func(f *raddleFileFixture)
 			wantReason string
@@ -359,6 +361,7 @@ func TestRaddleFile(t *testing.T) {
 				f.writeProposal(edited)
 			}, wantReason: "edited after it was approved"},
 			{name: "AProposalWithNoApproval", approved: false, setup: func(*raddleFileFixture) {}, wantReason: "no recorded approval"},
+			{name: "AParentModeProposalWithNoApproval", mode: loomengine.RaddleModeParent, approved: false, setup: func(*raddleFileFixture) {}, wantReason: "no recorded approval"},
 			{name: "AMovedBoard", approved: true, setup: func(f *raddleFileFixture) {
 				f.recheck.Failures = moved
 			}, wantReason: raddleparser.CheckRevisedMoved},
@@ -369,7 +372,11 @@ func TestRaddleFile(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeInteractive, tt.approved)
+				mode := tt.mode
+				if mode == "" {
+					mode = loomengine.RaddleModeInteractive
+				}
+				f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), mode, tt.approved)
 				f.write(filepath.Join(f.deps.StageDir, "hash"), "stale")
 				f.write(f.deps.PartRecordPath("part-a"), "stale")
 				tt.setup(f)

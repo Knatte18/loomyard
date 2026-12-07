@@ -969,7 +969,7 @@ User-facing modules each get one `lym <module>` namespace:
   The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours, read from the usage records each run keeps, with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;
   a cell under `report.cost_min_runs` reads "too few runs".
   The digest summarizes a span of the hub's event record, grouped by entry.
-  The raddle report says, per Sketch a raddle run filed, the cost its approved proposal predicted against the summed cost of its filed parts' runs, the parts not yet landed and whether the operator changed the proposal, read from the raddle store on the board branch.
+  The raddle report says, per Sketch a raddle run filed, the cost its approved proposal predicted against the summed cost of its filed parts' runs, the parts not yet landed and whether its approver changed the proposal, read from the raddle store on the board branch.
   The replies report counts, per receiver role over the creel journal's seven days, the replies creel was asked for, the replies it got, the chases it sent and the messages left unanswered.
   Convergence and timing cover tapestry, arras, darn and hardener runs, each tagged with its recipe, and read records lym already writes.
   ✅ Implemented. See the `internal/reportengine` package documentation.
@@ -1303,7 +1303,8 @@ User-facing modules each get one `lym <module>` namespace:
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
   The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
-  `lym loom raddle-approve` records the operator's approval of a proposal that passed.
+  `lym loom raddle-approve` records the approval of a proposal that passed:
+  the operator's, or under `beam.autonomy` halts or full the run's parent's, which the raddle agent asks for with a creel post that expects a reply.
   `internal/shedverbs` owns the generic `run`/`step`/`status`/`pause` verb bodies that `loomcli` arms;
   `internal/loomcli` hosts only `start` and the arming glue.
   `insert-card`, `remove-card` and `restore-renumber` are the plan-editing verbs.
@@ -1760,6 +1761,7 @@ User-facing modules each get one `lym <module>` namespace:
   An empty list runs the lead alone, deciding each question itself.
   `loom.raddle.model` is the raddle agent's model-spec.
   `loom.raddle.auto_approve` files a raddle proposal once its gate passes, with no operator approval.
+  Under `beam.autonomy` halts or full the key is not read: the run's parent approves the proposal.
   `motif.discussion.review_ask_parent` has each Discussion-Review round ask the parent orch to review the decision record.
   `motif.discussion.review_parent_timeout_min` sets the minutes from that ask to its deadline,
   capped so the reviewer keeps room to consolidate before `loom.review.timeout_min`; both are open to `run_settings`.
@@ -2343,7 +2345,8 @@ A read-only launch runs on Claude alone, so a `beam.answerer` of another engine 
 The module relays an answer to the asker as a reply signed as the module.
 Its instruction names the answer the answerer's reading of the run's records, granting nothing the entry or record does not state.
 It hands the question on to the orch through its mail, with the reason, when the question asks a design choice
-the record leaves open, widens scope, needs a view across runs, leaves the answerer in doubt, or outlasts the deadline.
+the record leaves open, widens scope, needs a view across runs, asks for a raddle proposal's approval or changes,
+leaves the answerer in doubt, or outlasts the deadline.
 A reply creel refuses hands the question on the same way, with the answer.
 An answerer in flight when the level drops finishes.
 Its answer is relayed only while `answerer-start` still gives lym at the level read as the verdict settles.
@@ -2372,7 +2375,7 @@ The orch's prompt does not carry the table.
 | move a task in the start queue | operator | operator | operator |
 | promote a motif run's Sketch to its raddle run | operator | orch | orch |
 | run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym |
-| file a raddle proposal at Raddle-Write; loom.raddle.auto_approve decides at the level off | setting: loom.raddle.auto_approve | lym | lym |
+| approve a raddle proposal at Raddle-Write, which files it; loom.raddle.auto_approve decides at the level off | setting: loom.raddle.auto_approve | orch | orch |
 | hand a note that needs a Discussion to the triage agent, to bundle into a motif task | operator | operator | lym |
 | make a project, or set profile `wide` | operator | operator | operator |
 | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy or a triage key (beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count) | operator | operator | operator |

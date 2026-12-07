@@ -112,7 +112,7 @@ func validRaddleWriteEnv(dir string) RaddleWriteEnv {
 			ReturnedPath:  filepath.Join(raddleDir, "returned-proposal.yaml"),
 			ColdPath:      filepath.Join(raddleDir, "cold-proposal.yaml"),
 			ApprovalPath:  filepath.Join(raddleDir, "approval.json"),
-			AutoApprove:   func() (bool, error) { return false, nil },
+			Mode:          func() (loomengine.RaddleMode, error) { return loomengine.RaddleModeInteractive, nil },
 			FreshEntry:    func() (bool, int, error) { return false, 0, nil },
 			StoreCold:     func() error { return nil },
 			Commit:        func() error { return nil },

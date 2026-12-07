@@ -1,5 +1,5 @@
 // autonomy_integration_test.go drives the run's autonomy over one real hub with a beam pair and a task pair:
-// the keys it forces in loom's and drift's resolved config and in the run's setting lookup.
+// the keys it forces in loom's and drift's resolved config and in the run's setting lookup, and the raddle run's mode.
 
 package loomcli
 
@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -33,8 +34,9 @@ func writeConfigFile(t *testing.T, path, content string) {
 // TestRunAutonomy_ForcesTheRunsKeysOverARealHub reads the run's autonomy from the task's beam.
 // The task sets nothing itself.
 // The layers hold the values autonomy forces away from.
-// With beam.autonomy halts or full for the beam, every reader of a forced key reads the forced value.
-// With it off, every reader reads its layered value.
+// With beam.autonomy halts or full for the beam, every reader of a forced key reads the forced value,
+// and a raddle run's mode is parent, whatever loom.raddle.auto_approve holds.
+// With it off, every reader reads its layered value, and the mode follows that key.
 // The rows rewrite the one hub's beam file, so they run serially.
 func TestRunAutonomy_ForcesTheRunsKeysOverARealHub(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -112,9 +114,12 @@ func TestRunAutonomy_ForcesTheRunsKeysOverARealHub(t *testing.T) {
 			if table.Interactive == tt.forced || strings.Contains(prompts[""], autonomousText) != tt.forced {
 				t.Errorf("lead seat interactive %v, prompt names the autonomous mode %v; want interactive %v and autonomous mode %v", table.Interactive, strings.Contains(prompts[""], autonomousText), !tt.forced, tt.forced)
 			}
-			approve, err := c.env.Setting("loom", "raddle.auto_approve")
-			if err != nil || approve != tt.forced {
-				t.Errorf("Setting(loom, raddle.auto_approve) = %v, %v; want %v", approve, err, tt.forced)
+			wantMode := loomengine.RaddleModeInteractive
+			if tt.forced {
+				wantMode = loomengine.RaddleModeParent
+			}
+			if mode, err := c.env.RaddleWrite.Deps.Mode(); err != nil || mode != wantMode {
+				t.Errorf("RaddleWrite.Deps.Mode() = %q, %v; want %q", mode, err, wantMode)
 			}
 		})
 	}

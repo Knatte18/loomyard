@@ -16,9 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// raddleAutoApproveSetting is the loom.yaml key path of the setting that files a proposal without approval.
-const raddleAutoApproveSetting = "raddle.auto_approve"
-
 // RaddleWriteDeps holds the paths and seams the Raddle-Write producer reads and writes.
 type RaddleWriteDeps struct {
 	// StatePath and StateLockPath are the run's state record and its lock.
@@ -31,15 +28,15 @@ type RaddleWriteDeps struct {
 	ColdPath string
 	// ApprovalPath is the approval record the approve verb writes.
 	ApprovalPath string
-	// AutoApprove reports the loom.raddle.auto_approve key.
-	// The key is read through the run's setting lookup, so a profile's raddle block may set it.
-	AutoApprove func() (bool, error)
+	// Mode reports the mode the run's first call records: auto, interactive or parent.
+	// It reads the run's autonomy level and, where the level leaves the choice to it, the loom.raddle.auto_approve key.
+	Mode func() (loomengine.RaddleMode, error)
 	// FreshEntry reports whether the row's current attempt began with a Raddle-File return or an operator goto.
 	// It reads the status history and gives the history position of that entry, which is zero when fresh is false.
 	FreshEntry func() (fresh bool, position int, err error)
 	// StoreCold copies the proposal to ColdPath and sets cold_stored unless already stored.
 	// It is the raddle gate's onPass in auto mode.
-	// It is a no-op in interactive mode, where the propose verb stores the cold proposal.
+	// It is a no-op in the interactive and parent modes, where the propose verb stores the cold proposal.
 	StoreCold func() error
 	// Commit commits the raddle directory.
 	Commit func() error
@@ -62,13 +59,12 @@ func NewRaddleWrite(name string, inner shedengine.ShedProducer, deps RaddleWrite
 
 // Call implements shedengine.ShedProducer.
 // Each state update is one step, so a resume after a crash repeats none of them.
-// The first call records the run's mode.
-// It is auto or interactive from AutoApprove.
+// The first call records the run's mode, which Mode reports.
 // Every later call and the Raddle-File read take the mode from the state instead.
 // Every call raises the session count.
 // A fresh entry not yet taken up at its history position sets the last attempt's output aside.
 // Auto mode moves the proposal to ReturnedPath.
-// Interactive mode removes the approval record and clears the state's approval.
+// The interactive and parent modes remove the approval record and clear the state's approval.
 // Either way the seat starts a new session.
 // The inner producer then runs; on Done the return reason is cleared and the raddle directory committed.
 // An error or a Stuck verdict of the inner producer is returned as is, with no commit.
@@ -83,9 +79,9 @@ func (p *raddleWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 	}
 	mode := recorded.Mode
 	if mode == "" {
-		first, err := p.firstMode()
+		first, err := p.deps.Mode()
 		if err != nil {
-			return "", shedengine.OutputPointer{}, err
+			return "", shedengine.OutputPointer{}, p.fail("read the run's raddle mode", err)
 		}
 		mode = first
 	}
@@ -109,7 +105,7 @@ func (p *raddleWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 		}
 		if _, err := UpdateRaddleState(p.deps.StatePath, p.deps.StateLockPath, func(stored *RaddleState) {
 			stored.EntryPosition = position
-			if current.Mode == loomengine.RaddleModeInteractive {
+			if current.Mode.AwaitsApproval() {
 				stored.Approval = nil
 			}
 		}); err != nil {
@@ -131,25 +127,12 @@ func (p *raddleWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 	return outcome, pointer, nil
 }
 
-// firstMode returns the mode the run's first call records.
-// It is auto or interactive by the loom.raddle.auto_approve setting.
-func (p *raddleWrite) firstMode() (loomengine.RaddleMode, error) {
-	auto, err := p.deps.AutoApprove()
-	if err != nil {
-		return "", p.fail("read the "+loomengine.FullKeyName(raddleAutoApproveSetting)+" setting", err)
-	}
-	if auto {
-		return loomengine.RaddleModeAuto, nil
-	}
-	return loomengine.RaddleModeInteractive, nil
-}
-
 // clearLastAttempt removes the output of the last attempt in mode.
 // The seat's output file must not exist when its new session starts.
 // A file already gone is no error, since a crash may have cleared it before the state recorded the entry.
 func (p *raddleWrite) clearLastAttempt(mode loomengine.RaddleMode) error {
 	var err error
-	if mode == loomengine.RaddleModeInteractive {
+	if mode.AwaitsApproval() {
 		err = os.Remove(p.deps.ApprovalPath)
 	} else {
 		err = os.Rename(p.deps.ProposalPath, p.deps.ReturnedPath)

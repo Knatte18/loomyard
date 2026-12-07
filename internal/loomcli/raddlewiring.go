@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // raddleFileEngine is the engine of the recipe row that files the approved raddle proposal on the board.
@@ -115,10 +116,11 @@ func commitRaddle(location *lymcwd.Location, slug string) error {
 
 // raddleWriteEnv returns the Raddle-Write row's seams for the run slug of the recipe at location.
 // It covers the run's raddle paths, the history seam and the commit.
-// It covers the mode's source too: the auto-approve setting.
+// It covers the mode's source too: the run's autonomy level from level,
+// and the auto-approve setting where the level leaves the choice to it.
 // It also covers the seat table source and the proposal check.
 // Every closure reads or writes on demand and opens nothing at build time.
-func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDir, specsDir string, reg modelspec.Registry, slug string, setting func(module, key string) (any, error)) shedrecipe.RaddleWriteEnv {
+func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDir, specsDir string, reg modelspec.Registry, slug string, level func() stopclass.Level, setting func(module, key string) (any, error)) shedrecipe.RaddleWriteEnv {
 	statePath := loomengine.RaddleStatePath(location)
 	stateLockPath := loomengine.RaddleStateLockPath(location)
 	proposalPath := loomengine.RaddleProposal(location)
@@ -131,17 +133,19 @@ func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDi
 			ReturnedPath:  loomengine.RaddleReturnedProposal(location),
 			ColdPath:      coldPath,
 			ApprovalPath:  loomengine.RaddleApproval(location),
-			AutoApprove: func() (bool, error) {
-				value, err := setting(raddleSettingModule, raddleAutoApproveKey)
-				if err != nil {
-					return false, err
-				}
-				auto, ok := value.(bool)
-				if !ok {
+			Mode: func() (loomengine.RaddleMode, error) {
+				return loomengine.RaddleModeAt(level(), func() (bool, error) {
 					key := configengine.KeyName(raddleSettingModule, raddleAutoApproveKey)
-					return false, fmt.Errorf("setting %s holds %v, want true or false; way forward: set %s in loom.yaml, or in the run profile's raddle block", key, value, key)
-				}
-				return auto, nil
+					value, err := setting(raddleSettingModule, raddleAutoApproveKey)
+					if err != nil {
+						return false, fmt.Errorf("read the %s setting: %w", key, err)
+					}
+					auto, ok := value.(bool)
+					if !ok {
+						return false, fmt.Errorf("setting %s holds %v, want true or false; way forward: set %s in loom.yaml, or in the run profile's raddle block", key, value, key)
+					}
+					return auto, nil
+				})
 			},
 			FreshEntry: func() (bool, int, error) {
 				history, err := raddleRunHistory(location)
@@ -151,14 +155,14 @@ func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDi
 				fresh, position := freshRaddleEntry(history)
 				return fresh, position, nil
 			},
-			// Interactive mode stores the cold proposal in the propose verb,
+			// The interactive and parent modes store the cold proposal in the propose verb,
 			// so the gate's pass stores it only in auto mode.
 			StoreCold: func() error {
 				recorded, err := loomshed.ReadRaddleState(statePath, stateLockPath)
 				if err != nil {
 					return err
 				}
-				if recorded.Mode == loomengine.RaddleModeInteractive {
+				if recorded.Mode.AwaitsApproval() {
 					return nil
 				}
 				return loomshed.StoreColdProposal(proposalPath, coldPath, statePath, stateLockPath)

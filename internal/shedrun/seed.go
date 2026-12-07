@@ -83,7 +83,8 @@ const (
 	// It is the run that plans, builds and lands a task from its approved decision record.
 	// Discussion never runs in it; the tapestry recipe also runs it as its Arras block, after Discussion.
 	RecipeArras = "arras"
-	// RecipeRaddle names the raddle recipe, the run that splits a Sketch into the entries the operator approves and files them on the board.
+	// RecipeRaddle names the raddle recipe.
+	// It is the run that splits a Sketch into entries and files them on the board once they are approved.
 	// It is the one recipe whose task may carry a Sketch's decision record and its sketch type label.
 	RecipeRaddle = "raddle"
 	// RecipeHardener names the hardener recipe.

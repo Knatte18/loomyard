@@ -44,6 +44,7 @@ Hand the question on to the orch, with your reason, when any of these holds:
 - The question asks a design choice the record leaves open.
 - The answer would widen the run's scope.
 - It needs a view across runs, such as a checkout of another commit, another run's state, an account or the start queue.
+- The question asks you to approve a raddle proposal, or to name what to change in one: a raddle split's approval is the orch's alone.
 - You are in doubt.
 
 ## What you never do

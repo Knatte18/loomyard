@@ -1,6 +1,6 @@
 raddle:
   model: opus[high]  # model-spec for the raddle agent, which proposes how a Sketch splits into tasks (see contracts/specs/llm-model-spec.md)
-  auto_approve: false  # true files a raddle proposal once its gate passes, with no operator approval; false, the default, has the agent put the proposal to the operator in its pane; read once, at Raddle-Write's first spawn in a run
+  auto_approve: false  # true files a raddle proposal once its gate passes, with no operator approval; false, the default, has the agent put the proposal to the operator in its pane; under beam.autonomy halts or full the run's parent approves instead and the key is not read; read once, at Raddle-Write's first spawn in a run
 subagent_model: sonnet  # model the Plan, Discussion-Write and darn writers on Claude pass as the model of the fresh subagents they hand lookups to; a writer on Codex runs its subagents on its own model and does not read the key; the loom-template-plan, loom-template-discussion and darn-template-write stencils read it; a bare model name the Agent tool takes, such as sonnet, never a bracketed model-spec; sonnet is the default
 review:
   reviewer_model: opus[medium]  # model-spec for the reviewer of every review segment round whose own segment reviewer_model is empty (see contracts/specs/llm-model-spec.md); a YAML list sets one model per round, with the last entry for every later round
