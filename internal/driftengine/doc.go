@@ -94,7 +94,6 @@
 // The entry passes only on an answer to those rulings, a timeout, or an ask that never reached the parent.
 // A judgement changed after the ask gets a new ask.
 // Bound: the entry checks that the judge changed its rulings after the parent's findings, not that it took each one.
-// JudgeAskParentKeyName spells that key in full for a caller that renders its name.
 //
 // Where the settlement table has lym take the judge's ruling at the run's level, Config.Autonomous is set.
 // ApplyAutonomy then turns two keys:

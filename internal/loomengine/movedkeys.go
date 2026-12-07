@@ -38,7 +38,7 @@ func loomMovedKeys() map[string]string {
 		"code_review_parent_timeout_min": codeReviewParentTimeoutKey,
 
 		"raddle":               raddleModelKey,
-		"raddle_auto_approve":  raddleAutoApproveKey,
+		"raddle_auto_approve":  RaddleAutoApproveKey,
 		"friction":             frictionModelKey,
 		"friction_timeout_min": frictionTimeoutMinKey,
 

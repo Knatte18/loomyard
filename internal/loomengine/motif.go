@@ -52,7 +52,7 @@ func motifMovedKeys() map[string]string {
 	discussion := string(PerchDiscussion)
 	return map[string]string{
 		"discussion_timeout_min":               discussionTimeoutMinKey,
-		"discussion_interactive":               discussionInteractiveKey,
+		"discussion_interactive":               DiscussionInteractiveKey,
 		"discussion_advisors":                  discussionAdvisorsKey,
 		"discussion_lenses":                    discussionLensesKey,
 		"discussion_gate_fixer":                discussionGateFixerKey,

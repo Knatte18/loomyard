@@ -551,8 +551,8 @@ type ReviewConfig struct {
 
 // The keys the run's autonomy forces: the discussion key in motif.yaml, the raddle key in loom.yaml.
 const (
-	keyDiscussionInteractive = discussionInteractiveKey
-	keyRaddleAutoApprove     = raddleAutoApproveKey
+	keyDiscussionInteractive = DiscussionInteractiveKey
+	keyRaddleAutoApprove     = RaddleAutoApproveKey
 )
 
 // ApplyAutonomy returns cfg with the keys the settlement table has lym force at level:

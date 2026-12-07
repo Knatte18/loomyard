@@ -32,11 +32,6 @@ func ConfigTemplate() string {
 // ConfigModule is the config module name drift.yaml is loaded under.
 const ConfigModule = "drift"
 
-// JudgeAskParentKeyName returns the full name of the key that has the judge rule with the run's parent.
-func JudgeAskParentKeyName() string {
-	return configengine.KeyName(ConfigModule, KeyJudgeAskParent)
-}
-
 // expectModelKey is the drift.yaml key holding the model-spec of the session that seals a task's expectation.
 const expectModelKey = "expect_model"
 

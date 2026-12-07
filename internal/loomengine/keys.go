@@ -33,16 +33,6 @@ func RunBudgetKeyName() string {
 	return FullKeyName(reviewbudget.RunSoftKey)
 }
 
-// DiscussionInteractiveKeyName returns the full name of the key that has a Discussion interview the operator.
-func DiscussionInteractiveKeyName() string {
-	return FullKeyName(discussionInteractiveKey)
-}
-
-// RaddleAutoApproveKeyName returns the full name of the key that has a raddle proposal approve itself.
-func RaddleAutoApproveKeyName() string {
-	return FullKeyName(raddleAutoApproveKey)
-}
-
 // shuttleRunTimeoutName returns the full name of the shuttle.yaml key bounding a run that sets no timeout of its own.
 func shuttleRunTimeoutName() string {
 	return configengine.KeyName("shuttle", "run_timeout_min")
@@ -132,7 +122,6 @@ const (
 const (
 	discussionModelKey               = areaDiscussion + "." + leafModel
 	discussionTimeoutMinKey          = areaDiscussion + "." + leafTimeoutMin
-	discussionInteractiveKey         = areaDiscussion + "." + leafInteractive
 	discussionAdvisorsKey            = areaDiscussion + "." + leafAdvisors
 	discussionLensesKey              = areaDiscussion + "." + leafLenses
 	discussionGateFixerKey           = areaDiscussion + "." + leafGateFixer
@@ -140,7 +129,6 @@ const (
 	codeAutoAcceptKey                = areaCode + "." + leafAutoAccept
 	codeReviewParentTimeoutKey       = areaCode + "." + leafReviewParentTimeoutMin
 	raddleModelKey                   = areaRaddle + "." + leafModel
-	raddleAutoApproveKey             = areaRaddle + "." + leafAutoApprove
 	frictionModelKey                 = areaFriction + "." + leafModel
 	frictionTimeoutMinKey            = areaFriction + "." + leafTimeoutMin
 	reviewReviewerModelKey           = areaReview + "." + leafReviewerModel
@@ -155,6 +143,12 @@ const (
 	stepIdleTimeoutMinKey            = "step_idle_timeout_min"
 	// subagentModelKey names the writers' lookup subagent model; its value fills the stencil marker of the same name.
 	subagentModelKey = "subagent_model"
+
+	// DiscussionInteractiveKey is the motif.yaml path of the key that has a Discussion interview the operator.
+	// RaddleAutoApproveKey is the loom.yaml path of the key that has a raddle proposal approve itself.
+	// The run's autonomy forces both, and the autonomy table names them in full.
+	DiscussionInteractiveKey = areaDiscussion + "." + leafInteractive
+	RaddleAutoApproveKey     = areaRaddle + "." + leafAutoApprove
 )
 
 // The arras.yaml paths.

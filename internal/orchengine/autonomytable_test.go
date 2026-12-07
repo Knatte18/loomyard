@@ -26,9 +26,9 @@ func autonomyTableKeys() map[stopclass.SettingKey]string {
 		stopclass.KeyTriageTypes:           beamKey(beamsetting.TriageTypesKey),
 		stopclass.KeyTriageBatchMin:        beamKey(beamsetting.TriageBatchMinKey),
 		stopclass.KeyTriageBatchCount:      beamKey(beamsetting.TriageBatchCountKey),
-		stopclass.KeyDiscussionInteractive: loomengine.DiscussionInteractiveKeyName(),
-		stopclass.KeyRaddleAutoApprove:     loomengine.RaddleAutoApproveKeyName(),
-		stopclass.KeyDriftJudgeAskParent:   driftengine.JudgeAskParentKeyName(),
+		stopclass.KeyDiscussionInteractive: loomengine.FullKeyName(loomengine.DiscussionInteractiveKey),
+		stopclass.KeyRaddleAutoApprove:     loomengine.FullKeyName(loomengine.RaddleAutoApproveKey),
+		stopclass.KeyDriftJudgeAskParent:   configengine.KeyName(driftengine.ConfigModule, driftengine.KeyJudgeAskParent),
 		stopclass.KeyOrchWakeBatched:       beamKey(beamsetting.OrchWakeBatchedKey),
 		stopclass.KeyReportBatchMin:        beamKey(beamsetting.ReportBatchMinKey),
 	}
