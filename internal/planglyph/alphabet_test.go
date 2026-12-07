@@ -35,6 +35,7 @@ func TestAlphabetCodes_CoverEveryTableAlphabet(t *testing.T) {
 			"resignWay":         code.resignWay == nil,
 			"nameFailureWay":    code.nameFailureWay == nil,
 			"rejectedBodyWay":   !code.namesRejectedBodies && code.rejectedBodyWay == "",
+			"selfGlyphHolds":    code.selfGlyphHolds == nil,
 		}
 		for field, isMissing := range missing {
 			if isMissing {

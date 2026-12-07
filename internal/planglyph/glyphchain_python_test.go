@@ -262,34 +262,20 @@ func TestGlyphChain_Python(t *testing.T) {
 			targets []string
 			// want is the files of the scope-outside-plan findings, nil when the targets cover the created method.
 			want []string
-			// gap names a known defect the row's assertions record rather than fix.
-			gap string
 		}{
 			{name: "the method's own glyph covers it", targets: []string{"shapes.circle#Circle.perimeter"}},
 			{name: "the method's handle covers it", targets: []string{"plan:shapes.circle#Circle.perimeter"}},
 			{name: "its file path covers it", targets: []string{circleFile}},
 			{name: "its file self glyph covers it", targets: []string{circleFile + "#"}},
-			{
-				name:    "its module self glyph does not cover it",
-				targets: []string{"shapes.circle#"},
-				want:    []string{circleFile},
-				gap:     "a Python unit is no path, so a module self glyph has no scope and covers not even its own file",
-			},
-			{
-				name:    "its package self glyph does not cover it",
-				targets: []string{"shapes#"},
-				want:    []string{circleFile},
-				gap:     "a Python unit is no path, so a package self glyph has no scope and covers no file of its package",
-			},
+			{name: "its module self glyph covers it", targets: []string{"shapes.circle#"}},
+			{name: "its package self glyph covers it", targets: []string{"shapes#"}},
 			{name: "another function of its module does not cover it", targets: []string{"shapes.circle#area"}, want: []string{circleFile}},
 			{name: "another module does not cover it", targets: []string{"shapes.geo.square#"}, want: []string{circleFile}},
+			{name: "a subpackage of its package does not cover it", targets: []string{"shapes.geo#"}, want: []string{circleFile}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				if tt.gap != "" {
-					t.Logf("known gap: %s", tt.gap)
-				}
 				cards := []planparser.Card{{Number: 1, Slug: "one", Targets: tt.targets}}
 				var got []string
 				for _, f := range ScopeGuard(&planparser.Plan{Language: "python"}, cards, created) {

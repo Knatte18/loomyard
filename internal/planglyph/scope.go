@@ -9,8 +9,10 @@ package planglyph
 import (
 	"fmt"
 	pathpkg "path"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
 
@@ -40,9 +42,14 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 // plan supplies the alphabet each target is read in, so under csharp a member glyph covers only its own symbol and a namespace self glyph covers no file.
 // A file target covers every symbol in that file, a package target every symbol in a file directly in its directory, and a member target only that member.
 // A symbol with several files is covered only when every one is.
+// A Python unit is no path, so under python a self glyph covers by the symbol's own glyph instead.
+// A module self glyph covers every symbol of that module.
+// A package self glyph covers every symbol of a module directly in that package, never one of a subpackage's module.
+// A renamed symbol is covered when each of its old and new sides is, by its file or by its glyph's unit.
 //
 // It also reports, at file level, each entry of delta.Files that no symbol of the delta lives in, every disposition included, unless some card target covers it.
 // A target covers a path when its file equals the path or its package directory equals the path's own directory.
+// A Python module or package self glyph names no path, so it covers no such file.
 // The bound is file-granular: a symbol-less change in a target's file or package directory passes, and every other one is reported, a file in a subdirectory of a target's package included.
 // A file that carries an out-of-target symbol yields that symbol's finding alone.
 //
@@ -59,8 +66,8 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 
 	var findings []Finding
 	seen := make(map[string]bool)
-	report := func(id, file string, files []string) {
-		if union[id] || seen[id] || symbolFilesCovered(plan, cards, files) {
+	report := func(id, file string, files, ids []string) {
+		if union[id] || seen[id] || symbolFilesCovered(plan, cards, files) || selfGlyphsHold(plan, cards, ids) {
 			return
 		}
 		seen[id] = true
@@ -80,18 +87,21 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 	// two logs an unreferenced rename at Debug only, so nothing operator-visible named it at all.
 	// A pair is in scope when EITHER endpoint is a declared target: the card that declared the old
 	// symbol is the card doing the renaming, and a card that declared the new one asked for it.
-	// A pair whose From.File and To.File a file or package target both cover is in scope too.
+	// A pair is in scope too when each side is covered on its own, whether by its file or by its glyph's unit.
+	sideCovered := func(side quarry.Symbol) bool {
+		return symbolFilesCovered(plan, cards, []string{side.File}) || selfGlyphsHold(plan, cards, []string{side.ID})
+	}
 	for _, rp := range delta.Renamed {
-		if union[rp.From.ID] || union[rp.To.ID] {
+		if union[rp.From.ID] || union[rp.To.ID] || sideCovered(rp.From) && sideCovered(rp.To) {
 			continue
 		}
-		report(rp.To.ID, rp.To.File, []string{rp.From.File, rp.To.File})
+		report(rp.To.ID, rp.To.File, []string{rp.From.File, rp.To.File}, []string{rp.From.ID, rp.To.ID})
 	}
 	for _, s := range delta.Created {
-		report(s.ID, s.File, []string{s.File})
+		report(s.ID, s.File, []string{s.File}, []string{s.ID})
 	}
 	for _, s := range delta.Deleted {
-		report(s.ID, s.File, []string{s.File})
+		report(s.ID, s.File, []string{s.File}, []string{s.ID})
 	}
 	for _, m := range delta.Modified {
 		file := ""
@@ -107,7 +117,7 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 		for _, s := range m.After {
 			files = append(files, s.File)
 		}
-		report(m.ID, file, files)
+		report(m.ID, file, files, []string{m.ID})
 	}
 
 	symbolFiles := filesWithSymbols(delta)
@@ -175,6 +185,36 @@ func symbolFilesCovered(plan *planparser.Plan, cards []planparser.Card, files []
 			}
 		}
 		if !covered {
+			return false
+		}
+	}
+	return true
+}
+
+// selfGlyphsHold reports whether every id in ids is held, through its unit alone, by some self glyph target of cards.
+// Whether a unit holds a member is the target's alphabet's call;
+// an alphabet whose units are paths leaves every id to the file scopes.
+// An id that parses as no glyph of the plan's language is held by none, and an empty ids holds nothing.
+func selfGlyphsHold(plan *planparser.Plan, cards []planparser.Card, ids []string) bool {
+	if len(ids) == 0 || !plan.GlyphLanguage() {
+		return false
+	}
+	var selves []glyph.Glyph
+	for _, c := range cards {
+		for _, t := range c.Targets {
+			if g, err := planparser.ParseRef(plan, resolveKeyFor(t)); err == nil && g.IsSelf() {
+				selves = append(selves, g)
+			}
+		}
+	}
+	for _, id := range ids {
+		member, err := planparser.ParseRef(plan, id)
+		if err != nil || member.IsSelf() {
+			return false
+		}
+		if !slices.ContainsFunc(selves, func(self glyph.Glyph) bool {
+			return self.Lang == member.Lang && codeOf(self.Lang).selfGlyphHolds(self, member)
+		}) {
 			return false
 		}
 	}

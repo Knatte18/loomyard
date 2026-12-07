@@ -63,6 +63,7 @@ func statusConsumerKey(rel, fn string) string {
 var allowedStatusConsumers = []scankit.Entry{
 	{Key: "internal/planglyph/resolve.go:missingDetail", Why: "words a finding already decided as missing, never a verdict; any unit answer but found reads as a missing unit"},
 	{Key: "internal/planglyph/planglyph.go:missingMemberSiblings", Why: "decides only whether to list members for a finding's detail, never a verdict; any answer but not_found in a found unit lists nothing"},
+	{Key: "internal/planglyph/alphabet.go:pythonModuleHolds", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/repo.go:siblingMembers", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/resolve.go:resolveVerdict", Why: "fail-closed status reader: an unreadable answer is missing"},
 	{Key: "internal/planglyph/resolve.go:unreadableStatusDetail", Why: "fail-closed status reader"},

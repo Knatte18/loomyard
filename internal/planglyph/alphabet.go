@@ -1,6 +1,7 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language.
 // That code names a head's owner for quarry.Name, derives a Rename pair's new head and spots an interface method.
 // It also judges and words a re-sign head and answers a Create handle body the alphabet rejects.
+// It also decides whether a self glyph holds a member through their units alone.
 
 package planglyph
 
@@ -38,6 +39,9 @@ type alphabetCode struct {
 	namesRejectedBodies bool
 	// rejectedBodyWay is the way forward for a Create handle body the alphabet rejects, unless namesRejectedBodies is set.
 	rejectedBodyWay string
+	// selfGlyphHolds reports whether the self glyph target holds the member glyph member through their units alone.
+	// It lets a scope check cover a symbol by a target whose unit is no path, so no file scope can cover it.
+	selfGlyphHolds func(target, member glyph.Glyph) bool
 }
 
 // alphabetCodes maps each glyph alphabet the language table names to its code.
@@ -53,6 +57,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		resignWay:           goResignWay,
 		nameFailureWay:      noNameFailureWay,
 		namesRejectedBodies: true,
+		selfGlyphHolds:      noUnitHold,
 	},
 	glyph.CSharp: {
 		displayName:       "C#",
@@ -63,6 +68,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		resignWay:         csharpResignWay,
 		nameFailureWay:    csharpNameFailureWay,
 		rejectedBodyWay:   "spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types",
+		selfGlyphHolds:    noUnitHold,
 	},
 	glyph.Python: {
 		displayName:       "Python",
@@ -73,6 +79,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		resignWay:         pythonResignWay,
 		nameFailureWay:    noNameFailureWay,
 		rejectedBodyWay:   "spell the handle plan:<module>#<owner.member> in the Python alphabet, with no parameter list",
+		selfGlyphHolds:    pythonModuleHolds,
 	},
 }
 
@@ -123,6 +130,25 @@ func goResignWay(glyph.Glyph, string, quarry.NameResult) string {
 // pythonResignWay is the way forward for a Python re-sign head that does not name its member.
 func pythonResignWay(glyph.Glyph, string, quarry.NameResult) string {
 	return "write the member's new def or class line, without its class, which the member's glyph supplies"
+}
+
+// noUnitHold reports false: a Go unit is a path, which a file scope covers,
+// and a C# namespace spans files across directories, so it holds no member by its unit.
+func noUnitHold(glyph.Glyph, glyph.Glyph) bool {
+	return false
+}
+
+// pythonModuleHolds reports whether the Python self glyph target names member's module,
+// or the package that module sits directly in.
+// A module is one file and a package one directory,
+// so this matches a file or directory scope with no source root to map the unit through.
+// A package does not hold the modules of its subpackages.
+func pythonModuleHolds(target, member glyph.Glyph) bool {
+	if member.Unit == target.Unit {
+		return true
+	}
+	cut := strings.LastIndex(member.Unit, ".")
+	return cut >= 0 && member.Unit[:cut] == target.Unit
 }
 
 // noNameFailureWay adds nothing to a handle-name-failed finding: quarry's own error names the way.
