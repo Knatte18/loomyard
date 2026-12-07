@@ -42,7 +42,7 @@ lym releases every draft task, the agent's and yours.
   When it now carries `outsider_text`, leave the bundle a note.
 - The task's recipe is `darn`, or `motif` for a note that needs a Discussion,
   and its profile `light` for one note and `solid` for a bundle, as `ly:board-policy` picks profiles.
-- It stays in the project of the kept note, or the project the hub's board rules name for bundled fixes.
+- It stays in the project of the kept note, or the project `board.bundled_fixes_project` names for bundled fixes.
 - Set no `depends_on` and release nothing: lym does both.
 - Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
 - A note you leave out of every bundle because it needs much manual input from the operator, or is not for now,

@@ -54,9 +54,9 @@ type Deps struct {
 	// Record appends a hub event.
 	// Nil records none.
 	Record func(hubevents.Draft)
-	// Board opens the hub's board, its writes signed as Sender, with the board's label vocabulary.
+	// Board opens the hub's board, its writes signed as Sender, with the board config it was opened from.
 	// The module releases draft tasks through it; nil releases none.
-	Board func() (*boardengine.Board, boardengine.Vocabulary, error)
+	Board func() (*boardengine.Board, boardengine.Config, error)
 	// Beam is the slug of the dobby's beam, empty for the prime's dobby; the module releases only the draft tasks under it.
 	Beam string
 	// Hold holds the run slug with a hold whose reason is note, as `lym tender pause --hold` does.

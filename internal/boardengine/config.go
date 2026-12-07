@@ -31,6 +31,9 @@ type Config struct {
 	DesignPrefix string `yaml:"design_prefix"`
 	// DefaultRecipe is the recipe a task with no recipe field runs.
 	DefaultRecipe string `yaml:"default_recipe"`
+	// BundledFixesProject is the slug of the project bundled fixes go to, "" for none.
+	// A draft task in it is released on its own, never waiting for the project's other draft members.
+	BundledFixesProject string `yaml:"bundled_fixes_project"`
 	// Types are the type labels;
 	// Labels are every other configured label, both in board.yaml order.
 	// LoadConfig decodes them from the yaml node tree,
@@ -152,6 +155,9 @@ func (v Vocabulary) Known(label string) bool {
 // DefaultRecipeKey is the board.yaml key naming the recipe a task with no recipe field runs.
 const DefaultRecipeKey = "default_recipe"
 
+// BundledFixesProjectKey is the board.yaml key naming the project bundled fixes go to.
+const BundledFixesProjectKey = "bundled_fixes_project"
+
 // ConfigSpec returns the board's layered-load spec.
 // Every key names the board's vocabulary or files, so none may be set in the local layer.
 func ConfigSpec() configengine.Spec {
@@ -161,11 +167,12 @@ func ConfigSpec() configengine.Spec {
 		OpenMaps: ConfigOpenMaps(),
 		HubWide:  true,
 		Categories: map[string]configengine.Category{
-			"readme":         configengine.CategoryCrossPair,
-			"design_prefix":  configengine.CategoryCrossPair,
-			DefaultRecipeKey: configengine.CategoryCrossPair,
-			"types":          configengine.CategoryCrossPair,
-			"labels":         configengine.CategoryCrossPair,
+			"readme":               configengine.CategoryCrossPair,
+			"design_prefix":        configengine.CategoryCrossPair,
+			DefaultRecipeKey:       configengine.CategoryCrossPair,
+			BundledFixesProjectKey: configengine.CategoryCrossPair,
+			"types":                configengine.CategoryCrossPair,
+			"labels":               configengine.CategoryCrossPair,
 		},
 	}
 }

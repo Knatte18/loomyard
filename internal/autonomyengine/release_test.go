@@ -78,19 +78,23 @@ func TestModule_ReleasesTheDraftTasksAtFull(t *testing.T) {
 		// follower shares raced's module label, and gains an edge of its own in the same interval.
 		`{"id":15,"slug":"raced","title":"Raced","kind":"task","labels":["bug","orch"],"depends_on":[],"status":"draft"}`,
 		`{"id":16,"slug":"follower","title":"Follower","kind":"task","labels":["feature","orch"],"depends_on":[],"status":"draft"}`,
+		// fixes is the bundled-fixes project, so lone goes while slow does not qualify.
+		`{"id":17,"slug":"fixes","title":"Fixes","kind":"project","labels":["bug"],"depends_on":[]}`,
+		`{"id":18,"slug":"lone","title":"Lone","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"fixes"}`,
+		`{"id":19,"slug":"slow","title":"Slow","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"fixes"}`,
 	)
-	board := boardengine.New(boardengine.Config{
-		Path: boardDir, Readme: "Home.md", DesignPrefix: "proposal-", SkipGit: true, StrandName: moduleSender,
+	config := boardengine.Config{
+		Path: boardDir, Readme: "Home.md", DesignPrefix: "proposal-", BundledFixesProject: "fixes", SkipGit: true, StrandName: moduleSender,
 		Types:  []boardengine.Label{{Name: "feature"}, {Name: "bug"}},
 		Labels: []boardengine.Label{{Name: "dobby"}, {Name: "creel"}, {Name: "loom"}, {Name: "tender"}, {Name: "reed"}, {Name: "orch"}},
-	})
-	vocabulary := boardengine.Vocabulary{Types: []string{"feature", "bug"}, Labels: []string{"dobby", "creel", "loom", "tender", "reed", "orch"}}
+	}
+	board := boardengine.New(config)
 
 	store := openModuleStore(t, root)
 	stencilsDir := filepath.Join(root, "stencils")
 	stencilkit.SeedInto(t, stencilsDir)
-	// second's own level reads halts, so the project waits until it reads full.
-	levels := map[string]stopclass.Level{"second": stopclass.LevelHalts}
+	// second's and slow's own levels read halts, so each waits until its level reads full.
+	levels := map[string]stopclass.Level{"second": stopclass.LevelHalts, "slow": stopclass.LevelHalts}
 	var events []hubevents.Draft
 	module := autonomyengine.New(autonomyengine.Deps{
 		Creel:  storeCreel{store: store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: new(bool)},
@@ -114,7 +118,7 @@ func TestModule_ReleasesTheDraftTasksAtFull(t *testing.T) {
 		StencilsDir: stencilsDir,
 		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),
 		Record:      func(draft hubevents.Draft) { events = append(events, draft) },
-		Board:       func() (*boardengine.Board, boardengine.Vocabulary, error) { return board, vocabulary, nil },
+		Board:       func() (*boardengine.Board, boardengine.Config, error) { return board, config, nil },
 	})
 	tick := func() {
 		t.Helper()
@@ -136,6 +140,12 @@ func TestModule_ReleasesTheDraftTasksAtFull(t *testing.T) {
 			t.Errorf("%s = status %q while second does not qualify; want the whole project still draft", slug, status)
 		}
 	}
+	if lone, _ := statusOf(t, board, "lone"); lone != "" {
+		t.Errorf("lone = status %q while slow does not qualify; want it released on its own in the bundled-fixes project", lone)
+	}
+	if slow, _ := statusOf(t, board, "slow"); slow != boardengine.StatusDraft {
+		t.Errorf("slow = status %q; want it still draft", slow)
+	}
 
 	// A running task that waits on the draft, directly or through its project, is left out.
 	for _, slug := range []string{"member", "blocked", "after"} {
@@ -152,6 +162,7 @@ func TestModule_ReleasesTheDraftTasksAtFull(t *testing.T) {
 	}
 
 	levels["second"] = stopclass.LevelFull
+	levels["slow"] = stopclass.LevelFull
 	tick()
 
 	dropped := slices.DeleteFunc(slices.Clone(events), func(event hubevents.Draft) bool { return event.What != "dropped the release of dangling" })
@@ -174,7 +185,7 @@ func TestModule_ReleasesTheDraftTasksAtFull(t *testing.T) {
 			released = append(released, message.Run)
 		}
 	}
-	if want := []string{"draft", "grp", "blocked", "after", "follower", "proj"}; !slices.Equal(released, want) {
+	if want := []string{"draft", "grp", "blocked", "after", "follower", "lone", "proj", "slow"}; !slices.Equal(released, want) {
 		t.Errorf("release lines to the orch name %v; want %v", released, want)
 	}
 	if !slices.ContainsFunc(events, func(event hubevents.Draft) bool { return strings.HasPrefix(event.What, "released draft:") }) {

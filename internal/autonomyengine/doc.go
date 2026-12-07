@@ -50,7 +50,8 @@
 //
 // Tick also releases the draft tasks under the module's worktree where the release-draft row gives lym the release.
 // It skips a parked draft.
-// A task of a project other than a done project or a beam goes only through its project.
+// A task of a done project or a beam goes on its own, as does one of the project board.bundled_fixes_project names.
+// A task of any other project goes only through its project.
 // The project goes once every draft member qualifies.
 // Before each release it writes the task's depends_on.
 // That adds every task sharing one of its module labels that runs or stands released.

@@ -141,18 +141,19 @@ func heldRoundReading(prime *lymcwd.Location, autonomy *runAutonomyStamps) func(
 }
 
 // moduleBoard returns an opener of the hub's board at boardDir for the autonomy module signed as sender.
-// The board config is read from worktree's layers at each open, so a changed label vocabulary reaches the next tick.
-func moduleBoard(prime, worktree *lymcwd.Location, boardDir, sender string) func() (*boardengine.Board, boardengine.Vocabulary, error) {
-	return func() (*boardengine.Board, boardengine.Vocabulary, error) {
+// The board config is read from worktree's layers at each open,
+// so a changed label vocabulary or bundled-fixes project reaches the next tick.
+func moduleBoard(prime, worktree *lymcwd.Location, boardDir, sender string) func() (*boardengine.Board, boardengine.Config, error) {
+	return func() (*boardengine.Board, boardengine.Config, error) {
 		cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(worktree), "board")
 		if err != nil {
-			return nil, boardengine.Vocabulary{}, err
+			return nil, boardengine.Config{}, err
 		}
 		cfg.Path = boardDir
 		cfg.ParentOf = func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }
 		cfg = boardengine.ApplySkipEnv(cfg)
 		cfg.StrandName = sender
-		return boardengine.New(cfg), cfg.Vocabulary(), nil
+		return boardengine.New(cfg), cfg, nil
 	}
 }
 

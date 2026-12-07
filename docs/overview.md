@@ -501,6 +501,8 @@ User-facing modules each get one `lym <module>` namespace:
   `board.types` and `board.labels` are maps from label to description;
   `lym board labels` prints both in file order.
   `board.default_recipe` names the recipe a task with no recipe field runs, `darn` in the template.
+  `board.bundled_fixes_project` names the project bundled fixes go to, none in the template;
+  the autonomy module releases each draft task in it on its own.
   A Sketch, or any discussed note whose decision record is stored, becomes a task only as a raddle run's entry.
   A plain `lym board promote` of it makes that entry.
   `lym board raddle <slug>` prints the approved proposal from the raddle store on the Bolt.
@@ -2311,7 +2313,8 @@ At `off` it still drains its mailbox, each item going to the orch.
 
 At `full`, each dobby's autonomy module releases every draft task under its worktree that stands under no park.
 It sets each task's `depends_on` to the running or released tasks sharing one of its module labels,
-and releases a task of a project other than a done project or a beam only through its project, once every draft member qualifies.
+and releases a task of a project other than a done project, a beam or the project `board.bundled_fixes_project` names
+only through its project, once every draft member qualifies.
 It mails the orch one `released <slug>:` line per release, for information.
 The module also holds a run, with `lym tender pause --hold`, over a review round no accept or continue passes,
 posting one `[operator] held <slug>:` line to Slack, and over a halt stamped `settle: operator`, whose knock-off already stands.

@@ -35,6 +35,7 @@ func TestConfigTemplate_ResolvesToDefaults(t *testing.T) {
 	}{
 		{"readme", "README.md"},
 		{"design_prefix", "design-"},
+		{"bundled_fixes_project", ""},
 		{"types", map[string]any{
 			"bug":         "Something is broken or behaves wrongly",
 			"enhancement": "A new capability or an improvement to an existing one",

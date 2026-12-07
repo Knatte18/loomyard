@@ -34,13 +34,14 @@ type releaseUnit struct {
 // The empty beam is the prime.
 // A draft task qualifies when it stands under no park and releases answers true for it.
 // A task in no project, in a done project, in a beam project or in a project the reading lacks is released on its own.
+// So is a task in the project bundledFixes names.
 // A task in any other project is released only through its project:
 // once the project carries no status, stands under no park, and every draft member task qualifies.
 // Each released task's depends_on gains every task that shares a module label with it and runs or stands released.
 // It also gains each such task this plan releases ahead of it.
 // A task that waits on it already is left out, since the board refuses a cycle.
 // It waits directly or through other entries, a project waiting on its member tasks and projects.
-func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, beam string, releases func(slug string) bool) []releaseUnit {
+func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bundledFixes, beam string, releases func(slug string) bool) []releaseUnit {
 	bySlug := make(map[string]boardengine.Task, len(tasks))
 	for _, task := range tasks {
 		bySlug[task.Slug] = task
@@ -61,7 +62,7 @@ func planReleases(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, b
 			continue
 		}
 		project, found := bySlug[task.Project]
-		onItsOwn := task.Project == "" || !found || project.Kind != boardengine.KindProject ||
+		onItsOwn := task.Project == "" || task.Project == bundledFixes || !found || project.Kind != boardengine.KindProject ||
 			boardengine.IsDoneStatus(project.Status) || project.Beam
 		if onItsOwn {
 			if qualifies(task) {
@@ -160,7 +161,7 @@ func (m *Module) releaseDrafts(ctx context.Context) error {
 	if m.deps.Board == nil {
 		return nil
 	}
-	board, vocabulary, err := m.deps.Board()
+	board, config, err := m.deps.Board()
 	if err != nil {
 		return fmt.Errorf("open the board: %w", err)
 	}
@@ -172,7 +173,7 @@ func (m *Module) releaseDrafts(ctx context.Context) error {
 		level, read := m.deps.Level(slug)
 		return stopclass.Decide(stopclass.ActionReleaseDraft, level, read) == stopclass.VerdictLym
 	}
-	for _, unit := range planReleases(tasks, vocabulary, m.deps.Beam, releases) {
+	for _, unit := range planReleases(tasks, config.Vocabulary(), config.BundledFixesProject, m.deps.Beam, releases) {
 		m.release(ctx, board, unit)
 	}
 	return nil
