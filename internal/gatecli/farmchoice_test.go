@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -238,6 +239,50 @@ func TestPlaceRun_ARunKeptOnThisMachineSaysWhy(t *testing.T) {
 	if choice.Machine != "local" || choice.FarmWaitSec != 600 || choice.FarmHost != "septim" ||
 		choice.FarmQueue == nil || len(choice.FarmQueue.Holders) != 1 || choice.LocalSlots != 1 {
 		t.Errorf("placement choice = %+v; want a local pick over a farm wait of 600 s on septim, its one holder and one local slot", choice)
+	}
+}
+
+func TestPlaceRun_ABarredRunSaysWhyOnlyWhenTheCallAsksForTheFarm(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name         string
+		farmDisabled bool
+		keptOffFarm  bool
+		// placeOn is where the call's beam.gate_host places its tier runs, and hostFlag its --host value.
+		placeOn, hostFlag string
+		wantCause         string
+		wantPrinted       bool
+	}{
+		{"ATierKeptOffTheFarmUnderAFarmHostSaysWhy", false, true, beamsetting.GateHostFarm, "", "gate.tiers.tier6.farm is false", true},
+		{"AHostFarmCallWithTheFarmDisabledSaysWhy", true, false, "", beamsetting.GateHostFarm, "gate.farm.enabled is false", true},
+		{"ATierKeptOffTheFarmUnderAnAutoHostStaysSilent", false, true, beamsetting.GateHostAuto, "", "gate.tiers.tier6.farm is false", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var stderr strings.Builder
+			e := &execution{
+				ctx:     context.Background(),
+				cfg:     gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Enabled: !tt.farmDisabled, Listen: "127.0.0.1:1"}},
+				request: testRequest{root: t.TempDir(), stderr: &stderr, host: tt.hostFlag},
+				pool:    &gateslot.Pool{},
+				placeOn: tt.placeOn,
+			}
+
+			_, done, held := e.placeRun(tierRun{number: 6, tier: gateslot.Tier{Slots: 1, NoFarm: tt.keptOffFarm}})
+
+			if done || held != nil {
+				t.Errorf("placeRun() = done %v, held %v; want the run left to this machine, holding no slots", done, held != nil)
+			}
+			if got := e.placement; got == nil || got.Machine != "local" || !strings.Contains(got.Cause, tt.wantCause) {
+				t.Errorf("placement = %+v; want machine local and a cause holding %q", got, tt.wantCause)
+			}
+			want := "runs on this machine, not the farm: " + tt.wantCause
+			if got := stderr.String(); tt.wantPrinted != strings.Contains(got, want) || !tt.wantPrinted && got != "" {
+				t.Errorf("placeRun() printed %q; want a line holding %q: %v", got, want, tt.wantPrinted)
+			}
+		})
 	}
 }
 

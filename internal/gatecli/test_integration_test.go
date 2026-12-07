@@ -703,6 +703,8 @@ type scenarioHub struct {
 func newScenarioHub(t *testing.T) *scenarioHub {
 	t.Helper()
 
+	// The flow's steps start gate calls one after another, so the flow holds their units throughout.
+	holdHeavyTree(t, gateTreeUnits)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	f := &scenarioHub{
 		hub:           h,
@@ -1749,6 +1751,9 @@ func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 func TestGateRunner(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	// The steps start runners of a stand-in tier one after another, so the test holds their light units throughout.
+	// It takes them before any step's lease starts counting, so a wait for units cannot spend a lease.
+	holdHeavyTree(t, lightTreeUnits)
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), scenarioConfig(t, nil), 0o644); err != nil {
@@ -1766,8 +1771,6 @@ func TestGateRunner(t *testing.T) {
 	// It starts the runner over that directory.
 	startRunner := func(t *testing.T, length time.Duration, env ...string) (*runningGate, detachRun) {
 		t.Helper()
-		// The unit is taken before the lease starts counting, so a wait for a free unit cannot spend the lease.
-		holdHeavyTree(t, gateTreeUnits)
 		run := detachRun{dir: t.TempDir()}
 		data, err := json.Marshal(detachRequest{Verb: verbTest, Args: []string{"./pkg"}, Cwd: prime})
 		if err != nil {

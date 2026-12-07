@@ -1,8 +1,11 @@
 // farmrun_integration_linux_test.go runs `lym gate test` against a real listener and farm server.
 // The listener's life cycle, from its first start to its replacement, has a hub and a farm of its own.
-// Every other flow shares one hub and farm, in turn.
-// Among them are a run that matches a local one, the farm's status while a call waits and a stalled client.
-// A cut server and a lost listener come last.
+// The other flows run on two more hubs and farms, side by side, each running its flows in turn.
+// One takes the flows that place, lease and end runs.
+// Among them are the farm's status while a call waits and a stalled client,
+// and its last flows cut the server and lose the listener.
+// The other takes the flows that check a run against the worktree:
+// a run that matches a local one, the worktree's files and the modules a farm lacks.
 // The prime of each hub holds a fixture Go module.
 
 package gatecli
@@ -653,22 +656,17 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 // durationPattern matches the elapsed times in a test run's output.
 var durationPattern = regexp.MustCompile(`\d+(\.\d+)?m?s\b`)
 
-// TestFarmFlowsOnOneLiveFarm runs, in turn, every flow that needs a live farm but not the listener's first start.
-// They share one hub, listener and farm server,
-// so the toolchain the listener sends a new farm and the farm's cold build are paid once.
+// TestFarmLeaseFlowsOnOneLiveFarm runs, in turn, the flows that place a tier run, lease the farm or end a run on it.
+// They share one hub, listener and farm server, so the toolchain the listener sends a new farm is paid once.
 // The fallback rows that need a listener with no farm run first, before the server connects.
 // Every tier the flows run is declared, and the gate's one local slot set, before the listener starts:
 // the listener can read a config file half rewritten as one with the farm off, and drain.
 // The flows that cut the server and kill the listener run last, the server started again between them.
-func TestFarmFlowsOnOneLiveFarm(t *testing.T) {
+func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	rig := newFarmRig(t)
 	blocked := rig.writeBlockingFixture(t)
-	rig.declareTier(t, "tier4", `command: "go test -json {targets}", all_targets: ./tagged`)
-	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
-	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
-	rig.declareTier(t, "tier7", `command: "go test -json {targets}", all_targets: ./wt`)
 	rig.declareTier(t, "tier8", `command: "go test -json {targets}", all_targets: ./cut`)
 	rig.declareTier(t, "tier9", `command: "go test -json {targets}", all_targets: ./pkg`)
 	// One local slot lets the status flow hold every slot of this machine.
@@ -688,18 +686,34 @@ func TestFarmFlowsOnOneLiveFarm(t *testing.T) {
 	t.Run("FarmAttempt", func(t *testing.T) { runAttemptRows(t, rig) })
 	t.Run("FallsBackAndRerunsLocally", func(t *testing.T) {
 		for _, tt := range cases {
-			if !tt.noFarm {
+			if !tt.noFarm && tt.farm == nil {
 				t.Run(tt.name, func(t *testing.T) { rig.runFallbackCase(t, tt) })
 			}
 		}
 	})
-	t.Run("MatchesLocalAndSeesTheWorktree", func(t *testing.T) { matchLocalAndSeeTheWorktree(t, rig) })
-	t.Run("GetsTheModulesItLacks", func(t *testing.T) { getTheModulesItLacks(t, rig) })
 	t.Run("CancelsAStalledClientAndCarriesAPass", rig.cancelAStalledClientAndCarryAPass)
 	t.Run("StatusShowsAWaitThatMovesToThisMachine", rig.showAWaitThatMovesToThisMachine)
 	t.Run("RerunsLocallyAfterTheServerIsCut", func(t *testing.T) { rig.rerunLocallyAfterTheServerIsCut(t, blocked) })
 	rig.reconnect(t, farmwire.SlotsFlag, "2")
 	t.Run("EndsARunOfALostListener", rig.endARunOfALostListener)
+}
+
+// TestFarmWorktreeFlowsOnOneLiveFarm runs, in turn, the flows that check a run against the worktree on one live farm:
+// runs that match local ones and see the worktree, then runs that get the modules the farm lacks.
+// Every tier the flows run is declared before the listener starts:
+// the listener can read a config file half rewritten as one with the farm off, and drain.
+func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	rig.declareTier(t, "tier4", `command: "go test -json {targets}", all_targets: ./tagged`)
+	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
+	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
+	rig.declareTier(t, "tier7", `command: "go test -json {targets}", all_targets: ./wt`)
+	rig.startFarm(t)
+
+	t.Run("MatchesLocalAndSeesTheWorktree", func(t *testing.T) { matchLocalAndSeeTheWorktree(t, rig) })
+	t.Run("GetsTheModulesItLacks", func(t *testing.T) { getTheModulesItLacks(t, rig) })
 }
 
 // writeBlockingFixture writes the package cut, whose one test blocks for an hour when it runs on the farm.

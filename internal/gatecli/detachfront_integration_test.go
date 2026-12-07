@@ -310,6 +310,8 @@ type detachRig struct {
 func newDetachRig(t *testing.T) *detachRig {
 	t.Helper()
 
+	// The flow's steps start gate calls of a stand-in tier one after another, so the flow holds their light units throughout.
+	holdHeavyTree(t, lightTreeUnits)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	config := scenarioConfig(t, func(cfg map[string]any) {
 		cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0}, "scope": "all"}}
@@ -767,6 +769,8 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 func TestGateTest_DetachedRun_OutsideAHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	// The call's tier is a stand-in, so its processes build nothing.
+	holdHeavyTree(t, lightTreeUnits)
 
 	worktree := standaloneWorktree(t, true)
 	gitkit.CommitFile(t, worktree, "README.md", "standalone\n", "init")

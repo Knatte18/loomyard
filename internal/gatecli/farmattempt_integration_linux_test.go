@@ -1,7 +1,7 @@
 // farmattempt_integration_linux_test.go covers the result a farm attempt makes of what a real farm sends back,
 // and the data an attempt sends under its lease.
 // Each result row has a command or a file in the worktree that provokes its outcome on a real listener and farm server.
-// The rows run in turn on the one live farm the shared farm flows start.
+// The rows run in turn on the one live farm the lease flows start.
 // The attempts sample and wait out a command's pipes at short periods, so no row waits a production duration.
 
 package gatecli
@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -28,37 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// sourcedTree is a farm tree whose dependency streams come from a source per language, and whose worktree is one word.
-type sourcedTree struct {
-	// sources holds the source of each language, the run's own under the empty language.
-	sources map[farmwire.Language]farmlisten.DependencySource
-}
-
-// Identity implements farmTree.
-func (sourcedTree) Identity() (buildvcs.Identity, error) { return buildvcs.Identity{}, nil }
-
-// Excludes implements farmTree.
-func (sourcedTree) Excludes() (info, global []string, err error) { return nil, nil, nil }
-
-// Delta implements farmTree.
-func (sourcedTree) Delta([]string) (treeDelta, error) { return treeDelta{}, nil }
-
-// Write implements farmTree.
-func (sourcedTree) Write(w io.Writer, _ treeDelta) error {
-	_, err := io.WriteString(w, "tree")
-	return err
-}
-
-// Dependencies implements farmTree.
-func (s sourcedTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
-	return s.sources[language].Archive(ctx, missing)
-}
-
-// Toolchain implements farmTree.
-func (sourcedTree) Toolchain(context.Context) (farmwire.Toolchain, error) {
-	return farmwire.Toolchain{Language: farmwire.LanguageGo}, nil
-}
 
 // keepingLease is a lease of a farm that keeps the request and the data of its run, which ends with no result.
 type keepingLease struct {
@@ -227,26 +195,6 @@ func (c *attemptCase) command(piece string) {
 	c.run.tier.Command = piece + "; : {targets}"
 }
 
-// checkNoVerdict checks a result that judged no code on machine and names cause.
-func checkNoVerdict(t *testing.T, got tierResult, stderr, machine, cause string) {
-	t.Helper()
-	if !strings.Contains(got.noVerdict, cause) || !strings.Contains(stderr, got.noVerdict) {
-		t.Errorf("noVerdict = %q, stderr %q; want a printed line naming %q", got.noVerdict, stderr, cause)
-	}
-	record := got.record
-	if record.Outcome != gateslot.OutcomeNoVerdict || record.ExitCode != 1 || record.Host != machine || record.Failed != 0 || len(record.Failures) != 0 || len(got.failures) != 0 {
-		t.Errorf("record = %+v, failures %+v; want a no-verdict record on %s with no failed test", record, got.failures, machine)
-	}
-}
-
-// checkFallback checks a result of an attempt that ran nothing and names cause.
-func checkFallback(t *testing.T, got tierResult, cause string) {
-	t.Helper()
-	if !strings.Contains(got.fallback, cause) || got.record.Outcome != "" || got.noVerdict != "" {
-		t.Errorf("fallback = %q, record %+v; want a fallback naming %q and no record", got.fallback, got.record, cause)
-	}
-}
-
 // runAttemptRows runs a farm attempt for each row on the rig's live farm and checks the result it makes.
 func runAttemptRows(t *testing.T, rig *farmRig) {
 	t.Helper()
@@ -315,32 +263,9 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 			check: noVerdict("the call was cancelled"),
 		},
 		{
-			name: "a run request over the frame cap falls back with no record",
-			prepare: func(_ *testing.T, c *attemptCase) {
-				c.env = append(c.env, "BIG="+strings.Repeat("x", farmwire.MaxFrameBytes))
-			},
-			check: fallback("over the farm's cap"),
-		},
-		{
 			name:    "a tree that cannot be written falls back with no record",
 			prepare: func(t *testing.T, c *attemptCase) { c.rig.makeUnreadable(t) },
 			check:   fallback("send the worktree to the farm"),
-		},
-		{
-			name: "a tier env that overrides the session's and sets -trimpath is named",
-			prepare: func(_ *testing.T, c *attemptCase) {
-				c.run.tier.Env = map[string]string{"GOFLAGS": "-trimpath"}
-				c.request.sessionEnv = []string{"GOFLAGS=-v"}
-			},
-			check: func(t *testing.T, _ *attemptCase, got tierResult, stderr string) {
-				first, _, _ := strings.Cut(string(got.log), "\n")
-				if !strings.Contains(first, "GOFLAGS=-trimpath") || !strings.Contains(stderr, first) {
-					t.Errorf("log opens %q, stderr %q; want the env override line in both", first, stderr)
-				}
-				if !strings.Contains(got.trimpathNote, "-trimpath") {
-					t.Errorf("trimpathNote = %q; want the trimpath line", got.trimpathNote)
-				}
-			},
 		},
 		{
 			name: "a later run of the call's build starts from the tree the first one kept",
@@ -403,32 +328,9 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 			},
 		},
 		{
-			name:    "a 134 exit with no failing test reads as a runner crash",
-			prepare: func(_ *testing.T, c *attemptCase) { c.command("exit 134") },
-			check: func(t *testing.T, _ *attemptCase, got tierResult, _ string) {
-				if crash := runnerCrash(got); crash != "SIGABRT" {
-					t.Errorf("runnerCrash() = %q; want SIGABRT", crash)
-				}
-			},
-		},
-		{
 			name:    "no result is no verdict",
 			prepare: func(_ *testing.T, c *attemptCase) { c.command(c.rig.onFarm("kill -9 $PPID")) },
 			check:   noVerdict("ended with no result"),
-		},
-		{
-			name: "a Go toolchain crash is no verdict and names the machine",
-			prepare: func(_ *testing.T, c *attemptCase) {
-				c.command(`printf '%s\n' '{"Action":"pass","Package":"example.com/m/a","Test":"TestA"}'; ` +
-					`printf 'unexpected fault address 0x0\nfatal error: fault\ncmd/compile/internal/gc.dumpLinkerObj(...)\n'; exit 1`)
-			},
-			check: func(t *testing.T, c *attemptCase, got tierResult, stderr string) {
-				checkNoVerdict(t, got, stderr, c.rig.machine, "a Go toolchain program crashed")
-				record := got.record
-				if !record.ToolchainCrash || record.Discovered != 0 || record.Passed != 0 || record.Skipped != 0 || record.Launches != nil {
-					t.Errorf("record = %+v; want a toolchain crash with no test count and no launches", record)
-				}
-			},
 		},
 		{
 			name: "a run past the caller's deadline is no verdict",

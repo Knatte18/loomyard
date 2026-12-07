@@ -1,10 +1,14 @@
 // farmattempt_test.go covers the request a farm attempt renders for the farm.
+// It also covers what the caller makes of an attempt, with no farm to run it.
 // Nothing is spawned.
 
 package gatecli
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -14,10 +18,157 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/envconfig"
+	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// sourcedTree is a farm tree whose dependency streams come from a source per language, and whose worktree is one word.
+type sourcedTree struct {
+	// sources holds the source of each language, the run's own under the empty language.
+	sources map[farmwire.Language]farmlisten.DependencySource
+}
+
+// Identity implements farmTree.
+func (sourcedTree) Identity() (buildvcs.Identity, error) { return buildvcs.Identity{}, nil }
+
+// Excludes implements farmTree.
+func (sourcedTree) Excludes() (info, global []string, err error) { return nil, nil, nil }
+
+// Delta implements farmTree.
+func (sourcedTree) Delta([]string) (treeDelta, error) { return treeDelta{}, nil }
+
+// Write implements farmTree.
+func (sourcedTree) Write(w io.Writer, _ treeDelta) error {
+	_, err := io.WriteString(w, "tree")
+	return err
+}
+
+// Dependencies implements farmTree.
+func (s sourcedTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
+	return s.sources[language].Archive(ctx, missing)
+}
+
+// Toolchain implements farmTree.
+func (sourcedTree) Toolchain(context.Context) (farmwire.Toolchain, error) {
+	return farmwire.Toolchain{Language: farmwire.LanguageGo}, nil
+}
+
+// endedLease is a lease of the farm septim whose run prints output and ends with result.
+type endedLease struct {
+	farmLease
+	output string
+	result farmwire.RunResult
+}
+
+// Answer implements farmLease.
+func (endedLease) Answer() farmwire.LeaseAnswer {
+	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree"}
+}
+
+// Run implements farmLease.
+func (l endedLease) Run(_ context.Context, _ farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
+	if err := tree(io.Discard); err != nil {
+		return farmwire.RunResult{}, false, err
+	}
+	_, err := io.WriteString(output, l.output)
+	return l.result, true, err
+}
+
+// checkNoVerdict checks a result that judged no code on machine and names cause.
+func checkNoVerdict(t *testing.T, got tierResult, stderr, machine, cause string) {
+	t.Helper()
+	if !strings.Contains(got.noVerdict, cause) || !strings.Contains(stderr, got.noVerdict) {
+		t.Errorf("noVerdict = %q, stderr %q; want a printed line naming %q", got.noVerdict, stderr, cause)
+	}
+	record := got.record
+	if record.Outcome != gateslot.OutcomeNoVerdict || record.ExitCode != 1 || record.Host != machine || record.Failed != 0 || len(record.Failures) != 0 || len(got.failures) != 0 {
+		t.Errorf("record = %+v, failures %+v; want a no-verdict record on %s with no failed test", record, got.failures, machine)
+	}
+}
+
+// checkFallback checks a result of an attempt that ran nothing and names cause.
+func checkFallback(t *testing.T, got tierResult, cause string) {
+	t.Helper()
+	if !strings.Contains(got.fallback, cause) || got.record.Outcome != "" || got.noVerdict != "" {
+		t.Errorf("fallback = %q, record %+v; want a fallback naming %q and no record", got.fallback, got.record, cause)
+	}
+}
+
+func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		lease   endedLease
+		tierEnv map[string]string
+		env     []string
+		check   func(t *testing.T, got tierResult, stderr string)
+	}{
+		{
+			name: "a run request over the frame cap falls back with no record",
+			env:  []string{"BIG=" + strings.Repeat("x", farmwire.MaxFrameBytes)},
+			check: func(t *testing.T, got tierResult, _ string) {
+				checkFallback(t, got, "over the farm's cap")
+			},
+		},
+		{
+			name:    "a tier env that overrides the session's and sets -trimpath is named",
+			tierEnv: map[string]string{"GOFLAGS": "-trimpath"},
+			check: func(t *testing.T, got tierResult, stderr string) {
+				first, _, _ := strings.Cut(string(got.log), "\n")
+				if !strings.Contains(first, "GOFLAGS=-trimpath") || !strings.Contains(stderr, first) {
+					t.Errorf("log opens %q, stderr %q; want the env override line in both", first, stderr)
+				}
+				if !strings.Contains(got.trimpathNote, "-trimpath") {
+					t.Errorf("trimpathNote = %q; want the trimpath line", got.trimpathNote)
+				}
+			},
+		},
+		{
+			name: "a Go toolchain crash is no verdict and names the machine",
+			lease: endedLease{
+				output: `{"Action":"pass","Package":"example.com/m/a","Test":"TestA"}` + "\n" +
+					"unexpected fault address 0x0\nfatal error: fault\ncmd/compile/internal/gc.dumpLinkerObj(...)\n",
+				result: farmwire.RunResult{ExitCode: 1},
+			},
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "a Go toolchain program crashed")
+				record := got.record
+				if !record.ToolchainCrash || record.Discovered != 0 || record.Passed != 0 || record.Skipped != 0 || record.Launches != nil {
+					t.Errorf("record = %+v; want a toolchain crash with no test count and no launches", record)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			// The farm names no missing dependency, so the source's archive is empty and starts no program.
+			tree := sourcedTree{sources: map[farmwire.Language]farmlisten.DependencySource{
+				"": {Language: farmwire.LanguageGo, Languages: langtable.Shipped(), Dir: root, Env: append(os.Environ(), "GOMODCACHE="+root)},
+			}}
+			var out, stderr bytes.Buffer
+			run := tierRun{
+				number:      6,
+				tier:        gateslot.Tier{Command: "true; : {targets}", TimeoutMin: 1, Counter: counterGoJSON, Env: tt.tierEnv},
+				invocations: []invocation{{targets: []string{"./pkg"}}},
+			}
+			request := testRequest{
+				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},
+				timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute,
+			}
+
+			got := runFarmAttempt(t.Context(), &out, run, tt.env, request, farmBuildStep{}, tt.lease, tree)
+
+			tt.check(t, got, stderr.String())
+		})
+	}
+}
 
 func TestFarmRunRequest(t *testing.T) {
 	tiergate.Require(t, 0)

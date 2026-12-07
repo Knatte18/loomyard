@@ -89,10 +89,10 @@ type startScriptRig struct {
 }
 
 // newStartScriptRig starts the listener and writes the start script through the install program.
-// It holds the heavy-tree units of a farm server for t, since every start of the script runs one.
+// It holds light heavy-tree units for t: every start of the script runs a farm server, which takes no run.
 func newStartScriptRig(t *testing.T) startScriptRig {
 	t.Helper()
-	holdHeavyTree(t, farmTreeUnits)
+	holdHeavyTree(t, lightTreeUnits)
 	built, err := os.ReadFile(lymbin.BuildFarm(t))
 	if err != nil {
 		t.Fatal(err)
@@ -504,7 +504,8 @@ func sshPairing(t *testing.T, h *hubforge.Hub) (env, args []string) {
 func TestFarmPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	holdHeavyTree(t, gateTreeUnits)
+	// No farm server answers the pairings, so no run builds anything.
+	holdHeavyTree(t, lightTreeUnits)
 	installLym := func(dir string) string {
 		path := filepath.Join(dir, "lym")
 		lymbin.CopyExecutable(t, lymbin.Build(t), path)

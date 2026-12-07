@@ -1,6 +1,7 @@
-// farmroute_integration_linux_test.go covers which way a tier run goes between a real farm and this machine:
+// farmroute_integration_linux_test.go covers which way a tier run goes between a farm and this machine:
 // the fallbacks before a farm run starts and the one local rerun after one.
-// Its rows run in turn on the one live farm the shared farm flows start.
+// The rows that read what a real farm does run in turn on the one live farm the lease flows start.
+// The rows whose farm run is scripted run over a scripted lease with no farm started.
 
 package gatecli
 
@@ -17,15 +18,31 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// recordingLeaser passes every call to the real leaser, and records what was asked and what the lease did.
+// scriptedLease is a scripted run's lease on the farm named machine.
+type scriptedLease struct {
+	endedLease
+	machine string
+}
+
+// Answer implements farmLease.
+func (l scriptedLease) Answer() farmwire.LeaseAnswer {
+	return farmwire.LeaseAnswer{Machine: l.machine, Tree: "/farm/tree"}
+}
+
+// Release implements farmLease.
+func (scriptedLease) Release() error { return nil }
+
+// recordingLeaser passes every call to the leaser it wraps, and records what was asked and what the lease did.
 type recordingLeaser struct {
 	farmLeaser
 	// waiting is called as a request is made.
@@ -54,7 +71,7 @@ func (l *recordingLeaser) Request(ctx context.Context, request farmwire.LeaseReq
 	return recordingLease{lease, l}, nil
 }
 
-// recordingLease passes every call to the real lease and records the run and the release.
+// recordingLease passes every call to the lease it wraps and records the run and the release.
 type recordingLease struct {
 	farmLease
 	leaser *recordingLeaser
@@ -101,13 +118,15 @@ func (o *observingExecutor) attempt(ctx context.Context, out io.Writer, run tier
 // A cause that is not empty is a part of the recorded one.
 type wantPlacement struct{ machine, cause string }
 
-// fallbackCase is one tier run placed between the listener's farm and this machine, and what its placement must give.
+// fallbackCase is one tier run placed between a farm and this machine, and what its placement must give.
 type fallbackCase struct {
 	name string
 	// noFarm runs the case while the listener has no farm connected.
 	noFarm bool
-	// piece returns the shell piece the tier's command runs, farm and local runs alike; nil runs `true`.
+	// piece returns the shell piece the tier's command runs, on this machine and on a live farm; nil runs `true`.
 	piece func(t *testing.T, rig *farmRig) string
+	// farm, when set, scripts the farm's runs, so the case runs with no farm started.
+	farm *endedLease
 	// slots is the slot count of the tier; 0 stands for 1.
 	slots int
 	// wantLine is a part of a line stderr must hold.
@@ -133,16 +152,6 @@ type fallbackCase struct {
 	localRefusal string
 	// wantRerunVoid, when set, is a part of the cause the notice of a budget re-run neither machine could run must hold.
 	wantRerunVoid string
-	// placeOn is where the call's beam.gate_host places its tier runs.
-	placeOn string
-	// noFarmTier sets the tier's farm key to false, which keeps its run off the farm.
-	noFarmTier bool
-	// hostFlag is the call's --host value.
-	hostFlag string
-	// farmDisabled sets gate.farm.enabled to false.
-	farmDisabled bool
-	// silent says stderr holds no line on why the run stays off the farm.
-	silent bool
 	// build returns the hub's build command for the prime worktree, and makes the tier opt into the build; nil sets none.
 	build func(prime string) string
 	// wantBuildBlock says the local rerun's build fails and blocks the tier's rerun.
@@ -153,18 +162,22 @@ type fallbackCase struct {
 func fallbackCases() []fallbackCase {
 	farmed := wantPlacement{machine: "farm"}
 	const shortage = `echo 'fork: Resource temporarily unavailable'; exit 1`
-	// The package takes 5 s on the farm and 0.5 s in the prime, so only a re-run on this machine comes in within the budget.
-	slowOnTheFarm := func(_ *testing.T, rig *farmRig) string {
-		return `elapsed=5; if [ "$(pwd -P)" = "$(cd '` + rig.prime + `' && pwd -P)" ]; then elapsed=0.5; fi; ` +
-			`echo '{"Action":"start","Package":"` + farmFixturePackage + `"}'; ` +
-			// A passing run in which the package ran no test fails, so the fixture reports its test.
-			`echo '{"Action":"run","Package":"` + farmFixturePackage + `","Test":"TestPasses"}'; ` +
-			`echo '{"Action":"pass","Package":"` + farmFixturePackage + `","Test":"TestPasses"}'; ` +
-			`echo '{"Action":"pass","Package":"` + farmFixturePackage + `","Elapsed":'"$elapsed"'}'`
+	crashed := &endedLease{result: farmwire.RunResult{ExitCode: 134}}
+	// A passing run in which the package ran no test fails, so the output reports its test.
+	passedIn := func(elapsed string) []string {
+		return []string{
+			`{"Action":"start","Package":"` + farmFixturePackage + `"}`,
+			`{"Action":"run","Package":"` + farmFixturePackage + `","Test":"TestPasses"}`,
+			`{"Action":"pass","Package":"` + farmFixturePackage + `","Test":"TestPasses"}`,
+			`{"Action":"pass","Package":"` + farmFixturePackage + `","Elapsed":` + elapsed + `}`,
+		}
 	}
+	// The package takes 5 s on the farm and 0.5 s here, so only a re-run on this machine comes in within the budget.
+	slowOnTheFarm := &endedLease{output: strings.Join(passedIn("5"), "\n") + "\n"}
+	quickHere := func(*testing.T, *farmRig) string { return "echo '" + strings.Join(passedIn("0.5"), "'; echo '") + "'" }
 	return []fallbackCase{
 		{
-			name: "a rerun of a shared-build tier builds locally before it runs", piece: func(*testing.T, *farmRig) string { return "exit 134" },
+			name: "a rerun of a shared-build tier builds locally before it runs", farm: crashed, piece: func(*testing.T, *farmRig) string { return "exit 134" },
 			build: func(prime string) string {
 				return `if [ "$(pwd -P)" = "$(cd '` + prime + `' && pwd -P)" ]; then touch build-marker; fi`
 			},
@@ -172,27 +185,12 @@ func fallbackCases() []fallbackCase {
 			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}, {"local", "crashed its test runner on the farm"}},
 		},
 		{
-			name: "a rerun of a shared-build tier whose local build fails runs no command", piece: func(*testing.T, *farmRig) string { return "exit 134" },
+			name: "a rerun of a shared-build tier whose local build fails runs no command", farm: crashed, piece: func(*testing.T, *farmRig) string { return "exit 134" },
 			build: func(prime string) string {
 				return `[ "$(pwd -P)" != "$(cd '` + prime + `' && pwd -P)" ]`
 			},
 			wantLine: "the local rerun of tier6 did not run, since the build failed", wantLocal: 0, wantRecords: []string{"failed", "failed", "failed"}, wantBuildBlock: true,
 			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}, {"local", "crashed its test runner on the farm"}},
-		},
-		{
-			name: "a tier kept off the farm under a farm host says why", noFarm: true, noFarmTier: true, placeOn: beamsetting.GateHostFarm,
-			wantLine: "runs on this machine, not the farm: gate.tiers.tier6.farm is false", wantLocal: 1, wantRecords: []string{"passed"},
-			wantPlacements: []wantPlacement{{"local", "gate.tiers.tier6.farm is false"}},
-		},
-		{
-			name: "a --host farm call with the farm disabled says why", noFarm: true, farmDisabled: true, hostFlag: beamsetting.GateHostFarm,
-			wantLine: "runs on this machine, not the farm: gate.farm.enabled is false", wantLocal: 1, wantRecords: []string{"passed"},
-			wantPlacements: []wantPlacement{{"local", "gate.farm.enabled is false"}},
-		},
-		{
-			name: "a tier kept off the farm under an auto host stays silent", noFarm: true, noFarmTier: true, placeOn: beamsetting.GateHostAuto,
-			silent: true, wantLocal: 1, wantRecords: []string{"passed"},
-			wantPlacements: []wantPlacement{{"local", "gate.tiers.tier6.farm is false"}},
 		},
 		{
 			name: "no farm up", noFarm: true,
@@ -206,6 +204,7 @@ func fallbackCases() []fallbackCase {
 		},
 		{
 			name: "a resource shortage, and a second one locally", piece: func(*testing.T, *farmRig) string { return shortage },
+			farm:     &endedLease{output: "fork: Resource temporarily unavailable\n", result: farmwire.RunResult{ExitCode: 1}},
 			wantLine: "resource shortage", wantLocal: 1, wantRecords: []string{"failed", "failed"}, wantShortage: "resource temporarily unavailable",
 			wantPlacements: []wantPlacement{farmed, {"local", "resource shortage"}},
 		},
@@ -221,24 +220,24 @@ func fallbackCases() []fallbackCase {
 		},
 		{
 			name: "a farm run over the package budget whose re-run the farm refuses, re-run on this machine within it", overBudget: true, refusedRerun: true,
-			wantPlacements: []wantPlacement{farmed}, piece: slowOnTheFarm,
+			wantPlacements: []wantPlacement{farmed}, farm: slowOnTheFarm, piece: quickHere,
 			wantLine: "budget re-run could not run on the farm", wantLocal: 1, wantRecords: []string{"passed"},
 		},
 		{
 			name: "a refused budget re-run that gets no local slots files no finding", overBudget: true, refusedRerun: true, noLocalSlots: true,
-			wantPlacements: []wantPlacement{farmed}, piece: slowOnTheFarm,
+			wantPlacements: []wantPlacement{farmed}, farm: slowOnTheFarm, piece: quickHere,
 			wantLine: "so that time is unconfirmed and is no finding", wantRecords: []string{"passed"},
 			wantRerunVoid: "it took no slots on this machine",
 		},
 		{
 			name: "a refused budget re-run that cannot start locally files no finding", overBudget: true, refusedRerun: true,
-			localRefusal: "the shell did not start", wantPlacements: []wantPlacement{farmed}, piece: slowOnTheFarm,
+			localRefusal: "the shell did not start", wantPlacements: []wantPlacement{farmed}, farm: slowOnTheFarm, piece: quickHere,
 			wantLine: "so that time is unconfirmed and is no finding", wantLocal: 1, wantRecords: []string{"passed"},
 			wantRerunVoid: "the run on this machine could not start: the shell did not start",
 		},
 		{
 			name: "a refused budget re-run whose local build fails fails the run and files no finding", overBudget: true, refusedRerun: true,
-			rerunBuildFails: true, wantPlacements: []wantPlacement{farmed, farmed}, piece: slowOnTheFarm,
+			rerunBuildFails: true, wantPlacements: []wantPlacement{farmed, farmed}, farm: slowOnTheFarm, piece: quickHere,
 			build: func(prime string) string {
 				return `[ "$(pwd -P)" != "$(cd '` + prime + `' && pwd -P)" ]`
 			},
@@ -247,14 +246,37 @@ func fallbackCases() []fallbackCase {
 		},
 		{
 			name: "a farm run over the package budget whose re-run has no verdict on the farm, re-run on this machine", overBudget: true,
-			noVerdictRerun: true, wantPlacements: []wantPlacement{farmed}, piece: slowOnTheFarm,
+			noVerdictRerun: true, wantPlacements: []wantPlacement{farmed}, farm: slowOnTheFarm, piece: quickHere,
 			wantLine: "budget re-run could not run on the farm: tier6 on the farm has no verdict", wantLocal: 1, wantRecords: []string{"passed"},
 		},
 	}
 }
 
-// runFallbackCase places the case's tier run through the rig's listener and checks where it went and what it recorded.
-// The rig's listener has a farm connected unless the case runs with none.
+// TestFallbacksOverAScriptedFarm runs, in turn, the fallback rows whose farm run is scripted.
+// What they check happens on the caller's side, so they need a hub and its prime but no listener or farm server.
+func TestFallbacksOverAScriptedFarm(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	holdHeavyTree(t, lightTreeUnits)
+	machine, err := machinename.Name()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	rig := &farmRig{hub: h, prime: h.PrimeWorktree(), machine: machine}
+	rig.write(t, "go.mod", farmFixtureModule)
+	rig.write(t, "pkg/p_test.go", farmPassingTest)
+
+	for _, tt := range fallbackCases() {
+		if tt.farm != nil {
+			t.Run(tt.name, func(t *testing.T) { rig.runFallbackCase(t, tt) })
+		}
+	}
+}
+
+// runFallbackCase places the case's tier run and checks where it went and what it recorded.
+// The farm is the case's script, or else the rig's listener.
+// That listener has a farm connected unless the case runs with none.
 // Its run records go to a directory of the case's own.
 func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	t.Helper()
@@ -276,7 +298,16 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 	}
 	var waitHost string
-	leaser = &recordingLeaser{farmLeaser: listenerLeaser{location: location, now: time.Now}, waiting: func() {
+	var farm farmLeaser = listenerLeaser{location: location, now: time.Now}
+	if tt.farm != nil {
+		farm = scriptedLeaser{
+			farm: func() (farmView, error) {
+				return farmView{machine: r.machine, queue: farmwire.QueueReport{Slots: 2}}, nil
+			},
+			request: func() (farmLease, error) { return scriptedLease{*tt.farm, r.machine}, nil },
+		}
+	}
+	leaser = &recordingLeaser{farmLeaser: farm, waiting: func() {
 		waits, err := gateslot.ReadWaits(gateslot.WaitDir(location.AnchorPath()))
 		if err != nil || len(waits) != 1 {
 			t.Errorf("ReadWaits() while the lease waits = %+v, %v; want one record", waits, err)
@@ -310,7 +341,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		out: &out,
 		env: os.Environ(),
 		request: testRequest{
-			root: r.prime, stderr: &stderr, host: tt.hostFlag,
+			root: r.prime, stderr: &stderr,
 			timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute,
 			samplePeriod: 50 * time.Millisecond, pipeWaitDelay: 200 * time.Millisecond,
 			phase: func(p runPhase) { phases = append(phases, strings.TrimSpace(p.String()+" "+p.Farm)) },
@@ -320,14 +351,13 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			},
 		},
 		cfg: gateslot.Config{
-			Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Enabled: !tt.farmDisabled, Listen: "127.0.0.1:1"},
+			Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"},
 		},
 		location:   location,
 		pool:       pool,
 		priority:   gateslot.Priority(2),
 		runLogDir:  t.TempDir(),
 		callID:     "farm",
-		placeOn:    tt.placeOn,
 		executor:   executor,
 		farmLeaser: leaser,
 		// Each reading is a second after the one before, so every wait lasts a whole number of seconds.
@@ -370,7 +400,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	slots := max(tt.slots, 1)
 	run := tierRun{
 		number:      6,
-		tier:        gateslot.Tier{Command: piece + "; : {targets}", AllTargets: "./pkg", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, NoFarm: tt.noFarmTier, SharedBuild: tt.build != nil},
+		tier:        gateslot.Tier{Command: piece + "; : {targets}", AllTargets: "./pkg", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, SharedBuild: tt.build != nil},
 		invocations: []invocation{{targets: []string{"./pkg"}}},
 	}
 
@@ -387,9 +417,6 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	}
 	if !strings.Contains(stderr.String(), tt.wantLine) {
 		t.Errorf("stderr = %q; want a line holding %q", stderr.String(), tt.wantLine)
-	}
-	if tt.silent && strings.Contains(stderr.String(), "not the farm") {
-		t.Errorf("stderr = %q; want no line on why the run stays off the farm", stderr.String())
 	}
 	if executor.attempts != tt.wantLocal {
 		t.Errorf("local attempts = %d; want %d", executor.attempts, tt.wantLocal)

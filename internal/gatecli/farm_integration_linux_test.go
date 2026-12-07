@@ -224,7 +224,7 @@ func (c *flipConn) Write(p []byte) (int, error) {
 func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	holdHeavyTree(t, farmTreeUnits)
+	holdHeavyTree(t, lightTreeUnits)
 	lym := lymbin.Build(t)
 	built := lymbin.BuildFarm(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})

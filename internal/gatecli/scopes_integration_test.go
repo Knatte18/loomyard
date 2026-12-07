@@ -98,6 +98,8 @@ type scopesHub struct {
 func newScopesHub(t *testing.T) *scopesHub {
 	t.Helper()
 
+	// The flow's steps start gate calls one after another, so the flow holds their units throughout.
+	holdHeavyTree(t, gateTreeUnits)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
 	f := &scopesHub{
 		hub:        h,

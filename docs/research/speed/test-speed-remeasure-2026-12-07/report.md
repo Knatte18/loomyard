@@ -6,7 +6,9 @@ commit: 741be8244
 by: ts-remeasure, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; `internal/gatecli`'s shared farm flows now run on two farms side by side,
+  and its bound on heavy process trees serves tests in order and weighs a tree by whether it builds
+  (`gatecli-speed-rest`); nothing has yet acted on `internal/loomcli`'s tier1.
 ```
 
 What the test-speed changes that followed [test-time-remeasure-2026-12-06](../test-time-remeasure-2026-12-06/report.md) gained,
