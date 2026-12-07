@@ -367,7 +367,8 @@ func TestRender_AheadOfMark(t *testing.T) {
 }
 
 // TestRender_ParkMark pins that the README shows the park each open entry stands under.
-// An entry's cell shows its own park with the reason, and a member's cell links the parked project.
+// An entry's cell leads its title with a `parked` code span, after a draft's `draft` one.
+// It shows its own park with the reason, and a member's cell links the parked project.
 // A project's facts line shows its own park.
 func TestRender_ParkMark(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -377,6 +378,8 @@ func TestRender_ParkMark(t *testing.T) {
 		{ID: 1, Handle: "T1", Slug: "member", Title: "Member", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Project: "group"},
 		{ID: 2, Handle: "T2", Slug: "own", Title: "Own", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Parked: "waits for a kernel"},
 		{ID: 3, Handle: "T3", Slug: "free", Title: "Free", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
+		{ID: 4, Handle: "T4", Slug: "drafty", Title: "Drafty", Kind: boardengine.KindTask, Labels: []string{"enhancement"},
+			Status: stringPtr(boardengine.StatusDraft), Parked: "waits for a design"},
 	}
 	files, err := boardengine.Render(tasks, "", nil, boardengine.Outputs{Readme: "Home.md", DesignPrefix: "d-"}, renderTime)
 	if err != nil {
@@ -392,14 +395,16 @@ func TestRender_ParkMark(t *testing.T) {
 		return ""
 	}
 	tests := []struct {
-		name     string
-		prefix   string
-		wantPark string
+		name      string
+		prefix    string
+		wantTitle string
+		wantPark  string
 	}{
-		{"OwnParkShowsItsReason", "| T2 |", "**Parked**: waits for a kernel"},
-		{"ProjectParkLinksTheProject", "| T1 |", "**Parked** by [P1 Group](project-group.md)"},
-		{"ProjectFactsShowItsOwnPark", "`group` · ", "**Parked**: waits for a budget"},
-		{"UnparkedShowsNone", "| T3 |", ""},
+		{"OwnParkShowsItsReason", "| T2 |", "`parked` **Own**", "**Parked**: waits for a kernel"},
+		{"ProjectParkLinksTheProject", "| T1 |", "`parked` **Member**", "**Parked** by [P1 Group](project-group.md)"},
+		{"ParkedDraftShowsBothTags", "| T4 |", "`draft` `parked` **Drafty**", "**Parked**: waits for a design"},
+		{"ProjectFactsShowItsOwnPark", "`group` · ", "", "**Parked**: waits for a budget"},
+		{"UnparkedShowsNone", "| T3 |", "**Free**", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -408,8 +413,11 @@ func TestRender_ParkMark(t *testing.T) {
 			if line == "" {
 				t.Fatalf("README has no line starting %q:\n%s", tt.prefix, files["Home.md"])
 			}
+			if tt.wantTitle != "" && !strings.Contains(line, "| "+tt.wantTitle) {
+				t.Errorf("README line = %q; want its entry cell to open %q", line, tt.wantTitle)
+			}
 			if tt.wantPark == "" {
-				if strings.Contains(line, "Parked") {
+				if strings.Contains(line, "Parked") || strings.Contains(line, "`parked`") {
 					t.Errorf("README line = %q; want no park", line)
 				}
 				return

@@ -894,16 +894,16 @@ func ageCell(t Task, now time.Time) string {
 	return age + cellBreak + revised
 }
 
-// entryCell is the bold title, led by a `draft` code span for a draft task.
+// entryCell is the bold title, led by a `draft` code span for a draft task and a `parked` one when a park holds t.
 // The park t stands under follows as one bullet when one holds it, and the brief as one bullet when there is one.
 // Then come one code-span bullet per run field the entry sets and one per run setting.
 func (b boardView) entryCell(t Task) string {
 	cell := "**" + cellText(t.Title) + "**"
+	if park := b.parkText(t); park != "" {
+		cell = codeSpan("parked") + " " + cell + cellBullet + park
+	}
 	if isDraft(t) {
 		cell = codeSpan(StatusDraft) + " " + cell
-	}
-	if park := b.parkText(t); park != "" {
-		cell += cellBullet + park
 	}
 	if t.Brief != "" {
 		cell += cellBullet + cellText(t.Brief)
