@@ -21,7 +21,7 @@ type startTree struct {
 
 // readStartTree reads the tree a call at root starts on.
 // frontTree is the identity the front of a detached run read before it started the runner, nil for any other call.
-// When its tree is HEAD's tree it gives the dirty paths, so the call runs no `git status` of its own.
+// When its tree is HEAD's tree it gives the dirty paths, so this read runs no `git status`.
 // The boolean is false when HEAD or the dirty paths cannot be read; the failure is logged.
 func readStartTree(root string, frontTree *treeRecord) (startTree, bool) {
 	tree, commit, err := headIdentity(root)

@@ -208,6 +208,9 @@ type frontCall struct {
 	strand string
 	// role is the role part of strand, empty when the name does not parse.
 	role string
+	// restart is whether the call gave the restart flag: the front abandons the key's run over a changed tree.
+	// It is no word of the call, so a restarting call keeps the key of the run it abandons.
+	restart bool
 }
 
 // treeRecord is the tree identity a run was started over: HEAD's tree and the sorted paths `git status` reports.
@@ -229,8 +232,9 @@ type joinState struct {
 	delivered bool
 	// current is the tree identity the front sees now.
 	current treeRecord
-	// recorded is the tree identity the run was started over.
-	recorded treeRecord
+	// recorded is the tree identity the run was started over, read only when hasRecorded.
+	recorded    treeRecord
+	hasRecorded bool
 	// exit is the run's result, read only when hasExit.
 	exit    detachExit
 	hasExit bool
@@ -265,7 +269,7 @@ func cappedCall(ctx context.Context, request testRequest, wait bool, seams detac
 	if !capped {
 		return frontCall{}, false
 	}
-	call.verb, call.words, call.cwd, call.gateKey = verbTest, request.words(), cwd, request.gate
+	call.verb, call.words, call.cwd, call.gateKey, call.restart = verbTest, request.words(), cwd, request.gate, request.restart
 	return call, true
 }
 
@@ -413,25 +417,30 @@ func detachKeyDir(anchor, verb, runDir string, words []string) string {
 	return filepath.Join(gateslot.WaitDir(anchor), detachDirName, hex.EncodeToString(hash.Sum(nil))[:16])
 }
 
-// joinable reports whether a front joins the run state describes.
-// It joins only a run whose lease holds at now and whose result no front printed.
-// A run that is not fixing or has ended must have started over the tree identity the front sees now.
-// A run in the fixing phase that has not ended skips that comparison:
-// a cold fixer is changing the tree the run joins.
-// A run that has ended joins only if it was not abandoned.
-// Otherwise its runner's pid must be live, with the start reading the runner recorded,
-// so a reused pid is no runner.
+// joinable reports whether a front can join the run state describes.
+// It joins only a run whose lease holds at now and whose result no front printed, and only when the front read its tree.
+// A run that has ended joins only if it was not abandoned and its recorded tree is the one the front sees,
+// so no call takes the result of an earlier tree as its own.
+// A run still going joins whatever tree it started over:
+// its runner's pid must be live, with the start reading the runner recorded, so a reused pid is no runner.
 func joinable(run joinState, now time.Time, live func(int) bool, reading func(int) (string, bool)) bool {
-	fixing := run.fixing && !run.hasExit
 	switch {
-	case !run.lease.After(now), run.delivered:
-		return false
-	case !fixing && (run.current.Tree == "" || run.current.Tree != run.recorded.Tree || !slices.Equal(run.current.Dirty, run.recorded.Dirty)):
+	case !run.lease.After(now), run.delivered, run.current.Tree == "":
 		return false
 	case run.hasExit:
-		return !run.exit.Abandoned
+		return !run.exit.Abandoned && run.hasRecorded && !run.treeChanged()
 	}
 	return runnerLive(run.process, run.hasProcess, live, reading)
+}
+
+// treeChanged reports whether the tree identity the front sees differs from the one the run started over.
+// A run with no recorded tree reports no change, since the tree it runs over is unknown.
+// A run in the fixing phase that has not ended reports no change: a cold fixer is changing the tree the run joins.
+func (js joinState) treeChanged() bool {
+	if !js.hasRecorded || (js.fixing && !js.hasExit) {
+		return false
+	}
+	return js.current.Tree != js.recorded.Tree || !slices.Equal(js.current.Dirty, js.recorded.Dirty)
 }
 
 // runnerLive reports whether the runner a claimed process file names is live with the recorded start.
@@ -459,6 +468,8 @@ type front struct {
 	start  time.Time
 	// deadline is when the call answers that the run goes on.
 	deadline time.Time
+	// treeChanged is whether the run the front joined started over a tree that changed since.
+	treeChanged bool
 }
 
 // runFront starts or joins the run of a capped call and answers.
@@ -515,19 +526,21 @@ func (f *front) answerGoing(run detachRun) int {
 	if !found {
 		phase = runPhase{State: phaseStarting}
 	}
-	return answerRunGoing(f.out, f.call.verb, f.call.pool, phase, time.Since(f.start))
+	return answerRunGoing(f.out, f.call.verb, f.call.pool, phase, f.treeChanged, time.Since(f.start))
 }
 
 // replay prints the result of the ended run, marks it delivered and returns the call's exit code.
-// A run whose output could not be copied in full is not marked delivered, so the next call joins it again.
+// A run whose output could not be copied in full is not marked delivered,
+// so the next call over the same tree joins it again.
 // A recorded SlotBusyExit is a test's own code, and replay exits 1 for it.
 // The caller reads SlotBusyExit as a run still going, so replay does not return that code.
+// A run started over a tree that changed since gets a stderr line saying the result is for that tree.
 func (f *front) replay(run detachRun, exit detachExit) int {
 	copyErr := errors.Join(replayStdout(f.out, f.stderr, f.call.verb, run.path(stdoutFile)), copyRunFile(f.stderr, run.path(stderrFile)))
 	if copyErr != nil {
 		logger.Warn("gate test: could not copy the run's output, so the run stays undelivered", "dir", run.dir, "cause", copyErr)
 	}
-	verdict := gatecore.DecideReplay(gatecore.ReplayFacts{Code: exit.Code, BusyExit: SlotBusyExit, CopyFailed: copyErr != nil})
+	verdict := gatecore.DecideReplay(gatecore.ReplayFacts{Code: exit.Code, BusyExit: SlotBusyExit, CopyFailed: copyErr != nil, TreeChanged: f.treeChanged})
 	if verdict.MarkDelivered {
 		if err := os.WriteFile(run.path(deliveredFile), nil, 0o644); err != nil {
 			logger.Warn("gate test: could not mark the run delivered", "dir", run.dir, "cause", err)
@@ -536,7 +549,16 @@ func (f *front) replay(run detachRun, exit detachExit) int {
 	if verdict.BusyLine {
 		printLine(f.stderr, replayedBusyLine(f.call.verb))
 	}
+	if verdict.TreeChangedLine {
+		printLine(f.stderr, replayedTreeChangedLine(f.call.verb))
+	}
 	return verdict.Exit
+}
+
+// replayedTreeChangedLine returns the line a replay of verb prints when the tree changed since its run started.
+func replayedTreeChangedLine(verb string) string {
+	return gateVerbName(verb) + ": the tree changed since this run started, so this result is for the tree it started over; " +
+		"way forward: run the same command again to run over the current tree"
 }
 
 // replayStdoutBytes is the largest stdout a front prints in full, so its answer reads as one tool result;
@@ -586,7 +608,8 @@ func copyRunFile(w io.Writer, path string) error {
 }
 
 // startOrJoin returns the run the front waits on, under the key directory's lock:
-// the key's current run when it is joinable, else a fresh one.
+// the key's current run when it is joinable, a run still going even over a changed tree, else a fresh one.
+// A call that gave the restart flag starts a fresh one in place of a run over a changed tree.
 // done is set when the front ends here, with code.
 func (f *front) startOrJoin(ctx context.Context) (run detachRun, code int, done bool) {
 	held, code, done := f.lockKey(ctx)
@@ -601,11 +624,17 @@ func (f *front) startOrJoin(ctx context.Context) (run detachRun, code int, done 
 
 	identity := f.treeIdentity()
 	current, found := f.currentRun()
-	switch gatecore.ChooseRun(found, found && joinable(f.readJoinState(current, identity), time.Now(), proc.IsRunning, processReading)) {
-	case gatecore.RunJoin:
+	facts := gatecore.RunFacts{Found: found, Restart: f.call.restart}
+	if found {
+		state := f.readJoinState(current, identity)
+		facts.Joinable, facts.TreeChanged = joinable(state, time.Now(), proc.IsRunning, processReading), state.treeChanged()
+	}
+	switch choice := gatecore.ChooseRun(facts); choice {
+	case gatecore.RunJoin, gatecore.RunJoinChangedTree:
 		if err := current.writeLease(f.deadline.Add(f.seams.grace)); err != nil {
 			logger.Warn("gate test: could not renew the joined run's lease", "dir", current.dir, "cause", err)
 		}
+		f.treeChanged = choice == gatecore.RunJoinChangedTree
 		return current, 0, false
 	case gatecore.RunSupersede:
 		endStrayLine(current)
@@ -659,7 +688,7 @@ func (f *front) lockKey(ctx context.Context) (file *lock.FileLock, code int, don
 		case gatecore.LockHold:
 			return held, 0, false
 		case gatecore.LockAnswerGoing:
-			return nil, answerRunGoing(f.out, f.call.verb, f.call.pool, runPhase{State: phaseStarting}, time.Since(f.start)), true
+			return nil, answerRunGoing(f.out, f.call.verb, f.call.pool, runPhase{State: phaseStarting}, false, time.Since(f.start)), true
 		}
 		select {
 		case <-ctx.Done():
@@ -719,9 +748,7 @@ func (f *front) readJoinState(run detachRun, identity treeRecord) joinState {
 	js := joinState{lease: lease.Deadline, current: identity}
 	_, err = os.Stat(run.path(deliveredFile))
 	js.delivered = err == nil
-	if recorded, found := readRunFile[treeRecord](run.path(treeFile)); found {
-		js.recorded = recorded
-	}
+	js.recorded, js.hasRecorded = readRunFile[treeRecord](run.path(treeFile))
 	js.exit, js.hasExit = readRunFile[detachExit](run.path(exitFile))
 	js.process, js.hasProcess = run.readProcessRecord()
 	phase, _ := readRunFile[runPhase](run.path(phaseFile))
@@ -902,11 +929,13 @@ func runnerLogText(run detachRun) string {
 // A run waiting for its slots also answers slot_free false.
 // It names each holder's worktree, site and tier, read from pool.
 // A run waiting for a farm's slots names that farm instead, and no holder of this machine's.
+// A run started over a tree that changed since, as treeChanged says, also answers tree_changed true,
+// and its message names the restart flag.
 // The message tells the caller to run the same command again.
-func answerRunGoing(out io.Writer, verb string, pool *gateslot.Pool, phase runPhase, waited time.Duration) int {
+func answerRunGoing(out io.Writer, verb string, pool *gateslot.Pool, phase runPhase, treeChanged bool, waited time.Duration) int {
 	facts := gatecore.GoingFacts{
 		VerbName: gateVerbName(verb), State: phase.State, Tier: phase.Tier, Line: phase.Line, Farm: phase.Farm,
-		Waited: waited, HasPool: pool != nil, BusyExit: SlotBusyExit,
+		Waited: waited, HasPool: pool != nil, TreeChanged: treeChanged, BusyExit: SlotBusyExit,
 	}
 	// The holders are read only for a run that waits for this machine's slots.
 	if phase.State == phaseSlots && phase.Farm == "" && pool != nil {
@@ -921,6 +950,9 @@ func answerRunGoing(out io.Writer, verb string, pool *gateslot.Pool, phase runPh
 	going := gatecore.DecideGoing(facts)
 
 	fields := map[string]any{"done": false, "phase": going.Phase, "message": going.Message}
+	if going.TreeChanged {
+		fields["tree_changed"] = true
+	}
 	switch going.Kind {
 	case gatecore.GoingOnFarm:
 		fields["slot_free"] = false

@@ -1,5 +1,5 @@
 // green_integration_test.go covers the green-record rules that need a real git repository.
-// A pass is recorded only while the tree it ran on is still HEAD's.
+// A pass is recorded only while the tree it ran on is still HEAD's and the worktree is clean.
 // A pass the hub record holds carries in another worktree on the same tree.
 // A detached runner takes the dirty paths its front read while HEAD's tree matches them.
 
@@ -7,6 +7,7 @@ package gatecli
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -76,12 +77,15 @@ func TestGreenRunRecordPass(t *testing.T) {
 		name string
 		// moveHead commits a change after the call started, so HEAD's tree is no longer the one the pass ran on.
 		moveHead bool
+		// editDuringRun leaves an uncommitted file in the worktree, as an edit made while the run went on does.
+		editDuringRun bool
 		// noCarry declares the tier with carry: false.
 		noCarry     bool
 		wantEntries int
 	}{
 		{name: "a pass on the tree the call started on is recorded in the worktree and hub records", wantEntries: 1},
 		{name: "a carry: false tier's pass is not recorded", noCarry: true, wantEntries: 0},
+		{name: "an uncommitted edit made during the run records nothing", editDuringRun: true, wantEntries: 0},
 		{name: "a tree that changed during the run records nothing", moveHead: true, wantEntries: 0},
 	}
 	for _, tt := range tests {
@@ -90,6 +94,17 @@ func TestGreenRunRecordPass(t *testing.T) {
 
 			if tt.moveHead {
 				gitkit.CommitFile(t, root, "b.txt", "two\n", "second")
+			}
+			if tt.editDuringRun {
+				edit := filepath.Join(root, "edit.txt")
+				if err := os.WriteFile(edit, []byte("edit\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.Remove(edit); err != nil {
+						t.Error(err)
+					}
+				})
 			}
 			run := tierRun{number: 1, tier: greenTier(tt.noCarry)}
 			green.recordPass(context.Background(), run, []invocation{{dir: "."}}, greenPlan{}, nil, "", time.Now())

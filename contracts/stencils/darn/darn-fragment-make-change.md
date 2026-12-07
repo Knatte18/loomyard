@@ -14,6 +14,7 @@
    Keep in this session the work that needs the overview: the design, a change that spans packages, the commits and the change description.
    Keep here too the measurement calls of an entry whose deliverable is gate measurements, under item 3's rule for them.
 3. Test with `lym gate test` after the last edit of each commit; it computes its scope from your changes, and when it answers `done: false` with exit 75 the run goes on, so run the same command again; never run a raw test command or a module-wide run.
+   A result whose stderr says the tree changed since the run started, is for the earlier tree, so run the same command again for the current one.
    A gate line saying a tier ran no test of a project means the project skipped its own tests, and the gate's pass covers none of them.
    When your change needs those tests and the hub's `gate.refuse_raw` does not list `dotnet test`, run them by hand as that line's way forward names, and check that the run's summary line reports them: this is the one raw test command you run.
    When `gate.refuse_raw` lists it, report the skipped tests to your parent, or with no parent name them in the change description.

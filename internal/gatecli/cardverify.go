@@ -32,7 +32,8 @@ import (
 
 // cardVerifyCmd builds `lym gate card-verify <card id>` over seams, the bounds and launcher of a capped call's front.
 func cardVerifyCmd(seams detachSeams) *cobra.Command {
-	return &cobra.Command{
+	var restart bool
+	verifyCmd := &cobra.Command{
 		Use:         "card-verify <card-id>",
 		Short:       "run one plan card's **Verify:** line",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
@@ -42,6 +43,9 @@ Any other line takes one gate slot of the hub's pool, waiting for it without a c
 Outside every hub the line runs unslotted.
 An agent strand's call runs the line in a detached runner it starts or joins and answers done false with exit 75, no failure, once its keep-warm cap passes:
 run the same command again in a turn that does nothing else, so the prompt cache stays warm; it prints the line's result once the line ended.
+That call joins a run still going even after an edit to the tree, and says the result is for the tree the run started over;
+--restart abandons such a run instead and starts a fresh one over the current tree; it joins a run over the current tree.
+Once a run has ended, a call over a changed tree starts a fresh one.
 With no strand the line runs in this process.
 The line's output passes through, and the exit code is the line's own; a line that timed out or could not start exits 1.
 A card with no **Verify:** line passes with a message saying so.
@@ -56,10 +60,12 @@ Examples:
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			clihelp.SetExit(cmd.Context(), runCardVerify(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], seams))
+			clihelp.SetExit(cmd.Context(), runCardVerify(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], restart, seams))
 			return nil
 		},
 	}
+	verifyCmd.Flags().BoolVar(&restart, gatecore.RestartFlag, false, "abandon the detached run an earlier agent call for this card started when HEAD's tree or the dirty paths changed since, and start a fresh one over the current tree")
+	return verifyCmd
 }
 
 // cardTarget is the card a card-verify call names and where it runs.
@@ -140,8 +146,8 @@ func (t cardTarget) runNoLine(out io.Writer) int {
 // runCardVerify runs the card named id and returns the verb's exit code:
 // the line's own, 1 for a refusal or a line that did not exit, and 0 for a pass.
 // A capped call, which gives the verb no wait, starts or joins a detached runner of the line.
-// It then answers as a front does.
-func runCardVerify(ctx context.Context, out, stderr io.Writer, id string, seams detachSeams) int {
+// It then answers as a front does, and with restart it abandons the card's run over a changed tree instead of joining it.
+func runCardVerify(ctx context.Context, out, stderr io.Writer, id string, restart bool, seams detachSeams) int {
 	target, refusal := findCard(ctx, id)
 	if refusal != "" {
 		return output.Err(out, refusal)
@@ -151,7 +157,7 @@ func runCardVerify(ctx context.Context, out, stderr io.Writer, id string, seams 
 		return target.runNoLine(out)
 	}
 	if call, capped := frontDecision(target.location.WorktreePath(), callEntry(false), seams); capped {
-		call.verb, call.words, call.cwd = verbCardVerify, []string{target.card.ID()}, target.cwd
+		call.verb, call.words, call.cwd, call.restart = verbCardVerify, []string{target.card.ID()}, target.cwd, restart
 		return runFront(ctx, out, stderr, call, seams)
 	}
 	return runCardLine(out, target.card, target.runner().RunLine(ctx, line, out))

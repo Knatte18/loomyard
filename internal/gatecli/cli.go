@@ -81,7 +81,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 	var tiers []int
 	var upto, copies int
 	var cards []string
-	var all, guards, wait, mainPackages, stopOnFail, noCarry, diff bool
+	var all, guards, wait, mainPackages, stopOnFail, noCarry, diff, restart bool
 	testCmd := &cobra.Command{
 		Use:         "test [<targets>...]",
 		Short:       "run the hub's test tiers once their gate slots are free",
@@ -97,6 +97,7 @@ While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:on
 Each tier takes the gate slots it asks for, bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
 Without --wait, an agent strand's call runs in a detached runner it starts or joins and answers done false with exit 75 once its keep-warm cap passes:
 run the same command again in a turn that does nothing else, so the prompt cache stays warm; it then prints the result.
+After an edit a running run is joined, its result for the earlier tree, unless --restart; an ended one starts over.
 With --wait, and with no strand, tiers run in this process.
 The exit code is the first failing run's own, or 0.
 Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <rev>, or the diff from the pair's parent branch merge base.
@@ -108,9 +109,7 @@ a --gate card call without --guards runs only those of the tiers it lists or the
 Examples:
 
   lym gate test --wait ./internal/foo
-  lym gate test --tier 0 --tier 1 --all
   lym gate test --wait --gate card --card 3
-  lym gate test --base main
   lym gate test ./... -- -run TestSomething -count=1`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -121,7 +120,7 @@ Examples:
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
 				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, slotPoll: seams.slotPoll,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
-				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host,
+				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host, restart: restart,
 				phase: phaseFrom(cmd.Context()), frontTree: frontTreeFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
 			}
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
@@ -152,6 +151,7 @@ Examples:
 	testCmd.Flags().IntVar(&copies, "copies", 0, "with --gate and explicit targets, run this many copies of the key's one tier side by side inside one slot lease; 0 is off")
 	testCmd.Flags().StringVar(&host, hostFlag, "", "where the call's tier runs go, auto, local or farm, in place of "+gateHostKeyName())
 	testCmd.Flags().BoolVar(&wait, "wait", false, "run the tiers in this process and block until they end, instead of in the detached runner an agent call starts or joins")
+	testCmd.Flags().BoolVar(&restart, gatecore.RestartFlag, false, "abandon the detached run an earlier agent call of the same command started when HEAD's tree or the dirty paths changed since, and start a fresh one over the current tree; without it the call joins that run while it goes on")
 	cmd.AddCommand(testCmd)
 	cmd.AddCommand(statusCmd())
 	cmd.AddCommand(farmCmd())
@@ -225,6 +225,9 @@ type testRequest struct {
 	// In the hub's own worktree with the farm on, empty places an upkeep call as farm and reads beam.gate_host for any other.
 	// Elsewhere empty places as auto.
 	host string
+	// restart is the --restart flag: a capped call abandons its key's run over a changed tree and starts a fresh one.
+	// It is no word of the call, so it keeps the key of the run it abandons.
+	restart bool
 	// runsLive is set for a call whose every run, guard steps included, must start its tests:
 	// a --no-carry call, a --copies call and one whose gate key sets `gate.gates.<key>.reuse` to false.
 	runsLive bool

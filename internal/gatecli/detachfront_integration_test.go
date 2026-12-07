@@ -127,12 +127,13 @@ func waitPhaseOf(t *testing.T, run detachRun, state string) {
 
 // goingAnswer is the envelope of a capped call whose run goes on.
 type goingAnswer struct {
-	OK       bool                `json:"ok"`
-	Done     *bool               `json:"done"`
-	Phase    string              `json:"phase"`
-	SlotFree *bool               `json:"slot_free"`
-	Holders  []map[string]string `json:"holders"`
-	Message  string              `json:"message"`
+	OK          bool                `json:"ok"`
+	Done        *bool               `json:"done"`
+	Phase       string              `json:"phase"`
+	SlotFree    *bool               `json:"slot_free"`
+	Holders     []map[string]string `json:"holders"`
+	TreeChanged bool                `json:"tree_changed"`
+	Message     string              `json:"message"`
 }
 
 // startCappedGate starts a capped call from cwd, with the gate helper given a strand.
@@ -533,8 +534,8 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		}
 	})
 
-	rig.step("a changed tree supersedes the run and ends its runner and tier", func(t *testing.T) {
-		// The step before left a held run over the unchanged tree, which this step supersedes.
+	rig.step("a changed tree joins the run and says so, and --restart supersedes it and ends its runner and tier", func(t *testing.T) {
+		// The step before left a held run over the unchanged tree, which this step joins and then supersedes.
 		superseded := rig.currentRun("./pkg")
 		held := rig.invocations()[len(rig.invocations())-1]
 		supersededRunner := runnerPIDOf(t, superseded)
@@ -543,12 +544,21 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Remove(untracked) })
-		fresh := rig.call(longCap, []string{helperExitEnv + "=5"}, "./pkg")
+		joined := requireGoing(t, rig.call(shortCap, nil, "./pkg"), "")
+		if !joined.TreeChanged || !strings.Contains(joined.Message, "--restart") {
+			t.Errorf("call over the changed dirty paths = %+v; want tree_changed true and a message naming --restart", joined)
+		}
+		if rig.currentRun("./pkg").dir != superseded.dir {
+			t.Fatalf("the call over the changed dirty paths started a fresh run; want it to join %s", superseded.dir)
+		}
+		requireLive(t, superseded, supersededRunner, "after a call over the changed dirty paths")
+
+		fresh := rig.call(longCap, []string{helperExitEnv + "=5"}, "--restart", "./pkg")
 		if code := fresh.wait(t); code != 5 {
-			t.Errorf("call over the changed dirty paths = exit %d, stdout %q; want the new run's 5", code, fresh.stdout.String())
+			t.Errorf("call with --restart = exit %d, stdout %q; want the new run's 5", code, fresh.stdout.String())
 		}
 		if rig.currentRun("./pkg").dir == superseded.dir {
-			t.Errorf("the call joined run %s; want a fresh run over the changed dirty paths", superseded.dir)
+			t.Errorf("the call with --restart joined run %s; want a fresh run over the changed dirty paths", superseded.dir)
 		}
 		eventually(t, "the superseded runner to end", func() bool { return processGone(supersededRunner) })
 		requireEnded(t, held)

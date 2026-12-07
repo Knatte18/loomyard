@@ -10,7 +10,7 @@
 //
 // # Verb
 //
-// The form is `lym gate test [-C <dir>] [--gate <key> [--diff | --tier0-base <rev>]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [<targets>...] [-- <args>]`.
+// The form is `lym gate test [-C <dir>] [--gate <key> [--diff | --tier0-base <rev>]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [--restart] [<targets>...] [-- <args>]`.
 // It runs the tiers the hub declares in gate.yaml in ascending tier number.
 // It then runs the vet step and the guard step below when they are planned.
 // A run that fails does not stop the call: every later tier, vet and guard run still runs,
@@ -495,7 +495,7 @@
 // It adds the hub's `gate.inert_paths` when non-empty.
 // A changed command, env, targets, counter, filter, build or inert list therefore never carries.
 //
-// A dirty worktree, judged by `verifytree.DirtyPaths` once per call, neither reads nor writes the record.
+// A worktree dirty at the call's start, as `verifytree.DirtyPaths` judges it, neither reads nor writes the record.
 // On a clean worktree each listed tier subtracts what the record holds green for the current tree:
 // a whole entry covers every target, and under the `go` scoper a package entry covers its packages.
 // Under every other scoper only a whole entry carries.
@@ -512,7 +512,7 @@
 // Nor is any tier of a `--gate` call whose key sets `gate.gates.<key>.reuse` to false;
 // that call still writes its passes, so a later call of another key can carry them.
 //
-// A pass is recorded only when HEAD's tree is still the one the call started on.
+// A pass is recorded only when HEAD's tree is still the one the call started on and the worktree is still clean.
 // A pass in which a test skipped for a program not on its host's PATH is not recorded,
 // and a line after its summary line names the first such test and the way to run it.
 // Nor is a pass whose package budget re-run neither machine could run, so a later call measures the package again.
@@ -525,7 +525,7 @@
 // Bound: a carried tier trusts a pass over the same tree, tier declaration and args on any worktree of the hub,
 // so a flaky test that passed once is not rerun.
 // A Go toolchain change, inherited environment variables outside the tier's `env` and ignored files are outside it.
-// An uncommitted edit made during a run is outside it too, since the worktree is not read again after the call starts.
+// An uncommitted edit made and undone while a run goes on is outside it too, since the worktree is read only after it.
 // The record never leaves the machine, so an adopted run tests afresh.
 // A forged or hand-edited whole entry carries every later gate on that tree.
 // That is accepted: a session that can write the worktree can change the code and tests under review.
@@ -829,10 +829,11 @@
 // A call from a fixer strand, a role `gatefixer.IsFixerRole` matches, adds its strand name to the hashed words,
 // so a fixer's own gate call never joins the run waiting on it and two fixer strands never share one.
 // Under the key directory's lock the front joins the key's current run when `joinable` holds, else starts a fresh one.
-// A run is joinable only while its lease holds and no front printed its result;
-// HEAD's tree and the sorted dirty paths equal the run's `tree.json`,
-// and the run ended without the abandoned mark or has a live runner.
-// A fresh run expires the superseded run's lease, so a live runner of it ends at its next lease read.
+// A run is joinable while its lease holds, no front printed its result, and it ended unabandoned or has a live runner.
+// A running run whose `tree.json` differs from HEAD's tree and the sorted dirty paths is joined, so no edit drops it:
+// the going answer carries `tree_changed: true` and names `--restart`, and the replay prints a stderr line saying so.
+// An ended run is joined only over the tree its `tree.json` records, so a call over a changed tree starts a fresh one.
+// `--restart` supersedes such a run alone; a fresh run expires its lease, so a live runner of it ends at its next read.
 // The front launches `lym gate run-detached <run dir>` detached with the strand name dropped.
 // Inside a hub it registers the runner with `runproc.RoleGate` so the pair's teardown ends it.
 // A launch that fails, or a runner that ends or does not claim in time, is a failed start:
@@ -856,7 +857,7 @@
 // Its attempts with no verdict are left out, and the longer of the two hosts' medians decides.
 // Bound: an estimate from a few earlier calls can mis-pick, which costs cache money only, never a verdict.
 // Bound: the join compares the tree and the dirty paths, not the dirty files' content,
-// so an edit to an already-dirty file between two calls with the same words gets the earlier content's run.
+// so an edit to an already-dirty file between two calls with the same words joins with no `tree_changed`.
 // Bound: the plan lives under `_lym`, which neither the join nor `verifytree.DirtyPaths` reads.
 // So after a plan edit a `--card` call with the same words joins the run of the old plan while its lease holds.
 //
@@ -881,8 +882,7 @@
 // So does a red verdict whose budget line states no other failure, since cutting tests to a time is the writer's call;
 // the report a fixer gets for other failures leaves the budget line out.
 // A passed lease or a terminating signal during the phase stops the fixer and the run ends abandoned.
-// A run in the phase `fixing` is joinable under changed dirty paths,
-// so a caller's repeated call joins whatever tree the fixer is changing.
+// A caller's repeated call joins a run in the phase `fixing` with no `tree_changed`, whatever the fixer changes.
 // Bound: one fixer per red call, which Go bounds;
 // the number of red calls per card rests on the Webster fork prompt's self-fix cap.
 // Bound: a fixer's own gate call never hands off, and its strand name keys it apart from the call waiting on it.
@@ -910,7 +910,7 @@
 //
 // # Card verify
 //
-// `lym gate card-verify <card id>` runs one plan card's `**Verify:**` line through `internal/cardverify`'s `Runner`.
+// `lym gate card-verify [--restart] <card id>` runs a card's `**Verify:**` line through `internal/cardverify`'s `Runner`.
 // It sits under `lym gate` because the fork-mode hook refuses every `lym webster` command from a fork.
 // It carries the role audience annotation because the implementer fork's prompt names it.
 // An id is a card's number or its `N-slug`, read from the plan at the anchor's plan directory;

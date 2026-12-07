@@ -117,10 +117,11 @@ func RecordsPass(facts PassFacts) bool {
 	return facts.ExitCode == 0 && !facts.Halted && !facts.ToolSkipped && !facts.BudgetUnconfirmed && facts.GreenOpen
 }
 
-// StillOnTree reports whether HEAD's tree is still the one the call started on.
-// A HEAD that cannot be read is not.
-func StillOnTree(startTree, headTree string, headUnreadable bool) bool {
-	return !headUnreadable && headTree == startTree
+// StillOnTree reports whether the worktree still holds the clean tree the call started on:
+// HEAD's tree is the same and no path is dirty.
+// A worktree that cannot be read does not.
+func StillOnTree(startTree, headTree string, unreadable, dirty bool) bool {
+	return !unreadable && !dirty && headTree == startTree
 }
 
 // EntryKind says which green entry a pass writes.

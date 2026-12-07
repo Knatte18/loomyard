@@ -143,20 +143,25 @@ func TestChooseRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name            string
-		found, joinable bool
-		want            gatecore.RunChoice
+		name  string
+		facts gatecore.RunFacts
+		want  gatecore.RunChoice
 	}{
-		{"AKeyWithNoCurrentRunStartsFresh", false, false, gatecore.RunStartFresh},
-		{"AJoinableCurrentRunIsJoined", true, true, gatecore.RunJoin},
-		{"ACurrentRunThatCannotBeJoinedIsSuperseded", true, false, gatecore.RunSupersede},
-		{"AJoinableRunThatIsNotFoundStartsFresh", false, true, gatecore.RunStartFresh},
+		{"AKeyWithNoCurrentRunStartsFresh", gatecore.RunFacts{}, gatecore.RunStartFresh},
+		{"AJoinableCurrentRunIsJoined", gatecore.RunFacts{Found: true, Joinable: true}, gatecore.RunJoin},
+		{"ACurrentRunThatCannotBeJoinedIsSuperseded", gatecore.RunFacts{Found: true}, gatecore.RunSupersede},
+		{"AJoinableRunThatIsNotFoundStartsFresh", gatecore.RunFacts{Joinable: true}, gatecore.RunStartFresh},
+		{"AJoinableRunUnderAChangedTreeIsJoinedAsChanged", gatecore.RunFacts{Found: true, Joinable: true, TreeChanged: true}, gatecore.RunJoinChangedTree},
+		{"ARestartJoinsARunOverTheCurrentTree", gatecore.RunFacts{Found: true, Joinable: true, Restart: true}, gatecore.RunJoin},
+		{"ARestartSupersedesARunUnderAChangedTree", gatecore.RunFacts{Found: true, Joinable: true, TreeChanged: true, Restart: true}, gatecore.RunSupersede},
+		{"ARestartWithNoCurrentRunStartsFresh", gatecore.RunFacts{Restart: true}, gatecore.RunStartFresh},
+		{"ARunThatCannotBeJoinedUnderAChangedTreeIsSuperseded", gatecore.RunFacts{Found: true, TreeChanged: true}, gatecore.RunSupersede},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := gatecore.ChooseRun(tt.found, tt.joinable); got != tt.want {
-				t.Errorf("ChooseRun(%v, %v) = %d; want %d", tt.found, tt.joinable, got, tt.want)
+			if got := gatecore.ChooseRun(tt.facts); got != tt.want {
+				t.Errorf("ChooseRun(%+v) = %d; want %d", tt.facts, got, tt.want)
 			}
 		})
 	}
@@ -281,6 +286,11 @@ func TestDecideReplay(t *testing.T) {
 			gatecore.ReplayFacts{Code: 75, BusyExit: 75, CopyFailed: true},
 			gatecore.ReplayVerdict{Exit: 1, BusyLine: true},
 		},
+		{
+			"ARunUnderAChangedTreeIsReplayedWithTheTreeLine",
+			gatecore.ReplayFacts{Code: 3, BusyExit: 75, TreeChanged: true},
+			gatecore.ReplayVerdict{Exit: 3, TreeChangedLine: true, MarkDelivered: true},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -381,6 +391,16 @@ func TestDecideGoing(t *testing.T) {
 			gatecore.Going{
 				Kind: gatecore.GoingPlain, Phase: "running tier0", Exit: 75,
 				Message: "gate test: the run is still going after 1.5s (running tier0)" + rerun,
+			},
+		},
+		{
+			"ARunUnderAChangedTreeSaysSoAndNamesTheRestart",
+			gatecore.GoingFacts{VerbName: "gate test", State: "running", Tier: "tier0", Waited: waited, TreeChanged: true, BusyExit: 75},
+			gatecore.Going{
+				Kind: gatecore.GoingPlain, Phase: "running tier0", TreeChanged: true, Exit: 75,
+				Message: "gate test: the run is still going after 1.5s (running tier0)" +
+					"; the tree changed since the run started, so its result will be for the tree it started over," +
+					" and the same command with --restart abandons it and starts over the current tree" + rerun,
 			},
 		},
 	}

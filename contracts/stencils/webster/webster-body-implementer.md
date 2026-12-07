@@ -144,6 +144,7 @@ A failure in those packages is yours to fix under the self-fix bound even when a
 
 A `lym gate test` or `lym gate card-verify` call that exits with code `75`, answering `done: false` with the run's phase and, while the run waits for slots, `slot_free: false` naming the slot holders, is not a failure: the run goes on.
 It costs no self-fix attempt, never makes the report `FAILED`, and you run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls; the next call prints the run's result once it ended.
+A result whose stderr says the tree changed since the run started, is for the earlier tree, so run the same command again for the current one.
 
 The one route to a test run is `lym gate test` with a gate's tier list and a scope form, such as `--tier <n>` with `--card <card id>` or explicit packages, never a raw test command.
 A gate line saying a tier ran no test of a project means the project skipped its own tests, and the gate's pass covers none of them.

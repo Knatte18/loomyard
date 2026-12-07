@@ -24,6 +24,10 @@ const (
 // VerbCardVerify is the verb of a detached run that runs one plan card's `**Verify:**` line.
 const VerbCardVerify = "card-verify"
 
+// RestartFlag is the flag, without its dashes, by which a capped call abandons its key's run over a changed tree.
+// The call then starts a fresh run over the current tree.
+const RestartFlag = "restart"
+
 // CapEntryFacts are what a call shows before any directory is read.
 type CapEntryFacts struct {
 	// FlagShapeRefused is whether the call's flags are malformed, which the in-process run refuses.
@@ -151,6 +155,20 @@ func DecideLockStep(acquired bool, remaining, margin time.Duration) LockStep {
 	return LockRetry
 }
 
+// RunFacts are what a front read of its key's current run, and whether its call asks to start over.
+type RunFacts struct {
+	// Found is whether the key has a current run.
+	Found bool
+	// Joinable is whether the run can be joined:
+	// its lease holds, no front printed its result, the front read the tree,
+	// and the run ended without the abandoned mark over that tree, or has a live runner over any tree.
+	Joinable bool
+	// TreeChanged is whether HEAD's tree or the dirty paths differ from those the run started over.
+	TreeChanged bool
+	// Restart is whether the call gave RestartFlag.
+	Restart bool
+}
+
 // RunChoice is which run a front waits on once it found the key's current run, if any.
 type RunChoice int
 
@@ -160,20 +178,28 @@ const (
 	RunStartFresh RunChoice = iota
 	// RunJoin is a current run the front joins.
 	RunJoin
-	// RunSupersede is a current run that cannot be joined.
+	// RunJoinChangedTree is a current run the front joins although the tree changed since the run started.
+	// The front's answer says its result is for the tree the run started over.
+	RunJoinChangedTree
+	// RunSupersede is a current run that cannot be joined, or one over a changed tree the call asks to abandon.
 	// Its stray line is ended and its lease expired before a fresh run starts.
 	RunSupersede
 )
 
-// ChooseRun decides which run a front waits on from whether the key has a current run and whether it can be joined.
-func ChooseRun(found, joinable bool) RunChoice {
+// ChooseRun decides which run a front waits on.
+// A tree change alone never abandons a joinable run, so a caller polling after an edit keeps the run it waits on.
+// Only RestartFlag supersedes a run that can be joined, and only one started over a tree that changed since,
+// so a caller that polls again with RestartFlag joins the run its first call started.
+func ChooseRun(facts RunFacts) RunChoice {
 	switch {
-	case !found:
+	case !facts.Found:
 		return RunStartFresh
-	case joinable:
-		return RunJoin
+	case !facts.Joinable, facts.TreeChanged && facts.Restart:
+		return RunSupersede
+	case facts.TreeChanged:
+		return RunJoinChangedTree
 	}
-	return RunSupersede
+	return RunJoin
 }
 
 // StrayLineFacts are what a front read of a run it supersedes.
@@ -281,6 +307,8 @@ type ReplayFacts struct {
 	BusyExit int
 	// CopyFailed is whether the run's output could not be copied in full.
 	CopyFailed bool
+	// TreeChanged is whether the tree changed since the run started.
+	TreeChanged bool
 }
 
 // ReplayVerdict is how a front closes the replay of a run.
@@ -289,15 +317,18 @@ type ReplayVerdict struct {
 	Exit int
 	// BusyLine is whether the front prints the line saying the run's own 75 was no busy hub.
 	BusyLine bool
+	// TreeChangedLine is whether the front prints the line saying the result is for the tree the run started over.
+	TreeChangedLine bool
 	// MarkDelivered is whether the front marks the run delivered, so no later call joins it.
 	MarkDelivered bool
 }
 
-// DecideReplay decides the exit code of a replay and whether the run is marked delivered.
+// DecideReplay decides the exit code of a replay, its lines, and whether the run is marked delivered.
 // A recorded busy code is a test's own code, so the replay exits 1 for it with a line saying so.
-// A run whose output was not copied in full stays undelivered, so the next call joins it again.
+// A run started over a tree that changed since gets a line saying the result is for that tree.
+// A run whose output was not copied in full stays undelivered, so the next call over the same tree joins it again.
 func DecideReplay(facts ReplayFacts) ReplayVerdict {
-	verdict := ReplayVerdict{Exit: facts.Code, MarkDelivered: !facts.CopyFailed}
+	verdict := ReplayVerdict{Exit: facts.Code, TreeChangedLine: facts.TreeChanged, MarkDelivered: !facts.CopyFailed}
 	if facts.Code == facts.BusyExit {
 		verdict.Exit, verdict.BusyLine = 1, true
 	}
@@ -332,6 +363,8 @@ type GoingFacts struct {
 	HasPool bool
 	// Holders are the pool's holders, read when the phase waits for this machine's slots.
 	Holders []Holder
+	// TreeChanged is whether the tree changed since the run started.
+	TreeChanged bool
 	// BusyExit is the exit code of an answer that the run goes on.
 	BusyExit int
 }
@@ -361,6 +394,8 @@ type Going struct {
 	Farm string
 	// Holders are the holders a GoingOnSlots answer names, empty and not nil when none holds a slot.
 	Holders []Holder
+	// TreeChanged is whether the answer says the tree changed since the run started.
+	TreeChanged bool
 	// Exit is the exit code of the call.
 	Exit int
 }
@@ -379,6 +414,7 @@ func PhaseText(state, tier, line string) string {
 // DecideGoing decides what a front answers when its run goes on.
 // A run waiting for a farm's slots names that farm and no holder of this machine's.
 // A run waiting for this machine's slots under a pool names each holder.
+// A run started over a tree that changed since says its result will be for that tree, and that RestartFlag starts over.
 // Every message ends by telling the caller to run the same command again in a turn that does nothing else.
 func DecideGoing(facts GoingFacts) Going {
 	phase := PhaseText(facts.State, facts.Tier, facts.Line)
@@ -400,6 +436,11 @@ func DecideGoing(facts GoingFacts) Going {
 		going.Kind = GoingOnSlots
 		going.Holders = append(make([]Holder, 0, len(facts.Holders)), facts.Holders...)
 		going.Message = fmt.Sprintf("%s: no gate slot is free yet after %s; held by %s", facts.VerbName, facts.Waited, strings.Join(described, ", "))
+	}
+	if facts.TreeChanged {
+		going.TreeChanged = true
+		going.Message += "; the tree changed since the run started, so its result will be for the tree it started over," +
+			" and the same command with --" + RestartFlag + " abandons it and starts over the current tree"
 	}
 	going.Message += "; run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls"
 	return going

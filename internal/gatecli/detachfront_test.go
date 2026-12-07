@@ -31,12 +31,15 @@ func TestJoinable(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	tree := treeRecord{Tree: "tree-one", Dirty: []string{"a.go", "b.go"}}
 	running := joinState{
-		lease:      now.Add(time.Minute),
-		current:    tree,
-		recorded:   tree,
-		process:    processRecord{PID: 42, Start: "start-a"},
-		hasProcess: true,
+		lease:       now.Add(time.Minute),
+		current:     tree,
+		recorded:    tree,
+		hasRecorded: true,
+		process:     processRecord{PID: 42, Start: "start-a"},
+		hasProcess:  true,
 	}
+	unrecorded := running
+	unrecorded.recorded, unrecorded.hasRecorded = treeRecord{}, false
 	live := func(pid int) bool { return pid == 42 }
 	readsStart := func(start string) func(int) (string, bool) {
 		return func(int) (string, bool) { return start, true }
@@ -57,6 +60,8 @@ func TestJoinable(t *testing.T) {
 		want    bool
 		// wantNoProbe is set when the decision must read neither liveness nor start reading.
 		wantNoProbe bool
+		// wantTreeChanged is whether the state reports a tree that changed since the run started.
+		wantTreeChanged bool
 	}{
 		{name: "LiveRunnerWithTheRecordedStart", state: running, reading: readsStart("start-a"), want: true},
 		{name: "ReusedPidWithAnotherStart", state: running, reading: func(int) (string, bool) { return "start-b", true }},
@@ -84,9 +89,26 @@ func TestJoinable(t *testing.T) {
 		{name: "PassedLease", state: withLease(running, now.Add(-time.Second)), reading: readsStart("start-a")},
 		{name: "LeaseEndingNow", state: withLease(running, now), reading: readsStart("start-a")},
 		{name: "DeliveredRun", state: withExit(running, detachExit{}, true), wantNoProbe: true},
-		{name: "ChangedTreeWithTheSameDirtyPaths", state: withCurrent(running, treeRecord{Tree: "tree-two", Dirty: tree.Dirty}), reading: readsStart("start-a")},
-		{name: "ChangedDirtyPathsOnTheSameTree", state: withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}}), reading: readsStart("start-a")},
+		{
+			name: "ChangedTreeWithTheSameDirtyPaths", state: withCurrent(running, treeRecord{Tree: "tree-two", Dirty: tree.Dirty}), reading: readsStart("start-a"),
+			want: true, wantTreeChanged: true,
+		},
+		{
+			name: "ChangedDirtyPathsOnTheSameTree", state: withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}}), reading: readsStart("start-a"),
+			want: true, wantTreeChanged: true,
+		},
+		{
+			name: "EndedRunUnderChangedDirtyPaths", state: withExit(withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}}), detachExit{Code: 7}, false),
+			wantNoProbe: true, wantTreeChanged: true,
+		},
+		{name: "RunningRunWithNoRecordedTree", state: unrecorded, reading: readsStart("start-a"), want: true},
+		{name: "EndedRunWithNoRecordedTree", state: withExit(unrecorded, detachExit{Code: 7}, false), wantNoProbe: true},
 		{name: "FixingRunUnderChangedDirtyPaths", state: withFixing(withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}})), reading: readsStart("start-a"), want: true},
+		{
+			name:        "EndedFixingRunUnderChangedDirtyPaths",
+			state:       withExit(withFixing(withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}})), detachExit{Code: 7}, false),
+			wantNoProbe: true, wantTreeChanged: true,
+		},
 		{name: "UnreadableTree", state: withCurrent(joinState{lease: running.lease, process: running.process, hasProcess: true}, treeRecord{}), reading: readsStart("start-a")},
 	}
 	for _, tt := range tests {
@@ -109,6 +131,9 @@ func TestJoinable(t *testing.T) {
 			}
 			if tt.wantNoProbe && probes != 0 {
 				t.Errorf("joinable() probed the runner %d times; want none", probes)
+			}
+			if got := tt.state.treeChanged(); got != tt.wantTreeChanged {
+				t.Errorf("treeChanged() = %v; want %v", got, tt.wantTreeChanged)
 			}
 		})
 	}
@@ -405,16 +430,19 @@ func TestFrontReplay_DeliveredMark(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
-		out           io.Writer
-		code          int
+		name string
+		out  io.Writer
+		code int
+		// treeChanged is whether the front joined a run whose tree changed since it started.
+		treeChanged   bool
 		wantCode      int
 		wantStderr    string
 		wantDelivered bool
 	}{
-		{"OutputCopied", io.Discard, 3, 3, "", true},
-		{"StdoutWriterFails", failingWriter{}, 3, 3, "", false},
-		{"RunsOwn75ExitsOneWithTheBusyLine", io.Discard, SlotBusyExit, 1, "gate test: the run exited 75, a test's own code here and no busy hub", true},
+		{"OutputCopied", io.Discard, 3, false, 3, "", true},
+		{"StdoutWriterFails", failingWriter{}, 3, false, 3, "", false},
+		{"RunsOwn75ExitsOneWithTheBusyLine", io.Discard, SlotBusyExit, false, 1, "gate test: the run exited 75, a test's own code here and no busy hub", true},
+		{"ARunUnderAChangedTreeSaysTheResultIsForItsTree", io.Discard, 3, true, 3, "gate test: the tree changed since this run started, so this result is for the tree it started over", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -425,7 +453,7 @@ func TestFrontReplay_DeliveredMark(t *testing.T) {
 			}
 
 			var stderr bytes.Buffer
-			f := &front{call: frontCall{verb: verbTest}, out: tt.out, stderr: &stderr}
+			f := &front{call: frontCall{verb: verbTest}, out: tt.out, stderr: &stderr, treeChanged: tt.treeChanged}
 			if code := f.replay(run, detachExit{Code: tt.code}); code != tt.wantCode {
 				t.Errorf("replay = %d; want %d", code, tt.wantCode)
 			}
@@ -739,21 +767,26 @@ func TestAnswerRunGoing_Envelope(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		phase runPhase
-		want  map[string]any
+		name        string
+		phase       runPhase
+		treeChanged bool
+		want        map[string]any
 	}{
-		{"APhaseWithATier", runPhase{State: phaseRunning, Tier: "tier0"}, map[string]any{"ok": true, "done": false, "phase": "running tier0"}},
+		{"APhaseWithATier", runPhase{State: phaseRunning, Tier: "tier0"}, false, map[string]any{"ok": true, "done": false, "phase": "running tier0"}},
 		{
-			"AFarmWaitNamesTheFarm", runPhase{State: phaseSlots, Tier: "tier0", Farm: "septim"},
+			"AFarmWaitNamesTheFarm", runPhase{State: phaseSlots, Tier: "tier0", Farm: "septim"}, false,
 			map[string]any{"ok": true, "done": false, "phase": "slots tier0", "slot_free": false, "farm": "septim"},
+		},
+		{
+			"ARunUnderAChangedTreeSaysSo", runPhase{State: phaseRunning, Tier: "tier0"}, true,
+			map[string]any{"ok": true, "done": false, "phase": "running tier0", "tree_changed": true},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			if code := answerRunGoing(&out, verbTest, nil, tt.phase, time.Second); code != SlotBusyExit {
+			if code := answerRunGoing(&out, verbTest, nil, tt.phase, tt.treeChanged, time.Second); code != SlotBusyExit {
 				t.Errorf("answerRunGoing = %d; want %d", code, SlotBusyExit)
 			}
 			var got map[string]any

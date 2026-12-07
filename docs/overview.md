@@ -1153,6 +1153,8 @@ User-facing modules each get one `lym <module>` namespace:
   and the call exits with the first failing run's code.
   A call from an agent strand without `--wait` runs in a detached runner it starts or joins, answers `done: false` and exits 75, which is no failure, when the caller's keep-warm cap passes before the run ended,
   and the same command again prints the run's result once it ended;
+  that call joins a run still going even after an edit to the tree, saying its result is for the tree the run started over, and `--restart` starts over;
+  once a run has ended, a call over a changed tree starts a fresh one;
   `--wait`, and a call with no strand, run in-process and block until the slots free and the tiers end (`internal/gatecli`; `lym gate test [-C <dir>] [--gate <key>] [--tier N]... [--all] [--guards] [--wait] [<targets>...] [-- <args>]`;
   `--gate <key>` runs the tiers and scope `gate.yaml`'s gate key names,
   and with `--guards` the verb also runs every `//lym:guard` test of the module under the command of the tier its file belongs to).

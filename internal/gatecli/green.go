@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // greenFileName is the green record's file name in the worktree's gate directory.
@@ -613,15 +614,16 @@ func subtractPackages(listed, green []string) []string {
 	return slices.DeleteFunc(slices.Clone(listed), func(pkg string) bool { return slices.Contains(green, pkg) })
 }
 
-// stillOnTree reports whether HEAD's tree is still the one the call started on.
+// stillOnTree reports whether the worktree still holds the clean tree the call started on.
 // A pass needs this before it is recorded.
-// Bound: the worktree is not read again, so an uncommitted edit made during the run is not seen.
+// Bound: an uncommitted edit made and undone before this read is not seen.
 func (g *greenRun) stillOnTree() bool {
-	tree, _, err := headIdentity(g.root)
-	return gatecore.StillOnTree(g.tree, tree, err != nil)
+	tree, _, headErr := headIdentity(g.root)
+	dirty, dirtyErr := verifytree.DirtyPaths(g.root)
+	return gatecore.StillOnTree(g.tree, tree, headErr != nil || dirtyErr != nil, len(dirty) > 0)
 }
 
-// recordPass records the invocations of run that just passed, when the tree is still the one the call started on.
+// recordPass records the invocations of run that just passed, when the worktree still holds the call's start tree.
 // Each entry goes to the worktree's record and, for a call in a hub, to the hub's record.
 // Each entry names the pass's log path, log, which is "" for a pass that wrote none.
 // The carried packages that plan names count toward a whole entry, which then also names the runs that passed them.

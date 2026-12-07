@@ -161,21 +161,23 @@ func TestStillOnTree(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name           string
-		startTree      string
-		headTree       string
-		headUnreadable bool
-		want           bool
+		name       string
+		startTree  string
+		headTree   string
+		unreadable bool
+		dirty      bool
+		want       bool
 	}{
-		{"AHeadWithTheStartTreeIsStillOnIt", "abc", "abc", false, true},
-		{"AHeadWithAnotherTreeHasMoved", "abc", "def", false, false},
-		{"AHeadThatCannotBeReadIsNotKnownToBeOnIt", "abc", "", true, false},
+		{"ACleanHeadWithTheStartTreeIsStillOnIt", "abc", "abc", false, false, true},
+		{"AHeadWithAnotherTreeHasMoved", "abc", "def", false, false, false},
+		{"AnUncommittedChangeLeavesTheStartTree", "abc", "abc", false, true, false},
+		{"AWorktreeThatCannotBeReadIsNotKnownToBeOnIt", "abc", "", true, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := gatecore.StillOnTree(tt.startTree, tt.headTree, tt.headUnreadable); got != tt.want {
-				t.Errorf("StillOnTree(%q, %q, %t) = %t; want %t", tt.startTree, tt.headTree, tt.headUnreadable, got, tt.want)
+			if got := gatecore.StillOnTree(tt.startTree, tt.headTree, tt.unreadable, tt.dirty); got != tt.want {
+				t.Errorf("StillOnTree(%q, %q, %t, %t) = %t; want %t", tt.startTree, tt.headTree, tt.unreadable, tt.dirty, got, tt.want)
 			}
 		})
 	}
