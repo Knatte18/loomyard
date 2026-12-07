@@ -502,10 +502,10 @@ Example:
 		Short:       "print the hub's run profiles with their settings and each recipe's default, to pick a task's profile",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Print every run profile in the hub's profiles.yaml, in name order, with its settings:
-one block per recipe, each module name to config keys, the shape of a task's run_settings.
-Seed-Child writes only the block of the recipe the task runs. An empty list prints as [].
-defaults maps a recipe to the profile a task of that recipe takes when it names none. Takes no payload.
-Edit the profiles with "lym config profiles".
+one block per recipe, each module name to config keys, the shape of a task's run_settings. An empty list prints as [].
+Seed-Child writes only the task recipe's block; defaults maps a recipe to the profile its task takes naming none.
+Darn-only: docs for documentation, research for studies, driver for trials, walks and test drives against a real hub.
+Takes no payload. Edit the profiles with "lym config profiles".
 
 Output:
   {"ok":true,"defaults":{"tapestry":"light"},"profiles":[{"name":"light","settings":{"tapestry":{"arras":{"plan":{"max_bounces":1}}}}}]}

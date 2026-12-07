@@ -47,7 +47,9 @@ A rule under "This repository's instructions" at the end of this skill is this h
 - Fewer, larger tasks: one run for notes whose fixes touch the same packages;
   notes about different packages stay apart, whatever theme they share.
 - Leave `recipe` empty for the hub's `default_recipe`, `darn` unless changed; never set `recipe: tapestry`.
-- A darn task's `profile`: `research` for studies, benches, spikes and trials, whose writer commits a report;
+- A darn task's `profile`: `driver` for work that runs things, trials, walks and test drives against a real hub,
+  whose Sonnet writer commits its own report of what it ran and recorded;
+  `research` for studies, benches, spikes and the analysis of a driver's report, whose writer commits a report;
   `docs` for documentation that writes no report; else `solid` for data risk, a wide change, a bundle or several bugs;
   else `light`.
   A part that looks large raises the task's profile and stays in it.
@@ -59,7 +61,8 @@ A rule under "This repository's instructions" at the end of this skill is this h
   Never change raddle's choice of a part's recipe, arras or darn, on your own judgment; the operator may name darn.
 - A rename is a task of its own, mechanical and by script, with nothing else in it and no other run in flight:
   it depends on every task released before it, and every task made before it lands depends on it.
-- An approved bench, spike or other exploration is a `research` task in its own worktree, its report landing as a commit.
+- An approved bench, spike, trial or other exploration is a `research` or `driver` task in its own worktree,
+  its report landing as a commit.
   Its body states an exact cap on runs, inputs, models, efforts and repeats by number,
   one or two inputs unless the operator names more, never an open word such as "many".
   It states who runs each trial program from which directory, the writer from its pane or the operator from a host shell;

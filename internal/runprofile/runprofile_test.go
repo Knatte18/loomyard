@@ -43,8 +43,8 @@ func TestLoad(t *testing.T) {
 		wantRefusal  []string
 	}{
 		{
-			name:         "no file reads the template's ladder, docs, research and defaults",
-			wantNames:    []string{"docs", "light", "research", "solid", "speed", "wide"},
+			name:         "no file reads the template's ladder, docs, research, driver and defaults",
+			wantNames:    []string{"docs", "driver", "light", "research", "solid", "speed", "wide"},
 			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "arras": "solid", "darn": "light", "raddle": "light"},
 		},
 		{
@@ -225,11 +225,12 @@ func areaRounds(settings any, area string) map[string]int {
 	return map[string]int{"max": keys["max_bounces"].(int), "hard": keys["hard_max_bounces"].(int)}
 }
 
-// TestTemplateDarnOnlyProfiles pins the template's darn-only profiles, docs and research.
+// TestTemplateDarnOnlyProfiles pins the template's darn-only profiles, docs, research and driver.
 // Each has one solo Code round with its hard cap, an Opus medium reviewer, and drift scope off.
-// Drift scope is off since neither a docs task nor a study changes a captured value.
+// Drift scope is off since neither a docs task, a study nor a trial changes a captured value.
 // docs has a Sonnet medium writer and asks for no report;
-// research has an Opus medium writer that commits its report under docs/research.
+// research has an Opus medium writer that commits its report under docs/research;
+// driver has a Sonnet medium writer that commits its report under docs/research.
 //
 //testtiming:keep pins the darn-only blocks' full settings maps, including loom.code.reviewer_model, which the lookup tests over a fixture file cannot see
 func TestTemplateDarnOnlyProfiles(t *testing.T) {
@@ -245,6 +246,7 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 	}{
 		{runprofile.DocsProfile, map[string]any{"writer": "sonnet[medium]"}},
 		{runprofile.ResearchProfile, map[string]any{"writer": "opus[medium]", "report_dir": "docs/research"}},
+		{runprofile.DriverProfile, map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {

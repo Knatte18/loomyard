@@ -56,6 +56,10 @@ const DocsProfile = "docs"
 // Its writer commits the study's report under the research directory.
 const ResearchProfile = "research"
 
+// DriverProfile names the template's darn-only profile for trials, walks and test drives against a real hub.
+// Its Sonnet writer commits a report of what it ran and recorded under the research directory.
+const DriverProfile = "driver"
+
 //go:embed template.yaml
 var configTemplate string
 

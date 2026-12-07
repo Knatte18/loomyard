@@ -10,6 +10,9 @@
 # Every darn block sets loom.code.reviewer_model to an Opus model-spec:
 # a darn run's Code-Review perch is its only review,
 # so it judges the entry's work items, decisions and acceptance steps as well as the diff.
+# The darn-only profiles: docs for documentation that writes no report;
+# research for studies, benches and spikes, whose Opus writer commits a report under docs/research;
+# driver for trials, walks and test drives against a real hub, whose Sonnet writer commits a report of what it ran and recorded.
 #
 # Seeded once when this file is absent; after that it is operator-owned.
 # The hub reconcile after a lym upgrade carries a template change into it only where it still holds lym's earlier value, kept in profiles.template-base beside it:
@@ -98,5 +101,10 @@ docs:
 research:
   darn:
     darn: {writer: "opus[medium]", report_dir: "docs/research"}
+    drift: {scope: "off"}
+    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: "", reviewer_model: "opus[medium]"}}
+driver:
+  darn:
+    darn: {writer: "sonnet[medium]", report_dir: "docs/research"}
     drift: {scope: "off"}
     loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: "", reviewer_model: "opus[medium]"}}

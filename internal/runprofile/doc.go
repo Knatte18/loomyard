@@ -27,7 +27,10 @@
 // `docs` is a darn-only profile for documentation changes and config value edits that write no report.
 // `research` is a darn-only profile for studies, benches and spikes:
 // an Opus writer commits the study's report under `docs/research`.
-// When that directory's index defines a report preamble, the report opens with it.
+// `driver` is a darn-only profile for work that runs things: trials, walks and test drives against a real hub.
+// It is `research` with a Sonnet writer, which commits its own report of what it ran and recorded under `docs/research`.
+// Any analysis of that report afterwards is a task of its own on `research`.
+// When that directory's index defines a report preamble, a report opens with it.
 // No starting profile or default covers the `pawl` recipe.
 // It is a beam's run, whose rows hold no review perch a block could tune.
 // A pawl run naming no profile runs on the hub's own config.

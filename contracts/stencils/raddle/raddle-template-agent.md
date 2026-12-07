@@ -77,6 +77,7 @@ Put no design question to the operator before the proposal passes the spec's che
 - Put the docs a part's change makes stale in that part, and the docs on the split's work as a whole in its last code part.
   File a part that only writes docs only for docs no code part of the split touches.
   A part that only writes docs takes `docs`, and one that only measures or studies takes `research`.
+  A part that only runs things, such as a trial, walk or test drive against a real hub, takes `driver`.
 - Order the parts by what each takes from the others, and keep two parts with no order between them off the same package.
 - Compare each part's packages with the changed paths of every run in flight, with every released task,
   and with the packages of every draft task another raddle run filed, which `lym board raddle <slug>` prints.
