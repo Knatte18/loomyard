@@ -496,8 +496,8 @@ func (run *Run) Wait() (Result, error) {
 // It feeds the sleep watch when the clock is an AwakeClock,
 // and it records the runner's coverage of the run's own session in run.covered.
 // The session is judged by the slug of its strand's name, the same slug a send into it is judged by.
-// The excluded time is the union of the detected sleeps and the coverage's paused intervals,
-// so the deadline counts only awake, unpaused time.
+// The excluded time is the union of the sleeps, the paused intervals, the usage-limit waits and the gate waits.
+// The deadline thus counts none of them.
 // A runner with no pause geometry never covers the run.
 // An unreadable record reads as uncovered, and it logs one Warn per change of error.
 func (run *Run) observePause() {
@@ -532,7 +532,7 @@ func (run *Run) observePause() {
 		}
 	}
 	run.recordMu.Unlock()
-	excluded := pauserecord.Excluded(slices.Concat(run.sleeps.Sleeps(), coverage.Intervals, waits), run.createdAt, now)
+	excluded := pauserecord.Excluded(slices.Concat(run.sleeps.Sleeps(), coverage.Intervals, waits, run.gateWaitSpans(now)), run.createdAt, now)
 	run.deadline = run.deadline.Add(excluded - run.deadlineExcluded)
 	run.deadlineExcluded = excluded
 }

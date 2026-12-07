@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
@@ -203,6 +204,7 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 		return err
 	}
 	runner.SetPause(pauseGeom)
+	runner.SetGateWaits(gatecli.CallWaitsIn(loc.AnchorPath()))
 	runner.SetNotifier(func(line string) error {
 		_, err := orchcli.NotifyAsker(loc, loc.WorktreeName, websterProgram, line)
 		return err

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -233,6 +234,16 @@ func TestAwait(t *testing.T) {
 			arrange:    limitedPastTimeout(recording.limited, recording.turnStart),
 			wantStatus: StatusDead,
 			wantReason: DeadReasonTimeout,
+		},
+		{
+			name: "GateWaitKeepsFixerRunningPastTheTimeout",
+			arrange: func(_ *testing.T, fx *fixture, _ *Record) {
+				fx.starter.inner.SetGateWaits(func(_ string, from, to time.Time) []pauserecord.Interval {
+					return []pauserecord.Interval{{Start: from, End: to}}
+				})
+				pastTimeout(fx)
+			},
+			wantStatus: StatusRunning,
 		},
 		{
 			name:       "ShorterWaitReturnsRunning",

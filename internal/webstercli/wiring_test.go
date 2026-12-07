@@ -157,6 +157,9 @@ func TestWire_ModeHubSelectsHubMode(t *testing.T) {
 			if !c.runner.HasReplyProbe() {
 				t.Error("runner.HasReplyProbe() = false; want the reply probe wired in hub mode")
 			}
+			if !c.runner.HasGateWaits() {
+				t.Error("runner.HasGateWaits() = false; want the gate-wait reader wired in hub mode")
+			}
 			if c.runDeps().InstructionFiles == nil {
 				t.Error("runDeps().InstructionFiles = nil; want Master's instruction file lister supplied for `lym webster run`")
 			}

@@ -31,6 +31,15 @@ type UsageLimitHolder interface {
 
 var _ UsageLimitHolder = (*shuttleengine.Runner)(nil)
 
+// WaitReader is an optional capability of a Starter.
+// It tells how much of a window a fixer's run spent waiting at usage limits or on gate calls of its own.
+// That time counts toward no timeout.
+type WaitReader interface {
+	WaitedWithin(run shuttleengine.RunState, from, to time.Time) time.Duration
+}
+
+var _ WaitReader = (*shuttleengine.Runner)(nil)
+
 // Stopper is the seam a fixer strand is stopped through by guid.
 // StopStrand records the stop on the strand's run, then ends the strand when it is live.
 // It is a no-op for a strand that is not live.

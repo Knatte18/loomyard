@@ -32,7 +32,7 @@ func (c *fakeClock) Sleep(d time.Duration) { c.now = c.now.Add(d) }
 
 // recordingStarter starts through inner and records every spec it was handed;
 // a non-nil err makes Start fail before inner runs.
-// It passes a hold at a usage limit through to inner, as production's starter is the runner itself.
+// As production's starter is the runner itself, it passes a hold at a usage limit and a read of a run's waits to inner.
 type recordingStarter struct {
 	inner *shuttleengine.Runner
 	err   error
@@ -49,6 +49,10 @@ func (s *recordingStarter) Start(spec shuttleengine.Spec) (*shuttleengine.Run, e
 
 func (s *recordingStarter) HoldAtUsageLimit(guid string, turnEnd shuttleengine.Event) (bool, error) {
 	return s.inner.HoldAtUsageLimit(guid, turnEnd)
+}
+
+func (s *recordingStarter) WaitedWithin(run shuttleengine.RunState, from, to time.Time) time.Duration {
+	return s.inner.WaitedWithin(run, from, to)
 }
 
 // recordingStopper records every guid it was asked to stop and fails with err when set.

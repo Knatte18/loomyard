@@ -812,6 +812,11 @@
 // A lease that lapsed while the call ran appends an abandoned line to `stderr` and writes code 1 and the abandoned mark.
 // A lease that lapsed after the call returned abandons nothing.
 //
+// Each capped call that starts or joins a run records its own wait under the run directory:
+// its strand, its start, its deadline and, once it returns, its end.
+// `CallWaitsIn` reads one strand's waits, so a session time limit can leave out the time spent waiting on gate calls.
+// A wait with no end runs until the earlier of now and the call's deadline.
+//
 // # Capped call
 //
 // A `lym gate test` call without `--wait` from an agent strand is capped:

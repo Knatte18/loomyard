@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestNewStrandRig_RunnerHoldsAReplyProbe(t *testing.T) {
+func TestNewStrandRig_RunnerIsWired(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -28,5 +28,8 @@ func TestNewStrandRig_RunnerHoldsAReplyProbe(t *testing.T) {
 	}
 	if !rig.runner.HasReplyProbe() {
 		t.Error("rig.runner.HasReplyProbe() = false; want the reply probe wired on the card fixer's runner")
+	}
+	if !rig.runner.HasGateWaits() {
+		t.Error("rig.runner.HasGateWaits() = false; want the gate-wait reader wired on the card fixer's runner")
 	}
 }

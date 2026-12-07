@@ -499,6 +499,7 @@ func (f *front) run(ctx context.Context) int {
 	if done {
 		return code
 	}
+	defer run.recordCallWait(f.call.strand, f.start, f.deadline.Add(f.seams.grace))()
 
 	exitPath := run.path(exitFile)
 	_, ended, err := shuttleengine.AwaitAnyEvery(ctx, []string{exitPath}, time.Until(f.deadline), f.seams.frontPoll())

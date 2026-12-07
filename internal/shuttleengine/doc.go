@@ -65,8 +65,10 @@
 // Result.APIError carries that error's text.
 // A hold never extends the run's deadline, and each Attach starts a fresh deadline.
 // RunState.Outcome records whether a run ever ended, so "has this run already ended?" is a fact on disk.
-// The run deadline counts awake, unpaused time, no time a skill-load turn is held on an API error,
-// and no time the run waits out a usage limit.
+// The run deadline counts awake, unpaused time.
+// It counts no time a skill-load turn is held on an API error and no time the run waits out a usage limit.
+// Nor does it count the time its session waits on a gate call of its own.
+// Runner.SetGateWaits tells a Runner how to read those gate waits; a runner never told reads none.
 // A timed-out run keeps its strand, since its agent may still be live.
 // A spec naming the hidden anchor is refused before any strand exists, since reed starts no command for it.
 //

@@ -44,6 +44,7 @@ type Result struct {
 // Any other gone strand is DeadReasonDied.
 // The timeout has passed since the spawn (DeadReasonTimeout).
 // The time the fixer's run waited at usage limits counts toward none of it.
+// Neither does the time it waited on gate calls of its own, as a Starter with the WaitReader capability tells it.
 // The strand is read before the timeout.
 // A fixer a stop ended is therefore never reported as slow, however long the stop lasted.
 // A wait that elapses first returns StatusRunning.
@@ -88,7 +89,7 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 			return StatusDead, goneStrandReason(deps, rec.StrandGUID), true, nil
 		}
 		now := clock.Now()
-		if elapsed := now.Sub(spawnedAt); elapsed > timeout && elapsed > timeout+usageLimitWaited(deps, rec.StrandGUID, spawnedAt, now) {
+		if elapsed := now.Sub(spawnedAt); elapsed > timeout && elapsed > timeout+runWaited(deps, rec.StrandGUID, spawnedAt, now) {
 			return StatusDead, DeadReasonTimeout, true, nil
 		}
 		return StatusRunning, "", false, nil
@@ -154,12 +155,16 @@ func holdAtUsageLimit(deps Deps, rec *Record, engine shuttleengine.Engine) (bool
 	return held, nil
 }
 
-// usageLimitWaited returns how long the shuttle run of strand guid waited at usage limits inside the window from to.
+// runWaited returns how long the shuttle run of strand guid waited inside the window from to.
+// A Starter without the WaitReader capability tells of usage-limit waits alone.
 // A run record that cannot be found or read waited none.
-func usageLimitWaited(deps Deps, guid string, from, to time.Time) time.Duration {
+func runWaited(deps Deps, guid string, from, to time.Time) time.Duration {
 	run, _, err := shuttleengine.FindRun(deps.ShuttleCfg, deps.AnchorRoot, guid)
 	if err != nil {
 		return 0
+	}
+	if reader, ok := deps.Starter.(WaitReader); ok {
+		return reader.WaitedWithin(run, from, to)
 	}
 	return run.UsageLimitWaitWithin(from, to)
 }

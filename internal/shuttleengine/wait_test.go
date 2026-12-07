@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -1060,13 +1061,15 @@ func TestRun_Wait_StartupWindow(t *testing.T) {
 	}
 }
 
-// TestRun_Wait_DeadlineExcludesSleptAndPausedTime pins that the run deadline counts awake, unpaused time:
-// a one-hour run across a three-hour machine sleep or pause times out one hour after the time it excluded.
+// TestRun_Wait_DeadlineExcludesSleptAndPausedTime pins that the run deadline counts awake, unpaused time only.
+// It counts no time the session waits on a gate call of its own either.
+// A one-hour run across a three-hour machine sleep, pause or gate call times out one hour after the time it excluded.
 func TestRun_Wait_DeadlineExcludesSleptAndPausedTime(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const timeout = time.Hour
 	const excludedFor = 3 * time.Hour
+	const strand = "task:darn-writer"
 	tests := []struct {
 		name string
 		// arrange returns the run's clock and the span the run should not have counted, known once Wait returns.
@@ -1092,6 +1095,23 @@ func TestRun_Wait_DeadlineExcludesSleptAndPausedTime(t *testing.T) {
 				}}, func() time.Duration { return resumedAt.Sub(pausedAt) }
 			},
 		},
+		{
+			name: "a gate call of the run's own strand",
+			arrange: func(fx *fixture, fc *fakeClock) (Clock, func() time.Duration) {
+				var call pauserecord.Interval
+				fx.Runner.SetGateWaits(func(name string, from, to time.Time) []pauserecord.Interval {
+					if name != strand || call.End.IsZero() {
+						return nil
+					}
+					return []pauserecord.Interval{call}
+				})
+				return &liftClock{Clock: fc, liftAfter: 10, lift: func() {
+					call.Start = fc.Now()
+					fc.Sleep(excludedFor)
+					call.End = fc.Now()
+				}}, func() time.Duration { return excludedFor }
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1101,7 +1121,7 @@ func TestRun_Wait_DeadlineExcludesSleptAndPausedTime(t *testing.T) {
 			start := fc.Now()
 			clk, excluded := tt.arrange(fx, fc)
 			run := fx.newRun(Spec{OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")}, Timeout: timeout},
-				withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", Started: true}),
+				withRunState(RunState{StrandGUID: "strand-1", StrandName: strand, SessionID: "session-1", Started: true}),
 				withRunEvents(""),
 				withRunClock(clk, start.Add(timeout)))
 

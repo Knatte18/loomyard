@@ -23,8 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
-// Runner is the provider-invariant run loop: it drives the Engine implementations of its set over the file
-// contract through the ReedOps seam.
+// Runner is the provider-invariant run loop: it drives its set's engines over the file contract through the ReedOps seam.
 // A caller constructs one Runner per (reed, engines, anchorPath, worktreeRoot, paneCwd, cfg) combination.
 // It calls Start/Run for every agent spawn.
 // Runner is told its anchor path, worktree root, and pane cwd as plain strings and derives none of them;
@@ -38,8 +37,7 @@ type Runner struct {
 	// paneCwd is the pane's own process cwd.
 	// The fork audit derives the provider's transcript directory from it.
 	// A hub runner's pane runs at the anchor, so its paneCwd is a copy of anchorPath.
-	// A standalone runner's pane runs at the worktree root while the anchor sits outside it,
-	// so its paneCwd is told explicitly.
+	// A standalone runner's pane runs at the worktree root, outside its anchor, so its paneCwd is told explicitly.
 	paneCwd string
 	cfg     Config
 	// toldErr is the verdict on the told paths and the default engine, computed once at construction.
@@ -63,6 +61,8 @@ type Runner struct {
 	replyProbe func(strand string) (bool, error)
 	// pause is the pause geometry the runner was told, the zero value when it was told none and reads no record.
 	pause pauserecord.Geometry
+	// gateWaits reads the spans in which a run's session waited on a gate call of its own; nil, the default, reads none.
+	gateWaits gateWaitReader
 	// step is the shed step the runner's process runs, nil when it was told none; start copies it into each run's record.
 	step *StepTie
 	// holdsMu guards holds.
@@ -351,7 +351,7 @@ type Run struct {
 	// offset is the byte offset already consumed from state.EventsPath.
 	offset int64
 	// deadline is the wall-clock time after which a run is classified OutcomeTimeout.
-	// Wait moves it later by the sleeps, pauses and usage-limit waits since createdAt,
+	// Wait moves it later by the sleeps, pauses, usage-limit waits and waits on gate calls since createdAt,
 	// and a skill-load hold by its waits on an API error or a usage limit.
 	deadline time.Time
 	// createdAt is the run clock's time when the run was built, the start of the span whose sleeps and pauses move deadline.

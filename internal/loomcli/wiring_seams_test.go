@@ -236,6 +236,9 @@ func TestWire_EverySeamFilled(t *testing.T) {
 	if !c.runner.HasReplyProbe() {
 		t.Error("runner.HasReplyProbe() = false; want the reply probe wired by wire()")
 	}
+	if !c.runner.HasGateWaits() {
+		t.Error("runner.HasGateWaits() = false; want the gate-wait reader wired by wire()")
+	}
 
 	nils := envkit.NilSeams(c.env)
 	for _, path := range nils {

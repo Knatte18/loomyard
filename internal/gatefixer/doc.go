@@ -28,6 +28,7 @@
 // It is dead when its newest turn ended without one, its strand is gone or its timeout passed.
 // A Starter with the UsageLimitHolder capability holds a fixer whose newest turn the usage limit ended, past no turn end,
 // and the time the fixer's run waited at usage limits counts toward no timeout.
+// A Starter with the WaitReader capability also leaves out the time the fixer waited on gate calls of its own.
 // A gone strand whose shuttle run lym recorded as interrupted is dead as interrupted, never as timed out.
 // A machine stop leaves a run recorded that way.
 // Every terminal result stops the strand.
