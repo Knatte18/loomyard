@@ -531,7 +531,7 @@
 // that call still writes its passes, so a later call of another key can carry them.
 //
 // A pass is recorded only when HEAD's tree is still the one the call started on and the worktree is still clean.
-// A pass in which a test skipped for a program not on its host's PATH is not recorded,
+// A pass in which a test skipped for a program or host capability its host lacks is not recorded,
 // and a line after its summary line names the first such test and the way to run it.
 // Nor is a pass whose package budget re-run neither machine could run, so a later call measures the package again.
 // A tier writes a whole entry when its carried part and passed remainder cover every package of its `all_targets`;

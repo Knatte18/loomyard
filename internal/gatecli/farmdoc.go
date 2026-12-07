@@ -214,10 +214,15 @@
 // Its line names the farm machine, and its record carries `toolchain_crash`.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
-// So is a passing one in which a test skipped for a program not on the farm's PATH, which its line names.
-// The pass of an upkeep call with no `--host` that holds such skips stands on the farm instead, the skips named.
+// A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
+// The skipped tests alone then run on local slots, narrowed to their packages and selected by name.
+// A line names every test so moved, and the tier fails when one of them fails or cannot run on this machine.
+// A tier whose counter kind cannot select tests is rerun whole instead.
+// So is one whose command takes no targets or no `{args}`.
+// The pass of an upkeep call with no `--host` that holds such skips stands on the farm, the skips named.
 // It fails when a test skipped for a program the farm run carries:
 // the program of the hub's language, or of a language `gate.farm.toolchains` names.
 // A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
+// A host capability is missing when the reason names Landlock or the user bus.
 // That rerun is the tier's one rerun in the call.
 package gatecli

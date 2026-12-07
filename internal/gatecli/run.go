@@ -324,7 +324,7 @@ type runEnd struct {
 	budget []string
 	// budgetOnly is set when the run's only failure is a budget finding.
 	budgetOnly bool
-	// toolSkipped is set when a test of the run skipped for a program its host's PATH lacks, so its pass is not carried.
+	// toolSkipped is set when a test of the run skipped for what its host lacks, so its pass is not carried.
 	toolSkipped bool
 	// budgetUnconfirmed is set when neither machine could run the run's budget re-run, so its pass is not carried.
 	budgetUnconfirmed bool
@@ -653,7 +653,7 @@ func (e *execution) runGuard(planned tierRun) runEnd {
 // The records of its attempts keep how its machine was decided.
 // A module carried over an inert-only diff gets its whole entry for the current tree before the run goes on.
 // The first slotted tier that opts into the build runs the call's build step inside its slots, before its own command.
-// A pass in which a test skipped for a program its host's PATH lacks is not recorded.
+// A pass in which a test skipped for a program or host capability its host lacks is not recorded.
 // Nor is one whose budget re-run neither machine could run, so a later call measures its packages again.
 func (e *execution) runGreenAware(run tierRun) runEnd {
 	defer func() { e.placement = nil }()
@@ -778,7 +778,7 @@ func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesR
 
 // report writes the tier's run record and log, and prints its summary line to stderr.
 // It also prints the tier's `-trimpath` line when it has one, and a started line for the tier run, or for each copy.
-// A run in which tests skipped for a program not on its host's PATH prints a line naming them after its summary line.
+// A run whose tests skipped for a missing program or host capability names them in a line after its summary line.
 // It returns the tier's exit code.
 // A refusal is answered instead, so its stdout stays one JSON envelope, and it halts the call.
 // A run that a terminating signal cancelled halts the call as well.
@@ -814,7 +814,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	printLine(e.request.stderr, gateslot.TierSummaryLine(shown, logPath))
 	if len(result.toolSkips) > 0 {
-		printLine(e.request.stderr, toolSkipLine(runLabel(run), record.Host, record.ExitCode, result.toolSkips))
+		printLine(e.request.stderr, toolSkipLine(runLabel(run), result.toolSkipHost(), record.ExitCode, result.toolSkips))
 	}
 	e.printStartedLines(run, result)
 	if record.ExitCode != 0 {

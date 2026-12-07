@@ -262,6 +262,10 @@ The farm then gets this machine's toolchain of that language too, as it resolves
 and a run's PATH holds it after the hub language's toolchain, with that language's settings and libraries.
 A run also sends the farm the dependencies of that language which the worktree's lock files name, from this machine's cache.
 A python entry sends its CPython alone, with no wheels.
+That CPython travels with the hub machine's `uv`, and a typescript entry's Node distribution with `node` and `npm`.
+So a Go hub whose tests run `uv` or `node`, as lym's own do, names `python` and `typescript` there.
+With no `.venv` in the prime, the python entry is the uv-managed CPython that `uv python find` picks,
+so the hub machine needs one, such as `uv python install` makes.
 A language whose toolchain this machine lacks is left out.
 When this machine cannot send every dependency of a language that the farm needs, such as a NuGet package its cache lacks,
 none of that language's is sent.
@@ -270,11 +274,18 @@ A tier whose tests run only on Windows sets `gate.tiers.<tier>.farm: false`, whi
 The upkeep checks, `lym gate test --gate upkeep` with no `--host`, go to the farm whenever one is up,
 whatever `beam.gate_host` and a tier's `gate.tiers.<tier>.farm` say;
 they run on the hub's machine while no farm is up, or when a bar or a failed farm attempt keeps a tier run there.
-A test of theirs that skips on the farm for a program not on its PATH stays skipped there,
+A test of theirs that skips on the farm for a program or host capability the farm lacks stays skipped there,
 named in the call's output, and is not run again on the hub's machine.
 A test that skips there for a program the farm run carries fails the run instead:
 the toolchain program of the hub's language, or of a language `gate.farm.toolchains` names.
 A call's own `--host` replaces that placement.
+
+On any other call, a passing farm run whose tests skipped for a program or host capability the farm lacks
+stands for its other tests, and only the skipped tests run again on the hub's machine.
+A skip counts so when its reason says a program is not on PATH, or names Landlock or the user bus.
+The call's output names every test it moved, and the tier fails when one of them fails or cannot run there.
+A tier whose counter cannot select tests by name, or whose command takes no targets or no `{args}`, runs again whole instead.
+Only the `go-json` counter selects tests, with `-run`.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
 So does a tier with `gate.tiers.<tier>.results` junit that runs more than one invocation.
 A JUnit file over 32 MiB leaves the farm attempt with no verdict, and the tier runs again on the hub's machine.

@@ -38,6 +38,8 @@ type counterKind struct {
 	// namesEmptyInvocation makes a passing invocation whose output reported no test print a line naming it.
 	// The kind's runner exits 0 over a project that skips its tests, so the gate's pass would cover none of them.
 	namesEmptyInvocation bool
+	// selectTests returns the words that, added to a run's own {args}, make the runner run only the top-level tests names.
+	selectTests func(names []string) []string
 }
 
 // counterKinds holds the gate's code for every counter kind.
@@ -48,6 +50,7 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			c.lines = lineReader{out: out, handle: c.handle}
 			return c
 		},
+		selectTests: func(names []string) []string { return []string{"-run", "^(" + strings.Join(names, "|") + ")$"} },
 	},
 	langtable.CounterVSTest: {
 		build: func(out io.Writer) counter {

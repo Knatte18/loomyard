@@ -165,7 +165,7 @@ func TestCounters(t *testing.T) {
 		wantUnparsed []string
 		// wantUnfinished is the per-package tests that started and never ended.
 		wantUnfinished map[string][]string
-		// wantToolSkips is the tests that skipped for a program not on the PATH.
+		// wantToolSkips is the tests that skipped for a missing program or host capability.
 		wantToolSkips []toolSkip
 	}{
 		{
@@ -211,7 +211,7 @@ func TestCounters(t *testing.T) {
 			wantTestsRun: map[string]int{"example.com/p": 1},
 		},
 		{
-			name: "a test that skips because a program is not on PATH is a tool skip, and one skipped for another reason is not",
+			name: "a test that skips because a program is not on PATH or a host capability is missing is a tool skip, and one skipped for another reason is not",
 			kind: "go-json",
 			writes: []string{strings.Join([]string{
 				goEvent("run", "TestA", ""), goEvent("output", "TestA", "    a_test.go:9: dotnet is not on PATH\n"),
@@ -221,17 +221,23 @@ func TestCounters(t *testing.T) {
 				goEvent("output", "TestC", "    c_test.go:3: needs tier1\n"), goEvent("skip", "TestC", ""),
 				goEvent("run", "TestD", ""), goEvent("output", "TestD", "    d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override\n"), goEvent("skip", "TestD", ""),
 				goEvent("run", "TestE", ""), goEvent("output", "TestE", "    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n"), goEvent("skip", "TestE", ""),
+				goEvent("run", "TestF", ""), goEvent("output", "TestF", "    f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)\n"), goEvent("skip", "TestF", ""),
+				goEvent("run", "TestG", ""), goEvent("output", "TestG", "    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n"), goEvent("skip", "TestG", ""),
 			}, "\n") + "\n"},
 			wantOut: "    a_test.go:9: dotnet is not on PATH\n--- SKIP: TestA (0.00s)\n    b_test.go:4: needs tier1\n" +
 				"    c_test.go:2: git is not on PATH, falling back\n    c_test.go:3: needs tier1\n" +
 				"    d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override\n" +
-				"    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n",
-			wantCounts:   tierCounts{discovered: 5, skipped: 5},
-			wantTestsRun: map[string]int{"example.com/p": 5},
+				"    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n" +
+				"    f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)\n" +
+				"    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n",
+			wantCounts:   tierCounts{discovered: 7, skipped: 7},
+			wantTestsRun: map[string]int{"example.com/p": 7},
 			wantToolSkips: []toolSkip{
 				{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"},
 				{pkg: "example.com/p", test: "TestD", reason: "d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override"},
 				{pkg: "example.com/p", test: "TestE", reason: "e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH"},
+				{pkg: "example.com/p", test: "TestF", reason: "f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)"},
+				{pkg: "example.com/p", test: "TestG", reason: "g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1"},
 			},
 		},
 		{

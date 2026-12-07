@@ -220,7 +220,7 @@ func TestFarmRerunCause(t *testing.T) {
 	tests := []struct {
 		name   string
 		result tierResult
-		// toolSkipsStand is the call's choice to keep a pass whose tests skipped for a missing program.
+		// toolSkipsStand is the call's choice to keep a pass whose tests skipped for a missing program or host capability.
 		toolSkipsStand bool
 		wantCause      string
 		wantSignal     string
@@ -240,7 +240,7 @@ func TestFarmRerunCause(t *testing.T) {
 		{
 			"a run with a test skipped for a program not on the PATH is rerun",
 			tierResult{toolSkips: dotnetSkip}, false,
-			"skipped 1 test for a program not on the PATH (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm", "", false,
+			"skipped 1 test for a missing program or host capability (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm", "", false,
 		},
 		{"a run with a test skipped for a program not on the PATH stands when such skips stand", tierResult{toolSkips: dotnetSkip}, true, "", "", false},
 		{"an attempt with no verdict is rerun when skips for a missing program stand", tierResult{noVerdict: "no result"}, true, "had no verdict on the farm", "", false},
@@ -291,7 +291,7 @@ func TestFailOnCarriedToolSkips(t *testing.T) {
 	}{
 		{
 			"a pass whose test skipped for a program of the farm config's toolchains fails", goHubWithDotnet, tierResult{toolSkips: dotnetSkip}, 1,
-			"tier1 skipped 1 test for a program not on the PATH (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm, whose runs carry dotnet on PATH, so it fails",
+			"tier1 skipped 1 test for a missing program or host capability (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm, whose runs carry dotnet on PATH, so it fails",
 		},
 		{"a pass whose test skipped for a program the farm run lacks stands", goHub, tierResult{toolSkips: dotnetSkip}, 0, ""},
 		{"a pass whose test skipped for the hub language's program fails", dotnetHub, tierResult{toolSkips: dotnetSkip}, 1, "carry dotnet on PATH"},

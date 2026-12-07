@@ -56,8 +56,7 @@ type tierResult struct {
 	// such a run is never rerun, bar one whose stops were all slice-pressure kills.
 	memoryStopped bool
 	// slicePressure is set when other load filled the memory limit, so the run judged no code and is rerun once.
-	// Every stop of such a run was a slice-pressure kill of the memory guard.
-	// No test of it failed, and no package of it failed without its test binary being killed.
+	// Every stop of it was a slice-pressure kill; no test failed, and no package failed without its test binary killed.
 	slicePressure bool
 	// pressureStop is set on a rerun when the run and its rerun both ended on slice-pressure kills alone; false otherwise.
 	pressureStop bool
@@ -73,8 +72,7 @@ type tierResult struct {
 	noVerdict string
 	// fallback is why a farm attempt ran nothing, so the tier can run on this machine; such a result has no record.
 	fallback string
-	// rerunWait is the slot wait of a rerun that took local slots of its own after a farm attempt.
-	// It is zero for any other result.
+	// rerunWait is the slot wait of a rerun that took local slots of its own after a farm attempt; zero otherwise.
 	rerunWait slotWait
 	// sentBase is the base tree a farm attempt that finished sent to the farm; empty when it sent the whole tree.
 	sentBase string
@@ -82,8 +80,10 @@ type tierResult struct {
 	packageTimes map[string]packageTime
 	// budgetOnly is set when the run's only failure is a budget finding.
 	budgetOnly bool
-	// toolSkips are the tests that skipped for a program not on the PATH of the host the run ran on.
+	// toolSkips are the tests that skipped for a program not on the PATH, or a host capability, of the host the run ran on.
 	toolSkips []toolSkip
+	// toolSkipsHere and failedHere say toolSkips skipped, or the run failed, on this machine after a farm attempt passed.
+	toolSkipsHere, failedHere bool
 }
 
 // needsPrebuiltLym reports whether run's tier asks for a prebuilt `lym` and a test the run executes may use it.

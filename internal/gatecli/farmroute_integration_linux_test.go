@@ -103,10 +103,13 @@ type observingExecutor struct {
 	observe  func()
 	// refusal, when set, refuses every attempt for it, so none reaches the real executor.
 	refusal string
+	// runs holds the run of each attempt, in order.
+	runs []tierRun
 }
 
 func (o *observingExecutor) attempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, before map[string]bool, listed bool) tierResult {
 	o.attempts++
+	o.runs = append(o.runs, run)
 	o.observe()
 	if o.refusal != "" {
 		return tierResult{refusal: o.refusal}
@@ -156,6 +159,19 @@ type fallbackCase struct {
 	build func(prime string) string
 	// wantBuildBlock says the local rerun's build fails and blocks the tier's rerun.
 	wantBuildBlock bool
+	// takesArgs gives the tier's command an {args} placeholder.
+	takesArgs bool
+	// wantLocalRun, when set, is the targets and args of the one local attempt.
+	wantLocalRun *invocationArgs
+	// wantFailed is the failed test count of the last record.
+	wantFailed int
+	// wantToolSkipped says the run ends with a test skipped for what its host lacks, so its pass is not carried.
+	wantToolSkipped bool
+}
+
+// invocationArgs is the targets and the {args} words of a run of one invocation.
+type invocationArgs struct {
+	targets, args []string
 }
 
 // fallbackCases returns the placements the fallbacks and the local rerun are checked on.
@@ -175,6 +191,28 @@ func fallbackCases() []fallbackCase {
 	// The package takes 5 s on the farm and 0.5 s here, so only a re-run on this machine comes in within the budget.
 	slowOnTheFarm := &endedLease{output: strings.Join(passedIn("5"), "\n") + "\n"}
 	quickHere := func(*testing.T, *farmRig) string { return "echo '" + strings.Join(passedIn("0.5"), "'; echo '") + "'" }
+	// TestNeedsUV skips on the farm for want of uv, and passes here.
+	// The farm's events are no shell text, so its skip reason's escaped newline stays as JSON writes it.
+	needsUV := func(action string) []string {
+		return []string{
+			`{"Action":"run","Package":"` + farmFixturePackage + `","Test":"TestNeedsUV"}`,
+			`{"Action":"` + action + `","Package":"` + farmFixturePackage + `","Test":"TestNeedsUV"}`,
+		}
+	}
+	uvMissing := `{"Action":"output","Package":"` + farmFixturePackage + `","Test":"TestNeedsUV","Output":"    p_test.go:9: uv is not on PATH\n"}`
+	skipsUV := slices.Insert(needsUV("skip"), 1, uvMissing)
+	skipsUVOnTheFarm := &endedLease{output: strings.Join(slices.Concat(passedIn("0.5")[:3], skipsUV, passedIn("0.5")[3:]), "\n") + "\n"}
+	passesUVHere := func(*testing.T, *farmRig) string {
+		return "echo '" + strings.Join(slices.Concat(passedIn("0.5")[:1], needsUV("pass"), passedIn("0.5")[3:]), "'; echo '") + "'"
+	}
+	failsUVHere := func(*testing.T, *farmRig) string {
+		failed := `{"Action":"fail","Package":"` + farmFixturePackage + `","Elapsed":0.5}`
+		return "echo '" + strings.Join(slices.Concat(passedIn("0.5")[:1], needsUV("fail"), []string{failed}), "'; echo '") + "'; exit 1"
+	}
+	// printf leaves the escaped newline of the skip reason as it is, where echo may expand it.
+	skipsUVHere := func(*testing.T, *farmRig) string {
+		return `printf '%s\n' '` + strings.Join(slices.Concat(passedIn("0.5")[:1], skipsUV, passedIn("0.5")[3:]), "' '") + "'"
+	}
 	return []fallbackCase{
 		{
 			name: "a rerun of a shared-build tier builds locally before it runs", farm: crashed, piece: func(*testing.T, *farmRig) string { return "exit 134" },
@@ -248,6 +286,27 @@ func fallbackCases() []fallbackCase {
 			name: "a farm run over the package budget whose re-run has no verdict on the farm, re-run on this machine", overBudget: true,
 			noVerdictRerun: true, wantPlacements: []wantPlacement{farmed}, farm: slowOnTheFarm, piece: quickHere,
 			wantLine: "budget re-run could not run on the farm: tier6 on the farm has no verdict", wantLocal: 1, wantRecords: []string{"passed"},
+		},
+		{
+			name: "a passing farm run with a test skipped for a missing program runs only that test here", takesArgs: true,
+			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "running only those tests on this machine: " + farmFixturePackage + " TestNeedsUV", wantLocal: 1, wantRecords: []string{"passed"},
+			wantLocalRun: &invocationArgs{targets: []string{"./pkg"}, args: []string{"-run", "^(TestNeedsUV)$"}},
+		},
+		{
+			name: "a test moved here that fails here fails the run", takesArgs: true,
+			farm: skipsUVOnTheFarm, piece: failsUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "running only those tests on this machine", wantLocal: 1, wantRecords: []string{"failed"}, wantFailed: 1,
+		},
+		{
+			name: "a test moved here that skips here too keeps the pass from being carried", takesArgs: true,
+			farm: skipsUVOnTheFarm, piece: skipsUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "on this machine, so its pass is not carried", wantLocal: 1, wantRecords: []string{"passed"}, wantToolSkipped: true,
+		},
+		{
+			name: "a test moved here that gets no local slots fails the run", takesArgs: true, noLocalSlots: true,
+			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "did not run on this machine: it took no slots", wantRecords: []string{"failed"}, wantToolSkipped: true,
 		},
 	}
 }
@@ -398,9 +457,13 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		})
 	}
 	slots := max(tt.slots, 1)
+	command := piece + "; : {targets}"
+	if tt.takesArgs {
+		command += " {args}"
+	}
 	run := tierRun{
 		number:      6,
-		tier:        gateslot.Tier{Command: piece + "; : {targets}", AllTargets: "./pkg", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, SharedBuild: tt.build != nil},
+		tier:        gateslot.Tier{Command: command, AllTargets: "./pkg", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, SharedBuild: tt.build != nil},
 		invocations: []invocation{{targets: []string{"./pkg"}}},
 	}
 
@@ -421,6 +484,12 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if executor.attempts != tt.wantLocal {
 		t.Errorf("local attempts = %d; want %d", executor.attempts, tt.wantLocal)
 	}
+	if want := tt.wantLocalRun; want != nil && len(executor.runs) == 1 {
+		got := executor.runs[0]
+		if len(got.invocations) != 1 || !slices.Equal(got.invocations[0].targets, want.targets) || !slices.Equal(got.args, want.args) {
+			t.Errorf("local attempt's invocations = %+v, args %q; want one of targets %q and args %q", got.invocations, got.args, want.targets, want.args)
+		}
+	}
 	if !tt.noFarm && !leaser.released {
 		t.Error("the farm lease was never released")
 	}
@@ -431,6 +500,10 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if end.crash != tt.wantCrash || end.shortage != tt.wantShortage || end.pressureStop || end.halt || !end.ran {
 		t.Errorf("runGreenAware() = %+v; want a run that ran with crash %q, shortage %q, no pressure stop and no halt",
 			end, tt.wantCrash, tt.wantShortage)
+	}
+	if failed := tt.wantRecords[len(tt.wantRecords)-1] == "failed"; (end.code != 0) != failed || end.toolSkipped != tt.wantToolSkipped {
+		t.Errorf("runGreenAware() code = %d, toolSkipped = %v; want a nonzero code %v and toolSkipped %v",
+			end.code, end.toolSkipped, failed, tt.wantToolSkipped)
 	}
 	if starts != 1 || !slices.Equal(ended, []string{tt.wantRecords[len(tt.wantRecords)-1]}) {
 		t.Errorf("observer heard %d starts and the ends %q; want one start and the last record's end", starts, ended)
@@ -479,8 +552,12 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 	}
 	for i, record := range records {
-		if record.Outcome != tt.wantRecords[i] || record.Failed != 0 {
-			t.Errorf("record %d = %+v; want outcome %s with no failed test", i, record, tt.wantRecords[i])
+		wantFailed := 0
+		if i == len(records)-1 {
+			wantFailed = tt.wantFailed
+		}
+		if record.Outcome != tt.wantRecords[i] || record.Failed != wantFailed {
+			t.Errorf("record %d = %+v; want outcome %s with %d failed tests", i, record, tt.wantRecords[i], wantFailed)
 		}
 		want, got := tt.wantPlacements[i], record.Placement
 		if got == nil || got.Machine != want.machine || !(got.Cause == want.cause || want.cause != "" && strings.Contains(got.Cause, want.cause)) {

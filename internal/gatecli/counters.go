@@ -78,7 +78,7 @@ type counter interface {
 	// A test binary killed in the middle of a test leaves such tests.
 	// It is nil when none is unfinished, and for a counter that does not read tests.
 	Unfinished() map[string][]string
-	// ToolSkips returns the tests that skipped for a program not on the PATH, in the order they skipped.
+	// ToolSkips returns, in the order they skipped, the tests that skipped for a missing program or host capability.
 	// It is nil when none did, and for a counter that reads no skip reason.
 	ToolSkips() []toolSkip
 }
@@ -87,6 +87,11 @@ type counter interface {
 // Such a line reads like `dotnet is not on PATH`, `tmux not found on PATH` or `no tmux binary on PATH`.
 // It may also read `no bash found on PATH` or the lookup error `executable file not found in $PATH`.
 var missingToolSkip = regexp.MustCompile(`\bnot (?:found )?(?:on|in) \$?PATH\b|\bno \S+ (?:binary |program |found )?on PATH\b`)
+
+// missingCapabilitySkip matches the line a test prints when it skips for a host capability the kernel or session lacks.
+// Such a line names Landlock, as `an area needs Landlock ABI 9, and this kernel answers ABI 3`,
+// or the user bus, as `an area needs the user bus, which busctl --user cannot reach`.
+var missingCapabilitySkip = regexp.MustCompile(`\bLandlock\b|\buser bus\b`)
 
 // missingProgramPatterns read the missing program's name out of a line missingToolSkip matches, tried in order.
 // Each one's first group is the name, perhaps quoted.
@@ -109,10 +114,10 @@ func skippedProgram(reason string) string {
 	return ""
 }
 
-// toolSkip is one test that skipped for a program the PATH of the host it ran on lacks.
+// toolSkip is one test that skipped for a program or a host capability that the host it ran on lacks.
 type toolSkip struct {
 	pkg, test string
-	// reason is the test's own line that names the missing program, trimmed.
+	// reason is the test's own line that names the missing program or capability, trimmed.
 	reason string
 }
 
@@ -237,7 +242,7 @@ type goJSONCounter struct {
 	cachedRun map[string]bool
 	// pendingTests holds, per package, the top-level test times since its latest start event, until its closing event.
 	pendingTests map[string]map[string]float64
-	// toolSkips holds the tests whose skip reason missingToolSkip matches.
+	// toolSkips holds the tests whose skip reason missingToolSkip or missingCapabilitySkip matches.
 	toolSkips []toolSkip
 	// latestLines holds, per test in flight, its latest printed line except go test's status lines.
 	// When the test skips, that line is its skip reason.
@@ -418,7 +423,7 @@ func (c *goJSONCounter) Unfinished() map[string][]string {
 	return unfinished
 }
 
-// ToolSkips returns a copy of the tests that skipped for a program not on the PATH.
+// ToolSkips returns a copy of the tests that skipped for a program not on the PATH or a missing host capability.
 func (c *goJSONCounter) ToolSkips() []toolSkip {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
@@ -426,7 +431,7 @@ func (c *goJSONCounter) ToolSkips() []toolSkip {
 }
 
 // observeTest folds a test's event into its first lines and, on its fail event, into the failures.
-// A skip event whose test's latest printed line names a program not on the PATH adds a tool skip.
+// A skip event adds a tool skip when its test's latest printed line names a missing program or host capability.
 func (c *goJSONCounter) observeTest(event goTestEvent) {
 	key := testKey{event.Package, event.Test}
 	switch event.Action {
@@ -459,7 +464,7 @@ func (c *goJSONCounter) observeTest(event goTestEvent) {
 		delete(c.latestLines, key)
 		delete(c.running, key)
 	case "skip":
-		if line := c.latestLines[key]; missingToolSkip.MatchString(line) {
+		if line := c.latestLines[key]; missingToolSkip.MatchString(line) || missingCapabilitySkip.MatchString(line) {
 			c.toolSkips = append(c.toolSkips, toolSkip{pkg: event.Package, test: event.Test, reason: line})
 		}
 		delete(c.testLines, key)

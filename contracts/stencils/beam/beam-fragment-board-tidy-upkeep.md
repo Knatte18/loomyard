@@ -6,7 +6,7 @@
    `{{.upkeep_call}}`.
    When the call answers `done: false`, run the same command again in a turn that does nothing else.
    A result whose stderr says the tree changed since the run started, is for the earlier tree, so run the same command again for the current one.
-   A line naming tests skipped for a program not on the farm's PATH is no failure of its own, whatever it advises:
+   A line naming tests skipped for a program or host capability the farm lacks is no failure of its own, whatever it advises:
    do not run the call again with another `--host`, and file no note for it but the one a bullet below may ask for.
    File a board note for each failure it reports, through `lym board upsert` with `kind` `note`, after you search the board with `lym board find`:
    a failure that an open note already names gets no second note.

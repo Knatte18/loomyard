@@ -159,7 +159,7 @@ func (c *junitCounter) Unparsed() []string { return nil }
 // Unfinished returns nil: a JUnit run reports no start event of a test.
 func (c *junitCounter) Unfinished() map[string][]string { return nil }
 
-// ToolSkips returns nil: a JUnit file gives no reason a test skipped for a missing program.
+// ToolSkips returns nil: a JUnit file gives no reason a test skipped for a missing program or host capability.
 func (c *junitCounter) ToolSkips() []toolSkip { return nil }
 
 // handle runs under the line reader's lock.

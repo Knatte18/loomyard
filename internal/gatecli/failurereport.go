@@ -78,7 +78,7 @@ type failedRun struct {
 	recheck string
 	// log is the run's log path, empty for a lint step.
 	log string
-	// host is the farm machine the run ran on, empty for a run on this machine and a lint step.
+	// host is the farm machine the run failed on, empty for a failure on this machine and a lint step.
 	host string
 	// modulePath and moduleDir are the run's module path and worktree-relative directory; both empty when unknown.
 	modulePath, moduleDir string
@@ -101,6 +101,9 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string, languag
 		outcome = "timed out"
 	}
 	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed}
+	if result.failedHere {
+		failed.host = ""
+	}
 	if result.record.RunDir != "" {
 		if rel, err := filepath.Rel(root, result.record.RunDir); err == nil {
 			failed.modulePath, failed.moduleDir = impactset.HubModulePath(language, result.record.RunDir), filepath.ToSlash(rel)
