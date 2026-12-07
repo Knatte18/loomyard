@@ -456,6 +456,32 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"publish", "gh_pr_view_in_a_shell_script", "bash -c 'gh pr view 3'", false},
 		{"publish", "gh_pr_view_ending_a_shell_script", "bash -c 'gh pr view'", false},
 		{"publish", "mutation_word_of_a_later_command_after_a_shell_script", "bash -c 'gh api repos/o/r' && echo 'a mutation'", false},
+		{"amend", "commit_amend", "git commit --amend", true},
+		{"amend", "commit_amend_after_other_flags", "git commit -a --amend --no-edit", true},
+		{"amend", "commit_amend_after_a_message", `git commit -m "x" --amend`, true},
+		{"amend", "commit_amend_after_dash_c", "git -C /x commit --amend", true},
+		{"amend", "commit_amend_after_dash_c_config", "git -c user.name=x commit --amend", true},
+		{"amend", "commit_amend_after_a_quoted_dash_c", `git -C "/x" commit --amend`, true},
+		{"amend", "commit_amend_after_a_quoted_config", `git -c "user.name=a b" commit --amend`, true},
+		{"amend", "commit_amend_after_a_git_dir_word", "git --git-dir /x/.git commit --amend", true},
+		{"amend", "commit_amend_after_a_quoted_work_tree_value", `git --work-tree="/x y" commit --amend`, true},
+		{"amend", "commit_amend_after_a_quoted_dash_c_in_a_shell_script", `bash -c 'git -C "/x y" commit --amend'`, true},
+		{"amend", "commit_amend_after_a_quoted_dash_c_in_a_double_quoted_shell_script", `bash -c "git -C '/x y' commit --amend"`, true},
+		{"amend", "commit_amend_after_a_config_env_word", "git --config-env user.name=V commit --amend", true},
+		{"amend", "commit_amend_after_an_attr_source_word", "git --attr-source HEAD commit --amend", true},
+		{"amend", "commit_amend_after_a_separator", "git add f && git commit --amend", true},
+		{"amend", "commit_amend_in_a_shell_script", "bash -c 'git commit --amend'", true},
+		{"amend", "commit_amend_in_a_double_quoted_shell_script", `bash -c "git commit --amend"`, true},
+		{"amend", "commit_amend_with_a_path_prefixed_git", "/usr/bin/git commit --amend", true},
+		{"amend", "commit_amend_with_a_value", "git commit --amend=x", true},
+		{"amend", "plain_commit", "git commit -m x", false},
+		{"amend", "commit_message_naming_the_flag", `git commit -m "git commit --amend"`, false},
+		{"amend", "echoed_in_quotes", `echo "git commit --amend"`, false},
+		{"amend", "amend_flag_of_a_later_command", "git commit -m x && echo --amend", false},
+		{"amend", "longer_flag_word", "git commit --amend-all", false},
+		{"amend", "other_subcommand", "git rebase --amend", false},
+		{"amend", "commit_tree", "git commit-tree --amend", false},
+		{"amend", "amend_in_a_later_shell_script_command", "bash -c 'git commit -m x' && echo '--amend'", false},
 	}
 	// Each description names a command the row would deny as a command, in the payload's description field, beside a command that is harmless.
 	descriptionTests := []struct {
@@ -473,6 +499,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"session-bus", "x; systemd-run --user true"},
 		{"hub-tmux-server", "x; tmux -L lym-hub-1a2b3c4d ls"},
 		{"publish", "x; gh pr merge 3"},
+		{"amend", "x; git commit --amend"},
 	}
 	// The hub tmux server row refuses the server name lym derives for a hub, so the two cannot drift apart.
 	hubServer := reedengine.ServerName("/home/u/Code/hub")

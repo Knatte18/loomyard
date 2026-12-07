@@ -153,31 +153,39 @@ func TestHandedOver_ReadsTheMarkOfTheRun(t *testing.T) {
 	}
 }
 
-func TestPauseCovers_ReadsTheLiveEntryOfThePair(t *testing.T) {
+// TestReadPause_HoldsThePushOnlyOnAHubPauseOrABoltHold pins that a pause of the run alone holds no push of its pair.
+func TestReadPause_HoldsThePushOnlyOnAHubPauseOrABoltHold(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	pausedAt := time.Now().Add(-time.Minute)
 	tests := []struct {
 		name string
-		// scope is the scope of the live entry written, empty for no record.
-		scope string
-		want  bool
+		// live are the live entries written; none writes no record.
+		live []pauserecord.Entry
+		want pauseState
 	}{
-		{"NoRecordCoversNothing", "", false},
-		{"LiveEntryOfThePairCoversIt", "task", true},
-		{"LiveEntryOfAnotherPairDoesNot", "other", false},
+		{"NoRecordPausesNothing", nil, pauseState{}},
+		{"APauseOfTheRunPausesItButHoldsNoPush", []pauserecord.Entry{{Scope: "task", Caller: "EXTERNAL", PausedAt: pausedAt}}, pauseState{runPaused: true}},
+		{"APauseOfAnotherPairDoesNothing", []pauserecord.Entry{{Scope: "other", Caller: "EXTERNAL", PausedAt: pausedAt}}, pauseState{}},
+		{"AHubPauseHoldsThePush", []pauserecord.Entry{{Scope: pauserecord.ScopeHub, Caller: "EXTERNAL", PausedAt: pausedAt}}, pauseState{holds: true, runPaused: true}},
+		{
+			"ABoltHoldOfTheRunHoldsThePush",
+			[]pauserecord.Entry{{Scope: "task", Caller: pauserecord.BoltHoldCaller, Machine: "oslo", PausedAt: pausedAt}},
+			pauseState{holds: true, runPaused: true},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			target := pairTargetIn(t)
-			if tt.scope != "" {
+			if tt.live != nil {
 				geometry, err := hubgeom.PauseGeometry(target.Location)
 				if err != nil {
 					t.Fatalf("PauseGeometry() = %v; want nil", err)
 				}
-				content, err := json.Marshal(pauserecord.Record{Live: []pauserecord.Entry{{Scope: tt.scope, Caller: "EXTERNAL", PausedAt: time.Now().Add(-time.Minute)}}})
+				content, err := json.Marshal(pauserecord.Record{Live: tt.live})
 				if err != nil {
 					t.Fatalf("marshal the pause record: %v", err)
 				}
@@ -189,10 +197,10 @@ func TestPauseCovers_ReadsTheLiveEntryOfThePair(t *testing.T) {
 				}
 			}
 
-			covered, err := pauseCovers(target)
+			got, err := readPause(target)
 
-			if err != nil || covered != tt.want {
-				t.Errorf("pauseCovers() = %v, %v; want %v, nil", covered, err, tt.want)
+			if err != nil || got != tt.want {
+				t.Errorf("readPause() = %+v, %v; want %+v, nil", got, err, tt.want)
 			}
 		})
 	}

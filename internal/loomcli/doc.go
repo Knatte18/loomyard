@@ -274,7 +274,9 @@
 // It resolves the worktree its flag names, never the cwd, and arms no run.
 // With --board or --landing the target is the board's branch or the landing target of the hub that directory sits in.
 // --push-now marks the target's ledger entry before the lock is tried, so a running pusher wakes on it.
-// A pair's pusher, not the commit, runs the pre-push reconcile before each push.
+// A pair's pusher, not the commit, runs the pre-push reconcile before each push, under a pause of the run too.
+// A stop of the check that would pause a run a pause already covers pauses nothing.
+// A pusher that leaves a push unpushed prints why in its output's declined field.
 // The prime's pusher pushes its records for every batten run and runs no check.
 // The board's pusher commits and pushes through Board.PusherSync,
 // and the landing target pushes only the landing tips of its parent step.
@@ -294,7 +296,8 @@
 //
 // The pair's pusher passes the pre-push origin reconcile before each push.
 // The landing's commits and pushes and the pull-request record's commits pass it too.
-// The reconcile is skipped when pushes are off, in the prime, under a pause and at Finalize.
+// The reconcile is skipped when pushes are off, in the prime and at Finalize.
+// A pause skips it too, except for the pusher's.
 // An unreachable origin or a failed check lets the push go, so the push's own failure is recorded.
 // A run another machine owns stops the push with no pause, naming `lym adopt <subject>`.
 // A run a branch stops is paused naming `lym tender resume <slug>`,

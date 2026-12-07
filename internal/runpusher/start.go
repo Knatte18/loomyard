@@ -50,8 +50,8 @@ type starter struct {
 	lockFree func(path string) (bool, error)
 	// refusedPushStands reports whether a refused-push record stands for the target's branches.
 	refusedPushStands func(t Target) (bool, error)
-	// pauseCovers reports whether a pause covers the target's run.
-	pauseCovers func(t Target) (bool, error)
+	// pause reads what the pause record says of the push of the pair t.
+	pause func(t Target) (pauseState, error)
 	// handedOver reports whether a hand-over mark names the target's run.
 	handedOver func(t Target) (bool, error)
 	// ahead reports whether the target holds commits origin lacks.
@@ -62,7 +62,11 @@ type starter struct {
 
 // Start starts the pusher of t when its start conditions hold, and reports whether it spawned one.
 // The conditions are a free pusher lock and no refused push of the target's branch.
-// A pair also needs no pause covering its run and no hand-over mark naming it.
+// A pair also needs no hand-over mark naming it, and no hub pause or Bolt hold of its run.
+// A pause of its run alone holds no start, unless the pre-push check stopped the target's last pusher:
+// then the pause holds the start until it lifts.
+// A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.
+// Each is logged when that reason changes.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
 // A process of an area session narrowed to one pair starts only that pair's pusher and the board's.
 // Its domain reaches no other target, and the dobby's next tick starts the others.
@@ -108,7 +112,7 @@ func newStarter() starter {
 			return acquired, err
 		},
 		refusedPushStands: TargetRefused,
-		pauseCovers:       pauseCovers,
+		pause:             readPause,
 		handedOver:        handedOver,
 		ahead:             targetAhead,
 		spawn:             spawnPusher,
@@ -130,9 +134,8 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 			return false, err
 		}
 	}
-	ledger := Deps{HubPath: t.Location.HubPath, Now: time.Now}
+	ledger := Deps{HubPath: t.Location.HubPath, Key: ledgerKey(t), Now: time.Now}
 	if ifAhead {
-		ledger.Key = ledgerKey(t)
 		ahead, err := s.ahead(t)
 		if err != nil {
 			return false, err
@@ -142,8 +145,11 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 		}
 	}
 	stands, err := s.refusedPushStands(t)
-	if err != nil || stands {
+	if err != nil {
 		return false, err
+	}
+	if stands {
+		return false, declineStart(ledger, reasonRefused)
 	}
 	if ifAhead {
 		err := updateEntry(t, ledger, func(entry *pushledger.Entry) {
@@ -160,19 +166,54 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 		return false, err
 	}
 	if t.Pair {
-		covered, err := s.pauseCovers(t)
-		if err != nil || covered {
+		reason, err := s.pairHeld(t, ledger)
+		if err != nil {
 			return false, err
 		}
-		marked, err := s.handedOver(t)
-		if err != nil || marked {
-			return false, err
+		if reason != "" {
+			return false, declineStart(ledger, reason)
 		}
 	}
 	if err := s.spawn(pusherRequest(t)); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// pairHeld returns why the pause record or a hand-over mark holds the pusher of the pair t, empty when nothing does.
+// A pause of the run alone holds it only while the entry records a stop of the pre-push check.
+// It then answers that stop's own reason.
+func (s starter) pairHeld(t Target, ledger Deps) (string, error) {
+	pause, err := s.pause(t)
+	if err != nil {
+		return "", err
+	}
+	if pause.holds {
+		return reasonPaused, nil
+	}
+	if pause.runPaused {
+		entry, _, err := pushledger.Read(ledger.HubPath, ledger.Key)
+		if err != nil {
+			return "", err
+		}
+		if entry.CheckStop {
+			return entry.Declined, nil
+		}
+	}
+	marked, err := s.handedOver(t)
+	if err != nil || !marked {
+		return "", err
+	}
+	return reasonHandedOver, nil
+}
+
+// declineStart writes reason into the target's owed entry as why no pusher pushes it, and logs it when it changes.
+func declineStart(ledger Deps, reason string) error {
+	changed, err := recordDeclined(ledger.HubPath, ledger.Key, ledger.Now(), decline{reason: reason})
+	if changed {
+		logger.Info("runpusher: no pusher starts for an owed push", "target", ledger.Key, "reason", reason)
+	}
+	return err
 }
 
 // pusherRequest returns the detached process that serves t.
@@ -231,17 +272,29 @@ func tryLock(path string) (release func(), acquired bool, err error) {
 	return func() { _ = held.Release() }, true, nil
 }
 
-// pauseCovers reports whether a pause covers the run of the pair t.
-func pauseCovers(t Target) (bool, error) {
+// pauseState is what the pause record says of the push of one pair.
+type pauseState struct {
+	// holds reports a live hub pause or Bolt hold of the run, either of which holds every push of the pair.
+	holds bool
+	// runPaused reports a live pause of the run itself.
+	// It stops the run's agents and leaves its push going, so its commits still reach origin.
+	runPaused bool
+}
+
+// readPause reads what the pause record says of the push of the pair t.
+func readPause(t Target) (pauseState, error) {
 	geometry, err := hubgeom.PauseGeometry(t.Location)
 	if err != nil {
-		return false, fmt.Errorf("runpusher: read the pause geometry of %s: %w", t.Location.WorktreePath(), err)
+		return pauseState{}, fmt.Errorf("runpusher: read the pause geometry of %s: %w", t.Location.WorktreePath(), err)
 	}
-	coverage, err := pauserecord.ReadCoverage(geometry.RecordPath, geometry.Slug, time.Now())
+	record, err := pauserecord.Read(geometry.RecordPath)
 	if err != nil {
-		return false, fmt.Errorf("runpusher: read the pause record: %w", err)
+		return pauseState{}, fmt.Errorf("runpusher: read the pause record: %w", err)
 	}
-	return coverage.Covered, nil
+	coverage := record.CoverageOf(geometry.Slug, time.Now())
+	// An empty slug is covered by a hub entry alone.
+	_, hubPaused := record.Covering("")
+	return pauseState{holds: hubPaused || coverage.Held, runPaused: coverage.Covered}, nil
 }
 
 // handedOver reports whether this machine's hand-over mark names the run of the pair t.

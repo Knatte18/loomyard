@@ -1,5 +1,5 @@
 // run.go is the pusher's body: it takes the worktree's pusher lock and pushes until the worktree is level with origin.
-// It pushes at most once per interval in force and keeps that timing in the push ledger.
+// It pushes at most once per interval in force and keeps that timing, and why a push stays owed, in the push ledger.
 
 package runpusher
 
@@ -28,6 +28,18 @@ const (
 	owedRepeatsLogged = 3
 )
 
+// The reasons a pusher or its start gives for leaving an owed push unpushed.
+const (
+	reasonLockHeld      = "another pusher holds the target's lock and pushes it"
+	reasonGone          = "its worktree is gone"
+	reasonRefused       = "a refused push of its branch stands until its way forward runs"
+	reasonHandedOver    = "a hand-over mark names its run, so another machine pushes it"
+	reasonPaused        = "a pause of the hub or a Bolt hold of its run holds the push until it lifts"
+	reasonParentRefused = "its parent push is refused while another machine owns the parent or a carried run"
+	// checkStopPrefix opens the reason of a stop of the pre-push check, followed by the check's own reason.
+	checkStopPrefix = "its pre-push check stopped it: "
+)
+
 // owedStreak counts the owed attempts in a row that failed with one cause, so a retry stuck on it shows in the log.
 type owedStreak struct {
 	cause string
@@ -50,12 +62,14 @@ func (s *owedStreak) note(key pushledger.Key, pushErr error) {
 	}
 }
 
-// errPauseCovers ends an attempt before the guard and the push, since a pause covers the run.
-var errPauseCovers = errors.New("runpusher: a pause covers the run")
+// errPauseHolds ends an attempt before the guard and the push, since a pause holds the push.
+var errPauseHolds = errors.New("runpusher: a pause holds the push")
 
 // stopError wraps the failure of a read or the guard that ends the pusher, so no retry treats it as an owed push.
 type stopError struct {
 	cause error
+	// check marks a stop of the guard, the pre-push check.
+	check bool
 }
 
 // Error returns the wrapped failure's message.
@@ -64,6 +78,13 @@ func (e *stopError) Error() string { return e.cause.Error() }
 // Unwrap returns the wrapped failure.
 func (e *stopError) Unwrap() error { return e.cause }
 
+// decline is why a pass left an owed push unpushed.
+type decline struct {
+	reason string
+	// checkStop marks the pre-push check's stop, which holds the pusher while a pause of its run stands.
+	checkStop bool
+}
+
 // Deps holds the seams Run drives, so a test drives its pass with fakes.
 type Deps struct {
 	// Lock tries the pusher lock without waiting.
@@ -71,10 +92,10 @@ type Deps struct {
 	Lock func() (release func(), acquired bool, err error)
 	// Ahead reports whether the worktree holds commits origin lacks.
 	Ahead func() (bool, error)
-	// Conditions reports whether the start conditions but the lock still hold.
-	Conditions func() (bool, error)
-	// PauseCovers reports whether a pause covers the run, and is nil for the prime.
-	PauseCovers func() (bool, error)
+	// Conditions returns why the start conditions but the lock no longer hold, empty while they hold.
+	Conditions func() (reason string, err error)
+	// PauseHolds reports whether a pause holds the push, and is nil for the prime and the landing target.
+	PauseHolds func() (bool, error)
 	// Guard runs before each push and stops the pusher with an error, and is nil for the prime.
 	Guard func() error
 	// Push pushes the worktree once.
@@ -99,7 +120,8 @@ type Deps struct {
 }
 
 // NewDeps fills every seam of t that reads the worktree, the hub or the clock, pushing on timing.
-// A pair gets the pause read of its run and the board the gate's, and the prime and the landing target none.
+// A pair's push is held by a hub pause or a Bolt hold of its run, and never by a pause of its run alone.
+// The board's is held by the pause gate's coverage, and the prime's and the landing target's by none.
 // The landing target and a beam pair also get their parent seams.
 // The caller fills Push and Guard, and for a parent target its PushTip, HandOver and, for a beam, Refresh.
 func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
@@ -108,16 +130,22 @@ func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
 	deps := Deps{
 		Lock:  func() (func(), bool, error) { return tryLock(LockPath(t)) },
 		Ahead: func() (bool, error) { return targetAhead(t) },
-		Conditions: func() (bool, error) {
+		Conditions: func() (string, error) {
 			stands, err := TargetRefused(t)
-			if err != nil || stands {
-				return false, err
+			if err != nil {
+				return "", err
+			}
+			if stands {
+				return reasonRefused, nil
 			}
 			if !t.Pair {
-				return true, nil
+				return "", nil
 			}
 			marked, err := handedOver(t)
-			return !marked, err
+			if err != nil || !marked {
+				return "", err
+			}
+			return reasonHandedOver, nil
 		},
 		WorktreeGone: func() (bool, error) { return worktreeGone(t.Location.WorktreePath()) },
 		Owed:         func(err error) bool { return errors.Is(err, errParentOwed) || fabricengine.IsPushOwed(err) },
@@ -129,9 +157,12 @@ func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
 	}
 	switch {
 	case t.Pair:
-		deps.PauseCovers = func() (bool, error) { return pauseCovers(t) }
+		deps.PauseHolds = func() (bool, error) {
+			pause, err := readPause(t)
+			return pause.holds, err
+		}
 	case t.Kind == KindBoard:
-		deps.PauseCovers = func() (bool, error) { return pauserecord.GateCovered(), nil }
+		deps.PauseHolds = func() (bool, error) { return pauserecord.GateCovered(), nil }
 	}
 	if t.Kind == KindLanding || beamPair(t) {
 		deps.Parent = parentSeams(t)
@@ -199,94 +230,172 @@ func waitForPushNow(hubPath string, key pushledger.Key) func(context.Context, ti
 // It pushes at most once per interval in force, measured from the last attempt the ledger holds.
 // A target's entry that asks for a push now skips that wait.
 // Each push attempt reads the pause first, then runs the guard, then pushes.
-// A pause covering the run ends the pusher before the guard and the push.
+// A pause holding the push ends the pusher before the guard and the push.
 // A guard stop returns its error, pushing nothing.
 // A failure deps.Owed does not read as owed returns, a refused push and a hand-over among them.
 // An owed push is retried quietly after an interval that doubles up to the ceiling.
 // Once a few attempts in a row fail with one cause, each further such attempt is logged at Warn with it.
 // Once level it releases the lock and reads again.
 // A commit made while it exits is pushed by it or by that commit's pusher.
-func Run(ctx context.Context, t Target, deps Deps) error {
+// It returns declined, why it left a push unpushed, empty when it pushed until level or a failure ended it.
+// It logs that reason, and writes it, or the failure that ended it, into an owed target's entry.
+func Run(ctx context.Context, t Target, deps Deps) (declined string, err error) {
 	release, acquired, err := deps.Lock()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !acquired {
-		return nil
+		return leaveToLockHolder(deps), nil
 	}
 	for {
-		stopped, err := pushUntilLevel(ctx, t, deps)
+		stopped, why, err := pushUntilLevel(ctx, t, deps)
 		release()
 		if stopped || err != nil {
-			return err
+			noteDeclined(ctx, deps, why, err)
+			return why.reason, err
 		}
-		more, err := workRemains(deps)
+		more, reason, err := workRemains(deps)
+		if reason != "" {
+			noteDeclined(ctx, deps, decline{reason: reason}, nil)
+			return reason, nil
+		}
 		if err != nil || !more {
-			return err
+			return "", err
 		}
 		release, acquired, err = deps.Lock()
 		if err != nil {
-			return err
+			return "", err
 		}
 		if !acquired {
-			return nil
+			return leaveToLockHolder(deps), nil
 		}
 	}
 }
 
+// leaveToLockHolder logs that another pusher holds the lock, and returns that as why this one leaves the push.
+func leaveToLockHolder(deps Deps) string {
+	logger.Info("runpusher: the pusher exits, leaving the push to the pusher holding the lock", "target", deps.Key)
+	return reasonLockHeld
+}
+
+// noteDeclined logs why the pusher stopped with the push unpushed and writes it into the target's owed entry.
+// With no reason it writes the failure that ended the pusher as the entry's last failure, since the next start retries.
+// A cancelled context writes nothing.
+// A failed write is logged, since the pusher is already ending.
+func noteDeclined(ctx context.Context, deps Deps, why decline, err error) {
+	var writeErr error
+	switch {
+	case why.reason != "":
+		logger.Info("runpusher: the pusher leaves an owed push unpushed", "target", deps.Key, "reason", why.reason)
+		_, writeErr = recordDeclined(deps.HubPath, deps.Key, deps.Now(), why)
+	case err != nil && ctx.Err() == nil:
+		logger.Info("runpusher: the pusher stopped on a failure", "target", deps.Key, "error", err)
+		writeErr = recordFailure(deps.HubPath, deps.Key, deps.Now(), err)
+	}
+	if writeErr != nil {
+		logger.Warn("runpusher: why the pusher stopped is not written to the push ledger", "target", deps.Key, "error", writeErr)
+	}
+}
+
+// recordFailure writes failure as the last failure of the target's entry.
+// It drops an older reason the entry records, bar a stop of the pre-push check, since the failure is what holds now.
+// It writes nothing to an entry that is absent or owes no push.
+func recordFailure(hubPath string, key pushledger.Key, now time.Time, failure error) error {
+	entry, found, err := pushledger.Read(hubPath, key)
+	if err != nil || !found || !entry.Owed() {
+		return err
+	}
+	return pushledger.Update(hubPath, key, now, func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
+		if found && entry.Owed() {
+			entry.LastFailure = failure.Error()
+			if !entry.CheckStop {
+				entry.Declined = ""
+			}
+		}
+		return entry, found, nil
+	})
+}
+
+// recordDeclined writes why into the target's entry as why no pusher pushes it, and reports whether it changed the entry.
+// It writes nothing to an entry that is absent or owes no push.
+// A stop of the pre-push check the entry records is kept over a reason that is none.
+func recordDeclined(hubPath string, key pushledger.Key, now time.Time, why decline) (changed bool, err error) {
+	writes := func(entry pushledger.Entry, found bool) bool {
+		return found && entry.Owed() && (why.checkStop || !entry.CheckStop) &&
+			(entry.Declined != why.reason || entry.CheckStop != why.checkStop)
+	}
+	// This read only spares the ledger lock; the answer that counts is the one under it.
+	entry, found, err := pushledger.Read(hubPath, key)
+	if err != nil || !writes(entry, found) {
+		return false, err
+	}
+	err = pushledger.Update(hubPath, key, now, func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
+		if !writes(entry, found) {
+			return entry, found, nil
+		}
+		entry.Declined = why.reason
+		entry.CheckStop = why.checkStop
+		changed = true
+		return entry, true, nil
+	})
+	return changed, err
+}
+
 // pushUntilLevel pushes while the worktree is ahead and the conditions hold.
-// It reports stopped when a condition, the pause or the guard ended the pass, and the failure of a push or a read as err.
-func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, err error) {
+// It reports stopped when a condition, the pause or the guard ended the pass, with why when it left a push owed,
+// and the failure of a push or a read as err.
+func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why decline, err error) {
 	onMark := false
 	var streak owedStreak
 	for {
 		if err := ctx.Err(); err != nil {
-			return true, err
+			return true, decline{}, err
 		}
-		proceed, err := canPush(deps)
-		if err != nil {
-			return false, err
-		}
-		if !proceed {
-			return true, nil
+		reason, err := whyNotPush(deps)
+		if err != nil || reason != "" {
+			return reason != "", decline{reason: reason}, err
 		}
 		ahead, err := deps.Ahead()
 		if err != nil {
-			return false, err
+			return false, decline{}, err
 		}
 		if !ahead {
-			return false, settleLevelEntry(t, deps)
+			return false, decline{}, settleLevelEntry(t, deps)
 		}
 		if err := markOwed(t, deps); err != nil {
-			return false, err
+			return false, decline{}, err
 		}
 		if onMark {
-			proceed, err := awaitMark(ctx, deps)
-			if err != nil || !proceed {
-				return true, err
+			reason, err := awaitMark(ctx, deps)
+			if err != nil || reason != "" {
+				return true, decline{reason: reason}, err
 			}
 		}
 		if err := awaitInterval(ctx, t, deps); err != nil {
-			return true, err
+			return true, decline{}, err
 		}
 		before, _, err := pushledger.Read(deps.HubPath, deps.Key)
 		if err != nil {
-			return false, err
+			return false, decline{}, err
 		}
 
 		pushErr := attemptPush(ctx, t, deps)
 		var stop *stopError
 		switch {
-		case errors.Is(pushErr, errPauseCovers), errors.Is(pushErr, errParentRefused):
-			return true, nil
+		case errors.Is(pushErr, errPauseHolds):
+			return true, decline{reason: reasonPaused}, nil
+		case errors.Is(pushErr, errParentRefused):
+			return true, decline{reason: reasonParentRefused}, nil
+		case errors.As(pushErr, &stop) && stop.check:
+			return true, decline{reason: checkStopPrefix + stop.cause.Error(), checkStop: true}, stop.cause
 		case errors.As(pushErr, &stop):
-			return true, stop.cause
+			return true, decline{}, stop.cause
 		}
 		if err := recordAttempt(t, deps, pushErr); err != nil {
-			return false, err
+			return false, decline{}, err
 		}
 		if pushErr != nil && !deps.Owed(pushErr) {
-			return true, pushErr
+			return true, decline{}, pushErr
 		}
 		streak.note(deps.Key, pushErr)
 
@@ -294,7 +403,7 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, err
 		if pushErr == nil && deps.Key == pushledger.LandingKey {
 			after, _, err := pushledger.Read(deps.HubPath, deps.Key)
 			if err != nil {
-				return false, err
+				return false, decline{}, err
 			}
 			onMark = len(after.Landings) > 0 && slices.Equal(before.Landings, after.Landings)
 		}
@@ -302,36 +411,55 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, err
 }
 
 // markOwed writes the target's entry as owed from now at the base interval, unless it already reads so.
+// It clears the reason a pusher left the push unpushed, since this pusher now serves it.
+// A stop of the pre-push check stays until an attempt passes the check.
 func markOwed(t Target, deps Deps) error {
 	entry, found, err := pushledger.Read(deps.HubPath, deps.Key)
 	if err != nil {
 		return err
 	}
-	if found && !entry.FirstOwed.IsZero() {
+	if found && !entry.FirstOwed.IsZero() && (entry.Declined == "" || entry.CheckStop) {
 		return nil
 	}
 	return updateEntry(t, deps, func(entry *pushledger.Entry) {
-		entry.FirstOwed = deps.Now()
-		entry.IntervalS = int(baseInterval(deps) / time.Second)
+		if entry.FirstOwed.IsZero() {
+			entry.FirstOwed = deps.Now()
+			entry.IntervalS = int(baseInterval(deps) / time.Second)
+		}
+		if !entry.CheckStop {
+			entry.Declined = ""
+		}
+	})
+}
+
+// clearCheckStop removes the stop of the pre-push check the target's entry records.
+func clearCheckStop(t Target, deps Deps) error {
+	entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
+	if err != nil || !entry.CheckStop {
+		return err
+	}
+	return updateEntry(t, deps, func(entry *pushledger.Entry) {
+		entry.Declined = ""
+		entry.CheckStop = false
 	})
 }
 
 // awaitMark waits until the target's entry asks for a push now or holds no landing.
-// It reports proceed false when the start conditions stop holding while it waits.
-func awaitMark(ctx context.Context, deps Deps) (proceed bool, err error) {
+// It returns why it stopped waiting when the start conditions stop holding while it waits.
+func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
 	for {
 		entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
 		if err != nil {
-			return false, err
+			return "", err
 		}
 		if entry.PushNow || len(entry.Landings) == 0 {
-			return true, nil
+			return "", nil
 		}
 		if err := deps.Wait(ctx, ceilingInterval(deps), nil); err != nil {
-			return false, err
+			return "", err
 		}
-		if proceed, err := canPush(deps); err != nil || !proceed {
-			return false, err
+		if reason, err := whyNotPush(deps); err != nil || reason != "" {
+			return reason, err
 		}
 	}
 }
@@ -364,24 +492,29 @@ func awaitInterval(ctx context.Context, t Target, deps Deps) error {
 	}
 }
 
-// recordAttempt writes the time of a push attempt into the target's entry, with the interval its result sets.
-// A landed push returns the interval to the base, and an owed failure doubles it up to the ceiling.
+// recordAttempt writes the time and failure of a push attempt into the target's entry, with the interval its result sets.
+// A landed push returns the interval to the base and clears the failure.
+// An owed failure doubles the interval up to the ceiling.
 func recordAttempt(t Target, deps Deps, pushErr error) error {
 	return updateEntry(t, deps, func(entry *pushledger.Entry) {
 		entry.LastAttempt = deps.Now()
+		entry.LastFailure = ""
 		switch {
 		case pushErr == nil:
 			entry.IntervalS = int(baseInterval(deps) / time.Second)
 		case deps.Owed(pushErr):
 			current := max(time.Duration(entry.IntervalS)*time.Second, baseInterval(deps))
 			entry.IntervalS = int(min(current*2, ceilingInterval(deps)) / time.Second)
+			entry.LastFailure = pushErr.Error()
+		default:
+			entry.LastFailure = pushErr.Error()
 		}
 	})
 }
 
 // settleLevelEntry removes the entry of a level target.
 // An entry holding landings is kept as it is.
-// One holding only held records, dropped landings or owed hand-overs is kept with no timing,
+// One holding only held records, dropped landings or owed hand-overs is kept with no timing and no reason,
 // so it reads held and not owed.
 func settleLevelEntry(t Target, deps Deps) error {
 	_, found, err := pushledger.Read(deps.HubPath, deps.Key)
@@ -401,6 +534,9 @@ func settleLevelEntry(t Target, deps Deps) error {
 		entry.FirstOwed = time.Time{}
 		entry.LastAttempt = time.Time{}
 		entry.IntervalS = 0
+		entry.Declined = ""
+		entry.CheckStop = false
+		entry.LastFailure = ""
 		return entry, true, nil
 	})
 }
@@ -438,40 +574,53 @@ func ceilingInterval(deps Deps) time.Duration {
 }
 
 // workRemains reports whether the worktree still has a push to make.
-func workRemains(deps Deps) (bool, error) {
-	proceed, err := canPush(deps)
-	if err != nil || !proceed {
-		return false, err
+// reason is why the pusher may not make it, and more is false when it is set.
+// A gone worktree gives its reason unread, since what it holds ahead cannot be told.
+func workRemains(deps Deps) (more bool, reason string, err error) {
+	reason, err = whyNotPush(deps)
+	if err != nil || reason == reasonGone {
+		return false, reason, err
 	}
-	return deps.Ahead()
+	ahead, err := deps.Ahead()
+	if err != nil || !ahead {
+		return false, "", err
+	}
+	return reason == "", reason, nil
 }
 
-// canPush reports whether the worktree stands and the start conditions but the lock hold.
-func canPush(deps Deps) (bool, error) {
+// whyNotPush returns why the pusher may not push.
+// It is empty while the worktree stands and the start conditions but the lock hold.
+func whyNotPush(deps Deps) (string, error) {
 	gone, err := deps.WorktreeGone()
-	if err != nil || gone {
-		return false, err
+	if err != nil {
+		return "", err
+	}
+	if gone {
+		return reasonGone, nil
 	}
 	return deps.Conditions()
 }
 
 // attemptPush makes one push attempt: the pause read, the guard, the parent step when it has work, then the push.
-// A failed pause read, a covering pause and a guard stop are returned without pushing.
+// A failed pause read, a holding pause and a guard stop are returned without pushing.
 // A held-back or failed parent step is returned before the push, which would otherwise clear the parent's refusal.
 func attemptPush(ctx context.Context, t Target, deps Deps) error {
-	if deps.PauseCovers != nil {
-		covered, err := deps.PauseCovers()
+	if deps.PauseHolds != nil {
+		held, err := deps.PauseHolds()
 		if err != nil {
 			return &stopError{cause: err}
 		}
-		if covered {
-			return errPauseCovers
+		if held {
+			return errPauseHolds
 		}
 	}
 	if deps.Guard != nil {
 		if err := deps.Guard(); err != nil {
-			return &stopError{cause: err}
+			return &stopError{cause: err, check: true}
 		}
+	}
+	if err := clearCheckStop(t, deps); err != nil {
+		return &stopError{cause: err}
 	}
 	if deps.Parent.PushTip != nil {
 		work, err := hasParentWork(deps)

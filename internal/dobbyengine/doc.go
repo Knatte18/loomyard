@@ -631,9 +631,11 @@
 //     and the catch-up of its own and of every live beam dobby while it waits on origin.
 //     Only an anchor change stops the read.
 //   - The owed period starts at the earliest thing owed and lasts while anything is.
-//     Once it has lasted PushSummaryDeps.Threshold, one notice lists each owed branch with its minutes,
-//     a refused one with its way forward, each waiting run with its producer,
-//     and each catch-up waiting on origin with its minutes.
+//     Once it has lasted PushSummaryDeps.Threshold, one notice lists each owed branch with the time it became owed,
+//     its minutes and why its pusher does not push it: a refused one with its way forward,
+//     a gone worktree, the reason the push ledger records, the last failure of a push or its pusher or no attempt yet.
+//     It also lists each waiting run with its producer, and each catch-up waiting on origin with its minutes.
+//     It says lym retries by itself only when every owed branch is retried; otherwise each other branch needs its step.
 //     No further summary follows in that period.
 //   - An entry holding only held records, dropped landings or owed hand-overs is listed as held.
 //     It opens and holds no period, so it does not block the all-clear.

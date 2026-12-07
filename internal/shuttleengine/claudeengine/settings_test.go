@@ -474,8 +474,9 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 					t.Errorf("autonomous AskUserQuestion command = %q; want the deny JSON payload", command)
 				}
 			}
-			pythonInstalled, rawGoInstalled, shellEditInstalled, computedRmInstalled, sleepInstalled, headlessClaudeInstalled, adoptTakeHoldInstalled, publishInstalled := false, false, false, false, false, false, false, false
+			pythonInstalled, rawGoInstalled, shellEditInstalled, computedRmInstalled, sleepInstalled, headlessClaudeInstalled, adoptTakeHoldInstalled, publishInstalled, amendInstalled := false, false, false, false, false, false, false, false, false
 			for _, command := range matcherCommands(doc, "Bash") {
+				amendInstalled = amendInstalled || strings.Contains(command, shellRow(t, "amend").Steer)
 				adoptTakeHoldInstalled = adoptTakeHoldInstalled || strings.Contains(command, shellRow(t, "adopt-take-hold").Steer)
 				pythonInstalled = pythonInstalled || strings.Contains(command, shellRow(t, "python").Steer)
 				rawGoInstalled = rawGoInstalled || strings.Contains(command, shellRow(t, "raw-go").Steer)
@@ -508,11 +509,14 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if !sleepInstalled {
 				t.Errorf("sleep Bash PreToolUse entry present = false; want it installed under every input (preToolUse: %v)", preToolUse)
 			}
+			if !amendInstalled {
+				t.Errorf("amend Bash PreToolUse entry present = false; want it installed under every input (preToolUse: %v)", preToolUse)
+			}
 			if publishInstalled != tt.denyPublish {
 				t.Errorf("publish Bash PreToolUse entry present = %v; want %v (preToolUse: %v)", publishInstalled, tt.denyPublish, preToolUse)
 			}
-			if !tt.wantAskUserEntry && !tt.denyPublish && !tt.fork && len(preToolUse) != 12 {
-				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, tmux and script, session bus and hub tmux server denies and the web hook", preToolUse)
+			if !tt.wantAskUserEntry && !tt.denyPublish && !tt.fork && len(preToolUse) != 13 {
+				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, tmux and script, session bus, hub tmux server and amend denies and the web hook", preToolUse)
 			}
 		})
 	}
@@ -637,9 +641,11 @@ func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 			// It also installs the adopt takeover, session bus and hub tmux server denies,
 			// and every input but one that sets the exemption the tmux and script deny.
 			// The rest of the Bash entries are the fork guard.
-			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands []string
+			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands, amendCommands []string
 			for _, command := range matcherCommands(doc, "Bash") {
 				switch {
+				case strings.Contains(command, shellRow(t, "amend").Steer):
+					amendCommands = append(amendCommands, command)
 				case strings.Contains(command, shellRow(t, "tmux-script").Steer):
 					tmuxScriptCommands = append(tmuxScriptCommands, command)
 				case strings.Contains(command, shellRow(t, "session-bus").Steer):
@@ -694,6 +700,9 @@ func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 			}
 			if len(sessionBusCommands) != 1 {
 				t.Errorf("session bus Bash PreToolUse entries = %q; want exactly one (data: %s)", sessionBusCommands, data)
+			}
+			if len(amendCommands) != 1 {
+				t.Errorf("amend Bash PreToolUse entries = %q; want exactly one (data: %s)", amendCommands, data)
 			}
 			if len(hubTmuxServerCommands) != 1 {
 				t.Errorf("hub tmux server Bash PreToolUse entries = %q; want exactly one (data: %s)", hubTmuxServerCommands, data)
@@ -1034,9 +1043,9 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 		wantRefused bool
 		wantErr     bool
 	}{
-		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nrefuse_raw: [\"go test\"]\n", 11, true, false},
-		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 11, true, false},
-		{"AbsentGateConfigRendersNoRefuseRawRow", "", 10, false, false},
+		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nrefuse_raw: [\"go test\"]\n", 12, true, false},
+		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 12, true, false},
+		{"AbsentGateConfigRendersNoRefuseRawRow", "", 11, false, false},
 		{"UnparsableGateConfigRefusesBeforeArtifacts", "slots: [\n", 0, false, true},
 		{"InvalidRefuseRawBesideAScopelessGateKeyRefusesBeforeArtifacts", "slots: 2\nrefuse_raw: [\"go  test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 0, false, true}}
 	for _, tt := range gateTests {
@@ -1146,7 +1155,7 @@ func TestBuildDenyNotice_SentenceContent(t *testing.T) {
 	claude := Config{DenyAskUserQuestion: true}
 	nonFork := buildDenyNotice(false, cfg, claude, false, false, false)
 	for name, notice := range map[string]string{"autonomous": nonFork, "interactive": buildDenyNotice(true, cfg, claude, false, false, false), "fork": buildDenyNotice(false, cfg, claude, true, false, false)} {
-		for _, row := range []string{"computed-rm", "machine-sleep", "headless-claude", "tmux-script", "session-bus", "hub-tmux-server"} {
+		for _, row := range []string{"computed-rm", "machine-sleep", "headless-claude", "tmux-script", "session-bus", "hub-tmux-server", "amend"} {
 			if !strings.Contains(notice, shellRow(t, row).Notice) {
 				t.Errorf("%s notice = %q; want it to contain the %s sentence", name, notice, row)
 			}

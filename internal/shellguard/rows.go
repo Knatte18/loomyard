@@ -305,56 +305,6 @@ const steerComputedRmDeny = "rm on a computed path, one built from a variable or
 // noticeComputedRmDeny announces the computed-path rm deny in the same wording as its steer.
 const noticeComputedRmDeny = steerComputedRmDeny + "."
 
-// heredocBodyLinePattern matches one line of a heredoc body as JSON encodes it, through its JSON-escaped newline.
-// The line holds any characters but the JSON string's closing quote, so the match stays inside the command.
-const heredocBodyLinePattern = `([^"\\]|\\[^n])*\\n`
-
-// heredocDelimiterWords are the delimiter words whose closing line is tied to the operator's word.
-// grep -E has no backreference, so each tied word is rendered as an alternative of its own.
-// Each word must be letters only.
-var heredocDelimiterWords = []string{"EOF", "END", "EOT", "PY"}
-
-// heredocBodyLineOtherThan returns a grep -E pattern for a heredoc body line that is not word alone after optional tabs.
-// The line is read as JSON encodes it, through its JSON-escaped newline.
-// word must hold only letters.
-func heredocBodyLineOtherThan(word string) string {
-	const unit = `([^"\\]|\\[^n])`
-	rest := unit + `+`
-	for i := len(word) - 1; i >= 0; i-- {
-		letter := word[i : i+1]
-		escape := `\\[^n]`
-		// A JSON-escaped tab ahead of the first letter belongs to the leading tabs.
-		if i == 0 {
-			escape = `\\[^nt]`
-		}
-		// The line may end here: it is blank or stops short of word.
-		rest = `([^"\\` + letter + `]` + unit + `*|` + escape + unit + `*|` + letter + rest + `)?`
-	}
-	return `(\\t)*` + rest + `\\n`
-}
-
-// closedHeredocPattern returns a grep -E pattern matching one heredoc from its operator through its closing line.
-// The match runs through the newline that ends the closing line.
-// The delimiter word may be bare, quoted or backslash-escaped.
-// For a word of heredocDelimiterWords the closing line is that word alone, after any tabs.
-// No earlier line closes such a body.
-// Any other word must not open with a digit or a dash.
-// For such a word any line holding a bare word alone may close the body.
-// A second heredoc operator on the operator's line is no match.
-func closedHeredocPattern() string {
-	const operator = `<<-?([[:space:]]|\\t)*('|\\"|\\\\)?`
-	const lineRest = `('|\\")?(([[:space:];&|)>]|\\t)` + shellLineUnitPattern + `*)?\\n`
-	alternatives := make([]string, 0, len(heredocDelimiterWords)+1)
-	for _, word := range heredocDelimiterWords {
-		alternatives = append(alternatives, word+lineRest+`(`+heredocBodyLineOtherThan(word)+`)*(\\t)*`+word+`\\n`)
-	}
-	// A digit opening the word is excluded so an arithmetic shift such as 1<<2 is no operator.
-	// A dash is excluded so the dash of <<- never opens the word.
-	otherWord := notWordFrom(`[:space:]`+unquotedWordBreakers, heredocDelimiterWords, "0-9-")
-	alternatives = append(alternatives, otherWord+lineRest+`(`+heredocBodyLinePattern+`)*(\\t)*[A-Za-z0-9_.-]+\\n`)
-	return operator + `(` + strings.Join(alternatives, "|") + `)`
-}
-
 // inPlaceEditCommandIn returns the in-place edit alternatives after a command word in the scope, grouped:
 // sed with an in-place flag, perl with an in-place switch, or tee writing a source file.
 // The flag may follow any argument words: sed takes -i, --in-place, or -i at the end of a cluster of its argument-free flags such as -Ei; perl takes -i at the end of a cluster of its argument-free switches such as -pi or -0777i.
@@ -989,6 +939,20 @@ func rowsAfterRawGo() []Row {
 			Steer:    steerHubTmuxServerDeny,
 			Notice:   noticeHubTmuxServerDeny,
 			Switch:   SwitchNone,
+		},
+		{
+			// Installed for every run, the orch included, with no config key.
+			// A static pattern cannot tell a pushed commit from an unpushed one, so every amend is refused.
+			// A guardrail, not a barrier.
+			// A script file, a git alias, eval and a flag spelled through a variable pass.
+			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
+			// So is --amend as the unquoted value of another flag, as in git commit -m --amend.
+			Name:     "amend",
+			Patterns: []string{amendCommandPattern},
+			Steer:    steerAmendDeny,
+			Notice:   noticeAmendDeny,
+			Switch:   SwitchNone,
+			Forms:    [][]string{{"git", "commit", "--amend"}},
 		},
 		{
 			// Installed only for a launch spec that sets DenyPublish, such as the PR-Review session's.

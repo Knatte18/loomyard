@@ -47,11 +47,13 @@ func TestPrePushCheckGuard(t *testing.T) {
 		landed       bool
 		landedErr    error
 		pauseErr     error
-		notifyErr    error
-		repeat       bool
-		wantStop     bool
-		wantCalls    []string
-		wantNotices  []string
+		// alreadyPaused makes the pause seam pause nothing, as under a pause that covers the run.
+		alreadyPaused bool
+		notifyErr     error
+		repeat        bool
+		wantStop      bool
+		wantCalls     []string
+		wantNotices   []string
 	}{
 		{name: "Skipped", skip: true},
 		{name: "SkipUnreadable", skipErr: errors.New("status locked")},
@@ -243,6 +245,14 @@ func TestPrePushCheckGuard(t *testing.T) {
 			wantCalls: []string{"reconcile", "landed"},
 		},
 		{
+			name:          "AlreadyPaused",
+			report:        fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "lym fabric pull"}}},
+			alreadyPaused: true,
+			wantStop:      true,
+			wantCalls:     []string{"reconcile", "pause"},
+			wantNotices:   []string{"task: stopped before its push, already paused: origin moved a branch every run shares: lym fabric pull; then `lym tender resume task`"},
+		},
+		{
 			name:        "PauseFails",
 			report:      fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryStopped, WayForward: "lym fabric pull"}}},
 			pauseErr:    errors.New("record locked"),
@@ -273,9 +283,9 @@ func TestPrePushCheckGuard(t *testing.T) {
 					calls = append(calls, "landed")
 					return tt.landed, tt.landedErr
 				},
-				pause: func() error {
+				pause: func() (bool, error) {
 					calls = append(calls, "pause")
-					return tt.pauseErr
+					return !tt.alreadyPaused && tt.pauseErr == nil, tt.pauseErr
 				},
 				notify: func(line string) error {
 					notices = append(notices, line)

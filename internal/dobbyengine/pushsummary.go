@@ -77,17 +77,19 @@ func (d *daemon) summarisePushes(ctx context.Context, now time.Time) error {
 		}
 	}
 	var owed, held []string
+	everyOwedRetried := true
 	for _, key := range slices.Sorted(maps.Keys(entries)) {
 		entry := entries[key]
 		switch {
 		case entry.Owed():
 			first := owedSince(entry)
 			earliest(first)
-			line, err := d.owedLine(key, entry, first, now)
+			line, retried, err := d.owedLine(key, entry, first, now)
 			if err != nil {
 				return err
 			}
 			owed = append(owed, line)
+			everyOwedRetried = everyOwedRetried && retried
 		case entry.HeldRecords != "" || len(entry.Dropped) > 0 || len(entry.HandOvers) > 0:
 			held = append(held, targetName(key, entry))
 		}
@@ -157,7 +159,11 @@ func (d *daemon) summarisePushes(ctx context.Context, now time.Time) error {
 	if len(held) > 0 {
 		parts = append(parts, "held, until its pair goes or its commit leaves the parent: "+strings.Join(held, "; "))
 	}
-	parts = append(parts, "lym retries by itself, so only a refused push needs a step")
+	if everyOwedRetried {
+		parts = append(parts, "lym retries by itself, so only a refused push needs a step")
+	} else {
+		parts = append(parts, "lym retries only a branch whose pusher retries it, so each other one needs the step its reason names")
+	}
 	if err := d.deps.Notice(ctx, d.geom.WorktreeName+": "+strings.Join(parts, ". ")); err != nil {
 		return err
 	}
@@ -172,26 +178,43 @@ func (d *daemon) recordPushPeriod(period *PushPeriod) error {
 	})
 }
 
-// owedLine names one owed target, how long it has been owed and, when its push is refused, the way forward.
-func (d *daemon) owedLine(key pushledger.Key, entry pushledger.Entry, first, now time.Time) (string, error) {
-	line := fmt.Sprintf("%s, owed %dm", targetName(key, entry), minutesSince(first, now))
+// owedSinceLayout is the clock time an owed line gives for when its push became owed.
+const owedSinceLayout = "2006-01-02 15:04 MST"
+
+// owedLine names one owed target, since when and how long it has been owed, and why its pusher does not push it.
+// That is a gone worktree, a refused push with its way forward or the reason the ledger records.
+// Failing those, it is the last failure of a push or of its pusher, or that no pusher tried it yet.
+// retried reports whether its pusher retries it by itself, which is so only when it is none of these but a failure.
+func (d *daemon) owedLine(key pushledger.Key, entry pushledger.Entry, first, now time.Time) (line string, retried bool, err error) {
+	line = fmt.Sprintf("%s, owed since %s (%dm)", targetName(key, entry), first.In(now.Location()).Format(owedSinceLayout), minutesSince(first, now))
 	if len(entry.Landings) > 0 && entry.Worktree != "" {
 		_, err := os.Stat(entry.Worktree)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			return line + ", its worktree " + entry.Worktree + " is gone", nil
+			return line + ", its worktree " + entry.Worktree + " is gone", false, nil
 		case err != nil:
-			return "", err
+			return "", false, err
 		}
 	}
-	if d.deps.PushSummary.Refused == nil {
-		return line, nil
+	if d.deps.PushSummary.Refused != nil {
+		wayForward, refused, err := d.deps.PushSummary.Refused(key, entry)
+		if err != nil {
+			return "", false, err
+		}
+		if refused {
+			return line + ", refused (way forward: " + wayForward + ")", false, nil
+		}
 	}
-	wayForward, refused, err := d.deps.PushSummary.Refused(key, entry)
-	if err != nil || !refused {
-		return line, err
+	switch {
+	case entry.Declined != "":
+		return line + ", not pushed: " + entry.Declined, false, nil
+	case entry.LastFailure != "":
+		return line + ", retried after its last failure: " + entry.LastFailure, true, nil
+	case entry.LastAttempt.IsZero():
+		return line + ", no pusher has tried it yet", false, nil
+	default:
+		return line, true, nil
 	}
-	return line + ", refused (way forward: " + wayForward + ")", nil
 }
 
 // owedSince returns when the entry's push became owed, from its oldest landing when it records no first-owed time.

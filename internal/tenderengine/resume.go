@@ -262,7 +262,7 @@ func liftEntries(deps Deps, pick func(record *pauserecord.Record) ([]pauserecord
 	return report, nil
 }
 
-// spawnOwed spawns the pushes and the board sync that a pause held back and the lift uncovers.
+// spawnOwed spawns the pushes and the board sync that the lift uncovers.
 // It records each spawn in report.
 // A pair is pushed when a lifted entry covered it and no live entry of record still covers it.
 // It is pushed only when no other machine owns it, it holds commits origin lacks, and the hub still holds it;

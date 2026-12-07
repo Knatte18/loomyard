@@ -241,7 +241,7 @@ func (f *parentFixture) pass(target runpusher.Target) {
 	if err := markPushNow(deps, target); err != nil {
 		f.t.Fatalf("mark the push now: %v", err)
 	}
-	if err := runpusher.Run(context.Background(), target, deps); err != nil && !errors.Is(err, errPassWaits) {
+	if _, err := runpusher.Run(context.Background(), target, deps); err != nil && !errors.Is(err, errPassWaits) {
 		f.t.Fatalf("Run() = %v; want nil or a wait", err)
 	}
 }
@@ -549,7 +549,7 @@ func TestParentPush_PlainRunsOnThePrime(t *testing.T) {
 			t.Fatalf("mark the push now: %v", err)
 		}
 
-		if err := runpusher.Run(context.Background(), target, deps); !errors.Is(err, errPassWaits) {
+		if _, err := runpusher.Run(context.Background(), target, deps); !errors.Is(err, errPassWaits) {
 			t.Fatalf("Run() = %v; want the wait before the owed done write is made again", err)
 		}
 

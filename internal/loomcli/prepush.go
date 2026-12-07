@@ -27,12 +27,22 @@ import (
 // errPushStopped marks a push the pre-push check stopped: the run is paused or held, and the orch was noticed.
 var errPushStopped = errors.New("loomcli: the push was stopped before it ran")
 
+// pushStop is one stop of the pre-push check: its message is why alone, and it matches errPushStopped.
+type pushStop struct{ reason string }
+
+// Error returns why the push was stopped.
+func (s pushStop) Error() string { return s.reason }
+
+// Unwrap returns errPushStopped.
+func (s pushStop) Unwrap() error { return errPushStopped }
+
 // prePushCheck is the check the pull request record's commit and push, PR-Review's task push and the run's pusher pass.
 // Its seams are injected so a test drives it from stubs.
 type prePushCheck struct {
 	// slug names the run in its notices.
 	slug string
-	// skip reports whether the push needs no check: pushes are off, the pair is the prime, or a pause covers the run.
+	// skip reports whether the push needs no check: pushes are off, the pair is the prime or the run stands at Finalize.
+	// A pause covering the run skips it too, unless the check is the pusher's.
 	skip func() (bool, error)
 	// reconcile runs the run-scope origin reconcile and returns the report narrowed to the run's own entry.
 	reconcile func() (fabriclayout.OriginReport, error)
@@ -42,15 +52,31 @@ type prePushCheck struct {
 	parentNoticed func(key string) bool
 	// landed reports whether the run's parent already holds the run's work.
 	landed func() (bool, error)
-	// pause pauses the run with a plain pair entry.
-	pause func() error
+	// pause pauses the run with a plain pair entry, and reports false when a pause already covers it.
+	pause func() (paused bool, err error)
 	// notify posts one line to the nearest live orch.
 	notify func(line string) error
 }
 
 // newPrePushCheck builds the pre-push check of the run runID in the pair at location over the hub's own seams.
+// A pause of the run skips it.
 // It performs no I/O: every seam reads at call time.
 func newPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
+	slug := seedSlug(location.WorktreeName)
+	return prePushCheckOf(location, runID, func() bool { return pauseCovered(location)(slug) })
+}
+
+// newPusherPrePushCheck builds the check the pusher of the run runID passes before each push.
+// It runs under a pause of the run too, since the pusher pushes a paused run's commits,
+// so a branch that diverged or that origin ended still stops the push.
+func newPusherPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
+	return prePushCheckOf(location, runID, func() bool { return false })
+}
+
+// prePushCheckOf builds the pre-push check of the run runID in the pair at location.
+// The check is skipped when skipOnPause reports a pause it yields to.
+// A stop that would pause a run a pause already covers leaves the run as it is.
+func prePushCheckOf(location *lymcwd.Location, runID string, skipOnPause func() bool) prePushCheck {
 	slug := seedSlug(location.WorktreeName)
 	return prePushCheck{
 		slug: slug,
@@ -58,7 +84,7 @@ func newPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
 			return skipsCheck(
 				fabricengine.EnvSyncOptions(),
 				func() (bool, error) { return fabricengine.IsPrimeWorktree(location) },
-				func() bool { return pauseCovered(location)(slug) },
+				skipOnPause,
 				func() (string, error) {
 					status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, runID), shedrun.StatusLock(location, runID))
 					return status.CurrentProducer, err
@@ -77,7 +103,13 @@ func newPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
 			}
 			return fabricengine.ParentHoldsTaskWork(fabricengine.NewRepoHandles(), prime, location, slug)
 		},
-		pause: func() error { return tendercli.PausePair(location, slug) },
+		pause: func() (bool, error) {
+			if pauseCovered(location)(slug) {
+				return false, nil
+			}
+			err := tendercli.PausePair(location, slug)
+			return err == nil, err
+		},
 		notify: func(line string) error {
 			_, err := orchcli.NotifyParentHalt(location, loomProgram, line)
 			return err
@@ -86,10 +118,10 @@ func newPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
 }
 
 // skipsCheck reports whether a run's commit or push needs no pre-push check.
-// It needs none when pushes or git are off, the pair is the prime, or a pause covers the run.
+// It needs none when pushes or git are off, the pair is the prime, or a pause the check yields to covers the run.
 // It also needs none when the run stands at Finalize, which judges origin and its owners itself.
 // Each read runs only when the ones before it left the answer open, and a failed read is returned with false.
-// isPrime reads whether the pair is the prime, pauseCovers whether a pause covers the run;
+// isPrime reads whether the pair is the prime, pauseCovers whether a pause the check yields to covers the run;
 // currentProducer returns the producer the run's status file names, empty when it has no status.
 func skipsCheck(opts fabricengine.SyncOptions, isPrime func() (bool, error), pauseCovers func() bool, currentProducer func() (string, error)) (bool, error) {
 	if opts.SkipGit || opts.SkipPush {
@@ -124,6 +156,7 @@ func skipsCheck(opts fabricengine.SyncOptions, isPrime func() (bool, error), pau
 // The notice then gives the way forward and `lym tender resume`.
 // Every stop posts one notice, which names a failed pause.
 // An owned-elsewhere stop posts its notice as stopped, not paused.
+// So does a stop of a run a pause already covers, which the notice names as already paused.
 func (c prePushCheck) guard() error {
 	skip, err := c.skip()
 	if err != nil {
@@ -158,14 +191,17 @@ func (c prePushCheck) guard() error {
 
 	if owned {
 		c.post(fmt.Sprintf("%s: stopped before its push: %s", c.slug, reason))
-		return fmt.Errorf("%w: %s", errPushStopped, reason)
+		return pushStop{reason: reason}
 	}
 	line := fmt.Sprintf("%s: paused before its push: %s", c.slug, reason)
-	if err := c.pause(); err != nil {
+	switch paused, err := c.pause(); {
+	case err != nil:
 		line += fmt.Sprintf("; the pause failed (%v), so the run's next push stops again", err)
+	case !paused:
+		line = fmt.Sprintf("%s: stopped before its push, already paused: %s", c.slug, reason)
 	}
 	c.post(line)
-	return fmt.Errorf("%w: %s", errPushStopped, reason)
+	return pushStop{reason: reason}
 }
 
 // guardedCommit returns commit behind the check.

@@ -103,7 +103,10 @@ func TestPushSummary(t *testing.T) {
 
 		h.tickAt(9, 0)
 		h.tickAt(10, 1)
-		h.wantNotice(0, "the board, owed 10m", "the branches of "+filepath.Base(worktree)+", owed 9m", "bar at Land for 8m")
+		h.wantNotice(0,
+			"the board, owed since 2026-11-01 12:00 UTC (10m), no pusher has tried it yet",
+			"the branches of "+filepath.Base(worktree)+", owed since 2026-11-01 12:01 UTC (9m)",
+			"bar at Land for 8m")
 		h.tickAt(11, 1)
 
 		h.write(pushledger.BoardKey, pushledger.Entry{}, false)
@@ -246,7 +249,7 @@ func TestPushSummary(t *testing.T) {
 		}, true)
 
 		h.tickAt(10, 1)
-		h.wantNotice(0, "the branches of beam, owed 10m", "its worktree "+gone+" is gone")
+		h.wantNotice(0, "the branches of beam, owed since 2026-11-01 12:00 UTC (10m)", "its worktree "+gone+" is gone")
 	})
 
 	t.Run("ARefusedTargetBlocksTheAllClearUntilItsEntryIsDropped", func(t *testing.T) {
@@ -256,13 +259,60 @@ func TestPushSummary(t *testing.T) {
 		h.refused[pushledger.LandingKey] = "run `git push` in /hub/prime"
 
 		h.tickAt(10, 1)
-		h.wantNotice(0, "the prime's code branch, owed 10m, refused (way forward: run `git push` in /hub/prime)")
+		h.wantNotice(0, "the prime's code branch, owed since 2026-11-01 12:00 UTC (10m), refused (way forward: run `git push` in /hub/prime)")
 		h.tickAt(60, 1)
 
 		h.write(pushledger.LandingKey, pushledger.Entry{}, false)
 		h.tickAt(61, 2)
 		if h.notices[1] != allClear {
 			t.Errorf("second notice = %q; want %q", h.notices[1], allClear)
+		}
+	})
+
+	t.Run("EachOwedBranchSaysWhyItIsNotPushed", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		tests := []struct {
+			name    string
+			entries map[pushledger.Key]pushledger.Entry
+			want    string
+		}{
+			{
+				name: "EveryBranchRetried",
+				entries: map[pushledger.Key]pushledger.Entry{
+					pushledger.BoardKey: {FirstOwed: start, LastAttempt: start, LastFailure: "origin unreachable"},
+					"done-records":      {Worktree: "/hub/done", FirstOwed: start, LastAttempt: start},
+				},
+				want: "prime: not yet on origin: the board, owed since 2026-11-01 12:00 UTC (10m), retried after its last failure: origin unreachable; " +
+					"the branches of done, owed since 2026-11-01 12:00 UTC (10m). lym retries by itself, so only a refused push needs a step",
+			},
+			{
+				name: "ABranchItsPusherDoesNotPush",
+				entries: map[pushledger.Key]pushledger.Entry{
+					pushledger.BoardKey: {FirstOwed: start, LastAttempt: start, LastFailure: "origin unreachable"},
+					"paused-records": {
+						Worktree: "/hub/paused", FirstOwed: start,
+						Declined: "its pre-push check stopped it: origin moved paused (diverged)", CheckStop: true,
+					},
+				},
+				want: "prime: not yet on origin: the board, owed since 2026-11-01 12:00 UTC (10m), retried after its last failure: origin unreachable; " +
+					"the branches of paused, owed since 2026-11-01 12:00 UTC (10m), not pushed: its pre-push check stopped it: origin moved paused (diverged). " +
+					"lym retries only a branch whose pusher retries it, so each other one needs the step its reason names",
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newSummaryHarness(t)
+				for key, entry := range tt.entries {
+					h.write(key, entry, true)
+				}
+
+				h.tickAt(10, 1)
+				if h.notices[0] != tt.want {
+					t.Errorf("notice = %q; want %q", h.notices[0], tt.want)
+				}
+			})
 		}
 	})
 

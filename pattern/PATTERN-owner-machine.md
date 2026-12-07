@@ -14,7 +14,9 @@ The rest of a Finalize already past its parent-side merge finishes on the run's 
   A former name of a registered machine reads as that machine.
 - A start, a resume, a claim and a landing proceed only when the entry does not read as owned by another machine.
 - A pair's pusher runs the run-scope origin reconcile before each push, and the push proceeds only once it reads the entry as active.
-  A pause covering the run stops the pusher's push, and the commit runs no check.
+  The pusher runs it under a pause of the run too, since a pause of the run alone stops its agents and not its push.
+  A hub pause or a Bolt hold of the run stops the pusher's push, and so does a pause of the run once the check stopped it.
+  The commit runs no check.
   The exceptions are a run with git or pushes off, a run in the prime, and Finalize, which judges itself.
   The reconcile judges.
   The push also goes when the check itself fails.

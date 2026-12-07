@@ -24,9 +24,11 @@ type startFake struct {
 	gone     bool
 	lockFree bool
 	stands   bool
-	paused   bool
-	marked   bool
-	ahead    bool
+	// paused is a hub pause or a Bolt hold of the run, and runPaused a pause of the run alone.
+	paused    bool
+	runPaused bool
+	marked    bool
+	ahead     bool
 	// narrowed and sessionSlug are the area session this process belongs to.
 	narrowed    bool
 	sessionSlug string
@@ -58,9 +60,12 @@ func (f *startFake) starter() starter {
 		},
 		lockFree:          func(string) (bool, error) { return read("lock", f.lockFree) },
 		refusedPushStands: func(Target) (bool, error) { return read("stands", f.stands) },
-		pauseCovers:       func(Target) (bool, error) { return read("paused", f.paused) },
-		handedOver:        func(Target) (bool, error) { return read("marked", f.marked) },
-		ahead:             func(Target) (bool, error) { return read("ahead", f.ahead) },
+		pause: func(Target) (pauseState, error) {
+			held, err := read("paused", f.paused)
+			return pauseState{holds: held, runPaused: held || f.runPaused}, err
+		},
+		handedOver: func(Target) (bool, error) { return read("marked", f.marked) },
+		ahead:      func(Target) (bool, error) { return read("ahead", f.ahead) },
 		spawn: func(req spawnRequest) error {
 			if f.failing == "spawn" {
 				return errFakeRead
@@ -126,6 +131,8 @@ func TestStart(t *testing.T) {
 		wantNoReads bool
 		// wantEntry reports whether the target's ledger entry stands after the start.
 		wantEntry bool
+		// wantDeclined is why the entry records that no pusher pushes the target.
+		wantDeclined string
 	}{
 		{name: "EveryConditionHoldsForAPair", target: "pair", wantSpawn: true},
 		{name: "APrimeSpawnsWithoutASlug", target: "prime", wantSpawn: true},
@@ -133,7 +140,32 @@ func TestStart(t *testing.T) {
 		{name: "TheLandingTargetSpawnsWithItsFlag", target: "landing", wantSpawn: true},
 		{name: "LockHeld", target: "pair", setup: func(f *startFake) { f.lockFree = false }},
 		{name: "RefusedPushStands", target: "pair", setup: func(f *startFake) { f.stands = true }},
-		{name: "PauseCoversAPair", target: "pair", setup: func(f *startFake) { f.paused = true }},
+		{name: "AHubPauseOrBoltHoldHoldsAPair", target: "pair", setup: func(f *startFake) { f.paused = true }},
+		{name: "APauseOfTheRunAloneSpawnsItsPusher", target: "pair", wantSpawn: true, setup: func(f *startFake) { f.runPaused = true }},
+		{
+			name: "APauseOfTheRunHoldsAPusherItsCheckStopped", target: "pair",
+			setup:     func(f *startFake) { f.runPaused = true },
+			seeded:    &pushledger.Entry{FirstOwed: time.Unix(1, 0), Declined: "its pre-push check stopped it: diverged", CheckStop: true},
+			wantEntry: true, wantDeclined: "its pre-push check stopped it: diverged",
+		},
+		{
+			name: "AResumedRunStartsAPusherItsCheckStopped", target: "pair", wantSpawn: true,
+			seeded:    &pushledger.Entry{FirstOwed: time.Unix(1, 0), Declined: "its pre-push check stopped it: diverged", CheckStop: true},
+			wantEntry: true, wantDeclined: "its pre-push check stopped it: diverged",
+		},
+		{
+			name: "IfAheadWithAHoldingPauseRecordsWhy", target: "pair", ifAhead: true, setup: func(f *startFake) { f.paused = true },
+			wantEntry: true, wantDeclined: "a pause of the hub or a Bolt hold of its run holds the push until it lifts",
+		},
+		{
+			name: "IfAheadWithAHandOverMarkRecordsWhy", target: "pair", ifAhead: true, setup: func(f *startFake) { f.marked = true },
+			wantEntry: true, wantDeclined: "a hand-over mark names its run, so another machine pushes it",
+		},
+		{
+			name: "ARefusedPushIsRecordedOnAnOwedEntry", target: "pair", setup: func(f *startFake) { f.stands = true },
+			seeded:    &pushledger.Entry{FirstOwed: time.Unix(1, 0)},
+			wantEntry: true, wantDeclined: "a refused push of its branch stands until its way forward runs",
+		},
 		{name: "HandOverMarkNamesAPair", target: "pair", setup: func(f *startFake) { f.marked = true }},
 		{name: "PauseAndMarkDoNotApplyToThePrime", target: "prime", wantSpawn: true, setup: func(f *startFake) { f.paused, f.marked = true, true }},
 		{name: "PauseAndMarkDoNotApplyToTheBoard", target: "board", wantSpawn: true, setup: func(f *startFake) { f.paused, f.marked = true, true }},
@@ -219,7 +251,10 @@ func TestStart(t *testing.T) {
 			if found != tt.wantEntry {
 				t.Fatalf("entry = %+v, found %v; want found %v", entry, found, tt.wantEntry)
 			}
-			if tt.wantEntry {
+			if entry.Declined != tt.wantDeclined {
+				t.Errorf("entry declined = %q; want %q", entry.Declined, tt.wantDeclined)
+			}
+			if tt.wantEntry && tt.seeded == nil {
 				wantKey := pushledger.RecordsKey(fabricengine.RecordsWorktree(target.Location))
 				if ledgerKey(target) != wantKey || entry.Worktree != filepath.Join(hub, "pair-slug") || entry.Slug != "pair-slug" || entry.FirstOwed.IsZero() {
 					t.Errorf("entry = %+v; want the pair's code worktree and slug, owed", entry)

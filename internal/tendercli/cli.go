@@ -278,10 +278,11 @@ dialog on screen or an open rewind picker; those are named with the reason. A
 session another live entry still covers moves to that entry with no line. The
 orchestrator's line comes from its own watcher.
 
-A lift also spawns what a pause held back: the background pusher of each pair
-the lifted entries covered that holds commits origin lacks, the prime's records
-push and the board sync. A pair a live entry still covers, one another machine
-owns and one that is gone is not pushed. The report's "spawned" lists the spawns
+A lift also spawns the background pusher of each pair the lifted entries covered
+that holds commits origin lacks, which a hub pause, a Bolt hold or a stop of its
+pre-push check may have held back, and the prime's records push and the board
+sync. A pair a live entry still covers, one another machine owns and one that is
+gone is not pushed. The report's "spawned" lists the spawns
 and "spawn_failed" the ones that failed; neither fails the resume.
 
 Example:

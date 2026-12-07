@@ -28,6 +28,9 @@ const pusherResolveWayForward = "; way forward: run lym loom pusher --worktree w
 // pusherHubWayForward ends the refusal of a board or landing pusher whose hub has no readable prime.
 const pusherHubWayForward = "; way forward: run lym loom pusher with --worktree naming a worktree of a hub whose prime stands; the next commit or dobby tick starts the pusher again"
 
+// pusherDeclinedField is the output field naming why the pusher left a push unpushed.
+const pusherDeclinedField = "declined"
+
 // pusherCmd builds the hidden `pusher` subcommand.
 // It resolves the worktree its --worktree flag names, never the cwd, since the pusher starts in the hub's Bolt directory.
 func (c *loomCLI) pusherCmd() *cobra.Command {
@@ -41,8 +44,10 @@ A commit of a run's records, a board write, a dobby tick and a resume start it, 
 It takes the target's pusher lock and exits at once when another pusher holds it.
 With --board or --landing the target is the hub's, and --worktree names any directory directly in the hub.
 With --push-now it first marks the target to push without waiting out the interval.
-A pair's pusher runs the pre-push check before each push; the others run none.
-It retries an owed push once per interval in force, quietly, and stops on a refused push, a hand-over, a pause or a stop of the check.`,
+A pair's pusher runs the pre-push check before each push, under a pause of its run too; the others run none.
+It retries an owed push once per interval in force, quietly, and stops on a refused push, a hand-over,
+a hub pause, a Bolt hold of its run or a stop of the check. A pause of its run alone stops it not.
+When it leaves a push unpushed it prints why, and logs it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -90,7 +95,7 @@ It retries an owed push once per interval in force, quietly, and stops on a refu
 				_, err := pairteardown.PushRun(prime, l, slug, push)
 				return err
 			}
-			deps := pusherDeps(prime, target, newPrePushCheck(target.Location, shedrun.SelfRunID), pushRun)
+			deps := pusherVerbDeps(prime, target, pushRun)
 			if pushNow {
 				// Set before the lock is tried, so the pusher holding it wakes on the mark.
 				if err := markPushNow(deps, target); err != nil {
@@ -98,8 +103,12 @@ It retries an owed push once per interval in force, quietly, and stops on a refu
 					return nil
 				}
 			}
-			if err := runpusher.Run(ctx, target, deps); err != nil {
+			declined, err := runpusher.Run(ctx, target, deps)
+			switch {
+			case err != nil:
 				clihelp.SetExit(ctx, output.Err(out, err.Error()))
+			case declined != "":
+				output.Ok(out, map[string]any{pusherDeclinedField: declined})
 			}
 			return nil
 		},
@@ -148,6 +157,11 @@ func markPushNow(deps runpusher.Deps, t runpusher.Target) error {
 		}
 		return entry, true, nil
 	})
+}
+
+// pusherVerbDeps fills the seams of the pusher of t with the pre-push check that runs under a pause of the run too.
+func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error) runpusher.Deps {
+	return pusherDeps(prime, t, newPusherPrePushCheck(t.Location, shedrun.SelfRunID), pushRun)
 }
 
 // pusherDeps fills the seams of the pusher of t that the hub's reads leave to loom.

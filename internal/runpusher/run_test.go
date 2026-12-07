@@ -32,6 +32,12 @@ var fakeStart = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 // recordsKey is the ledger key of the fake target.
 const recordsKey = pushledger.Key("wt-records")
 
+// conditionFails is the reason the fake conditions give when they stop holding.
+const conditionFails = "a condition fails"
+
+// pauseHoldsReason is the reason a pusher gives when a pause holds its push.
+const pauseHoldsReason = "a pause of the hub or a Bolt hold of its run holds the push until it lifts"
+
 // runFake answers each seam from a queue, and records what Run did.
 // A queue that runs out answers its default: false for the reads of work, true for the conditions and a free lock.
 type runFake struct {
@@ -103,8 +109,11 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 			return func() { f.locksFreed++ }, true, nil
 		},
 		Ahead: func() (bool, error) { return pop(&f.ahead, false), f.aheadErr },
-		Conditions: func() (bool, error) {
-			return pop(&f.conditions, true), f.condErr
+		Conditions: func() (string, error) {
+			if !pop(&f.conditions, true) {
+				return conditionFails, f.condErr
+			}
+			return "", f.condErr
 		},
 		WorktreeGone: func() (bool, error) { return pop(&f.gone, false), nil },
 		Push: func() error {
@@ -130,7 +139,7 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 		},
 	}
 	if pair {
-		deps.PauseCovers = func() (bool, error) { return pop(&f.paused, false), nil }
+		deps.PauseHolds = func() (bool, error) { return pop(&f.paused, false), nil }
 		deps.Guard = func() error {
 			f.guardCalls++
 			return f.guardErr
@@ -160,11 +169,15 @@ func TestRun(t *testing.T) {
 		}
 		return waits
 	}
-	entryKept := func(t *testing.T, f *runFake) {
-		t.Helper()
-		entry, found, err := pushledger.Read(f.hub, f.targetKey())
-		if err != nil || !found || !entry.Owed() {
-			t.Errorf("ledger entry = %+v, %v, %v; want it kept as owed", entry, found, err)
+	// entryKeptWith checks the entry is kept as owed with why it is not pushed and its last failure.
+	entryKeptWith := func(declined string, checkStop bool, lastFailure string) func(t *testing.T, f *runFake) {
+		return func(t *testing.T, f *runFake) {
+			t.Helper()
+			entry, found, err := pushledger.Read(f.hub, f.targetKey())
+			if err != nil || !found || !entry.Owed() || entry.Declined != declined || entry.CheckStop != checkStop || entry.LastFailure != lastFailure {
+				t.Errorf("ledger entry = %+v, %v, %v; want it kept as owed, declined %q, check stop %v, last failure %q",
+					entry, found, err, declined, checkStop, lastFailure)
+			}
 		}
 	}
 	tests := []struct {
@@ -173,6 +186,7 @@ func TestRun(t *testing.T) {
 		setup          func(t *testing.T, f *runFake, cancel context.CancelFunc)
 		wantPushes     int
 		wantErr        error
+		wantDeclined   string
 		wantGuardCalls int
 		wantLocks      int
 		wantWaits      []time.Duration
@@ -198,24 +212,49 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "ACommitWhileExitingWithTheLockTakenByAnother", wantPushes: 1, wantLocks: 1,
+			wantDeclined: "another pusher holds the target's lock and pushes it",
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = []bool{true, false, true}
 				f.lockResults = []bool{true, false}
 			},
 		},
-		{name: "LockHeldAtStart", setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.lockResults = []bool{false} }},
-		{name: "WorktreeGone", setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.gone = []bool{true} }, wantLocks: 1},
-		{name: "ConditionsFail", setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.conditions = []bool{false} }, wantLocks: 1},
+		{
+			name: "ACommitWhileExitingThatAConditionHoldsIsReturned", wantPushes: 1, wantLocks: 1, wantDeclined: conditionFails,
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = []bool{true, false, true}
+				f.conditions = []bool{true, true, false}
+			},
+		},
+		{
+			name: "AConditionFailingOnALevelWorktreeDeclinesNothing", wantPushes: 1, wantLocks: 1,
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.conditions = []bool{true, true, false}
+			},
+		},
+		{
+			name: "LockHeldAtStart", wantDeclined: "another pusher holds the target's lock and pushes it",
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.lockResults = []bool{false} },
+		},
+		{
+			name: "WorktreeGone", wantLocks: 1, wantDeclined: "its worktree is gone",
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.gone = []bool{true} },
+		},
+		{
+			name: "ConditionsFail", wantLocks: 1, wantDeclined: conditionFails,
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.conditions = []bool{false} },
+		},
 		{name: "LockTakeFails", setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.lockErr = errReadFailed }, wantErr: errReadFailed},
 		{name: "AheadReadFails", setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.aheadErr = errReadFailed }, wantErr: errReadFailed, wantLocks: 1},
 		{name: "ConditionsReadFails", setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.condErr = errReadFailed }, wantErr: errReadFailed, wantLocks: 1},
 		{
-			name: "APauseCoversTheRunBeforeTheGuard", pair: true, wantLocks: 1,
+			name: "AHoldingPauseStopsTheRunBeforeTheGuard", pair: true, wantLocks: 1, wantDeclined: pauseHoldsReason,
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.ahead = aheadTimes(1); f.paused = []bool{true} },
+			check: entryKeptWith(pauseHoldsReason, false, ""),
 		},
 		{
-			name: "APauseDuringAnOwedWaitStopsTheNextAttempt", pair: true, wantPushes: 1, wantGuardCalls: 1, wantLocks: 1,
-			wantWaits: seconds(120), check: entryKept,
+			name: "AHoldingPauseDuringAnOwedWaitStopsTheNextAttempt", pair: true, wantPushes: 1, wantGuardCalls: 1, wantLocks: 1,
+			wantWaits: seconds(120), wantDeclined: pauseHoldsReason, check: entryKeptWith(pauseHoldsReason, false, "push owed"),
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(2)
 				f.paused = []bool{false, true}
@@ -223,19 +262,47 @@ func TestRun(t *testing.T) {
 			},
 		},
 		{
-			name: "APauseAfterALandedPushWhileStillAhead", pair: true, wantPushes: 1, wantGuardCalls: 1, wantLocks: 1,
-			wantWaits: seconds(60),
+			name: "AHoldingPauseAfterALandedPushWhileStillAhead", pair: true, wantPushes: 1, wantGuardCalls: 1, wantLocks: 1,
+			wantWaits: seconds(60), wantDeclined: pauseHoldsReason,
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(2)
 				f.paused = []bool{false, true}
 			},
 		},
 		{
-			name: "AGuardStopPushesNothing", pair: true, wantErr: errGuardStop, wantGuardCalls: 1, wantLocks: 1,
+			name: "AGuardStopPushesNothingAndIsRecordedAsACheckStop", pair: true, wantErr: errGuardStop, wantGuardCalls: 1, wantLocks: 1,
+			wantDeclined: "its pre-push check stopped it: guard stop",
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(1)
 				f.guardErr = errGuardStop
 			},
+			check: entryKeptWith("its pre-push check stopped it: guard stop", true, ""),
+		},
+		{
+			name: "APusherServingTheTargetClearsAnEarlierCheckStop", wantPushes: 1, wantErr: errRefused, wantLocks: 1,
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.pushErrs = []error{errRefused}
+				f.seed(t, pushledger.Entry{FirstOwed: f.now, Declined: "its pre-push check stopped it: diverged", CheckStop: true})
+			},
+			check: entryKeptWith("", false, "push refused"),
+		},
+		{
+			name: "AHoldingPauseKeepsAnEarlierCheckStop", pair: true, wantLocks: 1, wantDeclined: pauseHoldsReason,
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.paused = []bool{true}
+				f.seed(t, pushledger.Entry{FirstOwed: f.now, Declined: "its pre-push check stopped it: diverged", CheckStop: true})
+			},
+			check: entryKeptWith("its pre-push check stopped it: diverged", true, ""),
+		},
+		{
+			name: "AReadFailureEndingThePusherIsRecordedAsItsLastFailure", wantErr: errReadFailed, wantLocks: 1,
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.aheadErr = errReadFailed
+				f.seed(t, pushledger.Entry{FirstOwed: f.now, Declined: pauseHoldsReason})
+			},
+			check: entryKeptWith("", false, "read failed"),
 		},
 		{
 			name: "OwedFailuresDoubleTheIntervalUpToTheCeiling", wantPushes: 5, wantLocks: 1, wantWaits: seconds(60, 120, 240, 300),
@@ -268,12 +335,16 @@ func TestRun(t *testing.T) {
 		{
 			name: "ALevelPassKeepsAHeldEntryAsNotOwed", wantLocks: 1,
 			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
-				f.seed(t, pushledger.Entry{HeldRecords: "abc", FirstOwed: f.now, LastAttempt: f.now, IntervalS: 120})
+				f.seed(t, pushledger.Entry{
+					HeldRecords: "abc", FirstOwed: f.now, LastAttempt: f.now, IntervalS: 120,
+					Declined: "its pre-push check stopped it: diverged", CheckStop: true, LastFailure: "push owed",
+				})
 			},
 			check: func(t *testing.T, f *runFake) {
 				entry, found, err := pushledger.Read(f.hub, recordsKey)
-				if err != nil || !found || entry.HeldRecords != "abc" || entry.Owed() || !entry.LastAttempt.IsZero() || entry.IntervalS != 0 {
-					t.Errorf("ledger entry = %+v, %v, %v; want the held records kept with no timing, not owed", entry, found, err)
+				if err != nil || !found || entry.HeldRecords != "abc" || entry.Owed() || !entry.LastAttempt.IsZero() || entry.IntervalS != 0 ||
+					entry.Declined != "" || entry.CheckStop || entry.LastFailure != "" {
+					t.Errorf("ledger entry = %+v, %v, %v; want the held records kept with no timing and no reason, not owed", entry, found, err)
 				}
 			},
 		},
@@ -295,7 +366,7 @@ func TestRun(t *testing.T) {
 				f.ahead = aheadTimes(2)
 				f.pushErrs = []error{errRefused}
 			},
-			check: entryKept,
+			check: entryKeptWith("", false, "push refused"),
 		},
 		{
 			name: "AHandedOverPushReturns", wantPushes: 1, wantErr: errHandedOver, wantLocks: 1,
@@ -323,10 +394,10 @@ func TestRun(t *testing.T) {
 			tt.setup(t, f, cancel)
 			target := runpusher.Target{Location: &lymcwd.Location{HubPath: f.hub, WorktreeName: "wt"}, Pair: tt.pair}
 
-			err := runpusher.Run(ctx, target, f.deps(tt.pair))
+			declined, err := runpusher.Run(ctx, target, f.deps(tt.pair))
 
-			if !errors.Is(err, tt.wantErr) {
-				t.Errorf("Run() error = %v; want %v", err, tt.wantErr)
+			if !errors.Is(err, tt.wantErr) || declined != tt.wantDeclined {
+				t.Errorf("Run() = %q, %v; want %q, %v", declined, err, tt.wantDeclined, tt.wantErr)
 			}
 			if f.pushes != tt.wantPushes {
 				t.Errorf("pushes = %d; want %d", f.pushes, tt.wantPushes)
@@ -370,7 +441,7 @@ func TestRun_LogsAnOwedCauseThatRepeats(t *testing.T) {
 			f := &runFake{hub: t.TempDir(), now: fakeStart, ahead: aheadTimes(len(tt.pushErrs)), pushErrs: tt.pushErrs}
 			target := runpusher.Target{Location: &lymcwd.Location{HubPath: f.hub, WorktreeName: "wt"}}
 
-			if err := runpusher.Run(context.Background(), target, f.deps(false)); err != nil {
+			if _, err := runpusher.Run(context.Background(), target, f.deps(false)); err != nil {
 				t.Fatalf("Run() = %v; want nil", err)
 			}
 

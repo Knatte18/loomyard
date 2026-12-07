@@ -56,13 +56,15 @@ func TestPusherCmd_PushNowWakesAndExitsAtAHeldLock(t *testing.T) {
 	holdPusherLock(t, runpusher.BoardTarget(h.Location))
 	boardDir := fabriclayout.BoardDir(h.Location.HubPath)
 
+	// heldLockOutput is what the pusher prints when it leaves the push to the pusher holding the lock.
+	const heldLockOutput = `{"declined":"another pusher holds the target's lock and pushes it","ok":true}` + "\n"
 	run := func(flags fabriclayout.PusherFlags) {
 		t.Helper()
 		var out bytes.Buffer
 		line := fabriclayout.PusherCommand(flags)
 		// The loom command is the root here, so the line's leading "loom" is dropped.
-		if code := clihelp.ExecuteIn(Command(), boardDir, &out, line[1:]); code != 0 {
-			t.Fatalf("lym %q = %d, %s; want 0", line, code, out.String())
+		if code := clihelp.ExecuteIn(Command(), boardDir, &out, line[1:]); code != 0 || out.String() != heldLockOutput {
+			t.Fatalf("lym %q = %d, %q; want 0, %q", line, code, out.String(), heldLockOutput)
 		}
 	}
 

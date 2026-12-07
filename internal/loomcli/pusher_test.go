@@ -48,12 +48,12 @@ func TestPusherDeps(t *testing.T) {
 		}
 		deps := pusherDeps(prime, runpusher.BoardTarget(prime), stoppingPrePushCheck(), pushRun)
 
-		if deps.Key != pushledger.BoardKey || deps.Guard != nil || deps.Push == nil || deps.PauseCovers == nil {
-			t.Fatalf("Key = %q, Guard set %v, Push set %v, PauseCovers set %v; want the board's key, no guard, a push and a pause read",
-				deps.Key, deps.Guard != nil, deps.Push != nil, deps.PauseCovers != nil)
+		if deps.Key != pushledger.BoardKey || deps.Guard != nil || deps.Push == nil || deps.PauseHolds == nil {
+			t.Fatalf("Key = %q, Guard set %v, Push set %v, PauseHolds set %v; want the board's key, no guard, a push and a pause read",
+				deps.Key, deps.Guard != nil, deps.Push != nil, deps.PauseHolds != nil)
 		}
-		if covered, err := deps.PauseCovers(); covered || err != nil {
-			t.Errorf("PauseCovers() = %v, %v; want false with no gate installed", covered, err)
+		if held, err := deps.PauseHolds(); held || err != nil {
+			t.Errorf("PauseHolds() = %v, %v; want false with no gate installed", held, err)
 		}
 	})
 
@@ -64,8 +64,8 @@ func TestPusherDeps(t *testing.T) {
 		landingPrime := &lymcwd.Location{RepoName: "repo", HubPath: landingHub, WorktreeName: "prime", AnchorRel: "."}
 		deps := pusherDeps(landingPrime, runpusher.LandingTarget(landingPrime), stoppingPrePushCheck(), nil)
 
-		if deps.Guard != nil || deps.PauseCovers != nil {
-			t.Errorf("Guard set %v, PauseCovers set %v; want neither", deps.Guard != nil, deps.PauseCovers != nil)
+		if deps.Guard != nil || deps.PauseHolds != nil {
+			t.Errorf("Guard set %v, PauseHolds set %v; want neither", deps.Guard != nil, deps.PauseHolds != nil)
 		}
 		if deps.Parent.PushTip == nil || deps.Parent.HandOver == nil || deps.Parent.Refresh == nil {
 			t.Errorf("PushTip set %v, HandOver set %v, Refresh set %v; want the parent step wired",

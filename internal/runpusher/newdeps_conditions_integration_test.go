@@ -24,15 +24,16 @@ func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 	tests := []struct {
 		name  string
 		block func(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location)
-		want  bool
+		// want is why the conditions stop holding, empty while they hold.
+		want string
 	}{
-		{"NothingStandingHolds", func(*testing.T, *hubforge.Hub, *lymcwd.Location) {}, true},
+		{"NothingStandingHolds", func(*testing.T, *hubforge.Hub, *lymcwd.Location) {}, ""},
 		{"HandOverMarkOfTheRunStops", func(t *testing.T, h *hubforge.Hub, _ *lymcwd.Location) {
 			mark := fabriclayout.HandOverMark{Machine: "oslo", At: "2026-11-15T09:00:00Z", Written: time.Now()}
 			if err := fabricengine.WriteHandOverMark(h.Path, "task1", mark); err != nil {
 				t.Fatalf("write the hand-over mark: %v", err)
 			}
-		}, false},
+		}, "a hand-over mark names its run, so another machine pushes it"},
 		{"RefusedPushOfTheRecordsBranchStops", func(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location) {
 			hook := filepath.Join(h.RecordsBare, "hooks", "pre-receive")
 			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
@@ -46,7 +47,7 @@ func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 			if _, err := fabricengine.PushPairAnchored(pair, options, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err == nil {
 				t.Fatal("PushPairAnchored() against a refusing remote = nil; want the refusal")
 			}
-		}, false},
+		}, "a refused push of its branch stands until its way forward runs"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,13 +65,13 @@ func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 			got, err := deps.Conditions()
 
 			if err != nil || got != tt.want {
-				t.Errorf("Conditions() = %v, %v; want %v, nil", got, err, tt.want)
+				t.Errorf("Conditions() = %q, %v; want %q, nil", got, err, tt.want)
 			}
-			if deps.PauseCovers == nil {
-				t.Errorf("PauseCovers = nil for a pair; want the pause read")
+			if deps.PauseHolds == nil {
+				t.Errorf("PauseHolds = nil for a pair; want the pause read")
 			}
-			if prime := runpusher.NewDeps(runpusher.Target{Location: h.Location}, fabricengine.PushTiming{}); prime.PauseCovers != nil {
-				t.Errorf("PauseCovers set for the prime; want nil")
+			if prime := runpusher.NewDeps(runpusher.Target{Location: h.Location}, fabricengine.PushTiming{}); prime.PauseHolds != nil {
+				t.Errorf("PauseHolds set for the prime; want nil")
 			}
 		})
 	}

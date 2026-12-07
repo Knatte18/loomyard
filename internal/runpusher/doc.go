@@ -14,7 +14,10 @@
 //
 // Start and StartIfAhead spawn the pusher verb, `lym loom pusher`, when every start condition holds:
 // the lock is free, and no refused push of the target's branch stands, as TargetRefused reads it.
-// For a pair, no pause may cover the run, and no hand-over mark may name it.
+// For a pair, no hand-over mark may name the run, and no hub pause or Bolt hold of it may stand.
+// A pause of the run alone stops its agents and not its push, so the run's commits still reach origin.
+// It holds the start only after the pre-push check stopped the target's last pusher, until the pause lifts.
+// A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.
 // A pair whose worktree no longer stands starts none and logs nothing.
 // A worktree stands while it holds its `.git` entry.
 // TargetOf reads it as a pair, and TargetRefused reads it as not refused.
@@ -38,14 +41,21 @@
 // It takes the lock, then pushes until the target is level with origin, and releases the lock.
 // It pushes the target at most once per interval in force, one push attempt with no transport retry of its own.
 // Each attempt reads the pause first, then runs the guard, then pushes.
+// A pair's pusher yields to a hub pause or a Bolt hold of its run, and never to a pause of its run alone.
 // The board's pause read is the pause gate's, so its pusher yields to a pause that covers the hub.
 // An owed push doubles the interval up to the ceiling, and a push that lands returns it to the base.
 // No owed push posts a notice.
 // Owed attempts that fail in a row with one cause are logged at Warn with it once they repeat, so a stuck retry shows.
-// A refused push, a hand-over, a pause and a guard stop end the pusher; the next commit, tick or resume starts it again.
+// A refused push, a hand-over, a holding pause and a guard stop end the pusher.
+// The next commit, tick or resume starts it again.
+// Run returns why it left a push unpushed and logs it.
+// It writes that reason, or the failure that ended it, into an owed target's entry.
+// A guard stop is written as a stop of the check, which holds the next start while a pause of the run stands.
 // A commit made while the pusher exits is pushed by it or by the pusher that commit started.
 //
 // The push ledger holds each target's entry: when the push became owed, the last attempt and the interval in force.
+// It also holds the last failure of an attempt or of the pusher, and why no pusher pushes the target.
+// A pusher that serves the target clears that reason, a stop of the check only once an attempt passes the check.
 // A pusher started within the interval waits out its rest, so the timing holds across pusher processes.
 // The entry's push-now mark skips one wait, and a change to the ledger carrying it ends a wait early.
 // A level target's entry is removed unless it holds landings, held records, dropped landings or owed hand-overs.

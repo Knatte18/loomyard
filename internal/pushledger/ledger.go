@@ -54,6 +54,14 @@ type Entry struct {
 	IntervalS int `json:"interval_s,omitempty"`
 	// PushNow asks the target's pusher to push without waiting out the interval.
 	PushNow bool `json:"push_now,omitempty"`
+	// Declined says why no pusher pushes the target while its push stays owed, empty while a pusher serves it.
+	// A stop of the pre-push check stays until an attempt passes the check.
+	Declined string `json:"declined,omitempty"`
+	// CheckStop marks a Declined that is the stop of the pre-push check.
+	// Such a stop holds the target's pusher while a pause of its run stands.
+	CheckStop bool `json:"check_stop,omitempty"`
+	// LastFailure is the failure of the last push attempt or of the pusher that ended on it, empty once a push lands.
+	LastFailure string `json:"last_failure,omitempty"`
 	// Landings are the landings on the target's branch that are not yet pushed, in landing order.
 	Landings []Landing `json:"landings,omitempty"`
 	// HeldRecords is the records commit a dropped landing leaves held on the run's own pair target until the pair goes.
