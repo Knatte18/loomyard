@@ -27,7 +27,7 @@
 // The test side of a diff, whose working-tree text red-first keeps, is a test file of the row, a `conftest.py`,
 // and every file under a directory whose name ends in one of the row's test directory suffixes.
 //
-// DeriveCards starts the closure from `planparser.CardPythonSeeds`.
+// DeriveCards starts the closure from `planparser.CardSeeds`.
 // A seed's file is a changed file; a seed's dotted module names every scanned file an absolute import of it names.
 // It returns the Whole scope, with the reason, when a seed's module names no scanned file.
 //

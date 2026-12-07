@@ -16,20 +16,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
 // skippedDirs are the directory names the scan never enters, beside the row's tool paths.
 var skippedDirs = []string{".git", lymdirs.LymDirName, lymdirs.DotLymDirName, ".scratch"}
-
-// Seed is one target of a plan's card that a derivation starts from.
-type Seed struct {
-	// Ref is the target as the card spells it, which a fallback names.
-	Ref string
-	// File is the worktree-relative slash path the target names, empty for a target that names none.
-	File string
-	// Name is a name the language resolves to files, such as a module's, empty for a target that names none.
-	Name string
-}
 
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
 // dir is the tier's directory, relative to worktree, and row the hub's language row.
@@ -90,7 +81,7 @@ func DeriveChanges[S any](worktree, dir string, changed []string, row langtable.
 
 // DeriveSeeds derives the Scope of a plan's seeds.
 // dir is the tier's directory, relative to worktree, and row the hub's language row.
-// inert reports whether a worktree-relative path is inert; a seed whose file is inert is dropped.
+// inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.
 // resolveName returns the files, relative to dir, that a seed's name names among the scanned files,
 // or the reason the name resolves to none.
 // The closure then starts from the seeds' files as it does from a diff's changed files.
@@ -101,7 +92,7 @@ func DeriveChanges[S any](worktree, dir string, changed []string, row langtable.
 // It does so too when a seed's file is not a source file of the row, forces a whole run or lies outside dir.
 // It does so too when a seed's name resolves to no file, or when the scan of dir fails.
 // The one error is a cancelled context.
-func DeriveSeeds[S any](ctx context.Context, worktree, dir string, seeds []Seed, row langtable.Row, reader Reader[S],
+func DeriveSeeds[S any](ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, reader Reader[S],
 	inert func(rel string) bool, resolveName func(name string, scanned []string) ([]string, string)) (Scope, error) {
 	dir = path.Clean(filepath.ToSlash(dir))
 	if err := ctx.Err(); err != nil {
@@ -109,21 +100,17 @@ func DeriveSeeds[S any](ctx context.Context, worktree, dir string, seeds []Seed,
 	}
 	var files, names []string
 	for _, seed := range seeds {
-		switch {
-		case seed.File != "":
-			if inert(seed.File) {
-				continue
-			}
+		if seed.File == "" && len(seed.Names) == 0 {
+			return wholeScope(fmt.Sprintf("%s names neither a file nor a module", seed.Ref)), nil
+		}
+		if seed.File != "" && !inert(seed.File) {
 			rel, fallback := seedFile(dir, seed.File, row, reader)
 			if fallback != "" {
 				return wholeScope(fallback), nil
 			}
 			files = append(files, rel)
-		case seed.Name != "":
-			names = append(names, seed.Name)
-		default:
-			return wholeScope(fmt.Sprintf("%s names neither a file nor a module", seed.Ref)), nil
 		}
+		names = append(names, seed.Names...)
 	}
 	if len(files) == 0 && len(names) == 0 {
 		return Scope{}, nil
@@ -188,6 +175,12 @@ func relativeToDir(dir, rel string) (string, bool) {
 	return strings.CutPrefix(rel, dir+"/")
 }
 
+// SkipsDir reports whether a scan of a tier's tree for row's language skips a directory named name:
+// one every scan skips, such as `.git`, or one the row's tool paths name.
+func SkipsDir(row langtable.Row, name string) bool {
+	return slices.Contains(skippedDirs, name) || slices.Contains(row.Files.ToolPaths, name)
+}
+
 // wholeScope returns the Whole Scope with its reason.
 func wholeScope(reason string) Scope {
 	return Scope{Whole: true, Fallback: reason}
@@ -206,7 +199,7 @@ func scanTree[S any](dir string, row langtable.Row, reader Reader[S]) (map[strin
 			if p == dir {
 				return nil
 			}
-			if slices.Contains(skippedDirs, entry.Name()) || slices.Contains(row.Files.ToolPaths, entry.Name()) || reader.DropsDir(p) {
+			if SkipsDir(row, entry.Name()) || reader.DropsDir(p) {
 				return filepath.SkipDir
 			}
 			return nil

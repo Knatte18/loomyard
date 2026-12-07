@@ -68,7 +68,7 @@
 //
 // OverviewWithoutCardIndex returns the overview's bytes with the Card Index section cut out.
 // IdentityText returns them without the frontmatter's `approved:` line, so an approval alone never counts as a change.
-// CardCSharpSeeds and CardPythonSeeds read no disk.
+// CardSeeds reads no disk.
 // Plan.IsTestFile reports whether a repository-relative path is a test file of the plan's language row.
 // A row with no test-file pattern, `none` included, and a language that names no row read every path as a test file.
 // A cap built on them over-covers.
@@ -135,7 +135,8 @@
 // Plan.ResignsMembers is true under a row of the csharp plan kind, whose re-signed members get minted glyphs.
 // Plan.ParseMintedID parses such a minted id in the alphabet the plan's kind mints it in.
 // A plan of the python kind runs no check of its own; its kind seeds a Python test scoper from its cards.
-// A plan of the none kind runs no glyph check, and the files its cards name by path seed a C# or Python test scoper.
+// A plan of the none kind runs no glyph check;
+// its cards seed a test scoper through the seeder of the hub row's plan kind, or by path on a hub whose kind is none too.
 //
 // plan-language-mismatch refuses a plan whose Targets name only files of another row with a glyph alphabet;
 // a member glyph, a `plan:` handle or an extensionless self glyph lifts the refusal.

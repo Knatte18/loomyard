@@ -23,24 +23,23 @@ type planKind struct {
 	// parseMintedID parses an id quarry minted for a member under the kind's alphabet.
 	// It is nil for a kind whose ids need no parse of their own.
 	parseMintedID func(id string) (glyph.Glyph, error)
-	// seedsCSharp turns on the mapping of card targets to the C# files and type names a test scoper starts from.
-	seedsCSharp bool
-	// seedsPython turns on the mapping of card targets to the Python files and modules a test scoper starts from.
-	seedsPython bool
+	// seed maps a card target to the seed a test scoper starts from.
+	// It is nil for a kind whose plans seed no test scoper.
+	seed seeder
 }
 
 // planKinds maps each plan kind to its code.
 var planKinds = map[langtable.PlanKind]planKind{
-	// A plan of the none kind names files by path alone, and those files seed a C# or Python test scoper.
-	langtable.PlanNone: {seedsCSharp: true, seedsPython: true},
+	// A plan of the none kind seeds through the hub row's kind, so this seeder serves a hub whose kind is none too.
+	langtable.PlanNone: {seed: seedByPath},
 	langtable.PlanGo:   {goToolchain: true},
 	langtable.PlanCSharp: {
 		resignsMembers:           true,
 		slashFreeSelfNamesNoPath: true,
 		parseMintedID:            parseMintedCSharpID,
-		seedsCSharp:              true,
+		seed:                     cSharpSeed,
 	},
-	langtable.PlanPython: {seedsPython: true},
+	langtable.PlanPython: {seed: pythonSeed},
 }
 
 // parseMintedCSharpID parses an id quarry minted for a C# member.

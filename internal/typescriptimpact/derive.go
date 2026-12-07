@@ -1,0 +1,76 @@
+// derive.go declares the TypeScript derivations: DeriveDiff from a diff, and DeriveCards from a plan's card seeds.
+
+package typescriptimpact
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/Knatte18/loomyard/internal/importimpact"
+	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/planparser"
+)
+
+// Scope is the answer of a derivation.
+type Scope = importimpact.Scope
+
+// DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
+// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// inert reports whether a worktree-relative path is inert.
+// A fallback is the Whole Scope with its reason and is no error;
+// the one error is a cancelled context, checked before each git read.
+func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (Scope, error) {
+	reader, fallback := newReader(worktree, dir, row)
+	derived, err := importimpact.DeriveDiff(ctx, worktree, dir, base, row, reader, inert)
+	return withTreeFallback(derived, fallback), err
+}
+
+// DeriveCards derives the Scope of the card targets in seeds.
+// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.
+// The closure starts from the seeds' files as it does from a diff's changed files.
+// It reads no git;
+// a seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
+// It returns the Whole Scope, naming the reason, when a seed names no file, since a TypeScript unit is its file.
+// It does so too when a seed's file is not a source file of the row, forces a whole run or lies outside dir.
+// It does so too when the scan of dir fails.
+// The one error is a cancelled context.
+func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, inert func(rel string) bool) (Scope, error) {
+	reader, fallback := newReader(worktree, dir, row)
+	derived, err := importimpact.DeriveSeeds(ctx, worktree, dir, seeds, row, reader, inert, func(name string, _ []string) ([]string, string) {
+		return nil, fmt.Sprintf("%s names no file", name)
+	})
+	return withTreeFallback(derived, fallback), err
+}
+
+// newReader returns the reader of the tier's tree at dir in worktree.
+// It tries row's source extensions and resolves through the paths and baseUrl of the tier's tsconfig.json chain.
+// It also returns the reason the tree's settings make a narrowing derivation run whole, empty when they do not.
+func newReader(worktree, dir string, row langtable.Row) (Reader, string) {
+	treeRoot := filepath.Join(worktree, filepath.FromSlash(dir))
+	reader := Reader{extensions: row.Files.SourceExtensions}
+	configs := &configReader{worktree: worktree, visited: map[string]bool{}, extending: map[string]bool{}}
+	tierConfig := filepath.Join(treeRoot, tsconfigName)
+	if _, err := os.Stat(tierConfig); err == nil {
+		settled, reason := configs.readChain(tierConfig)
+		if reason != "" {
+			return reader, reason
+		}
+		reader.mapping = settled.mapping(treeRoot)
+	}
+	if reason := configs.otherPathsReason(treeRoot, row); reason != "" {
+		return reader, reason
+	}
+	return reader, packageReason(worktree)
+}
+
+// withTreeFallback returns derived, or the Whole Scope with fallback when fallback is set and derived narrows.
+// A derivation narrows when it selects test files or selects none from a non-empty change.
+func withTreeFallback(derived Scope, fallback string) Scope {
+	if fallback == "" || derived.Whole || len(derived.Files) == 0 && !derived.NoTestFile {
+		return derived
+	}
+	return Scope{Whole: true, Fallback: fallback}
+}

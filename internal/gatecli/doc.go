@@ -214,7 +214,8 @@
 // A narrowed share runs each selected test project once in the tier's `dir`.
 // The project path is `{targets}` and its class terms render into `{filter}`.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
-// A `--card` call whose plan's language seeds no C# targets, such as a Go plan, runs whole and prints that reason.
+// A `--card` call reads the cards' seeds through `planparser.CardSeeds` for the hub's row.
+// A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
 // When no run of the call reaches a selected project, the call closes with a stderr line per project.
 // The line says the pass is not green for that project; it is output only and changes no exit code or record.
 // An empty scope is no invocation when nothing testable changed,
@@ -231,11 +232,15 @@
 // Its `{targets}` are the selected test files' paths relative to that `dir`.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A change that selects no test file runs a tier with `shared_build` only its build, and any other tier whole.
-// A `--card` scope starts the import closure from the cards' Python seeds, `planparser.CardPythonSeeds`:
+// A `--card` scope starts the import closure from the cards' seeds for the hub's row, `planparser.CardSeeds`:
 // a file target seeds that file, and a glyph or `plan:` handle seeds the files of its dotted module.
-// A `--card` call whose plan's language seeds no Python targets, such as a Go plan, runs whole and prints that reason.
+// A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
 // The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
 // The scoper names no farm language, so every tier run stays on this machine.
+//
+// Under the `typescript` scoper the forms are derived through `typescriptimpact` over vitest test files.
+// Its shares, fallbacks and refusals are those of the `python` scoper.
+// A `--card` scope starts the import closure from the files the cards name by path.
 //
 // Each scoper is a row of the language table in `internal/langtable`.
 // Every choice above that differs by scoper reads that row and the code kept here behind the kinds it names.

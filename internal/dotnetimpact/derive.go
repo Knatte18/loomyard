@@ -80,7 +80,7 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, inert func(rel 
 	return scanAndNarrow(worktree, dir, s), nil
 }
 
-// DeriveCards derives the Scope of the card targets in seeds.
+// DeriveCards derives the Scope of the card targets in seeds, whose names are C# type names.
 // dir is the tier's directory, relative to worktree.
 // inert reports whether a worktree-relative path is inert;
 // a seed whose file is inert is dropped.
@@ -88,14 +88,14 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, inert func(rel 
 // a seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
 // A fallback is the Whole Scope with its reason and is no error;
 // the one error is a cancelled context.
-func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.CSharpSeed, inert func(rel string) bool) (Scope, error) {
+func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, inert func(rel string) bool) (Scope, error) {
 	dir = path.Clean(filepath.ToSlash(dir))
 	if err := ctx.Err(); err != nil {
 		return Scope{}, err
 	}
 	s := seed{Files: map[string]bool{}, Types: map[string]bool{}}
 	for _, target := range seeds {
-		if target.File == "" && len(target.Types) == 0 {
+		if target.File == "" && len(target.Names) == 0 {
 			return wholeScope(fmt.Sprintf("%s names neither a file nor a type", target.Ref)), nil
 		}
 		if target.File != "" {
@@ -111,11 +111,11 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.C
 			}
 			if _, err := os.Stat(filepath.Join(worktree, filepath.FromSlash(target.File))); err == nil {
 				s.Files[rel] = true
-			} else if len(target.Types) == 0 {
+			} else if len(target.Names) == 0 {
 				return wholeScope(fmt.Sprintf("%s is absent from the working tree and names no type", target.File)), nil
 			}
 		}
-		for _, name := range target.Types {
+		for _, name := range target.Names {
 			s.Types[name] = true
 		}
 	}

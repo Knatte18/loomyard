@@ -27,13 +27,13 @@ type dirGroup struct {
 
 // dotnetScope returns the scope of the computed, --base or --card form under the dotnet scoper.
 // A computed or --base scope groups the listed tiers by base and derives once per base and tier directory;
-// a --card scope derives once per tier directory from seeds, the C# seeds of the named cards.
+// a --card scope derives once per tier directory from seeds, the seeds of the named cards.
 // A derivation that cannot narrow gives its tiers a whole share, naming the reason on request.stderr.
 // A narrowed share holds one module target per selected project;
 // a derivation that finds no test class gives its tiers an empty share.
 // The scope plans no guard step and no vet step.
 // A cancelled ctx is returned as the derivation's error.
-func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, seeds []planparser.CSharpSeed, green *greenRun) (scope, error) {
+func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, seeds []planparser.Seed, green *greenRun) (scope, error) {
 	shares := map[int]tierScope{}
 	if form == scopeCard {
 		for _, group := range groupByDir(cfg, keptTiers(cfg, request)) {

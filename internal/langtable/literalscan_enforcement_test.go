@@ -41,6 +41,7 @@ var literalExemptions = []scankit.Entry{
 
 	{Key: "internal/dotnetimpact/", Why: "implements the dotnet-projects scope kind"},
 	{Key: "internal/pythonimpact/", Why: "implements the python-test-files scope kind"},
+	{Key: "internal/typescriptimpact/", Why: "implements the typescript-test-files scope kind"},
 	{Key: "internal/impactset/", Why: "implements the go-packages scope kind, and the go.mod reads of the go kinds and the go-json tier counter"},
 
 	{Key: "internal/testkit/", Why: "test support"},

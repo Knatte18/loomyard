@@ -25,23 +25,23 @@ func TestDeriveCards(t *testing.T) {
 		extra map[string]string
 		// lock names a file, relative to the worktree, that the row makes unreadable.
 		lock  string
-		seeds []planparser.CSharpSeed
+		seeds []planparser.Seed
 		// want is the expected Scope; "{worktree}" in its Fallback stands for the worktree path.
 		want Scope
 	}{
 		{
 			name:  "MemberGlyphSeed_SelectsOwnersTestClass",
-			seeds: []planparser.CSharpSeed{{Ref: "Circle.Area", Types: []string{"Circle", "Area"}}},
+			seeds: []planparser.Seed{{Ref: "Circle.Area", Names: []string{"Circle", "Area"}}},
 			want:  circleScope(),
 		},
 		{
 			name:  "FileSeed_SelectsTestClass",
-			seeds: []planparser.CSharpSeed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
 			want:  circleScope(),
 		},
 		{
 			name: "InertSeedDroppedBesideRealOne",
-			seeds: []planparser.CSharpSeed{
+			seeds: []planparser.Seed{
 				{Ref: "docs/readme.md", File: "docs/readme.md"},
 				{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"},
 			},
@@ -49,7 +49,7 @@ func TestDeriveCards(t *testing.T) {
 		},
 		{
 			name:  "AllInertSeeds_EmptyScope",
-			seeds: []planparser.CSharpSeed{{Ref: "docs/readme.md", File: "docs/readme.md"}},
+			seeds: []planparser.Seed{{Ref: "docs/readme.md", File: "docs/readme.md"}},
 			want:  Scope{},
 		},
 		{
@@ -58,34 +58,34 @@ func TestDeriveCards(t *testing.T) {
 				"cs/Lib.Tests/obj/Gen.cs":       "[TestFixture] class GenTests { [Test] void M() { new Circle(); } }",
 				"cs/Lib.Tests/bin/Other.csproj": "<Project />",
 			},
-			seeds: []planparser.CSharpSeed{{Ref: "Circle", Types: []string{"Circle"}}},
+			seeds: []planparser.Seed{{Ref: "Circle", Names: []string{"Circle"}}},
 			want:  circleScope(),
 		},
 		{
 			name:  "NonInertJsonFile_Whole",
-			seeds: []planparser.CSharpSeed{{Ref: "cs/appsettings.json", File: "cs/appsettings.json"}},
+			seeds: []planparser.Seed{{Ref: "cs/appsettings.json", File: "cs/appsettings.json"}},
 			want:  Scope{Whole: true, Fallback: "cs/appsettings.json is neither inert nor a .cs file"},
 		},
 		{
 			name:  "DeletedCsFile_Whole",
-			seeds: []planparser.CSharpSeed{{Ref: "cs/Lib/Gone.cs", File: "cs/Lib/Gone.cs"}},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Gone.cs", File: "cs/Lib/Gone.cs"}},
 			want:  Scope{Whole: true, Fallback: "cs/Lib/Gone.cs is absent from the working tree and names no type"},
 		},
 		{
 			name:  "CsFileOutsideDir_Whole",
-			seeds: []planparser.CSharpSeed{{Ref: "Outside.cs", File: "Outside.cs"}},
+			seeds: []planparser.Seed{{Ref: "Outside.cs", File: "Outside.cs"}},
 			want:  Scope{Whole: true, Fallback: "Outside.cs lies outside cs"},
 		},
 		{
 			name:  "EmptySeed_Whole",
-			seeds: []planparser.CSharpSeed{{Ref: "cs/Lib"}},
+			seeds: []planparser.Seed{{Ref: "cs/Lib"}},
 			want:  Scope{Whole: true, Fallback: "cs/Lib names neither a file nor a type"},
 		},
 		{
 			name:  "UnreadableCsFile_Whole",
 			extra: map[string]string{"cs/Lib/Locked.cs": "class Locked { }"},
 			lock:  "cs/Lib/Locked.cs",
-			seeds: []planparser.CSharpSeed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
 			want:  Scope{Whole: true, Fallback: "scan failed: open {worktree}/cs/Lib/Locked.cs: permission denied"},
 		},
 	}

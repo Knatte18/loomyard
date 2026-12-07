@@ -31,8 +31,9 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 
 // DeriveCards derives the Scope of the card targets in seeds.
 // dir is the tier's directory, relative to worktree, and row the hub's language row.
-// inert reports whether a worktree-relative path is inert; a seed whose file is inert is dropped.
-// A seed's module names every scanned file whose module path ends in it, as an absolute import of it does.
+// inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.
+// Each of a seed's names is a dotted module.
+// It names every scanned file whose module path ends in it, as an absolute import of it does.
 // The closure then starts from the seeds' files as it does from a diff's changed files.
 // It reads no git;
 // a seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
@@ -40,13 +41,9 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 // It does so too when a seed's file is not a `.py` file or lies outside dir.
 // It does so too when a seed's module names no scanned file, or when the scan of dir fails.
 // The one error is a cancelled context.
-func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.PythonSeed, row langtable.Row, inert func(rel string) bool) (Scope, error) {
+func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, inert func(rel string) bool) (Scope, error) {
 	dir = path.Clean(filepath.ToSlash(dir))
-	shared := make([]importimpact.Seed, len(seeds))
-	for i, seed := range seeds {
-		shared[i] = importimpact.Seed{Ref: seed.Ref, File: seed.File, Name: seed.Module}
-	}
-	return importimpact.DeriveSeeds(ctx, worktree, dir, shared, row, Reader{}, inert, func(module string, scanned []string) ([]string, string) {
+	return importimpact.DeriveSeeds(ctx, worktree, dir, seeds, row, Reader{}, inert, func(module string, scanned []string) ([]string, string) {
 		named := newModuleIndex(dir, scanned).bySuffix[strings.ReplaceAll(module, ".", "/")]
 		if len(named) == 0 {
 			return nil, fmt.Sprintf("module %s names no .py file under %s", module, dir)

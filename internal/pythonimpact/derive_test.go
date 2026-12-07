@@ -130,32 +130,32 @@ func TestDeriveCards(t *testing.T) {
 	worktree := plankit.Repo(t, pyTree())
 	tests := []struct {
 		name  string
-		seeds []planparser.PythonSeed
+		seeds []planparser.Seed
 		want  Scope
 	}{
 		{
 			name:  "FileSeed_SelectsImporters",
-			seeds: []planparser.PythonSeed{{Ref: "app/src/shapes/circle.py#", File: "app/src/shapes/circle.py"}},
+			seeds: []planparser.Seed{{Ref: "app/src/shapes/circle.py#", File: "app/src/shapes/circle.py"}},
 			want:  Scope{Files: circleTests},
 		},
 		{
 			name:  "ModuleSeed_NamesTheModulesFile",
-			seeds: []planparser.PythonSeed{{Ref: "shapes.circle#Circle", Module: "shapes.circle"}},
+			seeds: []planparser.Seed{{Ref: "shapes.circle#Circle", Names: []string{"shapes.circle"}}},
 			want:  Scope{Files: circleTests},
 		},
 		{
 			name:  "AbsentFileSeed_SelectsTestsStillImportingIt",
-			seeds: []planparser.PythonSeed{{Ref: "app/src/shapes/gone.py", File: "app/src/shapes/gone.py"}},
+			seeds: []planparser.Seed{{Ref: "app/src/shapes/gone.py", File: "app/src/shapes/gone.py"}},
 			want:  Scope{Files: []string{"tests/test_gone.py"}},
 		},
 		{
 			name:  "SeedNoTestReaches_NoTestFile",
-			seeds: []planparser.PythonSeed{{Ref: "shapes.lonely#Y", Module: "shapes.lonely"}},
+			seeds: []planparser.Seed{{Ref: "shapes.lonely#Y", Names: []string{"shapes.lonely"}}},
 			want:  Scope{NoTestFile: true},
 		},
 		{
 			name:  "InertSeedOnly_EmptyScope",
-			seeds: []planparser.PythonSeed{{Ref: "docs/readme.md", File: "docs/readme.md"}},
+			seeds: []planparser.Seed{{Ref: "docs/readme.md", File: "docs/readme.md"}},
 			want:  Scope{},
 		},
 		{
@@ -164,22 +164,22 @@ func TestDeriveCards(t *testing.T) {
 		},
 		{
 			name:  "NonPythonFileSeed_Whole",
-			seeds: []planparser.PythonSeed{{Ref: "app/pyproject.toml", File: "app/pyproject.toml"}},
+			seeds: []planparser.Seed{{Ref: "app/pyproject.toml", File: "app/pyproject.toml"}},
 			want:  Scope{Whole: true, Fallback: "app/pyproject.toml is neither inert nor a .py file"},
 		},
 		{
 			name:  "FileSeedOutsideDir_Whole",
-			seeds: []planparser.PythonSeed{{Ref: "outside.py", File: "outside.py"}},
+			seeds: []planparser.Seed{{Ref: "outside.py", File: "outside.py"}},
 			want:  Scope{Whole: true, Fallback: "outside.py lies outside app"},
 		},
 		{
 			name:  "ModuleNoFileSpells_Whole",
-			seeds: []planparser.PythonSeed{{Ref: "shapes.missing#", Module: "shapes.missing"}},
+			seeds: []planparser.Seed{{Ref: "shapes.missing#", Names: []string{"shapes.missing"}}},
 			want:  Scope{Whole: true, Fallback: "module shapes.missing names no .py file under app"},
 		},
 		{
 			name:  "SeedNamingNothing_Whole",
-			seeds: []planparser.PythonSeed{{Ref: "app/src/"}},
+			seeds: []planparser.Seed{{Ref: "app/src/"}},
 			want:  Scope{Whole: true, Fallback: "app/src/ names neither a file nor a module"},
 		},
 	}

@@ -167,3 +167,50 @@ languages:
       # A uv-managed CPython is self-contained and loads no library the farm machine's base install lacks.
       system_packages: []
       dependencies: uv-lock
+
+  - name: typescript
+    files:
+      # The four extensions quarry's TypeScript alphabet parses; a .d.ts file is a .ts file.
+      source_extensions: [.ts, .tsx, .mts, .cts]
+      fixture_dirs: []
+      # vitest's reporters write under .vitest by default, and its cache lies under node_modules/.vite.
+      tool_paths: [node_modules, coverage, .vitest]
+      shell_guard_extensions: [.ts, .tsx, .mts, .cts]
+      build_config:
+        base_names: [package.json, package-lock.json, tsconfig.json]
+        extensions: []
+    gate:
+      scope: typescript-test-files
+      own_as_diff: true
+      card_as_diff: false
+      test_unit: test file
+      red_first: none
+      red_first_shared_build: false
+      build_cache: none
+      extras: none
+    plan:
+      # vitest's default test file names, the .test and .spec forms of each source extension.
+      test_files:
+        name_prefixes: []
+        name_suffixes: [.test.ts, .spec.ts, .test.tsx, .spec.tsx, .test.mts, .spec.mts, .test.cts, .spec.cts]
+        dir_suffixes: []
+      # A card names a TypeScript file by its path, which the none kind seeds.
+      kind: none
+      formatter: none
+    farm:
+      toolchain: node-dist
+      programs: [node, npm]
+      # A release as `node --version` prints it.
+      version_pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+      program_path: bin/node
+      # npm installs offline, keeps its logs in the run, and checks no audit, funding or newer npm.
+      run_settings:
+        - npm_config_offline=true
+        - npm_config_audit=false
+        - npm_config_fund=false
+        - npm_config_update_notifier=false
+        - npm_config_logs_dir={temp}/npm-logs
+      go_flags: []
+      prebuilds: false
+      system_packages: []
+      dependencies: none

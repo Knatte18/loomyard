@@ -245,7 +245,7 @@ func printLines(w io.Writer, lines []string) {
 // Under the none scoper each of the three forms is whole, except for a hub with gate.inert_paths.
 // There, the tiers of a computed or --base group whose diff is inert-only get the empty share.
 // That share plans no guard step.
-// Under the dotnet scoper dotnetScope derives them, and under the python scoper pythonScope does.
+// Under the dotnet scoper dotnetScope derives them, and under a scoper that narrows by import closure importScope does.
 // Under the go scoper a computed or --base scope is the impacted set of the diff from its base.
 // The set is derived once per base and shared by the tiers that land on it.
 // Under a --gate key of scope own the set is the changed packages alone, and request.stderr says so;

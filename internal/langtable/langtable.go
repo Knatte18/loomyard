@@ -37,10 +37,12 @@ const (
 	ScopeDotnetProjects
 	// ScopePythonTestFiles narrows to the pytest test files a change's imports reach.
 	ScopePythonTestFiles
+	// ScopeTypeScriptTestFiles narrows to the vitest test files a change's imports reach.
+	ScopeTypeScriptTestFiles
 )
 
 // scopeKindNames are the scope kinds' names in the table file, indexed by kind.
-var scopeKindNames = []string{"whole", "go-packages", "dotnet-projects", "python-test-files"}
+var scopeKindNames = []string{"whole", "go-packages", "dotnet-projects", "python-test-files", "typescript-test-files"}
 
 // RedFirstKind names the code that runs a diff's changed tests on the diff's base.
 type RedFirstKind int

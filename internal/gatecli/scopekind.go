@@ -10,6 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/pythonimpact"
+	"github.com/Knatte18/loomyard/internal/typescriptimpact"
 )
 
 // scopeCall is one computed, --base or --card call whose scope a scope kind derives.
@@ -51,7 +53,10 @@ var scopeKinds = map[langtable.ScopeKind]scopeKind{
 	langtable.ScopeWhole:           {derive: deriveWholeScope, guardsWayForwardSetsScoper: true},
 	langtable.ScopeGoPackages:      {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true, readsTierTests: true},
 	langtable.ScopeDotnetProjects:  {derive: deriveDotnetScope, closingLines: unrunProjectLines},
-	langtable.ScopePythonTestFiles: {derive: derivePythonScope},
+	langtable.ScopePythonTestFiles: {derive: deriveImportScope(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff})},
+	langtable.ScopeTypeScriptTestFiles: {
+		derive: deriveImportScope(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}),
+	},
 }
 
 // scopeKindOf returns the gate's code for the scope kind of cfg's language row.
@@ -88,22 +93,38 @@ func deriveGoPackagesScope(ctx context.Context, call scopeCall) (scope, error) {
 }
 
 // deriveDotnetScope returns the scope over the .NET test projects and classes a change, or a --card call's cards, reach.
-// A --card call whose plan's language seeds no C# targets runs whole and names the reason.
+// A --card call whose plan seeds nothing on the hub's row runs whole and names the reason.
 // An empty seed list would run no test.
 func deriveDotnetScope(ctx context.Context, call scopeCall) (scope, error) {
-	var seeds []planparser.CSharpSeed
-	if call.form == scopeCard {
-		plan, cards, err := readCards(call.location, call.request.cards)
-		if err != nil {
-			return scope{}, err
-		}
-		var seeded bool
-		if seeds, seeded = planparser.CardCSharpSeeds(plan, cards); !seeded {
-			printLine(call.request.stderr, fmt.Sprintf("gate test: the scope falls back to whole: the plan's language %q seeds no C# targets from its cards", planLanguageName(plan)))
-			return scope{form: call.form, whole: true}, nil
-		}
+	seeds, whole, err := cardSeeds(call)
+	if err != nil {
+		return scope{}, err
+	}
+	if whole {
+		return scope{form: call.form, whole: true}, nil
 	}
 	return dotnetScope(ctx, call.cfg, call.location, call.root, call.request, call.form, seeds, call.green)
+}
+
+// cardSeeds returns the seeds a --card call's cards give the hub's row, and nil for a call of another form.
+// whole reports that the plan seeds nothing on the hub's row, so the call runs whole;
+// cardSeeds then prints that reason on the call's stderr.
+// An unknown card id, or a worktree with no plan, is returned as the error.
+func cardSeeds(call scopeCall) (seeds []planparser.Seed, whole bool, err error) {
+	if call.form != scopeCard {
+		return nil, false, nil
+	}
+	plan, cards, err := readCards(call.location, call.request.cards)
+	if err != nil {
+		return nil, false, err
+	}
+	hub := call.cfg.Language()
+	seeds, seeded := planparser.CardSeeds(plan, cards, hub)
+	if !seeded {
+		printLine(call.request.stderr, fmt.Sprintf("gate test: the scope falls back to whole: the plan's language %q seeds no targets of the %s row from its cards", planLanguageName(plan), hub.Name))
+		return nil, true, nil
+	}
+	return seeds, false, nil
 }
 
 // planLanguageName returns the name of the language row the plan resolves to,
@@ -113,23 +134,4 @@ func planLanguageName(plan *planparser.Plan) string {
 		return row.Name
 	}
 	return plan.Language
-}
-
-// derivePythonScope returns the scope over the pytest test files a change's imports, or a --card call's cards, reach.
-// A --card call whose plan's language seeds no Python targets runs whole and names the reason.
-// An empty seed list would run no test.
-func derivePythonScope(ctx context.Context, call scopeCall) (scope, error) {
-	var seeds []planparser.PythonSeed
-	if call.form == scopeCard {
-		plan, cards, err := readCards(call.location, call.request.cards)
-		if err != nil {
-			return scope{}, err
-		}
-		var seeded bool
-		if seeds, seeded = planparser.CardPythonSeeds(plan, cards); !seeded {
-			printLine(call.request.stderr, fmt.Sprintf("gate test: the scope falls back to whole: the plan's language %q seeds no Python targets from its cards", planLanguageName(plan)))
-			return scope{form: call.form, whole: true}, nil
-		}
-	}
-	return pythonScope(ctx, call.cfg, call.location, call.root, call.request, call.form, seeds, call.green)
 }

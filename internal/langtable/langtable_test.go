@@ -36,6 +36,10 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 			Scope: langtable.ScopePythonTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstPythonCheckout,
 			FarmLanguage: "python",
 		}},
+		{"typescript", langtable.Gate{
+			Scope: langtable.ScopeTypeScriptTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstNone,
+			FarmLanguage: "typescript",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -66,8 +70,8 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 		what      string
 		got, want []string
 	}{
-		{"shell guard extensions", shellGuard, []string{".go", ".mod", ".sum", ".cs", ".csproj", ".sln", ".props", ".targets", ".py"}},
-		{"build config base names", buildNames, []string{"go.mod", "go.sum", "go.work"}},
+		{"shell guard extensions", shellGuard, []string{".go", ".mod", ".sum", ".cs", ".csproj", ".sln", ".props", ".targets", ".py", ".ts", ".tsx", ".mts", ".cts"}},
+		{"build config base names", buildNames, []string{"go.mod", "go.sum", "go.work", "package.json", "package-lock.json", "tsconfig.json"}},
 		{"build config extensions", buildExtensions, []string{".csproj", ".sln", ".props", ".targets"}},
 		{"source extensions of go-packages", langtable.Shipped().SourceExtensionsOf(langtable.ScopeGoPackages), []string{".go"}},
 	}
@@ -76,7 +80,7 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 			t.Errorf("shipped %s mismatch (-want +got):\n%s", check.what, diff)
 		}
 	}
-	if got, want := langtable.Shipped().Names(), []string{"go", "none", "dotnet", "python"}; !cmp.Equal(got, want) {
+	if got, want := langtable.Shipped().Names(), []string{"go", "none", "dotnet", "python", "typescript"}; !cmp.Equal(got, want) {
 		t.Errorf("Shipped().Names() = %v; want %v", got, want)
 	}
 }
@@ -102,6 +106,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"dotnet", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterNone}},
 		{"csharp", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterNone}},
 		{"python", planFacts{"python", "python", langtable.PlanPython, langtable.FormatterNone}},
+		{"typescript", planFacts{"typescript", "", langtable.PlanNone, langtable.FormatterNone}},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().PlanRow(tt.language)
@@ -117,7 +122,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 	if row, ok := langtable.Shipped().PlanRow("rust"); ok {
 		t.Errorf("Shipped().PlanRow(\"rust\") = %q; want no row", row.Name)
 	}
-	if got, want := langtable.Shipped().PlanLanguages(), []string{"go", "none", "dotnet", "csharp", "python"}; !cmp.Equal(got, want) {
+	if got, want := langtable.Shipped().PlanLanguages(), []string{"go", "none", "dotnet", "csharp", "python", "typescript"}; !cmp.Equal(got, want) {
 		t.Errorf("Shipped().PlanLanguages() = %v; want %v", got, want)
 	}
 
@@ -140,6 +145,9 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"python file under a tests directory", "python", "tests/conftest.py", true},
 		{"python source file", "python", "src/app/calc.py", false},
 		{"a non-Python file with the test_ prefix", "python", "src/app/test_data.json", false},
+		{"typescript .test.ts suffix", "typescript", "src/math.test.ts", true},
+		{"typescript .spec.tsx suffix", "typescript", "src/view.spec.tsx", true},
+		{"typescript source file", "typescript", "src/math.ts", false},
 	}
 	for _, tt := range files {
 		row, _ := langtable.Shipped().PlanRow(tt.language)
@@ -170,7 +178,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	if got, want := langtable.Shipped().FarmLanguages(), []string{"go", "dotnet", "python"}; !cmp.Equal(got, want) {
+	if got, want := langtable.Shipped().FarmLanguages(), []string{"go", "dotnet", "python", "typescript"}; !cmp.Equal(got, want) {
 		t.Errorf("Shipped().FarmLanguages() = %v; want %v", got, want)
 	}
 	type farmFacts struct {
@@ -186,6 +194,7 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 		{"none", farmFacts{langtable.ToolchainGoEnv, []string{"go"}, langtable.DependenciesGoSum}},
 		{"dotnet", farmFacts{langtable.ToolchainDotnetSDK, []string{"dotnet"}, langtable.DependenciesNuGetLock}},
 		{"python", farmFacts{langtable.ToolchainUVPython, []string{"python3", "uv"}, langtable.DependenciesUVLock}},
+		{"typescript", farmFacts{langtable.ToolchainNodeDist, []string{"node", "npm"}, langtable.DependenciesNone}},
 	}
 	for _, tt := range tests {
 		row, _ := langtable.Shipped().Lookup(tt.row)
