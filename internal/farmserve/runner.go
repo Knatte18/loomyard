@@ -100,6 +100,7 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 // It starts with runShell and runLocale too, then takes the sent entries, and then the command's own.
 // The attempt's final override set then gives it these:
 // the run's settings, the settings of its language and of each extra toolchain's, the run marker and the run's slot.
+// The settings include those each language's dependency kind returns as it readies the run, before its first command.
 // It also appends those languages' flags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
 // A prebuild, which builds lym, runs only for a language that prebuilds.
 // A request that names a build key copies the tree into the run directory once its first command, the build, passed.
@@ -155,6 +156,17 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		pathDirs = append(pathDirs, filepath.Dir(extra.binary))
 		languageSettings = append(languageSettings, extra.lang.runSettings(opts.Home, temp, root, extra.binary)...)
 		goFlags = append(goFlags, extra.lang.goFlags()...)
+	}
+	prepared := []*language{lang}
+	for _, extra := range extras {
+		prepared = append(prepared, extra.lang)
+	}
+	for _, preparedLang := range prepared {
+		settings, err := preparedLang.prepareRun(temp, root)
+		if err != nil {
+			return farmwire.RunResult{}, fmt.Errorf("farmserve: prepare the run's %s dependencies: %w", preparedLang.name, err)
+		}
+		languageSettings = append(languageSettings, settings...)
 	}
 	baseEnv := []string{
 		"PATH=" + strings.Join(append(pathDirs, distroPath), string(filepath.ListSeparator)),

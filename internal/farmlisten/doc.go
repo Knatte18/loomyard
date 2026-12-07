@@ -92,6 +92,13 @@
 // A farm that holds a package for one CPython is sent it again for another.
 // A marker is judged for Linux, this machine's architecture and the worktree toolchain's CPython.
 // A reached package from git or a URL makes the read fail, as does one with no wheel whose tags fit the farm.
+// A TypeScript worktree names the registry tarballs of its package-lock.json, of lockfileVersion 2 or 3.
+// Those are the entries of its packages map installed below a node_modules directory, at any depth.
+// The root, the workspace packages, the links and the bundled packages are no such tarball.
+// Nor is an entry whose os, cpu or libc excludes the farm: Linux with glibc, on this machine's architecture.
+// An npm dependency's version carries its tarball's SHA-512, by which the farm's npm cache keeps it.
+// An entry with no https source, such as one from git or a file, makes the read fail.
+// So does an entry with no SHA-512 integrity.
 // LocalCause names why, and the call keeps the run on its own machine.
 // DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
 // They form the stream that opens the run's data, one stream per language.
@@ -102,6 +109,9 @@
 // For Python it fetches each fitting wheel this machine's wheel root lacks from the URL the lock names.
 // The wheel root is the uv-lock kind's directory of the fetch root the source names.
 // It checks each against the lock's SHA-256, and it writes the package's marker after its wheels.
+// For TypeScript it fetches each tarball the npm-lock kind's directory lacks from the URL the lock names.
+// It checks each against the lock's SHA-512.
+// A registry that refuses the fetch as unauthorized or forbidden fails it with an error naming the entry and the host.
 // A package travels whole, the files that mark it whole last, so a farm never fetches one from a feed.
 // A farm that speaks another protocol version is held but given no lease.
 // The output a client has not yet taken is buffered per run.

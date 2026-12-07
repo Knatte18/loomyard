@@ -1,0 +1,1 @@
+vitest-workspace.package-lock.json | npm install --package-lock-only --ignore-scripts --no-audit --no-fund | 2026-12-07 | npm 10.9.9, Node v22.23.5

@@ -190,6 +190,9 @@
 // This machine fetches a Python package's wheels and checks them against the lock's SHA-256.
 // It keeps them in the uv-lock kind's directory of the hub's fetch root, `fetched` in the farm directory.
 // Before it fetches it removes the fetch root's old place, `wheels` there, whose wheels it so fetches again once.
+// A TypeScript hub's request names the registry tarballs of its package-lock.json that an install on the farm takes.
+// This machine fetches a tarball the farm lacks into the npm-lock kind's directory of the fetch root.
+// It checks the tarball against the lock's SHA-512.
 // It also names those the worktree names in each other language of `gate.farm.toolchains`.
 // When this machine cannot read or send such a language's, the run goes without all of that language's, with a warning.
 // The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
@@ -199,6 +202,10 @@
 // A .NET project with no lock file and no assets file as new as itself keeps the tier local.
 // So does a Python hub's uv.lock that cannot be read, that is of a lock version other than 1,
 // or that reaches a package from git or a URL, or one with no wheel that fits the farm.
+// So does a TypeScript hub's package-lock.json that cannot be read or is of version 1,
+// or that takes an entry with no https registry source or no SHA-512 integrity.
+// A registry that refuses a tarball's fetch as unauthorized or forbidden runs the tier here.
+// Its line names the lock entry and the registry's host.
 // An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.
 // A request whose dependency list passes the farm's frame cap stays local.
 // Any other failure to send the run to the farm prints one line naming the cause and runs the tier on local slots.

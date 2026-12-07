@@ -67,6 +67,8 @@
 // For Python it is a wheel root, where WheelFile names a wheel in its flat wheel directory.
 // There WheelHeldFile names the marker that lists the wheels of a package version that fit one CPython.
 // A Python dependency's Version is the package's version and that CPython's tag, as WheelVersion forms it.
+// For npm it is an npm cache, where NPMContentFile names a tarball's file in the content directory by its SHA-512.
+// An npm dependency's Version is the package's version and that digest, as NPMTarballVersion forms it.
 // A grant also names the trees the farm's store of the caller's hub holds.
 // A RunRequest that names a base tree, the tree of the caller's commit, sends a pack next, of the length it names.
 // The pack holds the objects of that tree the store's trees do not reach, and the store keeps them.

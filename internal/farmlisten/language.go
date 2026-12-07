@@ -68,6 +68,7 @@ var hubDependencyKinds = map[langtable.DependencyKind]hubDependencies{
 	langtable.DependenciesGoSum:     goSumDependencies{},
 	langtable.DependenciesNuGetLock: nugetLockDependencies{},
 	langtable.DependenciesUVLock:    uvLockDependencies{},
+	langtable.DependenciesNPMLock:   npmLockDependencies{},
 }
 
 // hubLanguage is one farm language as the hub reads and sends its runs: its farm block and the code behind its kinds.

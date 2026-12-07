@@ -2,7 +2,7 @@
 // A farm language is a row of the server's own language table that owns a farm block.
 // The block holds what a row can say as data, and its toolchain kind and dependency kind hold the code.
 // A toolchain kind owns its caches in the RAM root and the settings it derives at run time.
-// A dependency kind owns its dependency cache, the settings that point a run at it and the walk of its items.
+// A dependency kind owns its dependency cache, its settings and preparation of a run, and the walk of its items.
 
 package farmserve
 
@@ -61,6 +61,7 @@ var serverDependencyKinds = map[langtable.DependencyKind]serverDependencies{
 	langtable.DependenciesGoSum:     goSumDependencies{},
 	langtable.DependenciesNuGetLock: nugetLockDependencies{},
 	langtable.DependenciesUVLock:    uvLockDependencies{},
+	langtable.DependenciesNPMLock:   npmLockDependencies{},
 }
 
 // language is one farm language: its farm block and the code behind its kinds.
@@ -137,6 +138,17 @@ func (l *language) cachePath(name string) string {
 // None of them points outside the run or the shared caches.
 func (l *language) runSettings(home, temp, root, toolchain string) []string {
 	return slices.Concat(l.toolchain.settings(temp, root, toolchain), l.dependencies.settings(root), l.farm.Settings(home, temp, root, toolchain))
+}
+
+// prepareRun readies a run of the language before its first command, as its dependency kind asks.
+// temp is the run's temp directory and root the RAM root.
+// It returns the entries the kind sets over every build and command of the run, none for a kind that prepares nothing.
+func (l *language) prepareRun(temp, root string) ([]string, error) {
+	preparer, ok := l.dependencies.(runPreparer)
+	if !ok {
+		return nil, nil
+	}
+	return preparer.prepareRun(temp, l.dependencyCache(root))
 }
 
 // goFlags returns what is appended to GOFLAGS of every build and command of a run; empty for none.
@@ -245,6 +257,14 @@ type usageMarker interface {
 	// markUsed records a use of the dependency whose files, by slash path below the dependency file root, are files.
 	// cache is the kind's dependency cache.
 	markUsed(cache string, files []string)
+}
+
+// runPreparer is a dependency kind that readies each run before its first command, in the run's own directories.
+// A kind whose settings alone point a run at its cache has none.
+type runPreparer interface {
+	// prepareRun readies the run whose temp directory is temp, given the kind's dependency cache at cache.
+	// It returns the entries it sets over every build and command of the run.
+	prepareRun(temp, cache string) ([]string, error)
 }
 
 // markHeldDependenciesUsed records a use of each dependency of wanted that missing does not name.

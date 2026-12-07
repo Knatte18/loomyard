@@ -237,6 +237,18 @@ So does one whose `uv.lock` is of another version than 1.
 So does a worktree whose install reaches a package from git or a URL.
 So does one whose install reaches a package with no wheel for the farm's CPython and architecture.
 The farm machine's glibc must be at least as new as the `manylinux` level of every wheel a run installs.
+A TypeScript run sends the registry tarballs of the worktree's `package-lock.json`, of `lockfileVersion` 2 or 3, that an install on the farm takes.
+Those are the entries installed below a `node_modules` directory at any depth, bar links, bundled packages,
+and packages whose `os`, `cpu` or `libc` excludes Linux with glibc on the hub's architecture.
+This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-512.
+It keeps them in `.lym/farm/fetched/npm-lock`, the `npm-lock` dependency kind's directory of the hub's fetch root.
+The farm keeps them in `deps/npm-lock` in its RAM root, as an npm cache's content directory, each tarball under its SHA-512.
+Each run gets its own npm cache in its temp directory, named by `npm_config_cache`, whose content directory links to the farm's.
+An offline `npm ci` there reads the tarballs by the integrity the lock names and writes nothing into the shared directory.
+A TypeScript tier stays on the hub's machine, naming why, for a worktree with no readable `package-lock.json` or one of version 1.
+So does a lock entry from git, a file or any other source than an `https` registry URL, and one with no SHA-512 integrity.
+So does a registry that refuses a tarball's fetch as unauthorized or forbidden, since the gate call fetches with no credentials;
+the line names the lock entry and the registry's host.
 [python-hub.md](python-hub.md) describes a Python hub's farm in full.
 The farm never fetches from a feed, so a private feed needs no credentials on the farm.
 A package the farm needs and the hub's folder lacks fails the gate call with a refusal that names it,

@@ -204,6 +204,7 @@ languages:
       version_pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
       program_path: bin/node
       # npm installs offline, keeps its logs in the run, and checks no audit, funding or newer npm.
+      # The npm-lock dependency kind gives each run its own npm cache, linked to the farm's tarballs.
       run_settings:
         - npm_config_offline=true
         - npm_config_audit=false
@@ -213,4 +214,4 @@ languages:
       go_flags: []
       prebuilds: false
       system_packages: []
-      dependencies: none
+      dependencies: npm-lock

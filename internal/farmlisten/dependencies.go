@@ -9,12 +9,16 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"maps"
+	"math/rand/v2"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -72,7 +76,9 @@ const globalPackagesPrefix = "global-packages:"
 // A Python worktree names the registry packages of its uv.lock that an install on the farm reaches.
 // That install runs on Linux, on this machine's architecture, with the CPython of the worktree's toolchain.
 // toolchain returns that toolchain, and one with no version names no package.
-// It returns an error for a uv.lock that the farm cannot be sent, as LocalCause names it.
+// A TypeScript worktree names the registry tarballs of its package-lock.json that an install on the farm takes.
+// That install runs on Linux with glibc, on this machine's architecture.
+// It returns an error for a uv.lock or package-lock.json that the farm cannot be sent, as LocalCause names it.
 func WorktreeDependencies(languages langtable.Table, language farmwire.Language, root string, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -86,6 +92,8 @@ func WorktreeDependencies(languages langtable.Table, language farmwire.Language,
 // language is a farm language of languages, and toolchain returns the worktree's toolchain.
 // A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
 // Nor can they when an install on the farm reaches a package from git or a URL, or one with no wheel that fits the farm.
+// A TypeScript worktree's cannot be sent when its package-lock.json cannot be read or is of another version than 2 or 3.
+// Nor can they when an install on the farm takes an entry with no https source or no SHA-512 integrity.
 func LocalCause(languages langtable.Table, language farmwire.Language, root string, toolchain ToolchainReader) string {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -351,6 +359,8 @@ type DependencySource struct {
 	// FetchRoot is this machine's fetch root, which keeps the dependencies fetched for a farm.
 	// A dependency kind keeps its fetched files in a directory of the root named after the kind.
 	FetchRoot string
+	// Client fetches the files a dependency kind fetches from the URLs a lock names; nil means http.DefaultClient.
+	Client *http.Client
 }
 
 // DependencyArchive is the tar stream of the dependency files a farm lacks, whose length is known before it is written.
@@ -367,6 +377,10 @@ type DependencyArchive struct {
 // A NuGet package travels with every file of its directory in the global packages folder.
 // A Python package travels as its wheels that fit the farm.
 // A wheel the wheel root lacks is fetched into it from the URL the uv.lock names, and checked against the lock's SHA-256.
+// An npm package travels as its tarball, at the path an npm cache's content directory keeps it under.
+// A tarball the npm-lock kind's directory lacks is fetched into it from the URL the package-lock.json names.
+// It is checked against the lock's SHA-512.
+// A registry that refuses that fetch as unauthorized or forbidden gets an error naming the lock entry and its host.
 // The files that mark a dependency whole travel last.
 // It returns an error naming the dependencies whose needed files the cache still lacks, or the command that failed.
 func (s DependencySource) Archive(ctx context.Context, missing []farmwire.Dependency) (*DependencyArchive, error) {
@@ -573,6 +587,91 @@ func dependencyNames(deps []farmwire.Dependency) string {
 		names[i] = dep.Name + "@" + dep.Version
 	}
 	return strings.Join(names, ", ")
+}
+
+// fileDigest is the digest a fetched file must have.
+// It holds its algorithm's name and hash, its hex value and the lock that names it.
+// The zero fileDigest checks nothing.
+type fileDigest struct {
+	algorithm string
+	newHash   func() hash.Hash
+	hex       string
+	lock      string
+}
+
+// fetchStatusError is a fetch that the server answered with a status other than 200 OK.
+type fetchStatusError struct {
+	status string
+	code   int
+}
+
+// Error implements error.
+func (e *fetchStatusError) Error() string {
+	return "the server answered " + e.status
+}
+
+// fetchFile fetches the URL source with client into the file target, which it writes whole or not at all.
+// A nil client is http.DefaultClient, and what names the file in its log line and errors.
+// It returns an error for a fetch that fails or a file whose digest is not digest's.
+// A server's status other than 200 OK is a *fetchStatusError in the error's chain.
+func fetchFile(ctx context.Context, client *http.Client, target, source, what string, digest fileDigest) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
+	if err != nil {
+		return fmt.Errorf("farmlisten: fetch %s: %w", what, err)
+	}
+	if client == nil {
+		client = http.DefaultClient
+	}
+	logger.Info("farmlisten: fetching a dependency file the farm lacks", "file", what, "url", source)
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("farmlisten: fetch %s from %s: %w", what, source, err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("farmlisten: fetch %s from %s: %w", what, source, &fetchStatusError{status: response.Status, code: response.StatusCode})
+	}
+	if err := writeWhole(target, response.Body, digest); err != nil {
+		return fmt.Errorf("farmlisten: fetch %s from %s: %w", what, source, err)
+	}
+	return nil
+}
+
+// writeWhole writes what source yields into the file target, under a temporary name it then renames into place.
+// Content whose digest is not digest's leaves no file.
+func writeWhole(target string, source io.Reader, digest fileDigest) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return fmt.Errorf("farmlisten: create the directory of %s: %w", target, err)
+	}
+	temporary := fmt.Sprintf("%s.part%d", target, rand.Uint64())
+	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return fmt.Errorf("farmlisten: create %s: %w", temporary, err)
+	}
+	writer := io.Writer(file)
+	var hasher hash.Hash
+	if digest.newHash != nil {
+		hasher = digest.newHash()
+		writer = io.MultiWriter(file, hasher)
+	}
+	_, copyErr := io.Copy(writer, source)
+	err = errors.Join(copyErr, file.Close())
+	if err == nil && hasher != nil {
+		if got := hex.EncodeToString(hasher.Sum(nil)); !strings.EqualFold(got, digest.hex) {
+			err = fmt.Errorf("farmlisten: %s has the %s %s, not the %s the worktree's %s names",
+				filepath.Base(target), digest.algorithm, got, digest.hex, digest.lock)
+		}
+	}
+	if err == nil {
+		err = os.Rename(temporary, target)
+	}
+	if err != nil {
+		if removeErr := os.Remove(temporary); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
+		return err
+	}
+	return nil
 }
 
 // isRegularFile reports whether path names a regular file, following a link.

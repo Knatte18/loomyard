@@ -5,12 +5,17 @@ package farmwire_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// sha512Hex is a SHA-512 digest in lower-case hex, whose first four digits are 0f1e.
+const sha512Hex = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0" +
+	"0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
 
 // TestLayoutOf_CoversEveryDependencyKind fails while a dependency kind the language table declares has no layout.
 func TestLayoutOf_CoversEveryDependencyKind(t *testing.T) {
@@ -54,6 +59,15 @@ func TestHeldFiles(t *testing.T) {
 		{"PythonANameWithASlash", langtable.DependenciesUVLock, farmwire.Dependency{Name: "../a", Version: "1.0/cp312"}, nil, false},
 		{"PythonNoCPythonTag", langtable.DependenciesUVLock, farmwire.Dependency{Name: "a", Version: "1.0"}, nil, false},
 		{"PythonACPythonTagOfAnotherForm", langtable.DependenciesUVLock, farmwire.Dependency{Name: "a", Version: "1.0/../x"}, nil, false},
+		{"NPMTheTarballLiesUnderItsDigest", langtable.DependenciesNPMLock,
+			farmwire.Dependency{Name: "@scope/a", Version: farmwire.NPMTarballVersion("1.0.0-beta.1", sha512Hex)},
+			[]string{"_cacache/content-v2/sha512/0f/1e/" + sha512Hex[4:]}, true},
+		{"NPMADigestInUpperCase", langtable.DependenciesNPMLock,
+			farmwire.Dependency{Name: "a", Version: "1.0.0/" + strings.ToUpper(sha512Hex)}, nil, false},
+		{"NPMAShortDigest", langtable.DependenciesNPMLock, farmwire.Dependency{Name: "a", Version: "1.0.0/" + sha512Hex[:64]}, nil, false},
+		{"NPMNoDigest", langtable.DependenciesNPMLock, farmwire.Dependency{Name: "a", Version: "1.0.0"}, nil, false},
+		{"NPMAVersionWithAParentStep", langtable.DependenciesNPMLock, farmwire.Dependency{Name: "a", Version: "../1/" + sha512Hex}, nil, false},
+		{"NPMNoName", langtable.DependenciesNPMLock, farmwire.Dependency{Version: "1.0.0/" + sha512Hex}, nil, false},
 		{"AKindThatKeepsNoDependency", langtable.DependenciesNone, farmwire.Dependency{Name: "a", Version: "1.0.0"}, nil, false},
 	}
 	for _, tt := range tests {
@@ -99,6 +113,11 @@ func TestIsDependencyFile(t *testing.T) {
 		{"PythonAMarkerWithNoCPythonTag", langtable.DependenciesUVLock, "held/cffi/2.0.0", false, false},
 		{"PythonASourceArchive", langtable.DependenciesUVLock, "wheels/cffi-2.0.0.tar.gz", false, false},
 		{"PythonAWheelBelowTheWheelDirectory", langtable.DependenciesUVLock, "wheels/sub/cffi-2.0.0-py3-none-any.whl", false, false},
+		{"NPMATarballIsItsOwnMarker", langtable.DependenciesNPMLock, "_cacache/content-v2/sha512/0f/1e/" + sha512Hex[4:], true, true},
+		{"NPMAnIndexEntry", langtable.DependenciesNPMLock, "_cacache/index-v5/0f/1e/" + sha512Hex[4:], false, false},
+		{"NPMADigestSplitOtherwise", langtable.DependenciesNPMLock, "_cacache/content-v2/sha512/0f1/e/" + sha512Hex[4:], false, false},
+		{"NPMAShortDigest", langtable.DependenciesNPMLock, "_cacache/content-v2/sha512/0f/1e/" + sha512Hex[4:64], false, false},
+		{"NPMAFileBelowATarball", langtable.DependenciesNPMLock, "_cacache/content-v2/sha512/0f/1e/" + sha512Hex[4:] + "/x", false, false},
 		{"AKindThatKeepsNoDependencyTakesNoFile", langtable.DependenciesNone, "example.com/m/@v/v1.0.0.zip", false, false},
 	}
 	for _, tt := range tests {

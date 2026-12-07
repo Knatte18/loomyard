@@ -10,12 +10,8 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,7 +26,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // uvLockName is the lock file uv writes at a project's root.
@@ -91,7 +86,7 @@ func (uvLockDependencies) archive(ctx context.Context, source DependencySource, 
 		if !ok {
 			return nil, fmt.Errorf("farmlisten: the worktree's %s names no package %s as %s that an install on the farm reaches", uvLockName, dep.Name, dep.Version)
 		}
-		marker, err := holdWheels(ctx, wheelRoot, pkg)
+		marker, err := holdWheels(ctx, source.Client, wheelRoot, pkg)
 		if err != nil {
 			return nil, err
 		}
@@ -461,9 +456,10 @@ func platformTagFits(platform, machine string) bool {
 	return linux && strings.HasSuffix(platform, "_"+machine)
 }
 
-// holdWheels makes the wheel root at cache hold pkg's wheels, fetching each it lacks, and returns pkg's marker.
+// holdWheels makes the wheel root at cache hold pkg's wheels and returns pkg's marker.
+// It fetches each wheel the root lacks with client.
 // The marker, written last, lists the wheels; a root whose marker and listed wheels are there already is left as it is.
-func holdWheels(ctx context.Context, cache string, pkg lockedPackage) (string, error) {
+func holdWheels(ctx context.Context, client *http.Client, cache string, pkg lockedPackage) (string, error) {
 	marker, ok := farmwire.WheelHeldFile(pkg.dependency())
 	if !ok {
 		return "", fmt.Errorf("farmlisten: the package %s %s names no file of a wheel root", pkg.name, pkg.version)
@@ -478,7 +474,7 @@ func holdWheels(ctx context.Context, cache string, pkg lockedPackage) (string, e
 		if isRegularFile(filepath.Join(cache, filepath.FromSlash(name))) {
 			continue
 		}
-		if err := fetchWheel(ctx, filepath.Join(cache, filepath.FromSlash(name)), wheel); err != nil {
+		if err := fetchWheel(ctx, client, filepath.Join(cache, filepath.FromSlash(name)), wheel); err != nil {
 			return "", err
 		}
 	}
@@ -486,56 +482,15 @@ func holdWheels(ctx context.Context, cache string, pkg lockedPackage) (string, e
 	if held, err := os.ReadFile(markerPath); err == nil && string(held) == listing.String() {
 		return marker, nil
 	}
-	if err := writeWhole(markerPath, strings.NewReader(listing.String()), ""); err != nil {
+	if err := writeWhole(markerPath, strings.NewReader(listing.String()), fileDigest{}); err != nil {
 		return "", err
 	}
 	return marker, nil
 }
 
-// fetchWheel fetches wheel from its URL into the file target, which it writes whole or not at all.
+// fetchWheel fetches wheel from its URL with client into the file target, which it writes whole or not at all.
 // It returns an error for a fetch that fails or a file whose SHA-256 is not the lock's.
-func fetchWheel(ctx context.Context, target string, wheel lockedWheel) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, wheel.url, nil)
-	if err != nil {
-		return fmt.Errorf("farmlisten: fetch the wheel %s: %w", wheel.name, err)
-	}
-	logger.Info("farmlisten: fetching a wheel the farm lacks", "wheel", wheel.name, "url", wheel.url)
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return fmt.Errorf("farmlisten: fetch the wheel %s from %s: %w", wheel.name, wheel.url, err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("farmlisten: fetch the wheel %s from %s: the server answered %s", wheel.name, wheel.url, response.Status)
-	}
-	return writeWhole(target, response.Body, wheel.sha256)
-}
-
-// writeWhole writes what source yields into the file target, under a temporary name it then renames into place.
-// A non-empty sha256 is the hex SHA-256 the content must have; content of another leaves no file.
-func writeWhole(target string, source io.Reader, sha256Hex string) error {
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return fmt.Errorf("farmlisten: create the directory of %s: %w", target, err)
-	}
-	temporary := fmt.Sprintf("%s.part%d", target, rand.Uint64())
-	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return fmt.Errorf("farmlisten: create %s: %w", temporary, err)
-	}
-	digest := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(file, digest), source)
-	err = errors.Join(copyErr, file.Close())
-	if got := hex.EncodeToString(digest.Sum(nil)); err == nil && sha256Hex != "" && !strings.EqualFold(got, sha256Hex) {
-		err = fmt.Errorf("farmlisten: %s has the SHA-256 %s, not the %s the worktree's %s names", filepath.Base(target), got, sha256Hex, uvLockName)
-	}
-	if err == nil {
-		err = os.Rename(temporary, target)
-	}
-	if err != nil {
-		if removeErr := os.Remove(temporary); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-			err = errors.Join(err, removeErr)
-		}
-		return err
-	}
-	return nil
+func fetchWheel(ctx context.Context, client *http.Client, target string, wheel lockedWheel) error {
+	digest := fileDigest{algorithm: "SHA-256", newHash: sha256.New, hex: wheel.sha256, lock: uvLockName}
+	return fetchFile(ctx, client, target, wheel.url, "the wheel "+wheel.name, digest)
 }

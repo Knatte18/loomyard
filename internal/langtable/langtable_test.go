@@ -194,7 +194,7 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 		{"none", farmFacts{langtable.ToolchainGoEnv, []string{"go"}, langtable.DependenciesGoSum}},
 		{"dotnet", farmFacts{langtable.ToolchainDotnetSDK, []string{"dotnet"}, langtable.DependenciesNuGetLock}},
 		{"python", farmFacts{langtable.ToolchainUVPython, []string{"python3", "uv"}, langtable.DependenciesUVLock}},
-		{"typescript", farmFacts{langtable.ToolchainNodeDist, []string{"node", "npm"}, langtable.DependenciesNone}},
+		{"typescript", farmFacts{langtable.ToolchainNodeDist, []string{"node", "npm"}, langtable.DependenciesNPMLock}},
 	}
 	for _, tt := range tests {
 		row, _ := langtable.Shipped().Lookup(tt.row)

@@ -156,7 +156,7 @@
 // It bounds how many it takes, so the result still fits in its one frame.
 // The toolchain kind also names the directories its program needs in a run's home, which every run's home holds:
 // .NET's is the runtime's shared-memory directory, which runtimes that start at once in a fresh home race to create.
-// The dependency kind owns the dependency cache, the settings that point a run at it and the walk of its items.
+// The dependency kind owns the dependency cache, its settings and preparation of a run, and the walk of its items.
 // Go's toolchain is a Go distribution with its go binary at `bin/go`.
 // Its version is a release as `go env GOVERSION` prints it.
 // Its caches are the build cache and the module cache, and its dependency cache is the module cache's download directory.
@@ -168,8 +168,11 @@
 // A marker lists the wheels of its package version that fit its CPython.
 // The node-dist toolchain is an official Node.js distribution with node at the row's program path, and npm beside it.
 // Its version is what `node --version` prints, such as v20.11.1, and it keeps no cache of its own.
+// The npm-lock dependency cache is an npm cache that holds a content directory alone.
+// There each package tarball lies under its SHA-512, where npm's cache reads it by the integrity a lock names.
+// The tarball is its own marker, and its modification time its last use.
 // A dependency kind that keeps its files in the dependency root keeps them in a directory named after the kind.
-// uv-lock's wheel root is such a directory.
+// uv-lock's wheel root and npm-lock's npm cache are such directories.
 // The server's start sweeps away a cache directory no kind names any more, such as the wheel root's old place.
 // Each language's toolchains sit in a toolchain directory of its own, a version per directory,
 // and the toolchain parent holds those directories.
@@ -321,6 +324,10 @@
 // A Python run's settings make uv offline, with the run's interpreter and its cache in the run's temp directory.
 // The uv-lock kind's settings name the wheel root's wheel directory as uv's find-links directory.
 // An install so takes its wheels from there alone.
+// A dependency kind may ready a run before its first command, in the run's own directories, and set entries of its own.
+// The npm-lock kind makes the run's own npm cache in the run's temp directory and names it as npm_config_cache.
+// That cache's content directory is a link to the farm's.
+// An offline npm install so reads the farm's tarballs and writes its index and temporary files in the run alone.
 // The override set removes the session bus variables, which a sent entry could still carry.
 // A command that sees one starts in a scope of that bus, which the farm has none of.
 // The override set removes GOTMPDIR too, so a sent one cannot point a run's temp files outside the run.

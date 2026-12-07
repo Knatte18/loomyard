@@ -131,10 +131,13 @@ const (
 	// DependenciesUVLock names the registry packages of the worktree's uv.lock that an install on a farm reaches.
 	// A farm keeps their wheels in a flat wheel directory.
 	DependenciesUVLock
+	// DependenciesNPMLock names the registry tarballs of the worktree's package-lock.json that an install on a farm takes.
+	// A farm keeps them by digest in an npm cache's content directory, which each run's own npm cache links to.
+	DependenciesNPMLock
 )
 
 // dependencyKindNames are the dependency kinds' names in the table file, indexed by kind.
-var dependencyKindNames = []string{"none", "go-sum", "nuget-lock", "uv-lock"}
+var dependencyKindNames = []string{"none", "go-sum", "nuget-lock", "uv-lock", "npm-lock"}
 
 // PlanKind names the plan-language code a language's plans turn on:
 // its plan checks, beside the checks every glyph alphabet shares, and the card-target seeding a test scoper reads.

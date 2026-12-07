@@ -243,6 +243,10 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 				pythonWheels + "/held/cffi/2.0.0/cp312":             {itemHeldParts, int64(len(wheelListing)) + 30},
 				pythonWheels + "/wheels/stray-1.0-py3-none-any.whl": {itemFile, 3},
 			}},
+		{"TypeScriptKeepsEachTarballAsOneItem", mustLanguage(t, "typescript"),
+			map[string]int{tarballFile: 7},
+			nil,
+			map[string]item{tarballFile: {itemFile, 7}}},
 		{"GoKeepsEachDownloadedFileAnItemAndAnExtractedModuleOne", mustLanguage(t, "go"),
 			map[string]int{
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.mod": 10,

@@ -29,6 +29,7 @@ var literalExemptions = []scankit.Entry{
 	{Key: "internal/gatecli/cardtiers.go", Why: "the card tag tiers of the go-packages scope kind"},
 	{Key: "internal/gatecli/only.go", Why: "the //lym:only markers of the go gate extras kind"},
 	{Key: "internal/farmlisten/dependencies.go", Why: "the go-sum and nuget-lock dependency kinds"},
+	{Key: "internal/farmlisten/npmlock.go", Why: "the npm-lock dependency kind"},
 	{Key: "internal/farmwire/dependency.go", Why: "the dependency kind registry"},
 	{Key: "internal/planparser/exportname.go", Why: "the Go unit read of the go plan kind"},
 	{Key: "internal/planparser/targetdirs.go", Why: "the Go target directory reads of the go plan kind"},

@@ -29,11 +29,12 @@ type Toolchain struct {
 }
 
 // Dependency is one version of a library a run's builds may need from the farm's dependency cache:
-// a Go module, a NuGet package or a Python package.
+// a Go module, a NuGet package, a Python package or an npm package.
 type Dependency struct {
 	Name string `json:"name"`
 	// Version is the dependency's version.
 	// A Python package's is the version and the CPython tag its wheels fit, as WheelVersion forms it.
+	// An npm package's is the version and its tarball's SHA-512, as NPMTarballVersion forms it.
 	Version string `json:"version"`
 	// MetadataOnly says the run needs the version's metadata alone, as a go.sum line of a Go module's go.mod names it.
 	MetadataOnly bool `json:"metadata_only"`
@@ -51,7 +52,7 @@ func (d Dependency) LanguageIn(run Language) Language {
 
 // The dependency file root of a dependency kind is the directory its dependency files lie below.
 // Both ends name its files by the same slash paths.
-// It is a Go module cache's download directory, a NuGet global packages folder or a Python wheel root.
+// It is a Go module cache's download directory, a NuGet global packages folder, a Python wheel root or an npm cache.
 
 // DependencyLayout is how one dependency kind's file root lays out a dependency's files.
 type DependencyLayout struct {
@@ -70,6 +71,8 @@ var dependencyLayouts = map[langtable.DependencyKind]DependencyLayout{
 	langtable.DependenciesGoSum:     {heldFiles: moduleHeldFiles, isFile: IsModuleFile, isMarker: never},
 	langtable.DependenciesNuGetLock: {heldFiles: packageHeldFiles, isFile: IsNuGetPackageFile, isMarker: isNuGetMarker},
 	langtable.DependenciesUVLock:    {heldFiles: wheelHeldFiles, isFile: isWheelRootFile, isMarker: isWheelHeldMarker},
+	// A tarball is written whole under its digest, so its content file is its own marker.
+	langtable.DependenciesNPMLock: {heldFiles: npmHeldFiles, isFile: isNPMContentFile, isMarker: isNPMContentFile},
 }
 
 // LayoutOf returns the layout of the dependency kind kind, which both ends of a farm run read.
@@ -336,4 +339,57 @@ func isWheelHeldMarker(name string) bool {
 	}
 	marker, ok := WheelHeldFile(Dependency{Name: parts[1], Version: WheelVersion(parts[2], parts[3])})
 	return ok && marker == name
+}
+
+// An npm cache keeps each package tarball in its content directory under the tarball's SHA-512 alone.
+// npm's cache library cacache lays it out as `sha512/<hex 0-2>/<hex 2-4>/<rest of hex>`.
+// npm reads a locked tarball from there by the integrity its lock names, with no index entry.
+const (
+	// NPMContentDir is the slash path of the content directory under an npm cache.
+	NPMContentDir = "_cacache/content-v2"
+	// npmDigestDir is the directory of the content directory that holds the files named by their SHA-512.
+	npmDigestDir = "sha512"
+)
+
+// npmVersionPattern is the form of an npm package version as a package-lock.json spells it.
+var npmVersionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+-]*$`)
+
+// sha512HexPattern is the form of a SHA-512 digest in lower-case hex.
+var sha512HexPattern = regexp.MustCompile(`^[0-9a-f]{128}$`)
+
+// NPMTarballVersion returns the Version of the npm dependency that names one locked tarball:
+// the package's version and the tarball's SHA-512 in lower-case hex.
+// npm's cache finds a tarball by its digest alone, so the digest names the file a cache holds.
+func NPMTarballVersion(version, sha512Hex string) string {
+	return version + "/" + sha512Hex
+}
+
+// NPMContentFile returns the slash path, under an npm cache, of the tarball of the npm dependency dep.
+// The dep's Version is as NPMTarballVersion forms it.
+// It reports false for a dep with no name, or a version or digest of another form.
+func NPMContentFile(dep Dependency) (string, bool) {
+	version, digest, found := strings.Cut(dep.Version, "/")
+	if dep.Name == "" || !found || !npmVersionPattern.MatchString(version) || !sha512HexPattern.MatchString(digest) {
+		return "", false
+	}
+	return NPMContentDir + "/" + npmDigestDir + "/" + digest[:2] + "/" + digest[2:4] + "/" + digest[4:], true
+}
+
+// npmHeldFiles returns the tarball of the npm dependency dep, below an npm cache.
+func npmHeldFiles(dep Dependency) ([]string, bool) {
+	file, ok := NPMContentFile(dep)
+	if !ok {
+		return nil, false
+	}
+	return []string{file}, true
+}
+
+// isNPMContentFile reports whether the slash path name is a tarball's file of an npm cache's content directory.
+func isNPMContentFile(name string) bool {
+	rest, ok := strings.CutPrefix(name, NPMContentDir+"/"+npmDigestDir+"/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return len(parts) == 3 && len(parts[0]) == 2 && len(parts[1]) == 2 && sha512HexPattern.MatchString(strings.Join(parts, ""))
 }

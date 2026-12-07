@@ -428,7 +428,7 @@ const FarmNuGetPackagesDirName = "nugetpackages"
 
 // FarmDependencyRootName is the directory under the farm's RAM root that keeps the dependencies every run shares.
 // A dependency kind that keeps its files there keeps them in a directory of its own, named after the kind.
-// The kind's settings point a run at that directory.
+// The kind's settings, or its preparation of each run, point a run at that directory.
 const FarmDependencyRootName = "deps"
 
 // FarmFetchRootName is the directory under the farm directory that keeps the dependencies fetched for the farm.

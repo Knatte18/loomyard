@@ -1,9 +1,23 @@
 // export_test.go exposes to the external tests the rules that send a farm a toolchain distribution.
 // It also exposes the stream the farm is sent and the parser of the toolchain listing.
 // It exposes the read of a uv-managed CPython and the read of a uv.lock for a farm target too.
-// It exposes the read of an official Node.js distribution's root too.
+// It exposes the read of an official Node.js distribution's root and of a package-lock.json too.
 
 package farmlisten
+
+// NPMLockTarballs returns the tarballs, as `name@version`, that an install on a farm of the architecture arch takes.
+// arch is named as Node's process.arch names it, and the tarballs are those of the package-lock.json at root.
+func NPMLockTarballs(root, arch string) ([]string, error) {
+	tarballs, err := readLockedTarballs(root, arch)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(tarballs))
+	for i, tarball := range tarballs {
+		names[i] = tarball.name + "@" + tarball.version
+	}
+	return names, nil
+}
 
 var (
 	SendsToolchain     = sendsToolchain

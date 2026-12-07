@@ -21,6 +21,16 @@ import (
 // uvLockDir is the uv-lock kind's wheel root, by slash path below the RAM root.
 const uvLockDir = lymdirs.FarmDependencyRootName + "/uv-lock"
 
+// npmLockDir is the npm-lock kind's shared npm cache, by slash path below the RAM root.
+const npmLockDir = lymdirs.FarmDependencyRootName + "/npm-lock"
+
+// tarballDigest is a SHA-512 digest in lower-case hex, whose first four digits are 0f1e.
+const tarballDigest = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0" +
+	"0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+
+// tarballFile is the content file of the tarball whose digest is tarballDigest, by slash path below the RAM root.
+var tarballFile = npmLockDir + "/_cacache/content-v2/sha512/0f/1e/" + tarballDigest[4:]
+
 // mustLanguage returns the served language named name, and fails the test for one the farm does not run.
 func mustLanguage(t *testing.T, name farmwire.Language) *language {
 	t.Helper()
@@ -108,6 +118,11 @@ func TestMissingDependencies(t *testing.T) {
 		{"APythonPackageWithItsWheelsAndNoMarkerIsMissing", "python",
 			[]string{uvLockDir + "/wheels/cffi-2.0.0-py3-none-any.whl"},
 			[]farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp312"}}, []farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp312"}}},
+		{"AnNPMTarballWithItsContentFileIsHeld", "typescript", []string{tarballFile},
+			[]farmwire.Dependency{{Name: "lodash", Version: "4.17.21/" + tarballDigest}}, nil},
+		{"AnNPMTarballOfAnotherDigestIsMissing", "typescript", []string{tarballFile},
+			[]farmwire.Dependency{{Name: "lodash", Version: "4.17.21/" + strings.Repeat("a", 128)}},
+			[]farmwire.Dependency{{Name: "lodash", Version: "4.17.21/" + strings.Repeat("a", 128)}}},
 		{"EveryDependencyOfALanguageTheFarmDoesNotRunIsMissing", "cobol", []string{goDownloads + "v1.0.0.mod"},
 			[]farmwire.Dependency{module, nugetPackage}, []farmwire.Dependency{module, nugetPackage}},
 		{"ADependencyThatNamesItsLanguageIsLookedUpInThatLanguagesCache", farmwire.LanguageGo,
@@ -140,27 +155,42 @@ func TestMissingDependencies(t *testing.T) {
 func TestMarkHeldDependenciesUsed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const marker = uvLockDir + "/held/cffi/2.0.0/cp312"
-	const otherMarker = uvLockDir + "/held/six/1.0.0/cp312"
-	old := time.Unix(60, 0)
-	root := t.TempDir()
-	for _, name := range []string{marker, otherMarker} {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		mustDo(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		mustDo(t, os.WriteFile(path, []byte("x"), 0o644))
-		mustDo(t, os.Chtimes(path, old, old))
+	otherDigest := strings.Repeat("a", 128)
+	tests := []struct {
+		name     string
+		language farmwire.Language
+		// heldFile and missingFile are the marker files, by slash path below the RAM root, of held and missing.
+		heldFile, missingFile string
+		held, missing         farmwire.Dependency
+	}{
+		{"APythonPackagesMarker", "python", uvLockDir + "/held/cffi/2.0.0/cp312", uvLockDir + "/held/six/1.0.0/cp312",
+			farmwire.Dependency{Name: "cffi", Version: "2.0.0/cp312"}, farmwire.Dependency{Name: "six", Version: "1.0.0/cp312"}},
+		{"AnNPMTarball", "typescript", tarballFile, npmLockDir + "/_cacache/content-v2/sha512/aa/aa/" + otherDigest[4:],
+			farmwire.Dependency{Name: "lodash", Version: "4.17.21/" + tarballDigest},
+			farmwire.Dependency{Name: "six", Version: "1.0.0/" + otherDigest}},
 	}
-	held := farmwire.Dependency{Name: "cffi", Version: "2.0.0/cp312"}
-	missing := farmwire.Dependency{Name: "six", Version: "1.0.0/cp312"}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			old := time.Unix(60, 0)
+			root := t.TempDir()
+			for _, name := range []string{tt.heldFile, tt.missingFile} {
+				path := filepath.Join(root, filepath.FromSlash(name))
+				mustDo(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				mustDo(t, os.WriteFile(path, []byte("x"), 0o644))
+				mustDo(t, os.Chtimes(path, old, old))
+			}
 
-	markHeldDependenciesUsed("python", root, []farmwire.Dependency{held, missing}, []farmwire.Dependency{missing})
+			markHeldDependenciesUsed(tt.language, root, []farmwire.Dependency{tt.held, tt.missing}, []farmwire.Dependency{tt.missing})
 
-	for name, wantUsed := range map[string]bool{marker: true, otherMarker: false} {
-		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
-		mustDo(t, err)
-		if used := info.ModTime().After(old); used != wantUsed {
-			t.Errorf("modification time of %s advanced = %v; want %v", name, used, wantUsed)
-		}
+			for name, wantUsed := range map[string]bool{tt.heldFile: true, tt.missingFile: false} {
+				info, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
+				mustDo(t, err)
+				if used := info.ModTime().After(old); used != wantUsed {
+					t.Errorf("modification time of %s advanced = %v; want %v", name, used, wantUsed)
+				}
+			}
+		})
 	}
 }
 
