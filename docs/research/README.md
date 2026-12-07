@@ -339,6 +339,8 @@ and leaves the rest of the report as it was.
   Outcome: lym's Claude engine was built to pass the prompt as an argument read from a file and to take the `shortcuts` footer as a ready marker (`ecb89ed63`).
 - [reed-hooks-exploration.md](reed/reed-hooks-exploration.md) — Claude Code hooks and `claude agents --json`.
   Outcome: lym runs each agent as its own `claude` in a pane with `--session-id` and a `Stop` hook, not under the native supervisor; it denied the Agent tool (`ecb89ed63`) until that deny was lifted (`1ceaa0275`).
+- [tmux-control-mode-probe](reed/tmux-control-mode-probe/report.md) — which tmux reads lym makes on timers, what they cost a hub server against one tmux control-mode client, measured with [its test](reed/tmux-control-mode-probe/probe_linux_test.go), and how far psmux supports control mode.
+  Outcome: open; nothing has yet acted on the study.
 
 ## retro — audits of landed runs
 
