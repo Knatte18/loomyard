@@ -55,8 +55,12 @@
 // On Linux the shell therefore also runs in a transient scope of its own, through `proc.RunScopedVia`.
 // The scope's `cpu.weight` is 1 against the default of 100,
 // so a program in another cgroup wins the CPU over the run.
-// On Unix every shell command opens with `ulimit -S -c 0`.
-// So no process such a shell starts writes a core dump by default.
+// On Unix the verb lowers its own soft core file size limit before it starts a shell.
+// The new limit is 1 byte, or the hard limit when that is lower.
+// The shell and every process it starts inherit that limit.
+// At 1 byte the kernel aborts a core dump before it starts a helper such as systemd-coredump;
+// a limit of 0 does not stop that helper.
+// So under the 1-byte limit no process such a shell starts leaves a core dump or wakes a crash handler.
 // The hard limit stays as it was, and a child may raise its own soft limit up to it.
 // Bound: a process that leaves its process group before the priority is lowered keeps its own.
 //

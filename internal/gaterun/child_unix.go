@@ -19,20 +19,37 @@ import (
 // so its processes yield the CPU to the default-priority processes of their own cgroup.
 const childNiceness = 10
 
-// coreDumpsOffPrelude opens every tier's and build's shell command.
-// It sets the shell's soft core file size limit to 0, which every process the shell starts inherits,
-// so a test that ends a child with a core-dumping signal on purpose writes no core dump.
-// The hard limit stays as it was.
-// A process without CAP_SYS_RESOURCE in the initial user namespace may not raise the hard limit,
-// but it may raise its soft limit up to the hard one.
-// The farm server does so to set both limits to 1, and ends at start under a hard limit below 1.
-const coreDumpsOffPrelude = "ulimit -S -c 0; "
+// coreDumpAbortLimit is the soft core file size limit, in bytes, a tier's or the build's shell starts under.
+// The kernel ignores a limit of 0 for a core dump piped to a helper such as systemd-coredump.
+// That helper then still logs the crash and hands it to the desktop's crash handler.
+// At a limit of exactly 1 byte the kernel aborts the dump before it starts any helper.
+// A shell's ulimit counts in blocks of 512 bytes, so only this process can set that limit.
+const coreDumpAbortLimit = 1
 
 // NewShellChild returns the command that runs command through the platform shell under ctx.
-// The shell command opens with coreDumpsOffPrelude.
+// It first lowers this process's soft core file size limit to coreDumpAbortLimit, which the shell inherits.
+// Every process the shell starts inherits it too,
+// so a test that ends a child with a core-dumping signal on purpose leaves no core dump and wakes no crash handler.
 func NewShellChild(ctx context.Context, command string) *exec.Cmd {
+	limitCoreDumps()
 	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
-	return exec.CommandContext(ctx, shellName, shellFlag, coreDumpsOffPrelude+command)
+	return exec.CommandContext(ctx, shellName, shellFlag, command)
+}
+
+// limitCoreDumps sets this process's soft core file size limit to coreDumpAbortLimit, or to its hard limit when lower.
+// The setting holds for the whole process and every process it starts afterwards.
+// The hard limit stays as it was, so a child may still raise its own soft limit up to it.
+// A failure is logged and leaves the limit as it was, since a core dump costs a crash handler's time and judges no code.
+func limitCoreDumps() {
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+		logger.Debug("gate test: could not read the core file size limit", "cause", err)
+		return
+	}
+	limit.Cur = min(coreDumpAbortLimit, limit.Max)
+	if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+		logger.Debug("gate test: could not lower the core file size limit", "limit", limit.Cur, "cause", err)
+	}
 }
 
 // startInLowPriorityClass does nothing on Unix, where a process group's priority is lowered once it runs.

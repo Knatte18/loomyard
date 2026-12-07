@@ -1,5 +1,5 @@
 // report.go implements `lym gate report`, the read-only totals of this machine's tier run records.
-// It totals them per slug, gate key and the machine the tiers ran on.
+// It totals them per slug, gate key and the machine the tiers ran on, and gives each gate call's test counts.
 // It also tallies the row gate fixers the runs of those slugs kept.
 
 package gatecli
@@ -45,9 +45,10 @@ A partly carried tier ran only what no earlier pass covered; it counts in partly
 The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
 A record written after its call was cancelled counts apart, in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds, and adds nothing to the other totals, the build step's included.
 A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
-After the rows, droppable_exemptions lists each package whose gate.package_budget_exempt entry can go: a finalize call over the whole tree measured it within gate.package_budget_sec, and the list gives the newest such time.
+After the rows, calls gives each gate call's slug, gate key, start and test counts by call_id, oldest first.
+droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec, with the newest such time.
 Inside a hub, fixers lists one row per slug of the rows and run row, such as Darn-Write, whose gate fixers that slug's runs kept.
-A fixer row holds the episodes, how many replied, how many ended without a reply with the timeouts and interruptions among them, how many the gate then passed over or handed back to the writer, and the summed spawn-to-end time in seconds over the timed episodes.
+A fixer row holds the episodes, the replies, the ends without a reply with their timeouts and interruptions, the passes over and hand-backs to the writer, and the summed spawn-to-end seconds of the timed episodes.
 fixer_findings lists each fixer records file that does not decode and each fixer directory that names no run row.
 --slug keeps one slug's records, and --since YYYY-MM-DD drops the records started, and the fixers spawned, before that day.
 It takes no slot and changes nothing.`,
@@ -214,12 +215,23 @@ func recordLabel(record gateslot.RunRecord) string {
 // A row also carries the summed slot wait and wall time in seconds.
 // It carries the build step's runs and seconds and the records of cancelled calls too, each counted apart;
 // when a record holds a launch list, the row adds the launch time and its share of the packages' summed time.
-// After the rows, droppable_exemptions lists each package whose exemption a kept record noticed can go.
+// After the rows, calls lists the test counts of each gate call whose id a kept tier run record carries.
+// It is sorted by the call's earliest record start and then by id.
+// A tier run counts toward it where it counts toward a row's tier runs, carried or partly carried tiers.
+// A rerun that counts so replaces its first attempt in the call, while the row counts both.
+// droppable_exemptions lists each package whose exemption a kept record noticed can go.
 // It is sorted by package, with each one's newest such measurement.
 // fixers and fixer_findings carry fixers' tallies and findings as they are.
 func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time, caller string, fixers fixerSection) int {
 	var groups []*reportGroup
+	calls := map[string]*callCounts{}
 	droppable := map[string]droppableExemption{}
+	rerun := map[callRun]bool{}
+	for _, record := range records {
+		if record.Rerun && !record.Abandoned && record.Outcome != gateslot.OutcomeNoVerdict && !record.Build {
+			rerun[callRunOf(record)] = true
+		}
+	}
 	for _, record := range records {
 		if !reportKeeps(record, slug, since) {
 			continue
@@ -271,6 +283,23 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 			group.launchSeconds += launch.LaunchSeconds
 			group.packageSeconds += launch.ElapsedSeconds
 		}
+		if record.CallID != "" {
+			call, seen := calls[record.CallID]
+			if !seen {
+				call = &callCounts{slug: record.Slug, label: label, start: record.Start}
+				calls[record.CallID] = call
+			}
+			if record.Start.Before(call.start) {
+				call.start = record.Start
+			}
+			// A replaced first attempt still dates the call.
+			if record.Rerun || !rerun[callRunOf(record)] {
+				call.discovered += record.Discovered
+				call.passed += record.Passed
+				call.failed += record.Failed
+				call.skipped += record.Skipped
+			}
+		}
 	}
 	sort.SliceStable(groups, func(i, j int) bool {
 		if groups[i].slug != groups[j].slug {
@@ -300,6 +329,20 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		}
 		rows[i] = row
 	}
+	callIDs := slices.SortedFunc(maps.Keys(calls), func(a, b string) int {
+		if order := calls[a].start.Compare(calls[b].start); order != 0 {
+			return order
+		}
+		return strings.Compare(a, b)
+	})
+	callRows := make([]map[string]any, len(callIDs))
+	for i, id := range callIDs {
+		call := calls[id]
+		callRows[i] = map[string]any{
+			"call_id": id, "slug": call.slug, "gate_key": call.label, "start": call.start.Format(time.RFC3339),
+			"discovered": call.discovered, "passed": call.passed, "failed": call.failed, "skipped": call.skipped,
+		}
+	}
 	exemptions := make([]map[string]any, 0, len(droppable))
 	for _, pkg := range slices.Sorted(maps.Keys(droppable)) {
 		kept := droppable[pkg]
@@ -309,9 +352,32 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		})
 	}
 	return output.Ok(out, map[string]any{
-		"rows": rows, "droppable_exemptions": exemptions,
+		"rows": rows, "calls": callRows, "droppable_exemptions": exemptions,
 		"fixers": fixers.tallies, "fixer_findings": fixers.findings,
 	})
+}
+
+// callRun identifies one run of a tier within a gate call, which its first attempt and its rerun share.
+// A call can run one tier twice over, such as whole and as a guard step, so the tier number alone does not identify it.
+type callRun struct {
+	callID    string
+	tier      int
+	guardStep bool
+	scopeForm string
+}
+
+// callRunOf returns the run of record's call that record is an attempt of.
+func callRunOf(record gateslot.RunRecord) callRun {
+	return callRun{callID: record.CallID, tier: record.Tier, guardStep: record.GuardStep, scopeForm: record.ScopeForm}
+}
+
+// callCounts is the running test counts of one gate call's tier runs.
+// A gate call runs under one slug and one gate key, which label holds as a row's gate key does.
+// start is the earliest start among the call's tier run records, a replaced first attempt's included.
+type callCounts struct {
+	slug, label                         string
+	start                               time.Time
+	discovered, passed, failed, skipped int
 }
 
 // droppableExemption is the newest measurement of an exempt package that ran within the default budget.

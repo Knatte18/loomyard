@@ -278,12 +278,15 @@ func TestRunTierKillsWhatLeftTheProcessGroup(t *testing.T) {
 // The row for the default is therefore skipped in a process already at that value or higher.
 // The command waits until its shell holds that value, which is set after the shell starts,
 // so a shell left at another value runs into its timeout.
-// A child of the shell holds a soft core limit of 0 and this process's own hard core limit.
-// The prelude is also read off the shell's command line:
-// a process that already runs under a zero soft limit hands it on, which hides the prelude's own effect.
+// A child of the shell holds a soft core limit of 1 byte, at which the kernel starts no core dump helper,
+// and this process's own hard core limit.
+// The limit is read from the kernel's own table, since a shell's ulimit rounds it down to 0 blocks of 512 bytes.
+// Each row first lowers this process's soft core limit to 0,
+// so a limit the process already held, or one an earlier row's shell set, never satisfies it.
+// The test and its rows run alone, since the limit is process-wide:
+// a crashing child that another test starts meanwhile would inherit 0, at which a piped core dump still runs its helper.
 func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 
 	out, err := exec.Command("ps", "-o", "nice=", "-p", strconv.Itoa(os.Getpid())).Output()
 	if err != nil {
@@ -305,10 +308,15 @@ func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
 	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &coreLimit); err != nil {
 		t.Fatalf("read this process's core file size limit: %v", err)
 	}
-	// A POSIX shell's ulimit prints a limit in blocks of 512 bytes, and an infinite one, all bits set, as "unlimited".
-	wantHardCoreLimit := "unlimited"
+	t.Cleanup(func() {
+		if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &coreLimit); err != nil {
+			t.Errorf("restore this process's core file size limit: %v", err)
+		}
+	})
+	// The kernel's table gives a limit in bytes, and an infinite one, all bits set, as "unlimited".
+	wantCoreLimits := "1 unlimited"
 	if coreLimit.Max != ^uint64(0) {
-		wantHardCoreLimit = strconv.FormatUint(coreLimit.Max/512, 10)
+		wantCoreLimits = fmt.Sprintf("%d %d", min(1, coreLimit.Max), coreLimit.Max)
 	}
 
 	tierShell := func(t *testing.T, dir, command string, request testRequest) {
@@ -342,23 +350,22 @@ func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 			if own >= tt.want {
 				t.Skipf("this process already runs at nice %d, so an inherited value would satisfy %d", own, tt.want)
 			}
+			if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &syscall.Rlimit{Cur: 0, Max: coreLimit.Max}); err != nil {
+				t.Fatalf("lower this process's soft core file size limit to 0: %v", err)
+			}
 			dir := t.TempDir()
-			argsFile, nicenessFile, coreFile := filepath.Join(dir, "args"), filepath.Join(dir, "niceness"), filepath.Join(dir, "core")
-			command := fmt.Sprintf(`until [ $(ps -o nice= -p $$) -eq %d ]; do sleep 0.01; done; ps -o args= -p $$ > "%s"; sh -c 'ps -o nice= -p $$' > "%s"; `+
-				`sh -c 'echo "$(ulimit -S -c) $(ulimit -H -c)"' > "%s"; true`, tt.want, argsFile, nicenessFile, coreFile)
+			nicenessFile, coreFile := filepath.Join(dir, "niceness"), filepath.Join(dir, "core")
+			command := fmt.Sprintf(`until [ $(ps -o nice= -p $$) -eq %d ]; do sleep 0.01; done; sh -c 'ps -o nice= -p $$' > "%s"; `+
+				`awk '/^Max core file size/ { print $5, $6 }' /proc/self/limits > "%s"; true`, tt.want, nicenessFile, coreFile)
 			request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay, niceness: tt.niceness}
 
 			tt.run(t, dir, command, request)
 
-			if got := strings.Join(linesOf(t, argsFile), "\n"); !strings.Contains(got, " -c ulimit -S -c 0; until ") {
-				t.Errorf("the shell's command line = %q; want its command to open with \"ulimit -S -c 0; \"", got)
-			}
-			if got, want := strings.TrimSpace(strings.Join(linesOf(t, coreFile), "\n")), "0 "+wantHardCoreLimit; got != want {
-				t.Errorf("the soft and hard core limits of a child of the shell = %q; want %q", got, want)
+			if got := strings.TrimSpace(strings.Join(linesOf(t, coreFile), "\n")); got != wantCoreLimits {
+				t.Errorf("the soft and hard core limits of a child of the shell = %q; want %q", got, wantCoreLimits)
 			}
 			if got := strings.TrimSpace(strings.Join(linesOf(t, nicenessFile), "\n")); got != strconv.Itoa(tt.want) {
 				t.Errorf("the nice value of a child of the shell = %q; want %d", got, tt.want)

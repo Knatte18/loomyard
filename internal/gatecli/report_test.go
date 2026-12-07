@@ -27,29 +27,38 @@ func TestGateReport(t *testing.T) {
 	at := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	records := []gateslot.RunRecord{
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(2 * time.Second), WallSec: 10,
-			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 0.5, ElapsedSeconds: 2}, {Package: "b", LaunchSeconds: 0.5, ElapsedSeconds: 2}}},
+			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 0.5, ElapsedSeconds: 2}, {Package: "b", LaunchSeconds: 0.5, ElapsedSeconds: 2}},
+			CallID:   "c1", Discovered: 12, Passed: 10, Failed: 1, Skipped: 1},
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, Carried: true},
-		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, WallSec: 1, ReusedFrom: []string{"/runs/pass.log"}},
+		// A call's start is its earliest record's, and its counts add up over its tier runs.
+		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, WallSec: 1, ReusedFrom: []string{"/runs/pass.log"},
+			CallID: "c1", Discovered: 3, Passed: 3},
 		{Slug: "s1", TierList: []int{0, 1}, ScopeForm: "all", Start: at, WallSec: 3},
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 5,
-			BudgetNotices: []gateslot.BudgetNotice{{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 5, Host: "neve", BudgetSec: 300, Exempt: true}}},
+			BudgetNotices: []gateslot.BudgetNotice{{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 5, Host: "neve", BudgetSec: 300, Exempt: true}},
+			CallID:        "c4", Discovered: 5, Passed: 5},
 		// The older record's time of m/a gives way to the newer one, and m/b's is the only one of it.
-		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", Start: at.Add(-72 * time.Hour), WallSec: 7,
+		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", Start: at.Add(-72 * time.Hour), WallSec: 7, CallID: "c0", Discovered: 7, Passed: 6, Skipped: 1,
 			BudgetNotices: []gateslot.BudgetNotice{
 				{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 9, Host: "neve", BudgetSec: 300, Exempt: true},
 				{Package: "m/b", Kind: gateslot.BudgetNoticeDroppable, Seconds: 2, Host: "septim", BudgetSec: 120, Exempt: true},
 				{Package: "m/c", Kind: gateslot.BudgetNoticeUntouched, Seconds: 90, Host: "neve", BudgetSec: 60},
 			}},
 		{Slug: "s3", GateKey: "batch", TierList: []int{0}, ScopeForm: "build", Build: true, WaitStart: at.Add(-time.Second), Start: at, WallSec: 4},
-		// Abandoned records count only in their row's abandoned totals.
-		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(3 * time.Second), WallSec: 6, Abandoned: true, CallID: "c2"},
+		// Abandoned records count only in their row's abandoned totals, and in no call.
+		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(3 * time.Second), WallSec: 6, Abandoned: true,
+			CallID: "c2", Discovered: 2, Passed: 2},
 		{Slug: "s3", GateKey: "batch", TierList: []int{0}, ScopeForm: "build", Build: true, WaitStart: at.Add(-time.Second), Start: at, WallSec: 2, Abandoned: true, CallID: "c3"},
-		// One slug and key on two hosts, and a farm attempt with no verdict.
+		// One slug and key on two hosts, and a farm attempt with no verdict, which is in no call either.
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 2},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 3, Host: "septim"},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 9, Host: "septim", Outcome: gateslot.OutcomeNoVerdict,
-			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 1, ElapsedSeconds: 1}}},
+			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 1, ElapsedSeconds: 1}}, CallID: "c5", Discovered: 4, Passed: 4},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 4, Host: "septim", ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, ToolchainCrash: true},
+		// A tier's rerun replaces its first attempt in the call, and the guard step of the same tier still counts.
+		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at.Add(-time.Minute), ExitCode: 139, RunnerCrash: "SIGSEGV", CallID: "c6", Discovered: 9, Passed: 7, Failed: 2},
+		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at, Rerun: true, CallID: "c6", Discovered: 9, Passed: 9},
+		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "guard", GuardStep: true, Start: at, CallID: "c6", Discovered: 2, Passed: 2},
 	}
 	ptr := func(value float64) *float64 { return &value }
 	type row struct {
@@ -80,7 +89,7 @@ func TestGateReport(t *testing.T) {
 	build := row{Slug: "s3", GateKey: "batch", Host: "neve", BuildRuns: 1, BuildSeconds: 4, AbandonedRuns: 1, AbandonedWait: 1, AbandonedWall: 2}
 	// A record naming no host is the caller's, and a no-verdict record counts in no_verdict_runs alone.
 	// One in which a Go toolchain program crashed counts in toolchain_crashes too, on the host that faulted.
-	local := row{Slug: "s4", GateKey: "card", Host: "neve", TierRuns: 1, WallSeconds: 2}
+	local := row{Slug: "s4", GateKey: "card", Host: "neve", TierRuns: 4, WallSeconds: 2}
 	farm := row{Slug: "s4", GateKey: "card", Host: "septim", TierRuns: 1, WallSeconds: 3, NoVerdictRuns: 2, ToolchainCrashes: 1}
 
 	type droppable struct {
@@ -92,6 +101,21 @@ func TestGateReport(t *testing.T) {
 	}
 	newestA := droppable{Package: "m/a", BudgetSec: 300, Seconds: 5, Host: "neve", Measured: "2026-10-20T12:00:00Z"}
 	onlyB := droppable{Package: "m/b", BudgetSec: 120, Seconds: 2, Host: "septim", Measured: "2026-10-17T12:00:00Z"}
+
+	type call struct {
+		CallID     string `json:"call_id"`
+		Slug       string `json:"slug"`
+		GateKey    string `json:"gate_key"`
+		Start      string `json:"start"`
+		Discovered int    `json:"discovered"`
+		Passed     int    `json:"passed"`
+		Failed     int    `json:"failed"`
+		Skipped    int    `json:"skipped"`
+	}
+	olderFinalize := call{CallID: "c0", Slug: "s2", GateKey: "finalize", Start: "2026-10-17T12:00:00Z", Discovered: 7, Passed: 6, Skipped: 1}
+	fix := call{CallID: "c1", Slug: "s1", GateKey: "webster-fix", Start: "2026-10-20T12:00:00Z", Discovered: 15, Passed: 13, Failed: 1, Skipped: 1}
+	newerFinalize := call{CallID: "c4", Slug: "s2", GateKey: "finalize", Start: "2026-10-20T12:00:00Z", Discovered: 5, Passed: 5}
+	rerunCard := call{CallID: "c6", Slug: "s4", GateKey: "card", Start: "2026-10-20T11:59:00Z", Discovered: 11, Passed: 11}
 
 	// The fixer tallies and findings reach the envelope as they are.
 	fixers := fixerSection{
@@ -114,11 +138,15 @@ func TestGateReport(t *testing.T) {
 		slug          string
 		since         time.Time
 		want          []row
+		wantCalls     []call
 		wantDroppable []droppable
 	}{
-		{"every group in slug, key then host order", "", time.Time{}, []row{unkeyed, keyed, finalize, build, local, farm}, []droppable{newestA, onlyB}},
-		{"a slug keeps only that slug's groups", "s2", time.Time{}, []row{finalize}, []droppable{newestA, onlyB}},
-		{"a since drops a record started before it", "", at.Add(-24 * time.Hour), []row{unkeyed, keyed, {Slug: "s2", GateKey: "finalize", Host: "neve", TierRuns: 1, WaitSeconds: 1, WallSeconds: 5}, build, local, farm}, []droppable{newestA}},
+		{"every group in slug, key then host order, and every call by start then id", "", time.Time{},
+			[]row{unkeyed, keyed, finalize, build, local, farm}, []call{olderFinalize, rerunCard, fix, newerFinalize}, []droppable{newestA, onlyB}},
+		{"a slug keeps only that slug's groups and calls", "s2", time.Time{}, []row{finalize}, []call{olderFinalize, newerFinalize}, []droppable{newestA, onlyB}},
+		{"a since drops a record started before it", "", at.Add(-24 * time.Hour),
+			[]row{unkeyed, keyed, {Slug: "s2", GateKey: "finalize", Host: "neve", TierRuns: 1, WaitSeconds: 1, WallSeconds: 5}, build, local, farm},
+			[]call{rerunCard, fix, newerFinalize}, []droppable{newestA}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -130,6 +158,7 @@ func TestGateReport(t *testing.T) {
 			var envelope struct {
 				OK            bool                   `json:"ok"`
 				Rows          []row                  `json:"rows"`
+				Calls         []call                 `json:"calls"`
 				Droppable     []droppable            `json:"droppable_exemptions"`
 				Fixers        []fixerRow             `json:"fixers"`
 				FixerFindings []reportengine.Finding `json:"fixer_findings"`
@@ -139,6 +168,9 @@ func TestGateReport(t *testing.T) {
 			}
 			if !envelope.OK || !reflect.DeepEqual(envelope.Rows, tt.want) {
 				t.Errorf("runReport() rows = %+v, ok %v; want %+v", envelope.Rows, envelope.OK, tt.want)
+			}
+			if !reflect.DeepEqual(envelope.Calls, tt.wantCalls) {
+				t.Errorf("runReport() calls = %+v; want %+v", envelope.Calls, tt.wantCalls)
 			}
 			if !reflect.DeepEqual(envelope.Droppable, tt.wantDroppable) {
 				t.Errorf("runReport() droppable_exemptions = %+v; want %+v", envelope.Droppable, tt.wantDroppable)

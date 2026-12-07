@@ -807,9 +807,9 @@
 // So it does when the verb's cgroup sets no `memory.max` and no scope starts with the shell's environment.
 // Bound: the `go build` of a prebuilt `lym` and the `go list` that expands a tier's pattern stay in the verb's cgroup.
 // Bound: the other `go list` runs of a call, such as those that derive its scope, keep the verb's priority.
-// On Unix every shell command opens with `ulimit -S -c 0`, so no child, even one a test ends with SIGABRT, dumps core.
+// On Unix `internal/gaterun` starts every shell under a soft core file size limit of 1 byte, or a lower hard limit.
+// Under the 1-byte limit no child, even one a test ends with SIGABRT, leaves a core dump or wakes a crash handler.
 // The hard limit stays, so a child may still raise its soft limit up to it.
-// The farm server does so when it sets both limits to 1.
 // Bound: a process that leaves its process group before the verb lowers the priority keeps its own.
 //
 // # CPU watchdog
@@ -947,8 +947,11 @@
 // A tier is partly carried when its record names earlier passes and it ran the rest.
 // Such a tier counts in `partly_carried` and not among the tier runs.
 // A record marked abandoned counts only in the row's `abandoned_*` fields and adds nothing to the other totals.
-// After the rows, `droppable_exemptions` lists each package whose exemption a kept record noticed can go.
-// Each package comes with its newest such time.
+// After the rows, `calls` gives each gate call's discovered, passed, failed and skipped tests, keyed by call id.
+// Inside a hub the run records live in the hub's gate run directory, so a landed task's counts outlive its worktree.
+// A record that is abandoned, has no verdict or is the build step's adds nothing to a call's counts.
+// A tier's rerun replaces its first attempt in its call's counts.
+// `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
 // Inside a hub, `fixers` tallies the gate fixers of each reported slug from the hub's records repository.
 // It reads each archive tag and records branch of the slug, and counts a fixer kept at several of them once.
 // A malformed `--since` is refused naming the expected form before hub resolution.
