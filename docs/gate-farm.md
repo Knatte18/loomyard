@@ -220,6 +220,15 @@ the Go distribution of the hub's `go env GOVERSION`, or under `gate.scoper` dotn
 Under `gate.scoper` python, the language table's `python` row, it is the uv-managed CPython the anchor worktree's `.venv` was made from.
 It travels with the hub machine's `uv`.
 Its version is the interpreter's with uv's appended, such as `3.12.7+uv0.13.9`.
+Under `gate.scoper` typescript it is the official Node.js Linux distribution, the `node-dist` toolchain kind.
+The listener reads the `node` program on the `PATH` of the hub's gate calls, followed through its links,
+and takes the distribution two levels above it.
+It accepts a root laid out as nodejs.org's tarball, with `bin/node`, npm's package under `lib/node_modules/npm` and `LICENSE`.
+A system node under `/usr` or `/usr/local`, a version manager's shim and any other layout keep the tier on the hub's machine,
+and the line names the way forward: put an official tarball's `bin` directory, or the node nvm or fnm installs from one, on that `PATH`.
+The version is what `node --version` prints, such as `v20.11.1`.
+The farm is sent `node` and npm's package alone, with `npm` and `npx` written as scripts that run npm's own files with that `node`.
+Bound: the layout does not prove the node self-contained, so a build laid out alike that links libraries the farm lacks fails on the farm.
 The listener reads the toolchain once, as it starts, in the hub's anchor worktree.
 It drains once the anchor's toolchain resolves to another version, so the next gate call provisions the new one.
 A worktree whose toolchain the listener neither provisions nor finds on the farm runs its tiers on the hub's machine.
@@ -249,7 +258,28 @@ A TypeScript tier stays on the hub's machine, naming why, for a worktree with no
 So does a lock entry from git, a file or any other source than an `https` registry URL, and one with no SHA-512 integrity.
 So does a registry that refuses a tarball's fetch as unauthorized or forbidden, since the gate call fetches with no credentials;
 the line names the lock entry and the registry's host.
+The farm's `npm ci` reads no registry, since the run's npm cache holds the tarballs and `npm_config_offline` is true.
+[typescript-hub.md](typescript-hub.md) describes a TypeScript hub's farm in full.
 [python-hub.md](python-hub.md) describes a Python hub's farm in full.
+Each dependency kind keeps its files in a directory of its own, on both ends:
+the hub's fetch root, `.lym/farm/fetched/<kind>`, holds what a gate call fetched for the kinds that fetch,
+and the farm's RAM root holds the shared cache the run reads.
+The Go module cache is `gomodcache` and the NuGet global packages folder is `nugetpackages` in the RAM root.
+The `uv-lock` and `npm-lock` kinds keep `deps/<kind>` there.
+`deps/uv-lock` is the flat wheel directory, and `deps/npm-lock` is an npm cache holding its content directory alone.
+A kind that needs more than a shared directory readies each run before its first command, in the run's own directories.
+The farm calls that run preparation for the run's language and for each language `gate.farm.toolchains` adds.
+It returns the entries the kind sets over every build and command of the run, beside the row's `run_settings`.
+Only `npm-lock` prepares a run: it makes the run's own npm cache in the run's temp directory,
+links that cache's content directory to the shared one, and sets `npm_config_cache` at it.
+So npm's index, temporary and `npx` files stay in the run, and the shared tarballs are only read.
+The farm runs no install step of its own for any language.
+For a TypeScript hub the install is the hub's `gate.build`:
+a tier with `gate.tiers.<tier>.shared_build` set to true runs it in the farm run's tree, and `npm ci --ignore-scripts` there
+installs from the run's npm cache.
+A package that needs an install script does not work there, as it does not locally.
+A tier without `shared_build` gets no `node_modules` on the farm and fails there.
+The worktree on the hub's machine gets no `node_modules` from such a run.
 The farm never fetches from a feed, so a private feed needs no credentials on the farm.
 A package the farm needs and the hub's folder lacks fails the gate call with a refusal that names it,
 until `dotnet restore` fetches it there.

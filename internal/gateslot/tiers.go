@@ -741,12 +741,14 @@ func (c Config) renderGateCall(key string, wait bool, cards []string) (string, e
 }
 
 // TiersValue renders the value prompts take for the hub's tiers.
+// When gate.scoper is set it opens with the hub's language: `- language: <plan language>, ...`.
+// The language is spelled as a plan's overview writes it: the row's glyph alphabet, or else its name.
 // It holds one line per declared tier in number order: `- tier<N>: <about>`.
 // Then it holds one line per Go-read gate key the config lists: `- gate <key>: [<n>, ...] <scope>`.
 // A set plan tier0 budget ends it with one line naming the seconds a plan's tier0 tests may add.
-// It is `none` when no tier is declared.
+// With no tier declared it is the language line alone, or `none` when gate.scoper is unset or `none`.
 func (c Config) TiersValue() string {
-	if len(c.Tiers) == 0 {
+	if len(c.Tiers) == 0 && (c.Scoper == "" || c.Scoper == "none") {
 		return "none"
 	}
 	numbers := make([]int, 0, len(c.Tiers))
@@ -755,7 +757,14 @@ func (c Config) TiersValue() string {
 		numbers = append(numbers, number)
 	}
 	sort.Ints(numbers)
-	lines := make([]string, 0, len(numbers)+len(goReadGates))
+	lines := make([]string, 0, len(numbers)+len(goReadGates)+1)
+	if c.Scoper != "" {
+		spelling := cmp.Or(c.Language().Plan.GlyphAlphabet, c.Scoper)
+		lines = append(lines, fmt.Sprintf("- language: %s, which a plan of the hub's %s row writes in its overview", spelling, c.Scoper))
+	}
+	if len(c.Tiers) == 0 {
+		return strings.Join(lines, "\n")
+	}
 	for _, number := range numbers {
 		lines = append(lines, fmt.Sprintf("- %s: %s", tierKey(number), c.Tiers[tierKey(number)].About))
 	}

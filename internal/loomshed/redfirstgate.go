@@ -38,8 +38,8 @@ type RedFirstGate struct {
 //
 // `StatusPassed` and `StatusSkipped` pass, and `StatusDirty` fails with the dirty paths.
 // A `StatusFailed` run whose exit code is gateslot.RedFirstGreenExit fails with the way forward of a green test.
-// An exit of gateslot.RedFirstUnjudgedExit passes:
-// the check cannot judge the tests, as on a hub whose scoper is neither go nor dotnet.
+// An exit of gateslot.RedFirstUnjudgedExit passes, since the check cannot judge the tests.
+// The check judges them by the red-first kind of the hub's language row, and a row whose kind is none judges none.
 // Holding would halt a bug fix that no change of the writer's can let through.
 // An exit of gateslot.RedFirstNoTestExit waits on a new commit or the parent's record.
 // Gate answers it pending, so the run holds without spending an attempt.

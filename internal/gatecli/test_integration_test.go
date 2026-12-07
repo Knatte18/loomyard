@@ -1697,6 +1697,7 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 
 // TestGateTest_CheckoutRootMovesTheBuildAndTierDirs pins that a request's checkout root moves the shared build's dir.
 // It moves the tiers' dirs too, since both resolve against the root.
+// The hub's language is dotnet, whose row runs the shared build in a checkout.
 // It runs in this process, whose environment sets the stand-in's role and record file, so it is not parallel.
 func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -1710,6 +1711,7 @@ func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 		}
 	}
 	gateConfig := scenarioConfig(t, func(cfg map[string]any) {
+		cfg["scoper"] = "dotnet"
 		cfg["build"] = map[string]any{"command": "'" + os.Args[0] + "' sharedbuild", "dir": "sub", "timeout_min": 1}
 		tiers := cfg["tiers"].(map[string]any)
 		tiers["tier0"].(map[string]any)["shared_build"] = true

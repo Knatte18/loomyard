@@ -82,7 +82,8 @@ const planAheadStencil = "loom-fragment-plan-ahead"
 // specsDir is told, never derived: this package is bound by the Told-Geometry Invariant.
 // The seat's opening stencil is read at call time from stencilsDir,
 // and the seat engine renders the parent and edit directives from its geometry.
-// gateTiers is the hub's rendered tier and gate-list lines, or "none" when no tier is declared;
+// gateTiers is the hub's rendered tier and gate-list lines;
+// it is "none" when the hub declares neither a tier nor a language.
 // it fills the prompt's gate_tiers marker verbatim.
 // cfg.SubagentModel names the model of the fresh subagents the lead's prompt tells it to hand lookups to.
 // The table carries no gate; the producer entry sets it.

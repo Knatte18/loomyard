@@ -83,7 +83,7 @@ type RecoverDeps struct {
 	LanguageSkills []string
 
 	// GateTiers are the hub's rendered tier and gate-list lines that fill the recovery prompt's gate_tiers marker.
-	// It reads "none" when no tier is declared.
+	// It reads "none" when the hub declares neither a tier nor a language.
 	GateTiers string
 
 	// Rename is the hub's rename tools, which the recovery prompt renders, and the checks that run before the spawn.

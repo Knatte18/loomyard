@@ -184,7 +184,7 @@ languages:
       own_as_diff: true
       card_as_diff: false
       test_unit: test file
-      red_first: none
+      red_first: typescript-checkout
       red_first_shared_build: false
       build_cache: none
       extras: none

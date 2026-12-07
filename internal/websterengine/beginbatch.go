@@ -105,7 +105,7 @@ type BeginDeps struct {
 	FrictionDir string
 
 	// GateTiers are the hub's rendered tier and gate-list lines that the fork prompt's gate_tiers marker takes;
-	// it is "none" when no tier is declared.
+	// it is "none" when the hub declares neither a tier nor a language.
 	GateTiers string
 
 	// Rename is the hub's rename tools, which the fork prompt renders, and the checks that run before the fork.

@@ -19,6 +19,7 @@ const (
 	scoperKey       = "scoper"
 	gatesKey        = "gates"
 	tiersKey        = gaterun.TiersKey
+	buildKey        = "build"
 	// The keys of one tier's mapping that texts cite.
 	tierDirLeaf        = "dir"
 	tierMemoryMBLeaf   = gaterun.TierMemoryMBLeaf

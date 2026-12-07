@@ -60,10 +60,14 @@ const (
 	// It judges them from the JUnit file of each tier run.
 	// There the changed test-side files keep their working-tree text, and the worktree's virtual environment is linked in.
 	RedFirstPythonCheckout
+	// RedFirstTypeScriptCheckout runs the changed test files in a checkout of the base, once per vitest tier.
+	// It judges each file from the JUnit file of each tier run.
+	// There the changed test-side files keep their working-tree text, and the worktree's node_modules is linked in.
+	RedFirstTypeScriptCheckout
 )
 
 // redFirstKindNames are the red-first kinds' names in the table file, indexed by kind.
-var redFirstKindNames = []string{"none", "go-overlay", "dotnet-checkout", "python-checkout"}
+var redFirstKindNames = []string{"none", "go-overlay", "dotnet-checkout", "python-checkout", "typescript-checkout"}
 
 // ExtrasKind names the gate steps a language adds to every gate call.
 type ExtrasKind int
@@ -349,7 +353,7 @@ type Gate struct {
 	RedFirst RedFirstKind
 	// RedFirstSharedBuild records that the language's tests run from built output,
 	// so a red-first check needs the hub's shared build first.
-	// The red-first check does not read it yet.
+	// A row that leaves it false runs no shared build in the checkout of the base.
 	RedFirstSharedBuild bool
 	// FarmLanguage names the language of a farm run of the hub, as the farm's wire protocol spells it:
 	// the name of the row whose farm block the row's runs use.

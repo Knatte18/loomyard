@@ -1,0 +1,267 @@
+# Setting up a TypeScript hub
+
+This guide sets a hub up so a card, batch or diff gate tests only the vitest files a change reaches,
+red-first judges a `bug` run on the base's code, and the farm can take the tier runs.
+lym's side of a TypeScript hub is the language table's `typescript` row in `internal/langtable/languages.yaml`.
+The hub's side is its `gate.yaml`, `language.yaml`, `lenses.yaml` and `shuttle.yaml`.
+The operator sets them from the prime, and lym writes none of them.
+lym supports one setup: an npm project locked by a `package-lock.json` at the worktree root and tested by vitest.
+Another package manager, or another test runner, is outside this setup.
+
+## The typescript scoper
+
+`gate.scoper: typescript` makes a computed, `--base` or `--card` scope the vitest test files a change can reach.
+`internal/typescriptimpact` reads TypeScript's imports, and `internal/importimpact` derives the test files from them,
+from TypeScript source alone.
+It runs no compiler and no vitest, and reads no vitest configuration.
+The row's source files are `.ts`, `.tsx`, `.mts` and `.cts`, and a `.d.ts` file is a `.ts` file.
+A test file is one whose name ends in `.test` or `.spec` and a source extension, vitest's default.
+The derivation reads the string specifiers of `import ... from`, `export ... from`, a side-effect `import '...'`,
+and `import(...)` and `require(...)` with one literal argument.
+A relative specifier resolves as TypeScript's `bundler` module resolution does,
+and a bare specifier that matches a `paths` pattern of the tier's `tsconfig.json` resolves through its targets.
+Any other bare specifier is a package and names no file.
+The closure starts from the changed source files and adds every file that imports one in the set.
+A test file in the closure is selected.
+A narrowed tier run renders `{targets}` as the selected files' paths relative to the tier's `dir`.
+A `--card` scope starts from the files the plan's cards name by path.
+
+A change the derivation cannot reason about runs whole, naming the reason on stderr, as in these cases:
+
+- a changed `package.json`, `tsconfig.json` or runner configuration,
+  which is `vitest.config.*`, `vite.config.*` or `vitest.workspace.*`;
+- a `tsconfig.json` chain of the tier that extends a package or names a file the reader cannot read;
+- a `tsconfig*.json` in the tier's `dir` or below it that sets `paths` or `baseUrl`, beside the tier's own chain;
+- a worktree whose root `package.json` sets `imports` or `workspaces`.
+
+A diff whose paths are all inert is the empty scope, and one that selects no test file runs no test.
+The scope `own` runs as scope `diff`.
+
+Bound: the closure misses a file reached only through a computed specifier or a vitest `setupFiles` entry,
+a file a test reads by path, a test file outside the row's names,
+and an alias declared only in Vite's `resolve.alias`.
+The landing gates run the whole suite, which catches what the closure misses.
+
+## The install and the build step
+
+Each worktree keeps one `node_modules`, made by `gate.build` with npm from `package-lock.json`.
+Every vitest tier reaches it through `gate.tiers.<tier>.shared_build` set to true.
+The build installs the lock and then type checks:
+
+```yaml
+build:
+  about: install the lock into node_modules when it changed, then type check
+  command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit"
+  timeout_min: 10
+```
+
+`npm ci` removes `node_modules` before it installs.
+Gate calls of one worktree with different words run side by side.
+npm writes `node_modules/.package-lock.json` as it installs.
+The guard in front of `npm ci` holds, and the install is skipped, while neither `package.json` nor `package-lock.json`
+is newer than that file.
+So a call whose `package.json` and lock did not change keeps the installed `node_modules`,
+and never deletes the packages a concurrent call of the worktree reads.
+`package.json` is in the guard so that a `package.json` out of step with the lock
+fails `npm ci` on this machine as it does on the farm.
+`--ignore-scripts` keeps every package's install script from running.
+
+The type check sits in the build because vitest strips types, so a type error fails no test.
+`npx tsc --noEmit` reads the project's `tsconfig.json`, so keep `typescript` and `vitest` in the project's dependencies.
+
+Bound: a change of `package-lock.json` or `package.json` while another gate call of the worktree runs
+reinstalls under that call.
+The install removes the `node_modules` the running call reads, so its vitest tiers fail.
+A red-first check running then can read a test file that fails to load as red, so the check can pass falsely.
+Run the gate again once the install ends.
+
+Bound: a vitest tier without `gate.tiers.<tier>.shared_build` set to true gets no `node_modules` on the farm,
+and fails there.
+
+A tier placed on this machine runs the build in the worktree, which makes the `node_modules` the tiers read.
+A tier placed on the farm runs it in the farm run's tree instead, as [the farm](#the-farm) below describes,
+so the worktree gets no `node_modules` from that call.
+On a hub whose vitest tiers run on the farm,
+the worktree's `node_modules` comes from red-first's own build in the worktree,
+or from a call with `--host local`, such as a local rerun after a farm attempt.
+
+Keep the tool output out of git:
+
+```
+node_modules/
+coverage/
+.vitest/
+```
+
+The typescript row's `tool_paths` name the same three directories,
+so a change inside them is no change of the scope, and a farm's stray-file check never counts them.
+
+## Tiers
+
+A tier runs vitest through npm's `npx`, with `gate.tiers.<tier>.counter` vitest and `gate.tiers.<tier>.results` junit.
+Its `dir` is vitest's root:
+the directory that holds the vitest configuration, or `package.json`'s directory when none does.
+
+```yaml
+tiers:
+  tier0:
+    about: the vitest suite
+    command: npx vitest run {targets} {args}
+    all_targets: src tests
+    counter: vitest
+    results: junit
+    shared_build: true
+    dir: .
+    timeout_min: 20
+```
+
+`gate.tiers.<tier>.all_targets` is what a whole run puts in `{targets}`,
+as filters that vitest matches against test file paths.
+List the directories that hold the project's tests.
+
+`gate.tiers.<tier>.results` junit makes the gate put `--reporter=default --reporter=junit --outputFile.junit=<file>`
+at the front of the tier's `{args}`, so vitest writes the JUnit file and keeps its console output.
+The gate then reads the run's counts and failed tests from that file.
+A call whose own words hold `--outputFile` is refused, since the gate owns the option.
+A narrowed scope's invocation also gets `--passWithNoTests`,
+so a share the tier's include globs do not match passes with zero tests.
+A tier with more than one invocation stays on this machine.
+
+## Red-first
+
+Under the typescript scoper `lym gate red-first` runs the test files the diff adds or changes
+and the working tree still holds, in a checkout of the merge base.
+It runs them once per tier of the gate key that holds `{targets}` and has counter `vitest`.
+A tier takes the changed files under its `dir`, relative to it, and a tier whose `dir` holds none runs nothing.
+
+The checkout keeps the head's text of each changed test-side file.
+A test-side file is a test file, or any file under a directory named `test`, `tests` or `__tests__`.
+Every other changed file keeps the base's text.
+The worktree's `node_modules` is linked into the checkout, from the worktree root and from each tier's `dir`.
+When neither the worktree root nor a tier's `dir` holds a `node_modules`,
+as in a fresh worktree of a hub whose vitest tiers run on the farm,
+the check first runs `gate.build` once in the worktree, on this machine, and then links.
+A build that fails, or that makes no `node_modules`, fails the check with exit 1 and names the way forward.
+So does a hub that declares no `gate.build` to make one, and the check names the build to declare.
+The check runs no `gate.build` in the checkout itself:
+the row's `red_first_shared_build` is false, so the shared build does not run there and `tsc` never judges the base.
+
+The tier's JUnit file names each test case's `classname` and each test suite from vitest's root.
+The check joins each name to the tier's `dir` before it matches it with the diff's worktree-relative paths.
+The judgement runs in order:
+
+1. A tier run that wrote no readable JUnit file judged none of its tests, and the check fails.
+2. A failed or errored test case of a changed file, or a test suite of it that records a failure or an error, is red.
+3. A changed file no test case ran is unjudged.
+4. Any other run is green.
+
+Bound: a test file that fails to load reads unjudged when vitest records it
+neither as a test case nor as a failing suite.
+So a fix whose new test imports a module only the fix adds may read unjudged.
+
+Bound: a tier whose vitest root differs from its `dir`, through a config `root`, `test.projects` or a workspace file,
+gets no judged red-first.
+Its names do not match the joined paths, and the check reads unjudged and names vitest's root as the cause.
+
+Bound: a test file that only edits old tests which still pass on the base reads green, as on any kind.
+
+## Inert paths and gate keys
+
+`gate.inert_paths` lists glob patterns of files no test reads, as on any hub:
+
+```yaml
+inert_paths: ["*.md", "docs/*"]
+```
+
+The recommended keys keep the whole suite to the landing gates:
+
+```yaml
+gates:
+  card: {tiers: [0], scope: card}
+  batch: {tiers: [0], scope: card}
+  webster: {tiers: [0], scope: diff}
+  webster-fix: {tiers: [0], scope: diff}
+  darn-write: {tiers: [0], scope: own}
+  code-burler-fix: {tiers: [0], scope: own}
+  pr-review: {tiers: [0], scope: diff}
+  parent-align: {tiers: [0], scope: all}
+  finalize: {tiers: [0], scope: all}
+  adopt: {tiers: [0], scope: all}
+```
+
+## Refusing raw test runs
+
+```yaml
+refuse_raw: ["vitest", "npx vitest"]
+```
+
+With `gate.refuse_raw` listing them, the shell guard refuses an agent's raw vitest run.
+It steers the agent to `lym gate test`.
+
+## Lenses and rename tools
+
+`lenses.lens_set: typescript` picks the TypeScript language layer of the review lenses.
+It replaces the base entries named `error-handling`, `test-gaps`, `performance`, `api-design` and `concurrency`
+with TypeScript's.
+The key is a guard key of the base file, set from the prime:
+
+```
+lym config lenses --layer default --set lens_set=typescript
+```
+
+No rename tool ships for TypeScript.
+`language.rename_tools` stays empty, which means no tool, so a plan with a symbol Rename pair is refused.
+A hub that wants one lists it there with the command that runs it, as [python-hub.md](python-hub.md) does for rope.
+
+## The farm
+
+A TypeScript hub's tiers run on a gate farm set up as [gate-farm.md](gate-farm.md) describes,
+with the farm user `lymfarm`.
+The typescript row is a farm language,
+so `gate.farm.toolchains` may also name `typescript` on a hub of another language;
+that hub's runs get Node and npm, with the tarballs of the worktree's lock.
+
+The farm's toolchain is an official Node.js Linux distribution, the `node-dist` kind.
+The farm listener reads it from the `node` program on `PATH` where the hub's gate calls run,
+followed through its links to the distribution two levels above it.
+Put on `PATH` the `bin` directory of an official tarball from nodejs.org, or the node that nvm or fnm installs from one.
+A system node under `/usr` or `/usr/local`, a version manager's shim,
+or a directory not laid out as the tarball is no toolchain a farm can be sent.
+The toolchain's version is what `node --version` prints, such as `v20.11.1`.
+The farm is sent `node` and npm's package alone.
+`npm` and `npx` are written there as scripts that run npm's own files with that `node`.
+The farm machine shares the hub's architecture.
+
+A run's dependencies are the registry tarballs of the worktree's `package-lock.json`, of `lockfileVersion` 2 or 3,
+that an install on the farm takes: the entries installed below a `node_modules` directory at any depth,
+bar links, bundled packages,
+and packages whose `os`, `cpu` or `libc` excludes Linux with glibc on the hub's architecture.
+lym fetches each tarball from the URL the lock names, checks it against the lock's SHA-512,
+keeps it in `.lym/farm/fetched/npm-lock` in the hub, and sends a farm those it lacks.
+The farm never reaches a registry.
+Each run gets its own npm cache, named by `npm_config_cache`.
+Its content directory links to the farm's tarballs.
+
+The farm runs no install step of its own.
+A tier with `shared_build` set to true runs `gate.build` in the farm run's tree,
+and its `npm ci` installs offline from the run's npm cache.
+`npm_config_offline` is true in every farm run.
+The farm keeps the tree a passing build left, so the call's later runs there skip the build.
+
+Bound: the build runs `npm ci --ignore-scripts`, on the farm as locally.
+So a package that needs an install script does not work, such as one that builds a native module or downloads a binary.
+
+These keep a TypeScript tier run on this machine, naming the reason on stderr:
+
+- a worktree with no readable `package-lock.json`, or one of `lockfileVersion` 1;
+- a lock entry from git, a file or any source other than an `https` registry URL, or one with no SHA-512 integrity;
+- a registry that refuses a tarball's fetch as unauthorized or forbidden,
+  since the gate call fetches with no credentials;
+  the line names the lock entry and the registry's host;
+- a worktree whose `node` is no `node-dist` toolchain, which the line names with the way forward.
+
+The vitest JUnit file comes back from the farm when it is at most 32 MiB.
+A larger one leaves the farm attempt with no verdict, and the tier runs again on this machine.
+`beam.gate_host: local` keeps every call's runs on this machine,
+as does `gate.tiers.<tier>.farm` false on each vitest tier.
+Both are set from the prime, and `--host local` keeps one call's runs here.

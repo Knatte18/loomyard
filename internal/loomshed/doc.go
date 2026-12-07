@@ -79,8 +79,9 @@
 // An entry without the `bug` label (gateslot.BugLabel) passes at once and runs nothing.
 // So does a decision record holding an added entry whose title opens gateslot.NoTestSeamTitle.
 // So does one whose title opens gateslot.NoBugFixedTitle, for a change that only adds tests pinning existing behaviour.
-// A hub whose gate.scoper is neither go nor dotnet passes too, since no check can show the test red there.
-// So does a C# change whose tests the check cannot select or run.
+// The check judges the tests by the red-first kind of the hub's language row.
+// A hub whose row names the kind none passes too, since no check can show the test red there.
+// So does a change whose tests the row's kind cannot select or run.
 // A diff that adds or changes no test holds the run without spending an attempt.
 // The hold lasts until a new commit or the parent's record.
 // Failing exits name their way forward, and any other exit code, a timeout or an unjudged run fails terminally.

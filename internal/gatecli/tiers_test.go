@@ -145,8 +145,34 @@ func TestPlanTierRuns(t *testing.T) {
 		wantStderr string
 		// wantOtherTiers are the otherTiers every run of the plan must hold; nil leaves them unchecked.
 		wantOtherTiers []int
+		// wantBuildsFirst is whether each run needs the shared build before its command; nil leaves it unchecked.
+		wantBuildsFirst []bool
 	}{
 		{name: "the default is tier0 over its all_targets in its dir", want: []string{"tier0 all dir=. ./..."}},
+		{
+			name: "a checkout of the base runs no shared build under a row whose red-first needs none",
+			mutate: func(cfg *gateslot.Config) {
+				cfg.Scoper = "python"
+				t0 := cfg.Tiers["tier0"]
+				t0.SharedBuild = true
+				cfg.Tiers["tier0"] = t0
+			},
+			request:         testRequest{tiers: []int{0}, checkoutRoot: "/checkout"},
+			want:            []string{"tier0 all dir=. ./..."},
+			wantBuildsFirst: []bool{false},
+		},
+		{
+			name: "a checkout of the base keeps the shared build under a row whose red-first needs it",
+			mutate: func(cfg *gateslot.Config) {
+				dotnet(cfg)
+				t0 := cfg.Tiers["tier0"]
+				t0.SharedBuild = true
+				cfg.Tiers["tier0"] = t0
+			},
+			request:         testRequest{tiers: []int{0}, checkoutRoot: "/checkout"},
+			want:            []string{"tier0 all dir=. ./..."},
+			wantBuildsFirst: []bool{true},
+		},
 		{
 			name: "every run names the declared tiers a gate key does not run",
 			mutate: func(cfg *gateslot.Config) {
@@ -555,6 +581,15 @@ func TestPlanTierRuns(t *testing.T) {
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("planTierRuns() = %q; want %q", got, tc.want)
+			}
+			if tc.wantBuildsFirst != nil {
+				builds := make([]bool, len(runs))
+				for i, run := range runs {
+					builds[i] = buildsFirst(run)
+				}
+				if !slices.Equal(builds, tc.wantBuildsFirst) {
+					t.Errorf("buildsFirst() of the planned runs = %v; want %v", builds, tc.wantBuildsFirst)
+				}
 			}
 			if !strings.Contains(stderr.String(), tc.wantStderr) {
 				t.Errorf("stderr = %q; want it to hold %q", stderr.String(), tc.wantStderr)

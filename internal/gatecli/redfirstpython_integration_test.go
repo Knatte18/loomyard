@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -52,11 +53,13 @@ func (f pythonCallFixture) baseFiles() map[string]string {
 	return map[string]string{"app/calc.py": "base calc\n", f.testPath(): f.baseTests, "app/tests/data.json": "base data\n"}
 }
 
-// headFiles returns the files of the working tree.
-func (f pythonCallFixture) headFiles() map[string]string {
-	return map[string]string{
-		"app/calc.py": "head calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n", "app/.venv/pyvenv.cfg": pythonVenvConfig,
+// headFiles returns the files of the working tree; withVenv adds its virtual environment.
+func (f pythonCallFixture) headFiles(withVenv bool) map[string]string {
+	files := map[string]string{"app/calc.py": "head calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n"}
+	if withVenv {
+		files["app/.venv/pyvenv.cfg"] = pythonVenvConfig
 	}
+	return files
 }
 
 // checkoutFiles returns the files a checkout of the base holds when a tier runs.
@@ -171,6 +174,8 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		noJUnitTier bool
 		// exportFails makes the export name a commit the repository lacks.
 		exportFails bool
+		// buildsVenv leaves the working tree without a virtual environment and gives the hub a build that makes one.
+		buildsVenv bool
 		// recordings is the recording each tier's run writes, by tier; a tier it lacks writes none.
 		recordings map[int]string
 		tierExit   int
@@ -184,6 +189,12 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			name: "ATestThatFailsOnTheBaseExitsZeroNamingItByNodeID", fixture: addsBreaks, recordings: map[int]string{0: "failed.xml"}, tierExit: 1,
 			wantTests: []string{"test_breaks"}, wantRuns: []int{0},
 			wantExit: 0, wantContains: []string{`"ok":true`, `"red_tests":["app/tests/test_failing.py::test_breaks"]`},
+		},
+		{
+			name: "AWorktreeWithNoVirtualEnvironmentBuildsOneThereAndLinksIt", fixture: addsBreaks, buildsVenv: true,
+			recordings: map[int]string{0: "failed.xml"}, tierExit: 1,
+			wantTests: []string{"test_breaks"}, wantRuns: []int{0},
+			wantExit: 0, wantContains: []string{`"red_tests":["app/tests/test_failing.py::test_breaks"]`},
 		},
 		{
 			name: "ATestThatPassesOnTheBaseExitsWithTheGreenCode", fixture: addsAdds, recordings: map[int]string{0: "passed.xml"},
@@ -273,7 +284,11 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			gitkit.Git(t, prime, "add", "app")
 			gitkit.Git(t, prime, "commit", "-q", "-m", "seed the python fixture")
 			base := gitkit.RevParse(t, prime, "HEAD")
-			plankit.WriteTree(t, prime, tt.fixture.headFiles())
+			plankit.WriteTree(t, prime, tt.fixture.headFiles(!tt.buildsVenv))
+			cfg := pythonCallConfig(tiers, results)
+			if tt.buildsVenv {
+				cfg.Build = gateslot.BuildStep{Command: "mkdir -p app/.venv && printf 'home = /usr/bin\\n' > app/.venv/pyvenv.cfg", Dir: ".", TimeoutMin: 1}
+			}
 
 			fabric := hubforge.OpenFabric(t, h)
 			exportRev := base
@@ -281,15 +296,15 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 				exportRev = strings.Repeat("ab", 20)
 			}
 			runs := &pythonTierRuns{t: t, fixture: tt.fixture, recordings: tt.recordings, exit: tt.tierExit, wantTests: tt.wantTests}
-			call := pythonRedFirstCall{
-				request: redFirstRequest{gate: "rf"}, cfg: pythonCallConfig(tiers, results),
-				tiers: tiers, root: prime, base: base, changed: tt.fixture.changed(),
+			call := checkoutRedFirstCall{
+				request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
+				tiers: tiers, root: prime, location: h.Location, base: base, changed: tt.fixture.changed(),
 				baseTree:   commitTree{fabric: fabric, rev: base},
 				exportBase: func(dest string) error { return fabric.ExportCodeTreeAt(exportRev, dest) },
 				runTiers:   runs.run,
 			}
 			var out bytes.Buffer
-			code := call.run(context.Background(), &out)
+			code := call.runPython(context.Background(), &out)
 			if code != tt.wantExit {
 				t.Errorf("run() = exit %d, output %q; want exit %d", code, out.String(), tt.wantExit)
 			}

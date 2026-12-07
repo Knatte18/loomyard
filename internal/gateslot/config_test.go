@@ -1244,12 +1244,24 @@ func TestConfig_TierUse(t *testing.T) {
 		if got := budgeted.TiersValue(); got != wantBudget {
 			t.Errorf("TiersValue() with a plan tier0 budget = %q; want %q", got, wantBudget)
 		}
+		dotnet := twoTier
+		dotnet.Scoper, dotnet.Languages = "dotnet", langtable.Shipped()
+		wantDotnet := "- language: csharp, which a plan of the hub's dotnet row writes in its overview\n" + want
+		if got := dotnet.TiersValue(); got != wantDotnet {
+			t.Errorf("TiersValue() under the dotnet scoper = %q; want %q", got, wantDotnet)
+		}
 		template, err := TemplateConfig()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := template.TiersValue(); got != "none" {
 			t.Errorf("template TiersValue() = %q; want none, since the template declares no tier", got)
+		}
+		untiered := template
+		untiered.Scoper, untiered.Languages = "dotnet", langtable.Shipped()
+		wantUntiered := "- language: csharp, which a plan of the hub's dotnet row writes in its overview"
+		if got := untiered.TiersValue(); got != wantUntiered {
+			t.Errorf("TiersValue() under the dotnet scoper with no tier = %q; want %q", got, wantUntiered)
 		}
 	})
 }

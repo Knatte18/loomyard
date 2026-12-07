@@ -50,7 +50,7 @@ gates:
   pr-review: {tiers: [0], scope: diff}
   upkeep: {tiers: [0], scope: marked}
 
-# How a computed, base or card scope maps to {targets}: go derives the impacted Go packages per module, dotnet derives the impacted C# test projects and classes from the type-name closure over test classes, none runs every tier whole.
+# The hub's language row, one of go, dotnet, python, typescript and none; it decides how a computed, base or card scope maps to {targets} and how lym gate red-first runs the changed tests on the base: go derives the impacted Go packages per module, dotnet derives the impacted C# test projects and classes from the type-name closure over test classes, python and typescript derive the pytest or vitest test files a change's import closure reaches, none runs every tier whole and leaves red-first unjudged.
 scoper: none
 
 # The build a gate.tiers.<tier> entry with shared_build runs once per call on this machine, and once per call on the farm, as the first command of the call's first such run sent there; {} declares none.

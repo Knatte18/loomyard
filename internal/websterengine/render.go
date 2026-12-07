@@ -125,7 +125,7 @@ func renderCardPointers(cards []planparser.Card, planDirDisplay string) string {
 // specsDir is the told deployed-specs directory.
 // It fills the shared implementer-job body's required specs_dir marker.
 // gateTiers is the hub's rendered tier and gate-list lines, filled verbatim into the body's required gate_tiers marker;
-// it renders "none" when no tier is declared.
+// it renders "none" when the hub declares neither a tier nor a language.
 // renameTools is the hub's structure-aware rename tools, filled as bullets into the rename_tools marker;
 // it renders "none" when empty.
 // cardGates is the caller-rendered per-card gate step list, filled into the body's required card_gates marker.
@@ -195,7 +195,7 @@ func RenderForkPrompt(batch batcher.Batch, cardGates, batchGate, prevDigest, rep
 // specsDir is the told deployed-specs directory.
 // It fills the shared implementer-job body's required specs_dir marker.
 // gateTiers is the hub's rendered tier and gate-list lines, filled verbatim into the body's required gate_tiers marker;
-// it renders "none" when no tier is declared.
+// it renders "none" when the hub declares neither a tier nor a language.
 // renameTools is the hub's structure-aware rename tools, filled as bullets into the rename_tools marker;
 // it renders "none" when empty.
 // patternChanges is the task's declared PATTERN changes as rendered bullet lines;

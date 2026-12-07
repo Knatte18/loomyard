@@ -110,6 +110,11 @@ A test-side directory is one that holds a test file and is not the tier's `dir`,
 Every other changed file keeps the base's text.
 The worktree's `.venv` is linked into the checkout, so red-first runs no `gate.build` there,
 and the tier needs `{targets}` in its command and `gate.tiers.<tier>.results` junit.
+When neither the worktree root nor a tier's `dir` holds a `.venv`, as in a fresh worktree whose tiers ran only on the farm,
+the check first runs `gate.build` once in the worktree, on this machine, and then links.
+It fails with exit 1 when that build fails or makes no `.venv`.
+It fails so too when the hub declares no `gate.build` to make one, and names the build to declare.
+The check runs no `gate.build` in the checkout itself, whatever a tier's `shared_build` says.
 
 Bound: the base runs with the head's dependencies, since the checkout uses the worktree's `.venv`.
 A named test's file that fails to import on the base counts red, and stops the other files' named tests from running.

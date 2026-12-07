@@ -1336,7 +1336,7 @@ func TestWire_LanguageSkills(t *testing.T) {
 			content:       "skills:\n  - scribe:golang-comments\n  - scribe:golang-testing\nverify_tiers:\n  - build first\n  - vet second\nrename_tools:\n  - gopls rename\n",
 			gate:          "two",
 			wantSkills:    []string{"scribe:golang-comments", "scribe:golang-testing"},
-			wantGateTiers: "- tier0:",
+			wantGateTiers: "- language: none, which a plan of the hub's none row writes in its overview\n- tier0:",
 			wantTools:     []string{"gopls rename"},
 		},
 		{

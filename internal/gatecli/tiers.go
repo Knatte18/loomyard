@@ -112,6 +112,7 @@ func tierName(number int) string {
 // A tier that a scope selecting no test runs whole is named on request.stderr when it has one.
 // So is a tier whose command holds neither {targets} nor {test_targets}, which runs whole over any scope;
 // that line prints only once no refusal can follow.
+// A call in a checkout of a base runs no shared build unless the hub's language row sets red_first_shared_build.
 // It refuses explicit targets that no kept tier's command takes, since such a call runs none of the tests named.
 // It refuses words after `--` that end in `--filter`, which has no expression to take.
 // It refuses, naming `lym config gate`: a hub with no tier0; an undeclared tier; a dangling covers entry;
@@ -137,6 +138,11 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			return nil, fmt.Errorf("gate test: %w", err)
 		}
 		tier.NoCarry = tier.NoCarry || request.noCarry
+		// Only a row whose tests run from built output needs the build in a checkout of the base,
+		// and the build's own checks, such as a type check, would judge the base instead of the changed tests.
+		if request.checkoutRoot != "" && !cfg.Language().Gate.RedFirstSharedBuild {
+			tier.SharedBuild = false
+		}
 		tiers[number] = tier
 		for _, covered := range tier.Covers {
 			coveredTier, err := cfg.Tier(covered)

@@ -876,7 +876,7 @@ func TestWireHub_LanguageSkills(t *testing.T) {
 			if !slices.Equal(recovered.LanguageSkills, tt.wantSkills) {
 				t.Errorf("recoverDeps().LanguageSkills = %v; want %v", recovered.LanguageSkills, tt.wantSkills)
 			}
-			if !strings.HasPrefix(c.gateTiers, "- tier0:") {
+			if !strings.HasPrefix(c.gateTiers, "- language: none, which a plan of the hub's none row writes in its overview\n- tier0:") {
 				t.Errorf("c.gateTiers = %q; want the seeded gate.yaml's tier lines", c.gateTiers)
 			}
 			if begin.GateTiers != c.gateTiers {

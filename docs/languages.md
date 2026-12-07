@@ -36,7 +36,7 @@ The `gate` group:
 - `red_first` is the red-first kind: the code that runs a diff's changed tests on the diff's base.
 - `red_first_shared_build` records that the language's tests run from built output,
   so a red-first check needs the hub's shared build first.
-  The red-first check does not read it yet.
+  A row that leaves it false runs no shared build in the checkout of the base.
 - `build_cache` is the build cache kind: the code that finds and trims the language's shared build cache.
 - `extras` is the gate extras kind: the gate steps the language adds to every call.
 - `narrowing` names the source files a gate narrowed to the row's scope is trusted over.
@@ -44,6 +44,8 @@ The `gate` group:
 
 A row names no test command, counter or result format:
 those stay the hub's `gate.tiers.<tier>.command`, `.counter` and `.results`.
+The counter is a concern of the hub's tier, not of a row: a tier names one counter kind, whatever row the hub names.
+`internal/langtable/counters.go` declares the counter kinds, as the kinds table lists them.
 
 ## The plan group
 
@@ -93,6 +95,9 @@ The `python` row's block is one example: its `run_settings` set uv offline, `UV_
 and `UV_CACHE_DIR` inside `{temp}`.
 Its `uv-lock` dependency kind's settings set `UV_FIND_LINKS` at the kind's own wheel directory in the farm's RAM root.
 [python-hub.md](python-hub.md) sets up a hub of the `python` row, its gate, red-first and farm.
+The `typescript` row's block holds the `node-dist` toolchain and the `npm-lock` dependency kind,
+and `run_settings` that set npm offline.
+[typescript-hub.md](typescript-hub.md) sets up a hub of the `typescript` row, its gate, red-first and farm.
 
 The farm server reads the table built into its own binary and runs exactly the rows that own a block.
 A `lymfarm` older than its `lym` refuses a language its table lacks, naming the language.
@@ -108,7 +113,7 @@ bar the scope kinds' packages, the test kits and lym's own Go tooling that runs 
 | Concern | Kinds | Registry |
 |---|---|---|
 | scope | `whole` narrows nothing; `go-packages`, `dotnet-projects`, `python-test-files` and `typescript-test-files` narrow to the Go packages, .NET test projects and classes, pytest test files or vitest test files a change reaches | `scopeKinds` in `internal/gatecli/scopekind.go` |
-| red-first | `none` leaves the tests unjudged; `go-overlay` runs them under an overlay of the base's production files; `dotnet-checkout` runs them in a checkout of the base; `python-checkout` runs them by node id in a checkout of the base, with the worktree's `.venv` linked in, and judges each tier run from its JUnit file | `redFirstKinds` in `internal/gatecli/redfirst.go` |
+| red-first | `none` leaves the tests unjudged; `go-overlay` runs them under an overlay of the base's production files; `dotnet-checkout` runs them in a checkout of the base; `python-checkout` runs them by node id in a checkout of the base, with the worktree's `.venv` linked in, and judges each tier run from its JUnit file; `typescript-checkout` runs the changed test files in a checkout of the base, with the worktree's `node_modules` linked in, and judges each vitest tier run from its JUnit file; both build in the worktree first when it holds no linked directory, and run no shared build in the checkout while the row's `red_first_shared_build` is false | `redFirstKinds` in `internal/gatecli/redfirst.go` |
 | gate extras | `none` adds no step; `go` adds the guard step, the `//lym:only` markers, the comment lint of the row's source files, the carry-over of a green package entry and the tmux tier's prebuild | `goExtrasByKind` in `internal/gateslot/language.go` |
 | build cache | `none` keeps no cache; `go` trims the go command's build cache | `trims` in `internal/buildcache/buildcache.go` |
 | farm toolchain | `go-env` reads the toolchain `go env` names and keeps its build cache on the farm; `dotnet-sdk` reads the SDK `dotnet --version` names, sends that one SDK of the distribution and sets `DOTNET_ROOT` from the program a run uses; `uv-python` reads the uv-managed CPython install the interpreter `uv python find` prints resolves into, and sends it with this machine's `uv` in its `bin`; `node-dist` reads the official Node.js tarball two levels above the resolved `node`, keeps a system node, a version manager's shim or another layout local, and sends `node` and npm's package alone, with `npm` and `npx` written as scripts that run npm's own files with that `node` | `hubToolchains` in `internal/farmlisten/language.go`; `serverToolchains` in `internal/farmserve/language.go` |
@@ -119,15 +124,24 @@ bar the scope kinds' packages, the test kits and lym's own Go tooling that runs 
 
 ## Adding a language
 
-A language whose needs the declared kinds meet is one new row in `languages.yaml`:
-its files facts, and for each concern a row names, the kind that fits.
-A language whose plans carry glyphs also names the alphabet quarry supplies for it, and its test-file patterns.
-A new alphabet also needs its entry in `alphabetCodes` in `internal/planglyph/alphabet.go`:
-how a head's owner reaches quarry, how a rename and a re-sign head are derived and judged, and how a rejected handle is worded.
-A test fails while an alphabet the table names has none.
-The kinds `whole` and `none` serve a concern where no kind narrows or runs anything for the language.
-A language a farm runs also needs a `farm` block,
-and a toolchain kind and a dependency kind of its own unless an existing one fits.
+A language takes these steps:
+
+1. The row in `languages.yaml`: its files facts, and for each concern a row names, the kind that fits.
+   The kinds `whole` and `none` serve a concern where no kind narrows or runs anything for the language.
+2. A kind per concern, each in that concern's registry, unless a declared kind fits: scope, red-first, gate extras,
+   build cache, plan, formatter and, for a language a farm runs, a toolchain kind and a dependency kind.
+   [Adding a kind](#adding-a-kind) says how.
+3. A language whose plans carry glyphs names the alphabet quarry supplies for it, and its test-file patterns.
+   A new alphabet also needs its entry in `alphabetCodes` in `internal/planglyph/alphabet.go`:
+   how a head's owner reaches quarry, how a rename and a re-sign head are derived and judged, and how a rejected handle is worded.
+   A test fails while an alphabet the table names has none.
+4. A counter kind, in `internal/langtable/counters.go` and `counterKinds` in `internal/gatecli/counterkinds.go`,
+   when no declared counter reads the hub's test runner.
+5. A lens set: a language layer of the review lenses, a file under `internal/lenses/sets/`, which a hub picks with `lenses.lens_set`.
+6. A hub doc under `docs/`, such as [python-hub.md](python-hub.md), that sets a hub of the row up.
+   It covers the scoper, the build step, the tiers, red-first and the farm.
+
+A language a farm runs also needs a `farm` block.
 The hub then names the row in `gate.scoper`.
 
 ## Adding a kind

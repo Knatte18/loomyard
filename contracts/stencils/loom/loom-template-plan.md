@@ -6,7 +6,7 @@
      The stencil includes the four plan-format blocks loom-block-plan-glyphs, loom-block-plan-format,
      loom-block-plan-overview and loom-block-plan-cards with the bare {{template "<name>"}}.
      specs_dir and gate_tiers reach them through the same value map.
-     gate_tiers is a required marker filled by loomengine.PlanTable from the hub's gate.yaml; a hub declaring no tier renders it as none.
+     gate_tiers is a required marker filled by loomengine.PlanTable from the hub's gate.yaml; a hub declaring no tier and no language renders it as none.
      Every marker is a top-level {{.X}} substitution, and the file has no {{if}}/{{range}} conditionals.
      A required marker inside a conditional branch would render silently blank when present-but-empty (see internal/stencil/stencil.go).
      stencil.FillOptional requires every required marker non-empty.

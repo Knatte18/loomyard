@@ -25,6 +25,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
@@ -34,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pythonimpact"
 	"github.com/Knatte18/loomyard/internal/testreach"
+	"github.com/Knatte18/loomyard/internal/typescriptimpact"
 )
 
 // redFirstVerb labels the refusals of `lym gate red-first`.
@@ -90,26 +92,23 @@ func redFirstCmd(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, rer
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `red-first proves that a bug fix's test was red before the fix.
 It takes the tests the worktree's diff adds or changes, from --base, else the merge base with the parent branch.
-It runs them once per package, through the tiers of the gate key --gate names, on the code of that base.
-Under the go scoper a Go build overlay puts the base's production files and the non-Go files they embed back,
-and the tests and every other non-Go file keep their working-tree text.
-Under the dotnet scoper it takes the changed test methods of the changed .cs files.
-It runs them once per test project, by fully qualified name, in a checkout of the base,
-where the changed files of those test projects keep their working-tree text.
-Under the python scoper it takes the changed pytest test functions of the changed test files.
-It runs them by node id in a checkout of the base, once per tier of the key that takes {targets} and sets results junit,
-and judges each run from its JUnit file.
-There the changed test-side files keep their working-tree text, and the worktree's ` + pythonimpact.VenvDirName + ` is linked in.
-It runs the key's tiers only, never its lints or its scope.
-A test that does not build or import on the base counts as failing there.
+It runs them through the tiers of the gate key --gate names, on the code of that base, never the key's lints or its scope.
+Under the go scoper a Go build overlay puts the base's production files and the non-Go files they embed back.
+Under the dotnet, python and typescript scopers it runs them in a checkout of the base,
+where the changed test-side files keep their working-tree text.
+A Python or TypeScript checkout links in the worktree's ` + pythonimpact.VenvDirName + ` or ` + typescriptimpact.NodeModulesDirName + `;
+when the worktree holds none, the hub's ` + keyName(buildKey) + ` runs once in the worktree first, on this machine.
+A test that does not build or import on the base counts as failing there,
+except a TypeScript test file that vitest records neither as a test case nor as a failing suite, which reads unjudged.
 It exits 0 when a changed test failed on the base, and prints the red tests.
 It exits ` + fmt.Sprint(gateslot.RedFirstGreenExit) + ` when every changed test passed on the base, since such a test does not show the bug.
 It exits ` + fmt.Sprint(gateslot.RedFirstNoTestExit) + ` when the diff adds or changes no test.
 It exits ` + fmt.Sprint(gateslot.RedFirstUnjudgedExit) + ` when the run cannot judge the tests on the base:
-on a hub whose scoper's changed tests it cannot run on the base, such as none;
-on a C# hub whose changed tests no filter selects, no tier of the key can run, or whose run ends before any test runs;
-or on a Python hub whose key has no tier that can run a node id, or in which a changed test ran in no tier.
-It exits 1 for a refusal, or when tests ran and the run judged none of them.
+on a hub whose scoper's changed tests it cannot run on the base, such as none,
+or when the changed tests cannot be selected, no tier of the key can run them, or a changed test ran in no tier.
+It exits 1 for a refusal, when the build the run needs is undeclared, fails or makes nothing to link,
+or when tests ran and the run judged none of them.
+The package doc of internal/gatecli gives each scoper's selection and judgement.
 
 Examples:
 
@@ -142,8 +141,9 @@ Examples:
 // It is gateslot.RedFirstGreenExit when all passed.
 // It is gateslot.RedFirstNoTestExit when the diff holds no changed test.
 // It is gateslot.RedFirstUnjudgedExit when the hub's language row names the red-first kind none.
-// It is the same when a C# hub's changed tests cannot be selected or run, or a Python hub's cannot be run or ran none.
-// It is 1 for a refusal or a run that ran tests and judged none of them.
+// It is the same when a C# hub's changed tests cannot be selected or run.
+// So it is when a Python or TypeScript hub's changed tests cannot be run or ran in no tier.
+// It is 1 for a refusal, a failed build the run needs, or a run that ran tests and judged none of them.
 // After a terminating signal the code is 128 plus the signal number.
 func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) int {
 	if request.gate == "" {
@@ -177,6 +177,10 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	if len(tiers) == 0 {
 		return output.Err(out, fmt.Sprintf("%s: --gate %q runs no tier, since the hub declares none; way forward: declare tier0 with lym config gate from the prime, then re-run the same command", redFirstVerb, request.gate))
 	}
+	hubEnv, err := envconfig.LoadConfig(configDirs(location, inHub))
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("%s: cannot read the env config: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
+	}
 	root := location.WorktreePath()
 	var module goModule
 	if kind.readModule != nil {
@@ -198,7 +202,7 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	}
 	return kind.run(ctx, out, redFirstDiff{
 		request: request, cfg: cfg, tiers: tiers, root: root, module: module, base: base, changed: changed,
-		baseTree: commitTree{fabric: fabric, rev: base}, fabric: fabric,
+		baseTree: commitTree{fabric: fabric, rev: base}, fabric: fabric, location: location, hubEnv: hubEnv,
 	})
 }
 
@@ -218,6 +222,9 @@ type redFirstDiff struct {
 	// baseTree reads the files of the base commit, through fabric.
 	baseTree commitTree
 	fabric   *fabricengine.Fabric
+	// location is the worktree's place in its hub, and hubEnv the hub env module's variables.
+	location *lymcwd.Location
+	hubEnv   envconfig.Config
 }
 
 // redFirstKind is the gate's code for one red-first kind.
@@ -231,10 +238,21 @@ type redFirstKind struct {
 
 // redFirstKinds holds the gate's code for each red-first kind the language table declares.
 var redFirstKinds = map[langtable.RedFirstKind]redFirstKind{
-	langtable.RedFirstNone:           {},
-	langtable.RedFirstGoOverlay:      {readModule: goModuleOf, run: runGoOverlayRedFirst},
-	langtable.RedFirstDotnetCheckout: {run: runDotnetCheckoutRedFirst},
-	langtable.RedFirstPythonCheckout: {run: runPythonCheckoutRedFirst},
+	langtable.RedFirstNone:               {},
+	langtable.RedFirstGoOverlay:          {readModule: goModuleOf, run: runGoOverlayRedFirst},
+	langtable.RedFirstDotnetCheckout:     {run: runDotnetCheckoutRedFirst},
+	langtable.RedFirstPythonCheckout:     {run: runPythonCheckoutRedFirst},
+	langtable.RedFirstTypeScriptCheckout: {run: runTypeScriptCheckoutRedFirst},
+}
+
+// runPythonCheckoutRedFirst runs the pytest test functions diff adds or changes in a checkout of the base.
+func runPythonCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
+	return checkoutCallOf(diff).runPython(ctx, out)
+}
+
+// runTypeScriptCheckoutRedFirst runs the vitest test files diff adds or changes in a checkout of the base.
+func runTypeScriptCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
+	return checkoutCallOf(diff).runTypeScript(ctx, out)
 }
 
 // runGoOverlayRedFirst runs the Go tests diff adds or changes under an overlay of the base's production files.
@@ -255,15 +273,6 @@ func runGoOverlayRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff)
 // runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base.
 func runDotnetCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
 	return dotnetRedFirstCall{
-		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
-		exportBase: func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
-		runTiers:   runTest,
-	}.run(ctx, out)
-}
-
-// runPythonCheckoutRedFirst runs the pytest test functions diff adds or changes in a checkout of the base.
-func runPythonCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
-	return pythonRedFirstCall{
 		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
 		exportBase: func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
 		runTiers:   runTest,

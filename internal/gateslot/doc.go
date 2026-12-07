@@ -99,6 +99,7 @@
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,
 // so a hub that declares `tier0` bounds them by its parallel and a hub that declares none adds no `-p`.
 // They are a card's `**Verify:**` run, a drift command, the plan lint's Go type load and every mode of `cmd/testtiming`.
+// So is the build a red-first checkout run makes in a worktree that holds no installed packages.
 //
 // # Prebuilt store
 //

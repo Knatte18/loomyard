@@ -17,6 +17,9 @@ var runnerConfigNames = []string{"vitest.config", "vite.config", "vitest.workspa
 // testDirNames are the names of the directories whose every file is on the test side of a diff.
 var testDirNames = []string{"test", "tests", "__tests__"}
 
+// NodeModulesDirName is the directory npm installs a project's packages in, beside its package.json.
+const NodeModulesDirName = "node_modules"
+
 // Import is one module specifier a TypeScript file names, with the file that names it.
 type Import struct {
 	// From is the importing file's slash path from the root of the scanned tree.

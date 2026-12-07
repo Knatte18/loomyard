@@ -16,6 +16,10 @@ type junitResults struct {
 	failures []runFailure
 	// nodes are the names of the test cases that were not skipped, as a failed test's name is, in file order.
 	nodes []string
+	// cases are the file's test cases, in file order.
+	cases []junitTestCase
+	// failedSuites are the names of the testsuite elements that record a failure or an error, in file order.
+	failedSuites []string
 }
 
 // junitFile is the part of a JUnit XML results file the gate reads.
@@ -26,8 +30,12 @@ type junitFile struct {
 }
 
 // junitSuite is one testsuite element of a JUnit XML results file.
+// vitest names a suite by its test file's path, and counts in it a failure of the file that no test case records.
 type junitSuite struct {
-	Cases []junitTestCase `xml:"testcase"`
+	Name     string          `xml:"name,attr"`
+	Failures int             `xml:"failures,attr"`
+	Errors   int             `xml:"errors,attr"`
+	Cases    []junitTestCase `xml:"testcase"`
 }
 
 // junitTestCase is one testcase element, the result of one test or of one collection failure.
@@ -63,10 +71,14 @@ func readJUnitResults(path string) (junitResults, error) {
 		return junitResults{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	cases := file.Cases
+	var results junitResults
 	for _, suite := range file.Suites {
 		cases = append(cases, suite.Cases...)
+		if suite.Failures > 0 || suite.Errors > 0 {
+			results.failedSuites = append(results.failedSuites, suite.Name)
+		}
 	}
-	var results junitResults
+	results.cases = cases
 	for _, testCase := range cases {
 		results.counts.discovered++
 		if testCase.Skipped == nil {

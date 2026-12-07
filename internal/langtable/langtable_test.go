@@ -37,7 +37,7 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 			FarmLanguage: "python",
 		}},
 		{"typescript", langtable.Gate{
-			Scope: langtable.ScopeTypeScriptTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstNone,
+			Scope: langtable.ScopeTypeScriptTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstTypeScriptCheckout,
 			FarmLanguage: "typescript",
 		}},
 	}
