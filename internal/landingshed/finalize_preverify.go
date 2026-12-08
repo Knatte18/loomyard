@@ -31,6 +31,8 @@ type preVerified struct {
 // A pass keeps the task head and the parent tip it gated, which the locked pass may land on.
 // It gates nothing when no lock store is wired, or when the lock is free or the run's own.
 // Nor does it when the parent holds the run's work or the run's entry is landed at the task head.
+// Nor when the holder's batch gates the run or its young gate can still take a run that joins:
+// the holder's batch then lands the run with no gate of its own.
 // A merge record that names no merged tip gates nothing too.
 // A failed read of any of these gates nothing either, and is logged.
 // It returns the call's ending when the gate or its fixer ends the call.
@@ -46,7 +48,7 @@ func (fz *Finalize) preVerify(ctx context.Context) (end *ending, again bool) {
 		return nil, false
 	}
 	parentTip, gates := fz.preVerifyTip(before)
-	if !gates {
+	if !gates || fz.leftToLeader(holder) {
 		return nil, false
 	}
 	logger.Info("landingshed: another run holds the parent lock, so the run gates its merge with the parent before it waits",
@@ -187,6 +189,7 @@ func (fz *Finalize) preVerifiedAtTaskHead() (bool, error) {
 // checkGate runs gate over the merged tree and returns its verdict.
 // A merge-in that brought no parent commits onto the head this pass's pre-verify passed runs nothing.
 // That pass then stands for the gate.
+// A run that joins while a watched gate is young stops it, and it then returns no verdict.
 func (fz *Finalize) checkGate(ctx context.Context, gate verifyGate) (reason string, halting bool, result verifytree.Result, err error) {
 	if fz.mergedUpToDate && fz.preVerified.taskHead != "" {
 		if head, err := fz.deps.TaskHead(); err == nil && head == fz.preVerified.taskHead {
@@ -194,5 +197,11 @@ func (fz *Finalize) checkGate(ctx context.Context, gate verifyGate) (reason stri
 			return "", false, verifytree.Result{}, nil
 		}
 	}
-	return gate.checkResult(ctx, finalizeName, fz.deps.ParentBranch)
+	if fz.gateWatched(ctx, func(gateCtx context.Context) error {
+		reason, halting, result, err = gate.checkResult(gateCtx, finalizeName, fz.deps.ParentBranch)
+		return err
+	}) {
+		return "", false, verifytree.Result{}, nil
+	}
+	return reason, halting, result, err
 }

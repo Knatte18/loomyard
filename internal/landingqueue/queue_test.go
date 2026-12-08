@@ -94,6 +94,32 @@ func TestStore_Entries(t *testing.T) {
 		name  string
 		check func(t *testing.T, store *Store)
 	}{
+		{"GateMarkStandsApartFromTheEntriesUntilRemovedOrItsLeaderDies", func(t *testing.T, store *Store) {
+			join(t, store, testEntry("alpha", 1))
+			mark := GateMark{Leader: "alpha", PID: livePID, StartTime: "t1", Members: []string{"alpha"}, TakesUntil: time.Date(2026, 1, 1, 0, 3, 0, 0, time.UTC)}
+			if err := store.WriteGateMark(mark); err != nil {
+				t.Fatal(err)
+			}
+			if got, found, err := store.ReadGateMark(); err != nil || !found || !reflect.DeepEqual(got, mark) {
+				t.Errorf("ReadGateMark() = %+v, %v, %v; want %+v, true, nil", got, found, err, mark)
+			}
+			if got := slugs(t, store); !slices.Equal(got, []string{"alpha"}) {
+				t.Errorf("entries beside a gate mark = %v; want [alpha]", got)
+			}
+			if err := store.RemoveGateMark(); err != nil {
+				t.Fatal(err)
+			}
+			if _, found, err := store.ReadGateMark(); err != nil || found {
+				t.Errorf("ReadGateMark() after RemoveGateMark = %v, %v; want false, nil", found, err)
+			}
+			mark.PID = deadPID
+			if err := store.WriteGateMark(mark); err != nil {
+				t.Fatal(err)
+			}
+			if _, found, err := store.ReadGateMark(); err != nil || found {
+				t.Errorf("ReadGateMark() of a dead leader's mark = %v, %v; want false, nil", found, err)
+			}
+		}},
 		{"ReadsBackFieldForField", func(t *testing.T, store *Store) {
 			join(t, store, testEntry("alpha", 1))
 			got, found := read(t, store, "alpha")

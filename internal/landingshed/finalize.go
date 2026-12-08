@@ -110,6 +110,8 @@ type Finalize struct {
 	// preVerifyOvertaken reports that a lock holder's batch landed the run while its pre-verify gated,
 	// so the fixer the pre-verify's failure would call was skipped.
 	preVerifyOvertaken bool
+	// join is what the current locked pass knows of the runs that may join the batch its gate judges.
+	join joinState
 }
 
 // configRead is what one read of the task's per-worktree config changes answered.
@@ -238,6 +240,8 @@ func (fz *Finalize) flakySection() string {
 // A run whose work the parent holds merges nothing and records its own landing commit.
 // A run whose outcome is a conflict merges with the lock freed first.
 // Any other run leads a batch of the queued runs or lands alone, and a run whose pre-verify stands lands alone.
+// A run that joins the queue while the leader's gate is young stops that gate, and the leader takes it into its batch.
+// A run the holder's batch gates, or its young gate can still take, runs no pre-verify.
 // A run whose attempt record holds a fixer change joins no batch.
 // Such a run leads one only once this pass's pre-verify passed at its task head.
 // Before a fixer or fix review, an entry with no outcome gets the failed one, so no leader takes the run meanwhile.
@@ -534,7 +538,7 @@ func (fz *Finalize) returningFromFixer() (bool, error) {
 // On nil the caller runs the passes again.
 // Otherwise it returns how the call ends.
 func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summaryparser.Summary, credit string) *ending {
-	fz.lockFreed = false
+	fz.lockFreed, fz.join = false, joinState{}
 
 	// A landing already known to need GitHub waits for the parent's push without holding the lock.
 	if fz.deps.ParentPushState != nil {
@@ -559,7 +563,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	}
 	fz.lockHeld = fz.guard.lock.Store != nil
 	defer func() {
-		fz.lockHeld = false
+		fz.lockHeld, fz.join.watch = false, nil
 		fz.guard.release(finalizeName)
 	}()
 
@@ -653,35 +657,16 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		return fail(ctx, finalizeName, err)
 	}
 	if leads {
-		// The sync may have brought the run's own work onto the parent.
-		if held, err = fz.parentHoldsWork(); err != nil {
-			return halt(ctx, finalizeName, ownerHoldsReadReason(err))
-		}
-		if held {
-			return fz.landHeld(ctx, notice)
-		}
-		needsSession, err := fz.mergeNeedsSession()
-		if err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-		if needsSession {
-			return fz.freeLeaderLock(ctx)
-		}
-		members, err := fz.takeBatch(ctx)
-		if err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-		if len(members) > 1 {
-			if settled, end := fz.leadBatch(ctx, parentHandle, members, notice); settled {
-				return end
-			}
+		if settled, end := fz.leadQueued(ctx, parentHandle, notice); settled {
+			return end
 		}
 	}
 
 	// Steps 2 to 6 run once, and once more after a merge-in-required error from the parent-side merge:
 	// the second pass merges the parent again under the same lock,
 	// so a code-side commit that arrived between the check and the parent-side merge is merged, gated and landed.
-	for retried := false; ; retried = true {
+	// A run that joined while the gate was young sends the leader back to take its batch first.
+	for retried := false; ; {
 		// A queued run's merge that would stop on a conflict is made unlocked, since its session holds up no other run.
 		if action != queueOff && fz.lockHeld {
 			needsSession, err := fz.mergeNeedsSession()
@@ -699,6 +684,12 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		}
 		if fz.lockFreed {
 			return nil
+		}
+		if fz.join.joined {
+			if settled, end := fz.leadQueued(ctx, parentHandle, notice); settled {
+				return end
+			}
+			continue
 		}
 		title, body, landingMessage := fz.landingTexts(summary, credit)
 
@@ -755,6 +746,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		}
 		var mergeInRequired *fabricengine.ErrMergeInRequired
 		if !retried && errors.As(mergeErr, &mergeInRequired) {
+			retried = true
 			continue
 		}
 
@@ -1231,6 +1223,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // a failed spawn is an error that spends no attempt.
 // It returns nil when the tree passed and its change is settled, and the caller proceeds.
 // It returns nil too, with no fixer or fix review run, when a lock holder's batch landed the run during a lock-free gate.
+// So it does when a run joining the batch stopped the gate, which the pass's join state then says.
 func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	attemptsPath := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
 	rec, reason, err := fz.readAttempts(attemptsPath)
@@ -1267,6 +1260,9 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	gateReason, halting, gateResult, err := fz.checkGate(ctx, gate)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
+	}
+	if fz.join.joined {
+		return nil
 	}
 	if halting {
 		return landingHalt(ctx, finalizeName, gateHaltKind(gateResult), gateReason)

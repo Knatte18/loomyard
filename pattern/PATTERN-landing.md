@@ -19,6 +19,7 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   It moves nothing on the parent: the landing itself stays under the lock.
   Under the lock, a run whose task head and parent head are those its pre-verify passed leads no batch and lands alone on that pass;
   any other run merges and gates as below.
+  A run whose lock holder's gate mark names it, or can still take a run that joins, does not pre-verify.
 
 - **Gather.** Before the lock, a first pass with no outcome waits up to `landing.batch_wait_min` for running runs on its parent
   that have no entry, are past their recipe's last review row and are estimated to reach Finalize within that time.
@@ -36,6 +37,11 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   The batch is a chain of landing commits that fabric writes with no worktree.
 - **Gate.** A batch that passes is gated once, in the leader's task worktree detached at the chain commit.
   The worktree is restored on every way out.
+- **Late arrival.** A leader marks the first gate it runs after each take of its batch in the queue,
+  a batch of itself alone included.
+  While the batch is not full and the gate is younger than `landing.batch_restart_min`,
+  a live run that joins with no outcome stops the gate,
+  and the leader takes its batch again with that run and gates once more.
 - **Bisection.** A failure is bisected over prefixes of the chain under the same lock.
   Each prefix first runs the chain's failed tests alone, and runs its whole gate only when they pass.
   A leader holding a fixer change is the first suspect: its own commit is gated alone first.

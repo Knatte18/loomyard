@@ -10,6 +10,9 @@ then waits in the parent lock's queue.
 The lock's holder gates up to `landing.batch_max` queued runs together and lands them on main,
 after which main is pushed and then the board task is marked done.
 A failed batch is bisected, and the run it fails on gates and fixes alone.
+A run that joins the queue early in the holder's gate stops that gate,
+and the holder gates again with the run in its batch.
+That holds for the holder's first gate after each take of its batch, within `landing.batch_restart_min` of its start.
 A parent that moved since Parent-Align, a conflict or a large merge does not send a task run back:
 Finalize merges the parent in place, resolves a conflict and gates the merged tree.
 

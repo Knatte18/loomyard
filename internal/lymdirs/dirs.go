@@ -104,7 +104,8 @@ const OrphanDirName = "orphan"
 const ReviewPairDirName = "review-pair"
 
 // LandingQueueDirName is the directory under the hub's board-level `.lym` that holds the landing queue.
-// It holds one directory per parent branch, with one entry per queued run and at most one move mark.
+// It holds one directory per parent branch, with one entry per queued run.
+// Each such directory also holds at most one move mark and at most one gate mark.
 const LandingQueueDirName = "landing-queue"
 
 // DetachMarkerName is the file under a worktree's `.lym` that names the task branch the worktree is detached from.

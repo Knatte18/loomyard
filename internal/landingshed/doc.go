@@ -92,6 +92,15 @@
 // Such a move is one whose mover ended before it recorded them.
 // A holder whose entry has no outcome, and whose work the parent does not hold, leads a batch of the queued runs.
 // A holder whose pre-verify still stands leads none.
+// A leader marks in the landing queue the first gate it runs after each take of its batch.
+// The mark names the batch's runs, itself alone included.
+// While the batch is not full, the mark also names until when `landing.batch_restart_min` lets it take a joining run.
+// Until then the leader reads the queue every few seconds, and a live run that joined with no outcome stops the gate.
+// The leader then takes its batch again with that run and gates the new chain.
+// A run the gate was stopped for once never stops a gate of the same locked pass again.
+// A run whose lock holder's mark names it, or can still take a run that joins, runs no pre-verify:
+// the holder's batch lands it.
+// Bound: a joining run the batch then does not take, such as one whose task head moved, gates under the lock.
 // A run whose current entry holds a fixer change leads no batch and lands in none until a gate pass judged the change.
 // This pass's pre-verify passing at the run's task head judges it.
 // A run so judged leads a batch with its entry's outcome cleared,

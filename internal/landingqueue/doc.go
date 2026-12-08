@@ -5,9 +5,13 @@
 //
 // The queue lives in one directory under the hub's board-level never-tracked directory, as Dir returns it.
 // Each parent branch has a subdirectory named by the hex of its name.
-// It holds one JSON entry per queued run, named by the hex of the run's slug, and at most one move mark.
+// It holds one JSON entry per queued run, named by the hex of the run's slug.
+// It also holds at most one move mark and at most one gate mark.
 // The move mark records a move of the parent branch that is under way,
 // so a landing that the mover died before recording is recorded by the next backstop.
+// The gate mark records a batch leader's gate that is under way.
+// It names the runs the gate judges and until when the leader stops it to take a run that joins into its batch.
+// A gate mark whose leader is dead reads as none.
 //
 // An entry belongs to the process that wrote it, judged by its pid and start time,
 // so a recycled pid is not taken for its dead predecessor.

@@ -1,4 +1,5 @@
-// queue.go holds the landing queue's records and its store: the entries, their outcomes, the move mark and the backstop.
+// queue.go holds the landing queue's records and its store:
+// the entries, their outcomes, the move mark, the gate mark and the backstop.
 
 package landingqueue
 
@@ -24,6 +25,8 @@ const (
 	recordSuffix = ".json"
 	lockSuffix   = ".lock"
 	markName     = "move-mark" + recordSuffix
+	// gateMarkName lacks the record suffix, so no version's entry listing, which reads every record, ever reads the mark.
+	gateMarkName = "gate.mark"
 )
 
 // Outcome is what became of a queued run's landing; the empty Outcome means it is still undecided.
@@ -82,6 +85,20 @@ type MarkMember struct {
 	Records string `json:"records"`
 }
 
+// GateMark records the gate a batch leader runs under the parent lock.
+// A run that joins the queue meanwhile reads it to tell whether that gate's batch takes it.
+type GateMark struct {
+	// Leader is the slug of the run that gates; PID and StartTime name its process.
+	Leader    string `json:"leader"`
+	PID       int    `json:"pid"`
+	StartTime string `json:"start_time"`
+	// Members are the slugs of the runs the gate judges, the leader's first.
+	Members []string `json:"members"`
+	// TakesUntil is the time up to which the leader stops its gate for a run that joins, to take that run into its batch.
+	// The zero time takes none.
+	TakesUntil time.Time `json:"takes_until"`
+}
+
 // BackstopSeams are the reads and the write a backstop makes for each member of a standing move mark.
 type BackstopSeams struct {
 	// ParentHolds reports whether the parent branch holds commit.
@@ -117,6 +134,10 @@ func (s *Store) entryPath(slug string) string {
 
 func (s *Store) markPath() string {
 	return filepath.Join(s.branchDir(), markName)
+}
+
+func (s *Store) gateMarkPath() string {
+	return filepath.Join(s.branchDir(), gateMarkName)
 }
 
 func lockPath(path string) string {
@@ -190,10 +211,15 @@ func (s *Store) Entries() ([]Entry, error) {
 
 // Live reports whether the process that owns entry lives.
 func (s *Store) Live(entry Entry) bool {
+	return s.alive(entry.PID, entry.StartTime)
+}
+
+// alive reports whether the process of pid and startTime lives.
+func (s *Store) alive(pid int, startTime string) bool {
 	if s.Alive != nil {
-		return s.Alive(entry.PID, entry.StartTime)
+		return s.Alive(pid, startTime)
 	}
-	return parentlock.ProcessAlive(entry.PID, entry.StartTime)
+	return parentlock.ProcessAlive(pid, startTime)
 }
 
 // SetOutcome gives the entry of slug an outcome and its commit; an empty outcome clears both.
@@ -321,6 +347,36 @@ func (s *Store) ReadMark() (MoveMark, bool, error) {
 func (s *Store) RemoveMark() error {
 	if _, err := removeRecord(s.markPath(), func(MoveMark) bool { return true }); err != nil {
 		return fmt.Errorf("remove landing move mark: %w", err)
+	}
+	return nil
+}
+
+// WriteGateMark records mark, replacing a standing one.
+func (s *Store) WriteGateMark(mark GateMark) error {
+	path := s.gateMarkPath()
+	if err := state.WriteJSON(path, lockPath(path), mark); err != nil {
+		return fmt.Errorf("write landing gate mark: %w", err)
+	}
+	return nil
+}
+
+// ReadGateMark returns the standing gate mark, found false when none stands or its leader's process is dead.
+func (s *Store) ReadGateMark() (GateMark, bool, error) {
+	path := s.gateMarkPath()
+	mark, found, err := state.ReadJSON[GateMark](path, lockPath(path))
+	if err != nil {
+		return GateMark{}, false, fmt.Errorf("read landing gate mark: %w", err)
+	}
+	if !found || !s.alive(mark.PID, mark.StartTime) {
+		return GateMark{}, false, nil
+	}
+	return mark, true, nil
+}
+
+// RemoveGateMark deletes the standing gate mark; an absent one is no error.
+func (s *Store) RemoveGateMark() error {
+	if _, err := removeRecord(s.gateMarkPath(), func(GateMark) bool { return true }); err != nil {
+		return fmt.Errorf("remove landing gate mark: %w", err)
 	}
 	return nil
 }

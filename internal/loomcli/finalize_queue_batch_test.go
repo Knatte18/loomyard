@@ -9,6 +9,7 @@
 package loomcli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -59,6 +60,53 @@ func amendMember(deps *landingshed.Deps, slug string, amend func(*landingshed.De
 		}
 		return member, err
 	}
+}
+
+// stallOnce returns a gate step that sleeps a minute on its first run alone, and the file that run creates as it starts.
+func stallOnce(t *testing.T) (step, started string) {
+	t.Helper()
+	started = filepath.ToSlash(filepath.Join(t.TempDir(), "started"))
+	return fmt.Sprintf(`if [ ! -e '%[1]s' ]; then touch '%[1]s'; sleep 60; fi`, started), started
+}
+
+// callJoiningWhileYoung calls the Finalize of deps and runs join while the gate that created started is young.
+// It runs join once the leader's watch of the queue polled after that gate started.
+// It returns the call's outcome and error.
+func callJoiningWhileYoung(t *testing.T, deps landingshed.Deps, started string, join func()) (shedengine.Outcome, error) {
+	t.Helper()
+	deps.Config.BatchRestartMin = 1
+	gateYoung := make(chan struct{}, 1)
+	deps.Gather.Sleep = func(ctx context.Context, d time.Duration) error {
+		if _, err := os.Stat(started); err == nil {
+			select {
+			case gateYoung <- struct{}{}:
+			default:
+			}
+		}
+		return shortLockPoll(ctx, d)
+	}
+	fz, err := landingshed.NewFinalize(deps)
+	if err != nil {
+		t.Fatalf("NewFinalize() error = %v", err)
+	}
+	type called struct {
+		outcome shedengine.Outcome
+		err     error
+	}
+	done := make(chan called, 1)
+	go func() {
+		outcome, _, err := fz.Call(context.Background())
+		done <- called{outcome, err}
+	}()
+
+	select {
+	case <-gateYoung:
+		join()
+	case got := <-done:
+		t.Fatalf("Call() = %q, %v before its gate was young; want it still gating", got.outcome, got.err)
+	}
+	got := <-done
+	return got.outcome, got.err
 }
 
 // TestFinalizeQueue_LandsABatch covers which runs a leader's batch takes and how it gates and lands them.
@@ -138,6 +186,84 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 			t.Errorf("tip member recorded = %v, landed = %v; want %s", lastSeen.recorded, lastSeen.landed, third)
 		}
 		q.requireRow("three", q.wantRow("three", third))
+	})
+
+	// A run that joins while a lone leader's gate is young stops that gate,
+	// and the leader gates once more, over the chain that lands both runs.
+	q.phase(t, "ARunJoiningWhileALoneLeadersGateIsYoungLandsInItsBatch", func(q *queueHub) {
+		t := q.t
+		q.clearQueue()
+		q.addWorked("lone", "late")
+		stall, started := stallOnce(t)
+		gate, record := q.headGate(stall)
+
+		outcome, err := callJoiningWhileYoung(t, q.leader("lone", 5, gate), started, func() { q.join("late", true) })
+
+		if err != nil || outcome != shedengine.Done {
+			t.Fatalf("Call() = %q, %v; want Done", outcome, err)
+		}
+		if want := []string{q.rev("HEAD") + " detached"}; !slices.Equal(recordedLines(t, record), want) {
+			t.Errorf("gate runs = %q; want one, over the chain commit, %q", recordedLines(t, record), want)
+		}
+		if landings := q.landingsByRun(); landings["lone"].Tip != q.rev("HEAD~1") {
+			t.Errorf("landing of lone = %+v; want its own commit %s", landings["lone"], q.rev("HEAD~1"))
+		}
+		q.requireOutcome("late", landingqueue.OutcomeLanded)
+		q.requireDone(q.deps("late", true, "true"))
+	})
+
+	// The parent moves between the leader's merge with no lock and its lock,
+	// so the merge under the lock moves the leader's task head past the one its entry joined with.
+	q.phase(t, "ARunJoiningALoneLeaderWhoseLockedMergeMovedItsHeadLandsWithItInOneChainGate", func(q *queueHub) {
+		t := q.t
+		q.clearQueue()
+		q.addWorked("merging", "mergelate")
+		stall, started := stallOnce(t)
+		gate, record := q.headGate(stall)
+		deps := q.leader("merging", 5, gate)
+		beforeSync(&deps, q.pushUpstream("upstream.txt", "upstream\n"))
+
+		outcome, err := callJoiningWhileYoung(t, deps, started, func() { q.join("mergelate", true) })
+
+		if err != nil || outcome != shedengine.Done {
+			t.Fatalf("Call() = %q, %v; want Done", outcome, err)
+		}
+		if want := []string{q.rev("HEAD") + " detached"}; !slices.Equal(recordedLines(t, record), want) {
+			t.Errorf("gate runs = %q; want one, over the chain commit, %q", recordedLines(t, record), want)
+		}
+		for _, name := range []string{"upstream.txt", "merging.txt", "mergelate.txt"} {
+			if !q.parentHolds(name) {
+				t.Errorf("the parent lacks %s; want the upstream commit and both runs landed", name)
+			}
+		}
+		q.requireOutcome("mergelate", landingqueue.OutcomeLanded)
+		q.requireDone(q.deps("mergelate", true, "true"))
+	})
+
+	// A cancelled chain gate returns no verdict, so the batch it stopped is gated again and never landed on it.
+	q.phase(t, "ARunJoiningWhileABatchsChainGateIsYoungLandsInTheRebuiltChain", func(q *queueHub) {
+		t := q.t
+		q.clearQueue()
+		q.addWorked("chainlead", "chainwait", "chainlate")
+		q.join("chainwait", true)
+		stall, started := stallOnce(t)
+		gate, record := q.headGate(stall)
+
+		outcome, err := callJoiningWhileYoung(t, q.leader("chainlead", 5, gate), started, func() { q.join("chainlate", true) })
+
+		if err != nil || outcome != shedengine.Done {
+			t.Fatalf("Call() = %q, %v; want Done", outcome, err)
+		}
+		if want := []string{q.rev("HEAD") + " detached"}; !slices.Equal(recordedLines(t, record), want) {
+			t.Errorf("gate runs = %q; want one completed, over the three-run chain commit, %q", recordedLines(t, record), want)
+		}
+		if landings := q.landingsByRun(); landings["chainlead"].Tip != q.rev("HEAD~2") {
+			t.Errorf("landing of chainlead = %+v; want its own commit %s", landings["chainlead"], q.rev("HEAD~2"))
+		}
+		for _, slug := range []string{"chainwait", "chainlate"} {
+			q.requireOutcome(slug, landingqueue.OutcomeLanded)
+			q.requireDone(q.deps(slug, true, "true"))
+		}
 	})
 
 	q.phase(t, "WithoutSquashEachLandingCommitKeepsItsTaskHead", func(q *queueHub) {

@@ -121,6 +121,9 @@ func TestLoadConfig_TemplateDefaults(t *testing.T) {
 	if cfg.BatchWaitMin != 10 {
 		t.Errorf("cfg.BatchWaitMin = %d; want 10", cfg.BatchWaitMin)
 	}
+	if cfg.BatchRestartMin != 3 {
+		t.Errorf("cfg.BatchRestartMin = %d; want 3", cfg.BatchRestartMin)
+	}
 	retiredKeys := []string{"publish_verify", "co_authored_by", "trailer_text", "engine_trailers", "finalize_lost_races"}
 	for _, key := range retiredKeys {
 		if strings.Contains(ConfigTemplate(), key) {
@@ -174,22 +177,26 @@ func TestConfig_BatchSize(t *testing.T) {
 	}
 }
 
-// TestConfig_BatchWait verifies the batch wait is the configured minutes, and none for a value below 0.
-func TestConfig_BatchWait(t *testing.T) {
+// TestConfig_BatchWaitAndRestart verifies the batch wait and the batch restart window are the configured minutes.
+// Each is none for a value below 0.
+func TestConfig_BatchWaitAndRestart(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		batchWaitMin int
-		want         time.Duration
+		minutes int
+		want    time.Duration
 	}{
 		{10, 10 * time.Minute},
 		{0, 0},
 		{-2, 0},
 	}
 	for _, tt := range tests {
-		if got := (Config{BatchWaitMin: tt.batchWaitMin}).BatchWait(); got != tt.want {
-			t.Errorf("Config{BatchWaitMin: %d}.BatchWait() = %v; want %v", tt.batchWaitMin, got, tt.want)
+		if got := (Config{BatchWaitMin: tt.minutes}).BatchWait(); got != tt.want {
+			t.Errorf("Config{BatchWaitMin: %d}.BatchWait() = %v; want %v", tt.minutes, got, tt.want)
+		}
+		if got := (Config{BatchRestartMin: tt.minutes}).BatchRestart(); got != tt.want {
+			t.Errorf("Config{BatchRestartMin: %d}.BatchRestart() = %v; want %v", tt.minutes, got, tt.want)
 		}
 	}
 }

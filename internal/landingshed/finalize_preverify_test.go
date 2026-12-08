@@ -42,6 +42,7 @@ func (r *upToDateResolver) Resolve(_ context.Context, _, tip string) (mergeresol
 // A failure runs the fixer before the lock, and the fixed head is gated again before the lock.
 // A task head that moved during the wait is gated again under the lock.
 // A failure of a run another holder's batch landed meanwhile runs no fixer, and the run finishes its landing.
+// A run whose holder's young gate can still take it does not pre-verify.
 func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -56,6 +57,8 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		movesHead bool
 		// landedDuringGate makes a lock holder's batch land the run during the first verify.
 		landedDuringGate bool
+		// holderGateYoung gives the lock holder a gate mark that can still take a run that joins.
+		holderGateYoung bool
 		// gates scripts the verifies in order; the last answers every later one.
 		gates []verifytree.Result
 		// fixed scripts one fixer turn that moves the task head to t3.
@@ -73,6 +76,7 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		},
 		{name: "a task head moved during the wait is gated under the lock", movesHead: true, gates: []verifytree.Result{passing}, wantLockAtVerify: []bool{false, true}},
 		{name: "a failure of a run landed during the gate runs no fixer", landedDuringGate: true, gates: []verifytree.Result{failing}, wantLockAtVerify: []bool{false}},
+		{name: "a run the holder's young gate can take is gated under the lock alone", holderGateYoung: true, gates: []verifytree.Result{passing}, wantLockAtVerify: []bool{true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,16 +113,22 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 			fx.scriptGate(tt.gates...)
 			scripted := fx.gate.fake.onVerify
 			var queue *landingqueue.Store
-			if tt.landedDuringGate {
+			if tt.landedDuringGate || tt.holderGateYoung {
 				queue = &landingqueue.Store{Dir: t.TempDir(), Branch: "main", Alive: func(int, string) bool { return true }}
 				fx.fz.deps.Queue = queue
 				fx.fz.deps.RecordsHead = func() (string, error) { return "records-head", nil }
 				fx.fz.deps.IsAncestor = func(sha, _ string) (bool, error) { return sha == "land1", nil }
 			}
+			if tt.holderGateYoung {
+				mark := landingqueue.GateMark{Leader: "other", PID: other.PID, StartTime: other.StartTime, Members: []string{"other"}, TakesUntil: time.Now().Add(time.Hour)}
+				if err := queue.WriteGateMark(mark); err != nil {
+					t.Fatalf("mark the holder's gate: %v", err)
+				}
+			}
 			fx.gate.fake.onVerify = func() {
 				lockAtVerify = append(lockAtVerify, lockHeld())
 				scripted()
-				if queue != nil {
+				if tt.landedDuringGate {
 					if err := queue.SetOutcome("me", landingqueue.OutcomeLanded, "land1"); err != nil {
 						t.Errorf("land the run's entry: %v", err)
 					}

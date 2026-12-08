@@ -85,6 +85,10 @@ type Config struct {
 	// A run overdue in its current row by more than those minutes is not waited for.
 	// 0 waits for none, and a value below 0 reads as 0.
 	BatchWaitMin int `yaml:"batch_wait_min"`
+	// BatchRestartMin is the minutes after a batch leader's gate starts in which a run that joins the queue stops that gate.
+	// The leader then gates again with that run in its batch.
+	// 0 stops no gate, and a value below 0 reads as 0.
+	BatchRestartMin int `yaml:"batch_restart_min"`
 }
 
 // BatchSize returns the most entries one landing batch takes.
@@ -108,6 +112,17 @@ func (c Config) BatchWait() time.Duration {
 		return 0
 	}
 	return time.Duration(c.BatchWaitMin) * time.Minute
+}
+
+// BatchRestart returns how long after a batch leader's gate starts a run that joins the queue stops that gate.
+// A landing.batch_restart_min below 0 returns 0, with one Warn naming the key.
+func (c Config) BatchRestart() time.Duration {
+	if c.BatchRestartMin < 0 {
+		name := keyName(batchRestartMinKey)
+		logger.Warn("landingshed: "+name+" is below 0, using 0", "key", name, "value", c.BatchRestartMin)
+		return 0
+	}
+	return time.Duration(c.BatchRestartMin) * time.Minute
 }
 
 // defaultIdleReleaseMin is the idle bound in minutes.
@@ -213,6 +228,8 @@ func ConfigSpec() configengine.Spec {
 			batchMaxKey: configengine.CategoryCrossPair,
 			// The batch wait delays every landing on a parent and the tasks that depend on it.
 			batchWaitMinKey: configengine.CategoryCrossPair,
+			// The restart window lets a joining run stop the gate another pair's leader runs on the parent.
+			batchRestartMinKey: configengine.CategoryCrossPair,
 		},
 		// The local and machine layers judge a retired key by the category it held, so both refuse every one here.
 		// publish_verify belongs to the hub's publish gate.

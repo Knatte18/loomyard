@@ -412,6 +412,7 @@ func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
 // A failed gate is bisected to the run that fails it.
 // A gate failing only on test packages over their time budget gives up the batch, at the chain or in the bisection.
 // Each run then lands alone, and its own Finalize judges its own touched set.
+// A run that joins while the chain's gate is young stops it; the pass's join state says so, with a false answer.
 // It reports whether it settled the pass.
 // A false answer leaves the caller to land alone.
 // A true one with a nil ending is a pass that freed the lock.
@@ -464,6 +465,9 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 		result, reason, end := fz.gateChainCommit(ctx, chain.Commits[len(chain.Commits)-1].Commit, testsProbe{})
 		if end != nil {
 			return true, end
+		}
+		if fz.join.joined {
+			return false, nil
 		}
 		switch judgeBatchGate(result, reason) {
 		case batchGateUnjudged:
@@ -588,6 +592,7 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 // and the whole gate does not run.
 // Any other probe result, a failure that names no probed test included, leaves the whole gate to run.
 // It puts the worktree back on the task branch on every way out.
+// A run that joins while a watched gate is young stops it, and it then returns no verdict.
 // The detach marker is written before the checkout and left standing.
 // It returns the gate's result and the reason it failed, empty for a pass.
 // A non-nil ending ends the call.
@@ -666,7 +671,12 @@ func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe te
 			logger.Warn("landingshed: a failure of the batch gate did not repeat", "producer", finalizeName, "commit", commit, "failure", failure, "log", pass.log)
 		}
 	}
-	reason, _, result, err = gate.checkResult(ctx, finalizeName, fz.deps.ParentBranch)
+	if fz.gateWatched(ctx, func(gateCtx context.Context) error {
+		reason, _, result, err = gate.checkResult(gateCtx, finalizeName, fz.deps.ParentBranch)
+		return err
+	}) {
+		return result, "", nil
+	}
 	if err != nil {
 		return result, "", fail(ctx, finalizeName, err)
 	}

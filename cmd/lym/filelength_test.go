@@ -40,7 +40,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/fabricengine/pushclassified.go": 1098,
 	"internal/gatecli/tierrun.go":             1064,
 	"internal/gateslot/runlog.go":             1038,
-	"internal/landingshed/finalize.go":        1716,
+	"internal/landingshed/finalize.go":        1712,
 	"internal/loomcli/checklist.go":           1032,
 	"internal/loomcli/decision.go":            2154,
 	"internal/loomcli/landingdeps.go":         1329,
