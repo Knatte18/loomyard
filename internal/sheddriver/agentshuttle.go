@@ -18,6 +18,8 @@ const (
 	CauseUnparseable  = "unparseable"
 	CausePrecondition = "precondition"
 	CauseAPIError     = "api-error"
+	// CauseOverridden is the hand-on of an attempt whose stop the run's parent settled itself while the agent judged it.
+	CauseOverridden = "overridden"
 )
 
 // SettlerAPIErrorRetries is how many times a judge re-sends its turn after the API ends it on an error.

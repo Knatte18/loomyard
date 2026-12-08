@@ -186,7 +186,13 @@ func (c *loomCLI) stepStopRunner() (*shuttleengine.Runner, error) {
 	if c.runner != nil {
 		return c.runner, nil
 	}
-	configDirs := fabricengine.ConfigDirs(c.location)
+	return pairShuttleRunner(c.location)
+}
+
+// pairShuttleRunner builds the shuttle runner of the pair at location from its reed and shuttle config.
+// It serves a verb that only stops a strand, so it wires no pause and no notifier.
+func pairShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
+	configDirs := fabricengine.ConfigDirs(location)
 	reedCfg, err := reedengine.LoadConfig(configDirs, "reed")
 	if err != nil {
 		return nil, err
@@ -195,7 +201,7 @@ func (c *loomCLI) stepStopRunner() (*shuttleengine.Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	reedGeom, err := hubgeom.ReedGeometry(c.location)
+	reedGeom, err := hubgeom.ReedGeometry(location)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +210,7 @@ func (c *loomCLI) stepStopRunner() (*shuttleengine.Runner, error) {
 		return nil, err
 	}
 	runner := shuttleengine.NewRunner(reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()), engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
-	shedadapters.TrackSessionUsage(runner, c.location, hubgeom.UsageHistoryPath(c.location), shuttleengines.RecordReaders(configDirs))
+	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(configDirs))
 	return runner, nil
 }
 

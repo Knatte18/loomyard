@@ -53,8 +53,10 @@ filing only work the run does not do as a board note in the task's project.
   Its `envelope.json` sits in the attempt directory beside the verdict file,
   with verdict `hand-on` and an empty `cause`.
   Read only the envelope's `question` and settle it yourself, never in a fork.
-  While the run's arbiter still holds a stop, the circling verbs refuse you and name its attempt and deadline;
-  settle the stop once its hand-on reaches you or that deadline has passed.
+  While the run's arbiter still holds a stop, record a settled answer with the brief's circling verb all the same:
+  the call ends the arbiter's attempt, and the run resumes with `lym loom resume` once the stop's hand-on arrives.
+  That hand-on carries cause `overridden`, or is the arbiter's own conclusion where the call's output names `arbiter_concluded_first`;
+  a call that refuses names its way forward.
   A design question goes to the operator in plain words instead:
   a repeat notice for the slug asks nothing again while it is with the operator,
   and the orch note names the slug until the operator answers.
@@ -105,6 +107,9 @@ The cases are: an arbiter refusal, which leaves no envelope;
 a `hand-on` carrying a `cause` (`timeout`, `died`, `missing`, `unparseable`, `precondition`, `api-error`);
 a job exit without an envelope; a failed re-launch after a `resume` verdict;
 and the arbiter switched off or out of spawns.
+A hand-on with cause `overridden` is no fault: it follows your own circling call over a live hold,
+and `lym loom resume` in the task worktree settles it on your recorded decision.
+Nor is the hand-on of an attempt your call's output named under `arbiter_concluded_first`, whatever its cause; settle it the same way.
 When the fault is diagnosed and acted on and a question still stands, settle it as a run-level call.
 Bring it to the operator when it is a design question.
 

@@ -21,6 +21,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
+// overriddenReason and overriddenQuestion are the reason and question of the hand-on that ends an overridden attempt:
+// the run's parent settled the stop itself while the arbiter judged it, and its decision stands.
+const (
+	overriddenReason   = "the run's parent settled the stop itself while the arbiter judged it"
+	overriddenQuestion = "You settled this stop yourself while the arbiter judged it, so its attempt ended unjudged; resume the run on your recorded decision."
+)
+
 // Input is what one call is told about the stop it settles.
 type Input struct {
 	// RunID is the run whose stop is judged.
@@ -176,6 +183,14 @@ func (c *Call) settleExisting(attempt loomengine.ArbiterAttempt) (loomengine.Arb
 	guid := attempt.StrandGUID
 	if markerOwned {
 		guid = marker.StrandGUID
+	}
+	// The run's parent settled the stop while this attempt's strand ran, so the strand is stopped rather than waited on.
+	overridden, err := loomengine.ArbiterOverridden(attempt.Dir)
+	if err != nil {
+		return loomengine.ArbiterEnvelope{}, err
+	}
+	if overridden && guid != "" {
+		return c.stopAndHandOn(attempt, guid, sheddriver.CauseOverridden, overriddenReason)
 	}
 	markerOfAttempt := markerFound && marker.Attempt == attempt.Number
 	extended, err := c.extendDeadline(&attempt, guid, markerOfAttempt)
@@ -371,6 +386,11 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 		}
 		return loomengine.ArbiterEnvelope{}, errors.Join(err, c.removeMarker("the started strand was not recorded"))
 	}
+	// The run's parent may have settled the stop before the start recorded a strand it could stop.
+	// A mark that does not read is left to the conclusion, which reads it again and returns the error.
+	if overridden, err := loomengine.ArbiterOverridden(dir); err == nil && overridden {
+		return c.stopRunAndHandOn(attempt, run.Stop, attempt.StrandGUID, sheddriver.CauseOverridden, overriddenReason)
+	}
 
 	result, waitErr := run.Wait()
 	return c.concludeWait(attempt, result, waitErr, run.Stop, attempt.StrandGUID)
@@ -445,7 +465,15 @@ func (c *Call) stopRunAndHandOn(attempt loomengine.ArbiterAttempt, stop func() e
 // A resume is handed on when the worktree the arbiter left fails readEdits or the resume's precondition;
 // an agent's own hand-on keeps its question, followed by the arbiter's commits and any problem with the worktree.
 // Every hand-on also withdraws a recorded decision the budget rules close.
+// An attempt the run's parent overrode is handed on with cause overridden, whatever its verdict.
 func (c *Call) conclude(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
+	overridden, err := loomengine.ArbiterOverridden(attempt.Dir)
+	if err != nil {
+		return loomengine.ArbiterEnvelope{}, err
+	}
+	if overridden {
+		return c.handOn(attempt, sheddriver.CauseOverridden, overriddenReason)
+	}
 	verdict, found, err := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir))
 	if err != nil {
 		return c.handOn(attempt, sheddriver.CauseUnparseable, err.Error())
@@ -539,7 +567,25 @@ func (c *Call) handOn(attempt loomengine.ArbiterAttempt, cause, detail string) (
 // handOnWith finishes the call with a hand-on the call made itself.
 // Its question names cause and, for an API error, the error itself;
 // it then names the arbiter's commits and any problem with the worktree, which the envelope also lists.
+// On an attempt the run's parent overrode, the hand-on carries cause overridden.
+// It then withdraws no decision, since the decision on record is the parent's own.
 func (c *Call) handOnWith(attempt loomengine.ArbiterAttempt, edits attemptEdits, cause, detail string) (loomengine.ArbiterEnvelope, error) {
+	overridden, err := loomengine.ArbiterOverridden(attempt.Dir)
+	if err != nil {
+		return loomengine.ArbiterEnvelope{}, err
+	}
+	if overridden {
+		return c.finish(loomengine.ArbiterEnvelope{
+			Verdict:     loomengine.ArbiterVerdictHandOn,
+			Reason:      overriddenReason,
+			Question:    edits.appendTo(overriddenQuestion),
+			Cause:       sheddriver.CauseOverridden,
+			Attempt:     attempt.Number,
+			AttemptDir:  attempt.Dir,
+			VerdictPath: loomengine.ArbiterVerdictPath(attempt.Dir),
+			Commits:     edits.commits,
+		})
+	}
 	question := fmt.Sprintf("The arbiter could not settle this stop (%s); decide it yourself and report the choice in the stop report.", sheddriver.HandBackQuestionCause(cause, detail))
 	withdrawn, err := c.withdrawClosedDecision(attempt)
 	if err != nil {

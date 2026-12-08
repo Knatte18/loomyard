@@ -69,6 +69,18 @@ type circlingFake struct {
 	arbiterMarker       bool
 	arbiterPastDeadline bool
 	arbiterErr          error
+	// endErr fails the end of the arbiter's attempt; ended lists each attempt the verb ended.
+	// concluded is the verdict the ended attempt had concluded on before the end, empty for none.
+	// wantEnded is the attempt the verb must have ended, 0 for none.
+	endErr    error
+	concluded string
+	ended     []int
+	wantEnded int
+	// withdrawn makes the recorded decision gone once the attempt is ended; pendingReadErr fails that read.
+	withdrawn      bool
+	pendingReadErr error
+	// wantRecords is the records a refused verb must have made, none unless a row sets it.
+	wantRecords int
 	// extraRound asks the verb for the segment's extra round; granted is the grant the segment already holds.
 	// grants counts the grants the verb records, each of which raises the cap by one more round.
 	extraRound bool
@@ -128,6 +140,14 @@ func (f *circlingFake) deps() circlingDeps {
 		arbiterHold: func() (loomengine.ArbiterMarker, bool, error) {
 			return loomengine.ArbiterMarker{Attempt: 2, Deadline: arbiterDeadline}, f.arbiterMarker, f.arbiterErr
 		},
+		endArbiterAttempt: func(marker loomengine.ArbiterMarker) (string, error) {
+			if f.endErr != nil {
+				return "", f.endErr
+			}
+			f.ended = append(f.ended, marker.Attempt)
+			return f.concluded, nil
+		},
+		decisionPending: func(string) (bool, error) { return !f.withdrawn, f.pendingReadErr },
 		now: func() time.Time {
 			if f.arbiterPastDeadline {
 				return arbiterDeadline.Add(time.Minute)
@@ -165,6 +185,15 @@ func TestCirclingVerb_Records(t *testing.T) {
 	arbiterHolding.arbiterCaller, arbiterHolding.arbiterMarker = true, true
 	arbiterExpired := escalated(2, shedadapters.EscalationDecision)
 	arbiterExpired.arbiterMarker, arbiterExpired.arbiterPastDeadline = true, true
+	// parentOverHold is the parent's call while the arbiter's attempt 2 holds the stop, which it ends.
+	parentOverHold := escalated(2, shedadapters.EscalationDecision)
+	parentOverHold.arbiterMarker, parentOverHold.wantEnded = true, 2
+	// parentAfterConclusion is that call where attempt 2 had concluded on its own first and left the decision standing.
+	parentAfterConclusion := parentOverHold
+	parentAfterConclusion.concluded = loomengine.ArbiterVerdictHandOn
+	// parentAfterResume is that call where attempt 2 had concluded first on a resume that applied the decision.
+	parentAfterResume := parentOverHold
+	parentAfterResume.concluded, parentAfterResume.withdrawn = loomengine.ArbiterVerdictResume, true
 	// extraRoundAtCap is a round at full autonomy the Bouncer left to the operator at the hard cap.
 	// The verb is asked for the segment's extra round.
 	extraRoundAtCap := withFacts(escalated(4, shedadapters.EscalationBudget), dobbyengine.AutonomyFull,
@@ -191,6 +220,10 @@ func TestCirclingVerb_Records(t *testing.T) {
 		{"full-autonomy continue over open BLOCKING findings", shedadapters.CirclingContinue, nil, fullContinue, 3, "budget", "continue"},
 		{"the arbiter ruling in scope while it holds the stop", shedadapters.CirclingContinue, []string{"F4"}, arbiterHolding, 2, "decision", "continue:F4"},
 		{"another caller once the arbiter's marker is past its deadline", shedadapters.CirclingAccept, nil, arbiterExpired, 2, "decision", "accept"},
+		{"the parent's accept while the arbiter holds the stop", shedadapters.CirclingAccept, nil, parentOverHold, 2, "decision", "accept"},
+		{"the parent's continue while the arbiter holds the stop", shedadapters.CirclingContinue, nil, parentOverHold, 2, "decision", "continue"},
+		{"the parent's accept after the arbiter's attempt concluded first and left it standing", shedadapters.CirclingAccept, nil, parentAfterConclusion, 2, "decision", "accept"},
+		{"the parent's accept whose decision the arbiter's earlier resume applied", shedadapters.CirclingAccept, nil, parentAfterResume, 2, "decision", "accept"},
 		{"the extra round past the hard cap, ruling a finding in scope", shedadapters.CirclingContinue, []string{"F1"}, extraRoundAtCap, 4, "budget", "continue:F1"},
 	}
 	for _, tt := range tests {
@@ -216,6 +249,23 @@ func TestCirclingVerb_Records(t *testing.T) {
 			}
 			if want := "plan:" + tt.wantRecord; len(f.records) != 1 || f.records[0] != want {
 				t.Fatalf("records = %v; want [%s]", f.records, want)
+			}
+			var wantEnded []int
+			if f.wantEnded != 0 {
+				wantEnded = []int{f.wantEnded}
+			}
+			if !slices.Equal(f.ended, wantEnded) {
+				t.Errorf("ended arbiter attempts = %v; want %v", f.ended, wantEnded)
+			}
+			// An attempt that concluded first is named as such, never as one the verb ended.
+			wantKeys := map[string]int{"arbiter_attempt_ended": f.wantEnded, "arbiter_concluded_first": 0}
+			if f.concluded != "" {
+				wantKeys = map[string]int{"arbiter_attempt_ended": 0, "arbiter_concluded_first": f.wantEnded}
+			}
+			for key, want := range wantKeys {
+				if got, named := data[key]; named != (want != 0) || (named && got != float64(want)) {
+					t.Errorf("envelope %s = %v (present %v); want %d, absent for 0", key, got, named, want)
+				}
 			}
 		})
 	}
@@ -369,14 +419,41 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{"accept at Finalize whose description commit fails", "", circlingFake{status: blockedAtFinalize(), found: true, acceptErr: errors.New("commit: index locked")}, []string{"commit: index locked", "re-run the verb"}},
 		{"latest round not escalated", "", circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: shedadapters.ErrNotEscalated}, []string{"is not escalated"}},
 		{
-			"continue from another caller while the arbiter holds the stop", shedadapters.CirclingContinue,
-			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, arbiterMarker: true},
-			[]string{"the run's arbiter holds the stop at " + loomshed.NameCodeBouncer + " (attempt 2, until 2026-11-30T10:00:00Z)", "wait for the arbiter's verdict"},
+			"the parent's call whose end of the arbiter's attempt fails", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, round: 2, arbiterMarker: true, endErr: errors.New("stop strand: boom"), wantRecords: 1},
+			[]string{
+				"the decision for round 2 at " + loomshed.NameCodeBouncer + " is recorded, but ending the arbiter's attempt 2 failed: stop strand: boom",
+				"ends at its deadline 2026-11-30T10:00:00Z", "lym loom resume",
+			},
 		},
 		{
-			"accept from another caller while the arbiter holds the stop", "",
-			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, arbiterMarker: true},
-			[]string{"the run's arbiter holds the stop", "wait for the arbiter's verdict"},
+			"the parent's call over an attempt that concluded first and withdrew the decision", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, round: 2, arbiterMarker: true, concluded: loomengine.ArbiterVerdictHandOn, withdrawn: true, wantRecords: 1},
+			[]string{
+				"the decision for round 2 at " + loomshed.NameCodeBouncer + " was recorded, but the arbiter's attempt 2 concluded before the override, and the arbiter's conclusion withdrew it",
+				`record the decision again with "lym loom circling continue task-a"`,
+			},
+		},
+		{
+			"the parent's call whose ended attempt was still concluding and withdrew the decision", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, round: 2, arbiterMarker: true, withdrawn: true, wantRecords: 1},
+			[]string{
+				"was recorded, but the arbiter's attempt 2 was ended, and the arbiter's conclusion withdrew it",
+				`record the decision again with "lym loom circling continue task-a"`,
+			},
+		},
+		{
+			"the parent's call whose failed end finds the decision no longer pending", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, round: 2, arbiterMarker: true, endErr: errors.New("stop strand: boom"), withdrawn: true, wantRecords: 1},
+			[]string{
+				"was recorded, but ending the arbiter's attempt 2 failed: stop strand: boom, and it is no longer pending",
+				`"lym loom status task-a" shows whether the run moved on`, `record the decision again with "lym loom circling continue task-a"`,
+			},
+		},
+		{
+			"the parent's call over an attempt that concluded first whose decision does not read", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, round: 2, arbiterMarker: true, concluded: loomengine.ArbiterVerdictHandOn, pendingReadErr: errors.New("decode decision: boom"), wantRecords: 1},
+			[]string{"whether the decision still stands could not be read: decode decision: boom", "re-run the verb"},
 		},
 		{
 			"continue from the arbiter whose marker is past its deadline", shedadapters.CirclingContinue,
@@ -530,8 +607,8 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 					t.Errorf("message = %q; want it to contain %q", msg, want)
 				}
 			}
-			if len(f.records) != 0 || len(f.accepted) != 0 || f.grants != f.wantGrants {
-				t.Fatalf("records = %v, Finalize acceptances = %v, grants = %d; want no record, no acceptance and %d grants", f.records, f.accepted, f.grants, f.wantGrants)
+			if len(f.records) != f.wantRecords || len(f.accepted) != 0 || f.grants != f.wantGrants {
+				t.Fatalf("records = %v, Finalize acceptances = %v, grants = %d; want %d records, no acceptance and %d grants", f.records, f.accepted, f.grants, f.wantRecords, f.wantGrants)
 			}
 		})
 	}

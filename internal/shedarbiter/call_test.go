@@ -867,6 +867,30 @@ func TestCall_Rerun(t *testing.T) {
 			wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
+			name: "an overridden attempt hands on as overridden over its arbiter's resume", deadlineIn: -time.Minute,
+			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+				writeVerdictFile(t, attempt.Dir, resumeVerdict)
+				if err := loomengine.MarkArbiterOverridden(attempt.Dir); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseOverridden,
+		},
+		{
+			name: "an overridden attempt whose strand is live stops it without attaching", deadlineIn: 20 * time.Minute,
+			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
+				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+				if err := loomengine.MarkArbiterOverridden(attempt.Dir); err != nil {
+					t.Fatal(err)
+				}
+				f.fake.attachFound = true
+			},
+			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseOverridden,
+		},
+		{
 			name: "an applied resume is refused", deadlineIn: -time.Minute,
 			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
 				writeVerdictFile(t, attempt.Dir, resumeVerdict)
@@ -1579,6 +1603,19 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 				f.escalateOverBudget(dobbyengine.AutonomyOff, deferredBlockingRound(shedadapters.CirclingAccept))
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout, wantRunStops: 1, wantWithdrawn: true,
+		},
+		{
+			name: "an overridden attempt's hand-on keeps a decision the rules close", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
+			setup: func(f *callFixture) {
+				f.escalateOverBudget(dobbyengine.AutonomyOff, deferredBlockingRound(shedadapters.CirclingAccept))
+				f.fake.onStart = func(shuttleengine.Spec) {
+					if err := loomengine.MarkArbiterOverridden(f.attemptDir(1)); err != nil {
+						t.Error(err)
+					}
+				}
+			},
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseOverridden, wantRunStops: 1,
+			wantQuestion: "resume the run on your recorded decision",
 		},
 		{
 			name: "a closed decision that cannot be withdrawn is named in the question", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,

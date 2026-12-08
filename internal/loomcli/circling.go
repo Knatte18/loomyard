@@ -6,9 +6,11 @@
 // Without the skip, arm would run for the group and read the slug as a run-id.
 // It resolves the target worktree through the shared resolver `review.go` holds.
 //
-// At a Bouncer row the verbs admit one settler per stop.
-// While the run's arbiter holds the stop, only the arbiter's call passes.
-// Once its hold ends, only another caller's call passes.
+// At a Bouncer row the verbs take any caller other than the run's arbiter as the run's parent.
+// The parent outranks the arbiter.
+// While the arbiter holds the stop, such a call still passes:
+// it records its decision, then ends the arbiter's attempt, so the run's driver hands the stop on at once.
+// Once the arbiter's hold ends, the arbiter's own call is refused.
 // They refuse unless the run awaits a pending escalation at a Bouncer row, or a halt at Finalize.
 // `accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
 // That is the verdict at `full` and at a level that does not read.
@@ -45,6 +47,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -68,9 +71,18 @@ const (
 	// circlingWayExtraRound takes the slug.
 	circlingWayExtraRound = `way forward: without an open extra round the round at the hard cap is the operator's, so hand the stop on; below the hard cap run "lym loom circling continue %s" without "--extra-round"`
 	// circlingWayArbiterDone answers the arbiter when another caller holds the stop.
-	// circlingWayArbiterHolds answers every other caller when the arbiter holds it.
-	circlingWayArbiterDone  = `way forward: hand the stop on in your verdict, quoting this refusal`
-	circlingWayArbiterHolds = `way forward: wait for the arbiter's verdict, or for the deadline named here to pass; the verbs admit you once the run's driver hands the stop on or that deadline has passed, with or without a hand-on`
+	circlingWayArbiterDone = `way forward: hand the stop on in your verdict, quoting this refusal`
+	// circlingWayArbiterUnended answers the parent whose decision is recorded but whose end of the arbiter's attempt failed.
+	// It takes the attempt's deadline.
+	circlingWayArbiterUnended = `way forward: the decision stays recorded; the arbiter's attempt ends at its deadline %s or at its own hand-on, and "lym loom resume" in the task worktree then applies the decision`
+	// circlingWayOverrideWithdrawn answers the parent whose decision the arbiter's conclusion withdrew first.
+	// It takes the verb (%[1]s) and the slug (%[2]s).
+	circlingWayOverrideWithdrawn = `way forward: record the decision again with "lym loom circling %[1]s %[2]s", then run "lym loom resume" in the task worktree`
+	// circlingWayOverrideGone answers the parent whose decision the arbiter withdrew or applied, unknown which.
+	// It takes the verb (%[1]s) and the slug (%[2]s).
+	circlingWayOverrideGone = `way forward: "lym loom status %[2]s" shows whether the run moved on; while it still awaits at the Bouncer row, record the decision again with "lym loom circling %[1]s %[2]s", then run "lym loom resume" in the task worktree`
+	// circlingWayOverrideUnread answers the parent who cannot tell whether its decision outlived the arbiter's conclusion.
+	circlingWayOverrideUnread = `way forward: re-run the verb, which is refused while the decision stands and records it again once it is gone; then run "lym loom resume" in the task worktree`
 	// circlingWayFull and circlingWayFinalizeFull take the slug (%[1]s) and the autonomy key's name (%[2]s).
 	// A held accept waits for the operator's word, so each names holding the run until then.
 	circlingWayFull         = `way forward: run "lym loom circling continue %[1]s" for another round below the perch's hard cap; at or past it the round waits for the operator, so hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; an accept passes once %[2]s reads a level whose verdict for it is not held`
@@ -130,6 +142,12 @@ type circlingDeps struct {
 	arbiterCallerErr error
 	// arbiterHold reads the run's arbiter in-flight marker; found is false when no marker stands.
 	arbiterHold func() (marker loomengine.ArbiterMarker, found bool, err error)
+	// endArbiterAttempt ends the arbiter attempt marker names, once the parent has recorded its decision over it.
+	// It marks the attempt overridden and stops its strand, so the run's driver hands the stop on.
+	// concluded is the verdict of a conclusion the attempt had saved before the mark landed, empty when it had none.
+	endArbiterAttempt func(marker loomengine.ArbiterMarker) (concluded string, err error)
+	// decisionPending reports whether the latest round at subdir carries a recorded circling decision not yet settled.
+	decisionPending func(subdir string) (bool, error)
 	// now reads the clock the marker's deadline is judged against.
 	now func() time.Time
 	// recordEvent appends to the hub's event record; nil records nothing.
@@ -146,8 +164,11 @@ type circlingDeps struct {
 // The settlement table's held verdict for an accept narrows `accept`, whoever asks.
 // It holds at `full` and at a level that does not read.
 // Where it holds, `accept` refuses a round with an open BLOCKING finding, a red live gate or an unread input.
-// At a Bouncer row it admits one settler:
-// the run's arbiter while its attempt holds the stop, any other caller once that hold has ended.
+// At a Bouncer row it takes any caller other than the run's arbiter as the run's parent.
+// It admits the arbiter only while its attempt holds the stop, and the parent always.
+// The parent's call over a live hold ends the arbiter's attempt once its decision is recorded.
+// The arbiter's own conclusion may have withdrawn that decision first;
+// the call reads it again and refuses when it is gone.
 // The decision file in the committed run directory records the decision and the escalation's cause for that round.
 // inScope, set only on `continue`, names the round's decision-class findings the task's record already asks for.
 // The next round carries them as fixer work.
@@ -186,7 +207,8 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	if !isBouncer {
 		return refuse("the run is awaiting at %s, which is not a review segment's Bouncer row; %s", st.CurrentProducer, circlingWayNotAtHalt)
 	}
-	if refusal := settlerRefusal(deps, st.CurrentProducer); refusal != "" {
+	refusal, hold, overrides := settlerRefusal(deps, st.CurrentProducer)
+	if refusal != "" {
 		return refuse("%s", refusal)
 	}
 	grantedNow := false
@@ -259,6 +281,44 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	if grantedNow {
 		what += ", its segment's extra round past the hard cap granted"
 	}
+	concluded := ""
+	if overrides {
+		var endErr error
+		concluded, endErr = deps.endArbiterAttempt(hold)
+		ended := fmt.Sprintf("the arbiter's attempt %d was ended", hold.Attempt)
+		switch {
+		case endErr != nil:
+			ended = fmt.Sprintf("ending the arbiter's attempt %d failed: %s", hold.Attempt, endErr)
+		case concluded != "":
+			ended = fmt.Sprintf("the arbiter's attempt %d concluded before the override", hold.Attempt)
+		}
+		// The arbiter's own conclusion may have run between the record and the mark, saved or still under way.
+		// One at a budget escalation the budget rules close withdraws the decision; a resume applies it.
+		stands, readErr := deps.decisionPending(subdir)
+		switch {
+		case readErr != nil:
+			deps.recordEvent.settle(slug, what, deps.why)
+			return refuse("the decision for round %d at %s was recorded, but %s, and whether the decision still stands could not be read: %s; %s",
+				round, st.CurrentProducer, ended, readErr, circlingWayOverrideUnread)
+		case !stands && concluded == loomengine.ArbiterVerdictResume:
+			// The arbiter's resume applied the decision, so it took effect.
+		case !stands && endErr != nil:
+			return refuse("the decision for round %d at %s was recorded, but %s, and it is no longer pending: the arbiter's conclusion withdrew it or its resume applied it; %s",
+				round, st.CurrentProducer, ended, fmt.Sprintf(circlingWayOverrideGone, verb, slug))
+		case !stands:
+			return refuse("the decision for round %d at %s was recorded, but %s, and the arbiter's conclusion withdrew it; %s",
+				round, st.CurrentProducer, ended, fmt.Sprintf(circlingWayOverrideWithdrawn, verb, slug))
+		case endErr != nil:
+			deps.recordEvent.settle(slug, what, deps.why)
+			return refuse("the decision for round %d at %s is recorded, but %s; %s",
+				round, st.CurrentProducer, ended, fmt.Sprintf(circlingWayArbiterUnended, hold.Deadline.UTC().Format(time.RFC3339)))
+		}
+		if concluded != "" {
+			what += fmt.Sprintf(", the arbiter's attempt %d having concluded first", hold.Attempt)
+		} else {
+			what += fmt.Sprintf(", the arbiter's attempt %d ended", hold.Attempt)
+		}
+	}
 	deps.recordEvent.settle(slug, what, deps.why)
 	result := map[string]any{
 		"slug":     slug,
@@ -272,6 +332,12 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	}
 	if grantedNow {
 		result["extra_round"] = true
+	}
+	switch {
+	case concluded != "":
+		result["arbiter_concluded_first"] = hold.Attempt
+	case overrides:
+		result["arbiter_attempt_ended"] = hold.Attempt
 	}
 	return output.Ok(out, result)
 }
@@ -350,24 +416,62 @@ func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decisio
 }
 
 // settlerRefusal returns the refusal of a caller that may not settle the stop at row, and "" when it may.
-// One settler decides a stop, so two never record against it at once:
-// the run's arbiter while its in-flight marker stands before its deadline, and any other caller otherwise.
-func settlerRefusal(deps circlingDeps, row string) string {
+// The run's arbiter may settle the stop only while its in-flight marker stands before its deadline.
+// It takes any other caller as the run's parent, which outranks the arbiter and may always settle it:
+// it checks no identity beyond whether the caller is the run's arbiter strand.
+// overrides reports that such a caller settles over a standing hold, whose marker hold is:
+// its call then ends that attempt, so the arbiter's verdict never races the parent's decision.
+func settlerRefusal(deps circlingDeps, row string) (refusal string, hold loomengine.ArbiterMarker, overrides bool) {
 	if deps.arbiterCallerErr != nil {
-		return fmt.Sprintf("read the run's reed geometry to tell whether the caller is the run's arbiter: %s; %s", deps.arbiterCallerErr, circlingWayRetry)
+		return fmt.Sprintf("read the run's reed geometry to tell whether the caller is the run's arbiter: %s; %s", deps.arbiterCallerErr, circlingWayRetry), hold, false
 	}
 	marker, found, err := deps.arbiterHold()
 	if err != nil {
-		return fmt.Sprintf("read the run's arbiter marker: %s; %s", err, circlingWayRetry)
+		return fmt.Sprintf("read the run's arbiter marker: %s; %s", err, circlingWayRetry), hold, false
 	}
 	held := found && deps.now().Before(marker.Deadline)
 	switch {
 	case deps.arbiterCaller && !held:
-		return fmt.Sprintf("the caller is the run's arbiter, but no arbiter attempt holds the stop at %s, so the run's parent holds it; %s", row, circlingWayArbiterDone)
+		return fmt.Sprintf("the caller is the run's arbiter, but no arbiter attempt holds the stop at %s, so the run's parent holds it; %s", row, circlingWayArbiterDone), hold, false
 	case !deps.arbiterCaller && held:
-		return fmt.Sprintf("the run's arbiter holds the stop at %s (attempt %d, until %s); %s", row, marker.Attempt, marker.Deadline.UTC().Format(time.RFC3339), circlingWayArbiterHolds)
+		return "", marker, true
 	}
-	return ""
+	return "", hold, false
+}
+
+// endArbiterAttemptAt ends the arbiter attempt marker names in the run at target.
+// markerPath is the run's in-flight marker.
+// It marks the attempt overridden, then stops its strand:
+// the one marker names, or the one the arbiter's call has recorded in the in-flight marker since.
+// A call that records its strand after that re-read sees the mark and stops the strand itself.
+// concluded is the verdict of a conclusion the attempt had saved before the mark landed, empty when it had none.
+func endArbiterAttemptAt(target *lymcwd.Location, markerPath string, marker loomengine.ArbiterMarker) (concluded string, err error) {
+	dir := shedrun.ArbiterAttemptDir(target, shedrun.SelfRunID, marker.Attempt)
+	if err := loomengine.MarkArbiterOverridden(dir); err != nil {
+		return "", err
+	}
+	guid := marker.StrandGUID
+	current, found, err := loomengine.ReadArbiterMarker(markerPath)
+	if err != nil {
+		return "", err
+	}
+	if found && current.Attempt == marker.Attempt && current.StrandGUID != "" {
+		guid = current.StrandGUID
+	}
+	if guid != "" {
+		runner, err := pairShuttleRunner(target)
+		if err != nil {
+			return "", err
+		}
+		if err := runner.StopStrand(guid); err != nil {
+			return "", err
+		}
+	}
+	envelope, settled, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(dir))
+	if err != nil || !settled || envelope.Cause == sheddriver.CauseOverridden {
+		return "", err
+	}
+	return envelope.Verdict, nil
 }
 
 // fullAutonomyAcceptHold returns what in an escalated round no accept passes where the settlement table holds it.
@@ -502,6 +606,12 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 		arbiterHold: func() (loomengine.ArbiterMarker, bool, error) {
 			return loomengine.ReadArbiterMarker(markerPath)
 		},
+		endArbiterAttempt: func(marker loomengine.ArbiterMarker) (string, error) {
+			return endArbiterAttemptAt(target, markerPath, marker)
+		},
+		decisionPending: func(subdir string) (bool, error) {
+			return shedadapters.PendingCirclingDecision(filepath.Join(reviewsDir, subdir))
+		},
 		now:         time.Now,
 		recordEvent: hubEventWriter(location.HubPath),
 	}
@@ -599,9 +709,11 @@ Each verb takes an optional slug naming the task worktree. A task worktree
 addresses itself; from the prime the slug is required. A verb records the
 decision for the escalated round, with the escalation's cause, and nothing
 else: run "lym loom resume" in the task worktree afterwards to resume the run.
-One settler decides a stop: while the run's arbiter judges it only the
-arbiter's call passes, and once its attempt ends only another caller's does.
-A second decision for the same round is refused.
+The verbs take any caller other than the run's arbiter as the run's parent,
+which outranks the arbiter: a call while the arbiter judges the stop records
+the decision and then ends the arbiter's attempt, so the run's driver hands
+the stop on at once. The arbiter's own call passes only while its attempt
+holds the stop. A second decision for the same round is refused.
 
 Example:
   lym loom circling accept <slug>

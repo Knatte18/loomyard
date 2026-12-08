@@ -16,21 +16,32 @@
 // so a render failure records no attempt and spends no spawn.
 // A call moves no run itself.
 // The in-flight marker stands from before the agent starts until the call settles the stop,
-// so a verb that admits one settler per stop sees the hold from the agent's first command.
+// so the settling verbs see the hold from the agent's first command.
+// They read it to tell the arbiter's own call from the parent's override.
 // A start that fails removes it, as does a failed record of a strand the call stopped;
 // a call that cannot stop its arbiter leaves it standing until its deadline.
 // Every write of the marker is logged with its attempt, strand and deadline.
 // Every write and removal is logged with why it was made.
 // A call for a stop an earlier attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on the attempt's live arbiter.
-// A call ends as a hand-on naming a cause in three cases:
-// a verdict file does not read; a run times out or dies; a resume's precondition fails.
+// A call ends as a hand-on naming a cause in four cases:
+// a verdict file does not read; a run times out or dies;
+// a resume's precondition fails; the run's parent overrode the attempt.
 // A run that ends on an API error ends as a hand-on with cause `api-error`,
 // and the hand-on's question names the error, so the stop reaches the run's parent at once rather than at the deadline.
 // The attempt's deadline counts no time the arbiter's run waited at usage limits.
 // Before every check against it, the deadline moves out by that wait.
 // A run that timed out before it is attached again.
 // Every refusal ends with Deps.HandBackWayForward, which names the verb that shows the stop.
+//
+// # An overridden attempt
+//
+// The run's parent may settle the stop itself while the arbiter judges it.
+// It then marks the attempt overridden and stops the arbiter's strand.
+// An overridden attempt ends as a hand-on with cause `overridden`, whatever verdict its arbiter left.
+// Its question tells the parent to resume the run on its recorded decision, and it withdraws no decision.
+// A mark that lands before the start records the arbiter's strand makes the call stop that strand once the start returns.
+// A later call for the stop that finds the strand of an overridden attempt stops it instead of waiting on it.
 //
 // # The fix
 //

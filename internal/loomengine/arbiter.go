@@ -1,6 +1,7 @@
 // arbiter.go declares the records of a run's arbiter and their readers and writers:
 // the role name, the stop an attempt arbitrates, and the ephemeral in-flight marker.
-// An attempt directory holds attempt.json, prompt.md, verdict.yaml, envelope.json and the applied mark.
+// An attempt directory holds attempt.json, prompt.md, verdict.yaml and envelope.json.
+// It also holds the applied mark and the overridden mark.
 // Every function takes the directory or path it works on; internal/shedrun declares where those live.
 // The records live here, not in a CLI package, so other packages read them without importing one.
 
@@ -36,11 +37,12 @@ const (
 )
 
 const (
-	arbiterAttemptFileName  = "attempt.json"
-	arbiterPromptFileName   = "prompt.md"
-	arbiterVerdictFileName  = "verdict.yaml"
-	arbiterEnvelopeFileName = "envelope.json"
-	arbiterAppliedFileName  = "applied"
+	arbiterAttemptFileName    = "attempt.json"
+	arbiterPromptFileName     = "prompt.md"
+	arbiterVerdictFileName    = "verdict.yaml"
+	arbiterEnvelopeFileName   = "envelope.json"
+	arbiterAppliedFileName    = "applied"
+	arbiterOverriddenFileName = "overridden"
 )
 
 // IsArbiterStrand reports whether name is a valid agent name whose role is the arbiter role, plain or numbered.
@@ -329,12 +331,35 @@ func ArbiterAppliedPath(dir string) string { return filepath.Join(dir, arbiterAp
 
 // ArbiterApplied reports whether the attempt directory dir carries the applied mark.
 func ArbiterApplied(dir string) (bool, error) {
-	_, err := os.Stat(ArbiterAppliedPath(dir))
+	return arbiterMarkPresent(ArbiterAppliedPath(dir), "applied")
+}
+
+// MarkArbiterOverridden writes the overridden mark in the attempt directory dir.
+// The mark records that the run's parent settled the attempt's stop itself while the arbiter judged it,
+// so the attempt ends as a hand-on whatever verdict its arbiter leaves.
+func MarkArbiterOverridden(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("loom: create arbiter attempt directory: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, arbiterOverriddenFileName), nil, 0o644); err != nil {
+		return fmt.Errorf("loom: write arbiter overridden mark: %w", err)
+	}
+	return nil
+}
+
+// ArbiterOverridden reports whether the attempt directory dir carries the overridden mark.
+func ArbiterOverridden(dir string) (bool, error) {
+	return arbiterMarkPresent(filepath.Join(dir, arbiterOverriddenFileName), "overridden")
+}
+
+// arbiterMarkPresent reports whether the mark file at path exists; kind names the mark in an error.
+func arbiterMarkPresent(path, kind string) (bool, error) {
+	_, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("loom: stat arbiter applied mark: %w", err)
+		return false, fmt.Errorf("loom: stat arbiter %s mark: %w", kind, err)
 	}
 	return true, nil
 }

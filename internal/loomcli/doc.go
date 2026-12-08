@@ -157,8 +157,13 @@
 // `lym loom circling continue` refuses at or past the perch's hard cap, naming `circling accept` or raising the cap.
 // Its `--in-scope <finding-id>` rules a decision-class finding of a decision escalation in scope,
 // so the next round carries it as fixer work; any other cause, and an id naming no such finding, is refused.
-// At a Bouncer row both circling verbs admit one settler per stop:
-// the run's arbiter while its in-flight marker stands before its deadline, any other caller once that hold has ended.
+// At a Bouncer row both circling verbs admit the run's arbiter only while its in-flight marker stands.
+// The marker stands until its deadline.
+// They take any other caller as the run's parent, which outranks the arbiter and is always admitted:
+// its call over a standing hold records the decision, then marks the arbiter's attempt overridden and stops its strand,
+// so the run's driver hands the stop on at once instead of at the arbiter's deadline.
+// An attempt that concluded on its own first may have withdrawn the decision.
+// The call then reports whether it stands.
 // `circling accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
 // That verdict holds at `full` and at a level that does not read.
 //
