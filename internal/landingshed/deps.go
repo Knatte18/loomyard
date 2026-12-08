@@ -392,6 +392,7 @@ type Deps struct {
 	GateRunsWhole func(gate string) (bool, error)
 	// GateNarrowingTrusted reports whether a gate narrowed to the import graph may judge a change of the given paths.
 	// The paths are worktree-relative, and the hub's gate config rules.
+	// A change the config ranks high risk is not trusted.
 	// It is read at each narrowing decision the key's scope allows.
 	// Nil, false or an error keeps the gate's call as it is.
 	// `internal/loomcli`'s `landingDeps` fills it.

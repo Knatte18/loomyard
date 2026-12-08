@@ -13,6 +13,15 @@ const busyQuitSecKey = "busy_quit_sec"
 // tiersKey is the gate.yaml key that holds the tiers.
 const tiersKey = "tiers"
 
+// TierDiffOnlyLeaf is the key of one tier's mapping that narrows the tier to its change under a gate key of scope all.
+const TierDiffOnlyLeaf = "diff_only"
+
+// GatesKey is the gate.yaml key that holds the gate keys.
+const GatesKey = "gates"
+
+// ScoperKey is the gate.yaml key that names the hub's language row.
+const ScoperKey = "scoper"
+
 // FarmKey is the gate.yaml mapping that holds the farm's keys.
 const FarmKey = "farm"
 

@@ -1216,6 +1216,8 @@ User-facing modules each get one `lym <module>` namespace:
   `gate.risk` ranks a task's change by the paths it touches:
   a high-risk change widens the scope-`own` keys to the packages that depend on it,
   a low-risk change narrows the scope-`diff` keys to the changed packages alone,
+  on the `finalize` key a low-risk change runs every tier over its diff, as `gate.tiers.<tier>.diff_only` does,
+  a high-risk change runs a `gate.tiers.<tier>.diff_only` tier whole and keeps Finalize from narrowing its gate call,
   and each level may name the run profile whose Code-Review settings, every `loom.code` key of its block, the run takes.
   [dotnet-hub.md](dotnet-hub.md) sets a .NET hub up.
   ✅ Implemented.

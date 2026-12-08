@@ -219,7 +219,7 @@ func ConfigOpenMaps() []string {
 // ConfigPerNameMaps returns the gate.yaml keys whose entries are named by the operator and merged name by name:
 // a hub file that tunes one gate keeps the template's list for every other gate.
 func ConfigPerNameMaps() []string {
-	return []string{"gates"}
+	return []string{GatesKey}
 }
 
 // ConfigSpec returns gate's layered-load spec.
@@ -260,8 +260,8 @@ func ConfigSpec() configengine.Spec {
 			PackageBudgetSecKey:     configengine.CategoryGuard,
 			PackageBudgetExemptKey:  configengine.CategoryGuard,
 			"tiers":                 configengine.CategoryExecutable,
-			"gates":                 configengine.CategoryGuard,
-			"scoper":                configengine.CategoryGuard,
+			GatesKey:                configengine.CategoryGuard,
+			ScoperKey:               configengine.CategoryGuard,
 			"refuse_raw":            configengine.CategoryGuard,
 			"build":                 configengine.CategoryExecutable,
 			"inert_paths":           configengine.CategoryGuard,
@@ -465,7 +465,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 		return Config{}, err
 	}
 	if _, known := languages.Lookup(file.Scoper); !known {
-		return Config{}, fmt.Errorf("config key %q: %q; want %s", keyName("scoper"), file.Scoper, englishList(languages.Names()))
+		return Config{}, fmt.Errorf("config key %q: %q; want %s", keyName(ScoperKey), file.Scoper, englishList(languages.Names()))
 	}
 	build, err := decodeBuild(file.Build)
 	if err != nil {
@@ -759,13 +759,13 @@ func refuseRetiredGateLists(hubFile string) error {
 	if yaml.Unmarshal(data, &document) != nil || document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
 		return nil
 	}
-	gates := mappingValue(document.Content[0], "gates")
+	gates := mappingValue(document.Content[0], GatesKey)
 	if gates == nil || gates.Kind != yaml.MappingNode {
 		return nil
 	}
 	for i := 0; i+1 < len(gates.Content); i += 2 {
 		if gates.Content[i+1].Kind == yaml.SequenceNode {
-			return fmt.Errorf("config key %q: the retired list shape; write it as a mapping with tiers and scope, such as {tiers: [0], scope: diff}, with \"lym config gate\" from the prime%s", keyName("gates."+gates.Content[i].Value), roleClause)
+			return fmt.Errorf("config key %q: the retired list shape; write it as a mapping with tiers and scope, such as {tiers: [0], scope: diff}, with \"lym config gate\" from the prime%s", keyName(GatesKey+"."+gates.Content[i].Value), roleClause)
 		}
 	}
 	return nil

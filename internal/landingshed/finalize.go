@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -1184,14 +1185,13 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // Narrowing then trusts the parent's tip as it stands.
 // That includes a tip that another narrowed landing or a commit outside Finalize made.
 // The gate narrows tier0 alone when the merge-in brought parent commits and the key has scope all.
-// Tier0 then runs over the diff from the task's merge base with the parent before that merge,
-// and the key's other tiers run whole.
+// Tier0 then runs over the diff from the task's merge base with the parent before that merge, the other tiers whole.
 // That diff holds the run's whole change and the parent commits merged by that merge,
 // so a break between the two that each passed alone still reaches tier0.
 // A darn tree-scoped call keeps its targets, which that narrowing does not touch.
 // Neither narrowing applies to a beam's landing, or when no merge base was read before the merge-in.
-// Neither applies when the diff from that merge base to the task head touches an untrusted file.
-// The gate config does not trust a narrowed gate over such a file, for example a template a test reads by path.
+// Neither applies when the diff from that merge base to the task head touches a path the gate config ranks high risk,
+// or an untrusted file, one the config does not trust a narrowed gate over, such as a template a test reads by path.
 // Any other pass runs the key's call as it is.
 // A merge-in that brought no parent commits onto the head the pass's pre-verify passed runs no gate.
 // A failing gate writes the landing failure record, and a verify that writes none, a passing one included, removes it.
@@ -1217,8 +1217,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // A resume after a halt at the fix review round cap lands the change when the operator accepted it.
 // The acceptance counts only at the task HEAD the resume finds;
 // otherwise the resume runs the fix reviews afresh over the change as it then stands.
-// An escalate report halts with EscalateStopPrefix when Deps.EscalateJudgedFirst is set;
-// otherwise it halts with LandingStopPrefix.
+// An escalate report halts with EscalateStopPrefix when Deps.EscalateJudgedFirst is set, else with LandingStopPrefix.
 // An unusable turn and an attempt record that does not decode each halt with LandingStopPrefix;
 // a failed spawn is an error that spends no attempt.
 // It returns nil when the tree passed and its change is settled, and the caller proceeds.
@@ -1293,6 +1292,7 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 // so it holds the run's whole change and the parent commits that merge-in brought.
 // A beam's landing on its parent never narrows: it lands many runs' work at once.
 // Nor does a landing with no merge base read, or one whose change the gate config does not trust a narrowed gate over.
+// A high-risk change is one the config does not trust so.
 // A failed read is logged, and the gate then runs its call as it is.
 func (fz *Finalize) changeTrustsNarrowing() bool {
 	switch {
@@ -1318,7 +1318,7 @@ func (fz *Finalize) changeTrustsNarrowing() bool {
 		return false
 	}
 	if !trusted {
-		logger.Info("landingshed: the landed change touches a file a narrowed gate may miss, so the gate runs its call as it is", "producer", finalizeName, "base", fz.mergeInBase)
+		logger.Info("landingshed: the landed change touches a file a narrowed gate may miss or a path "+gateslot.RiskHighPathsKeyName()+" names, so the gate runs its call as it is", "producer", finalizeName, "base", fz.mergeInBase)
 	}
 	return trusted
 }

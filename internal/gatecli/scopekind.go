@@ -34,6 +34,13 @@ type scopeKind struct {
 	// narrowsAllForm means a --gate key of scope all narrows the tiers it runs whole from the Go import graph:
 	// tier0 under --tier0-base, and each tier that sets diff_only.
 	narrowsAllForm bool
+	// diffShare derives the share of the tiers that run in dir from the diff from base to the working tree.
+	// A --gate key of scope all narrows each gate.tiers.<tier>.diff_only tier through it;
+	// nil for a kind that derives no such share.
+	diffShare func(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error)
+	// wholeAcrossProjects means a change that diffShare finds in several test projects counts as one to a shared type.
+	// That narrowing then keeps its tiers whole.
+	wholeAcrossProjects bool
 	// guardsWayForwardSetsScoper means a refusal of --guards names setting the scoper to go as a way forward.
 	// It is set for a kind that derives no targets of its own.
 	guardsWayForwardSetsScoper bool
@@ -50,13 +57,16 @@ type scopeKind struct {
 
 // scopeKinds holds the gate's code for each scope kind the language table declares.
 var scopeKinds = map[langtable.ScopeKind]scopeKind{
-	langtable.ScopeWhole:           {derive: deriveWholeScope, guardsWayForwardSetsScoper: true},
-	langtable.ScopeGoPackages:      {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true, readsTierTests: true},
-	langtable.ScopeDotnetProjects:  {derive: deriveDotnetScope, closingLines: unrunProjectLines},
-	langtable.ScopePythonTestFiles: {derive: deriveImportScope(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff})},
-	langtable.ScopeTypeScriptTestFiles: {
-		derive: deriveImportScope(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}),
-	},
+	langtable.ScopeWhole:               {derive: deriveWholeScope, guardsWayForwardSetsScoper: true},
+	langtable.ScopeGoPackages:          {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true, readsTierTests: true},
+	langtable.ScopeDotnetProjects:      {derive: deriveDotnetScope, diffShare: dotnetDiffShare, wholeAcrossProjects: true, closingLines: unrunProjectLines},
+	langtable.ScopePythonTestFiles:     importScopeKind(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff}),
+	langtable.ScopeTypeScriptTestFiles: importScopeKind(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}),
+}
+
+// importScopeKind returns the gate's code for a scope kind that narrows by import closure through derivations.
+func importScopeKind(derivations importDerivations) scopeKind {
+	return scopeKind{derive: deriveImportScope(derivations), diffShare: importDiffShare(derivations.diff)}
 }
 
 // scopeKindOf returns the gate's code for the scope kind of cfg's language row.

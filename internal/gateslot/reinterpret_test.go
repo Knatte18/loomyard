@@ -225,6 +225,57 @@ func TestFlagFarmTierParallelPerTier(t *testing.T) {
 	}
 }
 
+// TestFlagDiffOnlyNarrowing pins which risk paths and gate.tiers.<tier>.diff_only tiers the reinterpretation flags.
+// It also pins that the file is never rewritten.
+func TestFlagDiffOnlyNarrowing(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const lowLine = "gate.risk.low_paths now also makes gate.gates.finalize run every tier over the diff"
+	const highLine = "gate.risk.high_paths now also runs a tier that sets gate.tiers.<tier>.diff_only whole, and keeps the landing from narrowing"
+	const dotnetLine = "gate.tiers.tier1.diff_only is true, and under the dotnet scoper a gate key of scope all now runs the tier over the tests"
+	tests := []struct {
+		name        string
+		input       string
+		wantFlagged []string
+		wayForward  string
+	}{
+		{"LowPathsAreFlagged", "scoper: dotnet\nrisk:\n  low_paths: [\"docs/*\"]\n", []string{lowLine}, "drop each pattern whose change should run the landing tiers whole"},
+		{"HighPathsAreFlagged", "scoper: go\nrisk:\n  high_paths: [\"go.mod\"]\n", []string{highLine}, "drop each pattern whose change may be judged over its diff"},
+		{"EmptyPathsAreUnflagged", "scoper: dotnet\nrisk:\n  low_paths: []\n  high_paths: []\n", nil, ""},
+		{"RiskPathsUnderTheNoneScoperAreUnflagged", "scoper: none\nrisk:\n  low_paths: [\"docs/*\"]\n  high_paths: [\"go.mod\"]\n", nil, ""},
+		{
+			"ADotnetDiffOnlyTierIsFlagged", "scoper: dotnet\ntiers:\n  tier0: {command: x}\n  tier1: {command: x, diff_only: true}\n",
+			[]string{dotnetLine}, "`lym config gate --unset tiers.tier1.diff_only` from the prime",
+		},
+		{"AGoDiffOnlyTierIsUnflagged", "scoper: go\ntiers:\n  tier1: {command: x, diff_only: true}\n", nil, ""},
+		{"ADotnetTierWithoutDiffOnlyIsUnflagged", "scoper: dotnet\ntiers:\n  tier1: {command: x, diff_only: false}\n", nil, ""},
+		{"NothingToFlag", "slots: 2\n", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, rewrote, flagged, err := gateslot.FlagDiffOnlyNarrowing([]byte(tt.input), nil)
+			if err != nil {
+				t.Fatalf("FlagDiffOnlyNarrowing() error = %v; want nil", err)
+			}
+			if string(got) != tt.input {
+				t.Errorf("FlagDiffOnlyNarrowing() rewrote the file to %q; want it unchanged", got)
+			}
+			if len(rewrote) != 0 {
+				t.Errorf("FlagDiffOnlyNarrowing() rewrote %q; want none", rewrote)
+			}
+			if len(flagged) != len(tt.wantFlagged) {
+				t.Fatalf("FlagDiffOnlyNarrowing() flagged %d lines; want %d: %v", len(flagged), len(tt.wantFlagged), flagged)
+			}
+			for i, want := range tt.wantFlagged {
+				if !strings.Contains(flagged[i], want) || !strings.Contains(flagged[i], tt.wayForward) {
+					t.Errorf("flagged line = %q; want it to hold %q and %q", flagged[i], want, tt.wayForward)
+				}
+			}
+		})
+	}
+}
+
 // TestMoveWriterKeysToOwnScope pins which darn-write and code-burler-fix entries the rewrite moves to scope own.
 func TestMoveWriterKeysToOwnScope(t *testing.T) {
 	tiergate.Require(t, 0)

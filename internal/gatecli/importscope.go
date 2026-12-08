@@ -59,10 +59,19 @@ func importScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 		}
 		return scope{form: form, tiers: shares}, nil
 	}
+	diffShare := importDiffShare(derivations.diff)
 	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		derived, err := derivations.diff(ctx, root, dir, base, cfg.Language(), cfg.Inert)
-		return importShare(dir, derived), err
+		return diffShare(ctx, cfg, root, dir, base)
 	})
+}
+
+// importDiffShare returns the derivation, through diff, of the share of the tiers of one directory from a base's diff.
+func importDiffShare(diff func(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (importimpact.Scope, error),
+) func(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error) {
+	return func(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error) {
+		derived, err := diff(ctx, root, dir, base, cfg.Language(), cfg.Inert)
+		return importShare(dir, derived), err
+	}
 }
 
 // importShare returns the share of the tiers that run in dir, from an import-closure derivation.

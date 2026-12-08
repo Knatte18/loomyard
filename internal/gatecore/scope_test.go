@@ -264,28 +264,47 @@ func TestDiffOnlyTiers(t *testing.T) {
 		change(&eligible)
 		return []gatecore.DiffOnlyTier{{Number: 0, HoldsTargets: true, RunsWhole: true}, eligible}
 	}
+	unchanged := func(*gatecore.DiffOnlyTier) {}
+	keys := gatecore.DiffOnlyRisk{Gate: "finalize", HighKeyName: "gate.risk.high_paths", LowKeyName: "gate.risk.low_paths", DiffOnlyKeyName: "gate.tiers.<tier>.diff_only"}
+	high, low := keys, keys
+	high.High, low.Low = true, true
 	tests := []struct {
-		name           string
-		gateSet        bool
-		noCarry        bool
-		narrowsAllForm bool
-		kept           []gatecore.DiffOnlyTier
-		want           []int
+		name          string
+		gateSet       bool
+		noCarry       bool
+		scoperNarrows bool
+		kept          []gatecore.DiffOnlyTier
+		risk          gatecore.DiffOnlyRisk
+		want          []int
+		wantLine      string
 	}{
-		{"ADiffOnlyTierThatRunsWholeIsNarrowed", true, false, true, tiers(func(*gatecore.DiffOnlyTier) {}), []int{1}},
-		{"ACallWithNoKeyNarrowsNone", false, false, true, tiers(func(*gatecore.DiffOnlyTier) {}), nil},
-		{"ANoCarryCallNarrowsNone", true, true, true, tiers(func(*gatecore.DiffOnlyTier) {}), nil},
-		{"AScoperThatDoesNotNarrowTheAllFormNarrowsNone", true, false, false, tiers(func(*gatecore.DiffOnlyTier) {}), nil},
-		{"ATierWhoseCommandTakesNoTargetsIsLeftWhole", true, false, true, tiers(func(t *gatecore.DiffOnlyTier) { t.HoldsTargets = false }), nil},
-		{"ATierAlreadyNarrowedIsLeftAlone", true, false, true, tiers(func(t *gatecore.DiffOnlyTier) { t.RunsWhole = false }), nil},
-		{"ATierThatIsNotDiffOnlyIsLeftWhole", true, false, true, tiers(func(t *gatecore.DiffOnlyTier) { t.DiffOnly = false }), nil},
+		{"ADiffOnlyTierThatRunsWholeIsNarrowed", true, false, true, tiers(unchanged), keys, []int{1}, ""},
+		{"ACallWithNoKeyNarrowsNone", false, false, true, tiers(unchanged), low, nil, ""},
+		{"ANoCarryCallNarrowsNone", true, true, true, tiers(unchanged), low, nil, ""},
+		{"AScoperThatDerivesNoDiffShareNarrowsNone", true, false, false, tiers(unchanged), low, nil, ""},
+		{"ATierWhoseCommandTakesNoTargetsIsLeftWhole", true, false, true, tiers(func(t *gatecore.DiffOnlyTier) { t.HoldsTargets = false }), keys, nil, ""},
+		{"ATierAlreadyNarrowedIsLeftAlone", true, false, true, tiers(func(t *gatecore.DiffOnlyTier) { t.RunsWhole = false }), keys, nil, ""},
+		{"ATierThatIsNotDiffOnlyIsLeftWhole", true, false, true, tiers(func(t *gatecore.DiffOnlyTier) { t.DiffOnly = false }), keys, nil, ""},
+		{
+			"AHighRiskChangeKeepsTheDiffOnlyTierWhole", true, false, true, tiers(unchanged), high, nil,
+			"gate test: the change touches a path gate.risk.high_paths names, so --gate finalize runs tier1 whole although it sets gate.tiers.<tier>.diff_only",
+		},
+		{"AHighRiskChangeWithNoDiffOnlyTierSaysNothing", true, false, true, tiers(func(t *gatecore.DiffOnlyTier) { t.DiffOnly = false }), high, nil, ""},
+		{
+			"ALowRiskChangeNarrowsEveryTierThatRunsWhole", true, false, true, tiers(unchanged), low, []int{0, 1},
+			"gate test: the change stays inside the paths gate.risk.low_paths names, so --gate finalize runs tier0 over the diff from the merge base, as gate.tiers.<tier>.diff_only does",
+		},
+		{"ALowRiskChangeWithOnlyDiffOnlyTiersSaysNothing", true, false, true, tiers(unchanged)[1:], low, []int{1}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := gatecore.DiffOnlyTiers(tt.gateSet, tt.noCarry, tt.narrowsAllForm, tt.kept)
+			got, line := gatecore.DiffOnlyTiers(gatecore.NarrowableTiers(tt.gateSet, tt.noCarry, tt.scoperNarrows, tt.kept), tt.risk)
 			if diff := cmp.Diff(tt.want, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("DiffOnlyTiers() mismatch (-want +got):\n%s", diff)
+			}
+			if line != tt.wantLine {
+				t.Errorf("DiffOnlyTiers() line = %q; want %q", line, tt.wantLine)
 			}
 		})
 	}

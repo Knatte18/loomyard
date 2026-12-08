@@ -5,6 +5,7 @@ package gatecli
 import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gaterun"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
 // configModule is the config module whose file is gate.yaml.
@@ -16,8 +17,8 @@ const (
 	memoryQuitMBKey = gaterun.MemoryQuitMBKey
 	inertPathsKey   = "inert_paths"
 	refuseRawKey    = "refuse_raw"
-	scoperKey       = "scoper"
-	gatesKey        = "gates"
+	scoperKey       = gateslot.ScoperKey
+	gatesKey        = gateslot.GatesKey
 	tiersKey        = gaterun.TiersKey
 	buildKey        = "build"
 	// The keys of one tier's mapping that texts cite.
@@ -25,7 +26,7 @@ const (
 	tierMemoryMBLeaf   = gaterun.TierMemoryMBLeaf
 	tierTimeoutMinLeaf = "timeout_min"
 	tierFilterLeaf     = "filter"
-	tierDiffOnlyLeaf   = "diff_only"
+	tierDiffOnlyLeaf   = gateslot.TierDiffOnlyLeaf
 	tierResultsLeaf    = "results"
 	tierFarmLeaf       = "farm"
 )

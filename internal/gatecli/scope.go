@@ -232,7 +232,8 @@ func printLines(w io.Writer, lines []string) {
 // computeScope returns the scope of request over the worktree at root, for the config cfg.
 // Explicit targets take no computation, and --all takes only allScope's inert check.
 // A --gate key of scope all under --tier0-base takes that check, then tier0BaseScope's narrowing of tier0.
-// Either --all form then takes narrowDiffOnlyTiers's narrowing of the tiers that set gate.tiers.<tier>.diff_only.
+// Either --all form then takes narrowDiffOnlyTiers's narrowing.
+// It reaches the tiers that set gate.tiers.<tier>.diff_only or that gate.risk moves.
 // Otherwise the form is --card when a card is named, --base when a base is given, and the computed form otherwise.
 // The computed form takes its base per listed tier.
 // A computed tier's base is the newest ancestor of HEAD that green holds whole-green for the tier.
@@ -642,15 +643,22 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 }
 
 // narrowDiffOnlyTiers returns sc with narrower shares for the kept gate.tiers.<tier>.diff_only tiers it runs whole.
-// That share is the impacted set of the diff from the merge base with the parent branch.
+// That share is the scoper's share of the diff from the merge base with the parent branch:
+// the impacted Go packages, or the test projects and classes or the test files the change reaches.
 // Such a tier's tests cost too much to run over the whole tree, so a --gate call runs them only where its change reaches.
-// A scope it narrows takes form base and plans a guard step, which takes the guard tests the narrowed share leaves out.
-// A call without --gate, a --no-carry call, a hub under another scoper and a scope that runs nothing return sc as it is.
+// On the finalize key, a change ranked low under gate.risk narrows every tier the call runs whole in the same way.
+// That holds whether or not the tier sets gate.tiers.<tier>.diff_only.
+// On every key, one ranked high narrows none.
+// Each case says so on request.stderr.
+// A scope it narrows takes form base.
+// Under the go scoper it plans a guard step, which takes the guard tests the narrowed share leaves out.
+// A call without --gate, a --no-carry call, a hub under the none scoper and a scope that runs nothing return sc as it is.
 // A tier whose command takes no targets runs whole and is not narrowed.
-// A worktree with no parent branch, an unreadable merge base and a set that falls back leave the tiers whole.
+// A worktree with no parent branch, an unreadable merge base and a share that falls back leave the tiers whole.
 // Each of those cases prints its reason on request.stderr.
 // A guard or watch scan error refuses with its file, line and way forward.
 func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, sc scope) (scope, error) {
+	kind := scopeKindOf(cfg)
 	var kept []gatecore.DiffOnlyTier
 	for _, number := range keptTiers(cfg, request) {
 		if tier, err := cfg.Tier(number); err == nil {
@@ -659,7 +667,14 @@ func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lym
 			})
 		}
 	}
-	numbers := gatecore.DiffOnlyTiers(request.gate != "", request.noCarry, scopeKindOf(cfg).narrowsAllForm, kept)
+	narrowable := gatecore.NarrowableTiers(request.gate != "", request.noCarry, kind.narrowsAllForm || kind.diffShare != nil, kept)
+	if len(narrowable) == 0 {
+		return sc, nil
+	}
+	numbers, riskLine := gatecore.DiffOnlyTiers(narrowable, diffOnlyRisk(ctx, cfg, location, root, request))
+	if riskLine != "" {
+		printLine(request.stderr, riskLine)
+	}
 	if len(numbers) == 0 {
 		return sc, nil
 	}
@@ -671,6 +686,9 @@ func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lym
 	if line := gatecore.DiffOnlyParentLine(numbers, tierKeyName("<tier>", tierDiffOnlyLeaf), parentError, ok); line != "" {
 		printLine(request.stderr, line)
 		return sc, nil
+	}
+	if kind.diffShare != nil {
+		return narrowTiersByDir(ctx, cfg, root, request, sc, kind, base, numbers)
 	}
 	targets, err := impactset.DeriveTargets(ctx, root, base)
 	if err != nil {
@@ -702,6 +720,78 @@ func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lym
 	}
 	sc.tiers = tiers
 	return sc, nil
+}
+
+// narrowTiersByDir returns sc with the tiers numbers narrowed to kind's share of the diff from base.
+// It derives that share once per tier directory.
+// A share that selects no test runs a tier not at all, bar the shared build of a gate.tiers.<tier>.shared_build tier.
+// Under a kind whose change reaching several test projects counts as a shared-type change, such a share is whole.
+// A share that falls back leaves its tiers whole and prints the reason on request.stderr;
+// sc takes form base once some share narrows.
+// A derive error, a cancelled ctx, is returned.
+func narrowTiersByDir(ctx context.Context, cfg gateslot.Config, root string, request testRequest, sc scope, kind scopeKind, base string, numbers []int) (scope, error) {
+	tiers := maps.Clone(sc.tiers)
+	if tiers == nil {
+		tiers = map[int]tierScope{}
+	}
+	narrowed := false
+	for _, group := range groupByDir(cfg, numbers) {
+		derived, err := kind.diffShare(ctx, cfg, root, group.dir, base)
+		if err != nil {
+			return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", base, err)
+		}
+		printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", base, tierNames(group.tiers)))
+		if kind.wholeAcrossProjects && len(derived.share.modules) > 1 {
+			derived = sharedTypeShare(derived.share.modules)
+		}
+		assignShare(tiers, group, derived, request)
+		for _, number := range group.tiers {
+			// The run planning runs a tier without a shared build whole over a share that selects no test,
+			// so such a tier takes the empty share, which runs nothing.
+			if tier, err := cfg.Tier(number); err == nil && tiers[number].noTests && !tier.SharedBuild {
+				tiers[number] = tierScope{}
+			}
+		}
+		narrowed = narrowed || !derived.share.whole
+	}
+	if !narrowed {
+		return sc, nil
+	}
+	sc.form, sc.tiers = scopeBase, tiers
+	return sc, nil
+}
+
+// sharedTypeShare returns the whole share of a change that selects tests in each of the test projects of modules.
+// Its reason names those projects.
+func sharedTypeShare(modules []moduleTargets) derivedShare {
+	var projects []string
+	for _, module := range modules {
+		projects = append(projects, module.targets...)
+	}
+	return derivedShare{
+		share:    tierScope{whole: true},
+		fallback: fmt.Sprintf("the change reaches the test projects %s, and one that reaches more than one counts as a shared-type change", strings.Join(projects, ", ")),
+	}
+}
+
+// diffOnlyRisk returns how gate.risk ranks the task's change, for a --gate call's narrowing to its diff.
+// A hub with no risk pattern, a worktree with no parent branch and a diff that cannot be read rank it at neither level.
+// Only the finalize key takes a low ranking.
+func diffOnlyRisk(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) gatecore.DiffOnlyRisk {
+	risk := gatecore.DiffOnlyRisk{
+		Gate: request.gate, HighKeyName: gateslot.RiskHighPathsKeyName(), LowKeyName: gateslot.RiskLowPathsKeyName(),
+		DiffOnlyKeyName: tierKeyName("<tier>", tierDiffOnlyLeaf),
+	}
+	if len(cfg.Risk.HighPaths) == 0 && len(cfg.Risk.LowPaths) == 0 {
+		return risk
+	}
+	paths, ok := taskChangePaths(ctx, location, root, request, gateslot.RiskKeyName(), "its diff_only tiers as they are")
+	if ok {
+		level := cfg.RiskOf(paths)
+		risk.High = level == gateslot.RiskHigh
+		risk.Low = level == gateslot.RiskLow && request.gate == gateslot.FinalizeGateKey
+	}
+	return risk
 }
 
 // allInertSince reports whether every changed file matches the hub's gate.inert_paths.

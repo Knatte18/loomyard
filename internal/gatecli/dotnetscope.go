@@ -46,9 +46,14 @@ func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 		return scope{form: form, tiers: shares}, nil
 	}
 	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		derived, err := dotnetimpact.DeriveDiff(ctx, root, dir, base, cfg.Inert)
-		return dotnetShare(dir, derived), err
+		return dotnetDiffShare(ctx, cfg, root, dir, base)
 	})
+}
+
+// dotnetDiffShare returns the share of the tiers that run in dir from the dotnet derivation of the diff from base.
+func dotnetDiffShare(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error) {
+	derived, err := dotnetimpact.DeriveDiff(ctx, root, dir, base, cfg.Inert)
+	return dotnetShare(dir, derived), err
 }
 
 // dotnetShare returns the share of the tiers that run in dir, from a dotnet derivation.

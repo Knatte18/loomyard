@@ -130,6 +130,7 @@
 // Neither applies when the diff from that merge base to the task head touches an untrusted file.
 // A trusted file is a source file of the scoper outside a fixture directory, or a file under `docs/`.
 // A template, a skill, a config file or testdata may be read by a test the import graph does not reach.
+// Nor does either apply when that diff touches a `gate.risk.high_paths` path.
 // Otherwise it runs the key's call as it is.
 // Bound: no such landing runs a test the import graph cannot reach from the change in a tier it narrows.
 // A test that reads another package's source files is one example.

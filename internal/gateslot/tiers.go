@@ -71,7 +71,7 @@ type Tier struct {
 	// the zero value lets them go to the farm.
 	// It fits a tier too small to gain from the farm, or one whose tests read state only the calling machine holds.
 	NoFarm bool
-	// DiffOnly makes a gate key of scope all run the tier over the packages its change reaches, never the whole tree.
+	// DiffOnly makes a gate key of scope all run the tier over the tests its change reaches, never the whole tree.
 	// It fits a tier whose tests cost too much to run on every landing, such as one that reaches a network service.
 	DiffOnly bool
 }

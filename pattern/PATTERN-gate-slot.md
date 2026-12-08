@@ -144,6 +144,7 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   Neither flag is added for a beam's landing on its parent,
   nor when the diff from that merge base to the task head touches a file `gateslot.Config.NarrowingTrusted` does not trust:
   any file but the scoper's source files outside a fixture directory and the files under `docs/`.
+  Nor is either added when that diff touches a `gate.risk.high_paths` path.
   The call is resolved each time it runs and is one `lym gate test --wait` call;
   an empty one, rendered when no touched tree contributes a target, runs nothing.
   A Finalize gate failure whose report lists tier and guard runs alone reruns once on the same head before any fixer,

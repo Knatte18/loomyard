@@ -688,6 +688,61 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
+	f.step(t, "under dotnet a diff_only tier of a key of scope all runs the selected test class, a high-risk change runs it whole and a low-risk one narrows every tier", func(t *testing.T) {
+		writeFinalize := func(risk map[string]any) {
+			f.writeDotnet(t, func(cfg map[string]any) {
+				tier1 := cfg["tiers"].(map[string]any)["tier1"].(map[string]any)
+				delete(tier1, "covers")
+				tier1["diff_only"] = true
+				cfg["gates"] = map[string]any{
+					"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"},
+					"webster":  map[string]any{"tiers": []int{0}, "scope": "all"},
+				}
+				cfg["risk"] = risk
+			})
+		}
+		// No test class names Unused, so the gate.tiers.<tier>.diff_only tier1 has nothing to run.
+		f.edit(t, "cs/Lib/Unused.cs", "namespace Lib;\n\npublic class Unused { public int Edge; }\n")
+		writeFinalize(map[string]any{})
+		g := f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, g, []string{"./..."})
+
+		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
+		g = f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, g, []string{"./..."}, scopesCircleTestsArgs)
+		f.wantDerivation(t, g, f.mergeBase, "tier1")
+		if run, _ := runRecordOf(t, g.stdout.String(), 1); run.ScopeForm != "base" {
+			t.Errorf("tier1 run record scope form = %q; want base", run.ScopeForm)
+		}
+
+		writeFinalize(map[string]any{"high_paths": []string{"cs/Lib/*"}})
+		g = f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, g, []string{"./..."}, []string{"./..."})
+		if want := "runs tier1 whole although it sets gate.tiers.<tier>.diff_only"; !strings.Contains(g.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+		}
+
+		writeFinalize(map[string]any{"low_paths": []string{"cs/*/*.cs"}})
+		g = f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, g, scopesCircleTestsArgs, scopesCircleTestsArgs)
+		f.wantDerivation(t, g, f.mergeBase, "tier0, tier1")
+
+		// The low-risk move is the finalize key's alone.
+		g = f.gate(t, f.pair, nil, "--gate", "webster")
+		f.wantArgs(t, g, []string{"./..."})
+
+		// A second test project naming Circle makes the same edit a shared-type change.
+		// Its files sit on the merge base, since a project file in the diff would fall back to whole by itself.
+		f.commitOnPrime(t, "cs/Other.Tests/Other.Tests.csproj", "<Project />\n", "seed a second test project")
+		f.commitOnPrime(t, "cs/Other.Tests/ShapeTests.cs", "namespace Other.Tests;\n\n[TestFixture]\npublic class ShapeTests\n{\n    [Test]\n    public void Draw() { var circle = new Circle(); }\n}\n", "seed its test class")
+		writeFinalize(map[string]any{})
+		g = f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, g, []string{"./..."}, []string{"./..."})
+		if want := "counts as a shared-type change"; !strings.Contains(g.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+		}
+	})
+
 	f.greenCarrySteps(t)
 }
 

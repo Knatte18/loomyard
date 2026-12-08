@@ -61,6 +61,7 @@ func gateRunsWholeLookup(dirs configengine.Dirs) func(gate string) (bool, error)
 }
 
 // gateNarrowingTrustedLookup returns a lookup of whether a gate narrowed to the import graph may judge a change of paths.
+// A change the config ranks high risk is never trusted to one.
 // The lookup loads the config over dirs at each call.
 func gateNarrowingTrustedLookup(dirs configengine.Dirs) func(paths []string) (bool, error) {
 	return func(paths []string) (bool, error) {
@@ -68,7 +69,7 @@ func gateNarrowingTrustedLookup(dirs configengine.Dirs) func(paths []string) (bo
 		if err != nil {
 			return false, err
 		}
-		return cfg.NarrowingTrusted(paths), nil
+		return cfg.NarrowingTrusted(paths) && cfg.RiskOf(paths) != gateslot.RiskHigh, nil
 	}
 }
 

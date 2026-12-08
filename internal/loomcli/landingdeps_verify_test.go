@@ -81,8 +81,11 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 			t.Errorf("GateRunsWhole(%s) = (%t, %v), want (%t, nil)", gate, got, err, want)
 		}
 	}
-	writeHubGateConfig(t, loc.HubPath, strings.Replace(gateConfigWithTwoTiers(), "scoper: none", "scoper: go", 1))
-	for path, want := range map[string]bool{"internal/a/a.go": true, "internal/a/template.yaml": false} {
+	writeHubGateConfig(t, loc.HubPath, strings.NewReplacer(
+		"scoper: none", "scoper: go",
+		"high_paths: []", `high_paths: ["internal/risky/*"]`,
+	).Replace(gateConfigWithTwoTiers()))
+	for path, want := range map[string]bool{"internal/a/a.go": true, "internal/a/template.yaml": false, "internal/risky/r.go": false} {
 		if got, err := deps.GateNarrowingTrusted([]string{path}); err != nil || got != want {
 			t.Errorf("GateNarrowingTrusted([%s]) under scoper go = (%t, %v), want (%t, nil)", path, got, err, want)
 		}

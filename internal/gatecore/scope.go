@@ -298,20 +298,60 @@ type DiffOnlyTier struct {
 	RunsWhole bool
 }
 
-// DiffOnlyTiers returns the kept tiers a --gate call narrows to the diff from the parent merge base.
-// They are the diff_only tiers whose command takes targets and that run whole.
-// A call without --gate, a --no-carry call and a scoper that does not narrow the all form narrow none.
-func DiffOnlyTiers(gateSet, noCarry, narrowsAllForm bool, kept []DiffOnlyTier) []int {
-	if !gateSet || noCarry || !narrowsAllForm {
+// NarrowableTiers returns the kept tiers a --gate call may narrow to the diff from the parent merge base:
+// those whose command takes targets and that run whole.
+// A call without --gate, a --no-carry call and a scoper that derives no share of a diff narrow none.
+func NarrowableTiers(gateSet, noCarry, scoperNarrows bool, kept []DiffOnlyTier) []DiffOnlyTier {
+	if !gateSet || noCarry || !scoperNarrows {
 		return nil
 	}
-	var numbers []int
+	var narrowable []DiffOnlyTier
 	for _, tier := range kept {
-		if tier.DiffOnly && tier.HoldsTargets && tier.RunsWhole {
-			numbers = append(numbers, tier.Number)
+		if tier.HoldsTargets && tier.RunsWhole {
+			narrowable = append(narrowable, tier)
 		}
 	}
-	return numbers
+	return narrowable
+}
+
+// DiffOnlyRisk is how gate.risk ranks the task's change, and the names the lines of the narrowing to the diff cite.
+type DiffOnlyRisk struct {
+	// High means the change touches a path a gate.risk.high_paths pattern matches.
+	High bool
+	// Low means a gate.risk.low_paths pattern matches every path of the change, on a key that takes the low-risk move.
+	Low bool
+	// Gate is the call's --gate key.
+	Gate string
+	// HighKeyName, LowKeyName and DiffOnlyKeyName are the full names of the config keys the lines cite.
+	HighKeyName, LowKeyName, DiffOnlyKeyName string
+}
+
+// DiffOnlyTiers returns the numbers of the narrowable tiers a --gate call narrows to the diff, and the line it prints.
+// The tiers that set gate.tiers.<tier>.diff_only narrow.
+// A high-risk change narrows none, and the line names the tiers with that key that it keeps whole.
+// A low-risk change narrows every narrowable tier, and the line names those without that key.
+// The line is empty when the ranking moves no tier.
+func DiffOnlyTiers(narrowable []DiffOnlyTier, risk DiffOnlyRisk) ([]int, string) {
+	var all, diffOnly, added []int
+	for _, tier := range narrowable {
+		all = append(all, tier.Number)
+		if tier.DiffOnly {
+			diffOnly = append(diffOnly, tier.Number)
+		} else {
+			added = append(added, tier.Number)
+		}
+	}
+	switch {
+	case risk.High && len(diffOnly) > 0:
+		return nil, "gate test: the change touches a path " + risk.HighKeyName + " names, so --gate " + risk.Gate +
+			" runs " + tierNames(diffOnly) + " whole although it sets " + risk.DiffOnlyKeyName
+	case risk.High:
+		return nil, ""
+	case risk.Low && len(added) > 0:
+		return all, "gate test: the change stays inside the paths " + risk.LowKeyName + " names, so --gate " + risk.Gate +
+			" runs " + tierNames(added) + " over the diff from the merge base, as " + risk.DiffOnlyKeyName + " does"
+	}
+	return diffOnly, ""
 }
 
 // DiffOnlyParentLine returns the line that says why the diff_only tiers numbers run whole for want of a parent base.

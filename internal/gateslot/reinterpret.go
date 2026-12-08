@@ -2,6 +2,7 @@
 // It also carries the file across the move of the darn-write and code-burler-fix keys to scope own.
 // It also carries the file across the widening of the risk profile keys from the bounce budget to every loom.code key.
 // It also flags a farm tier_parallel entry left in the shape that keyed counts by tier alone.
+// It also flags the risk paths and gate.tiers.<tier>.diff_only tiers whose narrowing of a gate key of scope all grew.
 
 package gateslot
 
@@ -14,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // RetiredCopiesReinterpretationID names the change that retired the harden-live-copies gate key.
@@ -36,7 +38,7 @@ func RetireHardenLiveCopies(existing []byte, _ []configengine.HubWorktree) (rewr
 	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
 		return existing, nil, nil, nil
 	}
-	gates := mappingValue(document.Content[0], "gates")
+	gates := mappingValue(document.Content[0], GatesKey)
 	if gates == nil || gates.Kind != yaml.MappingNode {
 		return existing, nil, nil, nil
 	}
@@ -108,7 +110,7 @@ func MoveWriterKeysToOwnScope(existing []byte, _ []configengine.HubWorktree) (re
 	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
 		return existing, nil, nil, nil
 	}
-	gates := mappingValue(document.Content[0], "gates")
+	gates := mappingValue(document.Content[0], GatesKey)
 	if gates == nil || gates.Kind != yaml.MappingNode {
 		return existing, nil, nil, nil
 	}
@@ -221,6 +223,79 @@ func FlagFarmTierParallelPerTier(existing []byte, _ []configengine.HubWorktree) 
 			keyName(FarmTierParallelKey+"."+name), entry.Value, name, keyName(FarmTierParallelKey+".<farm machine>."+name)))
 	}
 	return existing, nil, flagged, nil
+}
+
+// DiffOnlyNarrowingReinterpretationID names a change to what moves a gate.tiers.<tier>.diff_only tier.
+// That change let gate.risk and every scoper move one.
+const DiffOnlyNarrowingReinterpretationID = "gate-diff-only-narrows-by-risk-and-scoper"
+
+// FlagDiffOnlyNarrowing flags the values of a hub gate.yaml whose meaning grew with the narrowing to the diff.
+// That narrowing runs a tier of a gate key of scope all over the tests its change reaches.
+// A non-empty gate.risk.low_paths used to narrow only a gate key of scope diff;
+// a change inside it now also runs every tier of the finalize key over the diff from the merge base.
+// A non-empty gate.risk.high_paths now also runs a gate.tiers.<tier>.diff_only tier whole for a change it ranks high.
+// It also keeps the landing from narrowing its gate call for such a change.
+// Neither risk key is flagged under a scoper that derives no share of a diff, where no landing moves.
+// A gate.tiers.<tier>.diff_only tier used to narrow only under the go scoper.
+// It now narrows under every scoper that derives the tests a diff reaches.
+// The file is never rewritten, since each value is a valid choice under the new meaning.
+// Each flagged line names the way forward.
+// A file with no such value is returned unchanged with nothing flagged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func FlagDiffOnlyNarrowing(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	root := document.Content[0]
+	diffOnlyKey := keyName(tiersKey + ".<tier>." + TierDiffOnlyLeaf)
+	scoper := mappingValue(root, ScoperKey)
+	if scoper == nil {
+		return existing, nil, nil, nil
+	}
+	row, known := langtable.Shipped().Lookup(scoper.Value)
+	if !known || row.Gate.Scope == langtable.ScopeWhole {
+		return existing, nil, nil, nil
+	}
+	if risk := mappingValue(root, RiskKey); risk != nil && risk.Kind == yaml.MappingNode {
+		if holdsItems(mappingValue(risk, strings.TrimPrefix(RiskLowPathsKey, RiskKey+"."))) {
+			flagged = append(flagged, fmt.Sprintf(
+				"%s now also makes %s run every tier over the diff from the merge base for a change inside it, as %s does; "+
+					"way forward: drop each pattern whose change should run the landing tiers whole with `lym config gate` from the prime",
+				RiskLowPathsKeyName(), keyName(GatesKey+"."+FinalizeGateKey), diffOnlyKey))
+		}
+		if holdsItems(mappingValue(risk, strings.TrimPrefix(RiskHighPathsKey, RiskKey+"."))) {
+			flagged = append(flagged, fmt.Sprintf(
+				"%s now also runs a tier that sets %s whole, and keeps the landing from narrowing its gate call, for a change it ranks high; "+
+					"way forward: drop each pattern whose change may be judged over its diff with `lym config gate` from the prime",
+				RiskHighPathsKeyName(), diffOnlyKey))
+		}
+	}
+	tiers := mappingValue(root, tiersKey)
+	if tiers == nil || tiers.Kind != yaml.MappingNode || row.Gate.Scope == langtable.ScopeGoPackages {
+		return existing, nil, flagged, nil
+	}
+	for i := 0; i+1 < len(tiers.Content); i += 2 {
+		name, tier := tiers.Content[i].Value, tiers.Content[i+1]
+		var diffOnly bool
+		if tier.Kind != yaml.MappingNode || mappingValue(tier, TierDiffOnlyLeaf) == nil || mappingValue(tier, TierDiffOnlyLeaf).Decode(&diffOnly) != nil || !diffOnly {
+			continue
+		}
+		path := tiersKey + "." + name + "." + TierDiffOnlyLeaf
+		flagged = append(flagged, fmt.Sprintf(
+			"%s is true, and under the %s scoper a gate key of scope all now runs the tier over the tests the diff from the merge base reaches, no longer whole; "+
+				"way forward: when the tier should run whole, unset it with `lym config gate --unset %s` from the prime",
+			keyName(path), row.Name, path))
+	}
+	return existing, nil, flagged, nil
+}
+
+// holdsItems reports whether node is a sequence with at least one item.
+func holdsItems(node *yaml.Node) bool {
+	return node != nil && node.Kind == yaml.SequenceNode && len(node.Content) > 0
 }
 
 // decodeGateKey returns the gates entry decoded and whether it decoded.
