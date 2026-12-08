@@ -21,6 +21,9 @@ import (
 // It ends the agents' waits past their bound, mailing the orch each held-turn notice still batched.
 // It marks what the module holds.
 // It then offers the orch the releasable draft tasks whose release the settlement table gives the orch.
+// The waiting drafts fall due together once none has changed for a quiet window.
+// Once one has waited three windows, each that has stood a window is due.
+// All those due at now go in one offer.
 // It drops the held halts of runs gone from the dobby, and retries the holds and held lines still owed.
 // It writes the tick record only once the mailbox read succeeded.
 // Each step's failure is logged once per episode and the later steps still run.
@@ -36,7 +39,7 @@ func (m *Module) Tick(ctx context.Context, now time.Time) error {
 		m.noteStep("settle the answerers", m.settleAnswerers(ctx, now)),
 		m.noteStep("release the waits", m.releaseWaits(ctx, now)),
 		m.noteStep("mark the held mail", m.markHeld()),
-		m.noteStep("offer the draft tasks", m.offerDrafts(ctx)),
+		m.noteStep("offer the draft tasks", m.offerDrafts(now)),
 		m.noteStep("prune the held halts", m.pruneHeld()),
 		m.noteStep("retry the owed holds", m.retryHeld(ctx)),
 	}

@@ -2339,7 +2339,13 @@ At `full`, each dobby's autonomy module offers the orch every draft task under i
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
 A task of a project other than a done project, a beam or the project `board.bundled_fixes_project` names
 is offered only through its project, once every draft member qualifies and the project's own level reads `full`.
-Each offer is one `[autonomy] draft-offer <slug>:` line, whose forward file names what each task depends on
+A draft is offered only once no waiting draft's entries have changed for a quiet window,
+as the module's ticks read them, so a draft the orch edits or releases soon after writing it gets one offer or none,
+and drafts written minutes apart go out together.
+Once a draft has waited three windows, every draft whose own entries have stood a window goes out,
+so a draft edited without end holds back no other.
+Every draft due at one tick goes out in one `[autonomy] draft-offer` line, which names the slug when it offers one draft.
+Its forward file holds one line per draft, naming what each task depends on
 and the running or released tasks sharing one of its module labels.
 Its instruction has the orch release the draft only when its body records no operator hold:
 an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.

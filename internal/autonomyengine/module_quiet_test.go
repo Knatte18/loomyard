@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -35,7 +36,11 @@ func TestModule_MailsTheOrchNothingForAReleasedDraftOrAnAgentWaitingOnItsAnswer(
 	}
 	board := boardengine.New(config)
 	w.board = func() (*boardengine.Board, boardengine.Config, error) { return board, config, nil }
-	// The orch releases lone, and proj's last draft member, while the module reads their levels to plan its offers.
+	module := w.newModule()
+
+	// The offers wait out their quiet window from a tick one window back.
+	// Then the orch releases lone, and proj's last draft member, while the module reads their levels to plan its offers.
+	w.tickAt(module, w.clock.Now().Add(-autonomyengine.OfferQuietWindow))
 	releasedOnRead := map[string]string{"lone": "lone", "proj": "member"}
 	w.onLevel = func(slug string) {
 		if released, releases := releasedOnRead[slug]; releases {
@@ -44,11 +49,9 @@ func TestModule_MailsTheOrchNothingForAReleasedDraftOrAnAgentWaitingOnItsAnswer(
 			}
 		}
 	}
-	module := w.newModule()
-
 	w.tick(module)
 	for _, message := range w.readAll(orchStrand) {
-		if strings.HasPrefix(message.Body, "[autonomy] draft-offer ") {
+		if strings.HasPrefix(message.Body, "[autonomy] draft-offer") {
 			t.Errorf("the orch got %q; want no offer of a draft released while the offers were planned", message.Body)
 		}
 	}

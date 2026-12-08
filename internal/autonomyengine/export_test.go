@@ -9,6 +9,10 @@ var (
 	InstructionOf = instructionOf
 	// RowOf exposes rowOf.
 	RowOf = rowOf
+	// OfferQuietWindow exposes offerQuietWindow.
+	OfferQuietWindow = offerQuietWindow
+	// OfferWaitCap exposes offerWaitCap.
+	OfferWaitCap = offerWaitCap
 )
 
 // Instruction exposes the instruction type.

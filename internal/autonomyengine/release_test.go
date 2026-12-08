@@ -99,31 +99,75 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),
 		Board:       func() (*boardengine.Board, boardengine.Config, error) { return board, config, nil },
 	})
-	tick := func() {
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	tickAt := func(at time.Time) {
 		t.Helper()
-		if err := module.Tick(context.Background(), time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("Tick() = %v; want nil", err)
+		now = at
+		if err := module.Tick(context.Background(), now); err != nil {
+			t.Fatalf("Tick(%s) = %v; want nil", now, err)
 		}
 	}
-
-	tick()
-	// The offers stand, so a second tick over an unchanged board offers nothing again.
-	tick()
-	if _, err := board.SetDeps("draft", []string{"typed"}); err != nil {
-		t.Fatalf("SetDeps(draft) = %v; want nil", err)
+	setDeps := func(slug string, deps []string) {
+		t.Helper()
+		if _, err := board.SetDeps(slug, deps); err != nil {
+			t.Fatalf("SetDeps(%s, %v) = %v; want nil", slug, deps, err)
+		}
 	}
+	writeDraft := func(slug string) {
+		t.Helper()
+		fields := map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}, "status": boardengine.StatusDraft}
+		if _, err := board.UpsertTask(fields); err != nil {
+			t.Fatalf("UpsertTask(%s) = %v; want nil", slug, err)
+		}
+	}
+	window := autonomyengine.OfferQuietWindow
+
+	start := now
+	tickAt(start)
+	// A write on draft within the window starts its wait again, which holds blocked and lone back with it.
+	setDeps("draft", []string{"typed"})
+	tickAt(start.Add(4 * time.Minute))
+	tickAt(start.Add(window))
+	tickAt(start.Add(4*time.Minute + window))
+	// The offers stand, so a later tick over an unchanged board offers nothing again.
+	tickAt(now.Add(time.Minute))
+	setDeps("draft", []string{})
 	levels["second"] = stopclass.LevelFull
 	levels["slow"] = stopclass.LevelFull
 	// Every member of proj qualifies, yet proj waits until its own level reads full too.
 	levels["proj"] = stopclass.LevelHalts
-	tick()
+	changed := now.Add(time.Minute)
+	tickAt(changed)
 	delete(levels, "proj")
-	tick()
+	tickAt(changed.Add(time.Minute))
+	// proj's wait starts a minute after draft's and slow's, so all three go out together a window after it.
+	tickAt(changed.Add(window))
+	tickAt(changed.Add(time.Minute + window))
 	// An unchanged draft that stops qualifying for a tick is not offered again when it returns.
 	levels["lone"] = stopclass.LevelHalts
-	tick()
+	tickAt(now.Add(time.Minute))
 	delete(levels, "lone")
-	tick()
+	tickAt(now.Add(time.Minute))
+	tickAt(now.Add(window))
+	// Drafts written minutes apart go out in one offer once the later has stood the window.
+	staggered := now.Add(time.Minute)
+	writeDraft("early")
+	tickAt(staggered)
+	writeDraft("late")
+	tickAt(staggered.Add(4 * time.Minute))
+	tickAt(staggered.Add(window))
+	tickAt(staggered.Add(4*time.Minute + window))
+	// keen, rewritten every few minutes, holds calm back only until calm has waited the cap; calm then goes out alone.
+	capped := now.Add(time.Minute)
+	writeDraft("calm")
+	writeDraft("keen")
+	tickAt(capped)
+	keenDeps := [][]string{{"typed"}, {}}
+	for edit, at := 0, 4*time.Minute; at < autonomyengine.OfferWaitCap; edit, at = edit+1, at+4*time.Minute {
+		setDeps("keen", keenDeps[edit%2])
+		tickAt(capped.Add(at))
+	}
+	tickAt(capped.Add(autonomyengine.OfferWaitCap))
 
 	for _, slug := range []string{"draft", "parked", "first", "second", "blocked", "lone", "slow"} {
 		if status, _ := statusOf(t, board, slug); status != boardengine.StatusDraft {
@@ -138,33 +182,59 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read(orch) = %v; want nil", err)
 	}
-	var offered []string
-	forwards := map[string]string{}
+	var lines []string
+	var offers [][]string
+	var forwards []string
 	for _, message := range reading.Messages {
-		path, isOffer := strings.CutPrefix(message.Body, "[autonomy] draft-offer "+message.Run+": ")
+		rest, isOffer := strings.CutPrefix(message.Body, "[autonomy] draft-offer")
 		if !isOffer {
 			continue
 		}
-		offered = append(offered, message.Run)
-		raw, err := os.ReadFile(path)
+		lines = append(lines, message.Body)
+		raw, err := os.ReadFile(rest[strings.Index(rest, ": ")+len(": "):])
 		if err != nil {
-			t.Fatalf("os.ReadFile(%q) = _, %v; want nil error", path, err)
+			t.Fatalf("os.ReadFile(the forward of %q) = _, %v; want nil error", message.Body, err)
 		}
-		if _, seen := forwards[message.Run]; !seen {
-			forwards[message.Run] = string(raw)
+		forwards = append(forwards, string(raw))
+		offers = append(offers, offeredIn(string(raw)))
+	}
+	want := [][]string{{"draft", "blocked", "lone"}, {"draft", "proj", "slow"}, {"early", "late"}, {"calm"}}
+	if !slices.EqualFunc(offers, want, slices.Equal) {
+		t.Fatalf("draft offers to the orch name %v; want %v", offers, want)
+	}
+	if !strings.HasPrefix(lines[0], "[autonomy] draft-offer: ") || !strings.HasPrefix(lines[3], "[autonomy] draft-offer calm: ") {
+		t.Errorf("the first and last offer lines read %q, %q; want an offer of several naming no slug and an offer of one naming it",
+			lines[0], lines[3])
+	}
+	for i, forward := range forwards {
+		if !strings.HasPrefix(forward, "kind: draft-offer; verdict: orch\n") {
+			t.Errorf("offer %d reads:\n%s\nwant the orch verdict", i, forward)
 		}
 	}
-	if want := []string{"draft", "blocked", "lone", "draft", "slow", "proj"}; !slices.Equal(offered, want) {
-		t.Errorf("draft offers to the orch name %v; want %v", offered, want)
-	}
-	if draft := forwards["draft"]; !strings.HasPrefix(draft, "kind: draft-offer; verdict: orch\n") ||
-		!strings.Contains(draft, "draft task draft can be released; draft shares a module label with running, which run or stand released") {
-		t.Errorf("the first offer of draft reads:\n%s\nwant the orch verdict and running named as a module-label wait", draft)
-	}
-	if proj := forwards["proj"]; !strings.Contains(proj, "project proj can be released with its draft member tasks first, second") {
-		t.Errorf("the offer of proj reads:\n%s\nwant the project offered with both its draft members", proj)
-	}
-	if blocked := forwards["blocked"]; blocked == "" || strings.Contains(blocked, "blocked shares a module label") {
+	if blocked := forwards[0]; strings.Contains(blocked, "blocked shares a module label") {
 		t.Errorf("the offer of blocked reads:\n%s\nwant it offered with no module-label wait, since blocker already waits on it", blocked)
 	}
+	if draft := forwards[0]; !strings.Contains(draft,
+		"draft task draft can be released; draft depends on typed; draft shares a module label with running, which run or stand released") {
+		t.Errorf("the first offer of draft reads:\n%s\nwant its depends_on and running named as a module-label wait", draft)
+	}
+	if proj := forwards[1]; !strings.Contains(proj, "project proj can be released with its draft member tasks first, second") {
+		t.Errorf("the offer of proj reads:\n%s\nwant the project offered with both its draft members", proj)
+	}
+}
+
+// offeredIn returns the slugs the quoted lines of the offer forward names as releasable, in line order.
+func offeredIn(forward string) []string {
+	_, quoted, _ := strings.Cut(forward, "quoted as data:")
+	var slugs []string
+	for _, line := range strings.Split(quoted, "\n") {
+		for _, opening := range []string{"draft task ", "project "} {
+			if rest, found := strings.CutPrefix(line, opening); found {
+				if slug, _, released := strings.Cut(rest, " can be released"); released {
+					slugs = append(slugs, slug)
+				}
+			}
+		}
+	}
+	return slugs
 }

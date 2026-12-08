@@ -32,7 +32,8 @@ const (
 	KindIntake Kind = "intake"
 	// KindReport is a `[dobby report]` batch.
 	KindReport Kind = "report"
-	// KindDraftOffer is the module's offer of a releasable draft task, or a project with its draft member tasks.
+	// KindDraftOffer is the module's offer of releasable drafts, one line each.
+	// Each is a draft task or a project with its draft member tasks.
 	KindDraftOffer Kind = "draft-offer"
 	// KindNotice is any other line the dobby posts.
 	// Examples are a landing line, an orphan-pair notice, a push summary and the Slack reach warning.

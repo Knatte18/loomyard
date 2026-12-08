@@ -55,6 +55,8 @@ type relayRecord struct {
 	// Offered maps the slug of each draft offer the orch was mailed to the fingerprint of its entries then,
 	// so an offer goes out again only once one of its entries changes.
 	Offered map[string]string `json:"offered,omitempty"`
+	// Pending maps the slug of each draft offer that waits to be mailed to its fingerprint and the start of its wait.
+	Pending map[string]pendingOffer `json:"pending_offers,omitempty"`
 	// Waits maps each run agent the module relayed an answer to, and that has posted nothing since, to its wait.
 	Waits map[string]agentWait `json:"waits,omitempty"`
 }

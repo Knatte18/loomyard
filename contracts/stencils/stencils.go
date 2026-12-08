@@ -1091,7 +1091,7 @@ var AutonomyKindReport []byte
 //go:embed autonomy/autonomy-kind-notice.md
 var AutonomyKindNotice []byte
 
-// AutonomyKindDraftOffer is the rules fragment for the module's offer of a releasable draft task.
+// AutonomyKindDraftOffer is the rules fragment for the module's offer of releasable drafts.
 // It names the operator holds that keep a draft unreleased.
 //
 //go:embed autonomy/autonomy-kind-draft-offer.md

@@ -128,7 +128,8 @@ func (m *Module) Hand(ctx context.Context, item Item) error {
 // A question goes out as a question and enters the relay record; any other item carries its topic.
 // A post or notice whose run the module holds for a held round gets the information instruction.
 // A question keeps its row's instruction, since its asker still waits for the answer.
-// Every forward carries the item's run, or its slug when the item's tags name none, so a run's teardown can drop it.
+// A forward carries the item's run, or its slug when the item's tags name none, so a run's teardown can drop it;
+// a line about no run carries neither.
 func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
 	held := m.holdHeldRound(ctx, item) && item.Kind != KindQuestion
 	verdict := stopclass.VerdictNone
@@ -141,6 +142,15 @@ func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
 	if in.label != infoLabel {
 		in.closingStencil = m.closingStencilOf(item)
 	}
+	return m.send(item, orch, in)
+}
+
+// send writes the forward file of item under the instruction in.
+// It mails orch one line naming the file and records a hub event for it.
+// A question goes out as a question and enters the relay record; any other item carries its topic.
+// A forward carries the item's run, or its slug when the item's tags name none;
+// an item about no entry, such as an offer of several drafts, carries neither.
+func (m *Module) send(item Item, orch string, in instruction) error {
 	path, err := writeForward(m.deps.StencilsDir, m.deps.Paths, item, in)
 	if err != nil {
 		return fmt.Errorf("write the forward file of the %s item of %q: %w", item.Kind, item.Slug, err)
