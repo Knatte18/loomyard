@@ -10,22 +10,25 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -79,6 +82,16 @@ func driftRecordsDeps(location *lymcwd.Location) driftengine.Deps {
 		FileAt: func(rev, relPath string) ([]byte, bool, error) {
 			return fabricengine.AnchoredFileAt(location, rev, relPath)
 		},
+	}
+}
+
+// driftRecordsCommit returns the seam that commits the told anchor-relative drift paths of location's worktree.
+// The commit is one records commit carrying the told trailers.
+func driftRecordsCommit(location *lymcwd.Location) func(relPaths []string, trailers []fabriclayout.Trailer) error {
+	return func(relPaths []string, trailers []fabriclayout.Trailer) error {
+		message := fmt.Sprintf("loom: drift records for %s", seedSlug(location.WorktreeName))
+		_, _, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(""), location, relPaths, message, trailers, fabricengine.EnvSyncOptions())
+		return err
 	}
 }
 
@@ -191,11 +204,7 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, relPaths, fmt.Sprintf("loom: drift records for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
-		CommitWithTrailers: func(relPaths []string, trailers []fabriclayout.Trailer) error {
-			message := fmt.Sprintf("loom: drift records for %s", seedSlug(location.WorktreeName))
-			_, _, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(""), location, relPaths, message, trailers, fabricengine.EnvSyncOptions())
-			return err
-		},
+		CommitWithTrailers: driftRecordsCommit(location),
 		TrailerCommit: func(key string, newest bool) (fabriclayout.TrailerCommit, bool, error) {
 			return fabricengine.FindTrailerCommit(location, key, newest)
 		},
@@ -273,6 +282,10 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 		RecordsChangedSince: func(rev string) ([]string, error) {
 			return fabricengine.RecordsPathsChangedSince(location, rev)
 		},
+		RecordsCommitsSince: recordsCommitsSince(location),
+		RecordsFileAt: func(rev, relPath string) ([]byte, bool, error) {
+			return fabricengine.RecordsFileAt(location, rev, relPath)
+		},
 		StartCapture: func() error {
 			executable, err := selfexec.LymBinary()
 			if err != nil {
@@ -309,7 +322,7 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 			request.LockRetry = driftCompareLockRetry
 			return driftengine.RunCompare(ctx, request)
 		},
-		JudgeSnapshotDir: filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.DriftJudgeDirName, seedSlug(location.WorktreeName)),
+		JudgeSnapshotDir: driftengine.JudgeSnapshotDir(fabriclayout.HubScratchDir(location.HubPath), seedSlug(location.WorktreeName)),
 		LoomRecordsDirs:  loomRecordsDirs(location, tables.runID),
 		DecisionRecord:   tables.decisionRecordPath,
 		LockDecisionRecord: func() (func() error, error) {
@@ -317,6 +330,27 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 		},
 		ReplacedDecisionRecord: replacedDecisionRecord(location, tables.decisionRecordPath),
 		EndRoles:               tables.endRoles,
+	}
+}
+
+// recordsCommitsSince returns the seam that lists the records commits of location's worktree made since a revision.
+// A commit is marked as the hub config reconcile's when its subject opens as the reconcile's worktree commit does,
+// and every path it changed is a file of the worktree's config directory, the only files that commit holds.
+// A commit given that subject by hand that changes any other path is weighed as any other commit.
+func recordsCommitsSince(location *lymcwd.Location) func(rev string) ([]driftengine.RecordsCommit, error) {
+	configDir := filepath.ToSlash(configengine.ConfigDir(location.AnchorRel))
+	return func(rev string) ([]driftengine.RecordsCommit, error) {
+		commits, err := fabricengine.RecordsCommitsSince(location, rev)
+		if err != nil {
+			return nil, err
+		}
+		weighed := make([]driftengine.RecordsCommit, len(commits))
+		for i, commit := range commits {
+			outsideConfig := slices.ContainsFunc(commit.Paths, func(rel string) bool { return path.Dir(rel) != configDir })
+			reconcile := strings.HasPrefix(commit.Subject, hubreconcile.WorktreeCommitSubjectPrefix) && !outsideConfig
+			weighed[i] = driftengine.RecordsCommit{Paths: commit.Paths, ConfigReconcile: reconcile}
+		}
+		return weighed, nil
 	}
 }
 

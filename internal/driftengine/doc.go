@@ -112,6 +112,9 @@
 // entries a `lym loom decision add` or `replace` added to the decision record during the session are exempt too.
 // So is every file under the kept parent-review ask directory:
 // only lym's ask machinery writes there, on each ask write, whichever session's ask it is.
+// So is a records path that only the hub config reconcile's commits changed, while it holds no uncommitted change.
+// A records path the snapshot did not record is judged against its content at the snapshot's records head,
+// so a committed change whose content was written back is no change.
 // Any other change to the decision record, and any change to a file outside it, is named as a change.
 // Bound: an edit under the exempt loom paths or the drift logs goes unseen;
 // they are lym's own run bookkeeping and hold no code, no expectation and neither record.
@@ -165,10 +168,12 @@
 // A verb run at a row it does not admit refuses naming that row and `lym loom status`, and writes nothing.
 // Defer refuses while the capture lock is held.
 // Amend records the parent's amendment through WriteRecords in one commit, and never edits the seal commit.
-// An AmendRequest holds exactly one of Entries, Restore and Discard.
+// An AmendRequest holds exactly one of Entries, Restore, Discard and Accept.
 // Restore writes the seal commit's copy back over an edited expected.yaml;
 // it runs RestoreRecords over differing records.
 // Discard sets the expectation aside, so CheckSeal returns the empty expectation.
+// Accept takes the current state of the paths the judge guard named into the open judge session's snapshot,
+// so a legitimate change needs no revert; it is admitted only at Drift-Verify and Drift-Recheck.
 //
 // # Agents
 //
@@ -267,13 +272,21 @@
 // A session an earlier entry left open keeps its spawn id and snapshot, and a live chair is resumed, not respawned.
 // On the session's return, a change to either checkout or to the scratch directory, a snapshot gone while the judge ran,
 // and a baseline that no longer matches its digest are a Stuck that leaves the mark open.
-// Each change the Stuck names carries its file's modification time, so a change by another process can be told.
+// Only a change the judge session could have made is named, judged by its file's modification time against its window.
+// A file modified before the window opened or after it ended is left out.
+// So is one modified while the judge waited on its ask to the parent.
+// A change with no file to date, a moved HEAD or a deleted path, is always named.
+// Each change the Stuck names carries its file's modification time.
 // A resume's guard check that finds nothing starts a new window,
 // so a file written while the run sat halted is not told as the resumed judge run's.
 // A judge that ends with no rulings and no live chair ends its window.
 // So does the first guard check that names changes with no judge chair live and no such end recorded.
-// A later change then reads as another process's.
+// Bound: a modification time is what the file system holds, so a process that sets one back is not caught by it.
+// A later write to the file by another process also takes the change off the judge.
 // A resume re-checks the guard against the snapshot before anything else.
+// A goto onto Drift-Verify or Drift-Recheck sets the snapshot aside through ReopenJudgeWindow instead,
+// so the row's next pass takes a fresh one and opens a fresh window.
+// Over records that differ from their commit the goto sets nothing aside and fails, naming the restore.
 // The rulings are stored in judged.json as exact tuples, and judgement.yaml is removed after.
 // A ruling of `does not match` is a Stuck over its cells, and all `matches` records the pass and is Done.
 // A Stuck over rulings groups cells that share a case, key, kind and reason into one finding.

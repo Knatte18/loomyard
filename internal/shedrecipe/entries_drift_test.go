@@ -48,6 +48,8 @@ func driftTestEnv(t *testing.T) Env {
 			return fabriclayout.CheckoutState{}, fabriclayout.CheckoutState{}, nil
 		},
 		RecordsChangedSince: func(string) ([]string, error) { return nil, nil },
+		RecordsCommitsSince: func(string) ([]driftengine.RecordsCommit, error) { return nil, nil },
+		RecordsFileAt:       func(string, string) ([]byte, bool, error) { return nil, false, nil },
 		EndRoles:            func([]string) error { return nil },
 		CaptureCurrent: func(context.Context) (driftengine.CurrentCapture, error) {
 			return driftengine.CurrentCapture{}, nil
@@ -116,6 +118,8 @@ func TestDriftEntries(t *testing.T) {
 		{"VerifyNilCommitMessages", driftVerifyEntry, verifyCfg(verifyGate), func(e *Env) { e.Drift.CommitMessages = nil }, nil, "Drift.CommitMessages"},
 		{"VerifyNilRangeDiff", driftVerifyEntry, verifyCfg(verifyGate), func(e *Env) { e.Drift.RangeDiff = nil }, nil, "Drift.RangeDiff"},
 		{"VerifyNilRecordsChangedSince", driftVerifyEntry, verifyCfg(verifyGate), func(e *Env) { e.Drift.RecordsChangedSince = nil }, nil, "Drift.RecordsChangedSince"},
+		{"VerifyNilRecordsCommitsSince", driftVerifyEntry, verifyCfg(verifyGate), func(e *Env) { e.Drift.RecordsCommitsSince = nil }, nil, "Drift.RecordsCommitsSince"},
+		{"VerifyNilRecordsFileAt", driftVerifyEntry, verifyCfg(verifyGate), func(e *Env) { e.Drift.RecordsFileAt = nil }, nil, "Drift.RecordsFileAt"},
 		{"VerifyNilEndRoles", driftVerifyEntry, verifyCfg(verifyGate), func(e *Env) { e.Drift.EndRoles = nil }, nil, "Drift.EndRoles"},
 		{"BaselineNilHead", driftBaselineEntry, Config{"subject": "decision-record"}, func(e *Env) { e.Drift.Head = nil }, nil, "Drift.Head"},
 		{"ExpectNilHead", driftExpectEntry, expectCfg, func(e *Env) { e.Drift.Head = nil }, nil, "Drift.Head"},

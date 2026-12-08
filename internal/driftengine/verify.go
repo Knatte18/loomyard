@@ -93,6 +93,8 @@ func (p *DriftVerify) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 		seam{"JudgeTable", d.JudgeTable != nil},
 		seam{"Checkouts", d.Checkouts != nil},
 		seam{"RecordsChangedSince", d.RecordsChangedSince != nil},
+		seam{"RecordsCommitsSince", d.RecordsCommitsSince != nil},
+		seam{"RecordsFileAt", d.RecordsFileAt != nil},
 		seam{"EndRoles", d.EndRoles != nil},
 		seam{"ChangedFiles", d.ChangedFiles != nil},
 		seam{"CommitMessages", d.CommitMessages != nil},
@@ -689,66 +691,6 @@ func (p *DriftVerify) recordSnapshotLost() error {
 		scope.SnapshotLost = true
 		return nil
 	})
-}
-
-// changedSince returns why the checkouts no longer match snapshot, and empty when they match.
-// mark is the open judge-session mark, and returned says the judge session has just returned.
-// The reason names each change with its file's modification time against the judge session's window,
-// so a change made after the guard halted a stopped session reads as another process's.
-// It names the directory that holds the snapshot's copies and the way to restore.
-// It tells the parent or the operator to keep that directory, since the resume compares against it.
-// A check after a recorded guard check names what still differs and what was restored since the last check.
-// A check that names changes ends the session's window when the session has returned.
-// It also ends it when no judge chair is live and no end of the judge is recorded.
-// The check is recorded on the mark through recordGuardHalt.
-func (p *DriftVerify) changedSince(snapshot JudgeSnapshot, mark SessionMark, returned bool) (string, error) {
-	d := p.deps
-	now := p.now()
-	changes, err := snapshot.Changes(d)
-	if err != nil {
-		return "", err
-	}
-	texts := make([]string, len(changes))
-	described := make([]string, len(changes))
-	for i, change := range changes {
-		texts[i] = change.Text
-		described[i] = change.Text + changeTime(change.Path, mark, now)
-	}
-	endsWindow := returned
-	// A recorded end already bounds the window, and it is earlier than this check.
-	if !returned && len(changes) > 0 && mark.EndedAt == "" {
-		live, err := p.judgeChairLive()
-		if err != nil {
-			return "", err
-		}
-		endsWindow = !live
-	}
-	if err := p.recordGuardHalt(mark, texts, returned, endsWindow, now); err != nil {
-		return "", err
-	}
-	if len(changes) == 0 {
-		return "", nil
-	}
-
-	lead := "the judge session changed what it may not: " + strings.Join(described, "; ")
-	if mark.GuardHalt != nil {
-		var restored []string
-		for _, earlier := range mark.GuardHalt.Changes {
-			if !slices.Contains(texts, earlier) {
-				restored = append(restored, earlier)
-			}
-		}
-		restoredText := "none"
-		if len(restored) > 0 {
-			restoredText = strings.Join(restored, "; ")
-		}
-		lead = fmt.Sprintf("the resume re-checked the judge guard against the snapshot, and what the judge session changed still differs: %s; restored since the last check: %s", strings.Join(described, "; "), restoredText)
-	}
-	deletes := "an added path"
-	if snapshot.ScratchDir != "" {
-		deletes += " and the current capture's scratch directory " + snapshot.ScratchDir
-	}
-	return fmt.Sprintf("%s; the snapshot taken before it ran, with a copy of each untracked file, is in %s; way forward: the parent or the operator resets a moved branch to its snapshot HEAD, restores a changed tracked file from its HEAD and an untracked path from the snapshot's copy, deletes %s, keeps the snapshot directory, which the resume compares against, then runs lym loom resume", lead, d.JudgeSnapshotDir, deletes), nil
 }
 
 // tableFor builds the judge's table over the request file, gated by the row's judgement entry.

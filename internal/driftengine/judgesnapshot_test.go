@@ -26,6 +26,7 @@ const (
 	testRecordRel      = "_lym/discussion/decision-record.md"
 	testKeptAsksRel    = "_lym/kept/asks/asks.json"
 	testKeptReportRel  = "_lym/kept/asks/ask-1.report.yaml"
+	testConfigRel      = "_lym/config/beam.yaml"
 )
 
 // testAskedAt is when every test ask is made; each stays open for an hour.
@@ -50,8 +51,12 @@ type judgeFixture struct {
 	code, records fabriclayout.CheckoutState
 	// recordsChanged is what RecordsChangedSince answers.
 	recordsChanged []string
-	// sinceRevs records each revision RecordsChangedSince was asked about.
+	// recordsCommits is what RecordsCommitsSince answers.
+	recordsCommits []RecordsCommit
+	// sinceRevs records each revision RecordsChangedSince, RecordsCommitsSince and RecordsFileAt were asked about.
 	sinceRevs []string
+	// recordsAt maps a records path to its content at the snapshot's records head; a path it lacks is absent there.
+	recordsAt map[string]string
 	// replaced is what ReplacedDecisionRecord answers, and empty answers found false.
 	// replacedAt is the records head that replace was committed at, and the seam finds it only when asked since another head.
 	// replacedSince records each records head ReplacedDecisionRecord was asked about.
@@ -90,6 +95,15 @@ func newJudgeFixture(t *testing.T) *judgeFixture {
 			f.sinceRevs = append(f.sinceRevs, rev)
 			return f.recordsChanged, nil
 		},
+		RecordsCommitsSince: func(rev string) ([]RecordsCommit, error) {
+			f.sinceRevs = append(f.sinceRevs, rev)
+			return f.recordsCommits, nil
+		},
+		RecordsFileAt: func(rev, relPath string) ([]byte, bool, error) {
+			f.sinceRevs = append(f.sinceRevs, rev)
+			content, found := f.recordsAt[relPath]
+			return []byte(content), found, nil
+		},
 		LockDecisionRecord: func() (func() error, error) {
 			f.lockHeld = true
 			return func() error { f.lockHeld = false; return nil }, nil
@@ -114,6 +128,17 @@ func writeTestFile(t *testing.T, root, rel, content string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeTestFileAt writes content to rel under root, creating its directory, and sets the file's modification time to at.
+// The fixture's clock stands before the real one.
+// An edit the judge session makes is dated on that clock, so the guard finds it inside the session's window.
+func writeTestFileAt(t *testing.T, root, rel, content string, at time.Time) {
+	t.Helper()
+	writeTestFile(t, root, rel, content)
+	if err := os.Chtimes(filepath.Join(root, filepath.FromSlash(rel)), at, at); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -361,6 +386,58 @@ func TestJudgeSnapshot(t *testing.T) {
 			[]string{"records: _lym/loom/reviews/review-2.md was changed"},
 		},
 		{
+			"CommittedChangeRestoredToTheSnapshotHeadIsNoChange",
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: true\n")
+				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
+			},
+			func(_ *testing.T, f *judgeFixture) {
+				// A commit changed the file, and its content was then written back by hand, uncommitted.
+				f.records.Head, f.records.Changed, f.recordsChanged = "records-2", []string{testConfigRel}, []string{testConfigRel}
+				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}}}
+			},
+			nil,
+		},
+		{
+			"ConfigReconcileCommitIsNoChange",
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: true\n")
+				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
+			},
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: halts\n")
+				f.records.Head, f.recordsChanged = "records-2", []string{testConfigRel}
+				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, ConfigReconcile: true}}
+			},
+			nil,
+		},
+		{
+			"PathAnotherCommitChangedBesideTheConfigReconcileIsNamed",
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: true\n")
+				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
+			},
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: full\n")
+				f.records.Head, f.recordsChanged = "records-2", []string{testConfigRel}
+				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}}, {Paths: []string{testConfigRel}, ConfigReconcile: true}}
+			},
+			[]string{"records: " + testConfigRel + " was changed"},
+		},
+		{
+			"EditAfterTheConfigReconcileCommitIsNamed",
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: true\n")
+				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
+			},
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: full\n")
+				f.records.Head, f.records.Changed, f.recordsChanged = "records-2", []string{testConfigRel}, []string{testConfigRel}
+				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, ConfigReconcile: true}}
+			},
+			[]string{"records: " + testConfigRel + " was changed"},
+		},
+		{
 			"DeletionCommittedAfterwardsIsNoChange",
 			func(_ *testing.T, f *judgeFixture) { f.records.Changed = []string{testReviewRel} },
 			func(_ *testing.T, f *judgeFixture) {
@@ -595,7 +672,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			}
 			for _, rev := range f.sinceRevs {
 				if rev != "records-1" {
-					t.Errorf("RecordsChangedSince asked about %q; want the snapshot's records head records-1", rev)
+					t.Errorf("a records history read asked about %q; want the snapshot's records head records-1", rev)
 				}
 			}
 			for _, since := range f.replacedSince {

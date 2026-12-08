@@ -887,6 +887,8 @@ func driftDeps(root string) driftengine.Deps {
 			return fabriclayout.CheckoutState{}, fabriclayout.CheckoutState{}, nil
 		},
 		RecordsChangedSince: func(string) ([]string, error) { return nil, nil },
+		RecordsCommitsSince: func(string) ([]driftengine.RecordsCommit, error) { return nil, nil },
+		RecordsFileAt:       func(string, string) ([]byte, bool, error) { return nil, false, nil },
 		LockDecisionRecord: func() (func() error, error) {
 			return func() error { return nil }, nil
 		},

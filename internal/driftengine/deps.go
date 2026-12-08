@@ -68,6 +68,11 @@ type Deps struct {
 	Checkouts func() (code, records fabriclayout.CheckoutState, err error)
 	// RecordsChangedSince lists the records paths committed since the revision rev.
 	RecordsChangedSince func(rev string) ([]string, error)
+	// RecordsCommitsSince lists the records commits made since the revision rev, each with the paths it changed.
+	RecordsCommitsSince func(rev string) ([]RecordsCommit, error)
+	// RecordsFileAt reads a path, relative to the records checkout's root, as the records commit rev stored it.
+	// found is false when the commit lacks it.
+	RecordsFileAt func(rev, relPath string) (data []byte, found bool, err error)
 	// EndRoles ends every live strand of this worktree whose role is exactly one of the told roles, and none of any other role.
 	EndRoles func(roles []string) error
 	// JudgeSnapshotDir is the directory the snapshot of both checkouts taken before the judge runs is kept in.

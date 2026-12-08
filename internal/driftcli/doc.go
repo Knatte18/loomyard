@@ -49,7 +49,8 @@
 // it is refused, naming the parent and the operator's shell, when it is another session;
 // a chain or parent that cannot be resolved refuses a caller neither one admits, naming the error.
 // Bound: the check rests on the strand name and on the shell guard that refuses setting lym's strand variables.
-// `amend` takes exactly one of `--entries <file>`, `--restore` or `--discard`, and calls driftengine.Amend.
+// `amend` takes exactly one of `--entries <file>`, `--restore`, `--discard` or `--accept <checkout>:<path>`.
+// It calls driftengine.Amend; `--accept` may be given more than once.
 // It refuses a file it cannot read, naming its path.
 // `defer` calls driftengine.Defer.
 // Both write their record through the records guard.

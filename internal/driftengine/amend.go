@@ -3,6 +3,7 @@
 package driftengine
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,8 +26,11 @@ const recheckRow = "Drift-Recheck"
 // amendmentKindRestore is the Kind of an amendment that wrote back what failed its check.
 const amendmentKindRestore = "restore"
 
-// amendForms names the three forms of an amendment as the verb's flags spell them.
-const amendForms = "--entries <file>, --restore or --discard"
+// amendmentKindAccept is the Kind of an amendment that took paths' current state into the judge snapshot.
+const amendmentKindAccept = "accept"
+
+// amendForms names the forms of an amendment as the verb's flags spell them.
+const amendForms = "--entries <file>, --restore, --discard or --accept <checkout>:<path>"
 
 // amendRows are the rows an amendment is admitted at while blocked:
 // Drift-Expect for Restore alone, the writer rows, Drift-Verify and Drift-Recheck.
@@ -42,12 +46,15 @@ type AmendRequest struct {
 	Restore bool
 	// Discard sets the whole expectation aside.
 	Discard bool
+	// Accept takes the current state of each named path into the judge snapshot, so the judge guard passes its change.
+	// Each names its path as the guard's halt does: `code:<path>`, `records:<path>` or `scratch:<path>`.
+	Accept []string
 }
 
-// Check refuses a request that holds none or several of Entries, Restore and Discard, naming the three flags.
+// Check refuses a request that holds none or several of Entries, Restore, Discard and Accept, naming every flag.
 func (r AmendRequest) Check() error {
 	held := 0
-	for _, form := range []bool{r.Entries != "", r.Restore, r.Discard} {
+	for _, form := range []bool{r.Entries != "", r.Restore, r.Discard, len(r.Accept) > 0} {
 		if form {
 			held++
 		}
@@ -61,8 +68,8 @@ func (r AmendRequest) Check() error {
 // Amend records one amendment of the sealed expectation or the records in one WriteRecords commit.
 // It never edits the seal commit.
 // It is admitted only at a blocked writer row, Drift-Verify or Drift-Recheck.
-// At a blocked Drift-Expect it is admitted for Restore alone.
-// It refuses a request that holds none or several of the three forms before it reads anything.
+// At a blocked Drift-Expect it is admitted for Restore alone, and Accept only at a blocked Drift-Verify or Drift-Recheck.
+// It refuses a request that holds none or several of the forms before it reads anything.
 // Entries are parsed by ParseExpectation under the recorded diff mode against the baseline's listing,
 // and an entry the parser refuses is refused with its message.
 // The stored rulings they cover are dropped so they are judged again:
@@ -73,8 +80,12 @@ func (r AmendRequest) Check() error {
 // It is refused when neither failed.
 // Discard records that the expectation is set aside.
 // The seal check is skipped, and containment reads an empty expectation and every amendment.
-// An amendment only adds coverage, restores the sealed file and records, or sets the whole expectation aside;
-// it cannot remove one entry or change the seal.
+// Accept records the named paths.
+// Once that amendment is committed, it takes their current state into the open judge session's snapshot.
+// It is refused over records that differ from their commit, which no amendment can be committed over.
+// An amendment only adds coverage, restores the sealed file and records, or sets the whole expectation aside.
+// An accept only takes a path's state as the judge guard's baseline.
+// No amendment can remove one entry or change the seal.
 func Amend(d Deps, st VerbStatus, req AmendRequest) error {
 	if err := req.Check(); err != nil {
 		return err
@@ -95,6 +106,7 @@ func Amend(d Deps, st VerbStatus, req AmendRequest) error {
 
 	amendment := Amendment{By: req.By, At: stamp(d.now())}
 	var dropRulings func(judged *JudgedRecord)
+	var accepted JudgeSnapshot
 	switch {
 	case req.Entries != "":
 		expectation, err := parseAmendedEntries(d, records, req.Entries)
@@ -108,21 +120,34 @@ func Amend(d Deps, st VerbStatus, req AmendRequest) error {
 			return err
 		}
 		amendment.Kind = amendmentKindRestore
+	case len(req.Accept) > 0:
+		if records.Mismatch {
+			return errors.New("drift amend refused: the records differ from their newest drift-records commit, so --accept would record nothing; way forward: lym drift amend <slug> --restore, then run --accept again")
+		}
+		if accepted, err = acceptedJudgeSnapshot(d, records.Scope.JudgeSession, req.Accept); err != nil {
+			return err
+		}
+		amendment.Kind, amendment.Accepted = amendmentKindAccept, strings.Join(req.Accept, "\n")
 	default:
 		amendment.Kind = amendmentKindDiscard
 	}
 
-	return WriteRecords(d, func(scope *ScopeRecord, judged *JudgedRecord) error {
+	err = WriteRecords(d, func(scope *ScopeRecord, judged *JudgedRecord) error {
 		scope.Amendments = append(scope.Amendments, amendment)
 		if dropRulings != nil {
 			dropRulings(judged)
 		}
 		return nil
 	})
+	if err != nil || len(req.Accept) == 0 {
+		return err
+	}
+	return writeAcceptedJudgeSnapshot(d, accepted, req.Accept)
 }
 
 // admitAmend refuses an amendment at a row it is not admitted at, or at an admitted row that is not blocked.
 // At Drift-Expect it admits only Restore, since no expectation is sealed yet.
+// It admits Accept only at Drift-Verify and Drift-Recheck, the rows that run the judge guard.
 func admitAmend(st VerbStatus, req AmendRequest) error {
 	row, runState := st.Status.CurrentProducer, st.Status.State
 	switch {
@@ -132,6 +157,8 @@ func admitAmend(st VerbStatus, req AmendRequest) error {
 		return fmt.Errorf("drift amend refused: %s is %s, and amend is admitted only at its halt; way forward: wait for the row's halt, which lym loom status shows, then run lym drift amend again", row, runState)
 	case row == expectRow && !req.Restore:
 		return fmt.Errorf("drift amend refused: at %s only --restore is admitted, since no expectation is sealed yet; way forward: lym loom status shows the halt's own ways forward", row)
+	case len(req.Accept) > 0 && row != verifyRow && row != recheckRow:
+		return fmt.Errorf("drift amend refused: at %s --accept is not admitted, since only %s and %s run the judge guard; way forward: lym loom status shows the halt's own ways forward", row, verifyRow, recheckRow)
 	}
 	return nil
 }

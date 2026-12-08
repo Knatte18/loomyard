@@ -185,6 +185,8 @@ func driftVerifyEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProd
 		{"Drift.JudgeTable", d.JudgeTable},
 		{"Drift.Checkouts", d.Checkouts},
 		{"Drift.RecordsChangedSince", d.RecordsChangedSince},
+		{"Drift.RecordsCommitsSince", d.RecordsCommitsSince},
+		{"Drift.RecordsFileAt", d.RecordsFileAt},
 		{"Drift.EndRoles", d.EndRoles},
 		{"Drift.Compare", d.Compare},
 		{"Drift.ChangedFiles", d.ChangedFiles},

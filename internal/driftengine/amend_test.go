@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -151,7 +152,7 @@ func TestAmend(t *testing.T) {
 		}
 	})
 
-	t.Run("a request with none or two forms is refused naming the three flags before anything is read", func(t *testing.T) {
+	t.Run("a request with none or two forms is refused naming every flag before anything is read", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
@@ -168,7 +169,7 @@ func TestAmend(t *testing.T) {
 				if err == nil {
 					t.Fatalf("Amend() = nil; want a refusal")
 				}
-				for _, flag := range []string{"--entries", "--restore", "--discard"} {
+				for _, flag := range []string{"--entries", "--restore", "--discard", "--accept"} {
 					if !strings.Contains(err.Error(), flag) {
 						t.Errorf("refusal %q does not name %q", err.Error(), flag)
 					}
@@ -310,6 +311,102 @@ func TestAmend(t *testing.T) {
 
 		if fault := sealFault(t, f); fault != "" {
 			t.Errorf("seal fault after the discard = %q; want none", fault)
+		}
+	})
+
+	t.Run("accept takes a path's current state into the judge snapshot, so the guard passes it", func(t *testing.T) {
+		t.Parallel()
+		f := newVerifyFixture(t)
+		f.seedChanged(expectsY)
+		writeTestFile(t, f.codeCheckout.Root, "u.txt", "kept")
+		f.codeCheckout.Untracked = []string{"u.txt"}
+		f.badJudgement = true
+		if outcome, pointer, err := f.call(); err != nil || outcome != shedengine.Stuck || !f.scope().JudgeSession.Open {
+			t.Fatalf("Call() = %q, %v (%s); want the shed's Stuck with the session left open", outcome, err, pointer.Reason)
+		}
+		removeTestFile(t, f.codeCheckout.Root, "u.txt")
+		f.codeCheckout.Untracked = nil
+		f.badJudgement = false
+		outcome, pointer, err := f.call()
+		requireStuck(t, outcome, pointer, err, true, "code: u.txt was deleted", "lym drift amend <slug> --accept <checkout>:<path>")
+		before := len(f.store.commits)
+
+		amend(t, f, AmendRequest{By: AmendedByParent, Accept: []string{"code: u.txt"}})
+
+		requireOneRecordsCommit(t, f, before)
+		want := []Amendment{{By: AmendedByParent, At: amendedAt, Kind: amendmentKindAccept, Accepted: "code: u.txt"}}
+		if got := f.scope().Amendments; !slices.Equal(got, want) {
+			t.Errorf("amendments = %+v; want %+v", got, want)
+		}
+		if _, err := os.Stat(filepath.Join(f.deps.JudgeSnapshotDir, judgeSnapshotUntrackedDir, "code", "u.txt")); !os.IsNotExist(err) {
+			t.Errorf("the snapshot's copy of u.txt after accepting its deletion: stat error %v; want it removed", err)
+		}
+		requireDone(f)
+	})
+
+	t.Run("accept is refused at a row without the judge guard, with no open session, over differing records and for a path the halt did not name", func(t *testing.T) {
+		t.Parallel()
+		halted := []string{"code: a.go was changed"}
+		tests := []struct {
+			name    string
+			st      VerbStatus
+			session bool
+			// halted is what the session's last guard halt named; mismatch hand-edits the scope record.
+			halted   []string
+			mismatch bool
+			spec     string
+			want     []string
+		}{
+			{"AtABlockedWriterRow", statusAt(darnWriteRow, shedengine.StateBlocked, ""), true, halted, false, "code:a.go", []string{"Darn-Write", "--accept", "Drift-Verify", "Drift-Recheck"}},
+			{"WithNoOpenJudgeSession", blocked, false, nil, false, "code:a.go", []string{"no judge session is open", "lym loom status"}},
+			{"OverRecordsThatDifferFromTheirCommit", blocked, true, halted, true, "code:a.go", []string{"so --accept would record nothing", "--restore, then run --accept again"}},
+			{"ForAPathOfAnotherForm", blocked, true, halted, false, "a.go", []string{`"a.go"`, "code:<path>, records:<path> or scratch:<path>"}},
+			{"ForAHaltLinePastedWhole", blocked, true, halted, false, "code: a.go was changed", []string{`"code: a.go was changed"`, "names no change", "leave out the words after the path"}},
+			{"ForAMovedHead", blocked, true, []string{`code: HEAD moved from "code-1" to "code-2"`}, false, "code:HEAD", []string{`"code:HEAD"`, "names no change"}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				f := newVerifyFixture(t)
+				f.seedChanged(expectsY)
+				if tt.session {
+					f.seedMark("judge-1", true)
+					err := WriteRecords(f.deps, func(scope *ScopeRecord, _ *JudgedRecord) error {
+						scope.JudgeSession.GuardHalt = &GuardHalt{Changes: tt.halted}
+						return nil
+					})
+					if err != nil {
+						t.Fatalf("WriteRecords() = %v; want nil", err)
+					}
+				}
+				if tt.mismatch {
+					if err := os.WriteFile(f.paths.Scope, []byte(`{"scope":"full"}`), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				snapshotBefore, _, err := ReadJudgeSnapshot(f.deps)
+				if err != nil {
+					t.Fatalf("ReadJudgeSnapshot() = _, _, %v; want nil", err)
+				}
+				before := len(f.store.commits)
+
+				err = Amend(f.deps, tt.st, AmendRequest{By: AmendedByParent, Accept: []string{tt.spec}})
+
+				if err == nil {
+					t.Fatalf("Amend() = nil; want a refusal naming %q", tt.want)
+				}
+				for _, fragment := range tt.want {
+					if !strings.Contains(err.Error(), fragment) {
+						t.Errorf("refusal %q does not name %q", err.Error(), fragment)
+					}
+				}
+				if len(f.store.commits) != before {
+					t.Errorf("%d commits after a refused amendment; want none", len(f.store.commits)-before)
+				}
+				if snapshotAfter, _, err := ReadJudgeSnapshot(f.deps); err != nil || !reflect.DeepEqual(snapshotAfter, snapshotBefore) {
+					t.Errorf("judge snapshot after a refused accept = %+v, %v; want it unchanged from %+v", snapshotAfter, err, snapshotBefore)
+				}
+			})
 		}
 	})
 

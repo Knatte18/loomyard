@@ -240,6 +240,8 @@ func newVerifyFixture(t *testing.T) *verifyFixture {
 		return f.codeCheckout, f.recordsCheckout, f.checkoutsErr
 	}
 	d.RecordsChangedSince = func(string) ([]string, error) { return f.recordsChanged, nil }
+	d.RecordsCommitsSince = func(string) ([]RecordsCommit, error) { return nil, nil }
+	d.RecordsFileAt = func(string, string) ([]byte, bool, error) { return nil, false, nil }
 	// The fixture's records checkout heads are no commit of the store and hold no file.
 	storeFileAt := d.FileAt
 	d.FileAt = func(rev, relPath string) ([]byte, bool, error) {
@@ -1708,9 +1710,11 @@ func TestDriftVerify(t *testing.T) {
 			tests := []struct {
 				name      string
 				liveChair bool
+				// wantLater is what the halt over the later write names;
+				// empty means the guard leaves the write out and the pass goes on.
 				wantLater string
 			}{
-				{"NoLiveChairTellsALaterWriteAsAnotherProcesss", false, "so by another process"},
+				{"NoLiveChairTellsALaterWriteAsAnotherProcesss", false, ""},
 				{"ALiveChairKeepsTheWindowOpen", true, "so by the judge session or a process working beside it"},
 			}
 			for _, tt := range tests {
@@ -1721,10 +1725,7 @@ func TestDriftVerify(t *testing.T) {
 					f.seedMark("judge-recorded", true)
 					f.liveChair = tt.liveChair
 					edit := func(at time.Time) {
-						writeTestFile(t, f.codeCheckout.Root, "a.go", "edited at "+at.String())
-						if err := os.Chtimes(filepath.Join(f.codeCheckout.Root, "a.go"), at, at); err != nil {
-							t.Fatal(err)
-						}
+						writeTestFileAt(t, f.codeCheckout.Root, "a.go", "edited at "+at.String(), at)
 					}
 					edit(f.deps.Now())
 					f.codeCheckout.Changed = []string{"a.go"}
@@ -1733,7 +1734,15 @@ func TestDriftVerify(t *testing.T) {
 
 					requireStuck(t, outcome, pointer, err, true, "code: a.go was changed")
 
-					edit(f.deps.Now().Add(6 * time.Minute))
+					later := f.deps.Now().Add(6 * time.Minute)
+					edit(later)
+					// The clock moves on to the resume, so a resumed judge's window opens after the later write.
+					resumedAt := later.Add(4 * time.Minute)
+					f.deps.Now = func() time.Time { return resumedAt }
+					if tt.wantLater == "" {
+						requireDone(f)
+						return
+					}
 					outcome, pointer, err = f.call()
 
 					requireStuck(t, outcome, pointer, err, true, tt.wantLater)
@@ -1753,7 +1762,7 @@ func TestDriftVerify(t *testing.T) {
 			{
 				name: "ATrackedFile",
 				edit: func(t *testing.T, f *verifyFixture) {
-					writeTestFile(t, f.codeCheckout.Root, "a.go", "edited")
+					writeTestFileAt(t, f.codeCheckout.Root, "a.go", "edited", f.deps.Now())
 					f.codeCheckout.Changed = []string{"a.go"}
 				},
 				undo: func(t *testing.T, f *verifyFixture) {
@@ -1765,7 +1774,7 @@ func TestDriftVerify(t *testing.T) {
 			{
 				name: "AnAddedUntrackedFile",
 				edit: func(t *testing.T, f *verifyFixture) {
-					writeTestFile(t, f.codeCheckout.Root, "new.txt", "added")
+					writeTestFileAt(t, f.codeCheckout.Root, "new.txt", "added", f.deps.Now())
 					f.codeCheckout.Untracked = []string{"new.txt"}
 				},
 				undo: func(t *testing.T, f *verifyFixture) {
@@ -1783,7 +1792,7 @@ func TestDriftVerify(t *testing.T) {
 			{
 				name: "ACommitOnTheRecordsSide",
 				edit: func(t *testing.T, f *verifyFixture) {
-					writeTestFile(t, f.recordsCheckout.Root, "notes.md", "added")
+					writeTestFileAt(t, f.recordsCheckout.Root, "notes.md", "added", f.deps.Now())
 					f.recordsCheckout.Head, f.recordsChanged = "records-2", []string{"notes.md"}
 				},
 				undo: func(t *testing.T, f *verifyFixture) {
@@ -1872,7 +1881,8 @@ func TestDriftVerify(t *testing.T) {
 			f.onArrival = func() {
 				edit("a.go", now)
 				edit("b.go", now)
-				f.codeCheckout.Changed = []string{"a.go", "b.go"}
+				edit("d.go", now)
+				f.codeCheckout.Changed = []string{"a.go", "b.go", "d.go"}
 			}
 
 			outcome, pointer, err := f.call()
@@ -1880,19 +1890,24 @@ func TestDriftVerify(t *testing.T) {
 			opened := stamp(now)
 			requireStuck(t, outcome, pointer, err, true, "the judge session changed what it may not",
 				fmt.Sprintf("code: a.go was changed (modified at %s, inside the judge session's window from %s to %s", opened, opened, opened))
-			if halt := f.scope().JudgeSession.GuardHalt; halt == nil || halt.At != opened || !slices.Equal(halt.Changes, []string{"code: a.go was changed", "code: b.go was changed"}) {
-				t.Fatalf("guard halt %+v; want it at %s naming both files", halt, opened)
+			if halt := f.scope().JudgeSession.GuardHalt; halt == nil || halt.At != opened || !slices.Equal(halt.Changes, []string{"code: a.go was changed", "code: b.go was changed", "code: d.go was changed"}) {
+				t.Fatalf("guard halt %+v; want it at %s naming every file", halt, opened)
 			}
 
+			// d.go is written again after the halt by another process, so its change is no longer the judge's.
 			f.onArrival = nil
 			removeTestFile(t, f.codeCheckout.Root, "a.go")
-			f.codeCheckout.Changed = []string{"b.go"}
-			edit("b.go", later)
+			edit("c.go", later)
+			edit("d.go", later)
+			f.codeCheckout.Changed = []string{"b.go", "c.go", "d.go"}
 			outcome, pointer, err = f.call()
 
 			requireStuck(t, outcome, pointer, err, true, "the resume re-checked the judge guard",
-				fmt.Sprintf("code: b.go was changed (modified at %s, after the guard halted the stopped judge session at %s, so by another process)", stamp(later), opened),
-				"restored since the last check: code: a.go was changed")
+				fmt.Sprintf("code: b.go was changed (modified at %s, inside the judge session's window from %s to %s", opened, opened, opened),
+				"restored or accepted since the last check: code: a.go was changed; left out as another process's since the last check: code: d.go was changed;")
+			if strings.Contains(pointer.Reason, "c.go") {
+				t.Errorf("reason %q names c.go, which another process wrote after the guard halted the stopped session; want it left out", pointer.Reason)
+			}
 			if f.seats.Calls != 1 {
 				t.Fatalf("%d judge runs after a resume with b.go still changed; want the guard to stop it with no spawn", f.seats.Calls)
 			}
@@ -1902,25 +1917,28 @@ func TestDriftVerify(t *testing.T) {
 			}
 
 			removeTestFile(t, f.codeCheckout.Root, "b.go")
-			f.codeCheckout.Changed = nil
+			f.codeCheckout.Changed = []string{"c.go", "d.go"}
 			f.captureFails = true
 			outcome, pointer, err = f.call()
 
 			requireStuck(t, outcome, pointer, err, true, "the current capture did not pass")
 			if mark := f.scope().JudgeSession; !mark.Open || mark.GuardHalt != nil {
-				t.Fatalf("mark %+v after a check that found nothing; want it open with the guard halt cleared", mark)
+				t.Fatalf("mark %+v after a check that found nothing of the judge's; want it open with the guard halt cleared", mark)
 			}
 
+			// The fixture's clock stands still, so c.go and d.go would date inside the resumed judge run's window.
+			removeTestFile(t, f.codeCheckout.Root, "c.go")
+			removeTestFile(t, f.codeCheckout.Root, "d.go")
+			f.codeCheckout.Changed = nil
 			f.captureFails = false
 			requireDone(f)
 		})
 
-		t.Run("AChangeDatedBeforeTheSessionOpenedSaysSo", func(t *testing.T) {
+		t.Run("AChangeDatedBeforeTheSessionOpenedIsNoJudgeEdit", func(t *testing.T) {
 			t.Parallel()
 			f := newVerifyFixture(t)
 			f.seedChanged(expectsY)
-			now := f.deps.Now()
-			before := now.Add(-time.Hour)
+			before := f.deps.Now().Add(-time.Hour)
 			f.onArrival = func() {
 				writeTestFile(t, f.codeCheckout.Root, "a.go", "edited")
 				if err := os.Chtimes(filepath.Join(f.codeCheckout.Root, "a.go"), before, before); err != nil {
@@ -1929,10 +1947,7 @@ func TestDriftVerify(t *testing.T) {
 				f.codeCheckout.Changed = []string{"a.go"}
 			}
 
-			outcome, pointer, err := f.call()
-
-			requireStuck(t, outcome, pointer, err, true,
-				fmt.Sprintf("code: a.go was changed (modified at %s, before the judge session opened at %s)", stamp(before), stamp(now)))
+			requireDone(f)
 		})
 
 		t.Run("AResumedRunsWindowStartsAtTheCheckThatFoundNothing", func(t *testing.T) {
@@ -1970,8 +1985,10 @@ func TestDriftVerify(t *testing.T) {
 
 			resumed := stamp(clock)
 			requireStuck(t, outcome, pointer, err, true, "the judge session changed what it may not",
-				fmt.Sprintf("code: b.go was changed (modified at %s, before the guard check at %s found the judge session unchanged)", stamp(whileHalted), resumed),
 				fmt.Sprintf("code: c.go was changed (modified at %s, inside the judge session's window from %s to %s", resumed, resumed, resumed))
+			if strings.Contains(pointer.Reason, "b.go") {
+				t.Errorf("reason %q names b.go, written while the run sat halted; want it left out", pointer.Reason)
+			}
 		})
 
 		t.Run("AResumeOverASessionThatNeverReturnedNamesWhatWasRestored", func(t *testing.T) {
@@ -1986,7 +2003,7 @@ func TestDriftVerify(t *testing.T) {
 
 			both := []string{"code: a.go was changed", "code: b.go was changed"}
 			for _, rel := range []string{"a.go", "b.go"} {
-				writeTestFile(t, f.codeCheckout.Root, rel, "edited")
+				writeTestFileAt(t, f.codeCheckout.Root, rel, "edited", f.deps.Now())
 			}
 			f.codeCheckout.Changed = []string{"a.go", "b.go"}
 			outcome, pointer, err = f.call()
@@ -2000,10 +2017,10 @@ func TestDriftVerify(t *testing.T) {
 			f.codeCheckout.Changed = []string{"b.go"}
 			outcome, pointer, err = f.call()
 
-			requireStuck(t, outcome, pointer, err, true, "the resume re-checked the judge guard", "restored since the last check: code: a.go was changed")
+			requireStuck(t, outcome, pointer, err, true, "the resume re-checked the judge guard", "restored or accepted since the last check: code: a.go was changed")
 		})
 
-		t.Run("AJudgeThatEndedWithoutRulingsDatesALaterChangeAsAnotherProcesss", func(t *testing.T) {
+		t.Run("AChangeAfterAJudgeEndedWithoutRulingsIsNoJudgeEdit", func(t *testing.T) {
 			t.Parallel()
 			f := newVerifyFixture(t)
 			f.seedChanged(expectsY)
@@ -2020,10 +2037,43 @@ func TestDriftVerify(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.codeCheckout.Changed = []string{"a.go"}
-			outcome, pointer, err = f.call()
+			resumedAt := later.Add(time.Minute)
+			f.deps.Now = func() time.Time { return resumedAt }
+			f.badJudgement = false
 
-			requireStuck(t, outcome, pointer, err, true,
-				fmt.Sprintf("code: a.go was changed (modified at %s, after the judge session ended at %s, so by another process)", stamp(later), stamp(ended)))
+			requireDone(f)
+		})
+
+		t.Run("AGotoOntoTheRowTakesAFreshSnapshotAndWindow", func(t *testing.T) {
+			t.Parallel()
+			f := newVerifyFixture(t)
+			f.seedChanged(expectsY)
+			before := len(f.store.commits)
+			if err := ReopenJudgeWindow(f.deps); err != nil || len(f.store.commits) != before {
+				t.Fatalf("ReopenJudgeWindow() with no open session = %v, %d new commits; want nil and none", err, len(f.store.commits)-before)
+			}
+			f.badJudgement = true
+			if outcome, pointer, err := f.call(); err != nil || outcome != shedengine.Stuck || !f.scope().JudgeSession.Open {
+				t.Fatalf("Call() = %q, %v (%s), mark %+v; want the shed's Stuck with the mark left open", outcome, err, pointer.Reason, f.scope().JudgeSession)
+			}
+
+			// The code the run committed after the halt moved HEAD past the snapshot's.
+			f.codeCheckout.Head = "code-2"
+			f.badJudgement = false
+			if err := os.WriteFile(f.paths.Scope, []byte(`{"scope":"full"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := ReopenJudgeWindow(f.deps); !errors.Is(err, ErrRecordsDiffer) {
+				t.Fatalf("ReopenJudgeWindow() over hand-edited records = %v; want %v", err, ErrRecordsDiffer)
+			}
+			if err := RestoreRecords(f.deps); err != nil {
+				t.Fatalf("RestoreRecords() = %v; want nil", err)
+			}
+			if err := ReopenJudgeWindow(f.deps); err != nil || !f.scope().SnapshotLost {
+				t.Fatalf("ReopenJudgeWindow() = %v, snapshot lost %v; want nil and the snapshot set aside", err, f.scope().SnapshotLost)
+			}
+
+			requireDone(f)
 		})
 
 		t.Run("AChangeMadeBeforeTheSpawnIsNoJudgeEdit", func(t *testing.T) {
@@ -2131,6 +2181,19 @@ func TestDriftVerify(t *testing.T) {
 			if scope := a.scope(); len(a.records().Judged.Tuples) != 1 || scope.JudgeSession.Open || !a.judgementGone() {
 				t.Errorf("tuples %d, mark %+v, judgement gone %v; want the rulings stored, the mark closed and judgement.yaml removed", len(a.records().Judged.Tuples), scope.JudgeSession, a.judgementGone())
 			}
+		})
+
+		t.Run("a resume's guard check leaves out a file written while the judge waited on its ask", func(t *testing.T) {
+			t.Parallel()
+			a := newAutonomousJudge(t, true, false)
+			a.seedChanged(expectsY)
+			a.haltOnTimeout()
+			asked := a.asks()[0].AskedAt
+			writeTestFileAt(t, a.codeCheckout.Root, "a.go", "edited while the judge waited", asked.Add(10*time.Minute))
+			a.codeCheckout.Changed = []string{"a.go"}
+			a.onSleep(a.answerLatestSatisfied)
+
+			requireDone(a.verifyFixture)
 		})
 
 		t.Run("a resume whose new ask ends unanswered halts again", func(t *testing.T) {

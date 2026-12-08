@@ -58,6 +58,14 @@ type JudgeSnapshot struct {
 	Scratch map[string]string `json:"scratch,omitempty"`
 }
 
+// RecordsCommit is one records commit the judge guard weighs.
+type RecordsCommit struct {
+	// Paths are the records paths the commit changed, relative to the records checkout's root.
+	Paths []string
+	// ConfigReconcile is true for the commit the hub's config reconcile makes of the config files it rewrote.
+	ConfigReconcile bool
+}
+
 // GuardChange is one change the judge snapshot names.
 type GuardChange struct {
 	// Text names the change, such as "code: a.go was changed".
@@ -89,8 +97,13 @@ func contentHash(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("drift: hash %s: %w", path, err)
 	}
+	return hashBytes(data), nil
+}
+
+// hashBytes returns the sha256 of data, the content hash the snapshot records.
+func hashBytes(data []byte) string {
 	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 
 // hashDirectory maps each regular file under dir, by slash-separated relative path, to the hash of its content.
@@ -232,6 +245,169 @@ func ReadJudgeSnapshot(d Deps) (JudgeSnapshot, bool, error) {
 	return snapshot, found, nil
 }
 
+// The verbs a guard change names a changed, added or deleted path with.
+const (
+	pathChanged = "changed"
+	pathAdded   = "added"
+	pathDeleted = "deleted"
+)
+
+// pathChangeText names the change verb made to the path rel of the part of the snapshot label names.
+func pathChangeText(label, rel, verb string) string {
+	return fmt.Sprintf("%s: %s was %s", label, rel, verb)
+}
+
+// haltedPaths returns the `<label>:<path>` of each path the guard halt named as changed, added or deleted.
+// A nil halt names none.
+func haltedPaths(halt *GuardHalt) map[string]bool {
+	paths := map[string]bool{}
+	if halt == nil {
+		return paths
+	}
+	for _, text := range halt.Changes {
+		label, rest, found := strings.Cut(text, ": ")
+		if !found {
+			continue
+		}
+		for _, verb := range []string{pathChanged, pathAdded, pathDeleted} {
+			if rel, cut := strings.CutSuffix(rest, " was "+verb); cut {
+				paths[label+":"+rel] = true
+				break
+			}
+		}
+	}
+	return paths
+}
+
+// parseAcceptSpec splits a spec of `lym drift amend --accept` into the label of its part of the snapshot and its path.
+// The spec names its path as the guard's halt does, a space after the colon allowed.
+func parseAcceptSpec(spec string) (label, rel string) {
+	label, rel, _ = strings.Cut(spec, ":")
+	return label, strings.TrimSpace(rel)
+}
+
+// acceptedJudgeSnapshot returns the judge snapshot with the current state of each path specs names as its recorded state,
+// so the judge guard no longer names a change of it.
+// It writes nothing.
+// A spec names its path as the guard's halt does, a space after the colon allowed:
+// `code:<path>` or `records:<path>`, relative to that checkout's root, or `scratch:<path>` under the scratch directory.
+// Each spec must name a path the last guard halt on mark named, so a moved HEAD cannot be accepted.
+// It refuses when mark is not open, the snapshot is gone, or a spec has another form or names no such path.
+func acceptedJudgeSnapshot(d Deps, mark SessionMark, specs []string) (JudgeSnapshot, error) {
+	if !mark.Open {
+		return JudgeSnapshot{}, errors.New("drift amend refused: --accept takes a path into the judge's snapshot, and no judge session is open; way forward: lym loom status shows the halt's own ways forward")
+	}
+	snapshot, found, err := ReadJudgeSnapshot(d)
+	if err != nil {
+		return JudgeSnapshot{}, err
+	}
+	if !found {
+		return JudgeSnapshot{}, fmt.Errorf("drift amend refused: --accept found no judge snapshot in %s; way forward: lym loom resume, which takes a new snapshot of a session whose snapshot is gone", d.JudgeSnapshotDir)
+	}
+	halted := haltedPaths(mark.GuardHalt)
+	for _, spec := range specs {
+		label, rel := parseAcceptSpec(spec)
+		target, named := snapshot.fileOf(label, rel)
+		if !named {
+			return JudgeSnapshot{}, fmt.Errorf("drift amend refused: --accept %q names no path the judge guard checks; way forward: name it as the guard's halt does, code:<path>, records:<path> or scratch:<path>", spec)
+		}
+		if !halted[label+":"+rel] {
+			return JudgeSnapshot{}, fmt.Errorf("drift amend refused: --accept %q names no change the judge guard's last halt named; way forward: name a path as the guard's halt names it, such as records:_lym/config/beam.yaml, and leave out the words after the path", spec)
+		}
+		hash, err := contentHash(target)
+		if err != nil {
+			return JudgeSnapshot{}, err
+		}
+		snapshot.record(label, rel, hash)
+	}
+	return snapshot, nil
+}
+
+// writeAcceptedJudgeSnapshot writes snapshot as the judge snapshot record.
+// The snapshot is what acceptedJudgeSnapshot returned for specs.
+// It first refreshes the snapshot's copy of each accepted untracked checkout path from the path's current file.
+// It removes the copy instead when the path is gone, so a restore from the copy writes back the accepted state.
+func writeAcceptedJudgeSnapshot(d Deps, snapshot JudgeSnapshot, specs []string) error {
+	for _, spec := range specs {
+		label, rel := parseAcceptSpec(spec)
+		checkout := snapshot.checkoutOf(label)
+		if checkout == nil {
+			continue
+		}
+		hash, untracked := checkout.Untracked[rel]
+		if !untracked {
+			continue
+		}
+		copied := filepath.Join(d.JudgeSnapshotDir, judgeSnapshotUntrackedDir, label, filepath.FromSlash(rel))
+		if hash == absentHash {
+			if err := os.Remove(copied); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("drift: remove the judge snapshot's copy %s: %w", copied, err)
+			}
+			continue
+		}
+		source, _ := snapshot.fileOf(label, rel)
+		if err := copyFile(source, copied); err != nil {
+			return err
+		}
+	}
+	if err := state.WriteJSON(filepath.Join(d.JudgeSnapshotDir, judgeSnapshotFileName), judgeSnapshotLock(d), snapshot); err != nil {
+		return fmt.Errorf("drift: write the judge snapshot: %w", err)
+	}
+	return nil
+}
+
+// fileOf returns the file that label and rel name, as a judge guard's halt names a path, and false when they name none.
+func (s JudgeSnapshot) fileOf(label, rel string) (string, bool) {
+	switch {
+	case rel == "":
+		return "", false
+	case label == "code":
+		return filepath.Join(s.Code.Root, filepath.FromSlash(rel)), true
+	case label == "records":
+		return filepath.Join(s.Records.Root, filepath.FromSlash(rel)), true
+	case label == "scratch" && s.ScratchDir != "":
+		return filepath.Join(s.ScratchDir, filepath.FromSlash(rel)), true
+	}
+	return "", false
+}
+
+// record sets hash as the recorded state of rel in the part of the snapshot label names.
+// A checkout path keeps the list it was recorded in, and one recorded in neither joins the changed paths.
+// A scratch file that is gone leaves the scratch record.
+func (s *JudgeSnapshot) record(label, rel, hash string) {
+	if label == "scratch" {
+		if hash == absentHash {
+			delete(s.Scratch, rel)
+			return
+		}
+		if s.Scratch == nil {
+			s.Scratch = map[string]string{}
+		}
+		s.Scratch[rel] = hash
+		return
+	}
+	checkout := s.checkoutOf(label)
+	if _, untracked := checkout.Untracked[rel]; untracked {
+		checkout.Untracked[rel] = hash
+		return
+	}
+	if checkout.Changed == nil {
+		checkout.Changed = map[string]string{}
+	}
+	checkout.Changed[rel] = hash
+}
+
+// checkoutOf returns the part of the snapshot that records the checkout label names, and nil for the scratch directory.
+func (s *JudgeSnapshot) checkoutOf(label string) *CheckoutSnapshot {
+	switch label {
+	case "code":
+		return &s.Code
+	case "records":
+		return &s.Records
+	}
+	return nil
+}
+
 // Changes names each change the judge session made.
 // It compares both checkouts and the scratch directory with the snapshot, and it sorts the names within each part.
 // It names a moved code HEAD and each changed, added or deleted path of either checkout that is not exempt.
@@ -252,17 +428,24 @@ func ReadJudgeSnapshot(d Deps) (JudgeSnapshot, bool, error) {
 // The spawn is the one the open session mark names.
 // The exempt copies are the ask record's copy and the report copy of each of that spawn's asks it holds.
 // The record must keep, in its place, every ask that its copy in the snapshot held.
+// A records path that only config reconcile commits changed since the snapshot's head is exempt too.
+// The reconcile rewrites a config file whatever session is open.
+// Such a path counts again once it holds an uncommitted change.
 // The comparison holds the run's decision lock, so a decision verb's write is read only once committed.
 // A path is judged by content.
 // A path the snapshot recorded is a change only when its content now differs from the recorded content,
 // so a later commit of content that was already there is no change.
 // A deletion already uncommitted at the snapshot and still absent is no change either.
+// A records path the snapshot did not record is judged against its content at the snapshot's records head,
+// so a committed change whose content was restored is no change.
 // A moved records HEAD counts only through the records paths that changed since the snapshot's head.
 // Of those, only the paths that are not exempt and not unchanged count.
 func (s JudgeSnapshot) Changes(d Deps) ([]GuardChange, error) {
 	err := requireSeams("the judge snapshot",
 		seam{"Checkouts", d.Checkouts != nil},
 		seam{"RecordsChangedSince", d.RecordsChangedSince != nil},
+		seam{"RecordsCommitsSince", d.RecordsCommitsSince != nil},
+		seam{"RecordsFileAt", d.RecordsFileAt != nil},
 		seam{"TrailerCommit", d.TrailerCommit != nil},
 		seam{"FileAt", d.FileAt != nil},
 	)
@@ -299,22 +482,41 @@ func (s JudgeSnapshot) Changes(d Deps) ([]GuardChange, error) {
 	if code.Head != s.Code.Head {
 		changes = append(changes, GuardChange{Text: fmt.Sprintf("code: HEAD moved from %q to %q", s.Code.Head, code.Head)})
 	}
-	codeChanges, err := checkoutChanges("code", s.Code, code, nil, func(rel string) bool { return isJudgementPath(judgementRel, rel) })
+	codeChanges, err := checkoutChanges("code", s.Code, code, nil, func(rel string) bool { return isJudgementPath(judgementRel, rel) }, nil)
 	if err != nil {
 		return nil, err
 	}
 	changes = append(changes, codeChanges...)
 
 	var committed []string
+	reconciled := map[string]bool{}
 	if records.Head != s.Records.Head && s.Records.Head != "" {
 		if committed, err = d.RecordsChangedSince(s.Records.Head); err != nil {
 			return nil, fmt.Errorf("drift: list the records paths changed since the snapshot: %w", err)
 		}
+		if reconciled, err = reconciledPaths(d, s.Records.Head); err != nil {
+			return nil, err
+		}
 	}
 	recordsExempt := func(rel string) bool {
-		return isJudgementPath(judgementRel, rel) || isLoomRecordsPath(lymWritten, rel) || rel == appendedRecord || (keptAsks != "" && strings.HasPrefix(rel, keptAsks+"/"))
+		uncommitted := slices.Contains(records.Changed, rel) || slices.Contains(records.Untracked, rel)
+		return isJudgementPath(judgementRel, rel) || isLoomRecordsPath(lymWritten, rel) || rel == appendedRecord ||
+			(keptAsks != "" && strings.HasPrefix(rel, keptAsks+"/")) || (reconciled[rel] && !uncommitted)
 	}
-	recordsChanges, err := checkoutChanges("records", s.Records, records, committed, recordsExempt)
+	recordsBase := func(rel string) (string, error) {
+		if s.Records.Head == "" {
+			return absentHash, nil
+		}
+		data, found, err := d.RecordsFileAt(s.Records.Head, rel)
+		if err != nil {
+			return "", fmt.Errorf("drift: read %s at the snapshot's records head: %w", rel, err)
+		}
+		if !found {
+			return absentHash, nil
+		}
+		return hashBytes(data), nil
+	}
+	recordsChanges, err := checkoutChanges("records", s.Records, records, committed, recordsExempt, recordsBase)
 	if err != nil {
 		return nil, err
 	}
@@ -325,6 +527,29 @@ func (s JudgeSnapshot) Changes(d Deps) ([]GuardChange, error) {
 		return nil, err
 	}
 	return append(changes, scratchChanges...), nil
+}
+
+// reconciledPaths returns the records paths that only config reconcile commits changed since the records commit since.
+// A path any other commit since then also changed is left out.
+func reconciledPaths(d Deps, since string) (map[string]bool, error) {
+	commits, err := d.RecordsCommitsSince(since)
+	if err != nil {
+		return nil, fmt.Errorf("drift: list the records commits since the snapshot: %w", err)
+	}
+	reconciled, other := map[string]bool{}, map[string]bool{}
+	for _, commit := range commits {
+		for _, rel := range commit.Paths {
+			if commit.ConfigReconcile {
+				reconciled[rel] = true
+			} else {
+				other[rel] = true
+			}
+		}
+	}
+	for rel := range other {
+		delete(reconciled, rel)
+	}
+	return reconciled, nil
 }
 
 // worktreeRel returns path relative to the worktree root, slash-separated, the form a checkout's listed paths take.
@@ -478,7 +703,9 @@ func isLoomRecordsPath(loomRecordsDirs []string, rel string) bool {
 
 // checkoutChanges names each path of one checkout the judge changed, judged by content against the snapshot.
 // committed holds paths a later commit changed, which the checkout's own lists no longer show.
-func checkoutChanges(label string, snapshot CheckoutSnapshot, now fabriclayout.CheckoutState, committed []string, exempt func(rel string) bool) ([]GuardChange, error) {
+// base, when set, hashes a path the snapshot did not record as the snapshot's HEAD held it, absent included;
+// nil leaves such a path changed whatever it holds.
+func checkoutChanges(label string, snapshot CheckoutSnapshot, now fabriclayout.CheckoutState, committed []string, exempt func(rel string) bool, base func(rel string) (string, error)) ([]GuardChange, error) {
 	candidates := map[string]bool{}
 	for _, group := range [][]string{now.Changed, now.Untracked, committed} {
 		for _, rel := range group {
@@ -510,14 +737,20 @@ func checkoutChanges(label string, snapshot CheckoutSnapshot, now fabriclayout.C
 		if untracked, ok := snapshot.Untracked[rel]; ok {
 			recorded, wasRecorded = untracked, true
 		}
+		if !wasRecorded && base != nil {
+			if recorded, err = base(rel); err != nil {
+				return nil, err
+			}
+			wasRecorded = true
+		}
 		switch {
 		case wasRecorded && hash == recorded:
 		case hash == absentHash:
-			changes = append(changes, GuardChange{Text: fmt.Sprintf("%s: %s was deleted", label, rel)})
-		case !wasRecorded && slices.Contains(now.Untracked, rel):
-			changes = append(changes, GuardChange{Text: fmt.Sprintf("%s: %s was added", label, rel), Path: path})
+			changes = append(changes, GuardChange{Text: pathChangeText(label, rel, pathDeleted)})
+		case (!wasRecorded || recorded == absentHash) && slices.Contains(now.Untracked, rel):
+			changes = append(changes, GuardChange{Text: pathChangeText(label, rel, pathAdded), Path: path})
 		default:
-			changes = append(changes, GuardChange{Text: fmt.Sprintf("%s: %s was changed", label, rel), Path: path})
+			changes = append(changes, GuardChange{Text: pathChangeText(label, rel, pathChanged), Path: path})
 		}
 	}
 	return changes, nil
@@ -542,14 +775,14 @@ func (s JudgeSnapshot) scratchChanges() ([]GuardChange, error) {
 		recorded, ok := s.Scratch[rel]
 		switch {
 		case !ok:
-			changes = append(changes, GuardChange{Text: fmt.Sprintf("scratch: %s was added", rel), Path: path})
+			changes = append(changes, GuardChange{Text: pathChangeText("scratch", rel, pathAdded), Path: path})
 		case recorded != hash:
-			changes = append(changes, GuardChange{Text: fmt.Sprintf("scratch: %s was changed", rel), Path: path})
+			changes = append(changes, GuardChange{Text: pathChangeText("scratch", rel, pathChanged), Path: path})
 		}
 	}
 	for rel := range s.Scratch {
 		if _, ok := now[rel]; !ok {
-			changes = append(changes, GuardChange{Text: fmt.Sprintf("scratch: %s was deleted", rel)})
+			changes = append(changes, GuardChange{Text: pathChangeText("scratch", rel, pathDeleted)})
 		}
 	}
 	slices.SortFunc(changes, func(a, b GuardChange) int { return strings.Compare(a.Text, b.Text) })

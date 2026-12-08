@@ -179,7 +179,8 @@ func (w *worktree) compareRequest(step driftengine.CommandStep) driftengine.Comp
 }
 
 // checkDeps builds the seams the drift check reads over this worktree.
-// They cover the records and seal reads, the run status, and the row order of the recipe the run's seed names.
+// They cover the records and seal reads, the judge snapshot, the run status,
+// and the row order of the recipe the run's seed names.
 // They also cover the current capture and the compare.
 // The current capture runs in the gate slot the process's own gate holds, when it runs inside one.
 func (w *worktree) checkDeps() (driftengine.Deps, error) {
@@ -222,6 +223,7 @@ func (w *worktree) checkDeps() (driftengine.Deps, error) {
 		FileAt: func(rev, relPath string) ([]byte, bool, error) {
 			return fabricengine.AnchoredFileAt(w.location, rev, relPath)
 		},
+		JudgeSnapshotDir: driftengine.JudgeSnapshotDir(fabriclayout.HubScratchDir(w.location.HubPath), w.location.WorktreeName),
 		CaptureCurrent: func(ctx context.Context) (driftengine.CurrentCapture, error) {
 			step, err := stepOf("capture")
 			if err != nil {

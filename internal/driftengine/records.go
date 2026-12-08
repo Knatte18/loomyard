@@ -73,7 +73,8 @@ type ScopeRecord struct {
 	LastPassAmendments int `json:"last_pass_amendments,omitempty"`
 	// Unsealed is true when the run passed Drift-Expect without sealing an expectation, so containment reads an empty one.
 	Unsealed bool `json:"unsealed,omitempty"`
-	// SnapshotLost is true when the judge's snapshot of the checkouts could not be restored.
+	// SnapshotLost is true when the judge's snapshot of the checkouts could not be restored, or a goto set it aside.
+	// The next judge step then takes a new one.
 	SnapshotLost bool `json:"snapshot_lost,omitempty"`
 }
 
@@ -114,10 +115,13 @@ type Amendment struct {
 	By string `json:"by"`
 	// At is the RFC 3339 time of the amendment.
 	At string `json:"at"`
-	// Kind is `entries`, `restore` or `discard`.
+	// Kind is `entries`, `restore`, `discard` or `accept`.
 	Kind string `json:"kind"`
 	// Entries is the amended YAML of an `entries` amendment, shaped like expected.yaml, and empty for the other kinds.
 	Entries string `json:"entries,omitempty"`
+	// Accepted names the paths an `accept` amendment took into the judge snapshot, one per line.
+	// It is empty for the other kinds.
+	Accepted string `json:"accepted,omitempty"`
 }
 
 // CheckResult is what the last drift check found, which the verdict renders.

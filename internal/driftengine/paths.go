@@ -9,6 +9,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
+// JudgeSnapshotDir returns the directory the judge snapshot of the worktree worktreeName is kept in.
+// hubScratch is the hub's scratch directory.
+func JudgeSnapshotDir(hubScratch, worktreeName string) string {
+	return filepath.Join(hubScratch, lymdirs.DriftJudgeDirName, worktreeName)
+}
+
 // driftDirName is the directory segment both the durable and the ephemeral drift directory carry.
 const driftDirName = "drift"
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -59,4 +60,49 @@ func RecordsPathsChangedSince(l *lymcwd.Location, rev string) ([]string, error) 
 	paths := append([]string{}, changed...)
 	sort.Strings(paths)
 	return paths, nil
+}
+
+// RecordsCommit is one weft commit: its subject line and the paths it changed.
+type RecordsCommit struct {
+	// Subject is the first line of the commit's message.
+	Subject string
+	// Paths are the slash-separated paths the commit changed against its first parent, relative to the weft worktree's root.
+	Paths []string
+}
+
+// RecordsCommitsSince returns the weft commits reachable from the weft HEAD and not from rev, newest first.
+func RecordsCommitsSince(l *lymcwd.Location, rev string) ([]RecordsCommit, error) {
+	repo := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l))
+	wrap := func(err error) error { return fmt.Errorf("fabricengine: list the weft commits since %s: %w", rev, err) }
+	head, err := repo.CurrentSHA()
+	if err != nil {
+		return nil, wrap(err)
+	}
+	shas, err := repo.CommitsNotIn(head, rev)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	commits := make([]RecordsCommit, 0, len(shas))
+	for _, sha := range shas {
+		detail, err := repo.CommitDetail(sha)
+		if err != nil {
+			return nil, wrap(err)
+		}
+		subject, _, _ := strings.Cut(detail.Message, "\n")
+		commits = append(commits, RecordsCommit{Subject: subject, Paths: detail.Paths})
+	}
+	return commits, nil
+}
+
+// RecordsFileAt returns relPath, relative to the weft worktree's root, as stored in the weft commit rev.
+// found is false with a nil error when the path is absent at rev; an invalid rev is an error.
+func RecordsFileAt(l *lymcwd.Location, rev, relPath string) ([]byte, bool, error) {
+	data, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).FileAtRevision(rev, relPath)
+	if err != nil {
+		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("fabricengine: read the weft path %s at %s: %w", relPath, rev, err)
+	}
+	return data, true, nil
 }

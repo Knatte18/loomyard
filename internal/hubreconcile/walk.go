@@ -370,6 +370,10 @@ func renderHeddleOverview(boardDir string) bool {
 	return changed
 }
 
+// WorktreeCommitSubjectPrefix opens the subject of the commit a walk makes of one worktree's reconciled config files.
+// The build's revision follows it.
+const WorktreeCommitSubjectPrefix = "lym: reconcile config for build "
+
 // reconcileWorktree reconciles and commits one code worktree's config.
 // It reports skipped when a merge in progress keeps the worktree from being written or committed.
 // A skipped worktree leaves the build stamp stale.
@@ -494,7 +498,7 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
 		return held, moved, nil
 	}
-	res, err := f.Commit(files, "lym: reconcile config for build "+revision, nil, fabricengine.SyncOptions{})
+	res, err := f.Commit(files, WorktreeCommitSubjectPrefix+revision, nil, fabricengine.SyncOptions{})
 	if err != nil {
 		switch classifyCommitFailure(res.Committed(), err) {
 		case keepCommitted:

@@ -34,7 +34,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/boardengine/store.go":           1298,
 	"internal/burlerengine/cluster.go":        1005,
 	"internal/creelengine/verbs.go":           1505,
-	"internal/driftengine/verify.go":          1377,
+	"internal/driftengine/verify.go":          1319,
 	"internal/fabriccli/fabric.go":            1036,
 	"internal/fabricengine/destroy.go":        2971,
 	"internal/fabricengine/pushclassified.go": 1098,

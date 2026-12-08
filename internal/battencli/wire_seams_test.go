@@ -250,6 +250,8 @@ var intentionallyNil = map[string]string{
 	"Drift.JudgeTable":                    "loom- and darn-only seam, batten has no Drift row",
 	"Drift.Checkouts":                     "loom- and darn-only seam, batten has no Drift row",
 	"Drift.RecordsChangedSince":           "loom- and darn-only seam, batten has no Drift row",
+	"Drift.RecordsCommitsSince":           "loom- and darn-only seam, batten has no Drift row",
+	"Drift.RecordsFileAt":                 "loom- and darn-only seam, batten has no Drift row",
 	"Drift.LockDecisionRecord":            "loom- and darn-only seam, batten has no Drift row",
 	"Drift.ReplacedDecisionRecord":        "loom- and darn-only seam, batten has no Drift row",
 	"Drift.EndRoles":                      "loom- and darn-only seam, batten has no Drift row",
