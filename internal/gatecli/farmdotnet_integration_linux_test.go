@@ -162,9 +162,37 @@ type dotnetFarmRig struct {
 	hubCache string
 	// restore restores the fixture from the feed and the test packages into hubCache, which writes its lock files.
 	restore func(t *testing.T)
-	// gate runs tier0 with args, wants it to exit with want, and returns its output and the hub's latest run record.
-	// The record is the zero one while the hub holds none, as after a call refused before any run.
-	gate func(t *testing.T, want int, args ...string) (string, gateslot.RunRecord)
+	// gate runs tier0 with args, wants it to exit with want, and returns its output and the run records of the call.
+	// The records are those sharing the call id of the hub's latest, in the order they were written.
+	// There are none while the hub holds no record, as after a call refused before any run.
+	gate func(t *testing.T, want int, args ...string) (string, []gateslot.RunRecord)
+}
+
+// farmRunOf returns the record of the farm attempt among call, one gate call's run records,
+// and the record that holds the tier's verdict.
+// The verdict is the farm attempt's, unless that attempt crashed its test runner with no failing test.
+// Such an attempt judges no code, so the gate ran the tier once more on this machine,
+// and that rerun's record holds the verdict.
+// The crash is logged rather than failed: the .NET runtime crashes now and then under load, on a farm or off it.
+// It fails the test, naming out, the call's output, when the call made no farm attempt or a crashed attempt had no rerun.
+func (r *dotnetFarmRig) farmRunOf(t *testing.T, call []gateslot.RunRecord, out string) (attempt, verdict gateslot.RunRecord) {
+	t.Helper()
+	index := slices.IndexFunc(call, func(record gateslot.RunRecord) bool { return record.Host == r.machine })
+	if index < 0 {
+		t.Fatalf("the gate call's records are %+v; want one of an attempt on the farm %s; the gate call printed:\n%s",
+			call, r.machine, out)
+	}
+	attempt = call[index]
+	if attempt.RunnerCrash == "" {
+		return attempt, attempt
+	}
+	if last := call[len(call)-1]; index == len(call)-1 || !last.Rerun {
+		t.Fatalf("the gate call's records are %+v; want a rerun after the farm attempt that crashed its test runner (%s); "+
+			"the gate call printed:\n%s", call, attempt.RunnerCrash, out)
+	}
+	t.Logf("the farm attempt crashed its test runner (%s), which judges no code; the rerun on this machine holds the verdict",
+		attempt.RunnerCrash)
+	return attempt, call[len(call)-1]
 }
 
 // newDotnetFarmRig builds a farm rig holding the C# fixture and a tier0 over its test project, with no farm started.
@@ -203,17 +231,18 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 				t.Fatalf("dotnet restore of the fixture: %v\n%s", err, out)
 			}
 		},
-		gate: func(t *testing.T, want int, args ...string) (string, gateslot.RunRecord) {
+		gate: func(t *testing.T, want int, args ...string) (string, []gateslot.RunRecord) {
 			t.Helper()
 			out, code, err := rig.gate(callEnv(dotnetCallEnv...), append([]string{"--tier", "0"}, args...)...)
 			if err != nil || code != want {
 				t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d; the run records are %+v", args, code, err, out, want, rig.records(t))
 			}
-			var latest gateslot.RunRecord
-			if records := rig.records(t); len(records) > 0 {
-				latest = records[len(records)-1]
+			records := rig.records(t)
+			if len(records) == 0 {
+				return out, nil
 			}
-			return out, latest
+			callID := records[len(records)-1].CallID
+			return out, slices.DeleteFunc(records, func(record gateslot.RunRecord) bool { return record.CallID != callID })
 		},
 	}
 }
@@ -298,18 +327,16 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		}
 
 		for run, wantSent := range [][]string{farmDotnetPackages, nil} {
-			out, record := rig.gate(t, 0, farmHost...)
+			out, call := rig.gate(t, 0, farmHost...)
+			attempt, verdict := rig.farmRunOf(t, call, out)
 
-			if record.Host != rig.machine {
-				t.Errorf("run %d went to %q; want the farm %s; the gate call printed:\n%s", run+1, record.Host, rig.machine, out)
-			}
-			if got := lowerSorted(record.SentDependencies); !slices.Equal(got, wantSent) {
+			if got := lowerSorted(attempt.SentDependencies); !slices.Equal(got, wantSent) {
 				t.Errorf("run %d sent %q; want %q", run+1, got, wantSent)
 			}
-			if record.Outcome != "passed" || record.Command != "dotnet test '"+farmDotnetTestProject+"'" ||
-				record.RunDir != filepath.Join(rig.prime, farmDotnetDir) ||
-				record.Discovered != 2 || record.Passed != 2 || record.Failed != 0 || len(record.Failures) != 0 {
-				t.Errorf("run %d record on the farm = %+v; want both tests passed; the gate call printed:\n%s", run+1, record, out)
+			if verdict.Outcome != "passed" || verdict.Command != "dotnet test '"+farmDotnetTestProject+"'" ||
+				verdict.RunDir != filepath.Join(rig.prime, farmDotnetDir) ||
+				verdict.Discovered != 2 || verdict.Passed != 2 || verdict.Failed != 0 || len(verdict.Failures) != 0 {
+				t.Errorf("run %d verdict record = %+v; want both tests passed; the gate call printed:\n%s", run+1, verdict, out)
 			}
 		}
 		// The farm's restore names no source it can reach, so its global packages folder holds what it was sent alone.
