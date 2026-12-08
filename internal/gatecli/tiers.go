@@ -509,11 +509,7 @@ func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, ter
 // Terms that push the expression past greenCommandBudget are dropped.
 // The other filters then stand alone, so the project runs whole within them.
 func filterArgument(goos string, number int, tier gateslot.Tier, callerFilters, terms []string) (string, error) {
-	filters := slices.Clone(callerFilters)
-	if len(filters) == 0 {
-		filters = []string{tier.Filter}
-	}
-	filters = slices.DeleteFunc(filters, func(filter string) bool { return filter == "" })
+	filters := testFilters(tier, callerFilters)
 	expression := andFilters(filters)
 	if len(terms) > 0 {
 		composed := andFilters(append(slices.Clone(filters), strings.Join(terms, "|")))
@@ -531,6 +527,16 @@ func filterArgument(goos string, number int, tier gateslot.Tier, callerFilters, 
 		return "", fmt.Errorf("gate test: the filter of %s cannot be quoted for the shell: %w; way forward: fix the tier's filter with \"lym config gate\" from the prime%s", tierName(number), err, roleClause)
 	}
 	return "--filter " + quoted, nil
+}
+
+// testFilters returns the filter expressions a run of tier ANDs with its class terms, leaving out what is empty:
+// callerFilters, or the tier's own filter when there are none.
+func testFilters(tier gateslot.Tier, callerFilters []string) []string {
+	filters := slices.Clone(callerFilters)
+	if len(filters) == 0 {
+		filters = []string{tier.Filter}
+	}
+	return slices.DeleteFunc(filters, func(filter string) bool { return filter == "" })
 }
 
 // andFilters returns filters joined as one VSTest expression that every one of them must match.

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -132,7 +133,7 @@ func TestDeriveDiff(t *testing.T) {
 			if err != nil {
 				t.Fatalf("DeriveDiff() error = %v; want nil", err)
 			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, cmpopts.IgnoreUnexported(Project{})); diff != "" {
 				t.Errorf("DeriveDiff() mismatch (-want +got):\n%s", diff)
 			}
 		})

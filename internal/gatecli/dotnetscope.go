@@ -67,9 +67,33 @@ func dotnetShare(dir string, derived dotnetimpact.Scope) derivedShare {
 	}
 	share := tierScope{}
 	for _, project := range derived.Projects {
-		share.modules = append(share.modules, moduleTargets{dir: dir, targets: []string{project.Path}, terms: project.Terms})
+		share.modules = append(share.modules, moduleTargets{dir: dir, targets: []string{project.Path}, terms: project.Terms, project: project})
 	}
 	return derivedShare{share: share}
+}
+
+// shareUnderTierFilter returns share, or no test when the tier's test filter may select none of its classes.
+// That filter is the call's own `--filter` expressions, or the tier's gate.tiers.<tier>.filter when it gives none.
+// It applies only when the tier's command holds {filter}, where the run ANDs it with the class terms.
+// A share the filter may select any class of runs unchanged, since dropping a class saves no build.
+// A share that selects no test is named on request.stderr.
+func shareUnderTierFilter(number int, tier gateslot.Tier, request testRequest, share tierScope) tierScope {
+	if share.whole || share.noTests || len(share.modules) == 0 || !strings.Contains(tier.Command, "{filter}") {
+		return share
+	}
+	_, callerFilters := takeCallerFilters(request.args)
+	filters := testFilters(tier, callerFilters)
+	if len(filters) == 0 {
+		return share
+	}
+	expression := andFilters(filters)
+	if slices.ContainsFunc(share.modules, func(module moduleTargets) bool {
+		return len(module.terms) == 0 || len(module.project.TermsUnderFilter(expression)) > 0
+	}) {
+		return share
+	}
+	printLine(request.stderr, fmt.Sprintf("gate test: the filter of %s, %s, selects none of the test classes the change reaches, so %s runs no test", tierName(number), expression, tierName(number)))
+	return tierScope{noTests: true}
 }
 
 // derivedShare is one derivation's share for the tiers of one directory, and the reason of a whole share.

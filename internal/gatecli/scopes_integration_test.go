@@ -689,11 +689,19 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 	})
 
 	f.step(t, "under dotnet a diff_only tier of a key of scope all runs the selected test class, a high-risk change runs it whole and a low-risk one narrows every tier", func(t *testing.T) {
-		writeFinalize := func(risk map[string]any) {
+		// writeFinalize gives both tiers {args}, and tier1 the filter tier1Filter when it is not empty.
+		writeFinalize := func(risk map[string]any, tier1Filter string) {
 			f.writeDotnet(t, func(cfg map[string]any) {
-				tier1 := cfg["tiers"].(map[string]any)["tier1"].(map[string]any)
+				tiers := cfg["tiers"].(map[string]any)
+				for _, name := range []string{"tier0", "tier1"} {
+					tiers[name].(map[string]any)["command"] = "'" + os.Args[0] + "' {targets} {filter} {args}"
+				}
+				tier1 := tiers["tier1"].(map[string]any)
 				delete(tier1, "covers")
 				tier1["diff_only"] = true
+				if tier1Filter != "" {
+					tier1["filter"] = tier1Filter
+				}
 				cfg["gates"] = map[string]any{
 					"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"},
 					"webster":  map[string]any{"tiers": []int{0}, "scope": "all"},
@@ -703,7 +711,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 		// No test class names Unused, so the gate.tiers.<tier>.diff_only tier1 has nothing to run.
 		f.edit(t, "cs/Lib/Unused.cs", "namespace Lib;\n\npublic class Unused { public int Edge; }\n")
-		writeFinalize(map[string]any{})
+		writeFinalize(map[string]any{}, "")
 		g := f.gate(t, f.pair, nil, "--gate", "finalize")
 		f.wantArgs(t, g, []string{"./..."})
 
@@ -715,14 +723,32 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			t.Errorf("tier1 run record scope form = %q; want base", run.ScopeForm)
 		}
 
-		writeFinalize(map[string]any{"high_paths": []string{"cs/Lib/*"}})
+		// A tier1 filter that the one selected class, which carries no category, fails leaves tier1 nothing to run.
+		skipped := "selects none of the test classes the change reaches, so tier1 runs no test"
+		writeFinalize(map[string]any{}, "TestCategory=Slow")
+		g = f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, g, []string{"./..."})
+		if !strings.Contains(g.stdout.String(), skipped) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), skipped)
+		}
+
+		// The call's own filter replaces tier1's in that judgement, so one selecting the class runs tier1 over it.
+		g = f.gate(t, f.pair, nil, "--gate", "finalize", "--", "--filter", "FullyQualifiedName~CircleTests")
+		f.wantArgs(t, g,
+			[]string{"./...", "--filter", "FullyQualifiedName~CircleTests"},
+			[]string{"cs/Lib.Tests/Lib.Tests.csproj", "--filter", "(FullyQualifiedName~CircleTests)&(FullyQualifiedName~Lib.Tests.CircleTests)"})
+		if strings.Contains(g.stdout.String(), skipped) {
+			t.Errorf("stdout = %q; want it not to hold %q", g.stdout.String(), skipped)
+		}
+
+		writeFinalize(map[string]any{"high_paths": []string{"cs/Lib/*"}}, "")
 		g = f.gate(t, f.pair, nil, "--gate", "finalize")
 		f.wantArgs(t, g, []string{"./..."}, []string{"./..."})
 		if want := "runs tier1 whole although it sets gate.tiers.<tier>.diff_only"; !strings.Contains(g.stdout.String(), want) {
 			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
 		}
 
-		writeFinalize(map[string]any{"low_paths": []string{"cs/*/*.cs"}})
+		writeFinalize(map[string]any{"low_paths": []string{"cs/*/*.cs"}}, "")
 		g = f.gate(t, f.pair, nil, "--gate", "finalize")
 		f.wantArgs(t, g, scopesCircleTestsArgs, scopesCircleTestsArgs)
 		f.wantDerivation(t, g, f.mergeBase, "tier0, tier1")
@@ -735,9 +761,10 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		// Its files sit on the merge base, since a project file in the diff would fall back to whole by itself.
 		f.commitOnPrime(t, "cs/Other.Tests/Other.Tests.csproj", "<Project />\n", "seed a second test project")
 		f.commitOnPrime(t, "cs/Other.Tests/ShapeTests.cs", "namespace Other.Tests;\n\n[TestFixture]\npublic class ShapeTests\n{\n    [Test]\n    public void Draw() { var circle = new Circle(); }\n}\n", "seed its test class")
-		writeFinalize(map[string]any{})
+		// tier1's filter selects neither project's class, so tier1 runs whole only when the shared-type rule is read first.
+		writeFinalize(map[string]any{}, "TestCategory=Slow")
 		g = f.gate(t, f.pair, nil, "--gate", "finalize")
-		f.wantArgs(t, g, []string{"./..."}, []string{"./..."})
+		f.wantArgs(t, g, []string{"./..."}, []string{"./...", "--filter", "TestCategory=Slow"})
 		if want := "counts as a shared-type change"; !strings.Contains(g.stdout.String(), want) {
 			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
 		}

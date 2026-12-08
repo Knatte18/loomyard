@@ -30,6 +30,28 @@
 // a seed file or selected class has no `.csproj` above it;
 // the nearest directory holds more than one `.csproj`.
 //
+// A Project's TermsUnderFilter names the terms of its classes that a `dotnet test` filter expression may select.
+// It reads the expression's conditions on `FullyQualifiedName`, `Name`, `ClassName`, `Category` and `TestCategory`;
+// a condition on any other property may select every test.
+// A class's tests are its own test methods and those it inherits through the scanned sources.
+// The `partial` declarations of one class count as one class.
+// A test's categories come from NUnit's `Category`, MSTest's `TestCategory` and xUnit's `Trait("Category", …)`.
+// NUnit's `Property("Category", …)` gives one too.
+// Those on the method count, and those on each class from the selected one up to the class declaring the method.
+// A generic or parameterized class or method has a name the runner may extend, so only its start is matched.
+// A test or fixture an attribute argument or a data source names, such as NUnit's `TestName`, may have any name.
+// A test's categories are unknown, and a category condition may select it, in four cases:
+// an attribute on it takes a non-literal argument, a data source, or a named argument about categories;
+// its file holds an `#if`, whose branches the scan does not choose between;
+// the scan declares a category or trait attribute type;
+// or an attribute gives a category to a whole assembly or module.
+// Such a type derives from a category attribute or carries `TraitDiscoverer`.
+// So does one whose base list names `ITraitAttribute` or `PropertyAttribute`.
+// A class that shows no test, or whose base lies outside the scanned sources, may be selected by every expression.
+// The scan cannot tell an interface from a class, so a class whose first base is an interface outside them is one.
+// An expression that does not parse selects every class.
+// Bound: a category given by an attribute type declared outside the scanned sources is not seen.
+//
 // DeriveDiff and DeriveCards are the entry points.
 // Both are told the worktree and the tier's `dir` relative to it.
 // Both are also told a predicate over worktree-relative paths that says which are inert.

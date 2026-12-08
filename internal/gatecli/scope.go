@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/dotnetimpact"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -45,6 +46,8 @@ type moduleTargets struct {
 	targets []string
 	// terms are the class filter terms of a dotnet share's project; nil under every other scoper.
 	terms []string
+	// project is a dotnet share's test project, whose classes a tier's test filter may narrow; zero under every other scoper.
+	project dotnetimpact.Project
 }
 
 // tierScope is the narrowing one tier runs under when a diff scope takes its base per tier.
@@ -726,6 +729,7 @@ func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lym
 // It derives that share once per tier directory.
 // A share that selects no test runs a tier not at all, bar the shared build of a gate.tiers.<tier>.shared_build tier.
 // Under a kind whose change reaching several test projects counts as a shared-type change, such a share is whole.
+// Each tier keeps of a dotnet share only the classes its test filter may select.
 // A share that falls back leaves its tiers whole and prints the reason on request.stderr;
 // sc takes form base once some share narrows.
 // A derive error, a cancelled ctx, is returned.
@@ -746,11 +750,14 @@ func narrowTiersByDir(ctx context.Context, cfg gateslot.Config, root string, req
 		}
 		assignShare(tiers, group, derived, request)
 		for _, number := range group.tiers {
+			tier, _ := cfg.Tier(number)
+			share := shareUnderTierFilter(number, tier, request, tiers[number])
 			// The run planning runs a tier without a shared build whole over a share that selects no test,
 			// so such a tier takes the empty share, which runs nothing.
-			if tier, err := cfg.Tier(number); err == nil && tiers[number].noTests && !tier.SharedBuild {
-				tiers[number] = tierScope{}
+			if share.noTests && !tier.SharedBuild {
+				share = tierScope{}
 			}
+			tiers[number] = share
 		}
 		narrowed = narrowed || !derived.share.whole
 	}

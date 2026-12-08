@@ -73,6 +73,12 @@ It runs once more after the tier rerun's delay, and the rerun's result is the bu
 
 A selected class that the tier's `filter` excludes entirely runs no test and passes.
 So does a project the tier does not run as a test project.
+A gate key of scope `all` may narrow a tier, by `gate.tiers.<tier>.diff_only` or a low-risk change.
+When the tier's command holds `{filter}`, its filter is then read against the selected classes' source:
+the call's own `--filter`, else the tier's `filter`.
+That covers names, `Category`, `TestCategory`, `Property("Category", …)` and `Trait("Category", …)` attributes.
+A tier whose filter can select none of the selected classes runs no test command;
+otherwise it runs every selected class.
 On Microsoft.Testing.Platform a session that ran zero tests exits 8.
 So put `--ignore-exit-code 8` in the command of every tier that holds `{filter}`.
 Alternatively set `TESTINGPLATFORM_EXITCODE_IGNORE: "8"` in the tier's `env`.

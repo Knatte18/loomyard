@@ -229,6 +229,11 @@
 // A share of that narrowing by a key of scope `all` may select classes in more than one test project.
 // That change counts as one to a shared type, so its tiers stay whole and the call prints why.
 // A `--diff` call does not apply this rule.
+// Each tier of that narrowing reads its test filter against the selected classes' source, through `dotnetimpact`.
+// The filter is the call's own `--filter`, else `gate.tiers.<tier>.filter`, read only when the command holds `{filter}`.
+// A tier whose filter selects none of the classes runs no test, bar the build of a `gate.tiers.<tier>.shared_build` tier,
+// and the call prints why.
+// A tier whose filter may select any of them runs every selected class.
 // The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
 // A narrowed project invocation is partial and writes no green entry.
 // The class closure misses only references that never spell a changed type's name;

@@ -27,6 +27,8 @@ type Project struct {
 	Path string
 	// Terms are the class filter terms of the project's selected classes, sorted and without repeats.
 	Terms []string
+	// classes are the selected classes, each with what a test filter can read of its tests.
+	classes []testClass
 }
 
 // seed is what a derivation starts from.
@@ -72,8 +74,10 @@ func narrow(sources []sourceFile, projects []string, s seed) Scope {
 
 	closure := typeClosure(sources, s)
 	selected := selectClasses(sources, classes, byName, closure, s)
+	customCategories := slices.ContainsFunc(sources, func(source sourceFile) bool { return source.CustomCategories })
 
 	terms := map[string][]string{}
+	selectedClasses := map[string][]testClass{}
 	for _, ref := range classes {
 		if !selected[ref.index] || ref.decl.Abstract {
 			continue
@@ -86,7 +90,9 @@ func narrow(sources []sourceFile, projects []string, s seed) Scope {
 		case len(owners) > 1:
 			return wholeScope(fmt.Sprintf("%s holds more than one .csproj", index.nearestDir(file)))
 		}
-		terms[owners[0]] = append(terms[owners[0]], filterTerm(ref.decl))
+		term := filterTerm(ref.decl)
+		terms[owners[0]] = append(terms[owners[0]], term)
+		selectedClasses[owners[0]] = append(selectedClasses[owners[0]], testClass{term: term, tests: classTests(ref.decl, byName, customCategories)})
 	}
 	if len(terms) == 0 {
 		return Scope{NoTestClass: true}
@@ -95,7 +101,7 @@ func narrow(sources []sourceFile, projects []string, s seed) Scope {
 	for _, projectPath := range sortedKeys(terms) {
 		list := terms[projectPath]
 		sort.Strings(list)
-		scope.Projects = append(scope.Projects, Project{Path: projectPath, Terms: slices.Compact(list)})
+		scope.Projects = append(scope.Projects, Project{Path: projectPath, Terms: slices.Compact(list), classes: selectedClasses[projectPath]})
 	}
 	return scope
 }

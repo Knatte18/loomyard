@@ -6,9 +6,17 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// ignoreFilterFacts leaves out the names' openness and renaming and the categories.
+// TestProject_TermsUnderFilter covers them.
+var ignoreFilterFacts = cmp.Options{
+	cmpopts.IgnoreFields(typeDecl{}, "Open", "Renamed", "Traits"),
+	cmpopts.IgnoreFields(testMethod{}, "Open", "Renamed", "Traits"),
+}
 
 func TestParseSource_TestMethods(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -82,7 +90,7 @@ func TestParseSource_TestMethods(t *testing.T) {
 					got[decl.Name] = decl.TestMethods
 				}
 			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, ignoreFilterFacts); diff != "" {
 				t.Errorf("parseSource TestMethods mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -179,9 +187,9 @@ func TestParseSource(t *testing.T) {
 			want: []typeDecl{{Name: "Box", Kind: "class"}},
 		},
 		{
-			name: "Abstract_GenericQualifiedBase",
+			name: "AbstractPartial_GenericQualifiedBase",
 			src:  "public abstract partial class Shape : Geometry.Core.Base<int>, IFoo { }",
-			want: []typeDecl{{Name: "Shape", Kind: "class", Abstract: true, Base: "Base"}},
+			want: []typeDecl{{Name: "Shape", Kind: "class", Abstract: true, Partial: true, Base: "Base"}},
 		},
 		{
 			name: "Kinds_RecordStructInterfaceEnum",
@@ -260,7 +268,7 @@ func TestParseSource(t *testing.T) {
 					t.Errorf("parseSource Identifiers holds %q", name)
 				}
 			}
-			if diff := cmp.Diff(tt.want, got.Types); diff != "" {
+			if diff := cmp.Diff(tt.want, got.Types, ignoreFilterFacts); diff != "" {
 				t.Errorf("parseSource Types mismatch (-want +got):\n%s", diff)
 			}
 		})

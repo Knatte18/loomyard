@@ -19,6 +19,8 @@ type typeDecl struct {
 	Kind string
 	// Abstract reports an `abstract` modifier.
 	Abstract bool
+	// Partial reports a `partial` modifier.
+	Partial bool
 	// Base is the base list's first name without generic arguments or qualifier; empty when there is none and for an enum.
 	Base string
 	// TestAttributed reports a `TestFixture` or `TestClass` attribute on the type.
@@ -27,6 +29,12 @@ type typeDecl struct {
 	HasTestMethod bool
 	// TestMethods are the type's own methods that carry a test-method attribute, in source order.
 	TestMethods []testMethod
+	// Open reports a name the test runner may extend with arguments: the type is generic or a fixture that takes them.
+	Open bool
+	// Renamed reports a fixture attribute argument that names the fixture, so the runner's name for it is not read.
+	Renamed bool
+	// Traits are the categories the type's own attributes give every test it runs.
+	Traits traits
 }
 
 // testMethod is one method of a type that carries a test-method attribute.
@@ -35,6 +43,20 @@ type testMethod struct {
 	Name string
 	// Text is the method's source text, from the opening `[` of its first attribute list to the end of its body.
 	Text string
+	// Open reports a name the test runner may extend with arguments: the method is generic or takes parameters.
+	Open bool
+	// Renamed reports a test attribute argument that names the test, so the runner's name for it is not read.
+	Renamed bool
+	// Traits are the categories the method's own attributes give it.
+	Traits traits
+}
+
+// traits are the test categories that attributes give one test, or every test of a type.
+type traits struct {
+	// Categories maps a lower-case filter property, `category` or `testcategory`, to the values attributes give it.
+	Categories map[string][]string
+	// Unknown reports an attribute whose categories the source does not spell out, such as one taking a constant.
+	Unknown bool
 }
 
 // sourceFile is the read of one C# source file.
@@ -45,12 +67,43 @@ type sourceFile struct {
 	Identifiers map[string]bool
 	// Types are the file's type declarations in source order.
 	Types []typeDecl
+	// CustomCategories reports a file through which a test may get a category no attribute on it spells out:
+	// it declares a category or trait attribute type, or gives one to its whole assembly or module.
+	CustomCategories bool
+}
+
+// attribute is one attribute of an attribute list.
+type attribute struct {
+	// name is the attribute's last name segment without an `Attribute` suffix.
+	name string
+	// args are the attribute's arguments, set when literal is.
+	args []string
+	// literal reports that every argument, if any, is a plain string literal.
+	literal bool
+	// hasArgs reports an argument list with something in it.
+	hasArgs bool
+	// namesCategory reports an argument list naming a `Category` or `Traits` identifier, as a named argument does.
+	namesCategory bool
+	// namesTest reports a `TestName`, `DisplayName` or `DynamicDataDisplayName` named argument.
+	// Such an argument gives a test or fixture its runner name.
+	namesTest bool
 }
 
 var (
 	typeAttributes   = []string{"TestFixture", "TestClass"}
 	methodAttributes = []string{"Test", "TestCase", "TestCaseSource", "Theory", "Fact", "TestMethod", "DataTestMethod"}
 	typeKeywords     = []string{"class", "struct", "interface", "enum", "record"}
+	// categoryAttributes are the attributes that give categories to every test of an assembly or module they target.
+	categoryAttributes = []string{"Category", "TestCategory", "Trait", "AssemblyTrait", "Property"}
+	// categoryAttributeBases are the base types of a custom category attribute type.
+	categoryAttributeBases = []string{"Category", "TestCategory", "TestCategoryBase"}
+	// traitAttributeAncestors are the bases that make a type naming one in its base list a category or trait attribute type.
+	// A base list spells them in full.
+	traitAttributeAncestors = []string{"ITraitAttribute", "PropertyAttribute"}
+	// namedTestAttributes are the attributes whose named argument may name a test or fixture.
+	namedTestAttributes = slices.Concat(methodAttributes, typeAttributes, []string{"DataRow", "DynamicData"})
+	// dataSourceAttributes are the attributes whose source data can give a test or fixture categories.
+	dataSourceAttributes = []string{"TestCaseSource", "TestFixtureSource"}
 )
 
 type frameKind int
@@ -81,6 +134,13 @@ type sourceParser struct {
 	fileNamespace string
 	// pending are the attribute names collected since the last member boundary.
 	pending map[string]bool
+	// pendingTraits are the categories those attributes give.
+	pendingTraits traits
+	// pendingOpen reports a fixture attribute among them that takes arguments.
+	pendingOpen bool
+	// pendingRenamed reports a test or fixture attribute among them whose argument names the test or fixture.
+	// A data source among them sets it too, since its data may name the test.
+	pendingRenamed bool
 	// attributeEnd is the token index just past the last attribute list, where a following list is still an attribute list.
 	attributeEnd int
 	// memberStart is the source offset of the `[` that opened the current member's first attribute list.
@@ -90,10 +150,13 @@ type sourceParser struct {
 }
 
 // parseSource reads the C# source data of the file rel into its identifier set and type declarations.
+// A file holding conditional compilation leaves the categories of every type and test method it declares unknown.
+// The scan reads the attributes of every branch and cannot tell which one builds.
 func parseSource(rel string, data []byte) sourceFile {
+	tokens, conditional := lex(data)
 	p := &sourceParser{
 		src:          string(data),
-		tokens:       lex(data),
+		tokens:       tokens,
 		file:         sourceFile{Rel: rel, Identifiers: map[string]bool{}},
 		pending:      map[string]bool{},
 		attributeEnd: -1,
@@ -105,6 +168,15 @@ func parseSource(rel string, data []byte) sourceFile {
 	}
 	for p.i < len(p.tokens) {
 		p.step()
+	}
+	if conditional {
+		for i := range p.file.Types {
+			decl := &p.file.Types[i]
+			decl.Traits.Unknown = true
+			for j := range decl.TestMethods {
+				decl.TestMethods[j].Traits.Unknown = true
+			}
+		}
 	}
 	return p.file
 }
@@ -154,8 +226,10 @@ func (p *sourceParser) startsAttributeList() bool {
 }
 
 // attributeList reads the attribute list at the cursor.
-// The names land in the pending set, and a test-method attribute marks the enclosing type.
-// A list with a target prefix, such as `[assembly: X]`, sets nothing.
+// The names land in the pending set, their categories in the pending traits,
+// and a test-method attribute marks the enclosing type.
+// A list with a target prefix, such as `[assembly: X]`, sets none of them;
+// an assembly or module list naming a category attribute marks the file's categories custom.
 func (p *sourceParser) attributeList() {
 	end := p.matching(p.i, "[", "]")
 	if p.i != p.attributeEnd {
@@ -165,27 +239,163 @@ func (p *sourceParser) attributeList() {
 	p.attributeEnd = end + 1
 	defer func() { p.i = end + 1 }()
 
-	if p.isPunct(p.i+2, ":") && p.tokens[p.i+1].ident && !p.isPunct(p.i+3, ":") {
+	targeted := p.isPunct(p.i+2, ":") && p.tokens[p.i+1].ident && !p.isPunct(p.i+3, ":")
+	first := p.i + 1
+	if targeted {
+		first = p.i + 3
+	}
+	var attributes []attribute
+	for start := first; start < end; {
+		stop := p.nextComma(start, end)
+		attributes = append(attributes, p.attribute(start, stop))
+		start = stop + 1
+	}
+	if targeted {
+		target := p.tokens[p.i+1].text
+		if (target == "assembly" || target == "module") && slices.ContainsFunc(attributes, func(a attribute) bool { return slices.Contains(categoryAttributes, a.name) }) {
+			p.file.CustomCategories = true
+		}
 		return
 	}
-	var names []string
-	for start := p.i + 1; start < end; {
-		names = append(names, p.lastQualifiedName(start))
-		start = p.nextComma(start, end) + 1
-	}
-	for _, name := range names {
-		name = strings.TrimSuffix(name, "Attribute")
-		p.pending[name] = true
-		if slices.Contains(methodAttributes, name) {
+	for _, a := range attributes {
+		p.pending[a.name] = true
+		p.addTraits(a)
+		if (a.name == "TestFixture" && a.hasArgs) || a.name == "TestFixtureSource" {
+			p.pendingOpen = true
+		}
+		// MSTest's `TestMethod("x")` takes the display name as its one positional argument.
+		if (a.namesTest && slices.Contains(namedTestAttributes, a.name)) || slices.Contains(dataSourceAttributes, a.name) ||
+			((a.name == "TestMethod" || a.name == "DataTestMethod") && a.hasArgs) {
+			p.pendingRenamed = true
+		}
+		if slices.Contains(methodAttributes, a.name) {
 			p.markTestMethod()
 			p.testMember = p.inTypeBody()
 		}
 	}
 }
 
-// endMember forgets the attributes and the test-method mark of the member that just ended.
+// attribute reads the attribute whose tokens run from start up to stop.
+func (p *sourceParser) attribute(start, stop int) attribute {
+	a := attribute{name: strings.TrimSuffix(p.lastQualifiedName(start), "Attribute"), literal: true}
+	open := start
+	for open < stop && !p.isPunct(open, "(") {
+		open++
+	}
+	if open == stop {
+		return a
+	}
+	closing := p.matching(open, "(", ")")
+	if closing <= open {
+		return attribute{name: a.name, hasArgs: true}
+	}
+	text := p.src[p.tokens[open].pos+1 : p.tokens[closing].pos]
+	a.hasArgs = strings.TrimSpace(text) != ""
+	a.args, a.literal = stringLiterals(text)
+	for i := open + 1; i < closing; i++ {
+		if !p.tokens[i].ident {
+			continue
+		}
+		switch p.tokens[i].text {
+		case "Category", "Traits":
+			a.namesCategory = true
+		case "TestName", "DisplayName", "DynamicDataDisplayName":
+			if p.isPunct(i+1, "=") && !p.isPunct(i+2, "=") {
+				a.namesTest = true
+			}
+		}
+	}
+	return a
+}
+
+// addTraits adds the categories the attribute a gives to the pending traits.
+// NUnit's `Category`, and its `Property` whose first argument is `Category`, give both category properties.
+// MSTest's `TestCategory` gives the `testcategory` one, and xUnit's `Trait` the one its first argument names.
+// Such an attribute whose arguments are not plain string literals makes the pending traits unknown.
+// So does a data source attribute, or any other attribute whose arguments name a category.
+func (p *sourceParser) addTraits(a attribute) {
+	add := func(property, value string) {
+		if p.pendingTraits.Categories == nil {
+			p.pendingTraits.Categories = map[string][]string{}
+		}
+		p.pendingTraits.Categories[property] = append(p.pendingTraits.Categories[property], value)
+	}
+	switch {
+	case a.name == "Category" && a.literal && len(a.args) == 1:
+		add("category", a.args[0])
+		add("testcategory", a.args[0])
+	case a.name == "TestCategory" && a.literal && len(a.args) > 0:
+		for _, value := range a.args {
+			add("testcategory", value)
+		}
+	case a.name == "Trait" && a.literal && len(a.args) == 2:
+		if property := strings.ToLower(a.args[0]); property == "category" || property == "testcategory" {
+			add(property, a.args[1])
+		}
+	case a.name == "Property" && a.literal && len(a.args) == 2:
+		if a.args[0] == "Category" {
+			add("category", a.args[1])
+			add("testcategory", a.args[1])
+		}
+	case a.name == "Category", a.name == "TestCategory", a.name == "Trait", a.name == "Property", slices.Contains(dataSourceAttributes, a.name), a.namesCategory:
+		p.pendingTraits.Unknown = true
+	}
+}
+
+// stringLiterals returns the values of text, a comma-separated list of plain or verbatim string literals.
+// ok is false when text holds anything else, such as a constant, an interpolated or raw string, or an unknown escape.
+func stringLiterals(text string) (values []string, ok bool) {
+	rest := strings.TrimSpace(text)
+	for rest != "" {
+		verbatim := strings.HasPrefix(rest, `@"`)
+		if verbatim {
+			rest = rest[1:]
+		}
+		if !strings.HasPrefix(rest, `"`) {
+			return nil, false
+		}
+		var value strings.Builder
+		i := 1
+		for ; i < len(rest) && (rest[i] != '"' || (verbatim && strings.HasPrefix(rest[i:], `""`))); i++ {
+			switch {
+			case rest[i] == '"':
+				value.WriteByte('"')
+				i++
+			case rest[i] == '\\' && !verbatim:
+				i++
+				if i == len(rest) || !strings.ContainsRune(`"\'`, rune(rest[i])) {
+					return nil, false
+				}
+				value.WriteByte(rest[i])
+			default:
+				value.WriteByte(rest[i])
+			}
+		}
+		if i == len(rest) {
+			return nil, false
+		}
+		values = append(values, value.String())
+		rest = strings.TrimSpace(rest[i+1:])
+		if rest == "" {
+			break
+		}
+		if !strings.HasPrefix(rest, ",") {
+			return nil, false
+		}
+		rest = strings.TrimSpace(rest[1:])
+		if rest == "" {
+			return nil, false
+		}
+	}
+	return values, true
+}
+
+// endMember forgets the attributes, their categories and the test-method mark of the member that just ended.
 func (p *sourceParser) endMember() {
 	clear(p.pending)
+	p.pendingTraits = traits{}
+	p.pendingOpen = false
+	p.pendingRenamed = false
 	p.testMember = false
 }
 
@@ -208,12 +418,16 @@ func (p *sourceParser) testMethod() {
 		p.i++
 		return
 	}
-	end := p.methodEnd(p.matching(open, "(", ")") + 1)
+	closing := p.matching(open, "(", ")")
+	end := p.methodEnd(closing + 1)
 	endToken := p.tokens[end]
 	decl := &p.file.Types[p.frames[len(p.frames)-1].decl]
 	decl.TestMethods = append(decl.TestMethods, testMethod{
-		Name: p.tokens[nameIndex].text,
-		Text: p.src[p.memberStart : endToken.pos+len(endToken.text)],
+		Name:    p.tokens[nameIndex].text,
+		Text:    p.src[p.memberStart : endToken.pos+len(endToken.text)],
+		Open:    nameIndex != open-1 || closing != open+1,
+		Renamed: p.pendingRenamed,
+		Traits:  p.pendingTraits,
 	})
 	p.endMember()
 	p.i = end + 1
@@ -409,16 +623,27 @@ func (p *sourceParser) typeDecl() {
 		Outer:          p.outerTypes(),
 		Kind:           kind,
 		Abstract:       p.hasModifier("abstract"),
+		Partial:        p.hasModifier("partial"),
 		TestAttributed: p.hasPending(typeAttributes),
+		Renamed:        p.pendingRenamed,
+		Traits:         p.pendingTraits,
 	}
+	afterName := next
 	next = p.skipTypeParameters(next)
+	decl.Open = p.pendingOpen || next != afterName
 	if p.isPunct(next, "(") {
 		next = p.matching(next, "(", ")") + 1
 	}
 	if p.isPunct(next, ":") && kind != "enum" {
 		decl.Base = p.lastQualifiedName(next + 1)
 	}
+	if slices.Contains(categoryAttributeBases, strings.TrimSuffix(decl.Base, "Attribute")) || p.pending["TraitDiscoverer"] {
+		p.file.CustomCategories = true
+	}
 	for next < len(p.tokens) && !p.isPunct(next, "{") && !p.isPunct(next, ";") {
+		if p.tokens[next].ident && slices.Contains(traitAttributeAncestors, p.tokens[next].text) {
+			p.file.CustomCategories = true
+		}
 		next++
 	}
 	p.file.Types = append(p.file.Types, decl)

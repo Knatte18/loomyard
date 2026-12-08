@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -147,7 +148,7 @@ func TestNarrow(t *testing.T) {
 			for _, name := range tt.types {
 				s.Types[name] = true
 			}
-			if diff := cmp.Diff(tt.want, narrow(sources, projects, s)); diff != "" {
+			if diff := cmp.Diff(tt.want, narrow(sources, projects, s), cmpopts.IgnoreUnexported(Project{})); diff != "" {
 				t.Errorf("narrow() mismatch (-want +got):\n%s", diff)
 			}
 		})

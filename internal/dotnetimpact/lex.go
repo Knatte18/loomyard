@@ -24,6 +24,8 @@ type lexer struct {
 	src    string
 	pos    int
 	tokens []token
+	// conditional reports an `#if` line seen so far.
+	conditional bool
 }
 
 // lex returns the identifier and punctuation tokens of data.
@@ -31,10 +33,11 @@ type lexer struct {
 // The literal text of regular, verbatim and raw strings is dropped as well.
 // The code of every interpolation hole is kept as tokens, nested strings and braces included.
 // The hole's own braces are left out.
-func lex(data []byte) []token {
+// conditional reports an `#if` line, whose branches the tokens all hold.
+func lex(data []byte) (tokens []token, conditional bool) {
 	l := &lexer{src: string(data)}
 	l.code(false)
-	return l.tokens
+	return l.tokens, l.conditional
 }
 
 // code scans tokens until the end of the source.
@@ -51,6 +54,9 @@ func (l *lexer) code(inHole bool) {
 		case c == '/' && l.peek(1) == '*':
 			l.skipPast("*/")
 		case c == '#' && l.atLineStart():
+			if l.atIfDirective() {
+				l.conditional = true
+			}
 			l.skipTo("\n")
 		case c == '\'':
 			l.skipCharLiteral()
@@ -100,6 +106,16 @@ func (l *lexer) atLineStart() bool {
 		}
 	}
 	return true
+}
+
+// atIfDirective reports whether the `#` at the scan position opens an `#if` directive, blanks after the `#` allowed.
+func (l *lexer) atIfDirective() bool {
+	rest := strings.TrimLeft(l.src[l.pos+1:], " \t")
+	if !strings.HasPrefix(rest, "if") {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(rest[2:])
+	return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 }
 
 // emitPunct emits the character at the scan position as a punctuation token.

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -116,7 +117,7 @@ func TestDeriveCards(t *testing.T) {
 				t.Fatalf("DeriveCards() error = %v; want nil", err)
 			}
 			got.Fallback = filepath.ToSlash(got.Fallback)
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, cmpopts.IgnoreUnexported(Project{})); diff != "" {
 				t.Errorf("DeriveCards() mismatch (-want +got):\n%s", diff)
 			}
 		})
