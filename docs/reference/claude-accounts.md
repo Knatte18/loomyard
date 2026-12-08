@@ -339,7 +339,9 @@ so a beam never launches its first orch on an account that refuses it.
   each candidate's factors, total, admission and whether it was chosen.
 - Every session lym launches, your own `lym claude login` and `lym claude run` sessions included, runs lym's status line.
   It records the account's usage windows as the session works, in one record per account that every hub on the machine shares.
-  It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`.
+  It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `Account A [1]: [5h: 1%] [7d: 88%]`.
+  The account shows as the board names it, by the hub letters that map to it and its number;
+  outside every hub it shows by its number alone, such as `Account [1]`.
 - The status line also stamps its launch in the machine's session ledger with the account, hub, kind of session, model and last activity,
   and samples the account's windows with the kind and model of each session active on it in the last ten minutes.
   It samples when a window changes or a minute has passed.

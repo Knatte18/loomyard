@@ -305,7 +305,8 @@
 // A reservation never dropped lapses a short span after it was made or last renewed, and a lapsed one is never taken.
 // The sample log is written only under the ledger's lock.
 // A call naming no launch, from a session an older build launched, records the reading alone.
-// It shows `<account>: [5h: <n>%] [7d: <n>%]`, `<account>` being `account<n>` or `default`.
+// It shows `<account>: [5h: <n>%] [7d: <n>%]`, `<account>` being `default` or the number as the board names it.
+// That is the hub letters that map to it with the number, such as `Account A [1]`, or `Account [1]` outside every hub.
 // ScrubbedEnv names `CLAUDE_CONFIG_DIR`,
 // so a server spawned from a pane on one account never hands it to a pane with no export.
 //

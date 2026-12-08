@@ -31,8 +31,8 @@ var statusBarWindowLabels = map[string]string{
 	sevenDayWindow: "7d",
 }
 
-// numberedAccountLabelPrefix starts the status bar's label of a numbered account; the account's number follows it.
-const numberedAccountLabelPrefix = "account"
+// statusBarAccountPrefix starts the status bar's label of a numbered account; the account's letters and number follow it.
+const statusBarAccountPrefix = "Account "
 
 // SetAccount implements shuttleengine.AccountKeeper.
 // value is `auto` or a hub letter.
@@ -342,7 +342,9 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 // A cache that cannot be written is logged, and the line is still returned.
 // A call naming no launch, from a session an older build launched, records the reading alone.
 // It returns the status bar's line, `<account>: [5h: <n>%] [7d: <n>%]`.
-// `<account>` is `account<n>` for a number and `default` for a session an older build launched with no account.
+// `<account>` names a number as the board does: the hub letters that map to it and the number, as `Account A [1]`.
+// Outside every hub, and in a hub none of whose letters maps to the number, it is the number alone, as `Account [1]`.
+// It is `default` for a session an older build launched with no account.
 // It refuses any other account, and writes nothing.
 // A payload with no readable window records no reading and returns the account alone.
 func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, error) {
@@ -351,10 +353,14 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 	if call.Account == beamsetting.AccountLegacyDefault {
 		return statusBarLine(beamsetting.AccountLegacyDefault, record), nil
 	}
-	if c.dirs.Board != "" || c.dirs.Anchor != "" {
-		if _, err := c.loadAccountConfig(); err != nil {
+	inHub := c.dirs.Board != "" || c.dirs.Anchor != ""
+	var letters letterMap
+	if inHub {
+		claude, err := c.loadAccountConfig()
+		if err != nil {
 			return "", err
 		}
+		letters = newLetterMap(claude)
 	}
 	accounts, err := c.registeredAccounts()
 	if err != nil {
@@ -365,6 +371,10 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 		return "", fmt.Errorf("claudeengine: %q is neither %s nor a number registered on this machine, so nothing is recorded; %s; way forward: run the status line with %s or a registered number",
 			call.Account, beamsetting.AccountLegacyDefault, registeredNumbersText(accounts), beamsetting.AccountLegacyDefault)
 	}
+	var accountLetters []string
+	if inHub {
+		accountLetters = letters.lettersOf(number, letters.hubLetters(accounts))
+	}
 	dir, err := c.machineDir()
 	if err != nil {
 		return "", err
@@ -374,7 +384,7 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 			return "", fmt.Errorf("claudeengine: record the usage of account %s: %w", call.Account, err)
 		}
 	}
-	line := statusBarLine(fmt.Sprintf("%s%d", numberedAccountLabelPrefix, number), record)
+	line := statusBarLine(statusBarAccountPrefix+accountLabel(accountLetters, number), record)
 	if call.Launch != "" {
 		entry := ledgerEntry{
 			Account: call.Account, Hub: call.Hub, Kind: call.Kind, Model: call.Model,

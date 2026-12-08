@@ -135,7 +135,7 @@ func TestClaude_RecordStatusLineStampsTheLedger(t *testing.T) {
 			t.Errorf("first sample = %+v; want %+v", samples, wantFirst)
 		}
 		cachePath := filepath.Join(machineDirOf(t, rig.engine), "statusline", "L1")
-		wantCache := fmt.Sprintf("%d\naccount1: [5h: 12%%]\n", rig.clock.Add(30*time.Second).Unix())
+		wantCache := fmt.Sprintf("%d\nAccount A [1]: [5h: 12%%]\n", rig.clock.Add(30*time.Second).Unix())
 		if cache, err := os.ReadFile(cachePath); err != nil || string(cache) != wantCache {
 			t.Errorf("status line cache = %q, %v; want %q, the last line standing half a minute", cache, err, wantCache)
 		}

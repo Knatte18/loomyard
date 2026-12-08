@@ -28,10 +28,10 @@ func TestStatusLineCommand_PrintsTheCachedLineUntilItFallsDue(t *testing.T) {
 		seed func(t *testing.T, dir string)
 		want string
 	}{
-		{"AStandingLinePrintsWithoutLym", cacheDue("account1: [5h: 3%]", now.Add(time.Hour)), "account1: [5h: 3%]\n"},
-		{"ADueLineRunsLym", cacheDue("account1: [5h: 3%]", now.Add(-time.Hour)), lymRan},
+		{"AStandingLinePrintsWithoutLym", cacheDue("Account A [1]: [5h: 3%]", now.Add(time.Hour)), "Account A [1]: [5h: 3%]\n"},
+		{"ADueLineRunsLym", cacheDue("Account A [1]: [5h: 3%]", now.Add(-time.Hour)), lymRan},
 		{"NoCacheRunsLym", nil, lymRan},
-		{"AnUnreadableDueTimeRunsLym", cacheText("soon\naccount1\n"), lymRan},
+		{"AnUnreadableDueTimeRunsLym", cacheText("soon\nAccount A [1]\n"), lymRan},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

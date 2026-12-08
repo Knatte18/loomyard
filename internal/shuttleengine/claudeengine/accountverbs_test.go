@@ -52,6 +52,10 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 	}
 	tests := []struct {
 		name string
+		// machine is the hub's machine file of claude.yaml.
+		machine string
+		// outsideHub tells the engine no config directories, as for a call from outside every hub.
+		outsideHub bool
 		// registered is the registry's numbers.
 		registered []int
 		account    string
@@ -67,7 +71,17 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 			name: "ANumberedAccountShowsBothWindows", registered: registeredOneTwo, account: "2",
 			input:       limits(`"five_hour":`+window(1, 2*time.Hour), `"seven_day":`+window(0, 72*time.Hour)),
 			wantWindows: map[string]usageWindow{"five_hour": stored(1, 2*time.Hour), "seven_day": stored(0, 72*time.Hour)},
-			wantLine:    "account2: [5h: 1%] [7d: 0%]",
+			wantLine:    "Account B [2]: [5h: 1%] [7d: 0%]",
+		},
+		{
+			name: "EveryHubLetterMappedToTheNumberNamesTheAccount", machine: "account_numbers:\n  C: 2\n", registered: registeredOneTwo, account: "2",
+			input:       limits(`"five_hour":` + window(1, 2*time.Hour)),
+			wantWindows: map[string]usageWindow{"five_hour": stored(1, 2*time.Hour)}, wantLine: "Account B, C [2]: [5h: 1%]",
+		},
+		{
+			name: "OutsideEveryHubTheNumberNamesTheAccountAlone", outsideHub: true, registered: registeredOneTwo, account: "1",
+			input:       limits(`"five_hour":` + window(40, 2*time.Hour)),
+			wantWindows: map[string]usageWindow{"five_hour": stored(40, 2*time.Hour)}, wantLine: "Account [1]: [5h: 40%]",
 		},
 		{
 			name: "TheDefaultAccountShowsItsWindowAndWritesNoRecord", registered: registeredOneTwo, account: beamsetting.AccountLegacyDefault,
@@ -79,30 +93,33 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 			input:    limits(`"seven_day":` + window(12.5, 72*time.Hour)),
 			wantLine: "default: [7d: 12.5%]",
 		},
-		{name: "AReadingWithNoWindowShowsTheAccountAloneAndWritesNothing", registered: registeredOneTwo, account: "1", input: `{"model":{"id":"m"}}`, wantLine: "account1"},
+		{name: "AReadingWithNoWindowShowsTheAccountAloneAndWritesNothing", registered: registeredOneTwo, account: "1", input: `{"model":{"id":"m"}}`, wantLine: "Account A [1]"},
 		{name: "AnUnregisteredNumberIsRefusedAndWritesNothing", registered: registeredOneTwo, account: "3", input: limits(`"five_hour":` + window(1, time.Hour)), wantErr: true},
 		{name: "ANameIsRefusedAndWritesNothing", registered: registeredOneTwo, account: "work", input: limits(`"five_hour":` + window(1, time.Hour)), wantErr: true},
 		{
 			name: "APercentageOf101IsDroppedAndTheOtherWindowWritten", registered: registeredOneTwo, account: "1",
 			input:       limits(`"five_hour":`+window(101, 2*time.Hour), `"seven_day":`+window(10, 72*time.Hour)),
-			wantWindows: map[string]usageWindow{"seven_day": stored(10, 72*time.Hour)}, wantLine: "account1: [7d: 10%]",
+			wantWindows: map[string]usageWindow{"seven_day": stored(10, 72*time.Hour)}, wantLine: "Account A [1]: [7d: 10%]",
 		},
 		{
 			name: "AResetEightDaysAheadIsDroppedAndTheOtherWindowWritten", registered: registeredOneTwo, account: "1",
 			input:       limits(`"five_hour":`+window(40, 2*time.Hour), `"seven_day":`+window(10, 8*24*time.Hour)),
-			wantWindows: map[string]usageWindow{"five_hour": stored(40, 2*time.Hour)}, wantLine: "account1: [5h: 40%]",
+			wantWindows: map[string]usageWindow{"five_hour": stored(40, 2*time.Hour)}, wantLine: "Account A [1]: [5h: 40%]",
 		},
 		{
 			name: "TheStoredBlockedUntilSurvivesAWrite", registered: registeredOneTwo, account: "1", blocked: true,
 			input:       limits(`"five_hour":` + window(40, 2*time.Hour)),
-			wantWindows: map[string]usageWindow{"five_hour": stored(40, 2*time.Hour)}, wantLine: "account1: [5h: 40%]",
+			wantWindows: map[string]usageWindow{"five_hour": stored(40, 2*time.Hour)}, wantLine: "Account A [1]: [5h: 40%]",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine, _ := verbsEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
+			engine, _ := verbsEngine(t, tt.machine, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
+			if tt.outsideHub {
+				engine.dirs = configengine.Dirs{}
+			}
 			usageDir := machineDirOf(t, engine)
 			blockedUntil := now.Add(time.Hour)
 			if tt.blocked {

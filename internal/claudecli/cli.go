@@ -305,8 +305,10 @@ newest write of the session's transcripts. With --launch it then caches the line
 prints for a span shorter than the status line's refresh interval, and the status
 line command a launch sets prints that cached line without running lym until it
 falls due. A call on default records
-nothing and shows the reading. It prints the status bar's line, such as
-account2: [5h: 1%] [7d: 0%]. It refuses any other account and writes nothing, and
+nothing and shows the reading. It prints the status bar's line, the account named
+by the hub letters that map to it and its number, such as
+Account A [1]: [5h: 1%] [7d: 88%], or by its number alone outside every hub, such
+as Account [1]. It refuses any other account and writes nothing, and
 it never writes or clears a usage limit's block.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
