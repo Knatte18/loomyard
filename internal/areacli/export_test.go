@@ -15,6 +15,3 @@ func PlacedWindow(pid int, worktree, title, mode string) placedWindow {
 
 // EnvironmentWithoutHubPaths is environmentWithoutHubPaths, which filters the environment of the deploy command.
 var EnvironmentWithoutHubPaths = environmentWithoutHubPaths
-
-// RunSession is runSession, the body of the session verb.
-var RunSession = runSession

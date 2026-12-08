@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -29,7 +28,7 @@ func TestNarrowedSession(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(areaengine.SessionNarrowedEnv, tt.narrowedEnv)
+			t.Setenv(SessionNarrowedEnv, tt.narrowedEnv)
 			t.Setenv(agentname.StrandNameEnv, tt.strand)
 
 			slug, narrowed := NarrowedSession()

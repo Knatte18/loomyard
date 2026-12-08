@@ -63,8 +63,6 @@ type SuperviseConfig struct {
 	StateDir string
 	// AreaRoot is the area's temp root, under which the hub's tmux socket sits.
 	AreaRoot string
-	// Rules is the Landlock ruleset the launcher restricts itself with.
-	Rules []Rule
 	// Env is the area's environment, which the launcher and every process it starts hold.
 	Env []string
 	// Tmux is the absolute path of the tmux binary, taken from the area file or from PATH and never from hub config.
@@ -152,8 +150,6 @@ func (s *supervisor) handle(peer Peer, req Request) Answer {
 		return s.hibernate(peer, req)
 	case VerbDeploy:
 		return s.recordDeploy(peer, req)
-	case VerbRules:
-		return Answer{OK: true, Rules: s.cfg.Rules}
 	case VerbBeamStart:
 		return s.beamStart(peer, req)
 	default:
@@ -163,7 +159,7 @@ func (s *supervisor) handle(peer Peer, req Request) Answer {
 }
 
 // boot brings up the area's tmux server when none answers, and a worktree's session when the request names one.
-// It starts nothing for a server that answers, and never restricts a process itself: the launcher starts them all.
+// It starts nothing for a server that answers, and starts no process itself: the launcher starts them all.
 // A worktree must have the hub root as its canonical parent.
 // A caller inside the area can so only restart the server and boot a session of a worktree directly under the hub root.
 // A refusal names the way forward.

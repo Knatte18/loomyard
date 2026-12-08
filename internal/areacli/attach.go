@@ -1,5 +1,5 @@
 // attach.go attaches the operator's terminal to a session of an area hub.
-// It holds the waiting side outside the area and the hidden verb that restricts itself and becomes the tmux client.
+// It holds the waiting side outside the area and the hidden verb that enters its scope and becomes the tmux client.
 
 package areacli
 
@@ -59,7 +59,7 @@ type attachTarget struct {
 // It answers the tmux client's exit code once the client's scope holds no process.
 // It runs outside the area and reads no config or state of the hub.
 // The area's supervisor boots the server, the session and the watchdog when they are missing.
-// The client runs as a child under the area's restriction, with an environment built from an allow list.
+// The client runs as a child in an attach scope of the area, with an environment built from an allow list.
 // An error says why no client ran, or why the supervisor did not see the client's end; it names the way forward.
 func Attach(hubPath, canonicalCwd string) (exitCode int, err error) {
 	worktree, err := worktreeHolding(hubPath, canonicalCwd)
@@ -228,9 +228,8 @@ func attachClientCmd() *cobra.Command {
 	cmd = verb(&cobra.Command{
 		Use:   attachClientVerb,
 		Short: "become the tmux client of a session inside an area",
-		Long: `Moves itself into an attach scope its supervisor makes, restricts itself to the
-area's ruleset and becomes the tmux client of the session. ` + "`lym reed attach`" + ` starts
-it on its own terminal. A refusal is written to stderr, and no client runs.`,
+		Long: `Moves itself into an attach scope its supervisor makes and becomes the tmux
+client of the session. ` + "`lym reed attach`" + ` starts it on its own terminal. A refusal is written to stderr, and no client runs.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceInternal, func(_ context.Context, _ io.Writer, _ []string) int {
 		err := becomeAttachClient(target)
@@ -257,19 +256,12 @@ it on its own terminal. A refusal is written to stderr, and no client runs.`,
 	return cmd
 }
 
-// becomeAttachClient replaces this process with the tmux client of target, under the area's restriction.
+// becomeAttachClient replaces this process with the tmux client of target, in an attach scope of the area.
 // It returns only when no client runs, with the reason.
-// The order is the launcher's: the scope, the restriction, and only then tmux, its floor check included.
+// It enters the scope first, and only then runs tmux, its floor check included.
 func becomeAttachClient(target attachTarget) error {
 	answer, err := enterAttachScope(target.stateDir)
 	if err != nil {
-		return err
-	}
-	// The client's Landlock domain is a sibling of the server's, so the server's socket was not made in it.
-	rules := append(answer.Rules, areaengine.Rule{
-		Path: answer.TmuxSocketDir, Access: areaengine.AccessResolveUnix, Source: areaengine.SourceDerived, Dir: true,
-	})
-	if err := areaengine.Restrict(rules); err != nil {
 		return err
 	}
 	relative, err := filepath.Rel(target.hubPath, target.worktree)

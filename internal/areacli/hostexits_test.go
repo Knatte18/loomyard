@@ -12,11 +12,29 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// recordWait bounds the wait for a stand-in to record its arguments.
+const recordWait = time.Minute
+
+// eventually waits until done holds, and fails the test once recordWait is spent.
+func eventually(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(recordWait)
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited %s for %s", recordWait, what)
+		}
+		<-tick.C
+	}
+}
 
 // recordingProgram writes an executable at path that writes its arguments, one per line, to the file record.
 func recordingProgram(t *testing.T, path, record string) {

@@ -19,11 +19,10 @@ func TestWriteReport_ReadsBackUnchanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "report.json")
 	want := Report{
 		GeneratedAt: "2026-11-26T12:00:00Z",
-		Machine:     Machine{Hostname: "laptop", Cores: 16, TrapsPresent: true, LandlockABI: 11},
+		Machine:     Machine{Hostname: "laptop", Cores: 16, TrapsPresent: true},
 		Before:      Snapshot{Load1: ptr(2.93)},
-		Config: ProbeConfig{Dirs: []NamedDir{{Name: "zz", Path: "/tmp/zz-probe"}}, Starts: 200,
-			Landlock: true, LandlockRules: 23},
-		Skipped: []string{"start/lym_help: no lym on PATH and no -lym flag"},
+		Config:      ProbeConfig{Dirs: []NamedDir{{Name: "zz", Path: "/tmp/zz-probe"}}, Starts: 200},
+		Skipped:     []string{"start/lym_help: no lym on PATH and no -lym flag"},
 		Measurements: []Measurement{
 			{Name: "newbinary/zz/first_run_ms", Unit: unitMilliseconds, Value: 3012.5},
 		},
@@ -67,8 +66,6 @@ func TestRun_ExitCodes(t *testing.T) {
 		{"ProbeDirNameGivenTwice", []string{"probe", "-dir", "a=/x", "-dir", "a=/y"}, exitUsage,
 			`folder name "a" given twice`},
 		{"ProbeDirIsAccepted", []string{"probe", "-dir", "a=/x", "-starts", "0"}, exitUsage,
-			"every count must be at least 1"},
-		{"ProbeLandlockIsAccepted", []string{"probe", "-landlock", "-starts", "0"}, exitUsage,
 			"every count must be at least 1"},
 	}
 	for _, tt := range tests {

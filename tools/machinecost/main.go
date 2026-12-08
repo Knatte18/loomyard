@@ -26,23 +26,12 @@
 // The git workload runs under a config file of the probe's own.
 // It ignores the machine's global and system git config, so each machine runs the same git commands.
 //
-// probe -landlock takes every measurement under the restriction of a closed area.
-// The area is that of the hub whose worktree holds the working directory.
-// The restriction is the area's Landlock ruleset, then its seccomp filter.
-// The ruleset comes from the hub's area file, or from the file `lym area init` would write.
-// The probe applies it to its own process before the first measurement, so every process it starts inherits it.
-// Its temp folder moves into the area's temp root, the one temp folder the ruleset lets it write,
-// so each -dir folder and the -out file must lie under the hub or that root.
-// A report taken with -landlock compared with one taken without shows what the restriction costs.
-//
 // probe writes the JSON report to -out and prints the same figures as text.
 // The default report file is machinecost-<host>-<UTC time>.json in the current directory.
 // compare reads two reports and prints each measurement of both with the ratio of the second to the first.
 //
 // probe creates folders only inside each -dir folder and in its own temp folder under the lym temp root.
 // It deletes every one of them before it exits, also when an interrupt, SIGTERM or hangup ends the run early.
-// With -landlock it also creates the area's temp root when absent.
-// The probe's temp folder then lies under a lym temp root inside that area root, and the probe leaves both roots.
 // A process ended any other way, such as by SIGKILL, leaves the folders inside the -dir folders behind.
 package main
 
@@ -88,7 +77,7 @@ const (
 )
 
 const usageText = `usage:
-  machinecost probe [-landlock] [-dir name=path]... [-lym path] [-starts n] [-fileops n] [-binaries n] [-git-rounds n] [-out file]
+  machinecost probe [-dir name=path]... [-lym path] [-starts n] [-fileops n] [-binaries n] [-git-rounds n] [-out file]
   machinecost compare <base.json> <other.json>
 `
 
@@ -130,7 +119,6 @@ func runProbeCommand(args []string, stdout, stderr io.Writer) int {
 	binaries := flags.Int("binaries", defaultBinaries, "freshly linked programs per folder")
 	gitRounds := flags.Int("git-rounds", defaultGitRounds, "rounds of the git workload")
 	out := flags.String("out", "", "report file; defaults to "+fmt.Sprintf(reportNameFormat, "<host>", "<UTC time>"))
-	landlock := flags.Bool("landlock", false, "measure under the Landlock ruleset and seccomp filter of the hub's closed area")
 	if err := flags.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -157,15 +145,6 @@ func runProbeCommand(args []string, stdout, stderr io.Writer) int {
 		FileOps:   *fileOps,
 		Binaries:  *binaries,
 		GitRounds: *gitRounds,
-		Landlock:  *landlock,
-	}
-	if *landlock {
-		rules, err := restrictToArea(*lymBinary)
-		if err != nil {
-			fmt.Fprintf(stderr, "machinecost probe: %v\n", err)
-			return exitError
-		}
-		config.LandlockRules = rules
 	}
 
 	startedAt := time.Now()

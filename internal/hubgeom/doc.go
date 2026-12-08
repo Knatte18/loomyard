@@ -23,7 +23,8 @@
 // Inside that area the boot asks the area's supervisor for the server alone.
 // Outside it the boot refuses, since a server started there would run outside the area.
 // A hub runs in its area while its area file exists and its area.enabled is on.
-// The boot also refuses for a hub whose switch is on while it has no area file, naming `lym area init`.
+// The boot also refuses for a hub whose switch is on while it has no area file.
+// Each refusal names why no area starts: its confinement lives in tenter, which lym does not call yet.
 // A hub whose switch is off while it has an area file runs with no area, and ReedGeometry logs a warning naming the file.
 // The start of such a hub's dobby or creel daemon from outside the area is refused for the same reason:
 // DobbyStart's spawn refuses it, and RefuseSpawnOutsideArea is the check a daemon spawn runs.

@@ -34,7 +34,8 @@ type exemptInvocation struct {
 // exemptInvocations are the area group's verbs, the reed attach, help, the area switch's config and the beam start.
 // The area switch is exempt so that the area can be turned on or off while the hub is stopped.
 // ConfigAreaFromHost then sets it.
-// The beam start is exempt so that it starts the area and runs inside it, as BeamStartFromHost does.
+// The beam start is exempt so that it starts the area and runs inside it, as BeamStartFromHost does;
+// while the area's confinement waits on tenter, that start refuses.
 var exemptInvocations = []exemptInvocation{
 	{path: groupName},
 	{path: "reed attach"},
@@ -45,8 +46,6 @@ var exemptInvocations = []exemptInvocation{
 
 // The ways past the refusals.
 const (
-	hubServerWayForward = "way forward: from a host shell, run `lym s`, `lym beam start` or `lym reed attach`, which run inside the area; " +
-		"run any other verb in a pane that `lym reed attach` opens, after `lym area start` when the area is stopped"
 	goneFileWayForward = "way forward: run `lym area stop` in the hub from a host shell"
 	areaRootWayForward = "way forward: run it from a directory outside every area root"
 )
@@ -137,7 +136,7 @@ func GuardPath(path string) error {
 }
 
 // HubRefusal is the refusal of lym outside the area of the area hub at hubPath.
-// Its way forward is the hub's own server,
+// Its way forward is the confinement's refusal,
 // or a stop for a hub whose area file is gone or whose area.enabled is off while a process of its area runs.
 func HubRefusal(hubPath string) error {
 	configDir, err := lymConfigDir()
@@ -152,7 +151,7 @@ func HubRefusal(hubPath string) error {
 		return fmt.Errorf("area: a process of the area of %s still runs though its area file is gone or %s is off, so lym refuses over the hub from outside; %s",
 			hubPath, configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), goneFileWayForward)
 	}
-	return fmt.Errorf("area: %s is an area hub, over which lym refuses from outside its area; %s", hubPath, hubServerWayForward)
+	return fmt.Errorf("area: %s is an area hub, over which lym refuses from outside its area: %w", hubPath, areaengine.CheckConfinement())
 }
 
 // refuseOverAreaHub answers the refusal of the nearest area hub at or above canonicalPath not keyed insideKey.

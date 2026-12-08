@@ -46,7 +46,7 @@ const (
 )
 
 // File is the content of a hub's area file.
-// It holds the paths the area's ruleset grants beyond the ones lym derives, and the hub's deploy settings.
+// It holds the paths the area reaches beyond the ones lym derives, and the hub's deploy settings.
 // It has no key that turns the area off or widens it from inside.
 type File struct {
 	// Read lists the absolute paths the area may read.

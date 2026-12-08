@@ -6,7 +6,8 @@
 //   - `lym beam land <slug>` lands a beam into its parent;
 //   - `lym beam merge-parent <slug>` files a task that merges a beam's parent branch into it;
 //   - `lym beam start [slug] [--all]` brings up a beam's dobby and orch,
-//     and from a host shell over a hub whose area is on starts the area and runs inside it;
+//     and from a host shell over a hub whose area is on starts the area and runs inside it,
+//     a start that refuses while the area's confinement waits on tenter;
 //   - `lym beam stop [slug] [--all]` brings them down, and with `--all` the whole hub on this machine;
 //   - `lym beam status` shows every local dobby and orch;
 //   - the hidden `lym beam dobby` is the dobby process itself;

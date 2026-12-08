@@ -25,7 +25,7 @@ const stateDirMode = 0o700
 
 // Supervise runs the supervisor of one hub's area until no process of its tree is left, or until ctx ends.
 // It becomes the child subreaper, writes the supervisor record and listens on the supervisor socket.
-// It then starts the launcher with the area's environment and sends it the ruleset.
+// It then starts the launcher with the area's environment and sends it the hub root.
 // It brings up the tmux server and serves the verbs of handle.
 // It reaps every child and every orphan it adopts.
 // It so outlives the server for as long as any process of the tree lives.
@@ -49,7 +49,7 @@ func Supervise(ctx context.Context, cfg SuperviseConfig) error {
 	if err != nil {
 		return err
 	}
-	logRuleset(cfg)
+	logger.Info("area: the supervisor starts", "hub", cfg.HubKey)
 	launcher, launcherPID, err := startLauncher(cfg)
 	if err != nil {
 		_ = listener.Close()
@@ -118,16 +118,7 @@ func listenOnSupervisorSocket(stateDir string) (*net.UnixListener, error) {
 	return listener, nil
 }
 
-// logRuleset logs the kernel's Landlock ABI and every rule with its rights and source.
-func logRuleset(cfg SuperviseConfig) {
-	abi, err := LandlockABI()
-	logger.Info("area: the supervisor starts", "hub", cfg.HubKey, "landlock_abi", abi, "abi_err", err)
-	for _, rule := range cfg.Rules {
-		logger.Info("area: Landlock rule", "path", rule.Path, "rights", fmt.Sprintf("%#x", rule.Access), "source", rule.Source)
-	}
-}
-
-// startLauncher starts `lym area exec` as the supervisor's child over a socket pair, and sends it the ruleset.
+// startLauncher starts `lym area exec` as the supervisor's child over a socket pair, and sends it the hub root.
 // The launcher gets the socket pair's far end as file descriptor 3.
 // It gets the area's environment, never the supervisor's own.
 // The supervisor's reaping collects the launcher, so this does not wait on it.
@@ -155,11 +146,10 @@ func startLauncher(cfg SuperviseConfig) (*Launcher, int, error) {
 		_ = conn.Close()
 		return nil, 0, fmt.Errorf("area: start the launcher %s: %w", cfg.LymBinary, err)
 	}
-	encoder := json.NewEncoder(conn)
-	if err := errors.Join(encoder.Encode(cfg.Rules), encoder.Encode(cfg.HubRoot)); err != nil {
+	if err := json.NewEncoder(conn).Encode(cfg.HubRoot); err != nil {
 		_ = conn.Close()
 		_ = cmd.Process.Kill()
-		return nil, 0, fmt.Errorf("area: send the launcher its ruleset and hub root: %w", err)
+		return nil, 0, fmt.Errorf("area: send the launcher its hub root: %w", err)
 	}
 	return newLauncher(conn), cmd.Process.Pid, nil
 }

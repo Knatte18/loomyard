@@ -99,7 +99,7 @@ func awaitRelease() error {
 
 // supervise gathers the area of the hub at hubPath and runs its supervisor until no process of its tree is left.
 func supervise(ctx context.Context, hubPath string) error {
-	// The supervisor's log takes the ruleset it starts with.
+	// The supervisor's log takes every process it and its launcher start.
 	logger.SetVerbosity(1)
 	p, err := placesOf(hubPath)
 	if err != nil {
@@ -142,7 +142,6 @@ func supervise(ctx context.Context, hubPath string) error {
 		HubKey:   p.hubKey,
 		StateDir: p.stateDir,
 		AreaRoot: geom.AreaRoot,
-		Rules:    areaengine.Ruleset(geom, file),
 		Env: areaengine.Env(os.Environ(), areaengine.EnvRoots{
 			RunDirectory:     runDir,
 			AreaRoot:         geom.AreaRoot,
@@ -186,8 +185,8 @@ func execCmd() *cobra.Command {
 	cmd := verb(&cobra.Command{
 		Use:   execVerb + " --" + supervisorFlag + " <pid>",
 		Short: "run the launcher every process of an area descends from",
-		Long: `Restricts itself to the area's ruleset and starts the processes its supervisor
-asks for, over the socket pair the supervisor hands it, and refuses without it.`,
+		Long: `Starts the processes its supervisor asks for, over the socket pair the
+supervisor hands it, and refuses without it.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceInternal, func(_ context.Context, out io.Writer, _ []string) int {
 		conn, err := launcherSocket()

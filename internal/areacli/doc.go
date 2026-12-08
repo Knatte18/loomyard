@@ -11,19 +11,18 @@
 // init, show, start, stop and deploy run from a shell outside every area, and refuse inside one.
 // An area reaches neither the supervisor's state nor the user bus.
 //
+// The area's confinement lives in the tenter module, which lym does not call yet.
+// start therefore refuses every area once its checks pass, so no hub runs in an area with no fence.
+//
 // init writes a hub's area file once, and nothing else; it leaves the switch to `lym config`.
 // It refuses an area hub, a hub that already has an area file, and a hub that holds a local plugin marketplace.
 //
-// show prints the kernel's Landlock ABI, every rule of the hub's ruleset with its rights and source,
+// show prints every path grant of the hub's area as the machine resolves it, with its access names,
 // and each recorded hub whose creel socket lies outside the granted creel root.
-// It also prints the ruleset's contract, once for the hub's domain and once for a task worktree's narrowed session.
-// The session's contract comes from the session ruleset over paths built from the hub's layout.
-// show reads nothing in the hub for it.
-// Only such a read would tell the session's git directories and the area's run directory.
-// show names those two in angle brackets.
+// It also prints why no area starts.
 // It starts nothing.
 //
-// start checks the area file and the kernel, and asks a live supervisor to boot.
+// start checks the area file, and asks a live supervisor to boot.
 // It reads the hub's area config, whose grant list it resolves on the machine, with no symbolic link followed.
 // With a machine id grant it first writes this machine's id into the machine record on the host.
 // lym inside the area then only reads the record.
@@ -71,19 +70,6 @@
 // No hub config key applies to it, the window command included.
 // The hibernate function runs `systemctl hibernate` and nothing else.
 //
-// session runs the provider line a pane starts a session with, as its child, and answers its exit code.
-// Inside an area, a session the strand name the pane exports marks as a task worktree's narrows first.
-// A session whose role keeps the area's domain, such as the orch's or a role that starts strands, does not.
-// It gathers the pair, the Bolt checkout, their git directories and the area's temp directory.
-// Every session of the area shares that temp directory.
-// It asks the supervisor for the area's ruleset.
-// The session's processes carry a variable that makes a hub-wide daemon refuse to start from them.
-// It then nests the session's domain below the area's before the line runs.
-// A step that fails runs no line, so no session starts wider than its role allows.
-// Outside an area the line runs as it is, so a session recorded inside an area resumes after the area is turned off.
-// A strand launched before its hub's area was on, or by a binary without the verb, is stored without the wrap.
-// It resumes with the area's whole domain until it is launched afresh.
-//
 // git-credential is the git credential helper of an area, and runs only inside one.
 // It answers git's get for GitHub over HTTPS with the token in the area's token file, and answers nothing else.
 //
@@ -101,6 +87,7 @@
 //
 // BeamStartFromHost is `lym beam start` from a host shell over a hub whose area is on.
 // It starts the area as start does, reading nothing under the hub but the area switch.
+// While the area's confinement waits on tenter, that start refuses, and so does BeamStartFromHost.
 // It then has the supervisor start the beam start inside the area, in the worktree of the working directory.
 // It waits for that process to end, looking at most once a second.
 // It then relays the envelope the start left in its output file under the hub, and exits with its result.
@@ -113,11 +100,7 @@
 // It refuses a directory in no worktree of the hub, a hub whose area file is gone,
 // and a kernel that lets a process type into its terminal.
 // It has the supervisor boot the session, then runs the hidden attach-client as its child and waits.
-// attach-client enters an attach scope and restricts itself to the area.
-// Only then does it become the tmux client, with an environment built from an allow list.
+// attach-client enters an attach scope, and only then becomes the tmux client.
+// Its environment is built from an allow list.
 // Attach returns only once that scope holds no process, and ends the scope itself when the supervisor is gone.
-//
-// RestrictionToMeasure gathers the ruleset of the area of the working directory's hub, for a process measuring its cost.
-// A hub with no area file gets the ruleset of the file init would write, and that file is not written.
-// It writes only the area root and the lym temp root, and does not restrict the caller.
 package areacli

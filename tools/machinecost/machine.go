@@ -1,5 +1,5 @@
 // machine.go reads the machine descriptor and the load snapshots a report carries.
-// Its sources are /proc, /sys, the kernel's Landlock ABI and the tools' versions.
+// Its sources are /proc, /sys and the tools' versions.
 // A figure the machine does not expose, such as CPU pressure on an older kernel, is left absent.
 
 package main
@@ -12,8 +12,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-
-	"github.com/Knatte18/loomyard/internal/areaengine"
 )
 
 // Files the descriptor and the snapshots read.
@@ -44,8 +42,6 @@ type Machine struct {
 	GoVersion    string `json:"go_version"`
 	GitVersion   string `json:"git_version"`
 	TrapsPresent bool   `json:"traps_present"`
-	// LandlockABI is the kernel's Landlock ABI version, and 0 where Landlock is disabled or absent.
-	LandlockABI int `json:"landlock_abi"`
 }
 
 // Snapshot is the machine's load and CPU state at one instant; a nil field is one the machine does not expose.
@@ -87,10 +83,7 @@ func readMachine(tempDir string) (Machine, error) {
 	}
 	model, _ := parseCPUInfo(readOptionalFile(cpuinfoPath))
 	_, trapsErr := os.Stat(trapsPath)
-	// An error leaves the ABI at 0, which no kernel with Landlock reports.
-	landlockABI, _ := areaengine.LandlockABI()
 	return Machine{
-		LandlockABI:  landlockABI,
 		Hostname:     hostname,
 		CPUModel:     model,
 		Cores:        runtime.NumCPU(),

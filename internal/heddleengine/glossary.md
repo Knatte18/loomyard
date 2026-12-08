@@ -35,7 +35,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **landing queue**: the runs at Finalize waiting to land on one parent branch, which the parent lock's holder gates and lands as one batch. Never: merge queue, merge train.
 - **language row**: one language's entry in lym's shipped language table: its files, gate, farm and plan facts and the adapter kinds behind them. Never: scoper row, language profile.
 - **hub**: one repository's worktrees, Bolt checkout, board and agents on a machine.
-- **area**: a hub's closed area: one Landlock domain around its tmux server and every process under it, its supervisor outside. Never: jail, container.
+- **area**: a hub's closed area: one confinement around its tmux server and every process under it, its supervisor outside. Never: jail, container.
 - **orch**: the operator's delegate session, which talks with the operator, writes the board and parents runs.
 - **parent**: the session a run's agents ask and report to, the orch or a run above them.
 - **autonomy**: how far a worktree's or a task's lym and orch settle halts and run-level calls without the operator, at one of three levels, `off`, `halts` and `full`; "auto" is fine. Never: autopilot.

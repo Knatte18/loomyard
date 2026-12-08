@@ -19,7 +19,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -655,7 +654,7 @@ func TestHubDeps_ANarrowedSessionLeavesOtherTargetsToTheTick(t *testing.T) {
 	}
 	gitkit.Git(t, location.WorktreePath(), "add", "owed.txt")
 	gitkit.Git(t, location.WorktreePath(), "commit", "-m", "owed")
-	t.Setenv(areaengine.SessionNarrowedEnv, "1")
+	t.Setenv(hubgeom.SessionNarrowedEnv, "1")
 	t.Setenv(agentname.StrandNameEnv, "ly:other-pair:darn")
 
 	deps, _, err := HubDeps(location, "ly:other-pair:darn")

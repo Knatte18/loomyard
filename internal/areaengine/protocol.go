@@ -41,15 +41,13 @@ const (
 	VerbHibernate Verb = "hibernate"
 	// VerbDeploy asks the supervisor to record a landed commit as the pending deploy.
 	VerbDeploy Verb = "deploy"
-	// VerbRules asks for the area's Landlock ruleset, which a session narrows its own domain below.
-	VerbRules Verb = "rules"
 	// VerbBeamStart asks for a beam start in a worktree, run with no wait on it, its output in a file of its own.
 	VerbBeamStart Verb = "beam-start"
 )
 
 // servedVerbs is every Verb a request may carry.
 var servedVerbs = []Verb{
-	VerbBoot, VerbAttachScope, VerbCapMemory, VerbKillScope, VerbSlackRelay, VerbWindow, VerbHibernate, VerbDeploy, VerbRules, VerbBeamStart,
+	VerbBoot, VerbAttachScope, VerbCapMemory, VerbKillScope, VerbSlackRelay, VerbWindow, VerbHibernate, VerbDeploy, VerbBeamStart,
 }
 
 // BeamStartAll is the action of a beam start that starts the prime and every beam this machine owns.
@@ -97,8 +95,6 @@ type Answer struct {
 	Refusal string `json:"refusal,omitempty"`
 	// Cgroup is the cgroup path of the scope a request made.
 	Cgroup string `json:"cgroup,omitempty"`
-	// Rules is the area's Landlock ruleset, which an attach client restricts itself with and a session narrows below.
-	Rules []Rule `json:"rules,omitempty"`
 	// TmuxSocketDir is the directory of the hub's tmux socket, which an attach client connects in.
 	TmuxSocketDir string `json:"tmux_socket_dir,omitempty"`
 	// RelayStatus is the status of the area's Slack relay.
@@ -225,9 +221,8 @@ func writeAnswer(conn *net.UnixConn, answer Answer) {
 }
 
 // StartRequest asks the area's launcher to start one process as its child.
-// The launcher's socket pair carries the ruleset it restricts itself with as its first message, a JSON array of Rule.
-// Its second message is the hub root, a JSON string.
-// Every message after them is a StartRequest, answered by one StartAnswer.
+// The launcher's socket pair carries the hub root as its first message, a JSON string.
+// Every message after it is a StartRequest, answered by one StartAnswer.
 type StartRequest struct {
 	// Argv is the program to start and its arguments.
 	Argv []string `json:"argv"`

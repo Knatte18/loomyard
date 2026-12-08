@@ -1,4 +1,4 @@
-// geometry.go gathers from this machine what the area's pure ruleset and write checks are told about one hub.
+// geometry.go gathers from this machine what the area's pure write checks are told about one hub.
 
 package areacli
 
@@ -186,7 +186,7 @@ func hostTmuxDir() string {
 
 // hostGeometry gathers the geometry of the area of the hub at hubPath, a canonical path.
 // It takes the area file file and the area config cfg.
-// A path grant whose path does not exist gets no rule, and an ssh agent socket that SSH_AUTH_SOCK does not name is empty.
+// A path grant whose path does not exist is left out, and an ssh agent socket that SSH_AUTH_SOCK does not name is empty.
 // It creates the lym temp root and the machine-wide Claude account directory when absent, and nothing in the hub.
 func hostGeometry(hubPath string, file areaengine.File, cfg areaengine.Config) (areaengine.Geometry, error) {
 	m, err := gatherMachine()
@@ -215,7 +215,7 @@ func hostGeometryOf(hubPath string, file areaengine.File, cfg areaengine.Config,
 	if err != nil {
 		return areaengine.Geometry{}, err
 	}
-	// The directory takes a rule only while it exists, and a session's account reservation writes it from the first launch.
+	// A session's account reservation writes the directory from the first launch, so it exists before any area starts.
 	claudeAccountsDir := filepath.Join(p.userStateDir, lymdirs.ClaudeRegistryDirName)
 	if err := os.MkdirAll(claudeAccountsDir, 0o700); err != nil {
 		return areaengine.Geometry{}, fmt.Errorf("area: create the Claude account directory: %w; way forward: remove what stands at %s, or give it to the user", err, claudeAccountsDir)
@@ -261,8 +261,7 @@ func grantPlaces(hubPath string, p places, geom areaengine.Geometry) areaengine.
 // resolvePathGrants resolves the path grants of cfg on this machine, with places for their placeholders.
 // A path whose last element holds a `*` stands for every path it matches.
 // A path that does not exist gets no grant, so a default naming a file this machine lacks grants nothing.
-// A grant carries the path with every symbolic link resolved, which is what its rule covers,
-// so the write check judges a link's target.
+// A grant carries the path with every symbolic link resolved, so the write check judges a link's target.
 func resolvePathGrants(cfg areaengine.Config, places areaengine.GrantPlaces) ([]areaengine.PathGrant, error) {
 	var resolved []areaengine.PathGrant
 	for _, grant := range areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindPath) {
@@ -288,7 +287,7 @@ func resolvePathGrants(cfg areaengine.Config, places areaengine.GrantPlaces) ([]
 			resolved = append(resolved, areaengine.PathGrant{
 				Path:   target,
 				Named:  match,
-				Access: areaengine.GrantAccess(grant.Access),
+				Access: slices.Clone(grant.Access),
 				Dir:    info.IsDir(),
 				Device: isTerminalOrSink(target, info.Mode()),
 			})

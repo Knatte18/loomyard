@@ -85,7 +85,7 @@ var excludedModules = []scankit.Entry{
 	},
 	{
 		Key: "area",
-		Why: "start boots a Landlock-restricted supervisor and its scopes on the host and init writes the hub's area file, which no sandbox scenario may do; exercised by internal/areacli's own tests instead",
+		Why: "start boots a supervisor and its scopes on the host and init writes the hub's area file, which no sandbox scenario may do; exercised by internal/areacli's own tests instead",
 	},
 	{
 		Key: "slack",

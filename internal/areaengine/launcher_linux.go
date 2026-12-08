@@ -1,6 +1,6 @@
 //go:build linux
 
-// launcher_linux.go is the body of `lym area exec`: the one process that restricts itself and starts every area process.
+// launcher_linux.go is the body of `lym area exec`: the one process that starts every area process.
 
 package areaengine
 
@@ -20,14 +20,14 @@ import (
 // launcherOutputTail is how much of a failed process's output the launcher's answer carries.
 const launcherOutputTail = 2000
 
-// ServeLauncher restricts the calling process and starts the processes the supervisor asks for, over conn.
+// ServeLauncher starts the processes the supervisor asks for, over conn.
 // It refuses unless the peer of conn is both its parent and supervisorPID, so a launcher run by hand refuses;
 // way forward: `lym area start` from a host shell starts it.
-// It reads the ruleset and the hub root from conn and applies Restrict.
+// It reads the hub root from conn.
 // It then answers each StartRequest with a StartAnswer until conn closes.
 // A child starts with the launcher's own environment.
 // Its directory is the request's, under the hub root, entered with no symbolic link followed.
-// Every child is logged and reaped here, so each process of the area descends from the one restriction.
+// Every child is logged and reaped here, so each process of the area descends from the launcher.
 func ServeLauncher(conn *net.UnixConn, supervisorPID int) error {
 	peer, err := readPeer(conn)
 	if err != nil {
@@ -39,16 +39,9 @@ func ServeLauncher(conn *net.UnixConn, supervisorPID int) error {
 			peer.PID, os.Getppid(), supervisorPID, launcherStartWayForward)
 	}
 	decoder := json.NewDecoder(conn)
-	var rules []Rule
-	if err := decoder.Decode(&rules); err != nil {
-		return fmt.Errorf("area: read the launcher's ruleset: %w", err)
-	}
 	var hubRoot string
 	if err := decoder.Decode(&hubRoot); err != nil {
 		return fmt.Errorf("area: read the launcher's hub root: %w", err)
-	}
-	if err := Restrict(rules); err != nil {
-		return err
 	}
 	encoder := json.NewEncoder(conn)
 	for {

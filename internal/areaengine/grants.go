@@ -32,15 +32,22 @@ const (
 // grantKinds is every kind a grant may have.
 var grantKinds = []string{GrantKindPath, GrantKindShellRC, GrantKindMachineID, GrantKindPathFromExec, GrantKindEnvKeep}
 
-// The access names a path grant takes, each with the Landlock rights it grants.
-// Write grants every right but executing and connecting.
-var grantAccess = map[string]uint64{
-	"read":    accessRead,
-	"write":   HandledAccess &^ AccessResolveUnix &^ accessExecute,
-	"exec":    accessReadExec,
-	"ioctl":   accessIoctlDev,
-	"connect": AccessResolveUnix,
-}
+// The access names a path grant takes.
+const (
+	// grantRead reads files and lists directories at the path.
+	grantRead = "read"
+	// grantWrite writes files at the path, and does not execute them or connect to sockets there.
+	grantWrite = "write"
+	// grantExec reads and executes files at the path.
+	grantExec = "exec"
+	// grantIoctl sends device requests to a device at the path.
+	grantIoctl = "ioctl"
+	// grantConnect connects to unix sockets at the path.
+	grantConnect = "connect"
+)
+
+// grantAccessNames is every access name a path grant may hold, sorted.
+var grantAccessNames = []string{grantConnect, grantExec, grantIoctl, grantRead, grantWrite}
 
 // The placeholders that may open a path grant's path, each standing for a directory the start resolves.
 const (
@@ -97,14 +104,14 @@ type GrantPlaces struct {
 	CreelRoot string
 }
 
-// PathGrant is a path grant resolved on the machine: one existing path and the Landlock rights it takes.
+// PathGrant is a path grant resolved on the machine: one existing path and the access names it takes.
 type PathGrant struct {
 	// Path is the absolute path the grant covers, every symbolic link resolved.
 	Path string
 	// Named is the absolute path as the grant names it, which may pass through a link.
 	Named string
-	// Access is the mask of Landlock ABI 9 filesystem rights the grant gives.
-	Access uint64
+	// Access lists the access names the grant gives.
+	Access []string
 	// Dir reports whether Path is a directory.
 	Dir bool
 	// Device reports whether Path is a terminal or sink device, which a write grant may cover though it lies under /dev.
@@ -113,12 +120,12 @@ type PathGrant struct {
 
 // Writes reports whether the grant lets a process write files at its path.
 func (grant PathGrant) Writes() bool {
-	return grant.Access&accessWriteFile != 0
+	return slices.Contains(grant.Access, grantWrite)
 }
 
 // Executes reports whether the grant lets a process execute files at its path.
 func (grant PathGrant) Executes() bool {
-	return grant.Access&accessExecute != 0
+	return slices.Contains(grant.Access, grantExec)
 }
 
 // checkGrant refuses a grant of an unknown kind.
@@ -129,11 +136,11 @@ func checkGrant(grant Grant) error {
 	switch grant.Kind {
 	case GrantKindPath:
 		if len(grant.Access) == 0 {
-			return fmt.Errorf("names no access; must hold some of %s", slices.Sorted(maps.Keys(grantAccess)))
+			return fmt.Errorf("names no access; must hold some of %s", grantAccessNames)
 		}
 		for _, access := range grant.Access {
-			if _, known := grantAccess[access]; !known {
-				return fmt.Errorf("names the access %q; must be one of %s", access, slices.Sorted(maps.Keys(grantAccess)))
+			if !slices.Contains(grantAccessNames, access) {
+				return fmt.Errorf("names the access %q; must be one of %s", access, grantAccessNames)
 			}
 		}
 		return checkGrantPath(grant.Path)
@@ -182,15 +189,6 @@ func ExpandGrantPath(path string, places GrantPlaces) (string, error) {
 	return filepath.Clean(expanded), nil
 }
 
-// GrantAccess answers the Landlock rights the access names grant together.
-func GrantAccess(names []string) uint64 {
-	var access uint64
-	for _, name := range names {
-		access |= grantAccess[name]
-	}
-	return access
-}
-
 // GrantsOf answers the grants of grants whose kind is kind, in the order of their names.
 func GrantsOf(grants map[string]Grant, kind string) []Grant {
 	var found []Grant
@@ -205,11 +203,11 @@ func GrantsOf(grants map[string]Grant, kind string) []Grant {
 // AreaWriteDirs answers the expanded path of each write grant of grants that lies in areaDir, the hub's area directory.
 // It answers them in the order of the grants' names.
 // It leaves out a path whose last element holds a pattern, since that names files.
-// The area's start creates each, so the grant takes a rule from the first start on.
+// The area's start creates each, so the grant's path exists from the first start on.
 func AreaWriteDirs(grants map[string]Grant, areaDir string) []string {
 	var dirs []string
 	for _, grant := range GrantsOf(grants, GrantKindPath) {
-		if GrantAccess(grant.Access)&accessWriteFile == 0 {
+		if !slices.Contains(grant.Access, grantWrite) {
 			continue
 		}
 		path, err := ExpandGrantPath(grant.Path, GrantPlaces{AreaDir: areaDir})

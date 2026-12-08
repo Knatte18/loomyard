@@ -1,5 +1,6 @@
-// ruleset.go is the pure core of an area's Landlock ruleset: the paths it grants with which rights,
-// and the write grants and hubs the start refuses because a write grant would reach a host input.
+// startchecks.go is the pure core of the checks an area's start passes:
+// the geometry lym derives for a hub's area, the write grants it refuses because they would reach a host input,
+// and the hubs it refuses because they hold a local plugin marketplace.
 
 package areaengine
 
@@ -11,56 +12,8 @@ import (
 	"strings"
 )
 
-// The Landlock ABI 9 filesystem rights, with the kernel header's bit for each.
-const (
-	accessExecute    uint64 = 1 << 0
-	accessWriteFile  uint64 = 1 << 1
-	accessReadFile   uint64 = 1 << 2
-	accessReadDir    uint64 = 1 << 3
-	accessRemoveFile uint64 = 1 << 5
-	accessMakeSocket uint64 = 1 << 9
-	accessIoctlDev   uint64 = 1 << 15
-
-	// AccessResolveUnix is LANDLOCK_ACCESS_FS_RESOLVE_UNIX, the right to connect to a unix socket file.
-	// golang.org/x/sys defines no constant for it, so it carries the kernel header's value.
-	AccessResolveUnix uint64 = 1 << 16
-
-	// HandledAccess is every filesystem right Landlock ABI 9 defines, AccessResolveUnix included.
-	// The ruleset handles no right of a later ABI, so an area behaves the same on every kernel from ABI 9.
-	HandledAccess uint64 = 1<<17 - 1
-
-	// accessDirectoryOnly is every right that Landlock refuses on a rule whose path is not a directory.
-	accessDirectoryOnly uint64 = (1<<14 - 1) &^ (accessExecute | accessWriteFile | accessReadFile)
-
-	accessRead      = accessReadFile | accessReadDir
-	accessReadExec  = accessRead | accessExecute
-	accessReadWrite = accessRead | accessWriteFile | accessIoctlDev
-)
-
-// The sources of a Rule: lym's geometry, a row of the area file, or a grant of the area config.
-const (
-	// SourceDerived marks a rule lym derives from its own geometry.
-	SourceDerived = "derived"
-	// SourceFile marks a rule that a row of the area file adds.
-	SourceFile = "file"
-	// SourceConfig marks a rule that a path grant of the area config adds.
-	SourceConfig = "config"
-)
-
-// Rule is one Landlock path rule of an area's ruleset.
-type Rule struct {
-	// Path is the absolute path the rule covers.
-	Path string
-	// Access is the mask of Landlock ABI 9 filesystem rights the rule grants.
-	Access uint64
-	// Source is SourceDerived, SourceFile or SourceConfig.
-	Source string
-	// Dir reports whether Path is a directory, and not a single file.
-	Dir bool
-}
-
 // Geometry carries the paths lym derives for one hub's area, each told by the caller that gathered them.
-// A path left empty names something that does not exist on this machine, and gets no rule.
+// A path left empty names something that does not exist on this machine.
 type Geometry struct {
 	// HubRoot is the hub's root directory.
 	HubRoot string
@@ -99,84 +52,14 @@ type Geometry struct {
 	HostInputs []string
 }
 
-// systemReadDirs are the directories every area may read.
-var systemReadDirs = []string{"/proc", "/sys", "/dev", "/run"}
-
-// Ruleset answers the Landlock path rules of the area of geom and file, in a fixed order.
-// Only four kinds of rule carry AccessResolveUnix:
-// the supervisor's socket, the ssh agent's socket, each connect row and each path grant that names connect.
-// Nothing derived grants write on /tmp, $HOME, ~/.config or the host's Go caches.
-func Ruleset(geom Geometry, file File) []Rule {
-	builder := rulesBuilder{files: geom.Files}
-	for _, dir := range systemReadDirs {
-		builder.add(dir, accessRead, SourceDerived, true)
-	}
-	builder.add(geom.HubDir, accessRead, SourceDerived, true)
-	builder.add(geom.TokenDir, accessRead, SourceDerived, true)
-	builder.add(geom.SlackDir, accessRead, SourceDerived, true)
-	for _, path := range file.Read {
-		builder.addFileRow(path, accessRead)
-	}
-	for _, path := range file.Exec {
-		builder.addFileRow(path, accessReadExec)
-	}
-
-	writable := HandledAccess &^ AccessResolveUnix
-	builder.add(geom.HubRoot, writable, SourceDerived, true)
-	builder.add(geom.AreaRoot, writable, SourceDerived, true)
-	builder.add(geom.GoBuildCache, writable, SourceDerived, true)
-	builder.add(geom.GoModCache, writable, SourceDerived, true)
-	builder.add(geom.ClaudeAccountsDir, writable, SourceDerived, true)
-	for _, path := range file.Write {
-		builder.addFileRow(path, writable)
-	}
-	builder.add(geom.HubCreelDir, accessMakeSocket|accessRemoveFile, SourceDerived, true)
-	builder.add("/dev/null", accessReadWrite, SourceDerived, false)
-	builder.add("/dev/pts", accessReadWrite, SourceDerived, true)
-	builder.add("/dev/ptmx", accessWriteFile|accessIoctlDev, SourceDerived, false)
-
-	builder.add(geom.SupervisorSocket, AccessResolveUnix, SourceDerived, false)
-	builder.add(geom.SSHAgentSocket, AccessResolveUnix, SourceDerived, false)
-	for _, path := range file.Connect {
-		builder.addFileRow(path, AccessResolveUnix)
-	}
-	for _, grant := range geom.Grants {
-		builder.add(grant.Path, grant.Access, SourceConfig, grant.Dir)
-	}
-	return builder.rules
-}
-
-// rulesBuilder collects the rules of a ruleset.
-type rulesBuilder struct {
-	files []string
-	rules []Rule
-}
-
-// add appends a rule for path, and none for an empty path.
-// A rule on a single file loses the rights Landlock refuses on a path that is not a directory.
-func (b *rulesBuilder) add(path string, access uint64, source string, dir bool) {
-	if path == "" {
-		return
-	}
-	if !dir {
-		access &^= accessDirectoryOnly
-	}
-	b.rules = append(b.rules, Rule{Path: path, Access: access, Source: source, Dir: dir})
-}
-
-// addFileRow appends a rule for a row of the area file, a directory unless the geometry lists it as a file.
-func (b *rulesBuilder) addFileRow(path string, access uint64) {
-	b.add(path, access, SourceFile, !slices.Contains(b.files, path))
-}
-
 // CheckWrites refuses a write grant that lies on, under or above a host input, or on or above $HOME.
 // The write grants are the file's write rows, the config's path grants that write on no terminal or sink device,
 // and the derived ones: the hub root, the area root, the area's Go caches.
 // The hub's own creel socket directory is an exception: it sits in the host's lym temp root by design.
 // So is lym's machine-wide Claude account directory, which sits in lym's state.
 // lym on the host reads its records as data and runs nothing from them.
-// So are the grants on /dev/null, /dev/pts and /dev/ptmx, and a config grant the geometry marks as such a device:
-// each names a terminal or a sink, no file a program outside the area reads.
+// So is a config grant the geometry marks as a terminal or sink device.
+// Such a device names no file a program outside the area reads.
 // The error names the grant, the input it meets and the way forward.
 func CheckWrites(geom Geometry, file File) error {
 	grants := []string{geom.HubRoot, geom.AreaRoot, geom.GoBuildCache, geom.GoModCache}

@@ -59,7 +59,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", run.state.SessionID, warning)
 	}
 	startupEventsOffset := eventsSize(run.state.EventsPath)
-	launch, err := prepareSessionLaunch(run.engine, run.runDir, spec, runner.cfg)
+	launch, err := run.engine.Prepare(run.runDir, spec, runner.cfg)
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)
 	}

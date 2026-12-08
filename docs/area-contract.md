@@ -2,41 +2,35 @@
 
 lym runs coding agents, and every process they start, on one machine.
 A hub is the folder that holds one project's checkouts and lym's records for it.
-A hub's closed area is a Linux kernel boundary around everything lym runs for that hub:
-one Landlock ruleset, applied before the first process starts, that every later process inherits and none can widen.
-This page states what a process inside that boundary may do, for a reader who has never used lym.
+A hub's closed area is a Linux kernel boundary around everything lym runs for that hub,
+applied before the first process starts, which every later process inherits and none can widen.
+The confinement that builds and applies that boundary lives in tenter, a Go module of its own.
+lym does not call tenter yet, so `lym area start` refuses, and so does a hub start while `area.enabled` is on:
+no hub runs in an area until lym hands its area to tenter.
+This page states what lym itself holds of an area: what the area is to be granted, and the ways out its supervisor offers.
 
-The exact lists for one hub on one machine come from one command, run from a shell outside the area:
+The lists for one hub on one machine come from one command, run from a shell outside the area:
 
 ```sh
 lym area show
-lym area show --task <worktree>
 ```
 
-Its `contract` field is computed by the same code that builds the area's ruleset, never kept by hand beside it.
+It prints every path grant as the machine resolves it, with its access names,
+each recorded hub whose message socket lies outside the granted folder of message sockets,
+and, under `confinement`, why no area starts.
 It comes from the area file and the machine as they stand when the command runs.
-A running area keeps the ruleset it started with until it is stopped and started again.
-`contract.hub` is the hub's whole domain, and `contract.session` the narrower domain of one task's session.
 
-## Inside: the folders
+## What the area is granted
 
-A process inside touches a path only when the contract lists it, or a folder above it.
-The contract puts each path in one list, by the widest thing it allows:
+lym derives some grants from its own layout:
+the hub folder, the area's own temp folder and Go caches,
+lym's machine-wide Claude account folder, `claude-accounts` in lym's per-user state folder,
+where every agent session's launch reserves its account,
+and the ssh agent's socket, when the shell that starts the area names one in `SSH_AUTH_SOCK`.
+Every other grant outside the hub comes from the area's grant list, below, or from the area file.
+The hub's owner adds paths through the area file's `read`, `write`, `exec` and `connect` rows.
 
-- **read** — read files and list folders, nothing more.
-  The system's `/proc`, `/sys`, `/dev` and `/run`, the user's git configuration,
-  the user's `~/.ssh/config`, `~/.ssh/known_hosts` and public keys, so ssh can check an origin's host key,
-  and the few lym records outside the hub the area needs.
-  No grant covers a private ssh key.
-- **execute** — read and run programs, never change them.
-- **write** — change files.
-  The hub folder, the area's own temp folder and Go caches, and the terminals a session draws in, `/dev/tty` among them.
-  Also lym's machine-wide Claude account folder, `claude-accounts` in lym's per-user state folder,
-  where every agent session's launch reserves its account.
-- **sockets** — make its own socket in one folder, where other hubs reach this hub's messages.
-
-Nothing grants write on the home folder, `~/.config`, `/tmp` or the user's own Go caches.
-The area refuses to start when a write grant would cover the whole home folder, being the home folder itself or a folder above it,
+The start refuses when a write grant would cover the whole home folder, being the home folder itself or a folder above it,
 or any file outside the hub that a program outside the area reads or runs.
 The Claude account folder is the one exception:
 lym outside the area reads its records to pick an account, and runs nothing from them.
@@ -55,12 +49,6 @@ zsh still reads `~/.zshenv` and fish its `config.fish` there.
 The area's rc file sets a prompt that opens with `(area)`, keeps the shell's history in the hub's area folder,
 and sets the area's `PATH`.
 
-lym derives the grants of the hub folder, the Claude account folder and the ssh agent's socket from its own layout.
-Every other grant outside the hub comes from the area's grant list, below, or from the area file.
-
-The hub's owner adds paths beyond these through the area file's `read`, `write`, `exec` and `connect` rows,
-and the contract lists them with the rest.
-
 ### The grant list
 
 What the area reaches outside the hub beyond lym's own layout is a list:
@@ -75,12 +63,11 @@ A grant has a `kind`:
 - `path` gives its `access`, some of `read`, `write`, `exec`, `ioctl` and `connect`, on its `path`.
   The path is absolute, or opens with `~` for the home folder, `{area}` for the hub's area folder,
   `{lym_config}` for lym's per-user config folder, or `{creel_root}` for the folder of every hub's message socket.
-  A `*` in its last element matches files, and a path that does not exist on the machine gets no rule.
-  The start creates the folder of a write grant in `{area}` first, so that grant always gets its rule.
+  A `*` in its last element matches files, and a path that does not exist on the machine is left out.
+  The start creates the folder of a write grant in `{area}` first, so that grant always resolves.
 - `shell_rc` starts an area shell from the area's own rc file, with its `prompt` and its `history` file.
 - `machine_id` has the start write this machine's id on the host, so lym inside only reads the machine record.
 - `path_from_exec` builds the area's `PATH` from the host's folders that lie within an execute grant or hold one.
-  A lookup in a folder that only holds one may find a program the area cannot run beside the one it may.
   When no folder is left, `PATH` is `/dev/null`, so a lookup finds nothing.
 - `env_keep` keeps the `LYM_` variables it `names` from the shell that starts the area; the area keeps no other.
 
@@ -91,6 +78,7 @@ They grant write on `{area}/claude-state`, where an agent session's Claude Code 
 They also start the area shell from the area's rc file, have the start write the machine id, build `PATH`,
 and keep `LYM_LOG_LEVEL` and `LYM_TRACE`.
 Any other `LYM_` variable, `LYM_REED_TMUX_CONF` among them, reaches the area only through an `env_keep` grant the hub adds.
+No grant covers a private ssh key.
 
 A hub adds a grant with an entry like this one in its `area.yaml`:
 
@@ -105,29 +93,14 @@ grants:
 A path grant covers what its path resolves to, every symbolic link followed.
 A write grant passes the same check as an area file's write row;
 one on `/dev/tty`, `/dev/ptmx`, `/dev/null` or a terminal under `/dev/pts` is no write on a host input.
-Agents inside the area write the hub's config, so a grant they add takes effect at the operator's next start;
-`lym area show` lists every grant with the source `config` before that start.
-
-### Per session
-
-An agent working on one task gets a narrower domain, nested below the hub's.
-Inside the hub it writes only:
-
-- its own worktree and the records worktree beside it;
-- the Bolt checkout, which holds the hub's shared configuration and records;
-- the git folders of those checkouts' repositories;
-- a temp folder that every session of the area shares.
-
-It keeps every grant the hub's domain has outside the hub.
-It cannot reach another task's worktree, and cannot start a terminal pane, whose process would run outside its narrower domain.
-A session of the project's main checkout, and of a few roles that act across tasks, keeps the hub's whole domain;
-`contract.session.hub_wide_roles` names those roles.
+Agents inside the area write the hub's config, so a grant they add takes effect at the operator's next start.
 
 ### First boot
 
+This walk applies once an area can start, which waits on lym calling tenter.
 The area's own Claude folders start empty: no login, and no record of Claude's first-run setup.
 lym marks that setup done in a folder when a session first launches on its account, so no session opens on Claude's theme picker.
-Logging in is the operator's one step, since no grant reaches the logins in the user's own Claude folders.
+Logging in is the operator's one step, since the area's own Claude folders hold none of the user's logins.
 A launch on an account whose area folder holds no login is refused, naming the account and this step:
 
 1. With the area started, run `lym reed attach` from a shell outside the area, in a worktree of the hub.
@@ -139,31 +112,14 @@ A session that still meets Claude's first-run or login screen ends at once, and 
 
 ## Outside: the exits
 
-A process inside reaches the rest of the machine in four ways, and no other:
+A supervisor process runs outside the area and answers a fixed set of requests over one socket.
+Each request does one named thing, such as opening a terminal window on a worktree, hibernating the machine
+or recording a landed commit for the operator to deploy, and none takes a command line from inside.
+When the area starts from a shell whose `SSH_AUTH_SOCK` names the ssh agent's socket,
+the processes inside carry the same `SSH_AUTH_SOCK`,
+so git pushes to an ssh origin through the agent, which signs without handing over a key.
 
-- **Host exits.**
-  A supervisor process runs outside the area and answers a fixed set of requests over one socket.
-  Each request does one named thing, such as opening a terminal window on a worktree or hibernating the machine,
-  and none takes a command line from inside.
-  `contract.hub.outside.host_exits` lists each request with what it does.
-- **Sockets.**
-  A process connects only to the unix sockets the contract lists under `connect`:
-  the supervisor's socket, the folder of lym's message sockets, and any socket the area file adds.
-  When the area starts from a shell whose `SSH_AUTH_SOCK` names the ssh agent's socket, the contract lists that socket too,
-  and the processes inside carry the same `SSH_AUTH_SOCK`,
-  so git pushes to an ssh origin through the agent, which signs without handing over a key.
-  A task's session may also connect in the hub's farm folder, once that folder exists;
-  its contract names the folder whether or not it exists.
-- **Network.**
-  The network stays open.
-  The ruleset governs files and sockets on this machine, not the network,
-  so a process inside reaches every host and port the machine reaches.
-- **Signals.**
-  A process inside signals no process outside its own domain,
-  and connects to no abstract unix socket outside it.
+## What lym leaves to tenter
 
-## What the contract does not cover
-
-The contract is the kernel's file and socket boundary.
-It says nothing of what a process inside sends over the open network,
-and nothing of programs outside the area that read what the agents write inside the hub.
+Which of these grants the kernel enforces, and how, is tenter's:
+the file and socket rules, what a process inside may signal, and its reach over the network.

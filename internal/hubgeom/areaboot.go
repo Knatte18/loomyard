@@ -34,7 +34,7 @@ func areaBoot(hubPath string) (func() error, error) {
 		hubKey := areaengine.HubKey(hubPath)
 		return func() error { return bootThroughSupervisor(hubKey) }, nil
 	case outside:
-		return refuseBootOutsideArea, nil
+		return func() error { return refuseBootOutsideArea(hubPath) }, nil
 	case runtime.GOOS != "linux":
 		return nil, nil
 	}
@@ -92,24 +92,28 @@ func RefuseSpawnOutsideArea(hubPath string) error {
 	case inside || runtime.GOOS != "linux":
 		return nil
 	case outside:
-		return fmt.Errorf("hubgeom: the hub at %s runs in an area, so no dobby or creel daemon starts for it outside the area; "+
-			"way forward: start them from a pane of the hub's server", hubPath)
+		return fmt.Errorf("hubgeom: the hub at %s runs in an area, so no dobby or creel daemon starts for it outside the area: %w",
+			hubPath, outsideAreaCause(hubPath))
 	}
 	enabled, err := areaengine.Enabled(hubPath)
 	if err != nil || !enabled {
 		return err
 	}
-	return fmt.Errorf("hubgeom: %s is on but the hub at %s has no area file, so no dobby or creel daemon starts for it outside an area; "+
-		"way forward: run `lym area init`, then `lym beam start`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
-		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), hubPath, areaengine.ConfigModule, areaengine.EnabledKey)
+	return fmt.Errorf("hubgeom: %s is on for the hub at %s, so no dobby or creel daemon starts for it outside an area: %w",
+		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), hubPath, areaengine.CheckConfinement())
 }
+
+// SessionNarrowedEnv is the environment key every process of an area session narrowed to one pair carries.
+// Its value is "1".
+// A process that must start a hub-wide service reads it and refuses, since the service would inherit the narrowed domain.
+const SessionNarrowedEnv = "LYM_AREA_NARROWED"
 
 // NarrowedSession reports whether this process belongs to an area session narrowed to one task pair.
 // Every process such a session starts inherits its domain.
 // That domain reaches neither the hub's other pairs nor its tmux socket.
 // It answers the slug of the pair, read from the session's strand name, empty when that name does not parse.
 func NarrowedSession() (slug string, narrowed bool) {
-	if os.Getenv(areaengine.SessionNarrowedEnv) == "" {
+	if os.Getenv(SessionNarrowedEnv) == "" {
 		return "", false
 	}
 	name, err := agentname.Parse(os.Getenv(agentname.StrandNameEnv))
@@ -161,18 +165,40 @@ func areaStanding(judge *areaengine.AreaJudge, hubPath string) (inside, outside 
 	return false, isAreaHub, nil
 }
 
-// refuseBootOutsideArea is the server boot of an area hub as a process outside the area is told it.
-func refuseBootOutsideArea() error {
-	return errors.New("reed: the hub runs in an area, so no tmux server starts for it outside the area; " +
-		"way forward: run `lym beam start`, then `lym reed attach`, from a host shell")
+// refuseBootOutsideArea is the server boot of the area hub at hubPath as a process outside the area is told it.
+func refuseBootOutsideArea(hubPath string) error {
+	return fmt.Errorf("reed: the hub runs in an area, so no tmux server starts for it outside the area: %w", outsideAreaCause(hubPath))
+}
+
+// outsideAreaCause answers why the area hub at hubPath refuses a start from outside its area.
+// While the hub's area file exists and its area.enabled is on, the cause is the confinement's refusal.
+// Otherwise a process of the area still runs, so turning the area off changes nothing and the cause names the stop.
+// It answers the failure to read the hub's area switch when that read fails.
+func outsideAreaCause(hubPath string) error {
+	configDir, ok, err := standalonestate.AbsoluteUserConfigDir()
+	if err != nil {
+		return fmt.Errorf("hubgeom: the user's lym config directory does not resolve: %w; way forward: set that variable to an absolute path", err)
+	}
+	if !ok {
+		return errors.New("hubgeom: the user's lym config directory does not resolve; way forward: set HOME or XDG_CONFIG_HOME")
+	}
+	on, err := areaengine.AreaOn(configDir, hubPath)
+	if err != nil {
+		return err
+	}
+	if on {
+		return areaengine.CheckConfinement()
+	}
+	return fmt.Errorf("a process of the area of %s still runs though its area file is gone or %s is off; "+
+		"way forward: run `lym area stop` in the hub from a host shell",
+		hubPath, configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey))
 }
 
 // refuseBootWithoutAreaFile is the server boot of a hub whose area.enabled is on while it has no area file.
-// The hub asks for an area it cannot have yet, so it starts neither inside one nor outside.
+// The hub asks for an area it cannot have, so it starts neither inside one nor outside.
 func refuseBootWithoutAreaFile() error {
-	return fmt.Errorf("reed: %s is on but the hub has no area file, so no tmux server starts for it outside an area; "+
-		"way forward: run `lym area init`, then `lym beam start` and `lym reed attach`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
-		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), areaengine.ConfigModule, areaengine.EnabledKey)
+	return fmt.Errorf("reed: %s is on, so no tmux server starts for the hub outside an area: %w",
+		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), areaengine.CheckConfinement())
 }
 
 // bootThroughSupervisor asks the supervisor of the area keyed hubKey to start the area's tmux server, and no session.

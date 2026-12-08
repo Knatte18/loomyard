@@ -70,7 +70,7 @@ func TestAreaHubRefusal(t *testing.T) {
 			t.Errorf("lym %v changed the hub: %v, was %v", args, after, before)
 		}
 	}
-	const hubWayForward = "from a host shell, run `lym s`, `lym beam start` or `lym reed attach`, which run inside the area"
+	const hubWayForward = "confinement lives in tenter"
 	prime := area.PrimeWorktree()
 
 	t.Run("AVerbInTheHubRefusesAndWritesNothing", func(t *testing.T) {

@@ -717,7 +717,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		return nil, Result{}, fmt.Errorf("shuttle: start run: %w", err)
 	}
 
-	launch, err := prepareSessionLaunch(engine, runDir, spec, r.cfg)
+	launch, err := engine.Prepare(runDir, spec, r.cfg)
 	if err != nil {
 		_ = os.RemoveAll(runDir)
 		return nil, Result{}, fmt.Errorf("shuttle: prepare run: %w", err)

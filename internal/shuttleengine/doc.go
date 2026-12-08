@@ -194,12 +194,6 @@
 // A gated run's strand carries none, since its outputs existing does not mean its gate passed.
 // An opened session and a run whose Spec sets EndsWithSession carry the exit marker their pane line writes.
 //
-// # Sessions inside a closed area
-//
-// Inside a closed area every launch, relaunch and opened session runs its provider lines through the area's session verb.
-// That verb narrows a task worktree's session to its pair before the provider starts, whichever engine runs it.
-// Outside an area the lines are typed as the engine prepared them.
-//
 // # Skill loading
 //
 // Spec.Skills names provider-neutral skills.

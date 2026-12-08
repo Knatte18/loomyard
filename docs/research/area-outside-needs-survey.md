@@ -40,8 +40,8 @@ It changes no production code.
 
 ### The walk
 
-The walk is `TestAreaSurveyWalk`, in
-[`internal/areacli/survey_linux_test.go`](../../internal/areacli/survey_linux_test.go).
+The walk is `TestAreaSurveyWalk`, in `internal/areacli/survey_linux_test.go` at the study's commit;
+the repository holds it no longer, since the area's confinement moved to tenter.
 It builds a hub from the test fixtures, turns its area on, and starts the area under `strace -f`,
 which then follows every process the supervisor starts, inside the area and outside it.
 It then drives the steps below in the order an operator meets them.

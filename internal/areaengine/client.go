@@ -115,16 +115,6 @@ func (c *Client) Close() error {
 	return c.conn.Close()
 }
 
-// HubRulesFromInside asks the supervisor of the area keyed hubKey for the area's Landlock ruleset.
-// It runs inside that area.
-func HubRulesFromInside(hubKey string) ([]Rule, error) {
-	answer, err := callFromInside(hubKey, Request{Verb: VerbRules})
-	if err != nil {
-		return nil, err
-	}
-	return answer.Rules, nil
-}
-
 // callFromInside sends req to the supervisor of the area keyed hubKey over a connection of its own.
 // It answers the supervisor's answer, and fails on a refusal.
 func callFromInside(hubKey string, req Request) (Answer, error) {

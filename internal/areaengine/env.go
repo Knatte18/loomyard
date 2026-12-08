@@ -19,7 +19,7 @@ import (
 const AreaDirEnv = "LYM_AREA_DIR"
 
 // SSHAgentSocketEnv names the variable that tells ssh its agent's socket.
-// The area's environment sets it only to the socket the area's ruleset grants a connect on.
+// The area's environment sets it only to the agent socket the start found on the host.
 const SSHAgentSocketEnv = "SSH_AUTH_SOCK"
 
 // The variables the area's environment keeps from the host, by exact name and by prefix.

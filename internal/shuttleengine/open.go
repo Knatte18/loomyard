@@ -144,10 +144,6 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	if err != nil {
 		return OpenResult{}, err
 	}
-	launch, err = inAreaSession(launch)
-	if err != nil {
-		return OpenResult{}, fmt.Errorf("shuttle: open: %w", err)
-	}
 
 	marker := openMarkerPath(r.anchorPath, token)
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {

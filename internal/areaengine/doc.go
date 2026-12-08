@@ -31,57 +31,24 @@
 // Telling that a hub with no area on is no area hub reads the cgroup file of every process on the machine;
 // an AreaJudge makes that reading once for every hub a caller judges in one pass.
 //
-// The ruleset is a pure function of the hub's geometry and its area file, which the caller gathers.
+// lym builds and applies no confinement of its own: the area's confinement lives in the tenter module.
+// Until lym calls tenter, CheckConfinement refuses every start of an area, so no hub runs in an area with no fence.
+// The geometry, the area file and the grant list stay lym's, as data tenter is to be handed.
 // The geometry carries the path grants of the grant list, resolved to the paths that exist on the machine.
-// Outside the hub it derives write on lym's machine-wide Claude account directory, where a session reserves its account.
-// It derives connect on the ssh agent's socket, so git reaches an ssh origin through the agent.
 //
 // The grant list is a per-name map: lym's template holds the defaults, and a hub's own file adds a grant by name.
-// A path grant gives its access on a path that is absolute or opens with `~` or a placeholder.
+// A path grant gives its access names on a path that is absolute or opens with `~` or a placeholder.
 // The defaults grant read on the user's git configuration, ssh config, known hosts and public keys.
 // They also grant read on the machine record and connect on every hub's creel socket.
 // On the caller's terminal `/dev/tty` they grant read, write and ioctl.
 // They grant write on Claude Code's state home in the hub's area directory, `claude-state`.
 // AreaWriteDirs names each write grant's directory in the hub's area directory, which the start creates.
-// The other kinds are no path rule.
 // A shell rc grant starts an area shell from an rc file of the area's own, ShellRC's content at ShellRCFile.
 // A machine id grant has the start write the machine id on the host, so lym inside only reads the record.
 // A path_from_exec grant builds the area's PATH with AreaPath, and an env_keep grant keeps LYM_ variables by name.
 // LoadConfig refuses a grant the check refuses, naming it.
-// The checks that refuse a start, over write grants and over marketplace directories, are pure too.
-// ContractOf states a ruleset as a plain contract, pure as well.
-// Inside, it lists the paths a process may read, execute and write.
-// Outside, it lists the host exits, the sockets the process may connect to, its open network and its scoped signals.
-//
-// The kernel check judges the kernel's Landlock ABI answer, and refuses a kernel below ABI 9.
-// Restrict is the one restriction sequence of the launcher and the attach client, in a fixed order:
-// no_new_privs, then the Landlock ruleset, then the static seccomp filter, each over every thread.
-// Ahead of all three it closes every descriptor the process inherited above standard error.
-// An open descriptor keeps the rights it was opened with after the restriction.
-// So nothing opened outside the area crosses into it but standard input, output and error,
-// and the launcher's socket to its supervisor.
-// The launcher's standard streams are `/dev/null`, and the attach client's are the operator's terminal.
-// The filter refuses a foreign ABI and clone3 with ENOSYS, and adds no connect rule.
-//
-// A session inside an area may narrow below the hub's domain to the folders its role needs.
-// NarrowsToPair tells from the session's strand name whether it does.
-// A session of a task worktree narrows to its pair.
-// A session of the prime keeps the hub's domain.
-// Its verbs create, start, land and remove the hub's task worktrees and act across them, so they need it.
-// So does a session of a role the caller names hub-wide:
-// the orchestrator, the roles that drive a run or repair its drive, and the roles that start a fixer strand.
-// SessionRuleset is the pure ruleset of a narrowed session.
-// It keeps the area's rules but the hub-wide grant on the hub root and the grant on the area root.
-// It grants the pair's worktrees, the Bolt checkout and their repositories' git directories.
-// It also grants the area's temp directory, which every session of the area shares, connecting in the farm directory,
-// and the lym binary's directory when it lies in the hub.
-// The Bolt checkout is granted whole.
-// So a narrowed session can rewrite the config, specs, stencils and board that hub-wide sessions read.
-// It grants nothing on the hub's tmux socket, which would start a command outside the session's domain.
-// A process of a narrowed session carries SessionNarrowedEnv, so a hub-wide service refuses to start from it.
-// Narrow nests that ruleset below the area's domain, after it closes the inherited descriptors as Restrict does.
-// SessionLaunchLine is the pane line that runs a provider line through the area's session verb, which narrows first.
-// HubRulesFromInside asks the supervisor's rules verb for the area's ruleset.
+// The checks that refuse a start, over write grants and over marketplace directories, are pure.
+// CheckLegacyTIOCSTI judges the kernel setting that keeps an attach client from typing into the terminal it shares.
 //
 // A process outside the area touches a path under three roots only through four functions.
 // They are OpenBeneath, OpenRegularBeneath, DialBeneath and ChdirBeneath.
@@ -92,7 +59,7 @@
 // Neither is built from the host shell's environment.
 // The area's keeps only the LYM_ variables the grant list names.
 // It may take a PATH built from its execute grants, and it names the area shell's rc file for reed.
-// The area's carries SSH_AUTH_SOCK only as the agent socket its ruleset grants.
+// The area's carries SSH_AUTH_SOCK only as the agent socket the start found on the host.
 // It sets LYM_STATE_HOME to the host's lym state base, which lym reads ahead of XDG_STATE_HOME.
 // So lym inside finds the host's per-user state whatever state home a provider's launch sets.
 // The inside test alone decides whether a process is inside;
@@ -114,9 +81,8 @@
 // Supervise runs a hub's supervisor, and ServeLauncher is the body of the one launcher it starts.
 // The supervisor is the child subreaper, so it adopts and reaps every orphan of its tree.
 // It runs while any process of the tree lives.
-// It starts the launcher over a socket pair with the area's environment and sends it the ruleset.
-// The launcher restricts itself with Restrict, and then starts every process of the area as its own child,
-// so each of them descends from the one restriction.
+// It starts the launcher over a socket pair with the area's environment and sends it the hub root.
+// The launcher starts every process of the area as its own child, so each of them descends from it.
 // The supervisor handles the boot verb: it has the launcher start the tmux server when none answers,
 // and a worktree's session when the worktree's canonical parent is the hub root.
 // Once a day it refreshes the times of the creel root and the hub's creel directory,
@@ -129,12 +95,11 @@
 // The kill-scope verb kills only a pane or run scope the supervisor record lists.
 // InsideCapper is the client of both verbs, and satisfies proc.AreaCapper.
 //
-// The operator's attach client runs under the area too, and the attach-scope verb serves it.
+// The operator's attach client runs in a scope of the area too, and the attach-scope verb serves it.
 // With the action AttachEnter it moves only its caller into an attach scope, and refuses a caller with a seccomp filter.
-// It answers the ruleset the client restricts itself with, and the directory of the tmux socket.
+// It answers the directory of the tmux socket.
 // With the action AttachWait the client's parent waits until the client has exited and its scope is ended.
 // The supervisor watches each client it moved, so a client's scope ends with it whether or not its parent waits.
-// CheckLegacyTIOCSTI judges the kernel setting that keeps a client from typing into the terminal it shares.
 //
 // The slack-relay verb runs the hub's Slack relay outside the area, as the supervisor's own child.
 // A process inside cannot signal it, so it ends only through the verb or with the supervisor's scope.
@@ -150,7 +115,6 @@
 // The deploy verb records a full commit id as the pending deploy in the deploy record of the area state directory.
 // Only the operator's deploy from a host shell runs it.
 // OpenWindowFromInside, HibernateFromInside and RecordDeployFromInside are the clients inside the area.
-// The rules verb answers the area's ruleset to any process inside, and does nothing else.
 // The beam-start verb has the launcher start `lym beam start` in a worktree directly under the hub root.
 // The start names a slug, every owned beam or neither, and the verb answers its pid at once.
 // Its standard output goes to a file BeamStartOutput names, one per start, whose path the answer carries.

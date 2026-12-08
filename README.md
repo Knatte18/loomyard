@@ -145,9 +145,10 @@ A hub without an area is best booted from a Konsole window, not a VS Code termin
 whose AppArmor label grants agents user namespaces.
 
 A closed **area** is under construction and not supported yet:
-one Landlock domain around a hub's tmux server and every process under it,
-so that an agent reaches only the folders it is allowed and a short, named list of ways out, with the network left open.
-Parts of it are in the code, but no hub runs in one and it has not been proven on a live hub.
+one confinement around a hub's tmux server and every process under it,
+so that an agent reaches only the folders it is allowed and a short, named list of ways out.
+The confinement lives in tenter, a module of its own, which lym does not call yet,
+so `lym area start` refuses and no hub runs in an area.
 Run every hub without an area until this section says otherwise.
 
 ## Open data
@@ -189,7 +190,7 @@ In that one-repository layout, the records and the board sit under origin's `ref
 | dobby | the background program that starts and drives runs; one for the prime and one per beam |
 | orch | the Claude session you talk to, which runs the hub with you; one for the prime and one per beam |
 | creel | the hub's message service between sessions |
-| area | a hub's closed area: one Landlock domain around its tmux server and every process under it, its supervisor outside |
+| area | a hub's closed area: one confinement around its tmux server and every process under it, its supervisor outside |
 | lym | the one binary behind all of it |
 
 Command groups such as `lym batten` and `lym reed` take their names from weaving.

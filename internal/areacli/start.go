@@ -54,11 +54,13 @@ func startCmd() *cobra.Command {
 	return verb(&cobra.Command{
 		Use:   "start",
 		Short: "boot the hub's area and its tmux server",
-		Long: `Checks the area file and the kernel, then starts the area's supervisor in a
-scope of its own and boots the hub's tmux server under the area. With a live
-supervisor it only asks for the server.
+		Long: `Checks the area file, then starts the area's supervisor in a scope of its own
+and boots the hub's tmux server under the area. With a live supervisor it only
+asks for the server.
 It refuses while a scope of the area holds a process with no supervisor, and
-while a process of the hub runs outside the area.`,
+while a process of the hub runs outside the area.
+The area's confinement lives in tenter, which lym does not call yet, so after
+its checks it refuses every start.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceOperator, runStart)
 }
@@ -90,13 +92,13 @@ func start(hubPath string) error {
 	if err != nil {
 		return err
 	}
-	// The machine record exists before the geometry is gathered, so its read grant takes a rule.
+	// The machine record exists before the geometry is gathered, so its read grant resolves.
 	if len(areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindMachineID)) > 0 {
 		if _, err := boardengine.EnsureIdentity(); err != nil {
 			return fmt.Errorf("area: write this machine's id before the area starts: %w", err)
 		}
 	}
-	// Each write grant's directory in the hub's area directory exists before the geometry is gathered, so it takes a rule.
+	// Each write grant's directory in the hub's area directory exists before the geometry is gathered, so it resolves.
 	if err := makeAreaWriteDirs(hubPath, cfg); err != nil {
 		return err
 	}
@@ -107,7 +109,7 @@ func start(hubPath string) error {
 	if err := checkStartInputs(geom, file, p); err != nil {
 		return err
 	}
-	if err := areaengine.CheckKernel(areaengine.LandlockABI()); err != nil {
+	if err := areaengine.CheckConfinement(); err != nil {
 		return err
 	}
 	if live, err := bootLiveSupervisor(p.stateDir); live || err != nil {
@@ -221,7 +223,7 @@ func askBoot(client *areaengine.Client, worktree string) error {
 	return nil
 }
 
-// prepareStart creates what the ruleset grants and the area's readers need, opens the area root.
+// prepareStart creates what the area's grants and readers need, opens the area root.
 // It writes the area shell's rc file from cfg's shell rc grant, and records the hub in the area registry.
 // It removes every socket left in the hub's creel directory, so the area starts with no outside daemon's socket in it.
 func prepareStart(hubPath string, file areaengine.File, cfg areaengine.Config, geom areaengine.Geometry, p places) error {

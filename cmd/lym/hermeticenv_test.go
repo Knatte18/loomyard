@@ -36,7 +36,6 @@ var allowedNonHermetic = []scankit.Entry{
 	{Key: "internal/reedengine/attachgeometry_integration_test.go", Why: "spawns a real tmux/pty client process via exec.Command to prove the attach handover — a real non-git process, not a git spawn"},
 	{Key: "internal/termwindow/termwindow_integration_test.go", Why: "spawns bash over the window's shell line with a stub executable standing in for lym — a real non-git process, not a git spawn"},
 	{Key: "internal/creelengine/peer_linux_test.go", Why: "spawns its own test binary as the connecting-peer helper via exec.Command — a real non-git process, not a git spawn"},
-	{Key: "internal/areaengine/restrict_linux_test.go", Why: "spawns its own test binary as the restricted child via exec.Command — a real non-git process, not a git spawn"},
 }
 
 // gitSpawnTokens are the raw substrings that mark a *_test.go file as git-spawning for the hermetic invariant.

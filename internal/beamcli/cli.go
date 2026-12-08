@@ -361,7 +361,8 @@ the orch.
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
 It prints the outcome per beam and exits non-zero when any beam failed to come up.
 
-From a host shell over a hub whose area is on, it starts the area and runs inside it.
+From a host shell over a hub whose area is on, it starts the area and runs inside it;
+until lym calls tenter, that start refuses.
 
 Example:
   lym beam start

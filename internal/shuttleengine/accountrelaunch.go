@@ -260,7 +260,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if err != nil {
 		return run.endFailedRelaunch(err, startPath)
 	}
-	launched, err := prepareSessionLaunch(run.engine, run.runDir, spec, run.runner.cfg)
+	launched, err := run.engine.Prepare(run.runDir, spec, run.runner.cfg)
 	if err != nil {
 		return run.endFailedRelaunch(fmt.Errorf("prepare the relaunched session: %w", err), startPath)
 	}

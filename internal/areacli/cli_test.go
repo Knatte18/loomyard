@@ -3,7 +3,6 @@
 package areacli_test
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -289,15 +287,15 @@ func TestAreaCLI(t *testing.T) {
 		h.refuses(t, []string{"area", "start"}, "absent.sock", "drop the row")
 	})
 
-	t.Run("StartRefusesAKernelWithoutTheArea", func(t *testing.T) {
-		abi, abiErr := areaengine.LandlockABI()
-		if areaengine.CheckKernel(abi, abiErr) == nil {
-			t.Skip("this kernel runs an area, which TestArea boots")
-		}
-		h.refuses(t, []string{"area", "start"}, "ABI 9", "Linux 7.1")
+	t.Run("StartRefusesWhileTheConfinementLivesInTenter", func(t *testing.T) {
+		h.refuses(t, []string{"area", "start"}, "confinement lives in tenter", "--set "+areaengine.EnabledKey+"=false")
 		stateDir := areaengine.StateDir(filepath.Join(h.stateDir, "lym"), areaengine.HubKey(h.hub.Path))
 		if _, found, err := areaengine.ReadRecord(stateDir); found || err != nil {
 			t.Errorf("ReadRecord = %v, %v; want no supervisor", found, err)
+		}
+		shown := h.mustRun(t, prime, "area", "show")
+		if !strings.Contains(shown, "confinement lives in tenter") || !strings.Contains(shown, `"path_grants"`) {
+			t.Errorf("lym area show = %s; want the path grants and the confinement's refusal", shown)
 		}
 	})
 
@@ -312,23 +310,6 @@ func TestAreaCLI(t *testing.T) {
 			t.Errorf("the refused relay left the run-process records %v; want none", records)
 		}
 	})
-
-	// A session recorded inside an area and resumed with none runs its line unnarrowed, and the verb answers its exit code.
-	for _, tt := range []struct {
-		name string
-		line string
-		want int
-	}{
-		{"SessionOutsideAnAreaRunsALineThatSucceeds", "true", 0},
-		{"SessionOutsideAnAreaRunsALineThatFails", "exit 3", 3},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := areacli.RunSession(context.Background(), tt.line)
-			if err != nil || got != tt.want {
-				t.Errorf("RunSession(%q) = %d, %v; want %d, nil", tt.line, got, err, tt.want)
-			}
-		})
-	}
 
 	t.Run("StopFollowsNoLinkToARecord", func(t *testing.T) {
 		outsideRecords := filepath.Join(h.home, "records")
