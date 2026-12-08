@@ -86,14 +86,43 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 	pattern := &PatternChange{ID: "PATTERN-new", Action: "adds", Text: "New rule."}
 	notes := "## Notes for the plan writer\n\nhint.\n"
 	withSection := allSectionsContent() + "## PATTERN changes\n\n- `PATTERN-old` — removes\n\n" + notes
+	entryHeading := "\n### Added after Discussion (parent, 2026-03-04): Keep the cache\n\n"
+	// afterBody returns the fixture record with entry placed after its Decisions section's body.
+	afterBody := func(entry string) string {
+		return strings.Replace(allSectionsContent(), "## Decisions\n\nbody text.\n", "## Decisions\n\nbody text.\n"+entry, 1)
+	}
 
 	tests := []struct {
 		name          string
 		prior         string
 		relevant      string
 		patternChange *PatternChange
+		decision      string
+		rationale     string
 		want          string
 	}{
+		{
+			name:      "multi-line decision opening with a fence and rationale opening with a list start below their labels",
+			prior:     allSectionsContent(),
+			decision:  "```text\n## Constraints\n```",
+			rationale: "- A shared cache races.\n- A run owns its cache.",
+			want: afterBody(entryHeading +
+				"Decision:\n\n```text\n## Constraints\n```\n\nRationale:\n\n- A shared cache races.\n- A run owns its cache.\n"),
+		},
+		{
+			name:      "multi-line decision opening with an indented code block keeps its indent",
+			prior:     allSectionsContent(),
+			decision:  "\n  \n    go build\n    go vet\n",
+			rationale: "Plain.",
+			want:      afterBody(entryHeading + "Decision:\n\n    go build\n    go vet\n\nRationale: Plain.\n"),
+		},
+		{
+			name:      "one-line decision and rationale opening with a fence run stay on their labels' lines",
+			prior:     allSectionsContent(),
+			decision:  "```text",
+			rationale: "~~~ tildes",
+			want:      afterBody(entryHeading + "Decision: ```text\n\nRationale: ~~~ tildes\n"),
+		},
 		{
 			name:          "PATTERN change without the section goes before the notes",
 			prior:         allSectionsContent() + notes,
@@ -165,6 +194,9 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 
 			d := addedDecision()
 			d.PatternChange = tt.patternChange
+			if tt.decision != "" {
+				d.Decision, d.Rationale = tt.decision, tt.rationale
+			}
 			findings, err := AppendDecision(decisionPath, supportPath, d)
 			if err != nil || len(findings) != 0 {
 				t.Fatalf("AppendDecision() = %v, %v; want no findings and nil error", findings, err)
@@ -279,23 +311,40 @@ func TestAppendDecision_WithdrawnPatternStrikesBullet(t *testing.T) {
 	}
 }
 
-func TestAppendDecision_EmptyFieldWritesNothing(t *testing.T) {
+// TestAppendDecision_RefusedFieldWritesNothing asserts a refused field is an error that leaves the record unchanged.
+// An empty field is refused.
+// So is a multi-line decision or rationale that leaves a code fence open or holds a heading line.
+// Those errors name the fence or the heading, since the record's checks would only report its later sections missing.
+func TestAppendDecision_RefusedFieldWritesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	for name, mutate := range map[string]func(*AddedDecision){
-		"by":        func(d *AddedDecision) { d.By = "  " },
-		"title":     func(d *AddedDecision) { d.Title = "" },
-		"decision":  func(d *AddedDecision) { d.Decision = "\n" },
-		"rationale": func(d *AddedDecision) { d.Rationale = "" },
-	} {
-		t.Run(name, func(t *testing.T) {
+	tests := []struct {
+		name      string
+		mutate    func(*AddedDecision)
+		wantError string
+		wantIs    error
+	}{
+		{"EmptyBy", func(d *AddedDecision) { d.By = "  " }, "decision by is empty", nil},
+		{"EmptyTitle", func(d *AddedDecision) { d.Title = "" }, "decision title is empty", nil},
+		{"EmptyDecision", func(d *AddedDecision) { d.Decision = "\n" }, "decision decision is empty", nil},
+		{"EmptyRationale", func(d *AddedDecision) { d.Rationale = "" }, "decision rationale is empty", nil},
+		{"DecisionOpensAFence", func(d *AddedDecision) { d.Decision = "```text\nnever closed" }, "decision decision opens a code fence it never closes", ErrDecisionTextBreaksRecord},
+		{"RationaleOpensAFence", func(d *AddedDecision) { d.Rationale = "Plain.\n~~~\n```" }, "decision rationale opens a code fence it never closes", ErrDecisionTextBreaksRecord},
+		{"DecisionHoldsAHeading", func(d *AddedDecision) { d.Decision = "## Foo\nmore" }, "decision decision holds the heading line \"## Foo\"", ErrDecisionTextBreaksRecord},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			decisionPath, supportPath := writeFixture(t, t.TempDir(), allSectionsContent(), "log")
 			d := addedDecision()
-			mutate(&d)
+			tt.mutate(&d)
 
-			if _, err := AppendDecision(decisionPath, supportPath, d); err == nil {
-				t.Fatal("AppendDecision() error = nil; want an error")
+			_, err := AppendDecision(decisionPath, supportPath, d)
+			if err == nil || !strings.HasPrefix(err.Error(), tt.wantError) {
+				t.Fatalf("AppendDecision() error = %v; want one starting %q", err, tt.wantError)
+			}
+			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
+				t.Errorf("AppendDecision() error = %v; want one wrapping %v", err, tt.wantIs)
 			}
 			if got := readFile(t, decisionPath); got != allSectionsContent() {
 				t.Errorf("record changed:\n%q", got)

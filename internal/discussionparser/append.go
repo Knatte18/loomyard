@@ -20,6 +20,11 @@ const decisionsHeading = "## Decisions"
 // The caller can refuse with its own way forward.
 var ErrNoDecisionsHeading = errors.New("decision record has no \"## Decisions\" heading")
 
+// ErrDecisionTextBreaksRecord reports a multi-line decision or rationale that would split the record's sections.
+// Such a text leaves a code fence open or holds a heading line outside a fence.
+// The caller can refuse with its own way forward.
+var ErrDecisionTextBreaksRecord = errors.New("it would split the record's sections")
+
 // AddedDecision is one design call recorded after a Discussion.
 // It holds who made the call, the heading title, the decision, its rationale, and the day it was made.
 type AddedDecision struct {
@@ -59,8 +64,13 @@ type AddedDecision struct {
 // It reads the record at decisionRecordPath first; a missing file comes back as an error wrapping os.ErrNotExist,
 // so the caller can refuse with its own way forward.
 // The record is written once and Validate runs once over the result, so the batch lands whole or not at all.
+// A one-line Decision or Rationale follows its `Decision: ` or `Rationale: ` label on the same line.
+// A multi-line one starts on the line after its label and a blank line, so a block on its first line stays a block;
+// it loses only its leading blank lines and trailing whitespace, so its first line keeps its indent.
 // An entry with an empty By, Title, Decision or Rationale after trimming is an error and nothing is written.
 // So is a record with no `## Decisions` heading.
+// A multi-line Decision or Rationale that leaves a code fence open is an error wrapping ErrDecisionTextBreaksRecord.
+// So is one that holds a heading line outside a fence, and in both cases nothing is written.
 // An empty ds is an error.
 //
 // When Validate returns findings, the prior bytes are restored and the findings come back with a nil error.
@@ -105,10 +115,11 @@ func AppendDecisions(decisionRecordPath, supportLogPath string, ds []AddedDecisi
 // insertDecision returns content with d's entry added at the end of its `## Decisions` section.
 // When d.PatternChange or d.WithdrawnPattern is set, it also writes or strikes d's `## PATTERN changes` bullet.
 // An empty field of d after trimming and a record with no `## Decisions` heading are errors.
-// So is a withdrawal of a bullet that content lacks.
+// So is a multi-line decision or rationale that leaves a code fence open or holds a heading line outside a fence,
+// and a withdrawal of a bullet that content lacks.
 func insertDecision(content string, d AddedDecision) (string, error) {
 	by, title := strings.TrimSpace(d.By), strings.TrimSpace(d.Title)
-	decision, rationale := strings.TrimSpace(d.Decision), strings.TrimSpace(d.Rationale)
+	decision, rationale := entryText(d.Decision), entryText(d.Rationale)
 	for name, value := range map[string]string{"by": by, "title": title, "decision": decision, "rationale": rationale} {
 		if value == "" {
 			return "", fmt.Errorf("decision %s is empty", name)
@@ -132,8 +143,14 @@ func insertDecision(content string, d AddedDecision) (string, error) {
 		return "", err
 	}
 
-	entry := fmt.Sprintf("\n### Added after Discussion (%s, %s): %s\n\nDecision: %s\n\nRationale: %s\n",
-		by, d.Date.UTC().Format("2006-01-02"), title, decision, rationale) + drops.String()
+	for _, field := range []struct{ name, text string }{{"decision", decision}, {"rationale", rationale}} {
+		if err := checkMultiLineText(field.name, field.text); err != nil {
+			return "", err
+		}
+	}
+
+	entry := fmt.Sprintf("\n### Added after Discussion (%s, %s): %s\n\n%s\n\n%s\n",
+		by, d.Date.UTC().Format("2006-01-02"), title, labeledParagraph("Decision", decision), labeledParagraph("Rationale", rationale)) + drops.String()
 	if at > 0 && content[at-1] != '\n' {
 		entry = "\n" + entry
 	}
@@ -169,6 +186,56 @@ func insertDecision(content string, d AddedDecision) (string, error) {
 		return content[:at] + entry + content[at:patternAt] + insertion + content[patternEnd:], nil
 	}
 	return content[:patternAt] + insertion + content[patternEnd:at] + entry + content[at:], nil
+}
+
+// labeledParagraph renders text under label as an entry paragraph.
+// A one-line text follows `<label>: ` on the same line.
+// A multi-line text starts on its own line after `<label>:` and a blank line,
+// so a block such as a code fence or a list on its first line stays a block.
+func labeledParagraph(label, text string) string {
+	if strings.Contains(text, "\n") {
+		return label + ":\n\n" + text
+	}
+	return label + ": " + text
+}
+
+// entryText returns text as an entry writes it: without its trailing whitespace and its leading blank lines.
+// A text left on one line is trimmed whole, since it follows its label on the label's line.
+// A multi-line text keeps its first line's indent, so an indented code block there stays one.
+func entryText(text string) string {
+	text = strings.TrimRight(text, " \t\r\n")
+	for {
+		first, rest, multiLine := strings.Cut(text, "\n")
+		if !multiLine {
+			return strings.TrimSpace(text)
+		}
+		if strings.TrimSpace(first) != "" {
+			return text
+		}
+		text = rest
+	}
+}
+
+// checkMultiLineText returns an error wrapping ErrDecisionTextBreaksRecord when text would split the record's sections.
+// Written below its label, such a text opens a code fence it never closes or holds a heading line outside a fence.
+// The error names the field by name and quotes the heading line.
+// A one-line text follows its label on the label's line, where it opens no fence and starts no heading, so it passes.
+func checkMultiLineText(name, text string) error {
+	if !strings.Contains(text, "\n") {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	// A blank line after the text is fenced only when a fence is still open at the text's end.
+	fenced := fencedLines(append(lines, ""))
+	if fenced[len(lines)] {
+		return fmt.Errorf("decision %s opens a code fence it never closes, so %w", name, ErrDecisionTextBreaksRecord)
+	}
+	for i, line := range lines {
+		if !fenced[i] && isHeadingLine(line) {
+			return fmt.Errorf("decision %s holds the heading line %q, so %w", name, strings.TrimRight(line, "\r"), ErrDecisionTextBreaksRecord)
+		}
+	}
+	return nil
 }
 
 // addedDecisionHeadingPrefix starts the heading of every added-decision entry.

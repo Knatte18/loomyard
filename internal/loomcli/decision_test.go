@@ -1181,6 +1181,13 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			want: []string{"## Decisions", "way forward:", "restore the \"## Decisions\" heading"},
 		},
 		{
+			name: "decision text that would split the record's sections",
+			setup: func(f *decisionFake, _ *decisionInput) {
+				f.appendErr = fmt.Errorf("decision decision holds the heading line %q, so %w", "## Foo", discussionparser.ErrDecisionTextBreaksRecord)
+			},
+			want: []string{"holds the heading line \"## Foo\"", "way forward:", "close the fence, or indent, fence or reword the heading line"},
+		},
+		{
 			name:  "status read failure",
 			setup: func(f *decisionFake, _ *decisionInput) { f.statusErr = errors.New("boom") },
 			want:  []string{"read the run status: boom", "way forward:", "re-run"},

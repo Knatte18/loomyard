@@ -83,11 +83,13 @@ const (
 	decisionWayEntryLost = `way forward: re-run "lym loom decision add"`
 	decisionWayNoHeading = `way forward: restore the "## Decisions" heading in the decision record, then re-run the verb`
 	decisionWayRetry     = `way forward: re-run "lym loom decision add"; nothing is appended`
-	decisionWayFindings  = `way forward: the record is restored; fix the named section and re-run the verb`
-	decisionWayArbiter   = `way forward: the "arbiter" label is the run's own arbiter's; pass --by parent from the run's parent, or --by operator from the operator's own shell`
-	decisionWaySampler   = `way forward: pass --by operator for a call the operator settled in the pane, or ask the run's parent to record its own call`
-	decisionWayPattern   = `way forward: pass --pattern-entry and --pattern-action together, and --pattern-text for adds or changes, never for withdraws`
-	decisionWayWithdraw  = `way forward: read the record's "## PATTERN changes" section, then re-run the verb naming an entry it declares, or without the withdrawal when the entry was never declared`
+	// A retry with the same text refuses again, so the way forward names the change to the text.
+	decisionWayTextBreaksRecord = `way forward: close the fence, or indent, fence or reword the heading line, that the error names in the decision or rationale, then re-run "lym loom decision add"; nothing is appended`
+	decisionWayFindings         = `way forward: the record is restored; fix the named section and re-run the verb`
+	decisionWayArbiter          = `way forward: the "arbiter" label is the run's own arbiter's; pass --by parent from the run's parent, or --by operator from the operator's own shell`
+	decisionWaySampler          = `way forward: pass --by operator for a call the operator settled in the pane, or ask the run's parent to record its own call`
+	decisionWayPattern          = `way forward: pass --pattern-entry and --pattern-action together, and --pattern-text for adds or changes, never for withdraws`
+	decisionWayWithdraw         = `way forward: read the record's "## PATTERN changes" section, then re-run the verb naming an entry it declares, or without the withdrawal when the entry was never declared`
 
 	decisionWayUncommitted  = `way forward: run "lym loom resume", which commits the record and support log, then re-run the verb`
 	decisionWayEntryMissing = `way forward: restore the entry and commit the record under _lym, then re-run the verb`
@@ -1212,6 +1214,8 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 		return refuse("%s; %s", err, decisionWayNoHeading)
 	case errors.Is(err, discussionparser.ErrPatternBulletAbsent):
 		return refuse("%s; %s", err, decisionWayWithdraw)
+	case errors.Is(err, discussionparser.ErrDecisionTextBreaksRecord):
+		return refuse("%s; %s", err, decisionWayTextBreaksRecord)
 	case err != nil:
 		return refuse("%s; %s", err, decisionWayRetry)
 	case len(findings) > 0:
@@ -1641,20 +1645,14 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 		halted = st.State
 	}
 	notified, heldBack, noticeErrors := notifyLiveRuns(deps, halted, nil, func(string, bool) []string { return []string{line} })
-	result := map[string]any{
+	result := noticeOutcome(map[string]any{
 		"slug":          slug,
 		"record":        deps.recordPath,
 		"title":         strings.TrimSpace(input.title),
 		"sha256":        sha256Hex(file),
 		"notified":      notified,
 		"notice_errors": noticeErrors,
-	}
-	if len(heldBack) > 0 {
-		result["notice_held_back"] = heldBack
-	}
-	if recordStoreError != "" {
-		result["record_store_error"] = recordStoreError
-	}
+	}, heldBack, recordStoreError)
 	if commitError != "" {
 		result["commit_error"] = commitError
 	}

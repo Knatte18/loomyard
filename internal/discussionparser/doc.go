@@ -7,6 +7,8 @@
 // CheckRelevant checks a present relevant list, the Discussion-Write lead's list of the code it read.
 //
 // AppendDecisions adds post-Discussion design calls to the record's `## Decisions` section in one write and one check.
+// A multi-line decision or rationale starts on the line after its label, so a block on its first line stays a block.
+// One that leaves a code fence open or holds a heading line is refused before it can split the record's sections.
 // When the call carries a PATTERN change, it also writes that change to the `## PATTERN changes` section:
 // the change replaces the bullet for the same entry ID when there is one, and is appended otherwise.
 // A call can instead withdraw a declared change:
