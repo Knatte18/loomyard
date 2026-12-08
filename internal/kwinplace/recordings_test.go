@@ -141,23 +141,30 @@ func TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop(t *testing.T) {
 	}
 }
 
-// TestRecordings_PlaceFillsTheHubsFirstDesktopWithRoom places a window over a recorded state of desktop B3 with room.
-// B3's tiling holds three tiled windows and a free tile.
+// TestRecordings_PlaceCountsFromTheRetitledOrchWindow places a window over a recorded state.
+// The parent orch's window sits on B2 under a caption its shell has retitled, and is found from its tmux client.
+// B3, the desktop after it, has a tiling of three tiled windows and a free tile.
 // The hub remembers the three tiled windows, homed on B3, and B3's two loose windows belong to no hub.
-// The parent's window bears a caption its shell has retitled and has no entry, so its place is never known.
-// The places entries and the current desktop are not recorded: the operator is taken to view B3.
-func TestRecordings_PlaceFillsTheHubsFirstDesktopWithRoom(t *testing.T) {
+// The places entries, the client's process chain and the current desktop are not recorded:
+// the operator is taken to view B0.
+func TestRecordings_PlaceCountsFromTheRetitledOrchWindow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const placed = "{f485327c-de7e-4910-b038-470f594f95e0}"
+	const (
+		placed = "{f485327c-de7e-4910-b038-470f594f95e0}"
+		// orchTerminal is the recorded process of the window captioned "loomyard : tmux: client — Konsole".
+		orchTerminal = 3500502
+		orchClient   = 3500600
+		recordedB0   = "df845716-4ee2-4cf3-882d-1052b45e85c8"
+	)
 	snap := querySnapshotOf(t, "neve-query-over-capacity/journal.txt", "488818c1ef66")
-	snap.CurrentDesktop = recordedB3
+	snap.CurrentDesktop = recordedB0
 
 	h := newFlowHarness(t)
 	h.req.Worktree, h.req.PID, h.req.Title = "kwinplace-shared-desktop-hubs", 1497621, "T33 [ly:P0] kwinplace-shared-desktop-hubs"
-	h.req.Mode, h.req.ParentTitle = "next", "ORCH [ly:P0] root"
-	h.req.ModeOf = func(string) (string, error) { return "next", nil }
+	h.req.Mode = "next"
+	h.clients, h.parents = []int{orchClient}, map[int]int{orchClient: orchTerminal}
 	for key, window := range []struct {
 		worktree string
 		pid      int

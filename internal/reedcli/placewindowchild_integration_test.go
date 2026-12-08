@@ -177,17 +177,13 @@ func TestPlacementRequestAndRetileWindowMode(t *testing.T) {
 	hubforge.AddPair(t, h, "task")
 	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	hubforge.AddPairWith(t, h, "member", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
-	beam := upsertBoardEntry(t, h, map[string]any{"slug": "b", "kind": "project", "title": "b", "labels": []string{"bug"}})
+	upsertBoardEntry(t, h, map[string]any{"slug": "b", "kind": "project", "title": "b", "labels": []string{"bug"}})
 	machine, err := machinename.Name()
 	if err != nil {
 		t.Fatalf("machine name: %v", err)
 	}
 	if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: machine, Slugs: []string{"b"}, Beam: true}); err != nil {
 		t.Fatalf("flag b as a beam: %v", err)
-	}
-	shortname, found := fabricengine.ReadShortname(fabriclayout.BoltDir(h.Location.HubPath))
-	if !found {
-		t.Fatal("the hub records no shortname")
 	}
 	setMachineDesktop(t, h, yamlengine.KV{Key: "window_placement", Value: "same"})
 	upsertTaskWithWindowPlacement(t, h, "task", "next")
@@ -200,15 +196,11 @@ func TestPlacementRequestAndRetileWindowMode(t *testing.T) {
 		worktree   string
 		prime      bool
 		wantParent string
-		// wantParentTitle is the title the parent's window opens with.
-		wantParentTitle string
-		wantMode        string
+		wantMode   string
 	}{
 		{name: "PrimeTakesTheMachinesMode", worktree: primeName, prime: true, wantMode: "same"},
-		{name: "TaskTakesItsOwnModeUnderThePrime", worktree: "task", wantParent: primeName,
-			wantParentTitle: "ORCH [" + shortname + ":P0] root", wantMode: "next"},
-		{name: "TaskUnderABeamIsTitledByTheBeam", worktree: "member", wantParent: "b",
-			wantParentTitle: "ORCH [" + shortname + ":" + beam.Handle + "] b", wantMode: "same"},
+		{name: "TaskTakesItsOwnModeUnderThePrime", worktree: "task", wantParent: primeName, wantMode: "next"},
+		{name: "TaskUnderABeamCountsFromTheBeam", worktree: "member", wantParent: "b", wantMode: "same"},
 	}
 	// The group returns once its parallel cases have finished, so the retile read below sees them done.
 	t.Run("PlacementRequest", func(t *testing.T) {
@@ -229,14 +221,8 @@ func TestPlacementRequestAndRetileWindowMode(t *testing.T) {
 					t.Errorf("placementRequest() = parent %q, mode %q, armed %q; want %q, %q, %q",
 						got.Parent, got.Mode, got.Armed, tt.wantParent, tt.wantMode, "armed-plugin")
 				}
-				if mode, err := got.ModeOf("task"); err != nil || mode != "next" {
-					t.Errorf("ModeOf(task) = %q, %v; want next", mode, err)
-				}
-				if got.PrimeWorktree != primeName {
-					t.Errorf("placementRequest() prime worktree = %q; want %q", got.PrimeWorktree, primeName)
-				}
-				if got.ParentTitle != tt.wantParentTitle {
-					t.Errorf("placementRequest() parent title = %q; want %q", got.ParentTitle, tt.wantParentTitle)
+				if (got.ParentClients == nil) != tt.prime {
+					t.Errorf("placementRequest() lists the parent orch's clients = %v; want %v", got.ParentClients != nil, !tt.prime)
 				}
 				worktrees, err := got.Worktrees()
 				slices.Sort(worktrees)

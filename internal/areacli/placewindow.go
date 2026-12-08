@@ -108,19 +108,17 @@ func placeHostWindow(ctx context.Context, stateDir string, window placedWindow) 
 }
 
 // hostPlacementRequest builds the placement of window from its flags and the state directory alone.
-// The window is placed as the prime's own: it has no parent whose place it waits for, and no other window of the hub.
+// The window is placed as the prime's own: it has no parent orch whose window it counts from.
 func hostPlacementRequest(stateDir string, window placedWindow) kwinplace.Request {
 	placesPath := kwinplace.PlacesPath(stateDir)
 	return kwinplace.Request{
-		BoltDir:       stateDir,
-		Worktree:      window.worktree,
-		Title:         window.title,
-		PID:           window.pid,
-		Prime:         true,
-		PrimeWorktree: window.worktree,
-		Mode:          window.mode,
-		ModeFrom:      "the area file's " + areaengine.WindowPlacementKey,
-		ModeOf:        func(string) (string, error) { return window.mode, nil },
+		BoltDir:  stateDir,
+		Worktree: window.worktree,
+		Title:    window.title,
+		PID:      window.pid,
+		Prime:    true,
+		Mode:     window.mode,
+		ModeFrom: "the area file's " + areaengine.WindowPlacementKey,
 		// Every remembered window is kept, since no hub lists the worktrees that still exist.
 		Worktrees: func() ([]string, error) {
 			return append(slices.Collect(maps.Keys(kwinplace.ReadPlaces(placesPath))), window.worktree), nil

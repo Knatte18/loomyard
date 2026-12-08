@@ -186,8 +186,10 @@ func (r *Runner) Apply(ctx context.Context, order ApplyOrder) (ApplyReport, erro
 }
 
 // Arm loads the script that puts the Konsole window titled title on desktop of tilingOutput as KWin adds it.
+// An empty desktop moves the window nowhere.
+// Either way the script keeps the focus on the window that held it, so the new window opens in the background.
 // It leaves the script loaded once it reports that it waits, and returns the plugin name it is loaded under.
-// The script unloads itself once it has moved the window, and Disarm unloads one that never saw it.
+// The script unloads itself once it has seen the window, and Disarm unloads one that never saw it.
 // It waits at most within for the script lock.
 func (r *Runner) Arm(ctx context.Context, tilingOutput, desktop, title string, within time.Duration) (string, error) {
 	scriptLock, err := r.lockScripts(ctx, within)

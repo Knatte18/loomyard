@@ -103,10 +103,6 @@ func TestHostWindow(t *testing.T) {
 		if request.Mode != "next" {
 			t.Errorf("request.Mode = %q; want %q", request.Mode, "next")
 		}
-		mode, err := request.ModeOf("other")
-		if mode != "next" || err != nil {
-			t.Errorf("request.ModeOf(\"other\") = %q, %v; want %q, nil", mode, err, "next")
-		}
 	})
 
 	t.Run("WindowStaysOpenWhenThePlacementChildDoesNotStart", func(t *testing.T) {

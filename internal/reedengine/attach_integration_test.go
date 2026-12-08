@@ -1,6 +1,7 @@
 //go:build linux
 
-// attach_integration_test.go drives ClientAttached and AttachArgv against a real tmux with real attached clients.
+// attach_integration_test.go drives ClientAttached, ClientPIDs and AttachArgv against a real tmux.
+// Its clients are real attached clients.
 // It pins the client check across a session with no client, one with a client and one that is gone.
 // It also pins the window the attach selects beside a client of another size.
 // It also pins the exit status of a client whose session ends.
@@ -22,12 +23,13 @@ import (
 )
 
 // TestAttach_RealTmux walks one session through its clients, on one server.
-// ClientAttached reads false with no client.
-// It reads true once a client attached through the argv of an attach with no size known.
+// ClientAttached reads false with no client, and ClientPIDs lists none.
+// ClientAttached reads true once a client attached through the argv of an attach with no size known.
+// ClientPIDs then lists that client's process alone.
 // AttachArgv reads the real window listing: it selects the agent's window with no other client.
 // Beside another client it selects while follow is unset and not while follow reads off.
 // A client attached to a session that is killed while the server lives on exits 0.
-// ClientAttached then reads false for the missing session.
+// ClientAttached then reads false for the missing session, and ClientPIDs lists none.
 // A client attached to a session whose server is killed exits non-zero.
 // A second session keeps the server running under tmux's exit-empty when the first is killed.
 func TestAttach_RealTmux(t *testing.T) {
@@ -48,7 +50,7 @@ func TestAttach_RealTmux(t *testing.T) {
 	selecting := append(wantBareAttachArgv(e), ";", "select-window", "-t", windowOfPane(t, e, agent.PaneID))
 	session := exactSessionWindowTarget(e.SessionName())
 
-	assertAttached := func(want bool) {
+	assertAttached := func(want bool, wantPIDs []int) {
 		t.Helper()
 		got, err := e.ClientAttached()
 		if err != nil {
@@ -56,6 +58,13 @@ func TestAttach_RealTmux(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("ClientAttached() = %v; want %v", got, want)
+		}
+		pids, err := e.ClientPIDs()
+		if err != nil {
+			t.Fatalf("ClientPIDs() error = %v; want nil", err)
+		}
+		if !slices.Equal(pids, wantPIDs) {
+			t.Errorf("ClientPIDs() = %v; want %v", pids, wantPIDs)
 		}
 	}
 	assertAttachArgv := func(cols, rows int, want []string) {
@@ -65,7 +74,7 @@ func TestAttach_RealTmux(t *testing.T) {
 		}
 	}
 
-	assertAttached(false)
+	assertAttached(false, nil)
 	assertAttachArgv(0, 0, selecting)
 
 	const cols, rows = 100, 30
@@ -74,7 +83,7 @@ func TestAttach_RealTmux(t *testing.T) {
 	if !proc.IsAlive(endedSession.cmd.Process.Pid) {
 		t.Fatalf("attach-session process (pid %d) is not alive after attach was confirmed via list-clients", endedSession.cmd.Process.Pid)
 	}
-	assertAttached(true)
+	assertAttached(true, []int{endedSession.cmd.Process.Pid})
 
 	if err := e.tmux.run("set-option", "-u", "-t", session, followSessionOption); err != nil {
 		t.Fatalf("unset follow: %v", err)
@@ -118,7 +127,7 @@ func TestAttach_RealTmux(t *testing.T) {
 	if code := exitCodeOf(endedSession); code != 0 {
 		t.Errorf("client exit status after its session was killed = %d; want 0", code)
 	}
-	assertAttached(false)
+	assertAttached(false, nil)
 
 	if err := e.tmux.run("kill-server"); err != nil {
 		t.Logf("kill-server: %v", err)

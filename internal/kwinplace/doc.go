@@ -37,33 +37,32 @@
 //
 // The planner is pure.
 // From a snapshot, the remembered places and the mode, it chooses the desktop and the tile there.
-// A window goes back to its home desktop; one without a home is counted from its parent window's desktop.
+// A window goes back to its home desktop.
+// One without a home is counted from the desktop of its parent orch's window, never from the active desktop.
+// The parent orch is the hub's orch for a task of the hub's root, and a beam's orch for that beam's tasks.
+// The prime's own window has no parent and counts from the current desktop.
 // A home that is no longer a desktop is forgotten once the window is placed.
 // The window takes the desktop it lands on as its home.
-// It takes none when it was placed on a stand-in anchor, passed its full home, or went untiled onto the last desktop.
+// It takes none when it passed its full home, went untiled onto the last desktop, or was left where it opened.
+//
+// The parent orch's window is found through the process tree, not through the places file or a title.
+// tmux lists the clients attached to the orch's session.
+// The terminal window that shows a client is the one KWin reports for the nearest process up the client's ancestor chain.
+// It is found whoever opened it, whatever its title reads, and on the desktop it stands on at the time.
+// The window is left where it opens when no client is attached or KWin shows no window up any client's chain.
+// The log then says why.
 //
 // The desktop is chosen before the window is launched, so the window never shows on the active desktop first.
-// The opener asks for that plan from the places file, the parent's place and each desktop's free tiles as they stand,
-// and loads a script that waits on KWin's windowAdded signal.
+// The opener plans it from the places file, the parent orch's window and each desktop's free tiles as they stand.
+// It then loads a script that waits on KWin's windowAdded signal.
 // The script finds the new Konsole window by its title, sets its desktop and output as KWin adds it, and unloads itself.
-// A window that counts from a parent with no place yet is held back briefly for that place.
-// When it is still not known, the window counts from the stand-in anchor the placement would fall back to.
+// A window never takes the focus: should KWin activate it, the script hands the focus back to the window that held it.
+// The script is loaded for every window for that reason, one with no planned desktop included.
 // A window whose plan or script load fails is moved only once it shows, and the log names why.
 // The placement that follows the launch plans again under the placement lock and snaps the window into its tile.
 // It unloads the arm script once the window shows, should the script still be loaded.
 //
-// A placement records its window, waits for it to appear, and then waits for its parent window's place.
-// A parent with no entry in the places file is waited for only briefly.
-// A parent whose window was never placed never gets one.
-// A parent wait that gives up logs why, and the window is then counted from a stand-in anchor:
-// the desktop KWin shows the parent's window on, else the parent's home.
-// Failing both, the window starts at the first desktop that is home to a counted window of the hub.
-// The mode takes no step from it.
-// Only an open window the next mode placed counts.
-// The prime's window, a window under another mode, and a closed window or one off its home do not.
-// Failing that too, the mode counts from the current desktop.
-// A parent with no entry is known by the title its window opens with, when exactly one Konsole window bears it.
-// A shell that retitles the window hides it so.
+// A placement records its window and waits for it to appear.
 // Each plan is logged with its mode, its anchor, the desktop it chose and why.
 // The log also names the key and place that set the mode, and where the anchor came from.
 // A window under the off mode logs that too, before its launch and once it shows.
@@ -72,7 +71,7 @@
 // Under that lock it queries, plans, applies and records.
 // A placement that fails because the window did not appear or a lock stayed taken is tried again a few times.
 // A process holding the placement lock takes the script lock inside it for each run, never the other way round.
-// Both waits happen outside the placement lock, so a placement never holds it while waiting on another.
+// The wait for the window happens outside the placement lock, so a placement never holds it while waiting on another.
 // Every way a placement ends settles its window's entry, unless a newer window of the worktree has taken it.
 // A placement that did not move the window runs the caller's command afterwards, unless a cancel ended it.
 // One that moved it runs none, since the command may move the window off that desktop.

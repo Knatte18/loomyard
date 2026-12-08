@@ -161,8 +161,9 @@ type ReportUpdate struct {
 	Landed string
 	// Overflowed reports that the window landed off its home because the home was full.
 	Overflowed bool
-	// Fallback reports that the window was anchored on a stand-in for its parent's unknown place.
-	Fallback bool
+	// Unanchored reports that the window was left where it opened for want of its parent orch's window,
+	// so it takes no home there.
+	Unanchored bool
 	// HomeGone reports that the window's remembered home is no longer a desktop.
 	HomeGone bool
 	// Output is the screen the window is on.
@@ -276,7 +277,7 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 		}
 		if update.Landed != "" {
 			placed.LastDesktop = update.Landed
-			if placed.Home == "" && !update.Fallback && !update.Overflowed {
+			if placed.Home == "" && !update.Unanchored && !update.Overflowed {
 				rehome(places, &placed, update.Landed, update.Desktops)
 			}
 		}

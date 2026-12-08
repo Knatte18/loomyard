@@ -13,91 +13,47 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestAnchor(t *testing.T) {
+func TestOrchDesktop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	parent := Entry{Worktree: "parent", PID: 5, Title: "P", SettledBy: 5, LastDesktop: "d2"}
-	live := Window{PID: 5, ResourceClass: konsoleResourceClass, Caption: "P — Konsole", Desktops: []string{"d4"}}
-	unsettledParent := parent
-	unsettledParent.SettledBy = 0
+	// The orch's terminal is process 9, and its tmux client 900 runs under 901, a shell the terminal started.
+	// Client 950 runs under 951, a child of init.
+	parents := map[int]int{900: 901, 901: 9, 9: 1, 950: 951, 951: 1}
+	parentOf := func(pid int) (int, bool) {
+		parent, known := parents[pid]
+		return parent, known
+	}
+	terminal := planWindow(9, "d2")
+	onEvery := planWindow(9, "d1", "d2", "d3")
+	secondWindow := planWindow(9, "d3")
+	secondWindow.InternalID = "w9b"
 	tests := []struct {
 		name    string
 		windows []Window
-		places  Places
+		clients []int
 		want    string
-		known   bool
+		// why is what the reason holds when no desktop is found.
+		why string
 	}{
-		{"LiveWindow", []Window{live}, Places{"parent": parent}, "d4", true},
-		{"NoLiveWindow", nil, Places{"parent": parent}, "d2", true},
-		{"Unsettled", []Window{live}, Places{"parent": unsettledParent}, "", false},
-		{"NoEntry", []Window{live}, Places{}, "", false},
+		{name: "TheTerminalUpTheClientsChain", windows: []Window{planWindow(1, "d1"), terminal}, clients: []int{900}, want: "d2"},
+		{name: "AWindowOfTheClientItself", windows: []Window{terminal}, clients: []int{9}, want: "d2"},
+		{name: "TheFirstClientWithAWindowDecides", windows: []Window{terminal}, clients: []int{950, 900}, want: "d2"},
+		{name: "NoClient", windows: []Window{terminal}, why: "no terminal client is attached"},
+		{name: "NoWindowUpTheChain", windows: []Window{planWindow(1, "d1")}, clients: []int{900}, why: "KWin shows no window"},
+		{name: "AnUnknownParentEndsTheWalk", windows: []Window{terminal}, clients: []int{777}, why: "KWin shows no window"},
+		{name: "ATerminalOnEveryDesktop", windows: []Window{onEvery}, clients: []int{900}, why: "several desktops or on all"},
+		{name: "ATerminalWithWindowsOnTwoDesktops", windows: []Window{terminal, secondWindow}, clients: []int{900}, why: "several desktops or on all"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, known := Anchor(Snapshot{Windows: tt.windows}, tt.places, "parent")
-			if got != tt.want || known != tt.known {
-				t.Errorf("Anchor() = %q, %v; want %q, %v", got, known, tt.want, tt.known)
+			got, why := OrchDesktop(Snapshot{Windows: tt.windows}, tt.clients, parentOf)
+			if got != tt.want {
+				t.Errorf("OrchDesktop() = %q; want %q", got, tt.want)
 			}
-		})
-	}
-}
-
-func TestStandInAnchor(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	unsettled := Entry{Worktree: "parent", PID: 5, Title: "P", Home: "d3"}
-	live := Window{PID: 5, ResourceClass: konsoleResourceClass, Caption: "P — Konsole", Desktops: []string{"d2"}}
-	onEvery := live
-	onEvery.Desktops = []string{"d1", "d2", "d3"}
-	homeless := unsettled
-	homeless.Home = ""
-	orch := Window{PID: 77, ResourceClass: konsoleResourceClass, Caption: "ORCH [ly:P0] root — Konsole", Desktops: []string{"d3"}}
-	orchAgain := orch
-	orchAgain.PID = 78
-	orchOnEvery := orch
-	orchOnEvery.Desktops = []string{"d1", "d2", "d3"}
-	notKonsole := orch
-	notKonsole.ResourceClass = "com.microsoft.VSCode"
-	hubHomes := Places{"t2": homed(2, "d3", 0), "t3": homed(3, "d2", 0)}
-	parentAndHubHomes := Places{"parent": homeless, "t2": homed(2, "d3", 0)}
-	tests := []struct {
-		name    string
-		windows []Window
-		places  Places
-		want    string
-		counted bool
-	}{
-		{"TheParentsWindowWhereKWinShowsIt", []Window{live}, Places{"parent": unsettled}, "d2", false},
-		{"TheParentsHomeWhileItsWindowIsNotShown", nil, Places{"parent": unsettled}, "d3", false},
-		{"TheParentsHomeWhileItsWindowIsOnEveryDesktop", []Window{onEvery}, Places{"parent": unsettled}, "d3", false},
-		{"TheCurrentDesktopWithNeither", nil, Places{"parent": homeless}, "d1", false},
-		{"TheParentsTitledWindowWithNoEntry", []Window{live, orch}, Places{}, "d3", false},
-		{"TheCurrentDesktopWithNoEntryAndNoTitledWindow", []Window{live}, Places{}, "d1", false},
-		{"TheCurrentDesktopWithNoEntryAndTwoTitledWindows", []Window{orch, orchAgain}, Places{}, "d1", false},
-		{"TheCurrentDesktopWithNoEntryAndTheTitledWindowOnEveryDesktop", []Window{orchOnEvery}, Places{}, "d1", false},
-		{"TheCurrentDesktopWithNoEntryAndOnlyANonKonsoleWindowTitled", []Window{notKonsole}, Places{}, "d1", false},
-		{"TheHubsFirstHomeWithNoEntryAndNoTitledWindow", []Window{live, planWindow(2, "d3"), planWindow(3, "d2")}, hubHomes, "d2", true},
-		{"TheHubsFirstHomeWhenTheParentHasNeitherWindowNorHome", []Window{planWindow(2, "d3")}, parentAndHubHomes, "d3", true},
-		{"AHomeWhoseWindowIsClosedIsNotCounted", []Window{planWindow(3, "d3")}, Places{"t2": homed(2, "d2", 0), "t3": homed(3, "d3", 0)}, "d3", true},
-		{"AHomeWhoseWindowLeftItIsNotCounted", []Window{planWindow(2, "d3")}, Places{"t2": homed(2, "d2", 0)}, "d1", false},
-		{"ThePrimesHomeIsNotCounted", []Window{planWindow(5, "d2")}, Places{"prime": homed(5, "d2", 0)}, "d1", false},
-		{"AHomeOfASameModeWorktreeIsNotCounted", []Window{planWindow(5, "d2")}, Places{"same": homed(5, "d2", 0)}, "d1", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			snap := Snapshot{
-				CurrentDesktop: "d1",
-				Desktops:       []Desktop{{ID: "d1", Order: 0}, {ID: "d2", Order: 1}, {ID: "d3", Order: 2}},
-				Windows:        tt.windows,
-			}
-			countsHome := func(worktree string) bool { return worktree != "prime" && worktree != "same" }
-			got := StandInAnchor(snap, tt.places, "parent", "ORCH [ly:P0] root", countsHome)
-			if got.Desktop != tt.want || got.Counted != tt.counted {
-				t.Errorf("StandInAnchor() = %q, counted %v; want %q, counted %v", got.Desktop, got.Counted, tt.want, tt.counted)
+			if (tt.why == "") != (why == "") || !strings.Contains(why, tt.why) {
+				t.Errorf("OrchDesktop() reason = %q; want one holding %q", why, tt.why)
 			}
 		})
 	}
@@ -218,7 +174,6 @@ func TestPlan(t *testing.T) {
 		places     []Entry
 		mode       string
 		prime      bool
-		fallback   bool
 		anchor     string
 		output     string
 		noDesktops bool
@@ -226,7 +181,6 @@ func TestPlan(t *testing.T) {
 		target     string
 		tile       int
 		overflowed bool
-		homeless   bool
 		warning    string
 	}{
 		{
@@ -283,9 +237,9 @@ func TestPlan(t *testing.T) {
 			target: "d3", tile: -1, overflowed: true,
 		},
 		{
-			name:   "AnAnchorNamingNoDesktopStartsAtTheCurrentOne",
-			mode:   "same",
-			target: "d1", tile: 0,
+			name: "AnAnchorNamingNoDesktopIsNotPlanned",
+			mode: "same",
+			tile: -1, warning: "is no desktop KWin reports",
 		},
 		{
 			name:   "HomeWinsOverTheMode",
@@ -314,8 +268,8 @@ func TestPlan(t *testing.T) {
 		{
 			name:   "GoneHomeFallsToTheAnchor",
 			places: []Entry{homed(1, "d9", 0)},
-			mode:   "same", anchor: "d2", fallback: true,
-			target: "d2", tile: 0, homeless: true,
+			mode:   "same", anchor: "d2",
+			target: "d2", tile: 0,
 		},
 		{
 			name:    "FullHomeOverflows",
@@ -376,13 +330,12 @@ func TestPlan(t *testing.T) {
 					Windows:        tt.windows,
 					Tiles:          tiles,
 				},
-				Places:         places,
-				Mode:           tt.mode,
-				TilingOutput:   tilingOutput,
-				Worktree:       "t1",
-				Prime:          tt.prime,
-				Anchor:         tt.anchor,
-				AnchorFallback: tt.fallback,
+				Places:       places,
+				Mode:         tt.mode,
+				TilingOutput: tilingOutput,
+				Worktree:     "t1",
+				Prime:        tt.prime,
+				Anchor:       tt.anchor,
 			})
 
 			if tt.warning != "" {
@@ -393,7 +346,7 @@ func TestPlan(t *testing.T) {
 			}
 			// Only a person reads the reason, in the placement's log.
 			got.Reason = ""
-			want := Placement{Target: tt.target, Tile: tt.tile, Overflowed: tt.overflowed, Homeless: tt.homeless}
+			want := Placement{Target: tt.target, Tile: tt.tile, Overflowed: tt.overflowed}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Plan() = %+v; want %+v", got, want)
 			}

@@ -40,6 +40,8 @@ func ApplyScript(runID string, order ApplyOrder) string {
 
 // ArmScript returns the script that waits for KWin to add the Konsole window whose caption holds title.
 // It puts that window on the desktop of id desktop and on the output named tilingOutput.
+// An empty desktop moves it nowhere.
+// It hands the focus back to the window that held it should KWin give it to the new one.
 // It then unloads itself, being loaded under plugin.
 // The script tags every line with runID and reports once it waits.
 func ArmScript(runID, plugin, tilingOutput, desktop, title string) string {

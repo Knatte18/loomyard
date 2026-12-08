@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/desktophook"
@@ -29,6 +28,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 )
 
@@ -150,7 +151,8 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 	}
 
 	// The prime's own window has no parent, and an empty slug names the prime to the settings chain.
-	slug, parent, parentTitle := "", "", ""
+	slug, parent := "", ""
+	var parentClients func() ([]int, error)
 	if !window.prime {
 		slug = window.worktree
 		parent, err = hubgeom.ParentOf(prime, window.worktree)
@@ -160,7 +162,7 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		if parent == "" {
 			parent = primeName
 		}
-		parentTitle = boardengine.ConsoleWindowTitle(window.hubPath, primeName, parent)
+		parentClients = func() ([]int, error) { return sessionClientPIDs(window.hubPath, parent) }
 	}
 
 	// The load's refusals of a desktop key name the command that sets it.
@@ -179,15 +181,30 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		Title:         window.title,
 		PID:           window.pid,
 		Prime:         window.prime,
-		PrimeWorktree: primeName,
 		Parent:        parent,
-		ParentTitle:   parentTitle,
+		ParentClients: parentClients,
 		Mode:          mode,
 		ModeFrom:      modeFrom,
-		ModeOf:        retileWindowMode(prime, primeName, desktop.WindowPlacement),
 		Worktrees:     func() ([]string, error) { return hubWorktreeNames(location.AnchorPath()) },
 		Armed:         window.armed,
 	}, nil
+}
+
+// sessionClientPIDs returns the process ids of the terminal clients attached to the reed session of the named worktree.
+func sessionClientPIDs(hubPath, worktree string) ([]int, error) {
+	location, err := lymcwd.NamedWorktree(hubPath, worktree)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the worktree %q: %w", worktree, err)
+	}
+	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
+	if err != nil {
+		return nil, fmt.Errorf("load the reed config of %q: %w", worktree, err)
+	}
+	geom, err := hubgeom.ReedGeometry(location)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the reed session of %q: %w", worktree, err)
+	}
+	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()).ClientPIDs()
 }
 
 // windowPlacementMode returns the window placement mode in force for the window of the worktree slug names,
@@ -207,7 +224,8 @@ func windowPlacementMode(prime *lymcwd.Location, slug, machineMode string) (mode
 	// The template's value is the inheriting one, so a source past this case is always a place of the chain.
 	switch {
 	case perTask == beamsetting.WindowPlacementInherit:
-		modeFrom = configengine.KeyName(desktophook.ConfigSpec().Name, desktophook.WindowPlacementKey) + " on this machine"
+		// The desktop module's machine layer lives in each hub's Bolt checkout, so another hub's value never reaches here.
+		modeFrom = configengine.KeyName(desktophook.ConfigSpec().Name, desktophook.WindowPlacementKey) + " of this hub on this machine"
 	case chain.Places[source].Name == "":
 		modeFrom = perTaskKey + " of the prime"
 	default:

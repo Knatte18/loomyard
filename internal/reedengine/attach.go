@@ -179,6 +179,30 @@ func (e *Engine) warnMismatchedClientsLocked(cols, rows int) (anotherClient bool
 	return len(clients) > 0
 }
 
+// ClientPIDs returns the process ids of the tmux clients attached to this worktree's reed session, in tmux's order.
+// A missing session has none, with no error, and any other multiplexer failure is returned.
+// A line that does not read as a process id is skipped.
+func (e *Engine) ClientPIDs() ([]int, error) {
+	up, err := e.tmux.hasSession(e.SessionName())
+	if err != nil {
+		return nil, fmt.Errorf("check session: %w", err)
+	}
+	if !up {
+		return nil, nil
+	}
+	out, err := e.tmux.output("list-clients", "-t", exactSessionTarget(e.SessionName()), "-F", "#{client_pid}")
+	if err != nil {
+		return nil, fmt.Errorf("list clients: %w", err)
+	}
+	var pids []int
+	for _, field := range strings.Fields(out) {
+		if pid, err := strconv.Atoi(field); err == nil && pid > 0 {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
+}
+
 // ClientAttached reports whether any client is attached to this worktree's reed session.
 // A missing session reads false with no error, and any other multiplexer failure is returned.
 func (e *Engine) ClientAttached() (bool, error) {

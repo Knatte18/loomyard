@@ -74,7 +74,7 @@ func TestUpdatePlaces(t *testing.T) {
 		placed     string
 		landed     string
 		overflowed bool
-		fallback   bool
+		unanchored bool
 		homeGone   bool
 		gone       []string
 		listErr    error
@@ -121,9 +121,9 @@ func TestUpdatePlaces(t *testing.T) {
 			want: map[string]remembered{"p": at("d1", 0)},
 		},
 		{
-			name:   "GoneHomeIsForgottenUnderAFallbackAnchor",
+			name:   "GoneHomeIsForgottenForAnUnanchoredWindow",
 			cur:    map[string]remembered{"p": unsettled(at("d9", 2))},
-			placed: "p", landed: "d1", homeGone: true, fallback: true,
+			placed: "p", landed: "d1", homeGone: true, unanchored: true,
 			seen: []SeenWindow{seenAt("p", "d1", 0)},
 			want: map[string]remembered{"p": {last: "d1", settled: true}},
 		},
@@ -192,9 +192,9 @@ func TestUpdatePlaces(t *testing.T) {
 			want: map[string]remembered{"c": at("d1", 0), "o": {home: "d1", key: 1, last: "d2", settled: true}, "a": at("d1", 2)},
 		},
 		{
-			name:   "FallbackAnchoredWindowTakesNoHome",
+			name:   "UnanchoredWindowTakesNoHome",
 			cur:    map[string]remembered{"p": {}},
-			placed: "p", landed: "d1", fallback: true,
+			placed: "p", landed: "d1", unanchored: true,
 			seen: []SeenWindow{seenAt("p", "d1", 0)},
 			want: map[string]remembered{"p": {last: "d1", settled: true}},
 		},
@@ -226,7 +226,7 @@ func TestUpdatePlaces(t *testing.T) {
 				PID:        1,
 				Landed:     tt.landed,
 				Overflowed: tt.overflowed,
-				Fallback:   tt.fallback,
+				Unanchored: tt.unanchored,
 				HomeGone:   tt.homeGone,
 				Worktrees:  func() ([]string, error) { return worktrees, tt.listErr },
 				Windows:    tt.seen,
