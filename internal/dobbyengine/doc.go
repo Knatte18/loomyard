@@ -90,7 +90,7 @@
 //   - A pass that exits as owned by another machine keeps the run's full pass owed and marks it owned elsewhere.
 //     Dobby pauses nothing: it releases the parent lock record naming its child and owes the catch-up from origin.
 //     It posts one notice per owner episode naming `lym adopt <subject>`.
-//   - A covered pass, or a pass its catch-up stopped, counts as no failure.
+//   - A covered pass, a pass a live batten driver of the run refused, or a pass its catch-up stopped, counts as no failure.
 //     The third failure in a row with one error text posts one notice to the nearest live orch.
 //   - A task waits on the board as `draft` until released, and dobby starts it from an empty status.
 //     A task starts only when its dependencies are done or it starts ahead of them, its parent is this dobby's worktree,
@@ -529,6 +529,9 @@
 //     Only a stop the child's halt alone makes is asked about:
 //     one that batten's state, a paused, cancelling or cancelled run or a died wait also makes is told.
 //   - A run listed Waiting, whose live driver waits out a network failure, keeps its last reading and owes no line.
+//   - So does a batten stop while batten's driver lock is held and no pause or cancel covers the run:
+//     the live driver re-steps or judges it, and lets go of the run only once it hands the stop back.
+//     A stop it settled is never told, and one it handed back is told once the lock is free.
 //   - A run listed WaitDied, whose driver died while it waited, reads as one stop,
 //     and its line names the producer and failure class the wait record holds.
 //   - A landed run owes no line at any level, since `beam.land_notice` is the one setting for landing mail.

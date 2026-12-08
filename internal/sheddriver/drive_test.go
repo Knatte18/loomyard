@@ -1464,7 +1464,11 @@ func TestGoDriver_Wait(t *testing.T) {
 	}
 }
 
-// TestDriveVerb pins the driver lock around a driver: a lock held past the grace refuses with the recipe's refusal and touches nothing, a lock released within the grace is taken, a lock directory that cannot be created ends the recipe's retry clause, a free lock clears the stale files, runs once and prints the run's fields, and a run that released the lock early for a hand-over leaves it free with no double release.
+// TestDriveVerb pins the driver lock around a driver.
+// A lock held past the grace refuses with the recipe's refusal and its exit code, and touches nothing.
+// A lock released within the grace is taken, and a lock directory that cannot be created ends the recipe's retry clause.
+// A free lock clears the stale files, runs once and prints the run's fields.
+// A run that released the lock early for a hand-over leaves it free with no double release.
 func TestDriveVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1479,13 +1483,16 @@ func TestDriveVerb(t *testing.T) {
 		holdBriefly  bool
 		blockLockDir bool
 		releaseEarly bool
-		wantCode     int
-		wantRuns     int
+		// refusalExit is the recipe's exit code for the refusal, none when zero.
+		refusalExit int
+		wantCode    int
+		wantRuns    int
 		// wantStale is true when the stale files must still exist afterwards.
 		wantStale bool
 		wantText  string
 	}{
 		{name: "a held lock refuses with the recipe's refusal, never runs and leaves the stale files", holdLock: true, wantCode: 1, wantRuns: 0, wantStale: true, wantText: refusal},
+		{name: "a held lock refuses with the recipe's own exit code for the refusal", holdLock: true, refusalExit: 82, wantCode: 82, wantRuns: 0, wantStale: true, wantText: refusal},
 		{name: "a lock released within the grace is taken and the driver runs", holdLock: true, holdBriefly: true, wantCode: 0, wantRuns: 1, wantText: `"drove":true`},
 		{name: "a lock directory that cannot be created ends in the retry clause", blockLockDir: true, wantCode: 1, wantRuns: 0, wantStale: true, wantText: "way forward: transient, " + retryClause},
 		{name: "a free lock removes the stale files, runs once, prints the run's fields and leaves the lock free", wantCode: 0, wantRuns: 1, wantText: `"drove":true`},
@@ -1528,7 +1535,7 @@ func TestDriveVerb(t *testing.T) {
 
 			runs := 0
 			var out strings.Builder
-			code := DriveVerb(&out, DriveLock{Path: lockPath, Stale: stale, Refusal: refusal, RetryClause: retryClause}, func(release func() error) (map[string]any, error) {
+			code := DriveVerb(&out, DriveLock{Path: lockPath, Stale: stale, Refusal: refusal, RefusalExit: tt.refusalExit, RetryClause: retryClause}, func(release func() error) (map[string]any, error) {
 				runs++
 				if tt.releaseEarly {
 					if err := release(); err != nil {

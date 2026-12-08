@@ -73,11 +73,13 @@ const battenDriveRefusal = "battencli: a batten driver already drives this run"
 
 // battenDriveLock names the driver lock "lym batten run" holds for its life.
 // It also names the stale files removed once the lock is held, and what it says when another driver holds the lock.
+// That refusal exits with the live-driver code, so a dobby never counts it as a failing pass.
 func battenDriveLock(location *lymcwd.Location, slug string) sheddriver.DriveLock {
 	return sheddriver.DriveLock{
 		Path:        shedrun.DriverLock(location, slug),
 		Stale:       []string{shedrun.ParkMarker(location, slug), shedrun.ResumeReport(location, slug)},
 		Refusal:     battenDriveRefusal + fmt.Sprintf("; way forward: `lym batten status %s` shows the run, and the live batten driver settles it", slug),
+		RefusalExit: dobbyengine.PassExitDriverLive,
 		RetryClause: fmt.Sprintf("re-run lym batten run %s", slug),
 	}
 }

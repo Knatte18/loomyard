@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -563,64 +561,6 @@ func (d *goDriver) handOverTo(stop Stop, onDisk buildvcs.Identity, untracked sto
 	}
 	logger.Info("sheddriver: drive: handed the run over to a fresh driver", "run", d.deps.RunID, "build", build)
 	return nil
-}
-
-// DriveLock names the driver lock a recipe's drive verb holds, and what it says when another driver holds it.
-type DriveLock struct {
-	// Path is the driver lock file.
-	Path string
-	// Stale are the files removed once the lock is held, an absent one ignored.
-	Stale []string
-	// Refusal is the refusal printed when another driver holds the lock.
-	Refusal string
-	// RetryClause ends the way forward of every transient failure, naming what the operator re-runs.
-	RetryClause string
-}
-
-// DriveVerb runs a driver under its driver lock and returns the exit code.
-// It waits lock.ProbeGrace for the lock and refuses when another driver still holds it,
-// so a second driver never stacks and a momentary probe never refuses one.
-// With the lock held it removes each stale file, ignoring an absent one, and calls run.
-// run receives release, which lets a hand-over free the lock early.
-// The lock is released exactly once, whether run released it early or not.
-// run returns the fields of the success envelope; a recipe whose verb prints its own envelope reuses the lock handling.
-func DriveVerb(out io.Writer, driveLock DriveLock, run func(release func() error) (map[string]any, error)) int {
-	transient := "; way forward: transient, " + driveLock.RetryClause
-	if err := os.MkdirAll(filepath.Dir(driveLock.Path), 0o755); err != nil {
-		return output.Err(out, "sheddriver: drive: create the driver lock directory: "+err.Error()+transient)
-	}
-	held, acquired, err := lock.AcquireWriteLockWithin(driveLock.Path, lock.ProbeGrace)
-	if err != nil {
-		return output.Err(out, "sheddriver: drive: take the driver lock: "+err.Error()+transient)
-	}
-	if !acquired {
-		return output.Err(out, driveLock.Refusal)
-	}
-	released := false
-	release := func() error {
-		if released {
-			return nil
-		}
-		released = true
-		return held.Release()
-	}
-
-	for _, path := range driveLock.Stale {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			_ = release()
-			return output.Err(out, "sheddriver: drive: remove the stale file "+path+": "+err.Error()+transient)
-		}
-	}
-
-	fields, runErr := run(release)
-	releaseErr := release()
-	switch {
-	case runErr != nil:
-		return output.Err(out, runErr.Error())
-	case releaseErr != nil:
-		return output.Err(out, "sheddriver: drive: release the driver lock: "+releaseErr.Error())
-	}
-	return output.Ok(out, fields)
 }
 
 // takePendingAttempt returns the arbiter attempt the next step consumes, and clears it.

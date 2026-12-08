@@ -748,15 +748,18 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		}
 	})
 
-	t.Run("a covered exit counts no failure and sends no notice", func(t *testing.T) {
+	t.Run("a covered or live-driver exit counts no failure and sends no notice", func(t *testing.T) {
 		t.Parallel()
-		h := newPassHarness(t, runningRun("task"))
-		h.fake.exits = []PassExit{{Code: PassExitCovered}, {Code: PassExitCovered}, {Code: PassExitCovered}, {Code: PassExitCovered}}
-		for range 5 {
-			h.tick(true)
-		}
-		if rs := h.state(); rs.FailingPassCount != 0 || len(h.fake.notices) != 0 {
-			t.Errorf("failures, notices = %d, %d; want none", rs.FailingPassCount, len(h.fake.notices))
+		for _, code := range []int{PassExitCovered, PassExitDriverLive} {
+			h := newPassHarness(t, runningRun("task"))
+			exit := PassExit{Code: code, Error: "refused"}
+			h.fake.exits = []PassExit{exit, exit, exit, exit}
+			for range 5 {
+				h.tick(true)
+			}
+			if rs := h.state(); rs.FailingPassCount != 0 || len(h.fake.notices) != 0 {
+				t.Errorf("failures, notices after exit %d = %d, %d; want none", code, rs.FailingPassCount, len(h.fake.notices))
+			}
 		}
 	})
 

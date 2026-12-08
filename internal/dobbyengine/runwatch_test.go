@@ -567,6 +567,33 @@ func TestRunWatch(t *testing.T) {
 			want: []string{head + "failed at Finalize; the driver died waiting at Finalize on a git-transport failure"},
 		},
 		{
+			name: "ABattenStopItsLiveDriverSettlesIsNeverTold",
+			act: func(_ *testing.T, w *watchFake) {
+				w.childMissing = true
+				held := func(r *RunView) { r.DriverLockHeld = true }
+				w.tick()
+				w.tick(held, func(r *RunView) { r.State, r.Producer, r.Error = "failed", "Worktree-Create", "origin is unreachable" })
+				w.tick(held, func(r *RunView) { r.State, r.Run, r.Producer = runStatePaused, runfsm.Paused, "Worktree-Create" })
+				w.tick(held, func(r *RunView) { r.Producer = "Seed-Child" })
+			},
+		},
+		{
+			name: "ABattenStopIsToldOnceItsDriverLetsGoOrAPauseCoversIt",
+			act: func(_ *testing.T, w *watchFake) {
+				w.childMissing = true
+				failed := func(r *RunView) { r.State, r.Producer, r.Error = "failed", "Worktree-Create", "origin is unreachable" }
+				held := func(r *RunView) { r.DriverLockHeld = true }
+				w.tick()
+				w.tick(failed, held)
+				w.tick(failed)
+				w.tick(held, func(r *RunView) { r.State, r.Run, r.Covered = runStatePaused, runfsm.Paused, true })
+			},
+			want: []string{
+				"[run watch] task: running; batten failed at Worktree-Create; child none; origin is unreachable",
+				"[run watch] task: paused; batten paused at Run-Shed; child none",
+			},
+		},
+		{
 			name: "ACancelledRunPostsItsLine",
 			act: func(_ *testing.T, w *watchFake) {
 				w.tick()

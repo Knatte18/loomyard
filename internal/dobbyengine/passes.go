@@ -575,7 +575,8 @@ func readExit(exit PassExit, ok bool) PassExit {
 // passExited reads how a pass of slug exited.
 // Exit 0 clears the run's failing-pass count and noticed texts.
 // It also clears the owed full pass when the pass was full.
-// A refused continue pass owes a full pass, and a covered pass counts as no failure.
+// A refused continue pass owes a full pass.
+// A covered pass, and one a live batten driver of the run refused, count as no failure.
 // The owned-elsewhere, origin-wait and refused-catch-up exits are never a failing pass.
 // Each of them owes the catch-up from origin.
 // Any other exit counts a failure by its error text.
@@ -595,7 +596,7 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 			}
 		case PassExitContinueRefused:
 			rs.FullPassOwed = true
-		case PassExitCovered, PassExitOwnedElsewhere, PassExitOriginWait, PassExitCatchUpRefused:
+		case PassExitCovered, PassExitDriverLive, PassExitOwnedElsewhere, PassExitOriginWait, PassExitCatchUpRefused:
 		default:
 			if errText == rs.FailingPassError {
 				rs.FailingPassCount++

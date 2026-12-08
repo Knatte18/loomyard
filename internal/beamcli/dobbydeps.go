@@ -43,7 +43,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/parentlock"
@@ -60,7 +59,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
@@ -479,10 +477,13 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	runNotices := battencli.DobbyRunNotices(prime, pause.RecordPath, quiet)
 	runNotices.Post = handRunLine(module, autonomyengine.KindRunNotice, runNoticeTags, runNoticePost(worktree, geom.Slug, autonomy))
 	deps := dobbyengine.Deps{
-		Now:        time.Now,
-		Awake:      pauserecord.MonotonicAwake(),
-		Sleep:      sleepContext,
-		TickStarts: settings.forget,
+		Now:   time.Now,
+		Awake: pauserecord.MonotonicAwake(),
+		Sleep: sleepContext,
+		TickStarts: func() {
+			settings.forget()
+			parents.ForgetBoardAnswers()
+		},
 		Watch: func() (<-chan struct{}, func() dobbyengine.WatchChanges, func(), error) {
 			return openDobbyWatch(dobbyWatchDirs(prime, pause.RecordPath, boardDir, hibernateRequestPath))
 		},
@@ -1337,66 +1338,4 @@ func passErrorText(printed []byte, waitErr error) string {
 		return waitErr.Error()
 	}
 	return ""
-}
-
-// resolveModel resolves the model spec through the hub's model registry.
-func resolveModel(dirs configengine.Dirs, spec string) (shuttleengine.ModelChoice, error) {
-	parsed, err := modelspec.Parse(spec)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	registry, err := modelspec.LoadRegistry(dirs)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	resolved, err := registry.Resolve(parsed)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
-}
-
-// runnerAgentShuttle adapts the shuttle runner over a worktree to dobbyengine.AgentShuttle, for the agents dobby spawns.
-// The runner is built on the first start, so a config that does not load fails the agent's step and never the dobby.
-type runnerAgentShuttle struct {
-	worktree *lymcwd.Location
-	// gate builds the gate a started run carries from its spec; nil starts the run ungated.
-	gate   func(spec shuttleengine.Spec) shuttleengine.GateSpec
-	once   sync.Once
-	runner *shuttleengine.Runner
-	err    error
-}
-
-// Start launches spec in a fresh window and returns its strand's GUID once the agent is running.
-func (s *runnerAgentShuttle) Start(spec shuttleengine.Spec) (string, error) {
-	guid, _, err := s.StartNamed(spec)
-	return guid, err
-}
-
-// EngineName names the engine choice launches on under the runner's engine set.
-// A runner that cannot be built returns the build's error, so the step reports it instead of rendering a prompt.
-func (s *runnerAgentShuttle) EngineName(choice shuttleengine.ModelChoice) (string, error) {
-	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
-	if s.err != nil {
-		return "", s.err
-	}
-	return s.runner.EngineName(choice), nil
-}
-
-// StopStrand ends the strand guid names through shuttle's stop verb.
-func (s *runnerAgentShuttle) StopStrand(guid string) error {
-	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
-	if s.err != nil {
-		return s.err
-	}
-	return s.runner.StopStrand(guid)
-}
-
-// UsageLimitWaitWithin reads the usage-limit waits the run of strand guid recorded inside the window from to.
-func (s *runnerAgentShuttle) UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error) {
-	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
-	if s.err != nil {
-		return 0, s.err
-	}
-	return s.runner.UsageLimitWaitWithin(guid, from, to)
 }

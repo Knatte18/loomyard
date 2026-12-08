@@ -710,6 +710,8 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 // firstPassExited reads how a first pass exited.
 // A pass that left a status file claimed the task: its start record is cleared, and the exit is read as any pass's.
 // A covered pass is no refusal.
+// A pass a live batten driver of the run refused is no refusal either, and notices nothing:
+// the start backs off until that driver writes the run's status and so claims the task.
 // A pass whose catch-up could not reach origin is no refusal either while the dobby's catch-up can answer it:
 // it owes that catch-up, which retries on its own delay and lets the task start once it succeeds.
 // Any other exit that left no status file is a refused start.
@@ -730,6 +732,17 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 		}
 		d.passExited(slug, f.full, exit.Code, exit.Error, now)
 	case exit.Code == PassExitCovered:
+	case exit.Code == PassExitDriverLive:
+		err := d.updateStart(slug, func(s *StartState) {
+			if s.EntryFingerprint != f.fingerprint {
+				*s = StartState{}
+			}
+			*s = nextStartTry(*s, now, d.probe)
+			s.EntryFingerprint = f.fingerprint
+		})
+		if err != nil {
+			logger.Warn("dobbyengine: the start's backoff behind a live batten driver could not be recorded", "slug", slug, "error", err)
+		}
 	case exit.Code == PassExitOriginWait && d.oweCatchUpForStart(slug, f.fingerprint):
 	case exit.Code == 0:
 		if err := d.updateStart(slug, func(s *StartState) { *s = StartState{} }); err != nil {

@@ -138,6 +138,38 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	}
 }
 
+// TestDobbyParents_ReadsABoardDecidedParentAgainOnceForgotten pins the parent of a slug with no pair.
+// The hub's board decides it, and it is read again after ForgetBoardAnswers.
+// A released task moved under a beam then reads the beam, not the prime it read first.
+func TestDobbyParents_ReadsABoardDecidedParentAgainOnceForgotten(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	prime := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "main", AnchorRel: "."}
+	hubBoard := fabriclayout.BoardDir(prime.HubPath)
+	if err := os.MkdirAll(hubBoard, 0o755); err != nil {
+		t.Fatalf("create the hub board directory: %v", err)
+	}
+	writeBoard := func(memberFields string) {
+		t.Helper()
+		entries := `{"id":0,"slug":"beam","title":"B","kind":"project","labels":["bug"],"beam":true,"status":"running · Beam-Await"},` +
+			`{"id":1,"slug":"member","title":"M","kind":"task","labels":["bug"]` + memberFields + `}`
+		if err := os.WriteFile(filepath.Join(hubBoard, "board.json"), []byte(`{"version":1,"entries":[`+entries+`]}`), 0o644); err != nil {
+			t.Fatalf("write the hub board: %v", err)
+		}
+	}
+	parents := NewDobbyParents(prime)
+
+	writeBoard("")
+	if got, err := parents.Of("member"); err != nil || got != "" {
+		t.Fatalf(`Of("member") on a board with no beam above it = %q, %v; want "", nil`, got, err)
+	}
+	writeBoard(`,"project":"beam"`)
+	parents.ForgetBoardAnswers()
+	if got, err := parents.Of("member"); err != nil || got != "beam" {
+		t.Errorf(`Of("member") once moved under the beam and forgotten = %q, %v; want "beam", nil`, got, err)
+	}
+}
+
 func TestDobbyTasks_ComeInReleaseQueueOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

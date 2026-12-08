@@ -580,8 +580,9 @@ func TestRunCmd_StateDoneRefusesNamingTheRunDir(t *testing.T) {
 
 // TestRunCmd_HeldRunLockRefusesNamingTheLockPath takes a lock in the test itself before invoking the verb.
 // It asserts the verb refuses on the envelope without waiting.
-// A held run lock refuses naming the run lock path, whether the step meets it or the driver's recheck finds it;
-// a held driver lock refuses with the batten driver refusal.
+// A held run lock refuses with exit 1 naming the run lock path.
+// It does so whether the step meets it or the driver's recheck finds it.
+// A held driver lock refuses with the batten driver refusal and the live-driver exit code.
 func TestRunCmd_HeldRunLockRefusesNamingTheLockPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -592,22 +593,26 @@ func TestRunCmd_HeldRunLockRefusesNamingTheLockPath(t *testing.T) {
 		// so the driver's recheck is what finds the held run lock.
 		stepReportsBlocked bool
 		want               func(c *battenCLI) string
+		wantExit           int
 	}{
 		{
 			name:     "the step finds the run lock held",
 			heldLock: func(c *battenCLI) string { return c.shedPaths.LockPath },
 			want:     func(c *battenCLI) string { return c.shedPaths.LockPath },
+			wantExit: 1,
 		},
 		{
 			name:               "the recheck finds the run running elsewhere",
 			heldLock:           func(c *battenCLI) string { return c.shedPaths.LockPath },
 			stepReportsBlocked: true,
 			want:               func(c *battenCLI) string { return c.shedPaths.LockPath },
+			wantExit:           1,
 		},
 		{
 			name:     "a batten driver holds the driver lock",
 			heldLock: func(c *battenCLI) string { return battenDriveLock(c.location, c.slug).Path },
 			want:     func(*battenCLI) string { return battenDriveRefusal },
+			wantExit: dobbyengine.PassExitDriverLive,
 		},
 	}
 	for _, tt := range tests {
@@ -636,8 +641,8 @@ func TestRunCmd_HeldRunLockRefusesNamingTheLockPath(t *testing.T) {
 			var out bytes.Buffer
 			exitCode := clihelp.Execute(runCommand(c), &out, []string{c.slug})
 
-			if exitCode != 1 {
-				t.Fatalf("run() exit code = %d; want 1; output: %s", exitCode, out.String())
+			if exitCode != tt.wantExit {
+				t.Fatalf("run() exit code = %d; want %d; output: %s", exitCode, tt.wantExit, out.String())
 			}
 			if want := tt.want(c); !strings.Contains(out.String(), want) {
 				t.Errorf("run() output = %q; want it to carry %q", out.String(), want)

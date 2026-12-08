@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
@@ -38,35 +37,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
-
-// DobbyParents caches the slug each pair was forked from, read once per slug.
-// A run's parent never changes, and each answer reads the worktree list.
-// It is safe for concurrent use.
-type DobbyParents struct {
-	prime *lymcwd.Location
-	mu    sync.Mutex
-	known map[string]string
-}
-
-// NewDobbyParents returns an empty cache over the hub of prime.
-func NewDobbyParents(prime *lymcwd.Location) *DobbyParents {
-	return &DobbyParents{prime: prime, known: map[string]string{}}
-}
-
-// Of returns the slug that slug was forked from, or "" for the prime.
-func (c *DobbyParents) Of(slug string) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if parent, ok := c.known[slug]; ok {
-		return parent, nil
-	}
-	parent, err := hubgeom.ParentOf(c.prime, slug)
-	if err != nil {
-		return "", err
-	}
-	c.known[slug] = parent
-	return parent, nil
-}
 
 // dobbyRun is one batten run whose parent worktree is the dobby's own, with its status as last written.
 type dobbyRun struct {

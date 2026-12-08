@@ -173,8 +173,9 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 			watch.Level = level
 		}
 	}
-	// A waiting run has not stopped: its last reading stays, and it owes nothing.
-	if watch.Level == "" || run.Waiting {
+	// A waiting run has not stopped, and a stop its live driver holds is the driver's to settle:
+	// its last reading stays, and it owes nothing.
+	if watch.Level == "" || run.Waiting || driverSettles(run) {
 		return watch
 	}
 	unread := watch
@@ -290,6 +291,14 @@ func (d *daemon) arbiterHoldsStop(now time.Time, slug string, reading WatchReadi
 	}
 	d.noticeFailures.Recover(key, "dobbyengine: the arbiter's hold of the stop reads again for the run watch", "slug", slug)
 	return held
+}
+
+// driverSettles reports whether run's batten driver holds the run at a stop of batten's own.
+// That driver re-steps such a stop, waits it out or has it judged, and lets go of the run only once it hands it back,
+// so the stop needs the orch only then.
+// A stop under a pause or a cancel is never the driver's alone.
+func driverSettles(run RunView) bool {
+	return run.DriverLockHeld && run.State != runStateRunning && !run.Covered && !run.CancelMarker
 }
 
 // watchStop reports whether reading shows a run that stopped.

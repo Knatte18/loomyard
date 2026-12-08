@@ -17,6 +17,9 @@ const (
 	// It covers a refusal and every failure but an unreachable origin.
 	// Dobby counts it as no failing pass of a run, and reads a first pass that exits with it as a refused start.
 	PassExitCatchUpRefused = 81
+	// PassExitDriverLive is the exit code of a `lym batten run` pass that a live batten driver of the run refused.
+	// That driver settles the run, so dobby counts the refusal as no failing pass.
+	PassExitDriverLive = 82
 )
 
 const (

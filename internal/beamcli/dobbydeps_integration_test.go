@@ -1017,6 +1017,7 @@ func TestDobbyGateHolders(t *testing.T) {
 
 // TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick pins how long the run settings seams keep a board reading.
 // They keep it until the next tick starts.
+// A released task's parent the board decided is kept until the next tick starts too.
 // It rewrites the whole board and reads settings no other landing test has set, so it has a rig of its own.
 func TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -1026,20 +1027,52 @@ func TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick(t *testing.T) {
 	if on, err := deps.LandNotice("b"); on || err != nil {
 		t.Fatalf("LandNotice(b) with no place setting it = %v, %v; want false, nil", on, err)
 	}
-	board := `{"version":1,"entries":[` +
-		`{"id":0,"slug":"p","title":"p","kind":"project","labels":["bug"],"run_settings":{"beam":{"land_notice":"on","run_watch":"rows","autonomy":"full"}}},` +
-		`{"id":1,"slug":"b","title":"b","kind":"project","labels":["bug"],"beam":true,"project":"p"}]}`
-	if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
-		t.Fatalf("write board.json: %v", err)
+	writeBoard := func(memberFields string) {
+		t.Helper()
+		board := `{"version":1,"entries":[` +
+			`{"id":0,"slug":"p","title":"p","kind":"project","labels":["bug"],"run_settings":{"beam":{"land_notice":"on","run_watch":"rows","autonomy":"full"}}},` +
+			`{"id":1,"slug":"b","title":"b","kind":"project","labels":["bug"],"beam":true,"project":"p"},` +
+			`{"id":2,"slug":"m","title":"m","kind":"task","labels":["bug"]` + memberFields + `}]}`
+		if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
+			t.Fatalf("write board.json: %v", err)
+		}
 	}
+	memberParent := func() string {
+		t.Helper()
+		tasks, err := deps.Tasks()
+		if err != nil {
+			t.Fatalf("Tasks() = %v; want nil", err)
+		}
+		for _, task := range tasks {
+			if task.Slug == "m" {
+				return task.Parent
+			}
+		}
+		t.Fatalf("Tasks() = %+v; want the released task m", tasks)
+		return ""
+	}
+	prime := h.Location.WorktreeName
+
+	writeBoard("")
 	if level, err := deps.RunWatch.Level("b"); level != "stops" || err != nil {
 		t.Errorf("RunWatch.Level(b) within the tick that read the board = %q, %v; want stops, nil", level, err)
 	}
 	if level, err := deps.KnockOff.Level("b"); level != dobbyengine.AutonomyOff || err != nil {
 		t.Errorf("KnockOff.Level(b) within the tick that read the board = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOff)
 	}
+	if got := memberParent(); got != prime {
+		t.Errorf("Tasks() parent of m with no beam above it = %q; want %q", got, prime)
+	}
+	writeBoard(`,"project":"b"`)
+	if got := memberParent(); got != prime {
+		t.Errorf("Tasks() parent of m moved under b within the tick = %q; want %q", got, prime)
+	}
 
 	deps.TickStarts()
+
+	if got := memberParent(); got != "b" {
+		t.Errorf("Tasks() parent of m moved under b in the next tick = %q; want b", got)
+	}
 
 	if level, err := deps.KnockOff.Level("b"); level != dobbyengine.AutonomyFull || err != nil {
 		t.Errorf("KnockOff.Level(b) in the next tick = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)

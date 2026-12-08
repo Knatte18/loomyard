@@ -22,6 +22,7 @@
 // A pause covering the run holds the driver before it spawns or re-steps anything.
 // Only a failed hand-back or a cancelled context is returned as an error.
 // `DriveVerb` holds the run's driver lock for the driver's life and refuses a second driver at once.
+// That refusal exits with the code the recipe names for it.
 //
 // # The rule table
 //

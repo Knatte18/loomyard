@@ -294,15 +294,33 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		}
 	})
 
-	t.Run("a covered first pass notices nothing and sets no backoff", func(t *testing.T) {
+	t.Run("a first pass that left no status file and is no refusal notices nothing", func(t *testing.T) {
 		t.Parallel()
-		h := newPassHarness(t)
-		h.fake.tasks = []TaskView{readyTask("a")}
-		h.fake.exits = []PassExit{{Code: PassExitCovered}}
-		h.tick(true)
-		h.tick(true)
-		if len(h.fake.notices) != 0 || len(h.fake.spawned) != 2 {
-			t.Errorf("notices, passes = %d, %d; want no notice and an immediate second start", len(h.fake.notices), len(h.fake.spawned))
+		tests := []struct {
+			name        string
+			code        int
+			wantPasses  int
+			wantBackoff bool
+		}{
+			{"CoveredStartsAgainAtOnce", PassExitCovered, 2, false},
+			{"DriverLiveBacksOff", PassExitDriverLive, 1, true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newPassHarness(t)
+				h.fake.tasks = []TaskView{readyTask("a")}
+				h.fake.exits = []PassExit{{Code: tt.code, Error: "refused"}}
+				h.tick(true)
+				h.tick(true)
+				if len(h.fake.notices) != 0 || len(h.fake.spawned) != tt.wantPasses {
+					t.Errorf("notices, passes = %d, %d; want no notice and %d passes", len(h.fake.notices), len(h.fake.spawned), tt.wantPasses)
+				}
+				got := h.stateRecord().Starts["a"]
+				if got.Refusal != "" || got.NextTry.After(h.clock.now()) != tt.wantBackoff {
+					t.Errorf("start record = %+v; want no refusal and a pending backoff %v", got, tt.wantBackoff)
+				}
+			})
 		}
 	})
 
