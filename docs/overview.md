@@ -1223,6 +1223,7 @@ User-facing modules each get one `lym <module>` namespace:
   the `typescript` scoper narrows them to the vitest test files the diff's imports reach, a `--card` scope starting from the files the cards name (`internal/typescriptimpact` over `internal/importimpact`),
   and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record,
   and once per call on the farm, as the first command of the call's first such tier run sent there, whose built tree the farm keeps for the call's later runs.
+  A build on this machine that crashes runs once more.
   `gate.inert_paths` makes a diff of files no test reads run no tier,
   and a tier with `carry: false` runs whole under every scope form but explicit targets and never carries.
   `gate.risk` ranks a task's change by the paths it touches:

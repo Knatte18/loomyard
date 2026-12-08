@@ -30,18 +30,93 @@ import (
 // scopeBuild labels the run record of the build step.
 const scopeBuild = "build"
 
+// buildAttempt is one run of the hub's build command: its run record and its output.
+type buildAttempt struct {
+	record gateslot.RunRecord
+	log    []byte
+}
+
 // runBuild runs the hub's build command in the build's dir, as a tied child of the platform shell.
 // It runs inside the tier holds of run, with env followed by the build's own env, and no word the call gave after `--`.
 // Its output passes to the call's stdout and into its log,
-// and the build is bounded by its own gate.build.timeout_min counted from now.
+// and each run of the build is bounded by its own gate.build.timeout_min counted from its start.
 // It writes the build's run record, scope form build, for the tier it precedes, and prints its summary line.
 // A kernel kill at the session's memory cap adds a line to stderr and the log, and leaves the exit code to decide.
+// A build that exits 128 plus a crash signal's number crashed its toolchain, which judges no code:
+// its record names the signal as its runner crash, and the build runs once more after the call's rerun delay.
+// That rerun's record is marked a rerun, and its result is the build's.
 // A build whose shell started is marked done, so no later tier runs it again.
 // ok is false when the tier must not run its command.
 // The result then holds a refusal when the shell could not start,
 // and the build stays undone, so the next tier that opts into it runs it.
 // It marks the tier blocked when the build failed or timed out, and records the log path and exit code.
 func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok bool) {
+	attempt, refusal := e.attemptBuild(run, env, nil)
+	if refusal != "" {
+		return tierResult{refusal: refusal}, false
+	}
+	e.buildDone = true
+	attempt.record.RunnerCrash = e.buildCrash(attempt.record)
+	logPath := e.recordBuild(attempt)
+	if attempt.record.RunnerCrash != "" {
+		if again, rerun := e.rerunCrashedBuild(run, env, attempt.record); rerun {
+			attempt, logPath = again, e.recordBuild(again)
+		}
+	}
+	if attempt.record.ExitCode == 0 {
+		return tierResult{}, true
+	}
+	e.failed = append(e.failed, buildFailedRun(attempt.record.ExitCode, attempt.record.TimedOut, logPath, attempt.log))
+	e.buildFailure, e.buildExit = logPath, attempt.record.ExitCode
+	return tierResult{buildFailed: true}, false
+}
+
+// buildCrash returns the name of the crash signal that ended the build of record, and "" for any other end.
+// A build of a cancelled call reports none, since the cancellation's kill ended it.
+func (e *execution) buildCrash(record gateslot.RunRecord) string {
+	if e.ctx.Err() != nil {
+		return ""
+	}
+	return crashSignalOf(record.ExitCode)
+}
+
+// rerunCrashedBuild runs the build before run once more after the call's rerun delay, since its run of crashed crashed.
+// The line announcing the rerun goes to stderr and opens the rerun's log.
+// The rerun's record is marked a rerun, and names its own crash signal when it crashed too.
+// It reports false, having run nothing, when the call ends during the delay or the rerun's shell could not start.
+func (e *execution) rerunCrashedBuild(run tierRun, env []string, crashed gateslot.RunRecord) (buildAttempt, bool) {
+	line := fmt.Sprintf("gate test: the build before %s crashed (exit %d, %s), which judges no code; running it once more in %s",
+		tierName(run.number), crashed.ExitCode, crashed.RunnerCrash, e.request.rerunDelay)
+	printLine(e.request.stderr, line)
+	logger.Warn("gate test: rerunning a crashed build", "before", tierName(run.number), "signal", crashed.RunnerCrash, "delay", e.request.rerunDelay)
+	timer := time.NewTimer(e.request.rerunDelay)
+	defer timer.Stop()
+	select {
+	case <-e.ctx.Done():
+		return buildAttempt{}, false
+	case <-timer.C:
+	}
+	again, refusal := e.attemptBuild(run, env, []byte(line+"\n"))
+	if refusal != "" {
+		logger.Warn("gate test: the crashed build's rerun could not start, so the crash stands", "before", tierName(run.number), "refusal", refusal)
+		printLine(e.request.stderr, fmt.Sprintf("gate test: the rerun of the build before %s could not start, so its crash stands: %s", tierName(run.number), refusal))
+		return buildAttempt{}, false
+	}
+	again.record.Rerun = true
+	again.record.RunnerCrash = e.buildCrash(again.record)
+	return again, true
+}
+
+// recordBuild writes the run record of attempt, prints its summary line and returns the path of its log.
+func (e *execution) recordBuild(attempt buildAttempt) string {
+	logPath := e.writeRecord(attempt.record, attempt.log, "build")
+	printLine(e.request.stderr, gateslot.BuildSummaryLine(attempt.record, logPath))
+	return logPath
+}
+
+// attemptBuild runs the hub's build command once before run, with preface opening its log, and returns how it ended.
+// It returns a refusal instead when the build's shell could not start or could not take the memory cap.
+func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (buildAttempt, string) {
 	step := e.cfg.Build
 	dir := resolveRunDir(e.request.root, step.Dir)
 	timeout := time.Duration(step.TimeoutMin) * e.request.timeoutUnit
@@ -51,6 +126,7 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	defer cancel()
 
 	var logBuffer bytes.Buffer
+	logBuffer.Write(preface)
 	cmd := gaterun.NewShellChild(buildCtx, step.Command)
 	cmd.Dir = dir
 	cmd.Env = slices.Concat(env, renderBuildEnv(step))
@@ -58,15 +134,14 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	cmd.Stderr = io.MultiWriter(e.out, &logBuffer)
 	logger.Info("gate test: spawning the build", "before", tierName(run.number), "dir", dir, "command", step.Command)
 	_, carriedCapKilled, runErr := gaterun.RunTiedChild(cmd, e.request.pipeWaitDelay, e.request.niceness, 0, nil)
-	exit := exitCodeOf(runErr)
+	exit := gaterun.TierExitCode(runErr)
 	logger.Info("gate test: the build ended", "before", tierName(run.number), "exit", exit, "error", runErr)
 	if errors.Is(runErr, proc.ErrMemoryCap) && e.ctx.Err() == nil {
-		return tierResult{refusal: gaterun.ScopeStartRefusal("the build", dir, runErr)}, false
+		return buildAttempt{}, gaterun.ScopeStartRefusal("the build", dir, runErr)
 	}
 	if cmd.Process == nil && e.ctx.Err() == nil {
-		return tierResult{refusal: fmt.Sprintf("gate test: could not start the shell for the build in %s: %v; way forward: make build.dir an existing directory and put the platform shell on PATH, then re-run the same command", dir, runErr)}, false
+		return buildAttempt{}, fmt.Sprintf("gate test: could not start the shell for the build in %s: %v; way forward: make build.dir an existing directory and put the platform shell on PATH, then re-run the same command", dir, runErr)
 	}
-	e.buildDone = true
 
 	if carriedCapKilled {
 		line := gaterun.CarriedCapKillLine("the build", "", configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey))
@@ -90,14 +165,7 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 		Tier: run.number, Command: step.Command, RunDir: dir, ScopeForm: scopeBuild, Slots: run.tier.Slots,
 		Start: started, End: end, WallSec: end.Sub(started).Seconds(), ExitCode: exit, TimedOut: timedOut, Outcome: gatecore.RunOutcome(exit), Build: true,
 	}
-	logPath := e.writeRecord(record, logBuffer.Bytes(), "build")
-	printLine(e.request.stderr, gateslot.BuildSummaryLine(record, logPath))
-	if exit == 0 {
-		return tierResult{}, true
-	}
-	e.failed = append(e.failed, buildFailedRun(exit, timedOut, logPath, logBuffer.Bytes()))
-	e.buildFailure, e.buildExit = logPath, exit
-	return tierResult{buildFailed: true}, false
+	return buildAttempt{record: record, log: logBuffer.Bytes()}, ""
 }
 
 // reportBlocked writes the run record of a tier that opts into the failed build and ran no command.

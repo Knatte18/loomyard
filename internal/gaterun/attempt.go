@@ -186,9 +186,9 @@ var CrashSignals = map[syscall.Signal]string{
 	syscall.SIGFPE:  "SIGFPE",
 }
 
-// TierExitCode returns the exit code of a finished tier command from the error of its wait, 0 when it is nil.
+// TierExitCode returns the exit code of a finished tier or build command from the error of its wait, 0 when it is nil.
 // A command a crash signal ended reads as 128 plus the signal's number, as a shell reports it,
-// so a test runner that died of one reads as a runner crash.
+// so a test runner or toolchain that died of one reads as a runner crash.
 // Any other command that did not exit normally reads as 1.
 func TierExitCode(waitErr error) int {
 	if waitErr == nil {

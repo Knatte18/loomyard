@@ -296,6 +296,10 @@ its test binaries' run times summed over the run's commands, builds and cached r
   and the lower of its two times counts.
   Still over, it fails the call with a budget finding that names both times, the budget and its slowest tests.
   The way forward is to cut its tests to fewer, broader ones under [Test economy](#test-economy).
+- A re-run on the gate's own machine confirms nothing when other work kept half its CPU time busy just after it,
+  since a loaded host slows every test it runs.
+  The same load just before it counts too, and is read only when the first run was on that machine.
+  A time over the budget from such a re-run passes with a notice, and the run's pass is not carried.
 - A package over its budget that the change does not touch passes with a notice,
   so a slow package fails only the change that touches it.
 - A `finalize` call over the whole tree notices an exempt package that ran within the default,

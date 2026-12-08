@@ -180,12 +180,14 @@ func runGateHelper() int {
 }
 
 // helperSeams returns the front seams the gate helper runs with.
-// They are the production values, except that helperLaunch replaces the launcher,
+// They are the production values, except that helperLaunch replaces the launcher and no host load is read,
 // and the helper's environment replaces the bounds and cap.
 // It reports false when a duration in the environment does not parse.
 func helperSeams() (detachSeams, bool) {
 	seams := defaultDetachSeams()
 	seams.launch = helperLaunch
+	// The machine running the tests is often loaded, which would turn a budget finding into a notice.
+	seams.hostLoad = nil
 	durationSeams := map[string]*time.Duration{
 		helperLockMarginEnv: &seams.lockMargin,
 		helperClaimBoundEnv: &seams.claimBound,

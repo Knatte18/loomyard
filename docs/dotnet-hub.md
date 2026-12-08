@@ -68,6 +68,8 @@ A tier without `results` keeps counting the console summary and logs no crash ca
 `shared_build: true` makes the tier depend on the hub's `gate.build` step, which lym runs once per call on this machine before it, and once per call on the farm, as the first command of the call's first such run sent there,
 so the tier's command carries `--no-build`.
 A command without `--no-build` builds again inside its own run, since lym does not read the command.
+A build on this machine that exits 128 plus a crash signal's number crashed, as an Internal CLR error's SIGABRT does.
+It runs once more after the tier rerun's delay, and the rerun's result is the build's.
 
 A selected class that the tier's `filter` excludes entirely runs no test and passes.
 So does a project the tier does not run as a test project.

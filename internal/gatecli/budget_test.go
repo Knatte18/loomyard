@@ -5,6 +5,7 @@ package gatecli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -86,6 +87,8 @@ func TestBudgetJudgment(t *testing.T) {
 		// first is the tier run's output, and rerun the budget re-run's; a nil rerun fails the test when one runs.
 		first []string
 		rerun func(t *testing.T) (tierResult, string)
+		// hostBusy are the busy shares of this machine's CPU time the load probe reads, in order; it reads 0 past them.
+		hostBusy []float64
 		// wantRerunTargets are the targets the re-run is narrowed to; nil when none runs.
 		wantRerunTargets []string
 		wantFindings     []gateslot.BudgetFinding
@@ -95,6 +98,8 @@ func TestBudgetJudgment(t *testing.T) {
 		wantFailures     int
 		// wantOthersStand is whether the call's budget line says another failure stands.
 		wantOthersStand bool
+		// wantUnconfirmed is whether the run's pass goes uncarried, since its budget re-run confirmed nothing.
+		wantUnconfirmed bool
 	}{
 		{
 			name: "a touched package over its budget whose re-run comes in within it passes with a notice", first: slowA(2, 1.5),
@@ -105,13 +110,39 @@ func TestBudgetJudgment(t *testing.T) {
 			wantNotices:      []gateslot.BudgetNotice{{Package: pkgA, Kind: gateslot.BudgetNoticeRerunUnder, Seconds: 2, Host: "neve", RerunSeconds: 0.8, RerunHost: "neve", BudgetSec: 1}},
 		},
 		{
-			name: "a touched package over in both runs fails on the lower time, naming that run's slowest tests", first: slowA(3, 2.9),
+			name:  "a touched package over in both runs on a host other work kept under half busy fails on the lower time, naming that run's slowest tests",
+			first: slowA(3, 2.9),
 			rerun: func(t *testing.T) (tierResult, string) {
 				return tierResult{packageTimes: measuredTimes(t, slowA(2.5, 2.4)...)}, ""
 			},
+			hostBusy:         []float64{0.3, 0.45},
 			wantRerunTargets: []string{"./a"},
 			wantFindings: []gateslot.BudgetFinding{{
 				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunSeconds: 2.5, RerunHost: "neve", SlowestTests: slowestA(2.4),
+			}},
+			wantExit: 1, wantBudgetOnly: true,
+		},
+		{
+			name: "a touched package over in both runs passes unconfirmed when other work kept this host busy around its re-run", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				return tierResult{packageTimes: measuredTimes(t, slowA(2.5, 2.4)...)}, ""
+			},
+			hostBusy:         []float64{0.2, 0.8},
+			wantRerunTargets: []string{"./a"},
+			wantNotices: []gateslot.BudgetNotice{{
+				Package: pkgA, Kind: gateslot.BudgetNoticeRerunLoaded, Seconds: 3, Host: "neve", RerunSeconds: 2.5, RerunHost: "neve", HostBusyShare: 0.8, BudgetSec: 1,
+			}},
+			wantUnconfirmed: true,
+		},
+		{
+			name: "a touched package over in both runs fails when its re-run ran on the farm, whatever load this machine carried", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				return tierResult{record: gateslot.RunRecord{Host: "kiln"}, packageTimes: measuredTimes(t, slowA(2.5, 2.4)...)}, ""
+			},
+			hostBusy:         []float64{0.9, 0.9},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunSeconds: 2.5, RerunHost: "kiln", SlowestTests: slowestA(2.4),
 			}},
 			wantExit: 1, wantBudgetOnly: true,
 		},
@@ -200,7 +231,14 @@ func TestBudgetJudgment(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			request := testRequest{gate: tt.gate, diff: tt.diff, root: root, stderr: io.Discard}
+			probes := 0
+			request := testRequest{gate: tt.gate, diff: tt.diff, root: root, stderr: io.Discard, hostLoad: func(context.Context) float64 {
+				probes++
+				if probes > len(tt.hostBusy) {
+					return 0
+				}
+				return tt.hostBusy[probes-1]
+			}}
 			e := &execution{ctx: t.Context(), request: request, budget: newBudgetPolicy(cfg, request), touched: touched, host: "neve", runLogDir: t.TempDir()}
 			var rerunTargets []string
 			rerunner := func(narrowed tierRun) (tierResult, string) {
@@ -230,9 +268,13 @@ func TestBudgetJudgment(t *testing.T) {
 			}
 
 			var runs budgetRuns
-			runs.add(e.report(run, got, slotWait{}))
+			end := e.report(run, got, slotWait{})
+			runs.add(end)
 			if runs.othersStand != tt.wantOthersStand {
 				t.Errorf("budgetRuns.othersStand after report = %v; want %v", runs.othersStand, tt.wantOthersStand)
+			}
+			if end.budgetUnconfirmed != tt.wantUnconfirmed {
+				t.Errorf("report() budgetUnconfirmed = %v; want %v", end.budgetUnconfirmed, tt.wantUnconfirmed)
 			}
 		})
 	}

@@ -134,7 +134,7 @@ type RunRecord struct {
 	// Abandoned is set on a record written after its call was cancelled.
 	// Cancellation comes from a terminating signal or a passed lease, and reports count such a record apart.
 	Abandoned bool `json:"abandoned,omitempty"`
-	// RunnerCrash names the signal, such as SIGABRT, that ended a tier run with no failing test.
+	// RunnerCrash names the signal, such as SIGABRT, that ended a tier run with no failing test, or the shared build.
 	// Such a run judged no code; the field is empty for any other run.
 	RunnerCrash string `json:"runner_crash,omitempty"`
 	// ToolchainCrash is set on the record of a farm attempt in which a Go toolchain program, such as the compiler, crashed.
@@ -147,7 +147,7 @@ type RunRecord struct {
 	// it is empty for a run in which the guard killed none.
 	// A record written before the field existed lacks it whatever the guard did.
 	GuardKills []GuardKill `json:"guard_kills,omitempty"`
-	// Rerun is set on the record of a tier's one rerun.
+	// Rerun is set on the record of a tier's or the shared build's one rerun.
 	// The rerun follows a first run that judged no code:
 	// a runner crash, a resource shortage or a stop for a memory limit other load filled.
 	// The first run has its own record.

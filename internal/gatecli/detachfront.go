@@ -75,8 +75,10 @@ const (
 	runnerLogFile = "runner.log"
 )
 
-// detachSeams are the bounds and the launcher of a capped call's front, and the slot poll of a `test` call.
+// detachSeams are the bounds and the launcher of a capped call's front.
+// They also hold the slot poll and the load probe of a `test` call.
 // A test replaces them so it never waits out a production duration or re-executes its own binary.
+// It also replaces the probe so its result never depends on the host's load.
 type detachSeams struct {
 	// keepWarm resolves the keep-warm cap of the strand named by its second argument.
 	keepWarm func(configengine.Dirs, string) shuttleengines.KeepWarmAnswer
@@ -93,6 +95,8 @@ type detachSeams struct {
 	pollPeriod time.Duration
 	// slotPoll is the pause between a call's slot acquire attempts while every slot is held; zero takes the pool's own.
 	slotPoll time.Duration
+	// hostLoad reads the busy share of this machine's CPU time for a `test` call's budget re-run; nil reads none.
+	hostLoad hostLoadProbe
 	// leaseReadPeriod is how often a runner reads its lease; zero takes leaseReadPeriod.
 	leaseReadPeriod time.Duration
 	// cardFixer builds the kit a runner hands a red verdict to, and reports false for a request whose verdict stands.
@@ -114,6 +118,7 @@ func defaultDetachSeams() detachSeams {
 		cardFixer:    newCardFixer,
 		fixerStopper: newFixerStopper,
 		treeIdentity: treeIdentityAt,
+		hostLoad:     probeHostLoad,
 
 		pollPeriod:      frontPollPeriod,
 		leaseReadPeriod: leaseReadPeriod,

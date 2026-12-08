@@ -25,6 +25,8 @@ so the hub never runs more at once than its configured count.
 - The hub's shared build step runs once per `lym gate test` call, inside the slots of the first tier that opts into it.
   The farm runs it once per call too, as the first command of the call's first such tier run there,
   and keeps the tree it left for the call's later runs.
+  A local build that crashes, exiting 128 plus a crash signal's number, runs once more after the tier rerun's delay,
+  as a crashed tier run does, and the rerun's result is the build's.
 - A tier run on the farm holds a farm lease from `internal/gateslot`, and the slot count then holds per machine.
 
 ### Trimpath-safe root

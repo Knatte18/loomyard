@@ -66,7 +66,7 @@ func Command() *cobra.Command {
 // timeoutUnit is the length of one `gate.tiers.<tier>.timeout_min` minute;
 // rerunDelay is how long a tier waits before its one rerun after a resource shortage or a crashed test runner;
 // pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits;
-// seams holds the bounds and launcher of a capped call's front, and the slot poll of a `test` call.
+// seams holds the bounds and launcher of a capped call's front, and the slot poll and load probe of a `test` call.
 func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, rerunDelay, pipeWaitDelay time.Duration, seams detachSeams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gate",
@@ -118,7 +118,7 @@ Examples:
 			}
 			request := testRequest{
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
-				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, slotPoll: seams.slotPoll,
+				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, slotPoll: seams.slotPoll, hostLoad: seams.hostLoad,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
 				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host, restart: restart,
 				phase: phaseFrom(cmd.Context()), frontTree: frontTreeFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
@@ -177,6 +177,9 @@ type testRequest struct {
 	timeoutUnit time.Duration
 	// rerunDelay is how long a tier waits before its one rerun after a resource shortage or a crashed test runner.
 	rerunDelay time.Duration
+	// hostLoad reads the busy share of this machine's CPU time that a budget re-run on it is judged against;
+	// nil reads none, so no re-run counts as loaded.
+	hostLoad hostLoadProbe
 	// pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
 	pipeWaitDelay time.Duration
 	// farmGrace is how much longer than a tier's timeout the farm waits before it ends a run.

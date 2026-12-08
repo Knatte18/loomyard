@@ -248,25 +248,43 @@ func TestWithTimeoutMin(t *testing.T) {
 	}
 }
 
-// TestRunBuildTimeout pins gate.build.timeout_min.
-// A build that outlives it fails as timed out, prints the build's timeout line and blocks the tiers that opt into it.
+// TestRunBuild pins gate.build.timeout_min and the one rerun of a crashed build.
+// A build that outlives its timeout fails as timed out and prints the build's timeout line.
+// It blocks the tiers that opt into it.
+// A build that crashes runs once more, and the rerun's result is the build's; any other failure runs once.
 // A build that ends in time lets its tier run.
-func TestRunBuildTimeout(t *testing.T) {
+func TestRunBuild(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("the build command is a POSIX shell sleep")
+		t.Skip("the build command is a POSIX shell command")
 	}
 
 	const unit = 200 * time.Millisecond
+	// countRun appends a line to the file runs in the build's dir, so the test counts the build's runs.
+	const countRun = "echo run >> runs; "
+	abort := 128 + int(syscall.SIGABRT)
+	crashAnnounced := fmt.Sprintf("gate test: the build before tier0 crashed (exit %d, SIGABRT), which judges no code; running it once more in 0s", abort)
 	tests := []struct {
 		name         string
 		command      string
 		wantOK       bool
 		wantTimedOut bool
+		// wantRuns is how many times the build ran.
+		wantRuns int
+		// wantExit is the exit code a failed build blocks its tiers with.
+		wantExit int
+		// wantAnnounced is whether stderr announces the rerun of a crashed build.
+		wantAnnounced bool
 	}{
-		{name: "ABuildThatEndsInTime", command: "exit 0", wantOK: true},
-		{name: "ABuildThatOutlivesItsTimeout", command: "sleep 300", wantTimedOut: true},
+		{name: "ABuildThatEndsInTime", command: countRun + "exit 0", wantOK: true, wantRuns: 1},
+		{name: "ABuildThatOutlivesItsTimeout", command: countRun + "sleep 300", wantTimedOut: true, wantRuns: 1, wantExit: 1},
+		{name: "AFailedBuildIsNotRerun", command: countRun + "exit 1", wantRuns: 1, wantExit: 1},
+		{
+			name: "ACrashedBuildWhoseRerunPassesLetsItsTierRun", command: countRun + fmt.Sprintf("[ $(wc -l < runs) -ge 2 ] || exit %d", abort),
+			wantOK: true, wantRuns: 2, wantAnnounced: true,
+		},
+		{name: "ABuildThatCrashesTwiceFailsOnTheRerun", command: countRun + "kill -ABRT $$", wantRuns: 2, wantExit: abort, wantAnnounced: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -290,8 +308,18 @@ func TestRunBuildTimeout(t *testing.T) {
 			if got := strings.Contains(stderr.String(), timeoutLine); got != tt.wantTimedOut {
 				t.Errorf("runBuild() stderr = %q; want it to hold the timeout line: %v", stderr.String(), tt.wantTimedOut)
 			}
-			if blocked := e.buildFailure != ""; blocked != tt.wantTimedOut {
-				t.Errorf("runBuild() left buildFailure %q; want it set: %v", e.buildFailure, tt.wantTimedOut)
+			if blocked := e.buildFailure != ""; blocked == tt.wantOK || e.buildExit != tt.wantExit {
+				t.Errorf("runBuild() left buildFailure %q, buildExit %d; want it set: %v, exit %d", e.buildFailure, e.buildExit, !tt.wantOK, tt.wantExit)
+			}
+			runs, err := os.ReadFile(filepath.Join(dir, "runs"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Count(string(runs), "run\n"); got != tt.wantRuns {
+				t.Errorf("the build ran %d times; want %d", got, tt.wantRuns)
+			}
+			if got := strings.Contains(stderr.String(), crashAnnounced); got != tt.wantAnnounced {
+				t.Errorf("runBuild() stderr = %q; want it to announce the rerun %q: %v", stderr.String(), crashAnnounced, tt.wantAnnounced)
 			}
 		})
 	}

@@ -326,7 +326,7 @@ type runEnd struct {
 	budgetOnly bool
 	// toolSkipped is set when a test of the run skipped for what its host lacks, so its pass is not carried.
 	toolSkipped bool
-	// budgetUnconfirmed is set when neither machine could run the run's budget re-run, so its pass is not carried.
+	// budgetUnconfirmed is set when the run's budget re-run confirmed no time, so its pass is not carried.
 	budgetUnconfirmed bool
 }
 
@@ -836,7 +836,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		restoreError: nugetRestoreError(result.log), restoreOnFarm: record.Host != "",
 		budget: budget, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0,
 		budgetUnconfirmed: slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
-			return notice.Kind == gateslot.BudgetNoticeRerunVoid
+			return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded
 		}),
 	}
 }

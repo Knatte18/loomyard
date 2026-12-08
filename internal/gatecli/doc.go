@@ -93,7 +93,7 @@
 // Either needs no failing test, failed build or lint finding beside those runs;
 // the line lets a site tell a runtime's crash or a full memory limit from a failing test.
 // Bound: one rerun per tier run, and a test that aborts its own runner is reported as a crash, not a failing test.
-// The build step is not rerun.
+// The shared build gets the same one rerun after such a crash, and its rerun's verdict is the build's.
 // The budget re-run of Package time budget below is a run of its own, after the run whose verdict stands.
 //
 // A tier is one shell command that may hold these placeholders:
@@ -580,12 +580,12 @@
 // the budget re-run keeps the run's args, filter and skips, and has its own tier timeout inside the run's slots.
 // A farm run's budget re-run runs on the farm under the attempt's own lease, as a follow-up run,
 // so it adds no slot holder on either machine.
-// A follow-up run the farm cannot start, such as one a draining listener refuses, gives the lease up.
-// So does one that ends with no verdict on the farm.
-// The budget re-run then runs on local slots of its own instead.
-// When it cannot run there either, the farm time is unconfirmed:
-// the package gets a notice naming both causes, and no finding.
+// When the farm cannot start a follow-up run, such as one a draining listener refuses, or it ends with no verdict there,
+// the run gives the lease up and the budget re-run runs on local slots of its own instead.
+// When it cannot run there either, the farm time is unconfirmed, with a notice naming both causes and no finding.
 // A build that fails there still fails the run, with the build's exit code.
+// A re-run on this machine is unconfirmed too when other work kept half its CPU time busy just after it,
+// or just before it when the first run was on this machine.
 // A package's time is the lower of its two;
 // a re-run that was stopped or killed judged no time, so the first time stands.
 // A re-run that fails, or any re-run that leaves a stray file, fails the call as a failure of its own.
