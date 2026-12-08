@@ -45,14 +45,10 @@ func validSHA(sha string) bool {
 type Repo struct {
 	path string
 
-	goGitMu             sync.RWMutex
-	goGitRepo           *git.Repository
-	goGitOK             bool
-	lastPackFingerprint string
-
-	// reindexCount counts the storer reindexes readGoGit has run.
-	// It is incremented under the exclusive goGitMu and read only by this package's tests.
-	reindexCount int
+	// goGitMu guards the open of the go-git handle; the reads through it lock its object store instead.
+	goGitMu   sync.Mutex
+	goGitRepo *git.Repository
+	goGitOK   bool
 
 	// geometryOnce guards the one dotgit.Read of this handle's checkout.
 	// geometryValue and geometryErr hold its result for the handle's life.

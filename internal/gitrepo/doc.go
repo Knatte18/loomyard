@@ -35,8 +35,16 @@
 //   - KeepDescriptors true locks packfiles and blocks `git worktree remove` on Windows.
 //   - extensions.worktreeConfig makes go-git refuse to open; that typed error is wrapped with %w, never swallowed.
 //
-// An object that exists only in a packfile written after the handle indexed reads as object-not-found.
-// readGoGit reindexes and reruns the read once, because the triggers of a proactive reindex cannot be enumerated.
+// Every handle on a checkout of one common git directory reads objects through one object store the process keeps,
+// so a long-lived process decodes a repository's pack indexes once per pack set instead of once per handle.
+// The reads through a store are serialized.
+// Each read first compares the pack set on disk with the one the index was built from.
+// It rebuilds the index when a fetch, repack or garbage collection changed the pack set.
+// An object in a packfile written while a read ran still reads as object-not-found.
+// readGoGit then rebuilds the index and reruns the read once, when the pack set changed under it.
+// A failed index build is never kept.
+// Over one, only a read that succeeds without looking up an object, such as of a ref, is returned;
+// every other read reports the build's error.
 //
 // Some outcome classification matches git's untranslated (C/English locale) message text.
 // Examples are Push's rebase-retry triggers and the "no rebase in progress" abort check.

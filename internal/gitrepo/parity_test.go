@@ -528,7 +528,7 @@ func TestParity_UnbornHEAD(t *testing.T) {
 // The call drives one object-lookup miss through the exported SHAExists.
 // Every "hard variant" mixed-backend case builds on this shared setup step:
 // a subsequent commit-then-repack sequence produces a packfile-only object the frozen index predates,
-// so a later read can only resolve it correctly by going through the whole-read reindex retry of readGoGit.
+// so a later read resolves it only because readGoGit rebuilds the index before a read once the pack set changed.
 func forcePackIndexFreeze(t *testing.T, repo *gitrepo.Repo) {
 	t.Helper()
 
@@ -587,8 +587,8 @@ func TestMixedBackend_PreWarmedHandleSeesCLICommit(t *testing.T) {
 // A second commit lands, and `git repack -d` with `git prune-packed` leaves it packfile-only before the row's one read.
 // That is the shape Push's own pull --rebase retry can produce in production.
 // Every row builds its own repository and Repo.
-// The first row's retry reindexes the handle it uses.
-// A shared fixture would therefore let every later row pass even if its method bypassed the whole-read retry.
+// The first row's read rebuilds the index of its repository's object store.
+// A shared fixture would therefore let every later row pass even if its method bypassed that rebuild.
 // SHAExists' failure-swallowing posture means its row would fail silently (report false forever), never loudly.
 func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -670,11 +670,10 @@ func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
 	}
 }
 
-// TestSHAExists_MixedBackend_CrossInstanceReindexSeesWriteFromOtherRepo pins a write from another Repo:
-// a second Repo on the same path builds and repacks a commit, and the first Repo's SHAExists must still resolve it.
-// The first Repo's index is frozen against the pack-less on-disk state before that write.
-// The reindex gate compares the on-disk pack fingerprint:
-// every Repo on the checkout observes it, whichever Repo wrote the pack.
+// TestSHAExists_MixedBackend_CrossInstanceReindexSeesWriteFromOtherRepo pins a write made beside another Repo:
+// a read through one Repo sees an object that was committed and packed by `git gc` while a second Repo was in use.
+// The index is built against the pack-less on-disk state before that write,
+// and the object store both Repos share rebuilds it because the pack set changed.
 func TestSHAExists_MixedBackend_CrossInstanceReindexSeesWriteFromOtherRepo(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -697,6 +696,6 @@ func TestSHAExists_MixedBackend_CrossInstanceReindexSeesWriteFromOtherRepo(t *te
 	gitkit.MustRun(t, dir, "git", "gc")
 
 	if !repoA.SHAExists(sha) {
-		t.Errorf("repoA.SHAExists(%q) = false; want true (repoA's fingerprint-gated reindex must see a write+repack made through a separate *Repo)", sha)
+		t.Errorf("repoA.SHAExists(%q) = false; want true (the shared store's rebuild must see a write+repack made beside a separate *Repo)", sha)
 	}
 }

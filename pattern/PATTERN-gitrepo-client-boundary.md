@@ -39,25 +39,29 @@ A transient file is kept out of the index through `.git/info/exclude`, and lym n
 Every go-git read in `internal/gitrepo` runs through `readGoGit` in `gogit.go`.
 It is the only production caller of `goGit()`.
 
-- A cached go-git handle can read a stale pack index after a repack.
-  A read that fails with `plumbing.ErrObjectNotFound` is retried whole once, after a reindex.
+- Every handle on a checkout of one common git directory reads objects through one object store the process keeps.
+  A large repository's pack indexes take seconds of CPU to decode,
+  so a long-lived process decodes them once per pack set, never once per handle.
+- `readGoGit` holds the store's lock across the whole read, since go-git builds and drops its index unsynchronized.
+  Before the read it compares the pack set on disk with the one the index was built from.
+  It rebuilds the index when they differ:
+  a fetch adds packs the index lacks, and a repack or a garbage collection deletes packs it points at.
+- A failed index build is never kept.
+  Over one, only a read that succeeds without looking up an object, such as of a ref, is returned.
+  Every other read reports the build's error.
+- A pack written while a read ran is missing from the index it read with.
+  A read that fails with `plumbing.ErrObjectNotFound` is retried whole once, when the pack set changed under it.
   The retry covers the whole read, not each object lookup.
   A `Log` walk, a tree diff or `Worktree.Status()` reaches objects no single lookup wrapper covers.
-- `readGoGit` runs the read under the shared lock.
-  On object-not-found it takes the exclusive lock around the pack-fingerprint check alone.
-  It compares against the fingerprint snapshotted before the read began.
-  It reindexes only when the pack set changed and no concurrent caller already reindexed for it.
-  The read then reruns under the shared lock.
-  The comparison is against the snapshot, never the last stored fingerprint alone.
-  That is what lets a caller that lost the race to a concurrent reindex still rerun.
 - The retry happens at most once per call, only on object-not-found,
-  so an absent object costs at most one reindex while the pack set stays unchanged.
+  so an absent object costs no reindex while the pack set stays unchanged.
 - A read closure resolves everything it needs from the handle it is given and calls no other `Repo` method.
   The lock is not reentrant.
   A method that expects a missing object maps the not-found after `readGoGit` returns.
 - `internal/gitrepo/gogitcaller_test.go` enforces it with an AST scan.
   The scan fails when any function other than `readGoGit` calls `goGit()`.
-  The regression test for the stale index is `TestMixedBackend_RepackBetweenCommitAndRead`.
+  The regression tests for a stale index are `TestMixedBackend_RepackBetweenCommitAndRead`
+  and the deleted-pack and packed-while-reading steps of `TestGoGit_StandaloneRepo`.
 
 ## Remote-refs lock
 

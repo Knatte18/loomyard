@@ -1,5 +1,7 @@
 // gogit.go holds the go-git handle accessor, goGit, and readGoGit, which runs one read against that handle.
-// readGoGit holds the shared lock for the read and retries it once after a reindex gated on the pack fingerprint.
+// Every handle on a checkout of one common git directory reads objects through one object store the process shares,
+// so a pack index is decoded once per process and pack set, not once per handle.
+// readGoGit serializes the reads of a store and rebuilds its index when the pack set on disk changed.
 // The handle's storer reads the repository config without go-git's branch validation.
 
 package gitrepo
@@ -12,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-billy/v5/osfs"
@@ -21,6 +24,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/cache"
 	formatconfig "github.com/go-git/go-git/v5/plumbing/format/config"
+	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
 )
@@ -33,6 +37,9 @@ const gitCommonDirFile = "commondir"
 
 // gitDirFilePrefix opens the line of a linked worktree's .git file that names its git directory.
 const gitDirFilePrefix = "gitdir: "
+
+// packDir is the directory, relative to a common git directory, that holds its packs and their indexes.
+const packDir = "objects/pack"
 
 // goGit returns this Repo's cached go-git handle, opening it on first use.
 // A failed open is not cached, so a later call may still succeed.
@@ -58,7 +65,8 @@ func (r *Repo) goGit() (*git.Repository, error) {
 // openGoGitWithUnvalidatedBranchConfig opens the repository whose worktree, or bare directory, is path.
 // It finds the git directory as go-git's PlainOpenWithOptions does with EnableDotGitCommonDir set and DetectDotGit unset:
 // a linked worktree reads the shared common directory, and a path that is not itself a repository fails.
-// Its storer reads the repository config without go-git's branch validation.
+// Its storer reads the repository config without go-git's branch validation,
+// and it reads objects through the object store the process shares for the common directory.
 // go-git's own read refuses the whole config, and with it the open, when a branch merges a ref outside refs/heads/;
 // a branch tracking a namespaced remote ref does.
 func openGoGitWithUnvalidatedBranchConfig(path string) (*git.Repository, error) {
@@ -97,8 +105,14 @@ func openGoGitWithUnvalidatedBranchConfig(path string) (*git.Repository, error) 
 	if err != nil {
 		return nil, err
 	}
-	storage := filesystem.NewStorage(dotgit.NewRepositoryFilesystem(gitDir, commonDir), cache.NewObjectLRUDefault())
-	return git.Open(unvalidatedBranchConfigStorage{storage}, worktree)
+	objectsRoot := gitDir
+	if commonDir != nil {
+		objectsRoot = commonDir
+	}
+	// The checkout's own storage reads its refs, config and index; it reads no object, so it gets no cache.
+	storage := filesystem.NewStorage(dotgit.NewRepositoryFilesystem(gitDir, commonDir), nil)
+	shared := sharedObjectStore(objectsRoot)
+	return git.Open(checkoutStorage{Storage: storage, ObjectStorage: shared.objects, store: shared}, worktree)
 }
 
 // linkedWorktreeGitDir returns the git directory a linked worktree's .git file names.
@@ -147,16 +161,115 @@ func commonGitDir(gitDir billy.Filesystem) (billy.Filesystem, error) {
 	return commonDir, nil
 }
 
-// unvalidatedBranchConfigStorage is a filesystem storer whose config read keeps a branch merge setting.
-// That includes a setting naming a ref outside refs/heads/.
-// Every other read and write is the filesystem storer's own.
-type unvalidatedBranchConfigStorage struct {
+// objectStore is the go-git object storage of one common git directory, which every handle of the process reads through.
+// Decoding a large repository's pack indexes costs seconds of CPU,
+// and a long-lived process that opens a fresh handle for each read would pay it on every one.
+// The store is not safe for concurrent use by itself: readGoGit holds mu across each read.
+type objectStore struct {
+	// mu serializes every read through the store and every rebuild of its index.
+	// go-git builds and drops its pack index without synchronization.
+	mu sync.Mutex
+	// root is the common git directory whose objects the store reads.
+	root    billy.Filesystem
+	objects *filesystem.ObjectStorage
+	// packs is the fingerprint of the pack set the index was built from; indexed reports whether it was built yet.
+	packs   string
+	indexed bool
+	// indexBuilds counts the index's builds and reindexCount the rebuilds among them;
+	// both are written under mu and read only by this package's tests.
+	indexBuilds  int
+	reindexCount int
+	// lookedUp records, under mu, that a handle looked up an object since it was last cleared.
+	lookedUp bool
+}
+
+// objectStores holds the process's object stores by the path of their common git directory.
+// A store is kept for the life of the process, as the repositories a process reads are few.
+var objectStores = struct {
+	sync.Mutex
+	byRoot map[string]*objectStore
+}{byRoot: map[string]*objectStore{}}
+
+// sharedObjectStore returns the process's object store of the common git directory root, creating it on first use.
+func sharedObjectStore(root billy.Filesystem) *objectStore {
+	objectStores.Lock()
+	defer objectStores.Unlock()
+	if store, held := objectStores.byRoot[root.Root()]; held {
+		return store
+	}
+	store := &objectStore{root: root, objects: filesystem.NewObjectStorage(dotgit.New(root), cache.NewObjectLRUDefault())}
+	objectStores.byRoot[root.Root()] = store
+	return store
+}
+
+// syncPacks builds the store's index from the packs on disk when it holds none.
+// It rebuilds the index when the pack set changed since it was built, and reports whether it rebuilt it.
+// A repack or a garbage collection deletes packs a built index still points at, and a fetch adds packs it lacks,
+// so a store kept across reads compares the pack set before each one.
+// A failed build leaves the store unindexed, so the next call builds from scratch.
+// The caller holds s.mu.
+func (s *objectStore) syncPacks() (bool, error) {
+	current, err := packFingerprint(s.root)
+	if err != nil {
+		return false, fmt.Errorf("gitrepo: read the pack set of %s: %w", s.root.Root(), err)
+	}
+	if s.indexed && current == s.packs {
+		return false, nil
+	}
+	rebuilt := s.indexed
+	s.indexed = false
+	// go-git keeps whatever a failed build, in this call or inside a read, had loaded, and trusts it as the whole index.
+	s.objects.Reindex()
+	// The lookup of an absent object builds the index now, under the lock, instead of in the next read.
+	if err := s.objects.HasEncodedObject(plumbing.ZeroHash); err != nil && !errors.Is(err, plumbing.ErrObjectNotFound) {
+		s.objects.Reindex()
+		return false, fmt.Errorf("gitrepo: index the packs of %s: %w", s.root.Root(), err)
+	}
+	if rebuilt {
+		s.reindexCount++
+	}
+	s.packs, s.indexed = current, true
+	s.indexBuilds++
+	return rebuilt, nil
+}
+
+// checkoutStorage is the storer of one checkout's handle.
+// It reads the checkout's refs, config and index from the checkout's own storage,
+// and its objects through the object store the process shares for the checkout's common git directory.
+// Its config read keeps a branch merge setting, including one naming a ref outside refs/heads/.
+type checkoutStorage struct {
 	*filesystem.Storage
+	*filesystem.ObjectStorage
+	store *objectStore
+}
+
+// EncodedObject implements storer.EncodedObjectStorer and records the lookup.
+func (s checkoutStorage) EncodedObject(kind plumbing.ObjectType, hash plumbing.Hash) (plumbing.EncodedObject, error) {
+	s.store.lookedUp = true
+	return s.ObjectStorage.EncodedObject(kind, hash)
+}
+
+// EncodedObjectSize implements storer.EncodedObjectStorer and records the lookup.
+func (s checkoutStorage) EncodedObjectSize(hash plumbing.Hash) (int64, error) {
+	s.store.lookedUp = true
+	return s.ObjectStorage.EncodedObjectSize(hash)
+}
+
+// HasEncodedObject implements storer.EncodedObjectStorer and records the lookup.
+func (s checkoutStorage) HasEncodedObject(hash plumbing.Hash) error {
+	s.store.lookedUp = true
+	return s.ObjectStorage.HasEncodedObject(hash)
+}
+
+// IterEncodedObjects implements storer.EncodedObjectStorer and records the lookup.
+func (s checkoutStorage) IterEncodedObjects(kind plumbing.ObjectType) (storer.EncodedObjectIter, error) {
+	s.store.lookedUp = true
+	return s.ObjectStorage.IterEncodedObjects(kind)
 }
 
 // Config reads the repository config, keeping a branch merge setting go-git's own read refuses.
 // A missing config file reads as an empty config.
-func (s unvalidatedBranchConfigStorage) Config() (*config.Config, error) {
+func (s checkoutStorage) Config() (*config.Config, error) {
 	content, err := util.ReadFile(s.Filesystem(), gitConfigFile)
 	if os.IsNotExist(err) {
 		return config.NewConfig(), nil
@@ -205,10 +318,16 @@ func decodeConfigWithoutBranchValidation(content []byte) (*config.Config, error)
 	return cfg, nil
 }
 
-// readGoGit runs read against this Repo's go-git handle under the shared lock and returns its result.
-// A repack can leave the cached handle with a stale pack index, so readGoGit retries a failed read once.
-// The retry needs read to fail with plumbing.ErrObjectNotFound and the pack set to have changed since it began.
-// Every other error, and a not-found over an unchanged pack set, passes through unchanged.
+// readGoGit runs read against this Repo's go-git handle and returns its result.
+// It holds the lock of the handle's object store across the read.
+// Before the read it brings the store's index level with the packs on disk.
+// A pack written while the read ran is missing from its index, so readGoGit retries a failed read once.
+// The retry needs read to fail with plumbing.ErrObjectNotFound and the pack set to have changed since the read began.
+// With the index level, every other error, and a not-found over an unchanged pack set, passes through unchanged.
+// A failure to bring the index level before the read does not stop the read.
+// Its result is returned only when it succeeds without looking up an object, as a read of a ref does.
+// Every other read reports the index error, so that a missing index never reads as a missing object.
+// A rebuild that fails before the retry reports its error for the same reason.
 // read runs whole on each attempt,
 // so it must resolve everything it needs from the handle it is given and must not call another Repo method.
 func readGoGit[T any](r *Repo, read func(repo *git.Repository) (T, error)) (T, error) {
@@ -218,56 +337,34 @@ func readGoGit[T any](r *Repo, read func(repo *git.Repository) (T, error)) (T, e
 	if err != nil {
 		return zero, err
 	}
+	store := repo.Storer.(checkoutStorage).store
 
-	r.goGitMu.RLock()
-	snapshot := r.lastPackFingerprint
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	_, syncErr := store.syncPacks()
+	store.lookedUp = false
 	result, readErr := read(repo)
-	r.goGitMu.RUnlock()
-
+	// A closure may skip an object it failed to look up and still succeed.
+	if syncErr != nil && (readErr != nil || store.lookedUp) {
+		return zero, syncErr
+	}
 	if readErr == nil || !errors.Is(readErr, plumbing.ErrObjectNotFound) {
 		return result, readErr
 	}
-	if !r.reindexIfPacksChanged(repo, snapshot) {
+	rebuilt, err := store.syncPacks()
+	if err != nil {
+		return zero, err
+	}
+	if !rebuilt {
 		return result, readErr
 	}
-
-	r.goGitMu.RLock()
-	defer r.goGitMu.RUnlock()
 	return read(repo)
 }
 
-// reindexIfPacksChanged reports whether the pack set differs from snapshot, the fingerprint a failed read began under.
-// When it differs, it reindexes repo's storer unless an earlier call already did so for the same pack set.
-// It returns false, leaving the failed read's error to stand, for a storer that is not filesystem-backed.
-// It also returns false when the fingerprint cannot be read.
-// The index rebuild is forced under the exclusive lock because go-git rebuilds it unsynchronized on the next read.
-// Readers holding only the shared lock would otherwise race into a half-built index.
-func (r *Repo) reindexIfPacksChanged(repo *git.Repository, snapshot string) bool {
-	storer, ok := repo.Storer.(unvalidatedBranchConfigStorage)
-	if !ok {
-		return false
-	}
-
-	r.goGitMu.Lock()
-	defer r.goGitMu.Unlock()
-
-	current, err := packFingerprint(storer.Storage)
-	if err != nil || current == snapshot {
-		return false
-	}
-	if current != r.lastPackFingerprint {
-		storer.Reindex()
-		_ = storer.HasEncodedObject(plumbing.ZeroHash)
-		r.lastPackFingerprint = current
-		r.reindexCount++
-	}
-	return true
-}
-
-// packFingerprint joins the sorted (name, size) of every *.idx file in objects/pack into one comparable string.
+// packFingerprint joins the sorted (name, size) of every *.idx file under objects/pack of the common git directory root.
 // A missing pack directory is not an error and yields the empty string.
-func packFingerprint(storer *filesystem.Storage) (string, error) {
-	entries, err := storer.Filesystem().ReadDir("objects/pack")
+func packFingerprint(root billy.Filesystem) (string, error) {
+	entries, err := root.ReadDir(packDir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil

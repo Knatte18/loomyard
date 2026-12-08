@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -104,8 +106,11 @@ func TestGoGit_FailedOpen_NotCached(t *testing.T) {
 // TestGoGit_StandaloneRepo drives goGit through one ordinary, non-worktree checkout.
 // The first three steps share the Repo's open cache and run serially, in order.
 // The concurrent step runs first, so it races the first open, and it is meaningful only under -race.
-// A fabricated SHA must never be found, and it must never panic or deadlock the shared lock.
-// The last two steps each build their own Repo and check that reindexing happens at most once.
+// A fabricated SHA must never be found, and it must never panic or deadlock the object store's lock.
+// The next two steps each build their own Repo and count the reindexes: one for a stale index, none for an absent sha.
+// The step after them reads through a fresh Repo after a repack deleted the pack the shared index was built over.
+// The step after that packs a commit while a read runs, so only the retry of that read can resolve it.
+// The last step reads over a broken pack index, which must fail object reads and be rebuilt once the index is sound.
 // The top-level test calls t.Parallel; no step does.
 func TestGoGit_StandaloneRepo(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -196,17 +201,17 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 
 		for i, err := range errs {
 			if err != nil {
-				t.Errorf("reader %d CommitParents() error = %v; want nil (the retry must recover the packed commit)", i, err)
+				t.Errorf("reader %d CommitParents() error = %v; want nil (the pre-read rebuild must recover the packed commit)", i, err)
 			}
 		}
-		if staleRepo.reindexCount != 1 {
-			t.Errorf("reindexCount = %d; want 1 (concurrent readers of one stale index share a single reindex)", staleRepo.reindexCount)
+		if got := objectStoreOf(t, staleRepo).reindexCount; got != 1 {
+			t.Errorf("reindexCount = %d; want 1 (concurrent readers of one stale index share a single reindex)", got)
 		}
 	}) {
 		return
 	}
 
-	t.Run("repeated reads of an absent sha reindex at most once", func(t *testing.T) {
+	if !t.Run("repeated reads of an absent sha reindex nothing", func(t *testing.T) {
 		dir, absentRepo := newStandaloneRepo(t)
 		gitkit.MustRun(t, dir, "git", "repack", "-d")
 		gitkit.MustRun(t, dir, "git", "prune-packed")
@@ -216,10 +221,105 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 				t.Fatal("SHAExists(fabricated sha) = true; want false")
 			}
 		}
-		if absentRepo.reindexCount > 1 {
-			t.Errorf("reindexCount = %d after repeated absent reads; want at most 1 while the pack set is unchanged", absentRepo.reindexCount)
+		if got := objectStoreOf(t, absentRepo).reindexCount; got != 0 {
+			t.Errorf("reindexCount = %d after repeated absent reads; want 0 while the pack set is unchanged", got)
+		}
+	}) {
+		return
+	}
+
+	// The shared index was built over a pack that `git repack -a -d` then deleted,
+	// so a read through it fails unless the index is rebuilt from the packs on disk.
+	if !t.Run("a fresh handle reads after a repack deleted the indexed pack", func(t *testing.T) {
+		dir, first := newStandaloneRepo(t)
+		gitkit.MustRun(t, dir, "git", "repack", "-d")
+		initSHA := gitkit.RevParse(t, dir, "HEAD")
+		if !first.SHAExists(initSHA) {
+			t.Fatalf("SHAExists(%s) = false; want true", initSHA)
+		}
+		gitkit.CommitFile(t, dir, "b.txt", "second", "second commit")
+		gitkit.MustRun(t, dir, "git", "repack", "-a", "-d")
+		gitkit.MustRun(t, dir, "git", "prune-packed")
+
+		parents, err := New(dir).CommitParents(initSHA)
+		if err != nil || len(parents) != 0 {
+			t.Errorf("CommitParents(%s) = (%v, %v); want ([], nil)", initSHA, parents, err)
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("a read is retried when its object was packed while it ran", func(t *testing.T) {
+		dir, midReadRepo := newStandaloneRepo(t)
+		if !midReadRepo.SHAExists(gitkit.RevParse(t, dir, "HEAD")) {
+			t.Fatal("SHAExists(HEAD) = false; want true")
+		}
+
+		var sha string
+		_, err := readGoGit(midReadRepo, func(handle *git.Repository) (*object.Commit, error) {
+			if sha == "" {
+				gitkit.CommitFile(t, dir, "b.txt", "second", "second commit")
+				sha = gitkit.RevParse(t, dir, "HEAD")
+				gitkit.MustRun(t, dir, "git", "repack", "-d")
+				gitkit.MustRun(t, dir, "git", "prune-packed")
+			}
+			return handle.CommitObject(plumbing.NewHash(sha))
+		})
+		if err != nil {
+			t.Errorf("readGoGit() error = %v; want nil (the retry must recover the commit packed mid-read)", err)
+		}
+		if got := objectStoreOf(t, midReadRepo).reindexCount; got != 1 {
+			t.Errorf("reindexCount = %d; want 1", got)
+		}
+	}) {
+		return
+	}
+
+	t.Run("a broken pack index fails object reads and is not kept", func(t *testing.T) {
+		dir, brokenRepo := newStandaloneRepo(t)
+		gitkit.MustRun(t, dir, "git", "tag", "v1")
+		gitkit.MustRun(t, dir, "git", "repack", "-a", "-d")
+		gitkit.MustRun(t, dir, "git", "prune-packed")
+		indexes, err := filepath.Glob(filepath.Join(dir, ".git", "objects", "pack", "*.idx"))
+		if err != nil || len(indexes) != 1 {
+			t.Fatalf("Glob(*.idx) = (%v, %v); want one index", indexes, err)
+		}
+		sound, err := os.ReadFile(indexes[0])
+		if err != nil {
+			t.Fatalf("ReadFile(idx) error = %v", err)
+		}
+		// git writes an index read-only.
+		if err := os.Chmod(indexes[0], 0o644); err != nil {
+			t.Fatalf("Chmod(idx) error = %v", err)
+		}
+		if err := os.WriteFile(indexes[0], []byte("broken"), 0o644); err != nil {
+			t.Fatalf("WriteFile(broken idx) error = %v", err)
+		}
+
+		if tags, err := brokenRepo.TagRefs(""); err == nil {
+			t.Errorf("TagRefs() over a broken index = (%v, nil); want an error", tags)
+		}
+		if _, err := brokenRepo.HeadDetached(); err != nil {
+			t.Errorf("HeadDetached() over a broken index error = %v; want nil", err)
+		}
+
+		if err := os.WriteFile(indexes[0], sound, 0o644); err != nil {
+			t.Fatalf("WriteFile(sound idx) error = %v", err)
+		}
+		if tags, err := brokenRepo.TagRefs(""); err != nil || len(tags) != 1 {
+			t.Errorf("TagRefs() over the restored index = (%v, %v); want one tag", tags, err)
 		}
 	})
+}
+
+// objectStoreOf returns the object store repo's go-git handle reads through, opening the handle when it is not open yet.
+func objectStoreOf(t *testing.T, repo *Repo) *objectStore {
+	t.Helper()
+	handle, err := repo.goGit()
+	if err != nil {
+		t.Fatalf("goGit() error = %v; want nil", err)
+	}
+	return handle.Storer.(checkoutStorage).store
 }
 
 // containsString reports whether haystack contains needle.
@@ -386,7 +486,8 @@ func runLinkedWorktreeParityChecks(t *testing.T, dir string, fx *linkedParityFix
 }
 
 // TestLinkedWorktree_Parity runs every read-side parity case this package covers.
-// It first checks goGit's reads of state that lives in the common dir.
+// It first checks goGit's reads of state that lives in the common dir,
+// and that handles on both worktrees read objects through one store.
 // It then runs the parity checks directly.
 // It runs them again, reached only through a junction (`internal/fslink.CreateDirLink`).
 // That indirection is how lym addresses these directories in production.
@@ -430,6 +531,30 @@ func TestLinkedWorktree_Parity(t *testing.T) {
 		}
 		if got := ref.Hash().String(); got != fx.sharedSHA {
 			t.Errorf("Reference().Hash() = %s; want %s", got, fx.sharedSHA)
+		}
+	}) {
+		return
+	}
+
+	// A handle on either worktree reads objects through the one store of their common dir,
+	// so a read through a fresh handle decodes no pack index again.
+	if !t.Run("HandlesShareOneObjectStore", func(t *testing.T) {
+		warm := New(fx.mainDir)
+		if !warm.SHAExists(fx.sharedSHA) {
+			t.Fatalf("SHAExists(%s) via the main worktree = false; want true", fx.sharedSHA)
+		}
+		store := objectStoreOf(t, warm)
+		builds := store.indexBuilds
+
+		linked := New(fx.linkedDir)
+		if !linked.SHAExists(fx.linkedSHA) {
+			t.Fatalf("SHAExists(%s) via the linked worktree = false; want true", fx.linkedSHA)
+		}
+		if objectStoreOf(t, linked) != store {
+			t.Errorf("the linked worktree's handle reads through another object store; want the main worktree's")
+		}
+		if store.indexBuilds != builds {
+			t.Errorf("indexBuilds = %d after a read through a fresh handle; want %d (no rebuild while the pack set is unchanged)", store.indexBuilds, builds)
 		}
 	}) {
 		return

@@ -80,7 +80,7 @@ func (r *Repo) worktreeStatus() (git.Status, error) {
 // Comment and blank lines are skipped.
 // A missing file yields a nil slice and no error.
 func readGitDirExcludePatterns(repo *git.Repository) ([]gitignore.Pattern, error) {
-	storer, ok := repo.Storer.(unvalidatedBranchConfigStorage)
+	storer, ok := repo.Storer.(checkoutStorage)
 	if !ok {
 		return nil, nil
 	}
