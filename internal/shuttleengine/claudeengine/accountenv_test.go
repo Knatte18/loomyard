@@ -275,12 +275,12 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			if setsStateHome {
 				stateHome := filepath.Join(areaRoot, "claude-state")
 				wants = append(wants, envAssignment("XDG_STATE_HOME", stateHome))
-				// The shipped area config must grant write on the very directory the lines name.
-				areaConfig, err := areaengine.HubConfig(t.TempDir())
+				// The shipped grant list must grant write on the very directory the lines name.
+				grants, err := areaengine.ParseGrants(nil, "the shipped grant list")
 				if err != nil {
-					t.Fatalf("load the shipped area config: %v", err)
+					t.Fatalf("load the shipped grant list: %v", err)
 				}
-				if granted := areaengine.AreaWriteDirs(areaConfig.Grants, areaRoot); !slices.Contains(granted, stateHome) {
+				if granted := areaengine.AreaWriteDirs(grants, areaRoot); !slices.Contains(granted, stateHome) {
 					t.Errorf("AreaWriteDirs() = %v; want it to hold the state home %s", granted, stateHome)
 				}
 			}

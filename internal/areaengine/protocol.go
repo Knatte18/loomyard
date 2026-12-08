@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Knatte18/tenter/tenter"
+
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -95,6 +97,8 @@ type Answer struct {
 	Refusal string `json:"refusal,omitempty"`
 	// Cgroup is the cgroup path of the scope a request made.
 	Cgroup string `json:"cgroup,omitempty"`
+	// Rules are the rules an attach client restricts itself to.
+	Rules []tenter.Rule `json:"rules,omitempty"`
 	// TmuxSocketDir is the directory of the hub's tmux socket, which an attach client connects in.
 	TmuxSocketDir string `json:"tmux_socket_dir,omitempty"`
 	// RelayStatus is the status of the area's Slack relay.
@@ -221,8 +225,9 @@ func writeAnswer(conn *net.UnixConn, answer Answer) {
 }
 
 // StartRequest asks the area's launcher to start one process as its child.
-// The launcher's socket pair carries the hub root as its first message, a JSON string.
-// Every message after it is a StartRequest, answered by one StartAnswer.
+// The launcher's socket pair carries the rules the launcher restricts itself to as its first message, a JSON array.
+// Its second message is the hub root, a JSON string.
+// Every message after them is a StartRequest, answered by one StartAnswer.
 type StartRequest struct {
 	// Argv is the program to start and its arguments.
 	Argv []string `json:"argv"`

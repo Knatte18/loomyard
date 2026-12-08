@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -79,11 +78,7 @@ func hubWithoutArea(ctx context.Context) (string, error) {
 	if found {
 		return "", fmt.Errorf("area: %s is already an area hub; way forward: edit the area file by hand, or run `lym area stop` and remove the file, then `lym area init`", hubPath)
 	}
-	location, err := lymcwd.Resolve(cwd)
-	if err != nil {
-		return "", fmt.Errorf("area: %w; way forward: run it from a worktree of the hub", err)
-	}
-	return location.HubPath, nil
+	return hubOfWorktree(cwd)
 }
 
 // writeInitialAreaFile writes the first area file of the hub at hubPath and answers its path.

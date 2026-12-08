@@ -152,18 +152,26 @@ func WriteFile(path string, file File) error {
 	if err != nil {
 		return fmt.Errorf("area: encode the area file %s: %w", path, err)
 	}
+	if err := writeAtomically(path, data); err != nil {
+		return fmt.Errorf("area: write the area file %s: %w", path, err)
+	}
+	return nil
+}
+
+// writeAtomically writes data whole to path with mode 0600, through a temp file beside path renamed over it.
+func writeAtomically(path string, data []byte) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
-		return fmt.Errorf("area: write the area file %s: %w", path, err)
+		return err
 	}
 	tempPath := temp.Name()
 	if err := writeAndClose(temp, data); err != nil {
 		os.Remove(tempPath)
-		return fmt.Errorf("area: write the area file %s: %w", path, err)
+		return err
 	}
 	if err := os.Rename(tempPath, path); err != nil {
 		os.Remove(tempPath)
-		return fmt.Errorf("area: write the area file %s: %w", path, err)
+		return err
 	}
 	return nil
 }

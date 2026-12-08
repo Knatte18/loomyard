@@ -99,7 +99,7 @@ func awaitRelease() error {
 
 // supervise gathers the area of the hub at hubPath and runs its supervisor until no process of its tree is left.
 func supervise(ctx context.Context, hubPath string) error {
-	// The supervisor's log takes every process it and its launcher start.
+	// The supervisor's log takes the rules it starts with, and every process it and its launcher start.
 	logger.SetVerbosity(1)
 	p, err := placesOf(hubPath)
 	if err != nil {
@@ -109,11 +109,11 @@ func supervise(ctx context.Context, hubPath string) error {
 	if err != nil {
 		return err
 	}
-	areaConfig, err := areaengine.HubConfig(hubPath)
+	grants, err := areaengine.LoadGrants(p.grantsFile())
 	if err != nil {
 		return err
 	}
-	geom, err := hostGeometry(hubPath, file, areaConfig)
+	geom, err := hostGeometry(hubPath, file, grants)
 	if err != nil {
 		return err
 	}
@@ -142,6 +142,7 @@ func supervise(ctx context.Context, hubPath string) error {
 		HubKey:   p.hubKey,
 		StateDir: p.stateDir,
 		AreaRoot: geom.AreaRoot,
+		Rules:    areaengine.Ruleset(geom, file),
 		Env: areaengine.Env(os.Environ(), areaengine.EnvRoots{
 			RunDirectory:     runDir,
 			AreaRoot:         geom.AreaRoot,
@@ -152,9 +153,9 @@ func supervise(ctx context.Context, hubPath string) error {
 			GitHost:          gitHost,
 			LymBinary:        binary,
 			SSHAgentSocket:   geom.SSHAgentSocket,
-			Path:             areaPathOf(areaConfig, file, geom, os.Getenv(pathEnv)),
-			KeptNames:        areaengine.KeptNames(areaConfig.Grants),
-			ShellRC:          shellRCOf(areaConfig, hubPath),
+			Path:             areaPathOf(grants, file, geom, os.Getenv(pathEnv)),
+			KeptNames:        areaengine.KeptNames(grants),
+			ShellRC:          shellRCOf(grants, hubPath),
 		}),
 		Tmux:        tmux,
 		LymBinary:   binary,
@@ -185,8 +186,9 @@ func execCmd() *cobra.Command {
 	cmd := verb(&cobra.Command{
 		Use:   execVerb + " --" + supervisorFlag + " <pid>",
 		Short: "run the launcher every process of an area descends from",
-		Long: `Starts the processes its supervisor asks for, over the socket pair the
-supervisor hands it, and refuses without it.`,
+		Long: `Restricts itself to the rules its supervisor sends and starts the processes the
+supervisor asks for, over the socket pair the supervisor hands it, and refuses
+without it.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceInternal, func(_ context.Context, out io.Writer, _ []string) int {
 		conn, err := launcherSocket()

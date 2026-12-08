@@ -29,13 +29,12 @@ func Command() *cobra.Command {
 		Use:   groupName,
 		Short: "run a hub inside a closed area",
 		Long: `area runs a hub's tmux server and every process under it inside a closed area,
-so an agent reaches only what the area grants. The area's confinement lives in
-tenter, which lym does not call yet, so start refuses and no hub runs in an area.
+which tenter confines, so an agent reaches only what the area grants.
 A hub's area is on while its area file in the user's lym config directory exists
 and the hub's ` + configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey) + ` is on, which
 "lym config ` + areaengine.ConfigModule + ` --set ` + areaengine.EnabledKey + `=true" sets from the prime and which takes effect
 at the hub's next start.
-init writes the file, show prints the grants, start boots the area, stop
+init writes the file, show prints the grants and their contract, start boots the area, stop
 ends every process of the hub and deploy runs the deploy of a landed commit.`,
 		RunE: clihelp.GroupRunE,
 	}

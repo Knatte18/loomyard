@@ -1,5 +1,6 @@
-// show.go is `lym area show`, which prints the hub's path grants as this machine resolves them.
-// It also prints the recorded hubs whose creel socket the area cannot reach, and why no area starts.
+// show.go is `lym area show`, which prints the hub's path grants as this machine resolves them,
+// and the contract of the rules the area would run under.
+// It also prints the recorded hubs whose creel socket the area cannot reach, and why this kernel cannot run an area.
 
 package areacli
 
@@ -7,6 +8,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/Knatte18/tenter/tenter"
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
@@ -32,12 +34,19 @@ type shownHub struct {
 func showCmd() *cobra.Command {
 	return verb(&cobra.Command{
 		Use:   "show",
-		Short: "print the hub's area grants and why no area starts",
+		Short: "print the hub's area grants and the contract of its rules",
 		Long: `Prints every path grant of the hub's area as this machine resolves it, with
 its access names, and each recorded hub whose creel socket lies outside the
 granted creel root.
-It also prints the area's confinement: it lives in tenter, which lym does not
-call yet, so ` + "`lym area start`" + ` refuses and no hub runs in an area.`,
+
+It also prints the contract of the rules the area runs under: inside, the paths
+a process may read, execute and write and the directories it may make sockets
+in; outside, the sockets it may connect to, its network, which stays open, and
+its signals. When this kernel cannot confine an area, it prints why.
+
+The contract is computed from the area file, the grant list and the machine as
+they stand when the command runs. A running area keeps the rules it started
+with until it is stopped and started again.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceOperator, runShow)
 }
@@ -65,17 +74,17 @@ func describeArea(hubPath string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := areaengine.HubConfig(hubPath)
+	grants, err := areaengine.LoadGrants(p.grantsFile())
 	if err != nil {
 		return nil, err
 	}
-	geom, err := hostGeometry(hubPath, file, cfg)
+	geom, err := hostGeometry(hubPath, file, grants)
 	if err != nil {
 		return nil, err
 	}
-	grants := []shownGrant{}
+	shownGrants := []shownGrant{}
 	for _, grant := range geom.Grants {
-		grants = append(grants, shownGrant{Path: grant.Path, Access: grant.Access})
+		shownGrants = append(shownGrants, shownGrant{Path: grant.Path, Access: grant.Access})
 	}
 	records, err := hubregistry.Open(p.userStateDir)
 	if err != nil {
@@ -91,10 +100,14 @@ func describeArea(hubPath string) (map[string]any, error) {
 			unreachable = append(unreachable, shownHub{Hub: hub.HubPath, Shortname: hub.Shortname, SocketPath: hub.SocketPath})
 		}
 	}
-	return map[string]any{
+	fields := map[string]any{
 		"hub":                     hubPath,
-		"path_grants":             grants,
+		"path_grants":             shownGrants,
 		"hubs_outside_creel_root": unreachable,
-		"confinement":             areaengine.CheckConfinement().Error(),
-	}, nil
+		"contract":                tenter.ContractOf(areaengine.Ruleset(geom, file)),
+	}
+	if err := tenter.CheckKernel(tenter.LandlockABI()); err != nil {
+		fields["kernel_refusal"] = err.Error()
+	}
+	return fields, nil
 }

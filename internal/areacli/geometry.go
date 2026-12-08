@@ -185,20 +185,20 @@ func hostTmuxDir() string {
 }
 
 // hostGeometry gathers the geometry of the area of the hub at hubPath, a canonical path.
-// It takes the area file file and the area config cfg.
+// It takes the area file file and the hub's grant list grants.
 // A path grant whose path does not exist is left out, and an ssh agent socket that SSH_AUTH_SOCK does not name is empty.
 // It creates the lym temp root and the machine-wide Claude account directory when absent, and nothing in the hub.
-func hostGeometry(hubPath string, file areaengine.File, cfg areaengine.Config) (areaengine.Geometry, error) {
+func hostGeometry(hubPath string, file areaengine.File, grants map[string]areaengine.Grant) (areaengine.Geometry, error) {
 	m, err := gatherMachine()
 	if err != nil {
 		return areaengine.Geometry{}, err
 	}
-	return hostGeometryOf(hubPath, file, cfg, m)
+	return hostGeometryOf(hubPath, file, grants, m)
 }
 
 // hostGeometryOf gathers the geometry of the area of the hub at hubPath, a canonical path, on the machine m.
 // It creates the lym temp root and the machine-wide Claude account directory when absent, and nothing in the hub.
-func hostGeometryOf(hubPath string, file areaengine.File, cfg areaengine.Config, m machine) (areaengine.Geometry, error) {
+func hostGeometryOf(hubPath string, file areaengine.File, grants map[string]areaengine.Grant, m machine) (areaengine.Geometry, error) {
 	p, err := placesOf(hubPath)
 	if err != nil {
 		return areaengine.Geometry{}, err
@@ -238,7 +238,7 @@ func hostGeometryOf(hubPath string, file areaengine.File, cfg areaengine.Config,
 		Home:              m.home,
 	}
 	geom.Files = singleFiles(file)
-	if geom.Grants, err = resolvePathGrants(cfg, grantPlaces(hubPath, p, geom)); err != nil {
+	if geom.Grants, err = resolvePathGrants(grants, grantPlaces(hubPath, p, geom)); err != nil {
 		return areaengine.Geometry{}, err
 	}
 	if geom.HostInputs, err = hostInputs(geom, file, p, m, hubs); err != nil {
@@ -258,13 +258,13 @@ func grantPlaces(hubPath string, p places, geom areaengine.Geometry) areaengine.
 	}
 }
 
-// resolvePathGrants resolves the path grants of cfg on this machine, with places for their placeholders.
+// resolvePathGrants resolves the path grants of grants on this machine, with places for their placeholders.
 // A path whose last element holds a `*` stands for every path it matches.
 // A path that does not exist gets no grant, so a default naming a file this machine lacks grants nothing.
 // A grant carries the path with every symbolic link resolved, so the write check judges a link's target.
-func resolvePathGrants(cfg areaengine.Config, places areaengine.GrantPlaces) ([]areaengine.PathGrant, error) {
+func resolvePathGrants(grants map[string]areaengine.Grant, places areaengine.GrantPlaces) ([]areaengine.PathGrant, error) {
 	var resolved []areaengine.PathGrant
-	for _, grant := range areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindPath) {
+	for _, grant := range areaengine.GrantsOf(grants, areaengine.GrantKindPath) {
 		path, err := areaengine.ExpandGrantPath(grant.Path, places)
 		if err != nil {
 			return nil, fmt.Errorf("area: the grant on %s %w", grant.Path, err)
@@ -304,11 +304,11 @@ func isTerminalOrSink(path string, mode fs.FileMode) bool {
 	return slices.Contains(terminalAndSinkDevices, path) || filepath.Dir(path) == pseudoTerminalDir
 }
 
-// areaPathOf answers the area's PATH from hostPath, the host's PATH, when cfg holds a path_from_exec grant.
+// areaPathOf answers the area's PATH from hostPath, the host's PATH, when grants hold a path_from_exec grant.
 // It keeps the directories of hostPath that lie within, or hold, an execute row of file or an execute grant of geom.
 // With no such grant it answers empty, which keeps the host's PATH.
-func areaPathOf(cfg areaengine.Config, file areaengine.File, geom areaengine.Geometry, hostPath string) string {
-	if len(areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindPathFromExec)) == 0 {
+func areaPathOf(grants map[string]areaengine.Grant, file areaengine.File, geom areaengine.Geometry, hostPath string) string {
+	if len(areaengine.GrantsOf(grants, areaengine.GrantKindPathFromExec)) == 0 {
 		return ""
 	}
 	execRows := slices.Clone(file.Exec)
@@ -321,9 +321,10 @@ func areaPathOf(cfg areaengine.Config, file areaengine.File, geom areaengine.Geo
 	return areaengine.AreaPath(hostPath, execRows)
 }
 
-// shellRCOf answers the area shell's rc file of the hub at hubPath when cfg holds a shell_rc grant, and empty otherwise.
-func shellRCOf(cfg areaengine.Config, hubPath string) string {
-	if len(areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindShellRC)) == 0 {
+// shellRCOf answers the area shell's rc file of the hub at hubPath when grants hold a shell_rc grant.
+// It answers empty otherwise.
+func shellRCOf(grants map[string]areaengine.Grant, hubPath string) string {
+	if len(areaengine.GrantsOf(grants, areaengine.GrantKindShellRC)) == 0 {
 		return ""
 	}
 	return areaengine.ShellRCFile(hubPath)
@@ -347,7 +348,7 @@ func singleFiles(file areaengine.File) []string {
 func hostInputs(geom areaengine.Geometry, file areaengine.File, p places, m machine, hubs []hubregistry.Entry) ([]string, error) {
 	inputs := []string{
 		"/proc", "/sys", "/dev", "/run",
-		geom.HubDir, geom.TokenDir, geom.SlackDir, p.areaFile(), p.stateDir, geom.HostTempRoot, hostTmuxDir(),
+		geom.HubDir, geom.TokenDir, geom.SlackDir, p.areaFile(), p.grantsFile(), p.stateDir, geom.HostTempRoot, hostTmuxDir(),
 		m.lymDir, m.toolchain.Root, m.toolchain.BuildCache, m.toolchain.ModCache,
 	}
 	for _, grant := range geom.Grants {

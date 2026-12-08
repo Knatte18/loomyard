@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/tenter/tenter"
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
@@ -54,13 +55,11 @@ func startCmd() *cobra.Command {
 	return verb(&cobra.Command{
 		Use:   "start",
 		Short: "boot the hub's area and its tmux server",
-		Long: `Checks the area file, then starts the area's supervisor in a scope of its own
-and boots the hub's tmux server under the area. With a live supervisor it only
-asks for the server.
+		Long: `Checks the area file and the kernel, then starts the area's supervisor in a
+scope of its own and boots the hub's tmux server under the area. With a live
+supervisor it only asks for the server.
 It refuses while a scope of the area holds a process with no supervisor, and
-while a process of the hub runs outside the area.
-The area's confinement lives in tenter, which lym does not call yet, so after
-its checks it refuses every start.`,
+while a process of the hub runs outside the area.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceOperator, runStart)
 }
@@ -88,29 +87,29 @@ func start(hubPath string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := areaengine.HubConfig(hubPath)
+	grants, err := areaengine.LoadGrants(p.grantsFile())
 	if err != nil {
 		return err
 	}
 	// The machine record exists before the geometry is gathered, so its read grant resolves.
-	if len(areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindMachineID)) > 0 {
+	if len(areaengine.GrantsOf(grants, areaengine.GrantKindMachineID)) > 0 {
 		if _, err := boardengine.EnsureIdentity(); err != nil {
 			return fmt.Errorf("area: write this machine's id before the area starts: %w", err)
 		}
 	}
 	// Each write grant's directory in the hub's area directory exists before the geometry is gathered, so it resolves.
-	if err := makeAreaWriteDirs(hubPath, cfg); err != nil {
+	if err := makeAreaWriteDirs(hubPath, grants); err != nil {
 		return err
 	}
-	geom, err := hostGeometry(hubPath, file, cfg)
+	geom, err := hostGeometry(hubPath, file, grants)
 	if err != nil {
 		return err
 	}
 	if err := checkStartInputs(geom, file, p); err != nil {
 		return err
 	}
-	if err := areaengine.CheckConfinement(); err != nil {
-		return err
+	if err := tenter.CheckKernel(tenter.LandlockABI()); err != nil {
+		return fmt.Errorf("area: this kernel cannot confine an area: %w", err)
 	}
 	if live, err := bootLiveSupervisor(p.stateDir); live || err != nil {
 		return err
@@ -129,7 +128,7 @@ func start(hubPath string) error {
 	if !outside.none() {
 		return fmt.Errorf("area: the hub has processes outside the area: %s; %s", outside.describe(), restartWayForward)
 	}
-	if err := prepareStart(hubPath, file, cfg, geom, p); err != nil {
+	if err := prepareStart(hubPath, file, grants, geom, p); err != nil {
 		return err
 	}
 	pid, err := spawnSupervisor(hubPath, p)
@@ -139,11 +138,11 @@ func start(hubPath string) error {
 	return awaitSupervisor(p.stateDir, pid)
 }
 
-// makeAreaWriteDirs creates the directory of each write grant of cfg in the area directory of the hub at hubPath.
+// makeAreaWriteDirs creates the directory of each write grant of grants in the area directory of the hub at hubPath.
 // Each is left private to the user, one that already exists included, since it holds session state.
 // It follows no symbolic link under the hub, since agents write there.
-func makeAreaWriteDirs(hubPath string, cfg areaengine.Config) error {
-	for _, dir := range areaengine.AreaWriteDirs(cfg.Grants, areaengine.HubAreaDir(hubPath)) {
+func makeAreaWriteDirs(hubPath string, grants map[string]areaengine.Grant) error {
+	for _, dir := range areaengine.AreaWriteDirs(grants, areaengine.HubAreaDir(hubPath)) {
 		relative, err := filepath.Rel(hubPath, dir)
 		if err != nil {
 			return fmt.Errorf("area: name the write grant's directory %s under the hub: %w", dir, err)
@@ -224,9 +223,9 @@ func askBoot(client *areaengine.Client, worktree string) error {
 }
 
 // prepareStart creates what the area's grants and readers need, opens the area root.
-// It writes the area shell's rc file from cfg's shell rc grant, and records the hub in the area registry.
+// It writes the area shell's rc file from the shell rc grant of grants, and records the hub in the area registry.
 // It removes every socket left in the hub's creel directory, so the area starts with no outside daemon's socket in it.
-func prepareStart(hubPath string, file areaengine.File, cfg areaengine.Config, geom areaengine.Geometry, p places) error {
+func prepareStart(hubPath string, file areaengine.File, grants map[string]areaengine.Grant, geom areaengine.Geometry, p places) error {
 	socket := hubgeom.CreelSocketPath(geom.HostTempRoot, file.Shortname, hubPath)
 	const creelWayForward = "way forward: remove the directory, or give it to the user with mode 0700, then run `lym area start`"
 	if err := hubgeom.MakeCreelSocketDir(socket); err != nil {
@@ -249,7 +248,7 @@ func prepareStart(hubPath string, file areaengine.File, cfg areaengine.Config, g
 			return fmt.Errorf("area: create the cache %s: %w; way forward: remove the link or file on that path, then run `lym area start`", cache, err)
 		}
 	}
-	if err := writeShellRC(hubPath, cfg, file, geom, p); err != nil {
+	if err := writeShellRC(hubPath, grants, file, geom, p); err != nil {
 		return err
 	}
 	records, err := hubregistry.Open(p.userStateDir)
@@ -272,12 +271,12 @@ func prepareStart(hubPath string, file areaengine.File, cfg areaengine.Config, g
 	})
 }
 
-// writeShellRC writes the area shell's rc file under the hub at hubPath from the first shell rc grant of cfg.
+// writeShellRC writes the area shell's rc file under the hub at hubPath from the first shell rc grant of grants.
 // The file sets the PATH the area's environment takes.
-// It writes nothing when cfg holds no shell rc grant.
+// It writes nothing when grants hold no shell rc grant.
 // It follows no symbolic link under the hub, since agents write it.
-func writeShellRC(hubPath string, cfg areaengine.Config, file areaengine.File, geom areaengine.Geometry, p places) error {
-	rcs := areaengine.GrantsOf(cfg.Grants, areaengine.GrantKindShellRC)
+func writeShellRC(hubPath string, grants map[string]areaengine.Grant, file areaengine.File, geom areaengine.Geometry, p places) error {
+	rcs := areaengine.GrantsOf(grants, areaengine.GrantKindShellRC)
 	if len(rcs) == 0 {
 		return nil
 	}
@@ -294,7 +293,7 @@ func writeShellRC(hubPath string, cfg areaengine.Config, file areaengine.File, g
 	if err := mkdirBeneath(hubPath, filepath.Dir(relative)); err != nil {
 		return fmt.Errorf("area: create the directory of the shell's rc file %s: %w; %s", rcFile, err, wayForward)
 	}
-	rc := areaengine.ShellRC(rcs[0].Prompt, history, areaPathOf(cfg, file, geom, os.Getenv(pathEnv)))
+	rc := areaengine.ShellRC(rcs[0].Prompt, history, areaPathOf(grants, file, geom, os.Getenv(pathEnv)))
 	if err := replaceBeneath(hubPath, relative, []byte(rc), 0o644); err != nil {
 		return fmt.Errorf("area: write the shell's rc file %s: %w; %s", rcFile, err, wayForward)
 	}

@@ -1,4 +1,4 @@
-// grants_test.go covers the area config's grant list: its load and check, and what a grant makes of the area.
+// grants_test.go covers the area's grant list: its load and check, and what a grant makes of the area.
 
 package areaengine_test
 
@@ -14,6 +14,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// loadGrants writes body as a grant list file under a new temp directory and loads it.
+func loadGrants(t *testing.T, body string) (map[string]areaengine.Grant, error) {
+	t.Helper()
+	path := areaengine.GrantsFilePath(t.TempDir(), "lym-hub-0123abcd")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return areaengine.LoadGrants(path)
+}
 
 // loadHubConfig writes body as the area config of a board under a new temp directory and loads it.
 func loadHubConfig(t *testing.T, body string) (areaengine.Config, error) {
@@ -33,58 +43,82 @@ func TestGrants(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("AHubGrantAddsToTheDefaults", func(t *testing.T) {
+	t.Run("AFileGrantAddsToTheDefaults", func(t *testing.T) {
 		t.Parallel()
-		cfg, err := loadHubConfig(t, "grants:\n  extra:\n    kind: path\n    path: /srv/extra\n    access: [read]\n")
+		grants, err := loadGrants(t, "grants:\n  extra:\n    kind: path\n    path: /srv/extra\n    access: [read]\n")
 		if err != nil {
-			t.Fatalf("LoadConfig() error = %v; want nil", err)
+			t.Fatalf("LoadGrants() error = %v; want nil", err)
 		}
 		want := areaengine.Grant{Kind: areaengine.GrantKindPath, Path: "/srv/extra", Access: []string{"read"}}
-		if diff := cmp.Diff(want, cfg.Grants["extra"]); diff != "" {
-			t.Errorf("LoadConfig() grant extra mismatch (-want +got):\n%s", diff)
+		if diff := cmp.Diff(want, grants["extra"]); diff != "" {
+			t.Errorf("LoadGrants() grant extra mismatch (-want +got):\n%s", diff)
 		}
 		for _, name := range []string{"dev-tty", "ssh-config", "ssh-public-keys", "machine-id", "creel-approved-hubs", "shell-rc", "path-from-exec", "lym-variables", "claude-state-home"} {
-			if _, found := cfg.Grants[name]; !found {
-				t.Errorf("LoadConfig() holds no default grant %s beside the hub's own", name)
+			if _, found := grants[name]; !found {
+				t.Errorf("LoadGrants() holds no default grant %s beside the file's own", name)
 			}
+		}
+	})
+
+	t.Run("AnAbsentFileHoldsTheDefaults", func(t *testing.T) {
+		t.Parallel()
+		grants, err := areaengine.LoadGrants(filepath.Join(t.TempDir(), "absent.grants.yaml"))
+		if err != nil {
+			t.Fatalf("LoadGrants() error = %v; want nil", err)
+		}
+		want := areaengine.Grant{Kind: areaengine.GrantKindPath, Path: "/dev/tty", Access: []string{"read", "write", "ioctl"}}
+		if diff := cmp.Diff(want, grants["dev-tty"]); diff != "" {
+			t.Errorf("LoadGrants() grant dev-tty mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("TheAreaConfigHoldsNoGrantList", func(t *testing.T) {
+		t.Parallel()
+		cfg, err := loadHubConfig(t, "enabled: true\ngrants:\n  extra:\n    kind: path\n    path: /srv/extra\n    access: [read]\n")
+		if err != nil || !cfg.Enabled {
+			t.Errorf("LoadConfig() = %+v, %v; want the switch on and the retired grant list read by no one", cfg, err)
 		}
 	})
 
 	t.Run("TheAreaWriteDirsAreTheWriteGrantsInTheAreaDirectory", func(t *testing.T) {
 		t.Parallel()
-		cfg, err := loadHubConfig(t, "grants:\n"+
+		grants, err := loadGrants(t, "grants:\n"+
 			"  area-logs:\n    kind: path\n    path: '{area}/logs/*.log'\n    access: [write]\n"+
 			"  area-notes:\n    kind: path\n    path: '{area}/notes'\n    access: [read]\n"+
 			"  outside:\n    kind: path\n    path: /srv/out\n    access: [write]\n")
 		if err != nil {
-			t.Fatalf("LoadConfig() error = %v; want nil", err)
+			t.Fatalf("LoadGrants() error = %v; want nil", err)
 		}
 		want := []string{"/h/.lym/area/claude-state"}
-		if diff := cmp.Diff(want, areaengine.AreaWriteDirs(cfg.Grants, "/h/.lym/area")); diff != "" {
+		if diff := cmp.Diff(want, areaengine.AreaWriteDirs(grants, "/h/.lym/area")); diff != "" {
 			t.Errorf("AreaWriteDirs() mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("AGrantTheCheckRefusesFailsTheLoad", func(t *testing.T) {
+	t.Run("AFileTheLoadRefusesNamesItsFault", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name  string
-			grant string
+			name string
+			body string
+			want string
 		}{
-			{"UnknownKind", "kind: socket"},
-			{"PathWithNoAccess", "kind: path\n    path: /srv/x"},
-			{"UnknownAccess", "kind: path\n    path: /srv/x\n    access: [own]"},
-			{"RelativePath", "kind: path\n    path: srv/x\n    access: [read]"},
-			{"UnknownPlaceholder", "kind: path\n    path: '{hub}/x'\n    access: [read]"},
-			{"ShellRCWithRelativeHistory", "kind: shell_rc\n    history: history"},
-			{"KeptVariableOutsideLym", "kind: env_keep\n    names: [GH_TOKEN]"},
+			{"UnknownKind", "grants:\n  bad:\n    kind: socket\n", "grant bad"},
+			{"PathWithNoAccess", "grants:\n  bad:\n    kind: path\n    path: /srv/x\n", "grant bad"},
+			{"UnknownAccess", "grants:\n  bad:\n    kind: path\n    path: /srv/x\n    access: [own]\n", "grant bad"},
+			{"RelativePath", "grants:\n  bad:\n    kind: path\n    path: srv/x\n    access: [read]\n", "grant bad"},
+			{"UnknownPlaceholder", "grants:\n  bad:\n    kind: path\n    path: '{hub}/x'\n    access: [read]\n", "grant bad"},
+			{"ShellRCWithRelativeHistory", "grants:\n  bad:\n    kind: shell_rc\n    history: history\n", "grant bad"},
+			{"KeptVariableOutsideLym", "grants:\n  bad:\n    kind: env_keep\n    names: [GH_TOKEN]\n", "grant bad"},
+			{"UnknownTopLevelKey", "enabled: true\n", "not valid"},
+			{"UnknownGrantKey", "grants:\n  bad:\n    kind: path\n    mode: 0644\n", "not valid"},
+			{"TwoDocuments", "grants: {}\n---\ngrants: {}\n", "more than one YAML document"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				_, err := loadHubConfig(t, "grants:\n  bad:\n    "+tt.grant+"\n")
-				if err == nil || !strings.Contains(err.Error(), "area.grants.bad") {
-					t.Errorf("LoadConfig() error = %v; want one naming area.grants.bad", err)
+				_, err := loadGrants(t, tt.body)
+				if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "way forward") {
+					t.Errorf("LoadGrants() error = %v; want one naming %q and the way forward", err, tt.want)
 				}
 			})
 		}

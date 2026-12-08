@@ -422,7 +422,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs and the area registry in the hub directory under the per-user state directory, which map a hub's shortname to its path, creel socket and repository, over `internal/state`, the Bolt shortname record and `internal/areaengine`
-├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled` and its grant list `area.grants`, the inside test over `/proc`, the start's write checks and its refusal while the confinement lives in tenter, and the supervisor, its launcher and its client
+├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the grant list file beside the area file, the rules it hands tenter, the inside test over `/proc`, the start's write checks, and the supervisor, its launcher and its client
 ├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, and the Go client with its reply probe
@@ -719,7 +719,7 @@ User-facing modules each get one `lym <module>` namespace:
   In both cases every fallible step runs pre-flight, on the envelope, and only the terminal-handover/daemon tail itself is exempt from emitting JSON.
   On an area hub, an `attach` from outside the area runs its tmux client under the area:
   the area's supervisor moves the client into a scope of its own,
-  and the client restricts itself to the area before it becomes `tmux`.
+  and the client restricts itself with tenter to the area's rules before it becomes `tmux`.
   `add` and `attach` boot this worktree's session when none is up, instead of refusing.
   The boot has `up`'s own semantics: a bare substrate, with no persisted strand relaunched.
   Every other reed verb still refuses on a cold worktree.
@@ -1086,28 +1086,31 @@ User-facing modules each get one `lym <module>` namespace:
   one confinement around its tmux server and every process under it, its supervisor outside
   (`internal/areacli` + `internal/areaengine`; `lym area init`, `show`, `start`, `stop`, `deploy` and `slack-setup`,
   and the hidden `lym area supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`).
-  The confinement lives in tenter, a Go module of its own, and lym builds and applies no Landlock or seccomp restriction.
-  Until lym calls tenter, `lym area start` refuses after its checks, and so does every hub start while `area.enabled` is on,
-  naming why, so no hub runs in an area with no fence.
+  tenter, a Go module lym is built with, applies the confinement, and lym holds no Landlock or seccomp code of its own.
+  tenter grants nothing of its own, so lym hands it its whole grant list as rules:
+  the launcher and every attach client restrict themselves to those rules before they start anything.
+  `lym area start` checks the kernel with tenter after its other checks.
   The area is on while the hub's area file, `area-<hub key>.yaml` in the user's lym config directory, exists
   and the hub-wide switch `area.enabled` is on; it is off by default.
   `lym config area` shows and sets the switch like any hub key, and its write says the change takes effect at the hub's next start:
   an area that runs stays an area hub until `lym area stop`.
   It is the one config verb that runs over an area hub from a host shell, so the switch is set while the hub is stopped.
-  There it takes a single `--set enabled=true` or `--set enabled=false` and refuses every other form,
-  and it writes the file with no git, since agents write the Bolt checkout, so the next board sync commits it.
-  On, while the confinement waits on tenter, `lym beam start` and `lym s` from a host shell
-  refuse with `lym area start`'s refusal, which names turning `area.enabled` off,
-  and `lym reed attach` refuses since no supervisor runs;
-  on with no area file, a start refuses the same way.
+  There it takes a single `--set enabled=true` or `--set enabled=false` and refuses every other form but a write of the grant list,
+  and it writes the switch's file with no git, since agents write the Bolt checkout, so the next board sync commits it.
+  Over any hub, `lym config area --set grants.<name>.<key>=<value>` and `--unset grants.<name>` write the hub's grant list,
+  from a host shell alone: they refuse inside every area.
+  On, `lym beam start` and `lym s` from a host shell start the area and run inside it, and `lym reed attach` attaches to it;
+  on with no area file, a start refuses, naming `lym area init`.
   Off, the hub runs with no area, whether or not it has an area file;
   with one, every verb that tells reed its geometry logs a warning naming the file and `lym config area --set enabled=true`.
   The area file's keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
   Outside the hub lym derives write on its machine-wide Claude account directory
   and connect on the ssh agent's socket `SSH_AUTH_SOCK` names when the area starts, which the area's environment carries,
   so a session reserves its account and git pushes to an ssh origin.
-  What else the area reaches outside the hub beyond lym's own layout comes from the grant list `area.grants`
-  in the hub-wide `area.yaml`: lym's template holds the defaults, and a hub adds grants by name;
+  What else the area reaches outside the hub beyond lym's own layout comes from the hub's grant list,
+  `area-<hub key>.grants.yaml` beside the area file, which no process inside an area can write:
+  lym's template holds the defaults, and the file adds grants by name.
+  The hub-wide `area.yaml` once held the list as `area.grants`, a retired key no start reads;
   a session inside logs in to Claude through the area's own config directories, under the hub.
   A launch there marks Claude's first-run setup done in its directory and judges the account's login by that directory;
   with none it refuses, naming `lym claude login` in a shell of the area that `lym reed attach` opens,
@@ -1126,11 +1129,12 @@ User-facing modules each get one `lym <module>` namespace:
   The window opens on the planned desktop and moves into its first free tile.
   The placement's log, in the `logs` directory of the area state directory,
   names the mode, the area file as its source and the desktop chosen.
-  The supervisor runs outside the area and starts one launcher, which starts every process of the area.
+  The supervisor runs outside the area and starts one launcher, which restricts itself and starts every process of the area.
   It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope`, `slack-relay`, `window`, `hibernate`, `deploy` and `beam-start` over its unix socket.
   `lym area show` prints every path grant of the area as the machine resolves it, with its access names,
-  the recorded hubs whose creel socket the area cannot reach, and why no area starts.
-  [area-contract.md](area-contract.md) states what lym holds of an area for a reader new to lym.
+  the recorded hubs whose creel socket the area cannot reach, the contract of the area's rules,
+  and why this kernel cannot run an area when it cannot.
+  [area-contract.md](area-contract.md) states what lym grants an area for a reader new to lym.
   A session narrowed to its pair, which carries `LYM_AREA_NARROWED`, starts no hub-wide daemon, which would get the narrowed domain:
   a creel, dobby or farm listener start refuses, and of the background pushers it starts only its own pair's and the board's, leaving the rest to the dobby's tick.
   Inside an area, batten's Land row records the landed commit as a pending deploy through the supervisor
@@ -2643,5 +2647,5 @@ See [sandbox-howto.md](sandbox-howto.md) for the step-by-step runbook and [sandb
 - [reference/tmux_scripting.md](reference/tmux_scripting.md) — tmux command reference (vendored).
 - The board — tasks and notes, the single home for unscheduled ideas too (no separate long-term-ideas file).
 - [sandbox-howto.md](sandbox-howto.md) — operator runbook: deploy `lym`, build the Hub, run the suite agent (procedure).
-- [area-contract.md](area-contract.md) — what a process inside a hub's closed area may touch and reach, for a reader new to lym.
+- [area-contract.md](area-contract.md) — what lym grants a hub's closed area and hands tenter, for a reader new to lym.
 - [sandbox-hub.md](sandbox-hub.md) — the sandbox Hub: a dedicated bench for manual (dogfooding) testing.

@@ -4,10 +4,10 @@ lym runs coding agents, and every process they start, on one machine.
 A hub is the folder that holds one project's checkouts and lym's records for it.
 A hub's closed area is a Linux kernel boundary around everything lym runs for that hub,
 applied before the first process starts, which every later process inherits and none can widen.
-The confinement that builds and applies that boundary lives in tenter, a Go module of its own.
-lym does not call tenter yet, so `lym area start` refuses, and so does a hub start while `area.enabled` is on:
-no hub runs in an area until lym hands its area to tenter.
-This page states what lym itself holds of an area: what the area is to be granted, and the ways out its supervisor offers.
+tenter, a Go module lym is built with, builds and applies that boundary.
+tenter grants nothing of its own, so lym hands it the area's whole grant list at every restriction:
+the area's launcher, which starts every process of the area, and the operator's attach client each restrict themselves to it.
+This page states what lym grants an area, and the ways out its supervisor offers.
 
 The lists for one hub on one machine come from one command, run from a shell outside the area:
 
@@ -17,12 +17,14 @@ lym area show
 
 It prints every path grant as the machine resolves it, with its access names,
 each recorded hub whose message socket lies outside the granted folder of message sockets,
-and, under `confinement`, why no area starts.
-It comes from the area file and the machine as they stand when the command runs.
+and the contract of the area's rules: what a process inside may read, execute and write, and the sockets it may reach.
+Under `kernel_refusal` it prints why this kernel cannot run an area, when it cannot.
+It comes from the area file, the grant list and the machine as they stand when the command runs.
 
 ## What the area is granted
 
 lym derives some grants from its own layout:
+read on `/proc`, `/sys`, `/dev` and `/run`, the terminal devices,
 the hub folder, the area's own temp folder and Go caches,
 lym's machine-wide Claude account folder, `claude-accounts` in lym's per-user state folder,
 where every agent session's launch reserves its account,
@@ -51,12 +53,15 @@ and sets the area's `PATH`.
 
 ### The grant list
 
-What the area reaches outside the hub beyond lym's own layout is a list:
-`area.grants`, in the hub-wide config file `area.yaml`.
+What the area reaches outside the hub beyond lym's own layout is a list, the hub's grant list file
+`area-<hub key>.grants.yaml`, beside the area file in lym's per-user config folder, outside every hub.
 lym's template holds the default list, which every hub gets.
-Each grant has a name, and a hub's own `area.yaml` adds a grant under a new name, or replaces a default under its name;
+Each grant has a name, and the hub's file adds a grant under a new name, or replaces a default under its name;
 every grant it does not name stays as the template has it, so a hub never restates the defaults.
+Only `lym config area` from a shell outside every area writes the file, and it refuses inside one,
+so no process inside an area widens what its area reaches.
 The area takes the list at its next start, from a shell outside it.
+The hub-wide `area.yaml` once held the list as `area.grants`; that key is retired, and no start reads it.
 
 A grant has a `kind`:
 
@@ -80,7 +85,13 @@ and keep `LYM_LOG_LEVEL` and `LYM_TRACE`.
 Any other `LYM_` variable, `LYM_REED_TMUX_CONF` among them, reaches the area only through an `env_keep` grant the hub adds.
 No grant covers a private ssh key.
 
-A hub adds a grant with an entry like this one in its `area.yaml`:
+A hub adds a grant from a host shell, in a worktree of the hub:
+
+```sh
+lym config area --set grants.nscd.kind=path --set grants.nscd.path=/var/run/nscd/socket --set 'grants.nscd.access=[connect]'
+```
+
+That writes this entry to the hub's grant list file:
 
 ```yaml
 grants:
@@ -93,11 +104,10 @@ grants:
 A path grant covers what its path resolves to, every symbolic link followed.
 A write grant passes the same check as an area file's write row;
 one on `/dev/tty`, `/dev/ptmx`, `/dev/null` or a terminal under `/dev/pts` is no write on a host input.
-Agents inside the area write the hub's config, so a grant they add takes effect at the operator's next start.
+Agents inside the area write the hub's config but not the grant list file, so no grant of theirs reaches a start.
 
 ### First boot
 
-This walk applies once an area can start, which waits on lym calling tenter.
 The area's own Claude folders start empty: no login, and no record of Claude's first-run setup.
 lym marks that setup done in a folder when a session first launches on its account, so no session opens on Claude's theme picker.
 Logging in is the operator's one step, since the area's own Claude folders hold none of the user's logins.
@@ -121,5 +131,6 @@ so git pushes to an ssh origin through the agent, which signs without handing ov
 
 ## What lym leaves to tenter
 
-Which of these grants the kernel enforces, and how, is tenter's:
-the file and socket rules, what a process inside may signal, and its reach over the network.
+How the kernel enforces these grants is tenter's:
+it turns each into a Landlock rule, scopes signals and abstract sockets to the area, and adds a seccomp filter.
+The network is not confined: a process inside reaches every host and port the machine reaches.

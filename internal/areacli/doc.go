@@ -11,19 +11,21 @@
 // init, show, start, stop and deploy run from a shell outside every area, and refuse inside one.
 // An area reaches neither the supervisor's state nor the user bus.
 //
-// The area's confinement lives in the tenter module, which lym does not call yet.
-// start therefore refuses every area once its checks pass, so no hub runs in an area with no fence.
+// The area's confinement is tenter's.
+// The supervisor hands lym's whole grant list, as tenter's rules, to the launcher and to every attach client,
+// and each restricts itself to them with tenter before it starts anything.
 //
 // init writes a hub's area file once, and nothing else; it leaves the switch to `lym config`.
 // It refuses an area hub, a hub that already has an area file, and a hub that holds a local plugin marketplace.
 //
 // show prints every path grant of the hub's area as the machine resolves it, with its access names,
 // and each recorded hub whose creel socket lies outside the granted creel root.
-// It also prints why no area starts.
+// It also prints the contract of the rules the area would run under.
+// When this kernel cannot run an area, it prints why.
 // It starts nothing.
 //
-// start checks the area file, and asks a live supervisor to boot.
-// It reads the hub's area config, whose grant list it resolves on the machine, with no symbolic link followed.
+// start checks the area file and the kernel, and asks a live supervisor to boot.
+// It reads the hub's grant list from its file in the user's lym config directory, and resolves it on the machine.
 // With a machine id grant it first writes this machine's id into the machine record on the host.
 // lym inside the area then only reads the record.
 // With none, it refuses while a scope of the area holds a process or the hub has a process outside the area.
@@ -82,12 +84,16 @@
 // `lym config area` lets the operator turn the area on or off while the hub is stopped.
 // ConfigAreaFromHost is that verb from a host shell over an area hub.
 // It rewrites the switch file with no symbolic link followed and runs no git, since agents write the Bolt checkout.
-// It writes only the switch beside what the file holds, so the template's later grants still reach the hub.
-// It takes a single `--set enabled=true` or `--set enabled=false` and refuses every other form.
+// It writes only the switch beside what the file holds.
+// It takes a single `--set enabled=true` or `--set enabled=false`.
+// It refuses every other form but a write of the grant list.
+// ConfigAreaFromHost also writes a hub's grant list, over any hub, from a host shell alone.
+// It takes `--set grants.<name>.<key>=<value>` and `--unset grants.<name>` values.
+// It writes them to the hub's grant list file in the user's lym config directory, outside the hub.
+// It refuses inside every area, so no process inside an area widens what an area reaches.
 //
 // BeamStartFromHost is `lym beam start` from a host shell over a hub whose area is on.
 // It starts the area as start does, reading nothing under the hub but the area switch.
-// While the area's confinement waits on tenter, that start refuses, and so does BeamStartFromHost.
 // It then has the supervisor start the beam start inside the area, in the worktree of the working directory.
 // It waits for that process to end, looking at most once a second.
 // It then relays the envelope the start left in its output file under the hub, and exits with its result.
@@ -100,7 +106,7 @@
 // It refuses a directory in no worktree of the hub, a hub whose area file is gone,
 // and a kernel that lets a process type into its terminal.
 // It has the supervisor boot the session, then runs the hidden attach-client as its child and waits.
-// attach-client enters an attach scope, and only then becomes the tmux client.
-// Its environment is built from an allow list.
+// attach-client enters an attach scope and restricts itself to the rules the supervisor answers.
+// Only then does it become the tmux client, with an environment built from an allow list.
 // Attach returns only once that scope holds no process, and ends the scope itself when the supervisor is gone.
 package areacli

@@ -16,7 +16,7 @@ import (
 
 // TestSwitchOnWithoutAreaFileRefusesBootAndSpawn pins the refusals for a hub asking for an area it has no file for.
 // Neither its tmux server nor a dobby or creel daemon starts.
-// Each refusal names why no area starts.
+// Each refusal names `lym area init`.
 // It redirects the user config directory through t.Setenv, which is process-global state, so it does not run in parallel.
 func TestSwitchOnWithoutAreaFileRefusesBootAndSpawn(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -35,7 +35,7 @@ func TestSwitchOnWithoutAreaFileRefusesBootAndSpawn(t *testing.T) {
 	if err != nil || boot == nil {
 		t.Fatalf("areaBoot(%q) = %v, %v; want a refusing boot", hub, boot != nil, err)
 	}
-	const why = "confinement lives in tenter"
+	const why = "lym area init"
 	if err := boot(); err == nil || !strings.Contains(err.Error(), why) {
 		t.Errorf("the boot error = %v; want a refusal naming %q", err, why)
 	}

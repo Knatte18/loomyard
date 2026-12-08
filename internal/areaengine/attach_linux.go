@@ -26,7 +26,7 @@ const (
 
 // attachScope serves an attach client.
 // The action AttachEnter moves the calling process into an attach scope of its own and records it.
-// It answers the directory of the tmux socket.
+// It answers the rules the client restricts itself to and the directory of the tmux socket.
 // It refuses a caller that carries a seccomp filter.
 // The action AttachWait is accepted only from the parent of the process req names.
 // It answers once that process has exited and, when it had entered, its scope is ended.
@@ -88,7 +88,8 @@ func (s *supervisor) enterAttachScope(peer Peer) Answer {
 	close(client.entered)
 	watched = true
 	go s.endAfterExit(pidfd, peer.PID, unit, client)
-	return Answer{OK: true, TmuxSocketDir: filepath.Join(s.cfg.AreaRoot, tmuxSocketDirName())}
+	tmuxSocketDir := filepath.Join(s.cfg.AreaRoot, tmuxSocketDirName())
+	return Answer{OK: true, Rules: AttachRuleset(s.cfg.Rules, tmuxSocketDir), TmuxSocketDir: tmuxSocketDir}
 }
 
 // awaitAttachClient answers the parent of the process pid once pid has exited and any attach scope it entered is ended.

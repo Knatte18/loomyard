@@ -1,0 +1,51 @@
+# lym's grant list template: the default grants of every hub's closed area.
+# A hub's grant list file, area-<hub key>.grants.yaml beside its area file in lym's per-user config directory, adds to it;
+# only `lym config area --set grants.<name>.<key>=<value>` from a host shell writes that file.
+grants:  # what the area reaches outside the hub beyond the grants lym derives from its own layout, read by `lym area start` from a host shell and in effect from the area's next start; a map of names, so the hub's grant list file adds a grant under a new name, or replaces one of these under its name, and keeps every other; each grant has a kind: path gives its access, some of read, write, exec, ioctl and connect, on its path, whose last element may hold a `*` that matches files, and which opens with `/`, `~` for the home directory, {area} for the hub's area directory, {lym_config} for lym's per-user config directory or {creel_root} for the directory of every hub's creel socket, a path that does not exist getting no rule, bar a write grant's directory in {area}, which the start creates; shell_rc starts an area shell from an rc file of the area's own, with its prompt and history file; machine_id has the start write this machine's id on the host, so lym inside only reads it; path_from_exec builds the area's PATH from the host's directories that lie within an execute grant or hold one; env_keep keeps the LYM_ variables it names, and the area keeps no other
+  dev-tty:
+    kind: path
+    path: /dev/tty
+    access: [read, write, ioctl]
+  git-config:
+    kind: path
+    path: ~/.gitconfig
+    access: [read]
+  git-config-dir:
+    kind: path
+    path: ~/.config/git
+    access: [read]
+  ssh-known-hosts:
+    kind: path
+    path: ~/.ssh/known_hosts
+    access: [read]
+  ssh-config:
+    kind: path
+    path: ~/.ssh/config
+    access: [read]
+  ssh-public-keys:
+    kind: path
+    path: ~/.ssh/*.pub
+    access: [read]
+  machine-record:
+    kind: path
+    path: '{lym_config}/machine.json'
+    access: [read]
+  machine-id:
+    kind: machine_id
+  creel-approved-hubs:
+    kind: path
+    path: '{creel_root}'
+    access: [connect]
+  shell-rc:
+    kind: shell_rc
+    prompt: '(area) \u@\h:\w\$ '
+    history: '{area}/shell/history'
+  path-from-exec:
+    kind: path_from_exec
+  lym-variables:
+    kind: env_keep
+    names: [LYM_LOG_LEVEL, LYM_TRACE]
+  claude-state-home:
+    kind: path
+    path: '{area}/claude-state'
+    access: [write]

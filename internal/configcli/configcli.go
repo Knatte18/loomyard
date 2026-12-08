@@ -723,8 +723,8 @@ func Command() *cobra.Command {
 			}
 		}
 		if len(args) > 0 && args[0] == areaengine.ConfigModule {
-			otherFlags := printOnly || resolved || len(unsetFlags) > 0 || layer != "" || why != ""
-			if exitCode, ran, err := areacli.ConfigAreaFromHost(cmd.Context(), cmd.OutOrStdout(), setFlags, otherFlags); ran {
+			otherFlags := printOnly || resolved || layer != "" || why != ""
+			if exitCode, ran, err := areacli.ConfigAreaFromHost(cmd.Context(), cmd.OutOrStdout(), setFlags, unsetFlags, otherFlags); ran {
 				if err != nil {
 					exitCode = output.Err(cmd.OutOrStdout(), "lym config: "+err.Error())
 				}

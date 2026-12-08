@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Knatte18/tenter/tenter"
+
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
@@ -63,6 +65,8 @@ type SuperviseConfig struct {
 	StateDir string
 	// AreaRoot is the area's temp root, under which the hub's tmux socket sits.
 	AreaRoot string
+	// Rules is lym's whole grant list for the area, which the launcher and every attach client restrict themselves to.
+	Rules []tenter.Rule
 	// Env is the area's environment, which the launcher and every process it starts hold.
 	Env []string
 	// Tmux is the absolute path of the tmux binary, taken from the area file or from PATH and never from hub config.

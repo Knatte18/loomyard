@@ -5,8 +5,7 @@
 // A hub's area is keyed by its hub key, the tmux server name reed derives from the hub's canonical path.
 // The hub's area file is `area-<hub key>.yaml` in the user's lym config directory.
 // The area is on while that file exists and the hub's switch area.enabled is on.
-// The switch is a key of the hub-wide area config module, off in its template.
-// The module's other key, area.grants, is the list of what the area reaches outside the hub.
+// The switch is the key of the hub-wide area config module, off in its template.
 // Its reader from a path, HubConfig, opens the hub's board config with no symbolic link followed,
 // so a process outside the area reads nothing else under the hub to tell whether its area is on.
 // Every scope of an area is named with the hub key.
@@ -31,12 +30,23 @@
 // Telling that a hub with no area on is no area hub reads the cgroup file of every process on the machine;
 // an AreaJudge makes that reading once for every hub a caller judges in one pass.
 //
-// lym builds and applies no confinement of its own: the area's confinement lives in the tenter module.
-// Until lym calls tenter, CheckConfinement refuses every start of an area, so no hub runs in an area with no fence.
-// The geometry, the area file and the grant list stay lym's, as data tenter is to be handed.
+// The area's confinement is tenter's, and lym holds no Landlock right or seccomp filter of its own.
+// tenter grants nothing of its own, so lym hands it its whole grant list at every restriction.
+// Ruleset is that list as tenter's rules.
+// It is a pure function of the hub's geometry and its area file, which the caller gathers.
+// Besides the area file's rows and the grant list it derives read on /proc, /sys, /dev and /run.
+// It derives write on the hub, the area root and its Go caches.
+// It also derives write on lym's machine-wide Claude account directory, where a session reserves its account.
+// It derives connect on the supervisor's socket and on the ssh agent's socket.
+// So git reaches an ssh origin through the agent.
 // The geometry carries the path grants of the grant list, resolved to the paths that exist on the machine.
 //
-// The grant list is a per-name map: lym's template holds the defaults, and a hub's own file adds a grant by name.
+// The grant list is what the area reaches outside the hub beyond lym's own layout, a per-name map.
+// lym's grant list template holds the defaults, and the hub's grant list file adds a grant by name.
+// That file, `area-<hub key>.grants.yaml`, sits beside the area file in the user's lym config directory.
+// It lies outside every hub, so no process inside an area writes it.
+// LoadGrants is its one reader and WriteGrantsFile its one writer.
+// The area module's former key area.grants is retired, and no load reads it.
 // A path grant gives its access names on a path that is absolute or opens with `~` or a placeholder.
 // The defaults grant read on the user's git configuration, ssh config, known hosts and public keys.
 // They also grant read on the machine record and connect on every hub's creel socket.
@@ -46,7 +56,7 @@
 // A shell rc grant starts an area shell from an rc file of the area's own, ShellRC's content at ShellRCFile.
 // A machine id grant has the start write the machine id on the host, so lym inside only reads the record.
 // A path_from_exec grant builds the area's PATH with AreaPath, and an env_keep grant keeps LYM_ variables by name.
-// LoadConfig refuses a grant the check refuses, naming it.
+// ParseGrants refuses a grant the check refuses, naming it and the file.
 // The checks that refuse a start, over write grants and over marketplace directories, are pure.
 // CheckLegacyTIOCSTI judges the kernel setting that keeps an attach client from typing into the terminal it shares.
 //
@@ -81,8 +91,9 @@
 // Supervise runs a hub's supervisor, and ServeLauncher is the body of the one launcher it starts.
 // The supervisor is the child subreaper, so it adopts and reaps every orphan of its tree.
 // It runs while any process of the tree lives.
-// It starts the launcher over a socket pair with the area's environment and sends it the hub root.
-// The launcher starts every process of the area as its own child, so each of them descends from it.
+// It starts the launcher over a socket pair with the area's environment and sends it the rules and the hub root.
+// The launcher restricts itself to the rules with tenter, and then starts every process of the area as its own child,
+// so each of them descends from the one restriction.
 // The supervisor handles the boot verb: it has the launcher start the tmux server when none answers,
 // and a worktree's session when the worktree's canonical parent is the hub root.
 // Once a day it refreshes the times of the creel root and the hub's creel directory,
@@ -97,7 +108,7 @@
 //
 // The operator's attach client runs in a scope of the area too, and the attach-scope verb serves it.
 // With the action AttachEnter it moves only its caller into an attach scope, and refuses a caller with a seccomp filter.
-// It answers the directory of the tmux socket.
+// It answers the rules the client restricts itself to with tenter, AttachRuleset's, and the directory of the tmux socket.
 // With the action AttachWait the client's parent waits until the client has exited and its scope is ended.
 // The supervisor watches each client it moved, so a client's scope ends with it whether or not its parent waits.
 //
@@ -124,5 +135,5 @@
 //
 // Bound: the package starts an area only through Supervise.
 // It reads and writes the area file, the supervisor record and the deploy record.
-// It also reads `/proc` and the hub's area config.
+// It also reads `/proc` and the hub's area config, and reads and writes the hub's grant list file.
 package areaengine

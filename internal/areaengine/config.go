@@ -1,5 +1,4 @@
-// config.go owns the hub-wide area config module: the switch area.enabled that turns a hub's area on,
-// and the list area.grants of what the area reaches outside the hub.
+// config.go owns the hub-wide area config module: the switch area.enabled that turns a hub's area on.
 // It also tells whether a hub's area is on, from that switch and the area file.
 
 package areaengine
@@ -8,9 +7,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
 
 	"gopkg.in/yaml.v3"
 
@@ -27,19 +24,21 @@ const ConfigModule = "area"
 // EnabledKey is the key of the switch that turns a hub's area on.
 const EnabledKey = "enabled"
 
-// GrantsKey is the key of the list of what the area reaches outside the hub.
+// GrantsKey is the key of the grant list in a grant list file, and the area module's retired key that once held it.
 const GrantsKey = "grants"
 
 // SwitchNotice is what a write of the area config module tells the operator.
 var SwitchNotice = configengine.KeyName(ConfigModule, EnabledKey) +
 	" takes effect at the hub's next start; way forward: stop the hub and start it again to apply it, with `lym area stop` from a host shell for a hub whose area runs"
 
+// grantsMovedWayForward tells where the grant list is set, now that no layer of the area module holds it.
+var grantsMovedWayForward = "the grant list lives outside the hub, beside the area file; set it with `lym config " +
+	ConfigModule + " --set " + GrantsKey + ".<name>.<key>=<value>` from a host shell"
+
 // Config is the resolved area config of a hub.
 type Config struct {
 	// Enabled reports whether the hub runs in its closed area.
 	Enabled bool `yaml:"enabled"`
-	// Grants maps each grant's name to the grant: lym's defaults, with the hub's own grants added by name.
-	Grants map[string]Grant `yaml:"grants"`
 }
 
 // ConfigTemplate returns the default YAML template of the area config module.
@@ -47,32 +46,25 @@ func ConfigTemplate() string {
 	return configTemplate
 }
 
-// ConfigPerNameMaps returns the area.yaml keys whose entries merge name by name,
-// so a hub's file adds a grant to the template's list without restating it.
-func ConfigPerNameMaps() []string {
-	return []string{GrantsKey}
-}
-
 // ConfigSpec returns the area module's layered-load spec.
-// The module is hub-wide.
-// Its switch turns the area's guard on or off, and its grants widen what the area reaches,
-// so the local layer refuses both.
+// The module is hub-wide, and its switch turns the area's guard on or off, so the local layer refuses it.
+// area.grants is a retired key that no load reads.
+// Agents write the hub's config, so the grant list lives outside the hub.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
-		Name:        ConfigModule,
-		Template:    []byte(ConfigTemplate()),
-		PerNameMaps: ConfigPerNameMaps(),
-		HubWide:     true,
+		Name:     ConfigModule,
+		Template: []byte(ConfigTemplate()),
+		HubWide:  true,
 		Categories: map[string]configengine.Category{
 			EnabledKey: configengine.CategoryGuard,
-			GrantsKey:  configengine.CategoryGuard,
 		},
+		RetiredKeys:       map[string]configengine.Category{GrantsKey: configengine.CategoryGuard},
+		RetiredWayForward: map[string]string{GrantsKey: grantsMovedWayForward},
 	}
 }
 
 // LoadConfig loads the area module's configuration through the hub-wide layer stack under dirs.
 // A hub whose base file is absent resolves the template, whose switch is off.
-// A grant the grant check refuses is an error naming the grant, marked configengine.ErrInvalid.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -81,12 +73,6 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	var cfg Config
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal area config: %w", err))
-	}
-	for _, name := range slices.Sorted(maps.Keys(cfg.Grants)) {
-		if err := checkGrant(cfg.Grants[name]); err != nil {
-			return Config{}, configengine.MarkInvalid(fmt.Errorf("the grant %s %w",
-				configengine.KeyName(ConfigModule, GrantsKey+"."+name), err))
-		}
 	}
 	return cfg, nil
 }

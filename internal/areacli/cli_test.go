@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/tenter/tenter"
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -83,8 +84,8 @@ func (h *areaHub) enableArea(t *testing.T) {
 	}
 }
 
-// addHubGrant adds grant under name to the grants of the hub's own area config, keeping what the file holds.
-// The area takes it at its next start.
+// addHubGrant adds grant under name to the retired grant list of the hub's own area config, keeping what the file holds.
+// No start reads it.
 func (h *areaHub) addHubGrant(t *testing.T, name string, grant map[string]any) {
 	t.Helper()
 	path := configengine.ConfigFile(fabriclayout.BoltDir(h.hub.Path), areaengine.ConfigModule)
@@ -205,6 +206,8 @@ func TestAreaCLI(t *testing.T) {
 	mkdirAll(t, inHub)
 	outside := filepath.Join(h.home, "marketplace")
 	mkdirAll(t, outside)
+	hubOwn := filepath.Join(h.home, "hub-own")
+	mkdirAll(t, hubOwn)
 	const marketplaceWayForward = "point the marketplace at a clone outside every area hub"
 
 	t.Run("InitRefusesAHubHoldingAMarketplace", func(t *testing.T) {
@@ -250,7 +253,7 @@ func TestAreaCLI(t *testing.T) {
 		headBefore := gitkit.Git(t, bolt, "rev-parse", "HEAD")
 		// The file holds the hub's own settings alone, so what the write adds to it shows.
 		writeFile(t, configengine.ConfigFile(bolt, areaengine.ConfigModule), areaengine.EnabledKey+": true\n")
-		h.addHubGrant(t, "hub-own", map[string]any{"kind": areaengine.GrantKindPath, "path": outside, "access": []string{"read"}})
+		h.addHubGrant(t, "hub-own", map[string]any{"kind": areaengine.GrantKindPath, "path": hubOwn, "access": []string{"read"}})
 		h.mustRun(t, prime, "config", areaengine.ConfigModule, "--set", areaengine.EnabledKey+"=false")
 		if headAfter := gitkit.Git(t, bolt, "rev-parse", "HEAD"); headAfter != headBefore {
 			t.Errorf("the Bolt checkout's HEAD = %s after the host-shell set; want %s, since the host runs no git", headAfter, headBefore)
@@ -264,6 +267,42 @@ func TestAreaCLI(t *testing.T) {
 		}
 		h.refuses(t, []string{"area", "start"}, "is an area hub", "--set "+areaengine.EnabledKey+"=true")
 		h.enableArea(t)
+	})
+
+	t.Run("TheGrantListIsSetFromAHostShellOutsideTheHub", func(t *testing.T) {
+		extra := filepath.Join(h.home, "extra")
+		mkdirAll(t, extra)
+		h.mustRun(t, prime, "config", areaengine.ConfigModule,
+			"--set", areaengine.GrantsKey+".extra.kind="+areaengine.GrantKindPath,
+			"--set", areaengine.GrantsKey+".extra.path="+extra,
+			"--set", areaengine.GrantsKey+".extra.access=[read]")
+		grants, err := areaengine.LoadGrants(areaengine.GrantsFilePath(filepath.Join(h.configDir, "lym"), areaengine.HubKey(h.hub.Path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := grants["extra"]; got.Kind != areaengine.GrantKindPath || got.Path != extra || !slices.Equal(got.Access, []string{"read"}) {
+			t.Errorf("the grant list file holds the grant extra %+v; want a read grant on %s", got, extra)
+		}
+		shown := h.mustRun(t, prime, "area", "show")
+		if !strings.Contains(shown, `"path_grants"`) || !strings.Contains(shown, `"contract"`) {
+			t.Errorf("lym area show = %s; want the path grants and the contract of the rules", shown)
+		}
+		if !strings.Contains(shown, extra) {
+			t.Errorf("lym area show = %s; want the grant list file's grant on %s", shown, extra)
+		}
+		if strings.Contains(shown, hubOwn) {
+			t.Errorf("lym area show = %s; want no grant on %s, which the hub's own area config names", shown, hubOwn)
+		}
+		h.refuses(t, []string{"config", areaengine.ConfigModule, "--set", areaengine.GrantsKey + ".extra.access=[read]", "--set", areaengine.EnabledKey + "=true"},
+			"no other key or flag")
+		h.refuses(t, []string{"config", areaengine.ConfigModule, "--set", areaengine.GrantsKey + ".extra.access=[own]"}, "grant extra")
+		grants, err = areaengine.LoadGrants(areaengine.GrantsFilePath(filepath.Join(h.configDir, "lym"), areaengine.HubKey(h.hub.Path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := grants["extra"].Access; !slices.Equal(got, []string{"read"}) {
+			t.Errorf("the grant extra holds the access %v after a refused write; want [read]", got)
+		}
 	})
 
 	t.Run("StartRefusesAHubHoldingAMarketplace", func(t *testing.T) {
@@ -287,15 +326,14 @@ func TestAreaCLI(t *testing.T) {
 		h.refuses(t, []string{"area", "start"}, "absent.sock", "drop the row")
 	})
 
-	t.Run("StartRefusesWhileTheConfinementLivesInTenter", func(t *testing.T) {
-		h.refuses(t, []string{"area", "start"}, "confinement lives in tenter", "--set "+areaengine.EnabledKey+"=false")
+	t.Run("StartRefusesAKernelWithoutTheArea", func(t *testing.T) {
+		if tenter.CheckKernel(tenter.LandlockABI()) == nil {
+			t.Skip("this kernel runs an area, which TestArea boots")
+		}
+		h.refuses(t, []string{"area", "start"}, "Linux 7.1")
 		stateDir := areaengine.StateDir(filepath.Join(h.stateDir, "lym"), areaengine.HubKey(h.hub.Path))
 		if _, found, err := areaengine.ReadRecord(stateDir); found || err != nil {
 			t.Errorf("ReadRecord = %v, %v; want no supervisor", found, err)
-		}
-		shown := h.mustRun(t, prime, "area", "show")
-		if !strings.Contains(shown, "confinement lives in tenter") || !strings.Contains(shown, `"path_grants"`) {
-			t.Errorf("lym area show = %s; want the path grants and the confinement's refusal", shown)
 		}
 	})
 

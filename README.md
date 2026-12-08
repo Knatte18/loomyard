@@ -147,8 +147,8 @@ whose AppArmor label grants agents user namespaces.
 A closed **area** is under construction and not supported yet:
 one confinement around a hub's tmux server and every process under it,
 so that an agent reaches only the folders it is allowed and a short, named list of ways out.
-The confinement lives in tenter, a module of its own, which lym does not call yet,
-so `lym area start` refuses and no hub runs in an area.
+tenter, a module of its own that lym is built with, applies the confinement over the grant list lym hands it,
+and it has not been proven on a live hub.
 Run every hub without an area until this section says otherwise.
 
 ## Open data

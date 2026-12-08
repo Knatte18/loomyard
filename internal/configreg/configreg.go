@@ -158,7 +158,7 @@ func checkLoadNamed[T any](load func(configengine.Dirs, string) (T, error), modu
 func Modules() []Module {
 	modules := []Module{
 		{Name: agentconfig.ModuleName, Template: agentconfig.ConfigTemplate, OpenMaps: agentconfig.ConfigOpenMaps(), HubWide: true, CheckLoad: checkLoad(agentconfig.Load), Reinterpretations: []Reinterpretation{{ID: agentconfig.BoardPolicySkillReinterpretationID, Rewrite: agentconfig.RenameBoardPolicySkill}}, Spec: agentconfig.ConfigSpec},
-		{Name: areaengine.ConfigModule, Template: areaengine.ConfigTemplate, PerNameMaps: areaengine.ConfigPerNameMaps(), HubWide: true, CheckLoad: checkLoad(areaengine.LoadConfig), WriteNotice: areaengine.SwitchNotice, Spec: areaengine.ConfigSpec},
+		{Name: areaengine.ConfigModule, Template: areaengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(areaengine.LoadConfig), WriteNotice: areaengine.SwitchNotice, Spec: areaengine.ConfigSpec},
 		{Name: loomengine.ArrasModule, Template: loomengine.TapestryConfigTemplate, OpenMaps: loomengine.TapestryConfigOpenMaps(), CheckValues: loomengine.ValidateTapestryLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadTapestryConfig, loomengine.ArrasModule), Spec: loomengine.TapestryConfigSpec},
 		{Name: "batcher", Template: batcher.ConfigTemplate, PerNameMaps: batcher.ConfigPerNameMaps(), CheckLoad: checkLoad(batcher.LoadProfiles), Reinterpretations: []Reinterpretation{{ID: batcher.RetiredActiveReinterpretationID, Rewrite: batcher.RetireActive}}, Spec: batcher.ConfigSpec},
 		{Name: "batten", Template: battenshed.ConfigTemplate, CheckValues: battenshed.ValidateLocalValues, CheckLoad: checkLoad(battenshed.LoadConfig), Spec: battenshed.ConfigSpec},

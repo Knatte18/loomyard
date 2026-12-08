@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
@@ -16,7 +17,7 @@ import (
 type places struct {
 	// hubKey is the key the hub's area is named by.
 	hubKey string
-	// configDir is the user's lym config directory, which holds the area file.
+	// configDir is the user's lym config directory, which holds the area file and the grant list file.
 	configDir string
 	// userStateDir is the per-user lym state directory.
 	userStateDir string
@@ -27,6 +28,11 @@ type places struct {
 // areaFile is the path of the hub's area file.
 func (p places) areaFile() string {
 	return areaengine.AreaFilePath(p.configDir, p.hubKey)
+}
+
+// grantsFile is the path of the hub's grant list file.
+func (p places) grantsFile() string {
+	return areaengine.GrantsFilePath(p.configDir, p.hubKey)
 }
 
 // tokenDir is the area's token directory.
@@ -89,6 +95,20 @@ func findAreaHub(canonicalPath, skipKey string) (string, bool, error) {
 			return "", false, nil
 		}
 	}
+}
+
+// hubOfWorktree answers the hub of the worktree whose anchored directory is cwd, and refuses any other directory.
+func hubOfWorktree(cwd string) (string, error) {
+	location, err := lymcwd.Resolve(cwd)
+	// The anchor gate's refusal names its own way forward, the anchored directory.
+	var gateRefusal *lymcwd.AnchorGateError
+	if errors.As(err, &gateRefusal) {
+		return "", fmt.Errorf("area: %w", err)
+	}
+	if err != nil {
+		return "", fmt.Errorf("area: %w; way forward: run it from a worktree of the hub", err)
+	}
+	return location.HubPath, nil
 }
 
 // canonicalDir answers dir with its links resolved.
