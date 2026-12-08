@@ -26,7 +26,7 @@ func TestCheckCampaign(t *testing.T) {
 		}
 		return CampaignCheck{
 			Config: Config{
-				Packages: []string{"pkg"}, MaxBounces: 7, HardMaxBounces: 10,
+				Packages: []string{"pkg"}, Substrate: SubstrateLymHub, MaxBounces: 7, HardMaxBounces: 10,
 				Reviewer: []string{"opus", "fable", "sonnet"}, Fixer: []string{"sonnet", "opus"}, Concurrency: 3,
 			},
 			WorktreeRoot:  root,
@@ -43,6 +43,18 @@ func TestCheckCampaign(t *testing.T) {
 		wantSubs []string
 	}{
 		{name: "PassingCampaign", mutate: func(*CampaignCheck) {}},
+		{
+			name:     "HarnessSubstrateNamingNoCommand",
+			mutate:   func(in *CampaignCheck) { in.Config.Substrate = SubstrateHarness; in.Config.Harness = " " },
+			wantSubs: []string{`hardener.substrate is "harness", and hardener.harness names no command; set hardener.harness to the command`, "ROUTE(substrate)"},
+		},
+		{
+			name: "LiveTierSubstrateSkipsTheTierTestCheck",
+			mutate: func(in *CampaignCheck) {
+				in.Config.Substrate = SubstrateLiveTier
+				in.HoldsTierTest = func(string, []int) bool { return false }
+			},
+		},
 		{
 			name: "NoPackagePassesAndRunsNoCopiesOrTierTestCheck",
 			mutate: func(in *CampaignCheck) {

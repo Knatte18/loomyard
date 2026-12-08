@@ -827,7 +827,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 func hardenCampaign(dir string) *hardenshed.Campaign {
 	return &hardenshed.Campaign{
 		Config: hardenshed.Config{
-			Packages: []string{"pkg"}, Reviewer: []string{"opus"}, Fixer: []string{"opus"},
+			Packages: []string{"pkg"}, Substrate: hardenshed.SubstrateLymHub, Reviewer: []string{"opus"}, Fixer: []string{"opus"},
 			Concurrency: 1, LiveAttempts: 3, VerifyAttempts: 3,
 		},
 		WorktreeRoot: filepath.Join(dir, "worktree"),

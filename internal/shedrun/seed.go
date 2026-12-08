@@ -88,7 +88,7 @@ const (
 	// It is the one recipe whose task may carry a Sketch's decision record and its sketch type label.
 	RecipeRaddle = "raddle"
 	// RecipeHardener names the hardener recipe.
-	// It is the run that drives a lym module against throwaway sandbox hubs round after round.
+	// It is the run that drives a module of the repository on the substrate its campaign names, round after round.
 	// It lands the fixes its rounds make.
 	RecipeHardener = "hardener"
 )

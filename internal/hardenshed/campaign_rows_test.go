@@ -179,34 +179,59 @@ func TestCampaignSeedBrief(t *testing.T) {
 	entry := func(title string, labels []string, err error) func() (string, []string, error) {
 		return func() (string, []string, error) { return title, labels, err }
 	}
+	const lymVerb = "`lym "
 	tests := []struct {
-		name     string
-		packages []string
-		entry    func() (string, []string, error)
-		want     string
-		wantErr  error
+		name      string
+		packages  []string
+		substrate string
+		harness   string
+		entry     func() (string, []string, error)
+		// wantModules is the brief's opening paragraph, which names the modules.
+		wantModules string
+		// wantSubs and wantAbsent are what the substrate's paragraph holds and lacks.
+		wantSubs   []string
+		wantAbsent []string
+		wantErr    error
 	}{
 		{
-			name:     "PackagesAreListedAsModuleDirectories",
-			packages: []string{"internal/a", "internal/b"},
-			want:     "The hardener config names the module directories the campaign hardens, relative to the worktree root `/wt`: `internal/a`, `internal/b`.",
+			name:        "PackagesAreListedAsModuleDirectories",
+			packages:    []string{"internal/a", "internal/b"},
+			substrate:   SubstrateLymHub,
+			wantModules: "The hardener config names the module directories the campaign hardens, relative to the worktree root `/wt`: `internal/a`, `internal/b`.",
+			wantSubs:    []string{"`lym-hub`", "`lym harden sandbox new --single-repo`", "`.dev-bin`", "`lym harden sandbox list`"},
 		},
 		{
-			name:  "NoPackageNamesTheTitleAndLabels",
-			entry: entry("Hardener campaign on fabricengine", []string{"bug", "fabric"}, nil),
-			want:  "The hardener config names no module directory. The task's title is \"Hardener campaign on fabricengine\" and its labels are `bug`, `fabric`: find the module or modules they name under the worktree root `/wt`.",
+			name:        "NoPackageNamesTheTitleAndLabels",
+			substrate:   SubstrateLymHub,
+			entry:       entry("Hardener campaign on fabricengine", []string{"bug", "fabric"}, nil),
+			wantModules: "The hardener config names no module directory. The task's title is \"Hardener campaign on fabricengine\" and its labels are `bug`, `fabric`: find the module or modules they name under the worktree root `/wt`.",
 		},
 		{
-			name:  "NoPackageAndNoLabelsNamesNone",
-			entry: entry("Harden fabric", nil, nil),
-			want:  "The hardener config names no module directory. The task's title is \"Harden fabric\" and its labels are none: find the module or modules they name under the worktree root `/wt`.",
+			name:        "NoPackageAndNoLabelsNamesNone",
+			substrate:   SubstrateLymHub,
+			entry:       entry("Harden fabric", nil, nil),
+			wantModules: "The hardener config names no module directory. The task's title is \"Harden fabric\" and its labels are none: find the module or modules they name under the worktree root `/wt`.",
 		},
-		{name: "AnEntryErrorIsReturned", entry: entry("", nil, entryErr), wantErr: entryErr},
+		{
+			name:      "AHarnessSubstrateNamesItsCommand",
+			packages:  []string{"src"},
+			substrate: SubstrateHarness,
+			harness:   "tenter run --grants g.toml -- prog",
+			wantSubs:  []string{"`harness`", "the command `tenter run --grants g.toml -- prog`"},
+		},
+		{
+			name:       "ALiveTierSubstrateNamesNoLymVerb",
+			packages:   []string{"src"},
+			substrate:  SubstrateLiveTier,
+			wantSubs:   []string{"`live-tier`", "the repository's own live tests"},
+			wantAbsent: []string{lymVerb, ".dev-bin"},
+		},
+		{name: "AnEntryErrorIsReturned", substrate: SubstrateLymHub, entry: entry("", nil, entryErr), wantErr: entryErr},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			campaign := &Campaign{Config: Config{Packages: tt.packages}, WorktreeRoot: "/wt", Entry: tt.entry}
+			campaign := &Campaign{Config: Config{Packages: tt.packages, Substrate: tt.substrate, Harness: tt.harness}, WorktreeRoot: "/wt", Entry: tt.entry}
 
 			got, err := campaign.SeedBrief()
 
@@ -216,8 +241,25 @@ func TestCampaignSeedBrief(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got != tt.want {
-				t.Errorf("SeedBrief() = %q, %v; want %q, nil", got, err, tt.want)
+			if err != nil {
+				t.Fatalf("SeedBrief() error = %v; want nil", err)
+			}
+			modules, substrate, found := strings.Cut(got, "\n\n")
+			if !found {
+				t.Fatalf("SeedBrief() = %q; want a modules paragraph and a substrate paragraph", got)
+			}
+			if tt.wantModules != "" && modules != tt.wantModules {
+				t.Errorf("SeedBrief() modules paragraph = %q; want %q", modules, tt.wantModules)
+			}
+			for _, want := range tt.wantSubs {
+				if !strings.Contains(substrate, want) {
+					t.Errorf("SeedBrief() substrate paragraph = %q; want it to hold %q", substrate, want)
+				}
+			}
+			for _, absent := range tt.wantAbsent {
+				if strings.Contains(substrate, absent) {
+					t.Errorf("SeedBrief() substrate paragraph = %q; want it to lack %q", substrate, absent)
+				}
 			}
 		})
 	}

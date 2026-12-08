@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
+	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,7 +36,7 @@ func newTestCampaign(t *testing.T, env Env) (*hardenshed.Campaign, *campaignReco
 	recorder := &campaignRecorder{}
 	return &hardenshed.Campaign{
 		Config: hardenshed.Config{
-			Packages: []string{"pkg"}, Reviewer: []string{"opus", "sonnet"}, Fixer: []string{"sonnet", "opus"},
+			Packages: []string{"pkg"}, Substrate: hardenshed.SubstrateLymHub, Reviewer: []string{"opus", "sonnet"}, Fixer: []string{"sonnet", "opus"},
 			Concurrency: 1, LiveAttempts: 4, VerifyAttempts: 5,
 		},
 		WorktreeRoot: env.WorktreeRoot,
@@ -218,6 +219,53 @@ func TestHardenRoundKey(t *testing.T) {
 		}
 		if !strings.Contains(fake.Specs[0].Prompt, brief) {
 			t.Errorf("seed prompt = %q; want it to hold the campaign's brief %q", fake.Specs[0].Prompt, brief)
+		}
+	})
+
+	t.Run("BouncerRowSeedsTheShippedCharterPassOverARepositoryThatIsNotLym", func(t *testing.T) {
+		const harness = "tenter run --grants grants.toml -- prog"
+		env := newTestEnv(t)
+		stencilkit.SeedInto(t, env.StencilsDir)
+		for path, content := range map[string]string{"Cargo.toml": "[package]\nname = \"prog\"\n", "src/main.rs": "fn main() {}\n"} {
+			full := filepath.Join(env.WorktreeRoot, path)
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		env.Harden, _ = newTestCampaign(t, env)
+		env.Harden.Config.Packages = []string{"src"}
+		env.Harden.Config.Substrate = hardenshed.SubstrateHarness
+		env.Harden.Config.Harness = harness
+		cfg := minimalBouncerConfig(t, env)
+		cfg["harden_round"] = true
+		cfg["rubric_stencil"] = "harden-rubric-review"
+		cfg["seed_stencil"] = "harden-template-seed"
+
+		producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
+		if err != nil {
+			t.Fatalf("bouncerEntry() error = %v; want nil", err)
+		}
+		if _, _, err := producer.Call(context.Background()); err != nil {
+			t.Fatalf("Call() error = %v; want nil", err)
+		}
+
+		fake := env.Shuttle.(*shedfake.Shuttle)
+		if len(fake.Specs) != 1 {
+			t.Fatalf("len(fake.Specs) = %d; want 1, the seed spawn", len(fake.Specs))
+		}
+		prompt := fake.Specs[0].Prompt
+		for _, want := range []string{"`src`", "the command `" + harness + "`"} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("seed prompt lacks %q; want the shipped seed over the campaign's harness", want)
+			}
+		}
+		for _, lymOnly := range []string{"lym harden", ".dev-bin", "lym fabric"} {
+			if strings.Contains(prompt, lymOnly) {
+				t.Errorf("seed prompt holds %q; want no lym sandbox verb for a harness substrate", lymOnly)
+			}
 		}
 	})
 

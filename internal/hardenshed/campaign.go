@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -41,17 +42,25 @@ type CampaignCheck struct {
 // CheckCampaign returns the first refusal of a campaign Preflight must not start, or nil.
 // Each refusal names its way forward and ends with `lym loom resume`.
 // The refusals come in this order:
+// a harness substrate naming no harness command;
 // a package whose directory the worktree lacks;
 // the live key naming the billed tier, or naming more than one tier when copies run;
-// a package holding no test of a tier the live key runs;
+// on the lym-hub substrate, a package holding no test of a tier the live key runs;
 // an empty reviewer or fixer list;
 // a reviewer list of two or more entries whose cyclic expansion repeats a model in neighbouring rounds;
 // and a soft cap of review rounds above the hard cap.
 // A config naming no package passes, since the seed pass then finds the module from the task's title and labels.
 // The template's live key passes, so a campaign needs no gate write of the hub's.
+// The tier-test check reads lym's own tier markers, so it runs on the lym-hub substrate alone.
 func CheckCampaign(in CampaignCheck) error {
 	cfg := in.Config
 
+	if cfg.Substrate == SubstrateHarness && strings.TrimSpace(cfg.Harness) == "" {
+		// Routed by substrate: the way forward then names the layer that chose the harness substrate, not a hub-wide write.
+		// The route's write names the substrate key, so the detail names the harness write in that same layer.
+		return in.refuseKey("substrate", fmt.Sprintf("%s is %q, and %s names no command; set %s to the command in the layer that sets %s, or choose another substrate there",
+			keyName("substrate"), SubstrateHarness, keyName("harness"), keyName("harness"), keyName("substrate")))
+	}
 	for _, pkg := range cfg.Packages {
 		if info, err := os.Stat(filepath.Join(in.WorktreeRoot, pkg)); err != nil || !info.IsDir() {
 			return in.refuseKey("packages", fmt.Sprintf("the hardener config names package %q, which the worktree has no directory for", pkg))
@@ -64,7 +73,7 @@ func CheckCampaign(in CampaignCheck) error {
 		return refuse(fmt.Sprintf("gates.%s names the tiers %v, and --copies runs one tier", LiveGateKey, in.Live.Tiers), gateWrite())
 	}
 	for _, pkg := range cfg.Packages {
-		if in.HoldsTierTest(filepath.Join(in.WorktreeRoot, pkg), in.Live.Tested) {
+		if cfg.Substrate != SubstrateLymHub || in.HoldsTierTest(filepath.Join(in.WorktreeRoot, pkg), in.Live.Tested) {
 			continue
 		}
 		route, err := in.Route("packages")

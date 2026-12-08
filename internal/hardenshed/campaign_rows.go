@@ -48,11 +48,22 @@ type Campaign struct {
 	Entry func() (title string, labels []string, err error)
 }
 
-// SeedBrief renders the module brief of the Harden-Bouncer's seed: which modules the campaign hardens.
+// SeedBrief renders the brief of the Harden-Bouncer's seed:
+// which modules the campaign hardens, then the substrate it drives them on.
 // A config naming packages lists them as module directories under the worktree root.
 // A config naming none gives the board entry's title and labels instead, for the seed to find the modules from.
+// The substrate's paragraph names lym's sandbox verbs only for the lym-hub substrate.
 // An error reading the board entry is returned.
 func (c *Campaign) SeedBrief() (string, error) {
+	modules, err := c.moduleBrief()
+	if err != nil {
+		return "", err
+	}
+	return modules + "\n\n" + substrateBrief(c.Config), nil
+}
+
+// moduleBrief renders which modules the campaign hardens, from the config's packages or the board entry.
+func (c *Campaign) moduleBrief() (string, error) {
 	if len(c.Config.Packages) > 0 {
 		return fmt.Sprintf("The hardener config names the module directories the campaign hardens, relative to the worktree root `%s`: %s.",
 			c.WorktreeRoot, backtickList(c.Config.Packages)), nil

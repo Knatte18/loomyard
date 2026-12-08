@@ -7,10 +7,12 @@
 
 # Hardener rubric
 
-A hardener campaign drives one or more modules of this repository against throwaway sandbox hubs, round after round.
-The subject under review is the modules' behaviour on a live substrate, never only their code.
+A hardener campaign drives one or more modules of this repository on a live substrate, round after round.
+The subject under review is the modules' behaviour on that substrate, never only their code.
 The campaign's charter is round 1's focus file, which the seed pass wrote from the modules, and every later focus file carries it forward.
-It names the modules and their focus, what to read, the hub layouts to drive, what is out of scope, the live-substrate cost declaration, the teardown check and the round's assignment.
+It names the modules and their focus, what to read, the substrate, what is out of scope, the live-substrate cost declaration, the teardown check and the round's assignment.
+The charter's `## Substrate` section says how a round drives a finding:
+the setups a round makes, the deploy step after a source change, and the rules the substrate sets.
 Each round has a review half, a fix half and Go's own live gate, which runs the campaign's live tests after the fix.
 The judge reads the round's facts file, which carries the models, the live report, the strays, the fix commits and the deferred findings,
 and the paths of the round's focus file, the charter, and of the decision record, the operator's ask.
@@ -22,7 +24,7 @@ and the paths of the round's focus file, the charter, and of the decision record
   No round reviews outside it, and no focus file steers a round outside it.
 - **The existing tests are not the review.**
   The modules' existing tests run in the fix row's gates.
-  Rerunning them checks a fix; it never stands in for a scenario driven on a sandbox hub.
+  Rerunning them checks a fix; it never stands in for a scenario driven on the substrate.
 
 ## Rules of a round
 
@@ -38,16 +40,16 @@ and the paths of the round's focus file, the charter, and of the decision record
   Record each probe, its command and what it observed in the review file as you make it, never at the end of the round.
   A probe that is not recorded did not happen.
 - **Deploy first.**
-  After every source change, build the sandbox's lym through `lym harden sandbox new`, and invoke only the `.dev-bin` lym it prints against a sandbox hub.
-  A lym found on the path is the wrong binary.
+  After every source change, run the deploy step the charter's `## Substrate` section names, and drive only what it built.
+  A build found anywhere else, such as on the path, is the wrong one.
 - **Drive the real substrate, yourself.**
-  Run the modules' own verbs against a sandbox hub, in the foreground, waiting for each to return, and read what they did, rather than tracing the code to guess it.
+  Drive the modules through their own public surface on the charter's substrate, in the foreground, waiting for each command to return,
+  and read what they did, rather than tracing the code to guess it.
   Handing the scenarios to another agent session is not driving them.
   A finding rests on an observed result.
-  `lym fabric` runs its mutating verbs from this session only in a hub under the sandbox root, and refuses them anywhere else.
-- **Drive every charted layout.**
-  Make a hub of each layout the charter names:
-  `lym harden sandbox new` builds a two-repository hub, and `lym harden sandbox new --single-repo` a one-repository hub.
+  Keep every rule the charter's `## Substrate` section sets on where and how a round drives.
+- **Drive every charted setup.**
+  Make an instance of each setup the charter's `## Substrate` section names, and drive each one.
 - **The focus list is a floor.**
   Walk every focus entry and record OK, WARN or FAIL for each.
   A focus entry you did not drive, or recorded WARN, is a finding of its own:
@@ -59,7 +61,7 @@ and the paths of the round's focus file, the charter, and of the decision record
   A focus entry you recorded FAIL is a finding of the fault the drive showed:
   severity BLOCKING, located at the site that fixes it, so the fix half fixes it and no round settles past it.
   Then improvise many more adversarial scenarios of your own:
-  crash and rebirth, scope across hubs and worktrees, dead-but-present state, orphans of an operation that failed midway, rapid churn,
+  crash and rebirth, scope across instances and worktrees, dead-but-present state, orphans of an operation that failed midway, rapid churn,
   and verbs combined in orders nothing has tried.
   Chase anything the code makes you suspicious of.
 - **Cost is never a reason not to drive.**
@@ -74,14 +76,15 @@ and the paths of the round's focus file, the charter, and of the decision record
   sabotage the mechanism and watch the scenario fail, or instrument the write and see it happen.
   A drive that stays green under sabotage leaves the scenario unproven, not the code proven.
 - **Re-drive earlier fixes.**
-  Re-drive each prior round's fixes against the sandbox, so an earlier fix that a later change undid is found.
+  Re-drive each prior round's fixes on the charter's substrate, so an earlier fix that a later change undid is found.
   Mark a prior finding `resolved` only once this round has driven its whole reproduction on the fixed build.
   While any half of it is undriven, it stays `open`, carried with the undriven half named in its `fix`.
 - **Prove a concurrency claim twice.**
-  A claim about concurrent behaviour needs a sequential control, and a second hub that runs the same drive beside the first.
+  A claim about concurrent behaviour needs a sequential control, and a second instance of the substrate that runs the same drive beside the first.
 - **Kill every job both ways.**
   Kill each job from each caller that starts it, twice:
-  once while origin applies the push in flight, as a hook that sleeps after it receives the push allows, and once while origin refuses it.
+  once while the outside party it waits on is still applying its effect, such as an origin whose hook sleeps after it receives a push,
+  and once while that party refuses it.
   In the state each kill left, type the command the verb printed as its way forward, with every placeholder filled, and record what it did.
 - **Hold the merge bar.**
   Correctness in the normal single-instance flow is the gate.
@@ -91,14 +94,14 @@ and the paths of the round's focus file, the charter, and of the decision record
   and state the total, the reproducible command that enumerated it and what that command cannot see.
   The focus states no count, so the round never starts from one.
 - **Run a real LLM test alone.**
-  For a module that drives a real LLM session, run one named tier-3 test at a time, never two live runs at once,
+  For a module that drives a real LLM session, run one named test of the billed tier at a time, never two live runs at once,
   and never a test the charter's cost declaration bans.
-- **Keep the sandbox clean.**
-  Make every hub through `lym harden sandbox new`, and make none outside the sandbox root.
+- **Keep the substrate clean.**
+  Make every throwaway instance the way the charter's `## Substrate` section names, and make none outside the place it names.
   Run the charter's teardown check at the end of the round and record its output.
-  Leave zero stray state: no server, no process and no directory the round's reaps would have to remove.
-- **Never run `lym selfreport create`.**
-  A campaign files no issue of its own.
+  Leave zero stray state: no server, no process and no directory the round's reaps or teardown would have to remove.
+- **File no issue.**
+  A campaign reports through its review files alone, and files no issue of its own.
 - **Judge each finding.**
   Give each finding its file and line, a concrete failure scenario, a severity of BLOCKING, MEDIUM, LOW or NIT, and a suggested fix.
   Mark it CONFIRMED when reproduced, or PLAUSIBLE when it looks wrong but is unverified.
@@ -134,12 +137,12 @@ and the paths of the round's focus file, the charter, and of the decision record
   The round's facts name its focus file, the charter to read, and the decision record, the operator's ask.
   These two files are the one exception to the judge's rule against opening the artifacts: read both.
   Each focus file restates the charter's standing sections:
-  the modules and focus, what to read, the layouts, what is out of scope, the live-substrate cost declaration and the teardown check.
+  the modules and focus, what to read, the substrate, what is out of scope, the live-substrate cost declaration and the teardown check.
   It rewrites only the round context, and it never steers a round outside the focus the decision record states.
 - **Grade on evidence.**
-  A concurrency claim with no sequential control and no second-hub run, or a green drive with no proof that it reached the code, proves nothing;
+  A concurrency claim with no sequential control and no run on a second instance of the substrate, or a green drive with no proof that it reached the code, proves nothing;
   the focus file asks the next round for the missing proof.
 - **Coverage.**
   A convergence verdict states what the campaign did not drive, and what its method failed to show about itself.
-  Its prose lists each scenario no sandbox can drive, such as an owner takeover, the pull-request sweep or a lost lease,
+  Its prose lists each scenario no instance of the substrate can drive, such as one that needs a second machine, a remote service or a lost lease,
   as a follow-up for the run's parent to file, naming the code it concerns and what a drive of it would need.

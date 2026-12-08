@@ -1,5 +1,5 @@
 // Package hardenshed holds the Hardener campaign's engine.
-// The campaign is the autonomous behaviour review that drives a live-substrate module against throwaway sandbox hubs.
+// The campaign is the autonomous behaviour review that drives a live-substrate module on the substrate its config names.
 // The package takes absolute paths and told seams.
 // It imports neither `internal/fabriccli`, `internal/configreg` nor `internal/lymcwd`,
 // so `configreg` can register its config unit without a cycle; the CLI layer tells it what needs either.
@@ -18,10 +18,26 @@
 // It normalizes `hardener.tree_scope` through the one tree-key rule `darn.tree_scope` takes.
 // A refusal of LoadConfig names the write for the layer the value comes from, then `lym loom resume`.
 //
+// # Substrate
+//
+// `hardener.substrate` names how a round drives a finding.
+// `lym-hub` drives the modules on throwaway lym hubs, the substrate of lym's own modules, and is the template's value;
+// `live-tier` drives them through the repository's own live tests;
+// and `harness` drives them through the command `hardener.harness` names.
+// The seed's brief states the substrate's setups, deploy step and rules,
+// and the seed writes them into the charter's `## Substrate` section, which every round and judge reads.
+// Only the `lym-hub` brief names lym's sandbox verbs, so the shared seed and rubric stencils name none,
+// and a campaign hardens a repository that is not lym on that repository's own harness or tests.
+// The sandbox hubs and the tier-test check serve the `lym-hub` substrate;
+// on another, the sandbox root stays empty and each reap finds nothing.
+//
 // # Campaign check
 //
 // CheckCampaign is Preflight's check of a campaign, and returns the first refusal in a fixed order.
 // Each refusal names its way forward and ends with `lym loom resume`.
+// A `harness` substrate whose `hardener.harness` is empty is refused first.
+// The check that each package holds a test of the live gate's tiers reads lym's own tier markers,
+// so it runs on the `lym-hub` substrate alone.
 // A campaign needs no config of the hub's: a config naming no package passes, and so does the template's live gate key.
 // Copies run when the live tests drive no LLM session, the concurrency is above 1 and the config names packages.
 // They run through the `harden-live` key, so a hub that points the key at its live tier runs the copies there too,
@@ -31,8 +47,9 @@
 // # Charter
 //
 // The Harden-Bouncer's seed pass writes the campaign's charter into round 1's focus file.
-// Campaign.SeedBrief tells it which modules to read.
-// Those are the config's packages, or the board entry's title and labels to find them from when the config names none.
+// Campaign.SeedBrief tells it which modules to read and the substrate to drive them on.
+// The modules are the config's packages,
+// or the board entry's title and labels to find them from when the config names none.
 // Each judge carries the charter forward into the next round's focus file.
 // Campaign.RoundFacts names the round's focus file and the decision record.
 // The judge so reads the charter and the operator's focus.
@@ -51,7 +68,7 @@
 //
 // # Sandbox hubs
 //
-// NewSandbox makes a throwaway hub for the live tests, writing only under the run's sandbox root.
+// NewSandbox makes a throwaway hub for a `lym-hub` campaign, writing only under the run's sandbox root.
 // SandboxRoot derives that root from the worktree root, so every process of a run names the same directory.
 // The package names a hub's bares by role, never by side name:
 // the code bare, and the records bare a two-repository hub has beside it.

@@ -37,7 +37,7 @@ func TestLoadConfig(t *testing.T) {
 
 	defaults := Config{
 		MaxBounces: 7, HardMaxBounces: 10, Reviewer: []string{"sonnet[high]"}, Fixer: []string{"sonnet[high]"},
-		Concurrency: 3, LiveAttempts: 2, VerifyAttempts: 3,
+		Concurrency: 3, LiveAttempts: 2, VerifyAttempts: 3, Substrate: "lym-hub",
 	}
 	tests := []struct {
 		name     string
@@ -63,6 +63,8 @@ auto_accept: true
 concurrency: 5
 live_attempts: 3
 verify_attempts: 4
+substrate: harness
+harness: tenter run --grants g.toml -- prog
 tree_scope:
   tools/: ./tools/...
 `,
@@ -71,8 +73,11 @@ tree_scope:
 				Reviewer: []string{"sonnet[high]"}, Fixer: []string{"opus[low]", "sonnet"}, Judge: "opus[medium]", Seed: "sonnet",
 				ReviewerFan: "standard", FixerFan: "fix-code", AutoAccept: true, Concurrency: 5, LiveAttempts: 3, VerifyAttempts: 4,
 				TreeScope: map[string]string{"tools": "./tools/..."},
+				Substrate: "harness", Harness: "tenter run --grants g.toml -- prog",
 			},
 		},
+		{name: "SubstrateNotAKind", contents: "substrate: sandbox\n", wantErr: []string{`"hardener.substrate"`, `"sandbox"`, `lym config hardener --set substrate`, `lym loom resume`}},
+		{name: "SubstrateNull", contents: "substrate: null\n", wantErr: []string{`"hardener.substrate"`, `lym config hardener --set substrate`, `lym loom resume`}},
 		{name: "ConcurrencyBelowOne", contents: "concurrency: 0\n", wantErr: []string{`"hardener.concurrency"`, `lym config hardener --set concurrency`, `lym loom resume`}},
 		{name: "LiveAttemptsBelowOne", contents: "live_attempts: 0\n", wantErr: []string{`"hardener.live_attempts"`, `lym config hardener --set live_attempts`, `lym loom resume`}},
 		{name: "VerifyAttemptsBelowOne", contents: "verify_attempts: 0\n", wantErr: []string{`"hardener.verify_attempts"`, `lym config hardener --set verify_attempts`, `lym loom resume`}},

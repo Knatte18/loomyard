@@ -6,6 +6,8 @@ package hardenshed
 import (
 	_ "embed"
 	"fmt"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -58,6 +60,10 @@ type Config struct {
 	VerifyAttempts int `yaml:"verify_attempts"`
 	// TreeScope maps each worktree-relative tree path, without a trailing slash, to its test target.
 	TreeScope map[string]string `yaml:"tree_scope"`
+	// Substrate names how a round drives a finding, one of the Substrate constants.
+	Substrate string `yaml:"substrate"`
+	// Harness is the command a round drives the modules through on the harness substrate.
+	Harness string `yaml:"harness"`
 }
 
 // ConfigOpenMaps returns the hardener.yaml keys whose value is the operator's own tree map.
@@ -83,6 +89,8 @@ func ConfigSpec() configengine.Spec {
 		"concurrency":      configengine.CategoryNone,
 		"live_attempts":    configengine.CategoryNone,
 		"verify_attempts":  configengine.CategoryNone,
+		"substrate":        configengine.CategoryNone,
+		"harness":          configengine.CategoryNone,
 	}
 	wayForward := map[string]string{}
 	for _, key := range guardKeys {
@@ -110,6 +118,7 @@ type valueDocument struct {
 	Fixer          []string `yaml:"fixer"`
 	Judge          *string  `yaml:"judge"`
 	Seed           *string  `yaml:"seed"`
+	Substrate      *string  `yaml:"substrate"`
 }
 
 // checkValues returns the first key of document whose value is out of bounds, and the refusal naming it.
@@ -133,6 +142,9 @@ func checkValues(document []byte) (string, error) {
 		if bound.value != nil && *bound.value < bound.floor {
 			return bound.key, fmt.Errorf("config key %q: %d; want at least %d", keyName(bound.key), *bound.value, bound.floor)
 		}
+	}
+	if values.Substrate != nil && !slices.Contains(substrates, *values.Substrate) {
+		return "substrate", substrateRefusal(*values.Substrate)
 	}
 	specs := []struct {
 		key   string
@@ -160,10 +172,16 @@ func checkValues(document []byte) (string, error) {
 	return "", nil
 }
 
+// substrateRefusal returns the refusal of a hardener.substrate value that names no substrate.
+func substrateRefusal(value string) error {
+	return fmt.Errorf("config key %q: %q; want one of %s", keyName("substrate"), value, strings.Join(substrates, ", "))
+}
+
 // CheckValues checks the values of one hardener.yaml document, as a task's run_settings or a local layer holds it.
 // It refuses a hardener.concurrency, hardener.live_attempts or hardener.verify_attempts below 1.
 // It refuses a hardener.hard_max_bounces below 1.
 // It refuses a negative hardener.max_bounces.
+// It refuses a hardener.substrate that names no substrate.
 // It refuses a hardener.reviewer, hardener.fixer, hardener.judge or hardener.seed entry whose model-spec does not parse.
 // Each refusal names the key.
 // The refusal is marked configengine.ErrInvalid and names the task's run_settings as the place to correct.
@@ -189,7 +207,13 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		return Config{}, fmt.Errorf("unmarshal hardener config: %w", err)
 	}
-	if key, err := checkValues(resolved); err != nil {
+	key, err := checkValues(resolved)
+	// A null substrate in an upper layer replaces the template's value yet passes checkValues,
+	// so the resolved value is checked again.
+	if err == nil && !slices.Contains(substrates, cfg.Substrate) {
+		key, err = "substrate", substrateRefusal(cfg.Substrate)
+	}
+	if err != nil {
 		route, routeErr := reviewbudget.Route(dirs, spec, key)
 		if routeErr != nil {
 			return Config{}, fmt.Errorf("%w; the layer holding the value could not be read: %v", err, routeErr)
