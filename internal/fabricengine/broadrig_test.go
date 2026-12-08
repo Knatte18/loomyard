@@ -179,6 +179,30 @@ func mustGit(dir string, args ...string) {
 	}
 }
 
+// tagDatedCommit commits HEAD's tree on no branch of the repository at dir, dated date, and tags the commit as tag.
+// It returns the commit.
+func tagDatedCommit(t *testing.T, dir, tag, date string) string {
+	t.Helper()
+	cmd := exec.Command("git", "commit-tree", "-m", "dated "+tag, "HEAD^{tree}")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), gitkit.FixtureGitEnv+"=1", "GIT_COMMITTER_DATE="+date, "GIT_AUTHOR_DATE="+date)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git commit-tree in %s: %v", dir, err)
+	}
+	commit := strings.TrimSpace(string(out))
+	mustGit(dir, "tag", tag, commit)
+	return commit
+}
+
+// requireReachableObjectsReadable fails t unless git finds every object a ref of the repository at dir reaches.
+func requireReachableObjectsReadable(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := gitexec.Run([]string{"fsck", "--connectivity-only", "--no-progress", "--no-dangling"}, dir); err != nil {
+		t.Errorf("git fsck in %s: %v; want every reachable object readable", dir, err)
+	}
+}
+
 // mustRecordsRepoRoot returns the path of the records store's prime worktree of l.
 func mustRecordsRepoRoot(t *testing.T, l *lymcwd.Location) string {
 	t.Helper()

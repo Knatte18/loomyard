@@ -7,6 +7,7 @@ package fabricengine
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -234,7 +235,7 @@ func remoteHeadTip(repo *gitrepo.Repo, dir, branch string) (string, error) {
 
 // remoteArchiveTags maps each archive/<slug>/* tag name on origin to its commit target.
 func remoteArchiveTags(reader *snapshotReader, weftRoot, slug string) (map[string]string, error) {
-	tags, err := remoteTagsUnder(reader, weftRoot, fabriclayout.ArchiveTagPrefix+slug+"/")
+	tags, err := remoteTagsUnder(reader, weftRoot, fabriclayout.ArchiveTagPrefix+slug+"/", 0)
 	if err != nil {
 		return nil, fmt.Errorf("list archive tags of %q on %q: %w", slug, originRemoteName, err)
 	}
@@ -243,14 +244,15 @@ func remoteArchiveTags(reader *snapshotReader, weftRoot, slug string) (map[strin
 
 // remoteTagsUnder maps each archive tag on dir's origin whose name starts with namePrefix to its commit.
 // It prefers a peeled ^{} line, so an annotated tag maps to the commit it names.
-func remoteTagsUnder(reader *snapshotReader, dir, namePrefix string) (map[string]string, error) {
+// A positive deadline bounds the read of origin; zero leaves git's usual remote bound.
+func remoteTagsUnder(reader *snapshotReader, dir, namePrefix string, deadline time.Duration) (map[string]string, error) {
 	repo := reader.repo(dir)
 	ns, err := archiveTagNamespaceAt(reader, dir)
 	if err != nil {
 		return nil, err
 	}
 	localPrefix := "refs/tags/" + namePrefix
-	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Tag(namePrefix) + "*"}})
+	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Tag(namePrefix) + "*"}, Deadline: deadline})
 	if err != nil {
 		return nil, err
 	}

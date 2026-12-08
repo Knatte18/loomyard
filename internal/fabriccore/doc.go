@@ -65,6 +65,10 @@
 // So are the rules of pruning stale pairs.
 // They pick the candidates, say which records worktrees are unowned or protected and list the removals.
 //
+// So are the rules of a store's daily compaction.
+// They say which kind of compaction a store gets and which times a success records.
+// They also say which local archive tags are past retention and held on origin.
+//
 // So are the rules of the owner archive.
 // They say which local tips are archived, which tags on origin are listed and in what order.
 //

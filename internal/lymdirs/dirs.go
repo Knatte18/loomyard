@@ -49,6 +49,10 @@ const SlackRelayDirName = "relay"
 // It holds one record per repository side and branch.
 const FailedPushDirName = "failed-push"
 
+// HousekeepingDirName is the directory under the hub's board-level `.lym` that holds the store compaction records.
+// It holds one record per object store, naming when that store was last compacted.
+const HousekeepingDirName = "housekeeping"
+
 // RunProcDirName is the directory under the hub's board-level `.lym` that holds the owner record of a run's processes.
 const RunProcDirName = "runproc"
 

@@ -27,15 +27,29 @@ const PushCeilingKey = "push_ceiling_s"
 // PushNoticeAfterKey is fabric.yaml's key holding the minutes a push stays owed before a notice reports it.
 const PushNoticeAfterKey = "push_notice_after_min"
 
+// ArchiveTagRetentionKey is fabric.yaml's key holding the days a local archive tag is kept.
+const ArchiveTagRetentionKey = "archive_tag_retention_days"
+
 // Config holds the keys of fabric.yaml.
 type Config struct {
-	BranchPrefix       string `yaml:"branch_prefix"`
-	Pathspec           string `yaml:"pathspec"`
-	WarpExclude        string `yaml:"warp_exclude"`
-	SecretPaths        string `yaml:"secret_paths"`
-	PushIntervalS      int    `yaml:"push_interval_s"`
-	PushCeilingS       int    `yaml:"push_ceiling_s"`
-	PushNoticeAfterMin int    `yaml:"push_notice_after_min"`
+	BranchPrefix            string `yaml:"branch_prefix"`
+	Pathspec                string `yaml:"pathspec"`
+	WarpExclude             string `yaml:"warp_exclude"`
+	SecretPaths             string `yaml:"secret_paths"`
+	PushIntervalS           int    `yaml:"push_interval_s"`
+	PushCeilingS            int    `yaml:"push_ceiling_s"`
+	PushNoticeAfterMin      int    `yaml:"push_notice_after_min"`
+	ArchiveTagRetentionDays int    `yaml:"archive_tag_retention_days"`
+}
+
+// maxArchiveTagRetentionDays keeps a large configured retention from overflowing time.Duration.
+const maxArchiveTagRetentionDays = 100 * 365
+
+// ArchiveTagRetention returns how long a local archive tag is kept before housekeeping deletes it.
+// It is never under a day nor over a hundred years of 365 days.
+func (c Config) ArchiveTagRetention() time.Duration {
+	days := min(max(c.ArchiveTagRetentionDays, 1), maxArchiveTagRetentionDays)
+	return time.Duration(days) * 24 * time.Hour
 }
 
 // PushTiming is how often lym pushes and retries.
@@ -106,7 +120,8 @@ func (c Config) WarpExcludePaths() []string {
 // ConfigSpec returns fabric's layered-load spec.
 // The pathspec, the warp exclude list and the secret-file key reach every worktree of the hub.
 // Every pair therefore converges to one value of each.
-// The branch prefix and the push timing are machine conventions, so a machine's override may set them over the hub file.
+// The branch prefix, the push timing and the archive tag retention are machine conventions,
+// so a machine's override may set them over the hub file.
 // No key may be set in the local layer.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
@@ -114,13 +129,14 @@ func ConfigSpec() configengine.Spec {
 		Template: []byte(ConfigTemplate()),
 		HubWide:  true,
 		Categories: map[string]configengine.Category{
-			"branch_prefix":    configengine.CategoryMachine,
-			"pathspec":         configengine.CategoryCrossPair,
-			ExcludeListKey:     configengine.CategoryCrossPair,
-			SecretPathsKey:     configengine.CategoryGuard,
-			PushIntervalKey:    configengine.CategoryMachine,
-			PushCeilingKey:     configengine.CategoryMachine,
-			PushNoticeAfterKey: configengine.CategoryMachine,
+			"branch_prefix":        configengine.CategoryMachine,
+			"pathspec":             configengine.CategoryCrossPair,
+			ExcludeListKey:         configengine.CategoryCrossPair,
+			SecretPathsKey:         configengine.CategoryGuard,
+			PushIntervalKey:        configengine.CategoryMachine,
+			PushCeilingKey:         configengine.CategoryMachine,
+			PushNoticeAfterKey:     configengine.CategoryMachine,
+			ArchiveTagRetentionKey: configengine.CategoryMachine,
 		},
 	}
 }

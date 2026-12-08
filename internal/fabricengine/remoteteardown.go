@@ -246,7 +246,7 @@ func (r *teardownRun) readOriginTags(facts *fabriccore.TeardownFacts) (fabriccor
 		return store, nil
 	}
 	dir := r.dir(store)
-	tags, err := remoteTagsUnder(r.reads, dir, fabriclayout.ArchiveTagPrefix+r.job.Slug+"/")
+	tags, err := remoteTagsUnder(r.reads, dir, fabriclayout.ArchiveTagPrefix+r.job.Slug+"/", 0)
 	if err != nil {
 		return store, fmt.Errorf("push the archive tags of %q that only %s holds: list the archive tags on %q: %w", r.job.Slug, dir, originRemoteName, err)
 	}

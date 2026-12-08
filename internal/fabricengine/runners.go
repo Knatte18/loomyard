@@ -659,7 +659,7 @@ func runSeamCall(env *runEnv, action fabriccore.Action) (fabriccore.Produced, er
 		if housekeepHook != nil {
 			housekeepHook(job.Slug)
 		}
-		housekeepStores(env.location, job.Slug, env.topology.inFlight, env.topology.gcAutoThreshold)
+		housekeepStores(env.location, env.reader, job.Slug, env.topology)
 		return finishTeardownHold(env, action.Job), nil
 	case fabriccore.SeamTeardownChild:
 		return finishTeardownHold(env, action.Job), nil

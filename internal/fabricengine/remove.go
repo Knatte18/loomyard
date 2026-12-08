@@ -74,7 +74,9 @@ var ErrStrayPathKept = errors.New("a directory that is no worktree stays at the 
 // when the wait runs out, Remove returns an error wrapping ErrPairPushRunning before any mutation.
 // A failure after taking the lock that leaves a worktree in place releases it and spawns no push,
 // so the pair's next synchronous push carries its commits.
-// After a successful teardown, Remove disables auto gc in both hub stores and runs a best-effort `git gc --auto` in each.
+// After a successful teardown, Remove disables auto gc in both hub stores and compacts each, best-effort.
+// A daily compaction drops expired local archive tags origin holds and repacks.
+// Between those, it runs `git gc --auto` while no other pair is live.
 // rerun is the command that retries the removal, named by a held teardown lock's refusal and the pending-teardown record;
 // it must also finish the teardown once nothing of the pair remains.
 // An empty rerun names `lym fabric remove <slug>`.

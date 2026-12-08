@@ -2317,7 +2317,7 @@ func resetKeepUnderArchive(rec *Mutations, req pathRequest, reader *snapshotRead
 	if err != nil {
 		return fmt.Errorf("read the tip %s leaves: %w", req.target, err)
 	}
-	onOrigin, err := remoteTagsUnder(reader, req.target, archiveTag)
+	onOrigin, err := remoteTagsUnder(reader, req.target, archiveTag, 0)
 	if err != nil {
 		return fmt.Errorf("look up the archive tag %q on %q: %w", archiveTag, originRemoteName, err)
 	}

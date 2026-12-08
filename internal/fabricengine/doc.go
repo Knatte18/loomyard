@@ -24,6 +24,7 @@
 //
 // The engine runs git only through typed `gitrepo` methods and parses no git output.
 // Two files run git through `gitexec` themselves: destroy.go for its destructive calls and housekeeping.go.
+// housekeeping.go runs gc and repack, and deletes a local archive tag origin holds at the same commit.
 // A store whose ref storage is `files` has its refs read in process; any other is read through git.
 //
 // # The runner registry
@@ -46,6 +47,7 @@
 // Each executor there checks containment, ownership, dirtiness and force against live state, then acts itself,
 // so a raw primitive is bannable everywhere else.
 // Another file may remove fabric's own bookkeeping, scratch or generated files, or a directory it has just emptied.
+// A local archive tag that origin holds at the same commit is no primitive: its tip stays fetchable from origin.
 // Where the destructive guard matches the call, the file needs a reasoned allowlist entry there.
 // Ownership is a closed set of kinds the gate resolves; a call site picks the kind, never the check.
 // Containment resolves symlinks up to the target's last component.

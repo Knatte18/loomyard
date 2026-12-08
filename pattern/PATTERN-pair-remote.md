@@ -167,9 +167,11 @@ the rule constrains which directory a running process is driven from, which has 
 
 ## Archive tags are kept
 
-Rule: No code deletes an `archive/<slug>/*` tag, locally or on origin.
+Rule: No code deletes an `archive/<slug>/*` tag on origin.
+Only `internal/fabricengine/housekeeping.go` deletes a local one,
+when it is past `fabric.archive_tag_retention_days` and origin holds it at the same commit.
 `CleanupRemoteWarp` pushes the tags origin lacks and deletes none;
-`lym report landed` reads them.
+`lym report landed` reads the local ones.
 
 Held by review alone; no test enforces it.
-The code review reads each diff for a deletion of an `archive/` tag.
+The code review reads each diff for any other deletion of an `archive/` tag.

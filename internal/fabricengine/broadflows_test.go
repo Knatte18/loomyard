@@ -165,6 +165,9 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // TestRemove_ArchivesTheRecordsTipAndTearsThePairDown drives Remove over a pushed pair.
 // With remote set, the worktrees and branches go and the records tip is kept under an archive tag on origin.
 // The remote steps then delete origin's records branch.
+// Its housekeeping runs under another pair's live session.
+// It deletes the local archive tags past retention that origin holds, and keeps a younger one and one origin lacks.
+// It repacks with every reachable object still readable.
 // With origin unreachable, the local teardown still runs and the tip stays under a local archive tag.
 // Remove then fails with ErrArchiveFailed.
 // A discard of a removed pair's unlanded task branch archives its tip on origin and deletes the branch on both sides.
@@ -184,6 +187,12 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		_, branch := addBroadPair(t, h, slug)
 		recordsBranch := fabriclayout.RecordsBranchName(branch)
 		recordsTip := commitFile(t, h.PairRecordsSibling(slug), "_lym/record.txt", "run record\n")
+		recordsRoot := mustRecordsRepoRoot(t, l)
+		const expiredPushed, expiredUnpushed = "archive/expired-pushed/1", "archive/expired-unpushed/1"
+		expiredPushedTip := tagDatedCommit(t, recordsRoot, expiredPushed, "2020-01-01T00:00:00Z")
+		expiredUnpushedTip := tagDatedCommit(t, recordsRoot, expiredUnpushed, "2020-01-02T00:00:00Z")
+		mustGit(recordsRoot, "push", "--quiet", "origin", "refs/tags/"+expiredPushed)
+		h.Topology.SetInFlightProbe(func(string) ([]string, error) { return []string{"other-pair"}, nil })
 
 		res, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
 			return h.Topology.Remove(l, slug, false, true, "")
@@ -191,6 +200,24 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Remove(%s) error = %v", slug, err)
 		}
+
+		for _, tt := range []struct{ repo, tag, want string }{
+			{recordsRoot, expiredPushed, ""},
+			{h.RecordsBare, expiredPushed, expiredPushedTip},
+			{recordsRoot, expiredUnpushed, expiredUnpushedTip},
+			{recordsRoot, wantArchiveTag(slug, recordsTip), recordsTip},
+		} {
+			if got := refAt(t, tt.repo, "refs/tags/"+tt.tag); got != tt.want {
+				t.Errorf("archive tag %s in %s = %q after Remove's housekeeping; want %q", tt.tag, tt.repo, got, tt.want)
+			}
+		}
+		midx, err := gitexec.Run([]string{"rev-parse", "--path-format=absolute", "--git-path", "objects/pack/multi-pack-index"}, recordsRoot)
+		if err != nil {
+			t.Fatalf("locate the multi-pack index of %s: %v", recordsRoot, err)
+		}
+		requireStands(t, strings.TrimSpace(midx), true)
+		requireReachableObjectsReadable(t, recordsRoot)
+		requireReachableObjectsReadable(t, l.WorktreePath())
 
 		requireStands(t, h.PairCodeWorktree(slug), false)
 		requireStands(t, h.PairRecordsSibling(slug), false)
@@ -305,10 +332,26 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		l := h.Location
 		_, branch := addBroadPair(t, h, slug)
 		localTip := commitFile(t, h.PairCodeWorktree(slug), "unlanded.txt", "work no parent holds\n")
+		// With no in-flight probe the removal's housekeeping runs the full gc, which writes a commit graph.
+		recordsRoot := mustRecordsRepoRoot(t, l)
+		const expired = "archive/expired-pushed/1"
+		tagDatedCommit(t, recordsRoot, expired, "2020-01-01T00:00:00Z")
+		mustGit(recordsRoot, "push", "--quiet", "origin", "refs/tags/"+expired)
+
 		removed, err := h.Topology.Remove(l, slug, true, false, "")
 		if err != nil {
 			t.Fatalf("Remove(%s) error = %v", slug, err)
 		}
+		if got := refAt(t, recordsRoot, "refs/tags/"+expired); got != "" {
+			t.Errorf("archive tag %s = %q after Remove's housekeeping; want it dropped", expired, got)
+		}
+		graph, err := gitexec.Run([]string{"rev-parse", "--path-format=absolute", "--git-path", "objects/info/commit-graph"}, recordsRoot)
+		if err != nil {
+			t.Fatalf("locate the commit graph of %s: %v", recordsRoot, err)
+		}
+		requireStands(t, strings.TrimSpace(graph), true)
+		requireReachableObjectsReadable(t, recordsRoot)
+		requireReachableObjectsReadable(t, l.WorktreePath())
 		if got := refAt(t, l.WorktreePath(), "refs/heads/"+branch); got != localTip {
 			t.Fatalf("local task branch %s = %s after Remove; want it kept at %s for the discard", branch, got, localTip)
 		}

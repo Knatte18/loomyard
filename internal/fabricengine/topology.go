@@ -34,7 +34,8 @@ type Topology struct {
 	teardownChildEnds bool
 }
 
-// SetInFlightProbe sets the probe that a removal's store housekeeping consults before it runs gc.
+// SetInFlightProbe sets the probe that a removal's store housekeeping consults before it compacts the stores.
+// While the probe reports another pair's live session, or fails, housekeeping prunes no object.
 func (t *Topology) SetInFlightProbe(probe InFlightProbe) {
 	t.inFlight = probe
 }

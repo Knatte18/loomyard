@@ -224,7 +224,7 @@ func readSideOwnerArchives(reader *snapshotReader, side, dir string, keep func(s
 		}
 		return nil, fmt.Errorf("read the %q remote of %s: %w", originRemoteName, dir, err)
 	}
-	tags, err := remoteTagsUnder(reader, dir, fabriclayout.OwnerArchiveTagPrefix)
+	tags, err := remoteTagsUnder(reader, dir, fabriclayout.OwnerArchiveTagPrefix, 0)
 	if err != nil {
 		return nil, fmt.Errorf("list the owner archive tags on %q: %w", originRemoteName, err)
 	}
