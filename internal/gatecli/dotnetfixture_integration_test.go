@@ -79,8 +79,12 @@ func TestGateTest_DotnetFixture(t *testing.T) {
 }
 
 // dotnetEnv returns the entries that keep the SDK's telemetry, banner and first-run setup out of a gate run.
+// They also turn off the background workload update check, whose switch the SDK ignores unless it is `true`.
 func dotnetEnv() []string {
-	return []string{"DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1"}
+	return []string{
+		"DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
+		"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true",
+	}
 }
 
 // writeDotnetFixture commits the files of dotnetFixtureFiles in a fresh git repository outside every hub.

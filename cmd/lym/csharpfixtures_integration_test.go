@@ -133,6 +133,7 @@ func dotnetTargetFramework(t *testing.T, dotnet string) string {
 }
 
 // runDotnet runs dotnet with args in dir, with telemetry, the banner and the first-run setup off.
+// It turns off the background workload update check too, whose switch the SDK ignores unless it is `true`.
 // It returns the combined output.
 func runDotnet(dotnet, dir string, args ...string) ([]byte, error) {
 	cmd := exec.Command(dotnet, args...)
@@ -141,6 +142,7 @@ func runDotnet(dotnet, dir string, args ...string) ([]byte, error) {
 		"DOTNET_CLI_TELEMETRY_OPTOUT=1",
 		"DOTNET_NOLOGO=1",
 		"DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
+		"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true",
 	)
 	logger.Info("cmd/lym test: spawning dotnet for the C# fixture compile", "args", args, "dir", dir)
 	output, err := cmd.CombinedOutput()

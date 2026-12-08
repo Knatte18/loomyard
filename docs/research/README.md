@@ -251,7 +251,7 @@ and leaves the rest of the report as it was.
 - [farm-build-store-timing](farm-build-store-timing.md) — `internal/gatecli`'s tier2 on Septim's farm, twice before and twice after its test farms began sharing caches: no change stands above the spread of one commit's repeats, and a test pins that the trim leaves linked caches alone.
   Outcome: open; nothing has yet acted on the study.
 - [dotnet-clr-crash-cause](dotnet-clr-crash-cause.md) — why `dotnet` aborts with `Internal CLR error. (0x80131506)` in the .NET fixture tests: 27 crashes, 25 of them in farm runs, and every crash report with the SDK's background workload update check still running.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: the farm's .NET row set the workload update switch to `1`, which the SDK ignores; it now sets `true`, as do the local .NET fixture tests (`dotnet-workload-notify-off`).
 - [pyt-septim-farm-trial](pyt-septim-farm-trial.md) — a Python hub's darn task with every gate call, all tier0, on Septim's farm: it landed with no fault, the farm got Python 3.12.16 and uv 0.13.9, and pytest passed 76 of 76 on three runs and 64 of 64 on the targets run.
   Outcome: open; nothing has yet acted on the study.
 

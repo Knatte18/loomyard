@@ -100,6 +100,8 @@ languages:
       program_path: dotnet
       # The CLI's home, NuGet's other caches and the SDK's first-run files stay in the run.
       # No telemetry, notice or developer certificate step runs.
+      # The SDK parses the workload update switch as a boolean word and ignores `1`,
+      # so the background workload update check runs unless it is `true`.
       # A build node ends with its build, so none outlives a command.
       run_settings:
         - DOTNET_CLI_HOME={home}
@@ -110,7 +112,7 @@ languages:
         - DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
         - DOTNET_GENERATE_ASPNET_CERTIFICATE=false
         - DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false
-        - DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1
+        - DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
         - DOTNET_MULTILEVEL_LOOKUP=0
         - MSBUILDDISABLENODEREUSE=1
       go_flags: []

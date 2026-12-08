@@ -4,9 +4,12 @@
 date: 2026-12-08
 commit: abfb7a05d
 by: dotnet-clr-crash-cause, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  the farm's .NET row already set `DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1`, which the SDK ignores,
+  since it reads the switch as `true` or `false`;
+  the row now sets it to `true`, and the local .NET fixture tests hand `dotnet` the same
+  (`dotnet-workload-notify-off`).
 ```
 
 Since 2026-12-06 the SDK's `dotnet` process has aborted with `Internal CLR error. (0x80131506)`, exit 134,
