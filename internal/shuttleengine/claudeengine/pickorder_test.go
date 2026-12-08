@@ -15,6 +15,8 @@ import (
 // TestOrderCandidates pins the candidate order: an account a usage limit blocks after every other, by block end;
 // of the rest an admitting one first, then the higher weighted total, then the lower number.
 // Among refusing accounts, one whose seven-day window is at its limit comes last.
+// A five-hour window the plan lacks counts as full room.
+// More weekly headroom per hour to the weekly reset outweighs a little less five-hour room.
 func TestOrderCandidates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -61,6 +63,21 @@ func TestOrderCandidates(t *testing.T) {
 			usage:   map[int]usageRecord{1: windows(85, in(5*time.Hour), 40, in(10*time.Hour)), 2: windows(85, in(5*time.Hour), 70, in(10*time.Hour))},
 			samples: map[int][]usageSample{1: tenFivePointsPerWeekPoint},
 			want:    []int{2, 1},
+		},
+		{
+			name:  "AnAccountWhosePlanReportsNoFiveHourWindowWithLessWeeklyUseRanksFirst",
+			usage: map[int]usageRecord{1: windowsRecord(in(29*time.Hour), map[string]float64{sevenDayWindow: 79}), 2: windows(1, in(4*time.Hour), 87, in(32*time.Hour))},
+			want:  []int{1, 2},
+		},
+		{
+			name:  "AnAccountWhoseFiveHourResetPassedWithLessWeeklyUseRanksFirst",
+			usage: map[int]usageRecord{1: windows(97, in(-time.Hour), 79, in(29*time.Hour)), 2: windows(1, in(4*time.Hour), 87, in(32*time.Hour))},
+			want:  []int{1, 2},
+		},
+		{
+			name:  "MoreWeeklyHeadroomPerHourOutweighsALittleLessFiveHourRoom",
+			usage: map[int]usageRecord{1: windows(20, in(4*time.Hour), 79, in(29*time.Hour)), 2: windows(1, in(4*time.Hour), 87, in(32*time.Hour))},
+			want:  []int{1, 2},
 		},
 		{
 			name:  "ABlockedAccountRanksLastWhateverItsTotal",

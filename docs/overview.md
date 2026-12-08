@@ -540,6 +540,9 @@ User-facing modules each get one `lym <module>` namespace:
   Accounts that admit the session come first.
   The five-hour window's forecast refuses a session close to its limit, and a seven-day window refuses one only at its limit.
   The forecast counts the burn over the next hour by default, so a fresh five-hour window is spent from its start.
+  Of the admitting accounts, the pick weighs the five-hour room against the weekly headroom per hour to the weekly reset.
+  Each scores about 1 at its even reference, so the account with more of its week left takes more sessions.
+  A five-hour window an account's plan lacks never binds, and counts as full room.
   The forecast is tuned by `claude.pacing.five_hour_target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
   `claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`.
   A worktree's creation only checks that its account setting resolves, and picks nothing.

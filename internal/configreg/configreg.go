@@ -194,7 +194,11 @@ func Modules() []Module {
 		{Name: "webster", Template: websterengine.ConfigTemplate, CheckLoad: checkLoadNamed(websterengine.LoadConfig, "webster"), Spec: websterengine.ConfigSpec},
 	}
 	for _, engine := range shuttleengines.ConfigModules() {
-		modules = append(modules, Module{Name: engine.Name, Template: engine.Template, OpenMaps: engine.OpenMaps, CheckLoad: engine.CheckLoad, Spec: engine.Spec})
+		var reinterpretations []Reinterpretation
+		for _, change := range engine.Reinterpretations {
+			reinterpretations = append(reinterpretations, Reinterpretation{ID: change.ID, Rewrite: change.Rewrite})
+		}
+		modules = append(modules, Module{Name: engine.Name, Template: engine.Template, OpenMaps: engine.OpenMaps, CheckLoad: engine.CheckLoad, Reinterpretations: reinterpretations, Spec: engine.Spec})
 	}
 	sort.Slice(modules, func(i, j int) bool { return modules[i].Name < modules[j].Name })
 	for i := range modules {

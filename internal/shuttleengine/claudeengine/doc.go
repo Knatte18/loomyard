@@ -174,7 +174,12 @@
 // With pacing on, a refusing account whose seven-day window is at its limit comes after the other refusing ones.
 // `weekly_spend` scores the weekly headroom the five-hour windows can reach before the weekly reset.
 // It divides by the hours to that reset, so an earlier reset ranks first and headroom past reach counts as lost.
-// `window_room` scores the five-hour target less the five-hour forecast with the session, over the horizon.
+// It scores as a multiple of the whole quota spread evenly over the week.
+// `window_room` scores the five-hour target less the five-hour forecast with the session, as a share of the target.
+// It divides by the horizon as a share of the pacing horizon, taken as at most five hours.
+// So an unused window whose reset lies past that horizon scores 1.
+// A five-hour window the plan lacks never binds, so it scores as an unused one.
+// Both factors score about 1 at their even reference, so equal weights give the weekly spend a like share of the pick.
 // With pacing off every unblocked account admits and the least room left ranks last.
 // Each pick appends a record to the session ledger: its time, kind and model,
 // and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.

@@ -41,6 +41,17 @@ type ConfigModule struct {
 	Spec func() configengine.Spec
 	// CheckLoad runs the module's own loader under dirs and returns its error, discarding the loaded config.
 	CheckLoad func(configengine.Dirs) error
+	// Reinterpretations lists the changes a binary made to what a value in the module's hub base file means, in order.
+	Reinterpretations []Reinterpretation
+}
+
+// Reinterpretation is one change a binary made to what a value in an engine's hub base config file means.
+type Reinterpretation struct {
+	// ID names the change, so each hub applies it once.
+	ID string
+	// Rewrite receives the hub base file's bytes and the hub's code worktrees, the prime first.
+	// It returns the bytes, rewritten only if a value changed, and one line per change or unsettled value.
+	Rewrite func(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error)
 }
 
 // entry pairs a registered engine's constructor with its config module and the environment keys it declares scrubbed.
@@ -84,6 +95,7 @@ var registry = map[string]entry{
 				}
 				return claudeengine.ValidateBatchingNudge(claude)
 			},
+			Reinterpretations: []Reinterpretation{{ID: claudeengine.PacingWeightsRescaledReinterpretationID, Rewrite: claudeengine.FlagRescaledPacingWeights}},
 		},
 	},
 	"codex": {

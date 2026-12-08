@@ -225,8 +225,15 @@ whatever its total.
 The factors:
 
 - `claude.pacing.weights.weekly_spend`: the weekly headroom the five-hour windows can still reach before the weekly reset, over the hours to it.
+  It scores as a multiple of the whole quota spread evenly over the week.
   An earlier weekly reset ranks first, and weekly quota past reach counts as lost.
-- `claude.pacing.weights.window_room`: the five-hour target less the five-hour forecast with the session, over the horizon.
+- `claude.pacing.weights.window_room`: the five-hour target less the five-hour forecast with the session, as a share of the target,
+  over the horizon as a share of `claude.pacing.horizon`, taken as at most five hours.
+  An unused window whose reset lies past that horizon scores 1, and so does a five-hour window the account's plan lacks, since it never binds.
+
+Each factor scores about 1 at its even reference, so the default equal weights give each a like share of the total.
+Take two accounts with room in their five-hour windows:
+the one with more weekly headroom per hour to its weekly reset outweighs one with a little more five-hour room.
 
 With pacing off every unblocked account admits and the account with the most room left ranks first.
 

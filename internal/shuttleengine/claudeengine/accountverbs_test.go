@@ -177,7 +177,7 @@ func TestClaude_SetAccount(t *testing.T) {
 		},
 		{
 			name: "AutoClearsThePinAndResolvesTheSettingUpTheHub", kind: shuttleengine.WorktreeTask, value: "auto",
-			usage: map[string]usageRecord{"1": seven(95)}, wantRow: accountRow{Value: "auto", Letter: "B", Account: "2"},
+			usage: map[string]usageRecord{"1": seven(95), "2": seven(10)}, wantRow: accountRow{Value: "auto", Letter: "B", Account: "2"},
 		},
 		{
 			name: "ALetterOnAnUnregisteredNumberIsRefusedNamingTheRegisteredOnesAndTheMap", kind: shuttleengine.WorktreeTask, value: "C",
@@ -267,8 +267,8 @@ func TestClaude_AccountOverview(t *testing.T) {
 						absent("5h"), {Label: "7d", Read: true, Stale: true, UsedPercentage: 20, ResetsAt: weekResets.UTC(), ReadAt: weekRead.UTC(), Forecast: 20},
 					}},
 				},
-				Next:       "A [1]",
-				NextReason: "admits the session; total 110: weekly_spend 0 × 1, window_room 110 × 1",
+				Next:       "B [2]",
+				NextReason: "admits the session; total 135.4: weekly_spend 134.4 × 1, window_room 1 × 1",
 				Warnings: []string{
 					"the machine file holds the retired keys claude.account_pins, which read as absent; " +
 						"the accounts are registered with `lym claude account register <n>`; " +
@@ -281,7 +281,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 			want: shuttleengine.AccountOverview{
 				Accounts:   []shuttleengine.AccountUsage{first},
 				Next:       "A [1]",
-				NextReason: "admits the session; total 110: weekly_spend 0 × 1, window_room 110 × 1",
+				NextReason: "admits the session; total 1.16: weekly_spend 0 × 1, window_room 1.16 × 1",
 			},
 		},
 		{
@@ -428,7 +428,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		}
 		lines := strings.Split(got, "\n")
 		want := "a fresh auto session gets A [1]: no account with a login admits the session, and it ranks first of them though " +
-			"five_hour forecasts 100% with the session, over the target of 95%; total -5: weekly_spend 0 × 1, window_room -5 × 1"
+			"five_hour forecasts 100% with the session, over the target of 95%; total -0.05: weekly_spend 0 × 1, window_room -0.05 × 1"
 		if lines[len(lines)-1] != want {
 			t.Errorf("ShowAccounts() last line = %q; want %q", lines[len(lines)-1], want)
 		}

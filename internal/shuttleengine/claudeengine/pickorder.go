@@ -35,7 +35,8 @@ const explainedPicks = 10
 // pickFactor is one named input of the account pick.
 type pickFactor struct {
 	name string
-	// score returns the factor's score of an account for a session, in points an hour, and the inputs it scored by name.
+	// score returns the factor's score of an account for a session and the inputs it scored by name.
+	// A factor scores about 1 for an account at its own even reference, so equal weights give each a like share.
 	score func(forecast accountForecast, session activeLaunch, pacing pacingSettings) (score float64, inputs map[string]float64)
 }
 
@@ -63,6 +64,8 @@ func pickFactorNames() []string {
 // That is what the five-hour windows left before the weekly reset can use, each paced to the five-hour target.
 // The rest is lost.
 // The score is that reachable headroom over the hours to the weekly reset, so the earliest weekly reset ranks first.
+// It is taken as a multiple of the even pace, the whole quota spread over the week's length,
+// so an account that must burn at that pace to spend its headroom scores 1.
 // An account whose plan lacks the week scores 0.
 func weeklySpendScore(forecast accountForecast, _ activeLaunch, pacing pacingSettings) (float64, map[string]float64) {
 	week := forecast.window(sevenDayWindow)
@@ -77,21 +80,23 @@ func weeklySpendScore(forecast accountForecast, _ activeLaunch, pacing pacingSet
 		reachable = min(headroom, fivePoints*forecast.weekPerWindowPoint)
 	}
 	hours := max(week.resetsIn, minimumResetLead).Hours()
-	return reachable / hours, map[string]float64{"used": week.used, "headroom": headroom, "lost": headroom - reachable, "hours_to_reset": hours}
+	evenPace := usageLimitPercentage / statusLineWindowLengths[sevenDayWindow].Hours()
+	return reachable / hours / evenPace, map[string]float64{"used": week.used, "headroom": headroom, "lost": headroom - reachable, "hours_to_reset": hours}
 }
 
 // windowRoomScore scores the room the five-hour window's forecast with the session leaves under the five-hour target.
-// The room is over the hours of the window's horizon, so the pick spreads sessions over the accounts' windows.
-// An account whose plan lacks the five-hour window scores 0.
+// The room is taken as a share of the target, over the window's horizon as a share of the pacing horizon.
+// The pacing horizon counts here as at most the window's five hours.
+// So an unused window whose reset lies past that horizon scores 1,
+// and a window near its reset scores higher, which spends room the reset would lose first.
+// A five-hour window the account's plan lacks never binds: it forecasts 0% used and scores as an unused window.
 func windowRoomScore(forecast accountForecast, session activeLaunch, pacing pacingSettings) (float64, map[string]float64) {
 	five := forecast.window(fiveHourWindow)
-	if five.lacking {
-		return 0, nil
-	}
 	rate, _ := five.rates.rateOf(session, pacing.minimumActiveTime)
 	withSession := five.forecast(rate)
 	hours := max(five.horizon, minimumResetLead).Hours()
-	return (pacing.fiveHourTarget - withSession) / hours, map[string]float64{
+	reference := min(pacing.horizon, statusLineWindowLengths[fiveHourWindow]).Hours()
+	return (pacing.fiveHourTarget - withSession) / pacing.fiveHourTarget * reference / hours, map[string]float64{
 		"used": five.used, "burn": five.burn, "session_rate": rate, "horizon_hours": hours, "forecast": withSession,
 	}
 }
