@@ -35,6 +35,10 @@ The proposal holds these keys:
   `risk` is the bullet's whole text and `landed` the slugs of the tasks it names, each set in backticks in the bullet.
   No part carries a settled risk, and the operator reads it apart from the parts' open risks.
   It is absent or empty when no risk is settled.
+- `parts_reason` — optional, why the split files more than three parts:
+  for each part past the third, why it cannot merge into another.
+  A part cut from another because their merge would exceed what one run builds states that it is cut by size.
+  It is absent or empty when the split files three parts or fewer.
 - `cost` — the proposal's cost.
 
 A part holds:
@@ -64,6 +68,9 @@ A part holds:
 
 - `expected_usd` — a number, or null when a cell the figure rests on reads "too few runs".
 - `line` — one line saying what the figure rests on.
+  It states the run count, one run per part, as `<N> runs` with `N` in digits,
+  and the fixed cost each run pays whatever its size.
+  The run count is the first `<N> runs` the line states.
 - `next_best` — `{split, expected_usd, line}`: the next-best split in one line, its expected cost and the line that says what that figure rests on.
 - `cells` — the `lym report cost` cells both figures rest on, each `{recipe, profile, stored_record}`.
   An arras part is filed as discussed, so its cost rests on the arras cell with `stored_record` true,
@@ -117,9 +124,12 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `shape-invalid` — a `tapestry` shape with other than one part or with a part that does not build every decision, a `project` or `beam` shape with no project, or another shape with one.
 - `cost-missing` — a missing proposal cost line or next-best cost line.
 - `cost-line-sum` — a part whose `cost_line` states no `<N> changed lines` equal to the sum of its package sizes.
+- `cost-runs` — a proposal whose `cost.line` states no `<N> runs`, or whose first `<N> runs` differs from its number of parts.
+- `parts-over-bound` — a proposal of more than three parts with no `parts_reason`.
 - `darn-over-size` — a `darn` part whose package sizes sum past 2,000 changed lines.
 
-Raddle-File runs every check but `depends-landed`, `depends-missing` and `cost-line-sum`, which weigh the board and the cost line as the approval saw them.
+Raddle-File runs every check but `depends-landed`, `depends-missing`, `cost-line-sum`,
+`cost-runs` and `parts-over-bound`, which weigh the board, the cost lines and the part count as the approval saw them.
 
 The re-check against the board runs at `raddle-approve` and in Raddle-File, which runs it before its first step and again inside its board write.
 It passes only when it names none of these failures:
@@ -168,7 +178,7 @@ Auto mode files with no approval match.
   ],
   "cost": {
     "expected_usd": null,
-    "line": "one arras part; its cell reads too few runs",
+    "line": "1 run of one arras part; its cell reads too few runs",
     "next_best": {"split": "two parts", "expected_usd": null, "line": "two arras parts; the same cell reads too few runs"},
     "cells": [{"recipe": "arras", "profile": "standard", "stored_record": true}]
   }

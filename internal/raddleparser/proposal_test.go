@@ -78,6 +78,11 @@ func TestParse_OptionalKeys(t *testing.T) {
 			`{"order_departures":[{"parts":["a","b"],"record_order":"D9: b waits for nothing","cost":"b's saving lands one run later"}]}`,
 			Proposal{OrderDepartures: []OrderDeparture{{Parts: []string{"a", "b"}, RecordOrder: "D9: b waits for nothing", Cost: "b's saving lands one run later"}}},
 		},
+		{
+			"PartsReason",
+			`{"parts_reason":"each part changes a module of its own"}`,
+			Proposal{PartsReason: "each part changes a module of its own"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

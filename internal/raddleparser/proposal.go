@@ -47,7 +47,9 @@ type Proposal struct {
 	OrderDepartures []OrderDeparture `json:"order_departures,omitempty"`
 	// SettledRisks lists the record's Open risks bullets whose named tasks have all landed; no part carries them.
 	SettledRisks []SettledRisk `json:"settled_risks,omitempty"`
-	Cost         Cost          `json:"cost"`
+	// PartsReason says why the split files more parts than the parts bound; it is empty for a split within the bound.
+	PartsReason string `json:"parts_reason,omitempty"`
+	Cost        Cost   `json:"cost"`
 }
 
 // SettledRisk is an Open risks bullet of the Sketch's decision record that needs no part to carry it.

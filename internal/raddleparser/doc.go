@@ -20,5 +20,7 @@
 // The BoardContext names the paths each board entry's work changes.
 // Check refuses a part that shares a package with an open task it has no depends_on path to.
 // Check also refuses a part whose cost line misstates the sum of its package sizes, and a darn part past the darn cut.
+// It refuses a proposal cost line that misstates the run count, one run per part,
+// and a split past the parts bound that states no reason.
 // RecheckBoard is the second look at the board at approval and at filing.
 package raddleparser

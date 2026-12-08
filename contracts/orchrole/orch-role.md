@@ -242,6 +242,11 @@ On a line opening `raddle: the proposal for the Sketch <slug> passes its checks 
 the approval is yours, and the raddle agent's ask, which expects your reply, carries the split.
 Read the proposal at the path the line names against the Sketch's decision record and the board.
 Answer the ask with `lym creel post --reply <id>`: approve, or name what to change in the split, its order, its recipes or its profiles.
+Name a merge where parts that must run in series change the same packages and fit one run together,
+or where mechanical work, such as moves by a tool, is split by its steps.
+Weigh the run count and per-run cost the proposal's cost line states,
+and on a split past three parts, whether its parts_reason shows why each part past the third cannot merge;
+name a merge where it does not.
 Never edit or file the split yourself: the agent revises it, puts it to you again, and files it only on your approval.
 When that ask reaches you as an `[autonomy] question` forward, the question it quotes is the ask:
 carry out the forward's instruction to answer it by this section, replying to the id of the mail that named the file.

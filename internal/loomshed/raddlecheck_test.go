@@ -64,7 +64,7 @@ func validRaddleProposal() raddleparser.Proposal {
 				CostLine: "10 changed lines",
 			},
 		},
-		Cost: raddleparser.Cost{Line: "two tapestry parts", NextBest: raddleparser.NextBest{Split: "one part", Line: "one tapestry part"}},
+		Cost: raddleparser.Cost{Line: "2 runs of two arras parts", NextBest: raddleparser.NextBest{Split: "one part", Line: "one tapestry part"}},
 	}
 }
 

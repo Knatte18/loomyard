@@ -58,7 +58,7 @@ func validProposal() Proposal {
 				CostLine: "about 10 changed lines in one package",
 			},
 		},
-		Cost: Cost{Line: "two tapestry parts", NextBest: NextBest{Split: "one part", Line: "one tapestry part"}},
+		Cost: Cost{Line: "2 runs of two arras parts", NextBest: NextBest{Split: "one part", Line: "one tapestry part"}},
 	}
 }
 

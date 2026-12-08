@@ -4,6 +4,7 @@
 package raddleparser
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -123,7 +124,9 @@ func TestCheck(t *testing.T) {
 			b.Entries = append(b.Entries, BoardEntry{Slug: "draft-elsewhere", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/b/b.go"}})
 			p.Parts[1].CostLine += "; draft-elsewhere's overlap is a few lines that merge by hand"
 		}, nil},
-		{"EdgeChecksSkippedWhileFiling", func(p *Proposal, b *BoardContext) {
+		{"ApprovalChecksSkippedWhileFiling", func(p *Proposal, b *BoardContext) {
+			addParts(p, 2)
+			p.Cost.Line = "four arras parts"
 			p.Parts[0].CostLine = "about 12 changed lines"
 			b.Entries = append(b.Entries, BoardEntry{Slug: "draft-elsewhere", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/b"}})
 			p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "done-task")
@@ -151,6 +154,15 @@ func TestCheck(t *testing.T) {
 		}, nil},
 		{"CostLineStatesAnotherSum", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "about 12 changed lines" }, []string{CheckCostLineSum}},
 		{"CostLineStatesNoLineCount", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "0.1 hundred lines" }, []string{CheckCostLineSum}},
+		{"ProposalCostLineMisstatesTheRunCount", func(p *Proposal, _ *BoardContext) { p.Cost.Line = "3 runs of two arras parts" }, []string{CheckCostRuns}},
+		{"ProposalCostLineMisstatesTheRunCountBeforeACellsSampleCount", func(p *Proposal, _ *BoardContext) {
+			p.Cost.Line = "5 runs; the cell rests on 2 runs"
+		}, []string{CheckCostRuns}},
+		{"PartsPastTheBound", func(p *Proposal, _ *BoardContext) { addParts(p, 2) }, []string{CheckPartsOverBound}},
+		{"PartsPastTheBoundWithAReasonPass", func(p *Proposal, _ *BoardContext) {
+			addParts(p, 2)
+			p.PartsReason = "each extra part changes a module of its own and runs beside the others"
+		}, nil},
 		{"ProfileUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "ghost" }, []string{CheckProfileUnknown}},
 		{"PartTypedSketch", func(p *Proposal, _ *BoardContext) { p.Parts[0].Type = TypeSketch }, []string{CheckTypeInvalid}},
 		{"PartWithNoModuleLabel", func(p *Proposal, _ *BoardContext) { p.Parts[0].Labels = nil }, []string{CheckLabelsMissing}},
@@ -169,6 +181,7 @@ func TestCheck(t *testing.T) {
 		{"SlugEqualToTheSketchs", func(p *Proposal, _ *BoardContext) { p.Parts[1].Slug = "sketch-x" }, []string{CheckSlugSketch}},
 		{"SlugFiledTwice", func(p *Proposal, _ *BoardContext) {
 			p.Parts = append(p.Parts, Part{Slug: "part-b", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard", Packages: []Package{{Path: "internal/c", Size: 1}}, CostLine: "1 changed lines"})
+			p.Cost.Line = "3 runs"
 		}, []string{CheckSlugDuplicate}},
 		{"SlugTheBoardRefuses", func(p *Proposal, _ *BoardContext) { p.Parts[1].Slug = refusedSlug }, []string{CheckSlugInvalid}},
 		{"ProjectSlugTheBoardRefuses", func(p *Proposal, _ *BoardContext) {
@@ -255,6 +268,16 @@ func TestCheck_DetailNamesTheWayForward(t *testing.T) {
 func settleRiskOnDoneTask(p *Proposal) {
 	p.Parts[1].OpenRisks = nil
 	p.SettledRisks = []SettledRisk{{Risk: riskOnDoneTask, Landed: []string{"done-task"}}}
+}
+
+// addParts appends count parts that each change a package of their own and build no decision.
+// It states the new run count in the proposal's cost line.
+func addParts(p *Proposal, count int) {
+	for i := range count {
+		slug := fmt.Sprintf("part-extra-%d", i)
+		p.Parts = append(p.Parts, Part{Slug: slug, Title: "Extra", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard", Packages: []Package{{Path: "internal/" + slug, Size: 1}}, CostLine: "1 changed lines"})
+	}
+	p.Cost.Line = fmt.Sprintf("%d runs", len(p.Parts))
 }
 
 // dependOnGoneEntry makes the second part depend on an entry the proposal weighed that is not on the board.

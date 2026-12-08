@@ -41,7 +41,7 @@ func raddleTestProposal(t *testing.T, costLine string, checked ...raddleparser.B
 			Decisions: []string{"D1"}, Packages: []raddleparser.Package{{Path: "internal/a", Size: 10}},
 			Criteria: []string{"D1: first holds."}, CostLine: "10 changed lines",
 		}},
-		Cost: raddleparser.Cost{Line: costLine, NextBest: raddleparser.NextBest{Split: "two parts", Line: "two tapestry parts"}},
+		Cost: raddleparser.Cost{Line: "1 run: " + costLine, NextBest: raddleparser.NextBest{Split: "two parts", Line: "two tapestry parts"}},
 	})
 	if err != nil {
 		t.Fatalf("marshal the proposal: %v", err)

@@ -52,6 +52,8 @@ const (
 	CheckShapeInvalid           = "shape-invalid"
 	CheckCostMissing            = "cost-missing"
 	CheckCostLineSum            = "cost-line-sum"
+	CheckCostRuns               = "cost-runs"
+	CheckPartsOverBound         = "parts-over-bound"
 	CheckDarnOverSize           = "darn-over-size"
 	CheckRevisedMoved           = "revised-moved"
 )
@@ -61,6 +63,13 @@ const darnSizeCut = 2000
 
 // changedLinesPattern matches a line count a cost line states, such as `1,440 changed lines`.
 var changedLinesPattern = regexp.MustCompile(`\b(\d{1,3}(?:,\d{3})+|\d+)\s+changed lines\b`)
+
+// partsBound is the most parts a proposal files with no stated reason.
+// Each part pays a run's fixed cost whatever its size, so a split past the bound must say why its parts cannot merge.
+const partsBound = 3
+
+// runCountPattern matches a run count a cost line states, such as `2 runs` or `1 run`.
+var runCountPattern = regexp.MustCompile(`\b(\d+)\s+runs?\b`)
 
 // The board entry kinds the checks count as work another proposal could collide with.
 const (
@@ -110,7 +119,8 @@ type BoardEntry struct {
 // LabelVocabulary holds the board's module labels, the configured labels that are not type labels.
 // Profiles maps each part recipe to the profiles of `profiles.yaml` that hold a block for it.
 // Filing is true at Raddle-File's run, where a dependency on an entry gone from the board is dropped.
-// A filing run skips the edge checks and the cost-line sum check, which the approval already weighed.
+// A filing run skips the edge checks, the cost-line sum and run count checks and the parts bound check.
+// The approval already weighed them.
 // LivePattern reports whether the run's PATTERN.md holds the entry id.
 // ValidateSlug returns the refusal of a filed slug by the board's slug rules and the pair slug rule.
 // It returns nil for a slug they admit, and a nil ValidateSlug checks nothing.
@@ -154,6 +164,7 @@ func Check(p Proposal, record []byte, board BoardContext) []Finding {
 	findings = append(findings, c.vocabulary()...)
 	findings = append(findings, c.slugs()...)
 	findings = append(findings, c.shape()...)
+	findings = append(findings, c.partCount()...)
 	findings = append(findings, c.costLines()...)
 	findings = append(findings, c.partSizes()...)
 	return findings
@@ -682,11 +693,31 @@ func (c *checker) shape() []Finding {
 	return nil
 }
 
+// partCount reports a proposal of more parts than the parts bound whose parts_reason is empty.
+// A filing run reports nothing, since the approval already weighed the count.
+func (c *checker) partCount() []Finding {
+	count := len(c.proposal.Parts)
+	if c.board.Filing || count <= partsBound || strings.TrimSpace(c.proposal.PartsReason) != "" {
+		return nil
+	}
+	return []Finding{{Check: CheckPartsOverBound, Detail: fmt.Sprintf("the proposal files %d parts, past the bound of %d, and states no parts_reason; way forward: merge the parts that change the same packages or must run in series, or state in parts_reason why each part past the bound of %d cannot merge into another, then run lym loom raddle-propose again", count, partsBound, partsBound)}}
+}
+
 // costLines reports a missing proposal cost line and a missing next-best cost line.
+// Outside a filing run it also reports a proposal cost line whose first `<N> runs` is missing or wrong.
+// The right count is the number of parts, since each part is filed as one run.
+// Only the first run figure is read, so a later one, such as a cost cell's sample count, cannot pass a wrong run count.
 func (c *checker) costLines() []Finding {
 	var findings []Finding
-	if strings.TrimSpace(c.proposal.Cost.Line) == "" {
+	line := strings.TrimSpace(c.proposal.Cost.Line)
+	runs := strconv.Itoa(len(c.proposal.Parts))
+	match := runCountPattern.FindStringSubmatch(line)
+	statesRuns := match != nil && match[1] == runs
+	switch {
+	case line == "":
 		findings = append(findings, Finding{Check: CheckCostMissing, Detail: "the proposal's cost line is missing"})
+	case !statesRuns && !c.board.Filing:
+		findings = append(findings, Finding{Check: CheckCostRuns, Detail: fmt.Sprintf("the proposal's cost line does not open its run figures with a run count equal to its %s parts; way forward: state \"%s runs\" first in cost.line, with the fixed cost each run pays, then run lym loom raddle-propose again", runs, runs)})
 	}
 	if strings.TrimSpace(c.proposal.Cost.NextBest.Line) == "" {
 		findings = append(findings, Finding{Check: CheckCostMissing, Detail: "the next-best split's cost line is missing"})
