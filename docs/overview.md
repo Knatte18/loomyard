@@ -2272,7 +2272,7 @@ The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a cover
 The hand-backs, chases, run notices, landing notices and lym settles a dobby sends its orch each carry an event class:
 `hand-back`, `chase`, `run-notice`, `landing` or `lym-settle`.
 A hand-back and a chase always wake the orch.
-The line of a run that ended without landing and a motif run's Sketch line are hand-backs.
+The line of a run that ended without landing, a motif run's Sketch line and the line of a landing that changed no file of its parent branch are hand-backs.
 The gate-hold notice is a run notice that always wakes the orch.
 For a run at `full`, the worktree-wide `beam.orch_wake_batched` of the run's parent worktree lists the batchable classes,
 `run-notice`, `landing` and `lym-settle`, that go to the dobby's batched report in place of a wake; its default is `landing,lym-settle`.

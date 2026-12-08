@@ -118,6 +118,9 @@ type RunView struct {
 	LandingCommit string
 	// EmptyLanding reports that the run's landing changed no code path on its parent branch, so none of its work reached it.
 	EmptyLanding bool
+	// ChangeDescription is the path in the run's records of its committed change description.
+	// It is set for an empty landing and empty otherwise.
+	ChangeDescription string
 	// Motif reports whether the run's child ran the motif recipe, whose landing leaves its entry a Sketch.
 	Motif bool
 	// ReachedParent reports whether the run's work already reached its parent branch.

@@ -463,12 +463,16 @@
 //   - A remembered motif run that landed owes one line saying its entry is now a Sketch,
 //     whatever `beam.land_notice` reads, since a Sketch runs only once it is promoted;
 //     its line replaces the landed line.
+//   - A remembered run whose landing changed no code path on its parent branch owes its landing line
+//     whatever `beam.land_notice` reads, since none of its work landed.
+//     The line names the run's committed change description in the run's records and the verb that restores it.
 //   - A landed line asks the orch for nothing:
 //     a member landing under a recorded pull request gets the description rewrite.
 //   - An owed line stays in the state record and is posted every tick until a post succeeds.
 //   - A landing line whose delivery reads batched is recorded as a batched landing event and not posted.
 //     Its memory is dropped only once that append succeeded; a failed one posts the line at once.
-//     A Sketch line and the line of a run that ended without landing are hand-backs, so both always go at once.
+//     A Sketch line, the line of an empty landing and the line of a run that ended without landing are hand-backs,
+//     so each always goes at once.
 //   - A run first seen past its Land row gets no line, and a done board entry owes none by itself.
 //
 // The batched report:
@@ -476,8 +480,8 @@
 //   - The hand-backs, chases, run notices, landing notices and lym settles the dobby sends the orch
 //     each carry an event class.
 //     A halt it reads is a hand-back, a `[dobby chase]` line a chase, and a run notice a run-notice.
-//     The line of a run that landed is a landing, bar a motif run's Sketch line;
-//     that line and the line of a run that ended without landing are hand-backs.
+//     The line of a run that landed is a landing, bar a motif run's Sketch line and the line of an empty landing;
+//     those lines and the line of a run that ended without landing are hand-backs.
 //     A stop lym or one of its cold agents settled alone is a lym-settle, which its own site records.
 //   - A hand-back, a chase and the gate-hold notice always wake the orch.
 //     Any other event of a batchable class asks the orch-wake settlement row at its run's level, read by Report.Level.

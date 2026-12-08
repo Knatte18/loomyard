@@ -1,6 +1,7 @@
 // landnotice_test.go pins the landing notice over a pass harness.
 // It covers which runs get a line under each reading of beam.land_notice and the line's text.
 // It covers a landed motif run, whose Sketch line goes whatever beam.land_notice reads.
+// It covers an empty landing, whose line goes whatever beam.land_notice reads.
 // It covers a member landing under a recorded pull request, whose line carries no follow-up.
 // It covers the owed line's posts until one succeeds, and the memory's upkeep.
 
@@ -48,8 +49,11 @@ func TestLandNotices(t *testing.T) {
 	unlanded := RunView{Slug: "task", State: runStateDone, Producer: "Worktree-Teardown", PastLand: true}
 	landedNoCommit := RunView{Slug: "task", State: runStateDone, Producer: "Worktree-Teardown", PastLand: true, Landed: true}
 	landedEmpty := RunView{Slug: "task", State: runStateDone, Producer: "Worktree-Teardown", PastLand: true, Landed: true, LandingCommit: commit, EmptyLanding: true}
+	landedEmptyKept := landedEmpty
+	landedEmptyKept.ChangeDescription = "_lym/landing/summary.md"
 	const landedLine = "[dobby notice] task: landed as 0123456789ab"
 	const emptyLandingLine = "[dobby notice] task: landed with an empty diff: no file of its parent branch changed, which stays at 0123456789ab"
+	const emptyLandingKeptLine = emptyLandingLine + "; its change description is in the run's records as _lym/landing/summary.md; lym report landed --slug task --extract <dir> restores it once the run is archived"
 	const unknownCommitLine = "[dobby notice] task: landed, commit unknown"
 	const unlandedLine = "[dobby notice] task: ended without landing; lym batten status task shows the run"
 	runningMotif := RunView{Slug: "task", State: runStateRunning, Producer: producerRunShed, Motif: true}
@@ -88,6 +92,8 @@ func TestLandNotices(t *testing.T) {
 		{name: "UnlandedNamesTheOutcome", requested: true, ticks: [][]RunView{{running}, {unlanded}}, want: []string{unlandedLine}},
 		{name: "LandedWithNoCommitRecorded", requested: true, ticks: [][]RunView{{running}, {landedNoCommit}}, want: []string{unknownCommitLine}},
 		{name: "EmptyLandingIsFlagged", requested: true, ticks: [][]RunView{{running}, {landedEmpty}}, want: []string{emptyLandingLine}},
+		{name: "AnEmptyLandingTellsTheOrchWithTheNoticeOff", ticks: [][]RunView{{running}, {landedEmptyKept}, {landedEmptyKept}}, want: []string{emptyLandingKeptLine}},
+		{name: "AnEmptyLandingNeverReadAheadOfLandTellsTheOrch", failLookupThroughTick: 3, ticks: [][]RunView{{running}, {landedEmptyKept}}, want: []string{emptyLandingKeptLine}},
 		{name: "FirstSeenPastLandSendsNothing", requested: true, ticks: [][]RunView{{landed}, {landed}}},
 		{name: "ALookupReadingOffSendsNothing", ticks: [][]RunView{{running}, {landed}}},
 		{name: "AFailedPostIsOwedUntilItGoesOut", requested: true, ticks: [][]RunView{{running}, {landed}, {landed}, {landed}, {landed}, {landed}}, failPosts: 4, want: []string{landedLine}, wantPosts: 5},

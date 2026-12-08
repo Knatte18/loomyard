@@ -75,13 +75,13 @@ const (
 // The event classes, one per kind of run event the dobby or the driver sends the orch.
 const (
 	// ClassHandBack is a driver's hand-back to the run's parent, the halt the dobby reads included,
-	// or the notice of a run that ended without landing or of a landed motif run's Sketch.
+	// or the notice of a run that ended without landing, of a landed motif run's Sketch or of an empty landing.
 	ClassHandBack = "hand-back"
 	// ClassChase is a chase of the orch over a standing stall.
 	ClassChase = "chase"
 	// ClassRunNotice is a run notice: a dead driver, a usage limit, an API-error stall, a quiet child or a held gate slot.
 	ClassRunNotice = "run-notice"
-	// ClassLanding is the notice of a run that landed, bar a motif run's Sketch line.
+	// ClassLanding is the notice of a run that landed, bar a motif run's Sketch line and an empty landing's line.
 	ClassLanding = "landing"
 	// ClassLymSettle is a stop or action lym or one of its cold agents settled alone.
 	ClassLymSettle = "lym-settle"

@@ -2,6 +2,7 @@
 // It goes out once a run seen ahead of its Land row lands or ends without landing.
 // It goes only when the run's beam.land_notice setting read on, as read ahead of Land or, when that never read, after it.
 // A landed motif run's line goes whatever beam.land_notice reads, since nothing else follows up the Sketch it leaves.
+// So does the line of a run whose landing changed nothing on its parent branch, since none of its work landed.
 // A landing line under the batched report is recorded as a batched event in place of its post.
 
 package dobbyengine
@@ -31,7 +32,7 @@ type LandNoticeState struct {
 	// Line is the notice decided and not yet posted, posted again at each tick until a post succeeds.
 	Line string `json:"line,omitempty"`
 	// Class is the event class of the decided line, landing or hand-back.
-	// It is hand-back for a run that ended without landing and for a landed motif run's Sketch line.
+	// It is hand-back for a run that ended without landing, a landed motif run's Sketch line and an empty landing's line.
 	// A memory an older binary wrote holds none: its line wakes the orch and its event records no class.
 	Class string `json:"class,omitempty"`
 	// ClearOwed is set only by a state record an older binary wrote, once it had posted the run's line.
@@ -118,6 +119,8 @@ func (d *daemon) unreadLandNoticeRuns(runs []RunView) map[string]bool {
 // rememberRuns refreshes memory from the runs listed this tick.
 // A run is remembered with the beam.land_notice reading in requests, when it has one.
 // A remembered motif run that landed owes the Sketch line, whatever its reading.
+// A remembered run whose landing changed nothing on its parent branch owes its landing line, whatever its reading.
+// That line is a hand-back.
 // Any other remembered run past its Land row that was read at least once gets its notice decided:
 // a line when its remembered reading is on, and none when it is off.
 // A remembered run past Land that was never read stays undecided until a read succeeds.
@@ -148,6 +151,9 @@ func rememberRuns(memory map[string]LandNoticeState, runs []RunView, requests ma
 		case run.Motif && run.Landed:
 			// A hand-back always wakes the orch, which has the Sketch to follow up.
 			note.Line, note.Class = sketchNoticeLine(run), hubevents.ClassHandBack
+		case run.Landed && run.EmptyLanding:
+			// None of the run's work reached its parent, so the orch must look at what the run left.
+			note.Line, note.Class = landNoticeLine(run), hubevents.ClassHandBack
 		case !note.read():
 			continue
 		case note.Requested:
@@ -221,6 +227,8 @@ func (d *daemon) dropLandNotice(slug string) {
 // landNoticeLine is the line a run's landing notice posts.
 // It names the slug and the outcome, and for a landing the head of its landing commit.
 // A landing that changed no code path on the parent branch says so in place of naming its commit as the landing.
+// Its line also names where the run's records hold its change description when that path is known,
+// and the verb that restores it.
 func landNoticeLine(run RunView) string {
 	if !run.Landed {
 		return fmt.Sprintf("%s %s: %s; lym batten status %s shows the run", runNoticePrefix, run.Slug, landNoticeOutcome(run), run.Slug)
@@ -230,7 +238,11 @@ func landNoticeLine(run RunView) string {
 	}
 	commit := run.LandingCommit[:min(len(run.LandingCommit), landingCommitWidth)]
 	if run.EmptyLanding {
-		return fmt.Sprintf("%s %s: landed with an empty diff: no file of its parent branch changed, which stays at %s", runNoticePrefix, run.Slug, commit)
+		line := fmt.Sprintf("%s %s: landed with an empty diff: no file of its parent branch changed, which stays at %s", runNoticePrefix, run.Slug, commit)
+		if run.ChangeDescription != "" {
+			line += fmt.Sprintf("; its change description is in the run's records as %s; lym report landed --slug %s --extract <dir> restores it once the run is archived", run.ChangeDescription, run.Slug)
+		}
+		return line
 	}
 	return fmt.Sprintf("%s %s: landed as %s", runNoticePrefix, run.Slug, commit)
 }

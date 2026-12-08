@@ -138,6 +138,7 @@ Only these reach you:
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
   You put the report's removals and scope changes to the operator.
   A motif run's landing line says its entry is now a Sketch: follow it up under After landing.
+  An empty landing's line says none of the run's work reached its parent branch: follow it up under After landing.
 - A line from the same senders opening `[dobby chase]`, a stall you left unsettled:
   `role-chases.md` says how to handle it.
 - A line from the same senders opening `[dobby nudge]`: a run left its row after dobby's nudge of the agent holding it.
@@ -259,10 +260,11 @@ it never opens with `[operator]` and never goes to `<shortname>:SLACK`.
 ## After landing
 
 A task run lands with no action from you.
-A landing that succeeds is reported only by the landing notice, sent when the task's `beam.land_notice` reads on;
+A landing that succeeds is reported only by the landing notice, sent when the task's `beam.land_notice` reads on,
+bar a motif run's Sketch line and an empty landing's line, sent whatever it reads;
 no `[run watch]` line reports a landing.
 The setting is on for every task through the prime's `beam.yaml`, never set per task, though a task may turn it off.
-That report asks for nothing.
+Any other landing line asks for nothing.
 A records-stop line comes besides when the prime's records side did not pull.
 Batten's Land row pulls the prime, runs the hub's `landing.deploy` command and prunes the board.
 Worktree-Teardown then removes the pair.
@@ -273,6 +275,9 @@ Worktree-Teardown then removes the pair.
   Promote it on their word with `lym board promote '{"slug":"<slug>","depends_on":[...]}'`, naming each open entry it waits for;
   set those with `lym board set-deps` on the Sketch when it waits.
   Where the autonomy module's instruction tells you to, promote it yourself as that instruction says.
+- An empty landing's line, sent whatever `beam.land_notice` reads, says none of the run's work reached its parent branch
+  and names where the run's records hold its change description.
+  Read that description through the command the line names, and file what it reports, such as a study's findings, on the board.
 - At every wake, a task whose board entry is `done` or gone from the board is no longer running,
   and a pair that is gone alone never reads as landed.
 - Dobby starts each task that became ready, so you start none.
