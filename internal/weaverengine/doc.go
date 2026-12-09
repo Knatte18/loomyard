@@ -42,6 +42,7 @@
 // A FAILED report, a gate that still fails, a timeout and a missing or unparseable report are failures.
 // A dead strand, a provider API error and a wait error from reed are machinery losses.
 // A NEEDS_PARENT report stops the run for its need.
+// The batch record keeps that wait, opened at the attempt's end and closed when the next attempt begins.
 //
 // Every attempt that ends, whatever its verdict, is recorded the same way:
 // its outcome and cause, the batch's end commit and the report's journal entry are saved and committed.

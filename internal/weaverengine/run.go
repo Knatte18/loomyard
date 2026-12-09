@@ -448,6 +448,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		firstOfCall = false
 		if record.Status == runplan.DigestStatusWaiting {
 			record.Status = ""
+			record.ParentWaits = runplan.CarriedParentWaits(record, deps.clock().Now())
 		}
 		st.Attempts = append(st.Attempts, attempt)
 		if err := saveRunState(geom, st, false); err != nil {

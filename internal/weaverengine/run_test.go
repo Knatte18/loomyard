@@ -569,6 +569,9 @@ func TestRun(t *testing.T) {
 		if got := fx.loadState().Batches[1].Status; got != runplan.DigestStatusWaiting {
 			t.Errorf("batch status = %q; want %q", got, runplan.DigestStatusWaiting)
 		}
+		if waits := fx.loadState().Batches[1].ParentWaits; len(waits) != 1 || waits[0].From == "" || waits[0].To != "" {
+			t.Errorf("batch parent waits = %+v; want one open wait", waits)
+		}
 	})
 
 	t.Run("FailedStopStartsNothingAndNamesTheGUID", func(t *testing.T) {

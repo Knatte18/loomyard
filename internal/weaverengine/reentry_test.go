@@ -168,6 +168,10 @@ func TestRun_Reentry(t *testing.T) {
 		if !fx.loadState().Attempts[1].Reentry || len(fx.verify.calls) != 1 {
 			t.Errorf("verify calls = %d; want the plan-level verify alone, with no re-entry gate run", len(fx.verify.calls))
 		}
+		waits := fx.loadState().Batches[1].ParentWaits
+		if len(waits) != 1 || waits[0].From == "" || waits[0].To == "" || waits[0].From > waits[0].To {
+			t.Errorf("batch parent waits = %+v; want one closed wait whose From is not after its To", waits)
+		}
 	})
 
 	planEdits := []struct {
