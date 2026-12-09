@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/darnengine"
@@ -209,16 +210,22 @@ func (fx parityFixture) addPlugin(t *testing.T, name, hooksJSON string) {
 	writeFixtureFile(t, filepath.Join(fx.claudeDir, "plugins", "installed_plugins.json"), string(data))
 }
 
-// addSkills makes each skill of names, written `<plugin>:<name>`, resolve for both engines.
+// addSkills makes each skill of names resolve for both engines.
+// A skill written `<plugin>:<name>` is a plugin skill:
 // Codex finds it at `<skill root>/<marketplace>/<plugin>/<version>/skills/<name>/SKILL.md`.
 // Claude finds it in the skills directory of the installed plugin, which it lists as `<plugin>:<name>`.
-// A name with no colon is a fixture error, since Codex lists no skill-load item for it whatever file exists.
+// A name with no colon is a project skill, which both engines find in the worktree's project skills folder.
 func (fx parityFixture) addSkills(t *testing.T, names []string) {
 	t.Helper()
 	for _, skill := range names {
 		plugin, name, ok := strings.Cut(skill, ":")
-		if !ok || plugin == "" || name == "" {
-			t.Fatalf("skill %q is not written <plugin>:<name>; way forward: name the skill that way in the fixture or the seat", skill)
+		if !ok {
+			body := "---\nname: " + skill + "\ndescription: The " + skill + " skill.\n---\nbody\n"
+			writeFixtureFile(t, filepath.Join(fx.env.Dirs.Anchor, filepath.FromSlash(agentconfig.ProjectSkillsDir), skill, "SKILL.md"), body)
+			continue
+		}
+		if plugin == "" || name == "" {
+			t.Fatalf("skill %q is not written <plugin>:<name> or as a bare project skill name; way forward: name the skill that way in the fixture or the seat", skill)
 		}
 		body := "---\nname: " + name + "\ndescription: The " + name + " skill.\n---\nbody\n"
 		writeFixtureFile(t, filepath.Join(fx.skillRoot, fixtureMarketplace, plugin, "1.0.0", "skills", name, "SKILL.md"), body)

@@ -105,6 +105,7 @@ your parent records it as a ruling with `lym loom decision rule`, and the omissi
 With no parent to ask, stop and report the step,
 unless a parent's ruling in the record's `## Rulings` section says the scope is closed and files the drop: then leave the step out and name it.
 The route admits a drop of an own-entry step only: no other step is left out through it.
+A note that waits on another entry, this task included, names that wait in its `depends_on`, set with `lym board set-deps`, never in its body.
 
 ## The sealed expectation
 

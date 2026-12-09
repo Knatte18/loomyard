@@ -562,7 +562,7 @@ User-facing modules each get one `lym <module>` namespace:
   and `lym board profiles` prints the hub's profiles with their settings and each recipe's default profile.
   Agents use the board through the `ly:board` skill.
   A session keeping it for the operator follows the `board-policy` skill:
-  the orch, and the board agent the prime's `board` status-bar button opens for a short talk about one or a few entries.
+  every role that works on the board's entries, the orch among them, and the board agent the prime's `board` status-bar button opens for a short talk about one or a few entries.
   Heddle renders that skill into every worktree from lym's own policy and the rules the hub adds with `lym heddle set`.
   ✅ Implemented.
 - **config** — bare `lym config` lists modules and verbs.

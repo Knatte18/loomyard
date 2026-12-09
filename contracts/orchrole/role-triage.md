@@ -41,7 +41,7 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
 - After the merges and before the promote, read the kept entry again.
   When it now carries `outsider_text`, leave the bundle a note.
 - The task's recipe is `darn`, or `motif` for a note that needs a Discussion,
-  and its profile `light` for one note and `solid` for a bundle, as `ly:board-policy` picks profiles.
+  and its profile `light` for one note and `solid` for a bundle, as `board-policy` picks profiles.
 - It stays in the project of the kept note, or the project `board.bundled_fixes_project` names for bundled fixes.
 - Set no `depends_on` and release nothing here: you do both when the task's draft offer reaches you.
 - Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
@@ -55,7 +55,7 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
 
 - Make, merge and release nothing.
 - Propose each bundle to the operator: the notes in it, the task they become and its profile.
-- Release a bundle only on the operator's explicit go-ahead naming it, as `ly:board-policy` says.
+- Release a bundle only on the operator's explicit go-ahead naming it, as `board-policy` says.
 
 ## What stays a note
 

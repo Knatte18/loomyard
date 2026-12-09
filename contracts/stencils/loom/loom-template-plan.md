@@ -65,6 +65,7 @@ plan on the changed goal once the record carries it.
 No card changes this task's own board entry's body or scope, because the run's board lock refuses such a change.
 The landing's status write, a `run_settings` write, a card that writes another board entry and a card that changes the board module's code stay allowed.
 A follow-up a card files goes on the board as a note, never as a task, and no card promotes a note: only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one.
+A note a card files that waits on another entry, this task included, names that wait in its `depends_on`, set with `lym board set-deps`, never in its body.
 
 ## Step 2 — Explore the codebase
 
