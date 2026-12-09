@@ -69,7 +69,7 @@ import (
 // DescriptionFindings lists the findings of the written change description, none when it is valid.
 // MergedLacks lists the beam commits past mergedHead that a landing of the merged pull request would lack.
 // Each is a short object name and subject; the parent merges and records-only commits are left out.
-// Only the pull request verbs and `ready` call them.
+// Only the pull request verbs and `ready` call them, and `merge-parent` calls ParentConflicts as well.
 type landDeps struct {
 	Machine        func() (string, error)
 	Identity       func() (machinename.Identity, error)

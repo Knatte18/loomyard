@@ -275,11 +275,13 @@ func mergeParentCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Files a darn task in the project of the beam <slug> whose run merges the beam's
 parent branch into the beam: its writer runs "lym fabric merge-in <parent branch>"
-in the task's own worktree, settles the conflicts and the gate failures, and its
-Code-Review perch, turned on through the task's run_settings, reviews the merge
-alone. Its landing brings the merge into the beam as a true merge, with no pull
-request, whatever the beam's own ` + pullRequestName() + `, so the beam keeps the parent's
-commit as an ancestor; the beam's own pull request reviews the merge again. The
+in the task's own worktree, settles the conflicts and the gate failures. When the
+merge stops on a conflict, the task's Code-Review perch, turned on through its
+run_settings, reviews the merge alone; for any other merge, a beam only behind its
+parent included, the run_settings turn the perch off. Its landing brings the merge
+into the beam as a true merge, with no pull request, whatever the beam's own
+` + pullRequestName() + `, so the beam keeps the parent's commit as an ancestor. The beam's own pull request
+reviews the merge again. The
 beam's dobby starts it as any member, at any time. The orch runs it before
 "lym beam ready", which refuses while the parent holds commits the beam lacks;
 Finalize merges the parent in again at landing.

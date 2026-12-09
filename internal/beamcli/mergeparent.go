@@ -18,13 +18,15 @@ import (
 const mergeParentMinRounds = 1
 
 // mergeParent files the merge task of the beam named by slug.
-// It returns the task's slug, the parent branch it merges, and how the run follows.
+// It returns the task's slug, the parent branch it merges, whether its Code-Review perch runs, and how the run follows.
 // It refuses a beam that cannot land from here, and a beam whose origin record names no parent branch.
 // It also refuses a beam that already holds an open merge task.
 // The task is a released darn task in the beam's project, carrying the beam's labels,
 // so the beam's dobby starts it as any member.
-// Its run settings set the Code-Review budget to the hub's, or to one round when the hub's is lower.
+// Only a merge that stops on a conflict needs a review of its own, since the beam's pull request reviews the merge again.
+// For one, the task's run settings set the Code-Review budget to the hub's, or to one round when the hub's is lower.
 // A hard cap sits above it.
+// For any other merge, a beam only behind its parent included, they set the budget to 0, which turns the perch off.
 // The per-task lookup reads beam.pull_request as merge-in for a merge task.
 // That lands the task with no pull request, by a true merge, so the beam keeps the parent's commit as an ancestor.
 func mergeParent(deps landDeps, slug string) (map[string]any, error) {
@@ -57,12 +59,23 @@ func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 			labels = task.Labels
 		}
 	}
-	caps, err := deps.CodeReviewCaps()
+	conflicts, err := deps.ParentConflicts(slug)
 	if err != nil {
-		return nil, fmt.Errorf("%s: read the hub's Code-Review budget: %w", verb, err)
+		return nil, rerunRefusal(verb, slug, "read whether the beam conflicts with its parent", err)
 	}
-	rounds := max(caps.Soft, mergeParentMinRounds)
 	perch := string(loomengine.PerchCode)
+	budget := map[string]any{reviewbudget.SoftKey(perch): 0}
+	if conflicts {
+		caps, err := deps.CodeReviewCaps()
+		if err != nil {
+			return nil, fmt.Errorf("%s: read the hub's Code-Review budget: %w", verb, err)
+		}
+		rounds := max(caps.Soft, mergeParentMinRounds)
+		budget = map[string]any{
+			reviewbudget.SoftKey(perch): rounds,
+			reviewbudget.HardKey(perch): max(caps.Hard, rounds+1),
+		}
+	}
 
 	held, err := deps.HeldSlugs()
 	if err != nil {
@@ -76,12 +89,9 @@ func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 		"project": slug,
 		"recipe":  shedrun.RecipeDarn,
 		"labels":  labels,
-		"body":    mergeParentBody(slug, origin.ParentBranch),
+		"body":    mergeParentBody(slug, origin.ParentBranch, conflicts),
 		"run_settings": map[string]any{
-			"loom": configengine.NestPaths(map[string]any{
-				reviewbudget.SoftKey(perch): rounds,
-				reviewbudget.HardKey(perch): max(caps.Hard, rounds+1),
-			}),
+			"loom": configengine.NestPaths(budget),
 		},
 	}
 	if err := deps.FileTask(fields); err != nil {
@@ -91,6 +101,7 @@ func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 		"slug":          slug,
 		"task":          taskSlug,
 		"parent_branch": origin.ParentBranch,
+		"code_review":   conflicts,
 		"way_forward":   fmt.Sprintf("the beam's dobby starts %s as any member; run `lym batten status %s` to follow it", taskSlug, taskSlug),
 	}, nil
 }
@@ -134,9 +145,10 @@ func freeMergeTaskSlug(tasks []boardengine.Task, held []string, beam string) str
 }
 
 // mergeParentBody returns the body of the merge task of beam, which merges parentBranch.
-// The decision record carries it as the task's goal, so it instructs both the darn writer and the Code-Review perch.
-func mergeParentBody(beam, parentBranch string) string {
-	return fmt.Sprintf(`Merge in from parent: bring the parent branch %[2]s into the beam %[1]s.
+// The decision record carries it as the task's goal, so it instructs the darn writer,
+// and the Code-Review perch when reviewed is true.
+func mergeParentBody(beam, parentBranch string, reviewed bool) string {
+	body := fmt.Sprintf(`Merge in from parent: bring the parent branch %[2]s into the beam %[1]s.
 This task's branch forks from the beam, so its landing carries the merge into the beam, as a true merge with no pull request.
 Filed by `+"`lym beam merge-parent %[1]s`"+`.
 
@@ -145,7 +157,11 @@ Filed by `+"`lym beam merge-parent %[1]s`"+`.
 - Make the gate pass on the merged tree: fix what the merge broke, on either side, and nothing else.
 - Make no change the merge does not need: no refactor, no feature and no fix of an older fault.
 - When the merge is already up to date, change nothing and say so in the change description.
-- The Code-Review perch reviews the merge alone: each merge commit's conflict resolution and every commit after the merge, never the parent's own commits the merge brings in.
-  Checking the project's goal is no part of this task.
 `, beam, parentBranch)
+	if !reviewed {
+		return body
+	}
+	return body + `- The Code-Review perch reviews the merge alone: each merge commit's conflict resolution and every commit after the merge, never the parent's own commits the merge brings in.
+  Checking the project's goal is no part of this task.
+`
 }

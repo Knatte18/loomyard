@@ -187,6 +187,9 @@
 // and a beam that holds an open merge task.
 // A merge task is found by its project and its slug's `-merge-in` suffix.
 // The new one takes the first such slug that no board entry, batten run directory or task branch holds.
+// Only a beam whose merge with the parent stops on a conflict gets a task with the Code-Review perch on.
+// Any other gets one whose run settings turn the perch off, since the beam's own pull request reviews the merge again.
+// That includes a beam only behind its parent.
 // The per-task lookup reads its `beam.pull_request` as `merge-in`, so it lands with no pull request by a true merge.
 // No layer and no run_settings may set `merge-in`: the lookup answers it for a beam's merge task alone.
 // The beam's dobby starts it as any member, and the orch runs it before `ready`, which refuses while the parent is ahead.

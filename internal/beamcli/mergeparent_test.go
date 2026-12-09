@@ -1,6 +1,7 @@
 // mergeparent_test.go drives the merge-parent sequence over the fake hub of landWorld.
 // It covers the entries that are not a beam and a beam with no parent branch or an open merge task.
-// It also covers the darn task, filed with its perch on under the first slug no board entry, run or branch holds.
+// It also covers the darn task, filed under the first slug no board entry, run or branch holds.
+// Its Code-Review perch is on for a conflicting merge and off for any other.
 
 package beamcli
 
@@ -25,16 +26,16 @@ func TestMergeParent(t *testing.T) {
 
 	done := boardengine.StatusDone
 	longBeam := strings.Repeat("x", boardengine.MaxSlugLength-2)
+	perchOff := map[string]any{"max_bounces": 0}
 	tests := []struct {
 		name  string
 		slug  string
 		setup func(w *landWorld)
 		// wantErr is empty for a filing, else every substring the refusal names.
 		wantErr []string
-		// wantTask is the filed task's slug, and wantRounds and wantHard the Code-Review caps its run settings carry.
-		wantTask   string
-		wantRounds int
-		wantHard   int
+		// wantTask is the filed task's slug, and wantCode the Code-Review caps its run settings carry.
+		wantTask string
+		wantCode map[string]any
 	}{
 		{name: "TaskRefusedNamingItsOwnLanding", slug: "task1", wantErr: []string{"lym beam merge-parent:", "lym batten run task1"}},
 		{name: "GroupingProjectRefusedNamingCreate", slug: "group", wantErr: []string{"grouping project", "lym beam create group"}},
@@ -51,23 +52,40 @@ func TestMergeParent(t *testing.T) {
 			},
 			wantErr: []string{"b-merge-in-2 stands open", "lym batten cancel b-merge-in-2 --remove"},
 		},
-		{name: "OffPerchTurnedOnForOneRound", slug: "b", wantTask: "b-merge-in", wantRounds: 1, wantHard: 2},
 		{
-			name: "HubBudgetKept", slug: "b",
+			name: "UnreadableConflictRefused", slug: "b",
+			setup:   func(w *landWorld) { w.parentConflictsErr = errors.New("the fetch failed") },
+			wantErr: []string{"read whether the beam conflicts with its parent", "the fetch failed", "lym beam merge-parent b"},
+		},
+		{
+			name: "CleanMergeTurnsThePerchOffWhateverTheHubBudget", slug: "b",
 			setup:    func(w *landWorld) { w.caps = reviewbudget.Caps{Soft: 3, Hard: 5} },
-			wantTask: "b-merge-in", wantRounds: 3, wantHard: 5,
+			wantTask: "b-merge-in", wantCode: perchOff,
+		},
+		{
+			name: "ConflictTurnsAnOffPerchOnForOneRound", slug: "b",
+			setup:    func(w *landWorld) { w.parentConflicts = true },
+			wantTask: "b-merge-in", wantCode: map[string]any{"max_bounces": 1, "hard_max_bounces": 2},
+		},
+		{
+			name: "ConflictKeepsTheHubBudget", slug: "b",
+			setup: func(w *landWorld) {
+				w.parentConflicts = true
+				w.caps = reviewbudget.Caps{Soft: 3, Hard: 5}
+			},
+			wantTask: "b-merge-in", wantCode: map[string]any{"max_bounces": 3, "hard_max_bounces": 5},
 		},
 		{
 			name: "DoneMergeTaskTakesTheNextNumber", slug: "b",
 			setup: func(w *landWorld) {
 				w.tasks = append(w.tasks, boardengine.Task{Slug: "b-merge-in", Kind: boardengine.KindTask, Project: "b", Status: &done})
 			},
-			wantTask: "b-merge-in-2", wantRounds: 1, wantHard: 2,
+			wantTask: "b-merge-in-2", wantCode: perchOff,
 		},
 		{
 			name: "CompletedRunAndLeftoverBranchSkipped", slug: "b",
 			setup:    func(w *landWorld) { w.held = []string{"b-merge-in", "b-merge-in-2"} },
-			wantTask: "b-merge-in-3", wantRounds: 1, wantHard: 2,
+			wantTask: "b-merge-in-3", wantCode: perchOff,
 		},
 		{
 			name: "UnreadableHeldSlugsRefused", slug: "b",
@@ -81,7 +99,7 @@ func TestMergeParent(t *testing.T) {
 				w.pairs[longBeam] = true
 				w.origins[longBeam] = fabriclayout.Origin{Beam: true, ParentBranch: "main"}
 			},
-			wantTask: longBeam[:boardengine.MaxSlugLength-len(darnengine.MergeTaskSuffix)] + darnengine.MergeTaskSuffix, wantRounds: 1, wantHard: 2,
+			wantTask: longBeam[:boardengine.MaxSlugLength-len(darnengine.MergeTaskSuffix)] + darnengine.MergeTaskSuffix, wantCode: perchOff,
 		},
 	}
 	for _, tt := range tests {
@@ -118,22 +136,15 @@ func TestMergeParent(t *testing.T) {
 			if len(tt.wantTask) > boardengine.MaxSlugLength {
 				t.Fatalf("want slug %q is longer than the board's slug length", tt.wantTask)
 			}
-			wantSettings := map[string]any{
-				"loom": map[string]any{"code": map[string]any{"max_bounces": tt.wantRounds, "hard_max_bounces": tt.wantHard}},
-			}
+			wantSettings := map[string]any{"loom": map[string]any{"code": tt.wantCode}}
 			// Seed-Child runs this step over the filed settings, so they must load as a loom document.
 			documents, err := configreg.PrepareRunSettings(fields["run_settings"].(map[string]any))
 			if err != nil {
 				t.Fatalf("PrepareRunSettings(%v) = _, %v; want the filed run settings admitted", fields["run_settings"], err)
 			}
-			var loom struct {
-				Code struct {
-					MaxBounces     int `yaml:"max_bounces"`
-					HardMaxBounces int `yaml:"hard_max_bounces"`
-				} `yaml:"code"`
-			}
-			if err := yaml.Unmarshal(documents["loom"], &loom); err != nil || loom.Code.MaxBounces != tt.wantRounds || loom.Code.HardMaxBounces != tt.wantHard {
-				t.Errorf("loom document %q: code caps = %d, %d, %v; want %d, %d", documents["loom"], loom.Code.MaxBounces, loom.Code.HardMaxBounces, err, tt.wantRounds, tt.wantHard)
+			var loom map[string]any
+			if err := yaml.Unmarshal(documents["loom"], &loom); err != nil || !reflect.DeepEqual(loom["code"], tt.wantCode) {
+				t.Errorf("loom document %q: code = %v, %v; want %v", documents["loom"], loom["code"], err, tt.wantCode)
 			}
 			if fields["slug"] != tt.wantTask || fields["kind"] != boardengine.KindTask || fields["project"] != tt.slug || fields["recipe"] != "darn" || !reflect.DeepEqual(fields["run_settings"], wantSettings) {
 				t.Errorf("mergeParent(%q) filed %v; want slug %q, a darn task in project %q with run settings %v", tt.slug, fields, tt.wantTask, tt.slug, wantSettings)
@@ -141,11 +152,13 @@ func TestMergeParent(t *testing.T) {
 			if _, set := fields["pull_request"]; set {
 				t.Errorf("mergeParent(%q) filed the board field pull_request = %v; want it in run_settings alone", tt.slug, fields["pull_request"])
 			}
-			if body, _ := fields["body"].(string); !strings.Contains(body, "lym fabric merge-in main") || !strings.Contains(body, "reviews the merge alone") {
-				t.Errorf("mergeParent(%q) body = %q; want it to name `lym fabric merge-in main` and the perch's review of the merge alone", tt.slug, body)
+			reviewed := w.parentConflicts
+			body, _ := fields["body"].(string)
+			if !strings.Contains(body, "lym fabric merge-in main") || strings.Contains(body, "reviews the merge alone") != reviewed {
+				t.Errorf("mergeParent(%q) body = %q; want it to name `lym fabric merge-in main`, and the perch's review of the merge alone only when it conflicts", tt.slug, body)
 			}
-			if got["task"] != tt.wantTask || got["parent_branch"] != "main" || !strings.Contains(got["way_forward"].(string), "lym batten status "+tt.wantTask) {
-				t.Errorf("mergeParent(%q) = %v; want task %q, parent_branch main and a way forward naming its batten status", tt.slug, got, tt.wantTask)
+			if got["task"] != tt.wantTask || got["parent_branch"] != "main" || got["code_review"] != reviewed || !strings.Contains(got["way_forward"].(string), "lym batten status "+tt.wantTask) {
+				t.Errorf("mergeParent(%q) = %v; want task %q, parent_branch main, code_review %t and a way forward naming its batten status", tt.slug, got, tt.wantTask, reviewed)
 			}
 		})
 	}
