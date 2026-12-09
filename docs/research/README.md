@@ -496,6 +496,8 @@ and leaves the rest of the report as it was.
   Outcome: open; the listed `tokencount` changes have not been made, such as counting orch sessions from any worktree, other prime agents, and motif and raddle runs.
 - [spend-2026-12-02](tokens/spend-2026-12-02/report.md) — one week of Claude spend on every hub, by hub, row, role, model, effort and cache, the ten dearest sessions, fixed overhead, and the five largest savings.
   Outcome: open; nothing has yet acted on the study.
+- [fork-cache-miss-2026-12-09](tokens/fork-cache-miss-2026-12-09/report.md) — why the first fork of a fan writes its parent's whole context again: forks ask for a one-hour cache under a five-minute parent; the fix and its saving.
+  Outcome: open; the forks' cache lifetime has not been set to the parent's.
 
 ### model-downgrade — cheaper models per role
 
