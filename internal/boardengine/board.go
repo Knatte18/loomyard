@@ -405,6 +405,9 @@ func RemoveCommand(slug string) string {
 // It also returns the siblings the merge created.
 func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatus *MergeStatusUpdate) (Task, []Sibling, error) {
 	result, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
+		if err := b.mergeKeepsFiledDecisions(store, removeSlugs, upsert); err != nil {
+			return nil, err
+		}
 		task, err := store.MergeTasks(removeSlugs, upsert, setStatus)
 		return mergeResult{task: task}, err
 	})

@@ -7,6 +7,8 @@ by: raddle-stencil-tune, darn writer on claude-opus-5-5
 status: acted-on
 outcome: >-
   the six stencil changes were taken into `contracts/stencils/raddle/raddle-template-agent.md` (`raddle-stencil-tune`);
+  the mechanical checks are built: the proposal checks `bullet-cut-short`, `cost-line-size`, `darn-too-large`, `depends-landed` and `depends-missing`,
+  and the board-merge refusal, beside the earlier board-slug check `slug-invalid`;
   the second review seat it specifies is not built.
 ```
 

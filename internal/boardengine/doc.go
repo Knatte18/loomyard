@@ -33,6 +33,10 @@
 // A remove of a project, or a change of its kind away from project, is refused while a member is not done.
 // A member is an entry the write leaves that names the project, and the refusal names each one.
 // A merge whose remove_slugs names a project is refused while any surviving entry, done or not, names it.
+// A merge that removes an open, discussed part a raddle run filed is refused, with nothing written, in one case.
+// The case is a decision id of that part's record that no surviving entry's record holds.
+// A surviving entry is another filed part of its Sketch that stays, or the upserted entry.
+// A done part is exempt, and the refusal names the lost ids and the upsert that stores the folded record.
 // Board.ListMembersBrief lists a project's members, or the root's under RootSubject, read from the project field alone.
 // The root's members also include an entry whose project names no project on the board.
 //
