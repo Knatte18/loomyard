@@ -40,6 +40,7 @@ func (c *Claude) AdmitAccount(number int, kind, model string) (shuttleengine.Acc
 // AccountOrder implements shuttleengine.AccountKeeper.
 // The accounts are the registered ones the hub's letters map to, each with the first of those letters.
 // They come in the order an auto pick weighs them at now, which writes nothing.
+// In a task worktree the order holds the orch reserve, as the pick does.
 func (c *Claude) AccountOrder(kind, model string) ([]shuttleengine.AccountCandidate, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {
@@ -52,6 +53,13 @@ func (c *Claude) AccountOrder(kind, model string) ([]shuttleengine.AccountCandid
 	}
 	now := c.now()
 	order := orderCandidates(forecasts, activeLaunch{Kind: kind, Model: model}, pacing, now)
+	if c.worktree.AccountDir != "" {
+		file, err := readAccountFile(c.worktree.AccountDir)
+		if err != nil {
+			return nil, fmt.Errorf("claudeengine: read the Claude account file: %w", err)
+		}
+		order = holdOrchReserve(order, c.orchReserveAccounts(file), 0, pacing, func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) })
+	}
 	ordered := make([]shuttleengine.AccountCandidate, 0, len(order))
 	for _, candidate := range order {
 		shown := shuttleengine.AccountCandidate{

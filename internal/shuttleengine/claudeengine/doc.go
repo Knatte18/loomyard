@@ -172,6 +172,11 @@
 // The candidates rank: a blocked account after every other, by its block's end;
 // then an admitting one first, then the higher weighted total of the named factors, then the lower number.
 // With pacing on, a refusing account whose seven-day window is at its limit comes after the other refusing ones.
+// With pacing on, an account the row of the prime or a beam runs on is kept for the hub's orchs.
+// Once its seven-day window is used past `claude.pacing.orch_reserve`, a task session passes it over.
+// That holds for a task's pick, reservation and usage-limit switch while another logged-in account admits the session.
+// With no such account the task session takes it.
+// An orch's own session is never held by the reserve.
 // `weekly_spend` scores the weekly headroom the five-hour windows can reach before the weekly reset.
 // It divides by the hours to that reset, so an earlier reset ranks first and headroom past reach counts as lost.
 // It scores as a multiple of the whole quota spread evenly over the week.
@@ -199,6 +204,7 @@
 // AccountOverview lists the waits of the hub whose launch asked in the last three minutes.
 // ShowAccounts names each registered account's admission, each window's forecast and its active launches per kind,
 // and the account a fresh `auto` session would take, with the reason.
+// It names the orch reserve on each account the hub's orchs run on.
 // An account's blocked-until time is the end of its current refusal, never a block that has passed.
 // It names the number each hub letter maps to, and marks an account no hub letter maps to as one the hub does not run on.
 // ExplainPicks gives the recorded picks newest first.

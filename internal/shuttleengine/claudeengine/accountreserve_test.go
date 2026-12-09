@@ -88,6 +88,37 @@ func TestClaude_ReserveAccount(t *testing.T) {
 		}
 	})
 
+	t.Run("TheOrchsAccountPastItsReserveIsReservedOnlyWhenNoOtherAccountAdmits", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name string
+			// other is the usage of account B; account A, the orchs', is past the reserve and ranks first.
+			other usageRecord
+			want  int
+		}{
+			{name: "AnotherAccountAdmitsSoItTakesTheReservation", other: windowsRecord(forecastNow.Add(100*time.Hour), map[string]float64{sevenDayWindow: 90}), want: 2},
+			{name: "NoOtherAccountAdmitsSoTheOrchsAccountTakesIt", other: windowsRecord(reset, map[string]float64{fiveHourWindow: 97, sevenDayWindow: 90}), want: 1},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				engine := reservingEngine(t, "", "t")
+				seedRows(t, engine.worktree.AccountDir, map[string]accountRow{"prime": {Value: "A", Letter: "A", Account: "1", Orch: true}})
+				seedUsage(t, engine, map[string]usageRecord{"1": windowsRecord(forecastNow.Add(time.Hour), map[string]float64{sevenDayWindow: 94}), "2": tt.other})
+
+				got, err := engine.ReserveAccount("build", "opus")
+				if err != nil {
+					t.Fatalf("ReserveAccount() error: %v", err)
+				}
+				if !got.Admitted || got.Account.Number != tt.want {
+					t.Errorf("ReserveAccount() = %+v; want account %d admitted", got, tt.want)
+				}
+			})
+		}
+	})
+
 	t.Run("ASecondWorktreesReservationCountsTheFirstInItsForecast", func(t *testing.T) {
 		t.Parallel()
 

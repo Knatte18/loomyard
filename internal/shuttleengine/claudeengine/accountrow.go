@@ -28,6 +28,29 @@ type accountRow struct {
 	// Pinned marks a task worktree pinned to Value, which then wins over the worktree's setting up the hub.
 	// Only `lym claude account set <letter>` in a task worktree writes it, and `set auto` there clears it.
 	Pinned bool `json:"pinned,omitempty"`
+	// Orch marks the row of the prime or a beam, whose account the worktree's orch runs on.
+	Orch bool `json:"orch,omitempty"`
+}
+
+// orchAccounts returns the numbers of the accounts the file's usable rows of the prime and the beams run on.
+func (f accountFile) orchAccounts() map[int]bool {
+	accounts := map[int]bool{}
+	for _, row := range f.Rows {
+		if row.Orch && row.usable() {
+			accounts[row.number()] = true
+		}
+	}
+	return accounts
+}
+
+// orchReserveAccounts returns the accounts kept for the hub's orchs from the told worktree's sessions, by number.
+// Those are the accounts the file's rows of the prime and the beams run on when the worktree is a task's.
+// Any other worktree gets none, since an orch's own session is never held by the reserve.
+func (c *Claude) orchReserveAccounts(file accountFile) map[int]bool {
+	if c.worktree.Kind != shuttleengine.WorktreeTask {
+		return nil
+	}
+	return file.orchAccounts()
 }
 
 // pinOf returns the account the worktree of kind holding row is pinned to, "" for none.
@@ -166,6 +189,8 @@ func (c *Claude) restoreRow(settled rowSettlement) error {
 // A row the worktree holds that is not usable counts as none.
 // At launch a pinned task row passes its pin to setting, so the pin decides and a fixed letter follows the machine's map.
 // The settled row stays pinned only then, or when mode is rowPin.
+// The settled row of the prime or a beam is marked as an orch's.
+// A task's auto pick keeps the accounts the file's orch rows run on for the orchs, past their reserve.
 // reserved is the number of the account a reservation promised the session, 0 for none; see resolveSetting.
 func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters letterMap, mode rowMode, setting func(pin string) (string, error), session activeLaunch, reserved int) (accountRow, *pickRecord, error) {
 	pin := ""
@@ -176,11 +201,12 @@ func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters
 	if err != nil {
 		return accountRow{}, nil, err
 	}
-	row, picked, err := c.resolveSetting(accounts, letters, value, session, reserved)
+	row, picked, err := c.resolveSetting(accounts, letters, value, session, reserved, c.orchReserveAccounts(file))
 	if err != nil {
 		return accountRow{}, nil, err
 	}
 	row.Pinned = pin != "" || mode == rowPin
+	row.Orch = c.worktree.Kind == shuttleengine.WorktreePrime || c.worktree.Kind == shuttleengine.WorktreeBeam
 	return row, picked, nil
 }
 
@@ -191,9 +217,11 @@ func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters
 // auto takes the reserved account when reserved names a usable one, and records no pick then.
 // A usable account is one the hub's letters map to that holds a login and that no usage limit blocks.
 // Otherwise auto picks among those accounts for session anew, and returns the pick's record.
+// orchs holds the numbers of the accounts kept for the hub's orchs.
+// The pick takes one of them past the orch reserve only when no other account admits the session.
 // A value in no form, a number above 26 and a letter the hub's list lacks are refused, naming the ways forward.
 // So is a letter whose number the machine does not register.
-func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, value string, session activeLaunch, reserved int) (accountRow, *pickRecord, error) {
+func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, value string, session activeLaunch, reserved int, orchs map[int]bool) (accountRow, *pickRecord, error) {
 	choice, err := letters.readChoice(value)
 	if err != nil {
 		return accountRow{}, nil, fmt.Errorf("claudeengine: the account setting of worktree %q: %w", c.worktree.Name, err)
@@ -203,7 +231,7 @@ func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, v
 		if err != nil || taken {
 			return row, nil, err
 		}
-		return c.pickRow(accounts, letters, session)
+		return c.pickRow(accounts, letters, session, orchs)
 	}
 	account, registered := findAccount(accounts, choice.number)
 	if !registered {
@@ -240,18 +268,20 @@ func (c *Claude) reservedRow(accounts []numberedAccount, letters letterMap, rese
 // pickRow returns the auto row of the account the pick's candidate order takes first for session, the fallback on.
 // It also returns the record of the pick.
 // The candidates are the registered accounts the hub's letters map to, and the row's letter is the first that maps there.
+// An account of orchs past the orch reserve ranks after every other that admits the session.
 // With no candidate whose directory holds a login it refuses, naming the verbs that register and log in one.
-func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap, session activeLaunch) (accountRow, *pickRecord, error) {
+func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap, session activeLaunch, orchs map[int]bool) (accountRow, *pickRecord, error) {
 	candidates, letterOf := letters.hubCandidates(accounts)
 	forecasts, pacing, err := c.judgeStoredAccounts(candidates)
 	if err != nil {
 		return accountRow{}, nil, err
 	}
 	now := c.now()
-	order := orderCandidates(forecasts, session, pacing, now)
+	holdsLogin := func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) }
+	order := holdOrchReserve(orderCandidates(forecasts, session, pacing, now), orchs, 0, pacing, holdsLogin)
 	chosen, ok := pickAccount(pickRequest{
 		candidates: order,
-		loggedIn:   func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
+		loggedIn:   holdsLogin,
 		fallback:   true,
 		now:        now,
 	})

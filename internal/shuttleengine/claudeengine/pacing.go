@@ -18,6 +18,7 @@ import (
 const (
 	pacingKey               = "pacing"
 	pacingFiveHourTargetKey = pacingKey + ".five_hour_target"
+	pacingOrchReserveKey    = pacingKey + ".orch_reserve"
 	pacingRateSpanKey       = pacingKey + ".rate_span"
 	pacingMinimumKey        = pacingKey + ".minimum_active_time"
 	pacingFallbackCapKey    = pacingKey + ".fallback_cap"
@@ -37,6 +38,10 @@ type PacingConfig struct {
 	// It sits close to the limit and bounds the forecast over the horizon only.
 	// Sessions admitted early keep burning past it and can take the window to its limit before the reset.
 	FiveHourTarget float64 `yaml:"five_hour_target"`
+	// OrchReserve is the seven-day percentage past which an account the hub's orchs run on is kept for them.
+	// A task session takes such an account past it only when no other logged-in account admits the session,
+	// so the orchs keep the rest of its week.
+	OrchReserve float64 `yaml:"orch_reserve"`
 	// RateSpan is how far back the measured rates reach, a Go duration no longer than the samples are kept.
 	RateSpan string `yaml:"rate_span"`
 	// MinimumActiveTime is the least summed active time of a key's launches within the rate span for the key to give a rate.
@@ -56,6 +61,7 @@ type PacingConfig struct {
 type pacingSettings struct {
 	enabled           bool
 	fiveHourTarget    float64
+	orchReserve       float64
 	rateSpan          time.Duration
 	minimumActiveTime time.Duration
 	fallbackCap       int
@@ -64,13 +70,19 @@ type pacingSettings struct {
 }
 
 // resolvePacing checks the written pacing block and resolves it.
-// It refuses a five-hour target outside (0, 100] and a fallback cap below 1.
+// It refuses a five-hour target or an orch reserve outside (0, 100], and a fallback cap below 1.
 // It refuses a duration that does not parse or is not positive, and a weight naming no pick factor.
 // It refuses a rate span longer than the samples are kept, naming the key and that limit.
 func resolvePacing(written PacingConfig) (pacingSettings, error) {
-	settings := pacingSettings{enabled: written.Enabled, fiveHourTarget: written.FiveHourTarget, fallbackCap: written.FallbackCap, weights: written.Weights}
+	settings := pacingSettings{
+		enabled: written.Enabled, fiveHourTarget: written.FiveHourTarget, orchReserve: written.OrchReserve,
+		fallbackCap: written.FallbackCap, weights: written.Weights,
+	}
 	if written.FiveHourTarget <= 0 || written.FiveHourTarget > 100 {
 		return pacingSettings{}, pacingRefusal(pacingFiveHourTargetKey, fmt.Sprintf("is %g, outside 0 to 100", written.FiveHourTarget), "95")
+	}
+	if written.OrchReserve <= 0 || written.OrchReserve > 100 {
+		return pacingSettings{}, pacingRefusal(pacingOrchReserveKey, fmt.Sprintf("is %g, outside 0 to 100", written.OrchReserve), "85")
 	}
 	if written.FallbackCap < 1 {
 		return pacingSettings{}, pacingRefusal(pacingFallbackCapKey, fmt.Sprintf("is %d, below 1", written.FallbackCap), "2")

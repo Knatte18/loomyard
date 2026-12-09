@@ -6,6 +6,7 @@ package claudeengine
 import (
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -154,7 +155,9 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 // An account no hub letter maps to says so in place of its admission, since no session of the hub runs on it.
 // Under each account come its windows, each with its use, reset, reading age and forecast,
 // or that the account's plan lacks it; then its active launches and open reservations per kind.
-// The last fact is the account a fresh session that lets the engine pick would take now, and why.
+// With pacing on, an account the hub's orchs run on then names the reserve that keeps it for them.
+// The last fact is the account a fresh session that lets the engine pick would take now, and why;
+// in a task worktree that pick holds the orch reserve.
 func (c *Claude) ShowAccounts() (string, error) {
 	if _, err := c.loadAccountConfig(); err != nil {
 		return "", err
@@ -175,6 +178,7 @@ func (c *Claude) ShowAccounts() (string, error) {
 		return "", err
 	}
 	now := c.now()
+	orchs := file.orchAccounts()
 
 	row, pin := "no row", ""
 	if held, ok := file.Rows[c.worktree.Name]; ok && held.usable() {
@@ -223,10 +227,16 @@ func (c *Claude) ShowAccounts() (string, error) {
 		if len(forecast.reserved) > 0 {
 			lines = append(lines, "  reserved: "+kindCountsText(kindCounts(forecast.reserved)))
 		}
+		if pacing.enabled && orchs[forecast.account.number] {
+			lines = append(lines, fmt.Sprintf("  orch reserve: kept for the hub's orchs past %s%% of its seven-day window, %s; "+
+				"a task session takes it past that only when no other account admits one", percentText(pacing.orchReserve), keyName(pacingOrchReserveKey)))
+		}
 	}
 	if len(accounts) > 0 {
 		candidates, _ := letters.hubCandidates(accounts)
-		next, reason, ok := nextAutoPick(orderCandidates(forecastsOf(forecasts, candidates), activeLaunch{}, pacing, now), now)
+		holdsLogin := func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) }
+		order := holdOrchReserve(orderCandidates(forecastsOf(forecasts, candidates), activeLaunch{}, pacing, now), c.orchReserveAccounts(file), 0, pacing, holdsLogin)
+		next, reason, ok := nextAutoPick(order, now)
 		picked := "no account"
 		if ok {
 			picked = accountLabel(letters.lettersOf(next.account.number, hub), next.account.number)

@@ -6,6 +6,7 @@ package claudeengine
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -117,9 +118,14 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 	t.Parallel()
 
 	clock := time.Unix(2_000_000, 0)
-	sevenDay := func(percentage float64) usageRecord {
-		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: clock.Add(time.Hour).Unix()}}}
+	sevenDayIn := func(percentage float64, resetsIn time.Duration) usageRecord {
+		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: clock.Add(resetsIn).Unix()}}}
 	}
+	sevenDay := func(percentage float64) usageRecord { return sevenDayIn(percentage, time.Hour) }
+	// orchOnA is a beam's row on account A, which the hub's orchs therefore run on.
+	orchOnA := map[string]accountRow{"orch-beam": {Value: "A", Letter: "A", Account: "1", Orch: true}}
+	// orchsAccountPastReserve puts account A past the orch reserve, ranking first by its nearer weekly reset.
+	orchsAccountPastReserve := map[string]usageRecord{"1": sevenDay(94), "2": sevenDayIn(90, 100*time.Hour)}
 	const (
 		task, prime, beam = shuttleengine.WorktreeTask, shuttleengine.WorktreePrime, shuttleengine.WorktreeBeam
 		registerTwo       = "lym claude account register 2"
@@ -134,8 +140,10 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 		// setting is the worktree's beam.account; empty tells the worktree no setting.
 		setting string
 		// held is the row the worktree holds before the launch; nil holds none.
-		held  *accountRow
-		usage map[string]usageRecord
+		held *accountRow
+		// others are the rows of other worktrees the account file holds, which the launch keeps.
+		others map[string]accountRow
+		usage  map[string]usageRecord
 		// withoutLogin lists the numbers whose account directory holds no login.
 		withoutLogin []int
 		// wantErr lists the texts the refusal holds, {dir2} standing for account 2's directory; empty means the launch resolves.
@@ -154,6 +162,14 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 			wantRow: accountRow{Value: "2", Letter: "B", Account: "2"},
 		},
 		{name: "ATaskWithNoRowAndAutoTakesTheAccountWithTheMostQuotaLeft", registered: registeredOneTwo, kind: task, setting: "auto", usage: map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)}, wantRow: accountRow{Value: "auto", Letter: "B", Account: "2"}},
+		{
+			name: "ATaskOnAutoPassesOverTheOrchsAccountPastItsReserve", registered: registeredOneTwo, kind: task, setting: "auto",
+			others: orchOnA, usage: orchsAccountPastReserve, wantRow: accountRow{Value: "auto", Letter: "B", Account: "2"},
+		},
+		{
+			name: "AnOrchOnAutoTakesItsAccountPastTheReserveAndMarksItsRow", registered: registeredOneTwo, kind: prime, setting: "auto",
+			others: orchOnA, usage: orchsAccountPastReserve, wantRow: accountRow{Value: "auto", Letter: "A", Account: "1", Orch: true},
+		},
 		{name: "ATaskToldNoSettingTakesAutoOnANumberedAccount", registered: registeredOneTwo, kind: task, wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"}},
 		{name: "TheLegacyDefaultSettingReadsAsAuto", registered: registeredOneTwo, kind: task, setting: "default", wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"}},
 		{
@@ -175,7 +191,7 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 		},
 		{
 			name: "ThePrimeIsNeverPinned", registered: registeredOneTwo, kind: prime, setting: "B",
-			held: &accountRow{Value: "A", Letter: "A", Account: "1", Pinned: true}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2"},
+			held: &accountRow{Value: "A", Letter: "A", Account: "1", Pinned: true}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2", Orch: true},
 		},
 		{
 			name: "ATaskRowOnADroppedNumberIsRefusedNamingTheWaysForward", registered: registeredOne, kind: task, setting: "B",
@@ -194,16 +210,16 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 		{name: "ASettingOfNoKnownFormIsRefused", registered: registeredOneTwo, kind: task, setting: "work", wantErr: []string{`"work"`}},
 		{
 			name: "ThePrimeRewritesAFixedRowToTheProjectsNewValue", registered: registeredOneTwo, kind: prime, setting: "B",
-			held: &accountRow{Value: "A", Letter: "A", Account: "1"}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2"},
+			held: &accountRow{Value: "A", Letter: "A", Account: "1"}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2", Orch: true},
 		},
 		{
 			name: "ThePrimePicksAnAutoRowsAccountAnewAtEveryLaunch", registered: registeredOneTwo, kind: prime, setting: "auto",
 			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, usage: map[string]usageRecord{"1": sevenDay(10), "2": sevenDay(60)},
-			wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"},
+			wantRow: accountRow{Value: "auto", Letter: "A", Account: "1", Orch: true},
 		},
 		{
 			name: "ThePrimeTakesANewPickForAnAutoRowOnADroppedNumber", registered: registeredOne, kind: prime, setting: "auto",
-			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"},
+			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, wantRow: accountRow{Value: "auto", Letter: "A", Account: "1", Orch: true},
 		},
 		{
 			name: "ThePrimeRefusesALetterOnAnUnregisteredNumberNamingTheSetting", registered: registeredOne, kind: prime, setting: "B",
@@ -211,11 +227,11 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 		},
 		{
 			name: "AnAutoRowOnARegisteredNumberWithNoLoginPicksAnAccountThatHoldsOne", registered: registeredOneTwo, kind: prime, setting: "auto",
-			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, withoutLogin: []int{2}, wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"},
+			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, withoutLogin: []int{2}, wantRow: accountRow{Value: "auto", Letter: "A", Account: "1", Orch: true},
 		},
 		{
 			name: "ABeamFollowsItsSettingAtEveryLaunch", registered: registeredOneTwo, kind: beam, setting: "B",
-			held: &accountRow{Value: "A", Letter: "A", Account: "1"}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2"},
+			held: &accountRow{Value: "A", Letter: "A", Account: "1"}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2", Orch: true},
 		},
 	}
 	for _, tt := range tests {
@@ -242,8 +258,11 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 				t.Fatalf("write the old account file: %v", err)
 			}
 			wantRows := map[string]accountRow{}
+			maps.Copy(wantRows, tt.others)
 			if tt.held != nil {
 				wantRows[name] = *tt.held
+			}
+			if len(wantRows) > 0 {
 				seedRows(t, accountDir, wantRows)
 			}
 			seedUsage(t, engine, tt.usage)

@@ -28,6 +28,7 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // The run then takes the first unblocked logged-in account of the pick's candidate order for a session of no known kind.
 // The candidates are the accounts the hub's letters map to, except the launched one.
 // The launched one is the recorded one, or the row's own account when none is recorded.
+// A task's run passes over an account kept for the hub's orchs, past their reserve, while another account admits it.
 // The pick's fallback is off.
 // It rewrites the run directory's record to that account, so a resume of the run stays on it.
 // It writes the row's pick record, its letter and account, with `auto` as its value and its pin kept.
@@ -88,10 +89,11 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 		return false, err
 	}
 	now := c.now()
-	order := orderCandidates(forecasts, activeLaunch{}, pacing, now)
+	holdsLogin := func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) }
+	order := holdOrchReserve(orderCandidates(forecasts, activeLaunch{}, pacing, now), c.orchReserveAccounts(file), excluded, pacing, holdsLogin)
 	chosen, ok := pickAccount(pickRequest{
 		candidates: order,
-		loggedIn:   func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
+		loggedIn:   holdsLogin,
 		exclude:    excluded,
 		now:        now,
 	})

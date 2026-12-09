@@ -140,6 +140,13 @@ and short of its limit the week weighs only in the order.
 A launch whose expected session time is known is also held to the seven-day limit to its end,
 as the paragraph on expected session time below describes.
 With pacing on, a seven-day window already at its limit does refuse, until its reset.
+With pacing on, an account the hub's orchs run on is also kept for them
+once its seven-day window is used past `claude.pacing.orch_reserve`, 85 % by default.
+Those accounts are the ones the rows of the prime and of each beam name, as each one's latest fresh launch on the machine wrote it.
+A task session's pick, its run's start, its launch's wait for room and its usage-limit switch then refuse such an account
+while another logged-in account admits the session, and take it when none does.
+An orch's own session is never held by the reserve,
+so task sessions cannot spend the orchs' account to its weekly limit while another account still has room.
 A window's forecast is its used percentage plus its burn times the time to its reset,
 counted up to `claude.pacing.horizon`, an hour by default.
 The short horizon front-loads each five-hour window:
@@ -222,6 +229,7 @@ when every candidate is blocked, the pick for an `auto` row takes the first of t
 Of the rest, an admitting account ranks first, then the higher weighted total of the factors, then the lower number.
 With pacing on, a refusing account whose seven-day window is at its limit ranks after the other refusing ones,
 whatever its total.
+An account the orch reserve refuses ranks first of the refusing ones.
 The factors:
 
 - `claude.pacing.weights.weekly_spend`: the weekly headroom the five-hour windows can still reach before the weekly reset, over the hours to it.
@@ -240,8 +248,9 @@ With pacing off every unblocked account admits and the account with the most roo
 ### Settings
 
 Every `claude.pacing` key is a machine key, set with `lym config claude --layer machine --set pacing.<key>=<value>`:
-`claude.pacing.enabled`, `claude.pacing.five_hour_target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
-`claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`, a weight per factor.
+`claude.pacing.enabled`, `claude.pacing.five_hour_target`, `claude.pacing.orch_reserve`, `claude.pacing.rate_span`,
+`claude.pacing.minimum_active_time`, `claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`,
+a weight per factor.
 A `claude.pacing.rate_span` over a day, the age past which samples are dropped, is refused at load.
 The retired `claude.pacing.target`, which held every window to one target, reads as absent,
 with a warning in the log and in the account overview naming the commands that remove it and set the five-hour target.
@@ -334,7 +343,9 @@ so a beam never launches its first orch on an account that refuses it.
   and it is none when nothing refuses or no known reset ends the refusal.
   An account no hub letter maps to shows by its number alone, such as `[2]`.
   In place of its admission it says that no session of the hub runs on it.
-  Its last line names the account a fresh `auto` session would take now, and why.
+  With pacing on, an account the hub's orchs run on names the orch reserve that keeps it for them.
+  Its last line names the account a fresh `auto` session would take now, and why;
+  in a task worktree that pick holds the orch reserve.
   `lym claude account show --explain` prints the latest picks on the machine, newest first:
   each candidate's factors, total, admission and whether it was chosen.
 - Every session lym launches, your own `lym claude login` and `lym claude run` sessions included, runs lym's status line.

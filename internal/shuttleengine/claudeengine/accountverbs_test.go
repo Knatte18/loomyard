@@ -429,6 +429,39 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		}
 	})
 
+	t.Run("TheOrchsAccountNamesItsReserveAndATaskSessionPassesItOver", func(t *testing.T) {
+		t.Parallel()
+
+		engine, accountDir := verbsEngine(t, "", task, now, registeredOneTwo...)
+		loginAccounts(t, engine.home, 1, 2)
+		seedRows(t, accountDir, map[string]accountRow{"prime": {Value: "A", Letter: "A", Account: "1", Orch: true}})
+		usageDir := machineDirOf(t, engine)
+		weeks := map[string]usageWindow{
+			"1": {UsedPercentage: 94, ResetsAt: now.Add(time.Hour).Unix()},
+			"2": {UsedPercentage: 90, ResetsAt: now.Add(100 * time.Hour).Unix()},
+		}
+		for id, week := range weeks {
+			if err := writeUsage(usageDir, id, usageRecord{Windows: map[string]usageWindow{"seven_day": week}}); err != nil {
+				t.Fatalf("seed the usage of account %s: %v", id, err)
+			}
+		}
+
+		got, err := engine.ShowAccounts()
+		if err != nil {
+			t.Fatalf("ShowAccounts() error: %v", err)
+		}
+		reserve := "\n  orch reserve: kept for the hub's orchs past 85% of its seven-day window, claude.pacing.orch_reserve; " +
+			"a task session takes it past that only when no other account admits one\n"
+		at := strings.Index(got, reserve)
+		if strings.Count(got, reserve) != 1 || at < strings.Index(got, "\nA [1] (") || at > strings.Index(got, "\nB [2] (") {
+			t.Errorf("ShowAccounts() =\n%s\nwant the orch reserve named once, under account A", got)
+		}
+		lines := strings.Split(got, "\n")
+		if want := "a fresh auto session gets B [2]: admits the session"; !strings.HasPrefix(lines[len(lines)-1], want) {
+			t.Errorf("ShowAccounts() last line = %q; want it to start %q", lines[len(lines)-1], want)
+		}
+	})
+
 	t.Run("AnAccountThatAdmitsNoSessionIsTakenWhenNoOtherHoldsALogin", func(t *testing.T) {
 		t.Parallel()
 

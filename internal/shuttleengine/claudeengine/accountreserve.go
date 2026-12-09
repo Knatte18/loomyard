@@ -71,6 +71,7 @@ func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReserv
 // admitAndReserve orders candidates for session over ledger, and the first that holds a login decides.
 // A non-zero expected is how long the session is expected to run,
 // and an account admits it only when its windows also have room for the session to that time's end.
+// An account kept for the hub's orchs, past their reserve, admits it only when no other logged-in account does.
 // When it admits, the session is reserved on it for the told worktree and the pick is recorded;
 // the returned ledger holds both, with the records past their age pruned.
 // The outcome names that account with its forecast, and the reason when it refuses; the ledger is then returned as it is.
@@ -86,8 +87,14 @@ func (c *Claude) admitAndReserve(ledger sessionLedger, candidates []numberedAcco
 	if expected > 0 {
 		order = fitOrder(order, forecasts, session, expected, pacing)
 	}
+	file, err := readAccountFile(c.worktree.AccountDir)
+	if err != nil {
+		return ledger, shuttleengine.AccountReservation{}, fmt.Errorf("read the Claude account file: %w", err)
+	}
+	holdsLogin := func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) }
+	order = holdOrchReserve(order, c.orchReserveAccounts(file), 0, pacing, holdsLogin)
 	// An account that admits ranks before every one that refuses, so the first with a login is the one to reserve on.
-	first := slices.IndexFunc(order, func(candidate pickCandidate) bool { return loggedIn(runtime.GOOS, candidate.account) })
+	first := slices.IndexFunc(order, func(candidate pickCandidate) bool { return holdsLogin(candidate.account) })
 	if first < 0 {
 		return ledger, shuttleengine.AccountReservation{}, noLogin()
 	}
