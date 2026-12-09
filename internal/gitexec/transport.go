@@ -134,17 +134,25 @@ func IsTransportFailure(err error) bool {
 	return namesMissingLocalPath(gitErr.Stderr, gitErr.Dir)
 }
 
-// subcommand returns the first argument after git's global options.
-// -c and -C each consume the argument that follows them, and any other argument starting with "-" is skipped.
+// subcommand returns the first argument after git's global options, empty when args holds none.
 func subcommand(args []string) string {
+	if at := subcommandAt(args); at >= 0 {
+		return args[at]
+	}
+	return ""
+}
+
+// subcommandAt returns the index of the first argument after git's global options, -1 when args holds none.
+// -c and -C each consume the argument that follows them, and any other argument starting with "-" is skipped.
+func subcommandAt(args []string) int {
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "-c" || a == "-C":
 			i++
 		case strings.HasPrefix(a, "-"):
 		default:
-			return a
+			return i
 		}
 	}
-	return ""
+	return -1
 }

@@ -264,6 +264,48 @@ func TestStart(t *testing.T) {
 	}
 }
 
+// TestStartMilestone covers that a start through the milestone seam marks a milestone and asks the target to push now,
+// and that a process with pushes off marks nothing.
+// It sets the environment, so it is not parallel.
+func TestStartMilestone(t *testing.T) {
+	tiergate.Require(t, 0)
+	tests := []struct {
+		name       string
+		skipPush   string
+		wantMarked bool
+	}{
+		{name: "MarksAMilestoneAndAsksTheTargetToPush", wantMarked: true},
+		{name: "MarksNothingWithPushesOff", skipPush: "1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("FABRIC_SKIP_GIT", "")
+			t.Setenv("FABRIC_SKIP_PUSH", tt.skipPush)
+			hub := t.TempDir()
+			target := BoardTarget(&lymcwd.Location{HubPath: hub, WorktreeName: "prime"})
+			before := time.Now()
+
+			// The pusher never spawns under go test, so the start's own result is no part of the check.
+			_, _ = StartMilestone(target)
+
+			milestone, err := pushledger.LastMilestone(hub)
+			if err != nil {
+				t.Fatalf("LastMilestone() = %v; want nil", err)
+			}
+			if marked := !milestone.IsZero() && !milestone.Before(before); marked != tt.wantMarked {
+				t.Errorf("LastMilestone() = %v, marked %v; want marked %v", milestone, marked, tt.wantMarked)
+			}
+			entry, found, err := pushledger.Read(hub, pushledger.BoardKey)
+			if err != nil {
+				t.Fatalf("Read() = %v; want nil", err)
+			}
+			if found != tt.wantMarked || entry.PushNow != tt.wantMarked {
+				t.Errorf("entry = %+v, found %v; want PushNow %v", entry, found, tt.wantMarked)
+			}
+		})
+	}
+}
+
 // seedEntry writes entry as the ledger's entry of key.
 func seedEntry(t *testing.T, hub string, key pushledger.Key, entry pushledger.Entry) {
 	t.Helper()

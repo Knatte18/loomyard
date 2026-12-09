@@ -12,6 +12,9 @@
 //
 // Beside the entries the ledger keeps the time the hub last had no owed target,
 // so an owed period counts from its first owed entry.
+// It also keeps the hub's last milestone.
+// A milestone is a point other machines need the hub's work at, such as a row's end, a stop, a landing or a board change.
+// Every target owed at a milestone pushes then.
 // A missing ledger directory reads as an empty ledger.
 //
 // The package is a leaf: it imports the state, lock and geometry-name packages and the standard library.

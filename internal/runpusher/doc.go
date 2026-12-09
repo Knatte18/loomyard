@@ -35,14 +35,21 @@
 // The spawn is detached and runs in the hub's Bolt directory.
 // It is registered under the hub's owner with the push role, so a run's teardown, cancel or hand-over never ends it.
 // RestartPusher is the one start a dobby tick and a resume share: a failed start is logged and never fails its caller.
+// StartMilestone marks a milestone of the hub for its target and asks that target to push at once.
+// It then starts the target's pusher as Start does.
+// A transition's commit calls it, so a row's end, a run's stop and a takeover are milestones.
 //
 // # Running
 //
 // Run is the pusher's body.
 // It takes the lock, then pushes until the target is level with origin, and releases the lock.
 // It pushes the target at most once per interval in force, one push attempt with no transport retry of its own.
-// Its attempts fall on the hub's push rounds, the wall clock's multiples of the base interval, a first attempt too,
-// so every due pusher of the hub pushes in the same round.
+// A records target pushes at the hub's milestones, not on a timer: one owed when a milestone is marked pushes then.
+// StartMilestone marks one.
+// So do the push-now attempts of the board, of the landing target and of a target holding a landing.
+// A records target that sees no milestone pushes once its work reaches the max age.
+// The age counts from when the target became owed or from its last attempt, and that attempt marks a milestone too.
+// Every owed pusher of the hub so wakes at the same milestone.
 // Each push joins its repository's push round, which sends every branch queued for one remote in one git push.
 // A detached pusher's start passes the verb's round-window flag,
 // and the verb then sets RoundWindow as the time a round waits for the other pushes to queue.
@@ -55,6 +62,7 @@
 // A parent target's landings are settled on such an attempt too, with no push of its branch.
 // The board's pause read is the pause gate's, so its pusher yields to a pause that covers the hub.
 // An owed push doubles the interval up to the ceiling, and a push that lands returns it to the base.
+// A network failure keeps the base: the machine's wait on the host, which gitexec keeps, paces the retry.
 // No owed push posts a notice.
 // Owed attempts that fail in a row with one cause are logged at Warn with it once they repeat, so a stuck retry shows.
 // A refused push, a hand-over, a holding pause and a guard stop end the pusher.
@@ -67,8 +75,9 @@
 // The push ledger holds each target's entry: when the push became owed, the last attempt and the interval in force.
 // It also holds the last failure of an attempt or of the pusher, and why no pusher pushes the target.
 // A pusher that serves the target clears that reason, a stop of the check only once an attempt passes the check.
-// A pusher started within the interval waits for the first round past it, so the timing holds across pusher processes.
-// The entry's push-now mark skips one wait, and a change to the ledger carrying it ends a wait early.
+// A pusher started within the interval waits it out, so the timing holds across pusher processes.
+// The entry's push-now mark skips one wait.
+// A ledger change carrying it ends a wait early, and so does a new milestone of the hub.
 // A level target's entry is removed unless it holds landings, held records, dropped landings or owed hand-overs.
 // A parent target is also ahead while it owes a hand-over or the reset past a dropped commit.
 // A landing target whose push left every landing standing waits on the push-now mark alone.

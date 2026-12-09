@@ -123,10 +123,16 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   `post --wait-reply`, `inject --wait`, `read --wait` and `hook-wait` wait on their connection;
   they reconnect from one second;
   the client's connect wait after a spawn also ends when the daemon it started exits, except a lost start race,
-- the pusher's interval wait in `internal/runpusher/run.go`:
-  it waits from `fabric.push_interval_s`, doubling to `fabric.push_ceiling_s` while the push stays owed,
-  each wait ends on the next push round, a multiple of `fabric.push_interval_s` on the wall clock, a first attempt's wait included,
-  and an `internal/fswatch` event on a push-now mark wakes it, never within a second of the wait's start,
+- the pusher's wait in `internal/runpusher/run.go`:
+  a records target waits for the hub's next milestone,
+  at most `fabric.push_max_age_min` from when its work became owed or from its last attempt, whichever is later,
+  and between attempts it waits from `fabric.push_interval_s`, doubling to `fabric.push_ceiling_s` while the push stays owed;
+  an `internal/fswatch` event on a push-now mark or on the hub's milestone wakes it, never within a second of the wait's start,
+- the machine's host wait in `internal/hostwait/hostwait.go`, run inside every remote git call of `internal/gitexec`:
+  it sleeps until the wait standing on the call's host ends and reads the record again after each sleep;
+  a process an agent blocks on ends it at the keep-warm cap of the caller's role,
+  and refuses the call at once when the standing wait would outlast that cap, so the work stays owed;
+  a detached pusher, the dobby and any other daemon install no cap and wait the host out in full,
 - the Go driver's network wait in `internal/sheddriver/drive.go`:
   it waits from 15 seconds, doubling to `fabric.push_ceiling_s` while the stop stays a network failure,
 - the Slack relay's loops:

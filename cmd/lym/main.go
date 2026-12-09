@@ -10,11 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/adoptcli"
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/battencli"
@@ -27,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/cliwire"
 	"github.com/Knatte18/loomyard/internal/configcli"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/fabriccli"
@@ -61,6 +65,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shortcutcli"
 	"github.com/Knatte18/loomyard/internal/shuttlecli"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/slackcli"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/stencilcli"
@@ -136,6 +141,42 @@ func detachedChild(cmd *cobra.Command) tendercli.DetachedChild {
 // It holds only a run's own process; an operator's verb passes.
 func installPauseGate(cmd *cobra.Command) {
 	tendercli.InstallNetworkGate(cmd.Context(), pauseSlugOverride(cmd), detachedChild(cmd), runCommand(cmd))
+}
+
+// installHostWaitLimit bounds how long this process waits out the machine's wait on a host by its role's keep-warm cap.
+// The calling agent blocks on the verb, so a wait past the cap is refused and the work stays owed.
+// A process with no strand installs none, and neither does an internal command or a detached child.
+// A daemon and a detached pusher are such commands, and they wait the host out in full.
+// The cap is resolved once, and only when a wait stands.
+// A worktree that does not resolve leaves the config layers out, so the cap is the resolver's fallback.
+func installHostWaitLimit(cmd *cobra.Command) {
+	strand := os.Getenv(agentname.StrandNameEnv)
+	if strand == "" || cmd.Annotations[clihelp.AudienceAnnotation] == clihelp.AudienceInternal || detachedChild(cmd) != (tendercli.DetachedChild{}) {
+		return
+	}
+	gitexec.SetHostWaitLimit(sync.OnceValue(func() time.Duration {
+		var dirs configengine.Dirs
+		location, err := resolveLocation(cmd)
+		if err != nil {
+			logger.Debug("lym: the host wait's cap is resolved without config layers, since the worktree does not resolve", "cause", err)
+		} else {
+			dirs = fabricengine.ConfigDirs(location)
+		}
+		answer := shuttleengines.KeepWarm(dirs, strand)
+		if answer.Fallback != nil {
+			logger.Debug("lym: the host wait takes the fallback keep-warm cap", "cap", answer.Cap, "cause", answer.Fallback)
+		}
+		return answer.Cap
+	}))
+}
+
+// resolveLocation resolves the worktree location of the executing command's working directory.
+func resolveLocation(cmd *cobra.Command) (*lymcwd.Location, error) {
+	cwd, err := lymcwd.CwdFrom(cmd.Context())
+	if err != nil {
+		return nil, err
+	}
+	return lymcwd.Resolve(cwd)
 }
 
 // runCommand reports whether the executing command is marked as a run's own process, which a pause holds.
@@ -283,6 +324,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 					logger.MintOrAdoptAndExport()
 					logger.Arm()
 					installPauseGate(cmd)
+					installHostWaitLimit(cmd)
 					// A push that the origin refuses reaches the prime orch as creel mail from FABRIC, whichever process pushed.
 					orchcli.InstallPushNotifier(cmd.Context())
 					// A reconcile that rewrites or flags a reinterpreted hub config value reaches the prime orch as creel mail from RECONCILE.

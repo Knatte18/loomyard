@@ -150,7 +150,8 @@ func commitRunRecords(deps commitStatusDeps, slug string) error {
 
 // battenCommitStatusDeps builds the commitStatusDeps that drive the fabric pair for location and runID.
 // Commit marks every records commit with the run's transition trailer and the code tip it was made at.
-// StartPush starts the pusher of location, the prime, and logs a failed start at warn.
+// StartPush marks a milestone of the hub for location, the prime, since a transition ends a row or stops the run.
+// It then starts the prime's pusher and logs a failed start at warn.
 // Push runs from the prime, so it covers only the prime's records side,
 // and a hand-over it triggers removes the local pair.
 // SetBoardStatus writes the hub board's entry runID names, a batten run's id being its task's slug.
@@ -171,7 +172,7 @@ func battenCommitStatusDeps(location *lymcwd.Location, runID string) commitStatu
 				logger.Warn("battencli: the pusher did not start; the next commit, tick or resume starts one", "slug", slug, "error", err)
 				return false
 			}
-			started, err := runpusher.Start(target)
+			started, err := runpusher.StartMilestone(target)
 			if err != nil {
 				logger.Warn("battencli: the pusher did not start; the next commit, tick or resume starts one", "slug", slug, "error", err)
 				return false

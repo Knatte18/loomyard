@@ -30,6 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/hostwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -124,11 +125,17 @@ type GitError struct {
 
 	// Stalled reports that the remote sent no answer within the stall bound on both attempts; Timeout is that bound.
 	Stalled bool
+
+	// HostWait reports that no git ran, since the machine's wait on the remote's host outlasts the caller's limit.
+	// Timeout is the wait still to run.
+	HostWait bool
 }
 
 // Error renders "git <args>: exit <code>" by default.
 // It renders "git <args>: timed out after <deadline>" when the deadline killed git.
 // For a stall it renders "git <args>: no answer from the remote within <stall bound>, twice".
+// A call refused for a host wait past the caller's limit ran no git.
+// It renders "git <args>: not run, the wait on its host runs another <wait>".
 // It appends ": <trimmed stderr>" only when the trimmed stderr is non-empty.
 // Each arg is rendered bare, except an empty arg or one containing a space, tab, or newline.
 // Those are %q-quoted, so the boundary between adjacent args stays legible.
@@ -141,6 +148,8 @@ func (e *GitError) Error() string {
 	command := strings.Join(rendered, " ")
 	msg := fmt.Sprintf("git %s: exit %d", command, e.ExitCode)
 	switch {
+	case e.HostWait:
+		msg = fmt.Sprintf("git %s: not run, the wait on its host runs another %s", command, e.Timeout)
 	case e.Stalled:
 		msg = fmt.Sprintf("git %s: no answer from the remote within %s, twice", command, e.Timeout)
 	case e.Timeout != 0:
@@ -245,7 +254,17 @@ func runCore(args []string, cwd, stdin string, extraEnv []string) (stdout, stder
 // a local one runs unbounded.
 // A remote subcommand killed for a stall runs once more, since it received nothing from the remote and so changed nothing there.
 // A git the host could not start for EAGAIN is started again as runSpawning says, before any of this judges the result.
-// A remote subcommand first waits while a pause covers the process, through the installed network gate, if any, and its bounds start only once it runs.
+// A remote subcommand to a network host first waits out the machine's wait on that host.
+// The wait ends at the limit SetHostWaitLimit installed.
+// A wait that would outlast the limit runs no git and returns a *GitError with exit code -1.
+// Its Timeout is the wait still to run.
+// The command's outcome starts, lengthens or clears the wait; a refusal to wait changes it not.
+// The command then waits while a pause covers the process, through the installed network gate, if any.
+// Its bounds start only once it runs.
+// The host wait comes first, so a call asleep in it is not yet marked in flight by the gate.
+// A call that a pause held drops its in-flight mark and reads the host wait again once the pause lifts.
+// It is marked again only after that read.
+// Every host wait of one call counts against the one limit.
 // Every child gets the process environment less GIT_DIR, GIT_WORK_TREE and GIT_OPTIONAL_LOCKS, with GIT_OPTIONAL_LOCKS=0 set, and extraEnv after all of it.
 func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline time.Duration) (stdout, stderr string, exitCode int, err error) {
 	if floorErr := CheckFloor(); floorErr != nil {
@@ -256,9 +275,40 @@ func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline
 		return stdout, stderr, exitCode, err
 	}
 
+	host := remoteHost(args, cwd)
+	var (
+		gate    hostwait.Gate
+		started time.Time
+		gated   bool
+		done    func()
+	)
 	// The hold comes before the bounds' timers, so a command held by a pause starts its bounds only when it runs.
-	_, done := pauserecord.Network(subcommand(args))
+	// A wait another process started while a pause held the call is read again, with the call's mark dropped,
+	// so no call sleeps in a host wait under the in-flight mark.
+	for waited := time.Duration(0); ; {
+		var outlasts *hostwait.OutlastsLimitError
+		gate, started, gated, waited, outlasts = awaitHost(host, waited)
+		if outlasts != nil {
+			return "", "", -1, hostWaitRefusal(args, cwd, outlasts)
+		}
+		var held time.Duration
+		held, done = pauserecord.Network(subcommand(args))
+		if held == 0 {
+			break
+		}
+		done()
+	}
 	defer done()
+	stdout, stderr, exitCode, err = runRemote(args, cwd, stdin, extraEnv, deadline)
+	if gated {
+		noteHostOutcome(gate, host, started, args, cwd, stderr, exitCode, err)
+	}
+	return stdout, stderr, exitCode, err
+}
+
+// runRemote runs the remote command args under deadline and the stall bound, once more after a first stall.
+// A second stall returns a *GitError whose Stalled is set.
+func runRemote(args []string, cwd, stdin string, extraEnv []string, deadline time.Duration) (stdout, stderr string, exitCode int, err error) {
 	stdout, stderr, exitCode, stalled, err := runSpawning(args, cwd, stdin, extraEnv, true, deadline)
 	if !stalled {
 		return stdout, stderr, exitCode, err

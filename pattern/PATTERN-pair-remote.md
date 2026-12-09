@@ -1,6 +1,7 @@
 # PATTERN-pair-remote
 
-Detached pushes of lym's branches: one background pusher per target, records before code, owed pushes retried quietly;
+Detached pushes of lym's branches: one background pusher per target, pushing on the hub's milestones, records before code,
+owed pushes retried quietly;
 a push whose result its caller reads stays synchronous;
 a pair's remote steps hold the slug's teardown lock;
 teardown only via `internal/pairteardown`.
@@ -23,12 +24,22 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
 - Every detached push spawn starts the pusher of its target, or leaves the commit to the one running.
   No spawn pushes in its own process.
   A start from an area session narrowed to one pair starts only that pair's pusher and the board's, and leaves every other target to the dobby's next tick.
+- The prime's and a pair's records push at the hub's milestones, not on a timer.
+  A transition's commit marks one, so a row's end, a run's stop and a takeover are milestones;
+  the pusher's attempts for the board and for the landing target, and for a target holding a landing, go out at once and mark one too.
+  Every records target owed when a milestone is marked pushes then.
+  Owed work that sees no milestone for `fabric.push_max_age_min` is pushed anyway, and that push marks a milestone.
 - A pusher pushes its target at most once per interval in force.
-  The interval starts at `fabric.push_interval_s`, doubles on a failed push up to `fabric.push_ceiling_s`,
+  The interval starts at `fabric.push_interval_s`, doubles on an owed push the remote answered up to `fabric.push_ceiling_s`,
   and returns to the start once a push lands.
-  The hub's push ledger (`internal/pushledger`) keeps it, so the timing holds across pusher processes.
+  A network failure keeps the start, since the machine's wait on the host paces the retry.
+  The hub's push ledger (`internal/pushledger`) keeps the timing and the last milestone, so they hold across pusher processes.
+- A git network call that fails to reach its host, as a reset connection, a timeout or an unreachable host,
+  makes every git network call on the machine to that host wait, in every hub.
+  `internal/gitexec` waits it out and records it through `internal/hostwait`, under the per-user state directory.
+  The wait starts at two minutes, doubles on each further network failure up to thirty, and a success clears it.
+  A loopback host and a local path cross no network and never wait.
 - Pushes are gathered per hub and per repository, so a busy hub opens few connections to origin.
-  A pusher's attempts, a first one too, fall on the hub's push rounds, the clock's multiples of `fabric.push_interval_s`.
   Every plain push joins its repository's push round in `internal/gitrepo`:
   one git push per remote carries every branch queued for it, and each push gets its own ref's outcome.
   A ref the remote refused in a push of several is pushed again alone, so it holds back no other.

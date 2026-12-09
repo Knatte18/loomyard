@@ -121,7 +121,8 @@ func TestPusherDeps(t *testing.T) {
 		if err := os.MkdirAll(configengine.ConfigDir(boltDir), 0o755); err != nil {
 			t.Fatalf("MkdirAll() = %v; want nil", err)
 		}
-		config := strings.NewReplacer("push_interval_s: 60", "push_interval_s: 7", "push_ceiling_s: 300", "push_ceiling_s: 70").
+		config := strings.NewReplacer("push_interval_s: 60", "push_interval_s: 7", "push_ceiling_s: 300", "push_ceiling_s: 70",
+			"push_max_age_min: 10", "push_max_age_min: 4").
 			Replace(fabricengine.ConfigTemplate())
 		if err := os.WriteFile(configengine.ConfigFile(boltDir, "fabric"), []byte(config), 0o644); err != nil {
 			t.Fatalf("WriteFile() = %v; want nil", err)
@@ -130,8 +131,8 @@ func TestPusherDeps(t *testing.T) {
 
 		timing := pusherDeps(location, runpusher.Target{Location: location}, stoppingPrePushCheck(), nil).Timing
 
-		if timing.Interval != 7*time.Second || timing.Ceiling != 70*time.Second {
-			t.Errorf("Timing = %+v; want the configured 7s interval and 70s ceiling", timing)
+		if timing.Interval != 7*time.Second || timing.Ceiling != 70*time.Second || timing.MaxAge != 4*time.Minute {
+			t.Errorf("Timing = %+v; want the configured 7s interval, 70s ceiling and 4m max age", timing)
 		}
 	})
 

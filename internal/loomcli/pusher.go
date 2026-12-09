@@ -50,9 +50,11 @@ A pair's pusher runs the pre-push check before each push, under a pause of its r
 Where origin cannot take a pair's branch, as one that diverged or that origin ended, the check pushes the tips
 of both the pair's branches to rescue branches on origin instead, pauses nothing and alarms the orch once per rescue branch.
 A rescue that fails alarms the orch once per divergence; one deferred by an unreachable origin or a held lock does not.
-It retries an owed push, a rescued one too, once per interval in force, quietly.
-Its pushes fall on the hub's push rounds, the multiples of the interval on the clock.
-With --round-window, which every start of a detached pusher passes, they wait a few seconds there
+A records target pushes at the hub's milestones, a row's end, a landing, a stop, a takeover or a board change,
+or once its owed work reaches its max age; the board and the landing target push at once.
+It retries an owed push, a rescued one too, once per interval in force, quietly;
+a network failure waits out the machine's wait on the host instead of a longer interval.
+With --round-window, which every start of a detached pusher passes, each push waits a few seconds at its repository's push round
 for the round's other pushes: one git push per repository carries every branch queued for it.
 It stops on a refused push, a hand-over, a Bolt hold of its run or another machine's ownership of it.
 A pause of the hub or of its run stops it not; only the board's pusher yields to a pause of the hub.

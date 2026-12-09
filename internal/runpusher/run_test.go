@@ -24,6 +24,8 @@ var (
 	errHandedOver = errors.New("run handed over")
 	errGuardStop  = errors.New("guard stop")
 	errReadFailed = errors.New("read failed")
+	// errNetwork is an owed push that never reached origin.
+	errNetwork = fmt.Errorf("%w: connection reset", errOwed)
 )
 
 // fakeStart is the time the fake clock starts at.
@@ -61,6 +63,8 @@ type runFake struct {
 	onWait func()
 	// waitOvershoot is how far past its duration each wait ends, as a real timer's does.
 	waitOvershoot time.Duration
+	// wokenEarly ends the current wait a second in, as a wake does; a row's onWait sets it.
+	wokenEarly bool
 	// pushTakes is how long each push advances the clock.
 	pushTakes time.Duration
 
@@ -134,15 +138,21 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 			f.pushErrs = f.pushErrs[1:]
 			return err
 		},
-		Parent:  f.parent,
-		Owed:    func(err error) bool { return errors.Is(err, errOwed) },
-		HubPath: f.hub,
-		Key:     f.targetKey(),
-		Now:     func() time.Time { return f.now },
+		Parent:         f.parent,
+		Owed:           func(err error) bool { return errors.Is(err, errOwed) },
+		NetworkFailure: func(err error) bool { return errors.Is(err, errNetwork) },
+		HubPath:        f.hub,
+		Key:            f.targetKey(),
+		Now:            func() time.Time { return f.now },
 		Wait: func(ctx context.Context, d time.Duration, _ <-chan struct{}) error {
 			f.waits = append(f.waits, d)
 			if f.onWait != nil {
 				f.onWait()
+			}
+			if f.wokenEarly {
+				f.wokenEarly = false
+				f.now = f.now.Add(time.Second)
+				return ctx.Err()
 			}
 			f.now = f.now.Add(d + f.waitOvershoot)
 			return ctx.Err()
@@ -167,7 +177,8 @@ func aheadTimes(n int) []bool {
 	return queue
 }
 
-// TestRun covers the pusher's pass: its lock, its stops, its pushes, the interval between them and the ledger entry.
+// TestRun covers the pusher's pass: its lock, its stops, its pushes, the timing of its attempts and the ledger entry.
+// Each row starts with a milestone of the hub at the fake clock's start, as a row's end marks one.
 func TestRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -213,8 +224,42 @@ func TestRun(t *testing.T) {
 			},
 		},
 		{
-			name: "ATipMovedDuringThePushWaitsTheDefaultInterval", wantPushes: 2, wantLocks: 1, wantWaits: seconds(60),
+			name: "ATipMovedDuringThePushWaitsForTheNextMilestoneOrTheMaxAge", wantPushes: 2, wantLocks: 1, wantWaits: seconds(600),
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.ahead = aheadTimes(2) },
+		},
+		{
+			name: "AMilestoneMarkedForAnotherTargetEndsTheWait", wantPushes: 1, wantLocks: 1, wantWaits: seconds(600),
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.now = f.now.Add(13 * time.Second)
+				other := runpusher.Target{Location: &lymcwd.Location{HubPath: f.hub, WorktreeName: "other"}, Slug: "other", Pair: true}
+				f.onWait = func() {
+					if err := runpusher.MarkMilestone(other, f.now); err != nil {
+						t.Errorf("MarkMilestone() = %v; want nil", err)
+					}
+					f.wokenEarly = true
+				}
+			},
+		},
+		{
+			name: "AnAttemptWithNoMilestoneSinceItsWorkBecameOwedWaitsTheMaxAgeAndMarksOne", wantPushes: 1, wantLocks: 1, wantWaits: seconds(600),
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.now = f.now.Add(13 * time.Second)
+			},
+			check: func(t *testing.T, f *runFake) {
+				want := fakeStart.Add(613 * time.Second)
+				if got, err := pushledger.LastMilestone(f.hub); err != nil || !got.Equal(want) {
+					t.Errorf("LastMilestone() = %v, %v; want the max age's mark at %v", got, err, want)
+				}
+			},
+		},
+		{
+			name: "ANetworkFailureRetriesAtTheBaseInterval", wantPushes: 2, wantLocks: 1, wantWaits: seconds(60),
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(2)
+				f.pushErrs = []error{errNetwork}
+			},
 		},
 		{
 			name: "ACommitWhileExitingWithTheLockFreeAgain", wantPushes: 2, wantLocks: 2,
@@ -273,7 +318,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "AHoldingPauseAfterALandedPushWhileStillAhead", pair: true, wantPushes: 1, wantGuardCalls: 1, wantLocks: 1,
-			wantWaits: seconds(60), wantDeclined: pauseHoldsReason,
+			wantWaits: seconds(600), wantDeclined: pauseHoldsReason,
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(2)
 				f.paused = []bool{false, false, true}
@@ -323,36 +368,30 @@ func TestRun(t *testing.T) {
 			check: entryKeptWith("", false, "read failed"),
 		},
 		{
-			name: "OwedFailuresDoubleTheIntervalUpToTheCeiling", wantPushes: 5, wantLocks: 1, wantWaits: seconds(60, 120, 240, 300),
+			name: "OwedFailuresDoubleTheIntervalUpToTheCeiling", wantPushes: 5, wantLocks: 1, wantWaits: seconds(600, 120, 240, 300),
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(5)
 				f.pushErrs = []error{nil, errOwed, errOwed, errOwed}
 			},
 		},
 		{
-			name: "ALandedPushReturnsTheIntervalToTheBase", wantPushes: 3, wantLocks: 1, wantWaits: seconds(120, 60),
+			name: "ALandedPushReturnsTheIntervalToTheBase", wantPushes: 4, wantLocks: 1, wantWaits: seconds(120, 600, 120),
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
-				f.ahead = aheadTimes(3)
-				f.pushErrs = []error{errOwed}
+				f.ahead = aheadTimes(4)
+				f.pushErrs = []error{errOwed, nil, errOwed}
 			},
 		},
 		{
-			name: "ASecondPusherWaitsForTheFirstRoundPastTheInterval", wantPushes: 1, wantLocks: 1, wantWaits: seconds(60),
+			name: "ASecondPusherWaitsOutTheIntervalSinceTheLastAttempt", wantPushes: 1, wantLocks: 1, wantWaits: seconds(40),
 			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(1)
 				f.seed(t, pushledger.Entry{FirstOwed: f.now.Add(-time.Minute), LastAttempt: f.now.Add(-20 * time.Second), IntervalS: 60})
 			},
 		},
 		{
-			name: "AFirstAttemptWaitsForTheNextRound", wantPushes: 1, wantLocks: 1, wantWaits: seconds(47),
-			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
-				f.ahead = aheadTimes(1)
-				f.now = f.now.Add(13 * time.Second)
-			},
-		},
-		{
-			// The wait ends a millisecond past the round, as a real timer's does; a defect that re-rounds from the clock waits on.
-			name: "AWaitEndingPastItsRoundStillEndsTheInterval", wantPushes: 1, wantLocks: 1, wantWaits: seconds(47),
+			// The wait ends a millisecond past its due time, as a real timer's does;
+			// a defect that recomputes it from the clock waits on.
+			name: "AWaitEndingPastItsDueTimeStillEndsIt", wantPushes: 1, wantLocks: 1, wantWaits: seconds(600),
 			setup: func(_ *testing.T, f *runFake, cancel context.CancelFunc) {
 				f.ahead = aheadTimes(1)
 				f.now = f.now.Add(13 * time.Second)
@@ -365,14 +404,14 @@ func TestRun(t *testing.T) {
 			},
 		},
 		{
-			name: "TheIntervalCountsFromTheRoundTheAttemptWaitedFor", wantPushes: 2, wantLocks: 1, wantWaits: seconds(55),
+			name: "TheMaxAgeCountsFromWhenTheAttemptFellDueNotFromThePushEnd", wantPushes: 2, wantLocks: 1, wantWaits: seconds(595),
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(2)
 				f.pushTakes = 5 * time.Second
 			},
 		},
 		{
-			name: "APushNowMarkSkipsOneWait", wantPushes: 2, wantLocks: 1, wantWaits: seconds(60),
+			name: "APushNowMarkSkipsOneWait", wantPushes: 2, wantLocks: 1, wantWaits: seconds(600),
 			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(2)
 				f.seed(t, pushledger.Entry{FirstOwed: f.now, LastAttempt: f.now, IntervalS: 60, PushNow: true})
@@ -468,6 +507,9 @@ func TestRun(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			f := &runFake{hub: t.TempDir(), now: fakeStart}
+			if err := pushledger.MarkMilestone(f.hub, fakeStart); err != nil {
+				t.Fatalf("MarkMilestone() = %v; want nil", err)
+			}
 			tt.setup(t, f, cancel)
 			target := runpusher.Target{Location: &lymcwd.Location{HubPath: f.hub, WorktreeName: "wt"}, Pair: tt.pair}
 

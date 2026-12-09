@@ -51,6 +51,13 @@ func IsPushOwed(err error) bool {
 	return fabriccore.IsPushOwed(errors.Is(err, ErrPushLockBusy), errors.Is(err, ErrTakeoverPassOwed), classes)
 }
 
+// IsPushNetworkFailure reports whether err is a push that never reached origin, as one to an unreachable host.
+func IsPushNetworkFailure(err error) bool {
+	return slices.ContainsFunc(pushFailuresOf(err), func(failed *PushFailedError) bool {
+		return failed.Record.Class == fabriclayout.PushFailureTransport
+	})
+}
+
 func pushFailuresOf(err error) []*PushFailedError {
 	if err == nil {
 		return nil

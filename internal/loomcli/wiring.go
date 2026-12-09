@@ -208,7 +208,7 @@ func removeSettledAmendment(amendmentPath, planRunDir string) error {
 // loomCommitStatusDeps builds a commitStatusDeps over location and runID, filling each field from fabric.
 // MergeActive reports the merge state, and Commit commits the run's status pathspec.
 // Every records commit carries the run's transition trailer and the code tip it was made at.
-// Commit is unguarded, and StartPush starts the pair's pusher, which runs the pre-push check before each push.
+// Commit is unguarded; StartPush marks a milestone for the pair, then starts its pusher, which checks before each push.
 func loomCommitStatusDeps(location *lymcwd.Location, runID string) commitStatusDeps {
 	return commitStatusDeps{
 		MergeActive: func() (bool, error) {
@@ -228,7 +228,7 @@ func loomCommitStatusDeps(location *lymcwd.Location, runID string) commitStatusD
 				logger.Warn("loomcli: the pusher did not start; the next commit, tick or resume starts one", "slug", slug, "error", err)
 				return false
 			}
-			started, err := runpusher.Start(target)
+			started, err := runpusher.StartMilestone(target)
 			if err != nil {
 				logger.Warn("loomcli: the pusher did not start; the next commit, tick or resume starts one", "slug", slug, "error", err)
 				return false

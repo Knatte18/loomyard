@@ -24,7 +24,7 @@
 // A removed origin directory, or one below an unmounted mount point, then reads as a refused connection does.
 // Bound: a mount point left as an empty directory reads as a refusal.
 // A local subcommand runs unbounded.
-// A remote subcommand first waits through the process's network gate while a pause is on.
+// A remote subcommand waits through the process's network gate while a pause is on, after any host wait.
 // That wait counts against no deadline.
 // The bounds are not configuration.
 //
@@ -36,6 +36,21 @@
 // A second stall returns a *GitError whose Stalled is set, which IsTransportFailure also reports.
 // Bound: a connection that stalls after the first answer is held by the low-speed limit and the deadline alone.
 // An operator's own GIT_TRACE_PACKET is overridden for a remote subcommand.
+//
+// # Host wait
+//
+// A remote subcommand to a network host waits out the machine's wait on that host before it passes a pause's gate.
+// A call asleep in the wait is therefore not marked in flight.
+// A call that a pause held drops its mark and reads the wait again once the pause lifts, before it is marked again.
+// Every wait of one call counts against the one limit.
+// SetHostWaitLimit bounds that wait for a process an agent blocks on:
+// a call whose wait would end past the bound runs no git and returns a *GitError that IsTransportFailure reads as owed.
+// A process that installs no limit waits the host out in full.
+// A failure to reach the host, as IsTransportFailure reads it, starts or lengthens that wait for the whole machine.
+// A success clears the wait, and a refusal from a host that answered leaves it as it stands.
+// The host is the one the command's repository argument names; a remote name is read as its configured URL.
+// A command that names no repository reaches origin's host.
+// A local path and a loopback host cross no network and never wait.
 //
 // # Environment
 //

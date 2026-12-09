@@ -71,6 +71,8 @@ A fact every hub on the machine shares lives once, outside every hub, so no hub 
   and the cached status lines, one per launch under `lymdirs.ClaudeStatusLineDirName`.
   An account's usage, its window readings and its usage-limit block, is the machine's:
   every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
+- The host wait directory `lymdirs.HostWaitDirName` holds one wait record per remote host.
+  A network failure against the host starts its wait, which every hub's git network calls to that host wait out.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
   Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
 - Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.

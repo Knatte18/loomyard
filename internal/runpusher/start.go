@@ -3,6 +3,7 @@
 package runpusher
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -84,6 +85,44 @@ func Start(t Target) (bool, error) {
 // It writes the target's ledger entry when it is ahead and not refused, and drops it when it is level and holds nothing.
 func StartIfAhead(t Target) (bool, error) {
 	return newStarter().start(t, true)
+}
+
+// MarkMilestone records a milestone of the hub of t at now and asks the pusher of t to push at once.
+// A milestone is a point other machines need the hub's work at, as a row's end, a run's stop or a takeover:
+// every records target of the hub owed by then pushes with t, the pushes of one repository in one round.
+func MarkMilestone(t Target, now time.Time) error {
+	key := ledgerKey(t)
+	err := pushledger.Update(t.Location.HubPath, key, now, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+		nameTarget(&entry, t, key)
+		entry.PushNow = true
+		return entry, true, nil
+	})
+	if err != nil {
+		return fmt.Errorf("runpusher: ask the pusher of %s to push now: %w", key, err)
+	}
+	if err := pushledger.MarkMilestone(t.Location.HubPath, now); err != nil {
+		return fmt.Errorf("runpusher: mark a milestone of the hub: %w", err)
+	}
+	return nil
+}
+
+// StartMilestone marks a milestone for t, as MarkMilestone does, and then starts its pusher, as Start does.
+// A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set marks nothing and starts none.
+// A failed mark is logged and the pusher is started all the same; a failed start's error carries the mark's error too.
+func StartMilestone(t Target) (bool, error) {
+	s := newStarter()
+	if s.skipped() {
+		return false, nil
+	}
+	markErr := MarkMilestone(t, time.Now())
+	if markErr != nil {
+		logger.Warn("runpusher: the milestone is not marked, so the pusher starts without one", "target", ledgerKey(t), "error", markErr)
+	}
+	started, startErr := s.start(t, false)
+	if startErr != nil {
+		return started, errors.Join(markErr, startErr)
+	}
+	return started, nil
 }
 
 // RestartPusher runs start once, as the dobby's tick and a resume do.

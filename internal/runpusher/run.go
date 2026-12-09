@@ -1,5 +1,5 @@
 // run.go is the pusher's body: it takes the worktree's pusher lock and pushes until the worktree is level with origin.
-// It pushes on the hub's push rounds, at most once per interval in force.
+// It pushes at the hub's milestones, or once owed work reaches its max age, at most once per interval in force.
 // It keeps that timing, and why a push stays owed, in the push ledger.
 
 package runpusher
@@ -23,6 +23,8 @@ const (
 	defaultInterval = time.Minute
 	// defaultCeiling is the longest wait before a retry when the timing names none.
 	defaultCeiling = 5 * time.Minute
+	// defaultMaxAge is how long owed work waits for a milestone when the timing names no max age.
+	defaultMaxAge = 10 * time.Minute
 	// markWakeFloor is the least time from a wait's start to an early wake.
 	markWakeFloor = time.Second
 	// owedRepeatsLogged is the count of owed attempts in a row failing with one cause from which each is logged.
@@ -30,7 +32,7 @@ const (
 )
 
 // RoundWindow is how long a pusher that opens a repository's push round waits for the round's other pushes to queue.
-// Every due pusher of the hub wakes at the same round, but each runs its reads and its pre-push check first,
+// Every owed pusher of the hub wakes at the same milestone, but each runs its reads and its pre-push check first,
 // so their pushes arrive spread over a few seconds.
 const RoundWindow = 5 * time.Second
 
@@ -120,7 +122,10 @@ type Deps struct {
 	WorktreeGone func() (bool, error)
 	// Owed reports whether a failed push is owed, so the pusher retries it.
 	Owed func(err error) bool
-	// Timing is the push interval and its ceiling; a zero value reads as one minute and five minutes.
+	// NetworkFailure reports whether a failed push never reached origin, so the machine's wait on its host paces the retry.
+	// Nil reads no failure as one.
+	NetworkFailure func(err error) bool
+	// Timing is the push interval, its ceiling and the max age; a zero value reads as one, five and ten minutes.
 	Timing fabricengine.PushTiming
 	// HubPath is the hub whose push ledger holds the target's entry.
 	HubPath string
@@ -128,7 +133,7 @@ type Deps struct {
 	Key pushledger.Key
 	// Now reads the clock the intervals are measured on.
 	Now func() time.Time
-	// Wait waits d, returning early with nil when wake delivers or the target's entry asks for a push now.
+	// Wait waits d and returns early with nil when wake delivers, the entry asks for a push now or the hub marks a milestone.
 	// It returns ctx's error once ctx ends.
 	Wait func(ctx context.Context, d time.Duration, wake <-chan struct{}) error
 	// Parent holds the seams of the parent step, filled for a target runs land on.
@@ -163,13 +168,14 @@ func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
 			}
 			return reasonHandedOver, nil
 		},
-		WorktreeGone: func() (bool, error) { return worktreeGone(t.Location.WorktreePath()) },
-		Owed:         func(err error) bool { return errors.Is(err, errParentOwed) || fabricengine.IsPushOwed(err) },
-		Timing:       timing,
-		HubPath:      hubPath,
-		Key:          key,
-		Now:          time.Now,
-		Wait:         waitForPushNow(hubPath, key),
+		WorktreeGone:   func() (bool, error) { return worktreeGone(t.Location.WorktreePath()) },
+		Owed:           func(err error) bool { return errors.Is(err, errParentOwed) || fabricengine.IsPushOwed(err) },
+		NetworkFailure: fabricengine.IsPushNetworkFailure,
+		Timing:         timing,
+		HubPath:        hubPath,
+		Key:            key,
+		Now:            time.Now,
+		Wait:           waitForWake(hubPath, key),
 	}
 	switch {
 	case t.Pair:
@@ -186,18 +192,20 @@ func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
 	return deps
 }
 
-// waitForPushNow returns a wait that ends after d, or early once the entry of key carries the push-now mark.
+// waitForWake returns a wait that ends after d.
+// It ends early once the entry of key carries the push-now mark or the hub marks a milestone.
 // An early wake never comes within a second of the wait's start.
 // A ledger directory that cannot be watched leaves the wait on its timer.
-func waitForPushNow(hubPath string, key pushledger.Key) func(context.Context, time.Duration, <-chan struct{}) error {
+func waitForWake(hubPath string, key pushledger.Key) func(context.Context, time.Duration, <-chan struct{}) error {
 	return func(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
 		started := time.Now()
 		timer := time.NewTimer(d)
 		defer timer.Stop()
 
 		entryPath := pushledger.EntryPath(hubPath, key)
+		milestoneName := filepath.Base(pushledger.MilestonePath(hubPath))
 		var changes <-chan fswatch.Event
-		watcher, err := fswatch.Watch(filepath.Dir(entryPath), filepath.Base(entryPath))
+		watcher, err := fswatch.Watch(filepath.Dir(entryPath), filepath.Base(entryPath), milestoneName)
 		if err != nil {
 			logger.Warn("runpusher: could not watch the push ledger, waiting on the timer only", "target", key, "error", err)
 		} else {
@@ -221,12 +229,12 @@ func waitForPushNow(hubPath string, key pushledger.Key) func(context.Context, ti
 				return nil
 			case <-wake:
 				woken = true
-			case _, open := <-changes:
+			case event, open := <-changes:
 				if !open {
 					changes = nil
 					continue
 				}
-				woken = marked()
+				woken = event.Name == milestoneName || marked()
 			}
 		}
 
@@ -243,8 +251,8 @@ func waitForPushNow(hubPath string, key pushledger.Key) func(context.Context, ti
 
 // Run is the pusher of t: it pushes the worktree's commits to origin in order, and returns once it is level or must stop.
 // It takes the pusher lock and returns at once when another pusher holds it.
-// It pushes at most once per interval in force, measured from the last attempt the ledger holds,
-// and each attempt waits for the next push round of the hub, a first attempt too.
+// It pushes at most once per interval in force, measured from the last attempt the ledger holds.
+// A records target's attempt waits for a milestone of the hub, or for its work to reach the max age.
 // A target's entry that asks for a push now skips that wait.
 // Each push attempt reads the pause first, then runs the guard, reads the pause again and pushes.
 // A pause holding the push ends the pusher with nothing pushed.
@@ -252,6 +260,7 @@ func waitForPushNow(hubPath string, key pushledger.Key) func(context.Context, ti
 // A guard error wrapping ErrRescueOwed pushes nothing and is an owed attempt.
 // A failure deps.Owed does not read as owed returns, a refused push and a hand-over among them.
 // An owed push is retried quietly after an interval that doubles up to the ceiling.
+// A network failure is retried after the base interval.
 // Once a few attempts in a row fail with one cause, each further such attempt is logged at Warn with it.
 // Once level it releases the lock and reads again.
 // A commit made while it exits is pushed by it or by that commit's pusher.
@@ -389,7 +398,7 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why
 				return true, decline{reason: reason}, err
 			}
 		}
-		round, err := awaitInterval(ctx, t, deps)
+		attemptedAt, err := awaitDue(ctx, t, deps)
 		if err != nil {
 			return true, decline{}, err
 		}
@@ -410,7 +419,7 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why
 		case errors.As(pushErr, &stop):
 			return true, decline{}, stop.cause
 		}
-		if err := recordAttempt(t, deps, pushErr, round); err != nil {
+		if err := recordAttempt(t, deps, pushErr, attemptedAt); err != nil {
 			return false, decline{}, err
 		}
 		if pushErr != nil && !isOwed(deps, pushErr) {
@@ -483,47 +492,61 @@ func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
 	}
 }
 
-// awaitInterval waits for the push round of the target's next attempt.
-// That is the first round once the interval in force since the last attempt has passed.
-// A first attempt waits for the next round.
-// Rounds fall on the wall clock's multiples of the base interval,
-// so every pusher of the hub that is due pushes in the same round and its pushes share one push per repository.
-// An entry asking for a push now is cleared of the mark and waits no more.
-// It returns the round it waited for, and the zero time when a push-now mark ended the wait.
-// The round is fixed before the first wait and moves only when the entry's last attempt or interval changes,
-// so a wait that ends a moment past its round still ends the interval.
-func awaitInterval(ctx context.Context, t Target, deps Deps) (round time.Time, err error) {
-	entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
-	if err != nil {
-		return time.Time{}, err
-	}
-	basis := entry
-	round = nextRound(entry, deps)
+// awaitDue waits until the target's next attempt falls due, and returns the time it fell due at.
+// An entry asking for a push now is cleared of the mark and is due at once.
+// Such an attempt of the board, of the landing target or of a target holding a landing marks a milestone.
+// A landing is a milestone other machines need at once.
+// Otherwise nextDue decides, read again after each wait, since a wake means the entry or the hub's milestone changed.
+// An attempt nextDue marks a milestone for marks one at the time it falls due,
+// so every records target of the hub owed by then pushes with it.
+// The due time comes from the ledger alone, never from when a wait ended,
+// so a wait that ends a moment past it still ends the wait.
+func awaitDue(ctx context.Context, t Target, deps Deps) (time.Time, error) {
 	for {
-		if entry.PushNow {
-			return time.Time{}, updateEntry(t, deps, func(entry *pushledger.Entry) { entry.PushNow = false })
-		}
-		if !deps.Now().Before(round) {
-			return round, nil
-		}
-		if err := deps.Wait(ctx, round.Sub(deps.Now()), nil); err != nil {
-			return time.Time{}, err
-		}
-		entry, _, err = pushledger.Read(deps.HubPath, deps.Key)
+		entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
 		if err != nil {
 			return time.Time{}, err
 		}
-		if !entry.LastAttempt.Equal(basis.LastAttempt) || entry.IntervalS != basis.IntervalS {
-			basis = entry
-			round = nextRound(entry, deps)
+		now := deps.Now()
+		if entry.PushNow {
+			if err := updateEntry(t, deps, func(entry *pushledger.Entry) { entry.PushNow = false }); err != nil {
+				return time.Time{}, err
+			}
+			if deps.Key == pushledger.BoardKey || deps.Key == pushledger.LandingKey || len(entry.Landings) > 0 {
+				if err := pushledger.MarkMilestone(deps.HubPath, now); err != nil {
+					return time.Time{}, err
+				}
+			}
+			return now, nil
 		}
+		milestone, err := pushledger.LastMilestone(deps.HubPath)
+		if err != nil {
+			return time.Time{}, err
+		}
+		due, marks := nextDue(entry, milestone, deps)
+		if now.Before(due) {
+			if err := deps.Wait(ctx, due.Sub(now), nil); err != nil {
+				return time.Time{}, err
+			}
+			continue
+		}
+		if marks {
+			if err := pushledger.MarkMilestone(deps.HubPath, now); err != nil {
+				return time.Time{}, err
+			}
+		}
+		return now, nil
 	}
 }
 
-// nextRound returns the push round of the entry's next attempt.
-// That is the first round at or after the clock, and at or after the last attempt plus the interval in force.
-func nextRound(entry pushledger.Entry, deps Deps) time.Time {
-	due := deps.Now()
+// nextDue returns when the entry's next attempt falls due, and whether that attempt marks a milestone of the hub.
+// No attempt falls due before the last one plus the interval in force, and a retry of a failed attempt falls due then.
+// So does an attempt of the board or the landing target, which other machines need at once, and it marks a milestone.
+// A records target's attempt falls due at a milestone marked since it became owed and since its last attempt.
+// With none, it falls due once its work reaches the max age, counted from when it became owed or from its last attempt,
+// and it marks a milestone.
+func nextDue(entry pushledger.Entry, milestone time.Time, deps Deps) (due time.Time, marks bool) {
+	due = deps.Now()
 	if !entry.LastAttempt.IsZero() {
 		interval := baseInterval(deps)
 		if entry.IntervalS > 0 {
@@ -531,16 +554,15 @@ func nextRound(entry pushledger.Entry, deps Deps) time.Time {
 		}
 		due = later(due, entry.LastAttempt.Add(interval))
 	}
-	return roundAt(due, baseInterval(deps))
-}
-
-// roundAt returns the first push round at or after due: the first multiple of base on the wall clock.
-func roundAt(due time.Time, base time.Duration) time.Time {
-	round := due.Truncate(base)
-	if round.Before(due) {
-		round = round.Add(base)
+	switch {
+	case entry.LastFailure != "":
+		return due, false
+	case deps.Key == pushledger.BoardKey || deps.Key == pushledger.LandingKey:
+		return due, true
+	case !milestone.Before(entry.FirstOwed) && milestone.After(entry.LastAttempt):
+		return due, false
 	}
-	return round
+	return later(due, later(entry.FirstOwed, entry.LastAttempt).Add(maxAge(deps))), true
 }
 
 // later returns the later of a and b.
@@ -552,16 +574,12 @@ func later(a, b time.Time) time.Time {
 }
 
 // recordAttempt writes the time and failure of a push attempt into the target's entry, with the interval its result sets.
-// The attempt's time is the push round it waited for, so the interval counts from that round and not from the push's end;
-// with no round, a push-now mark having ended the wait, it is the clock's time.
+// The attempt's time is when it fell due, so the interval counts from then and not from the push's end.
 // A landed push returns the interval to the base, clears the failure and forgets the rescue branches,
 // so a later divergence opens new ones.
-// An owed failure doubles the interval up to the ceiling.
-func recordAttempt(t Target, deps Deps, pushErr error, round time.Time) error {
-	attemptedAt := round
-	if attemptedAt.IsZero() {
-		attemptedAt = deps.Now()
-	}
+// A network failure keeps the base interval, since the machine's wait on the host paces the retry.
+// Any other owed failure doubles the interval up to the ceiling.
+func recordAttempt(t Target, deps Deps, pushErr error, attemptedAt time.Time) error {
 	return updateEntry(t, deps, func(entry *pushledger.Entry) {
 		entry.LastAttempt = attemptedAt
 		entry.LastFailure = ""
@@ -569,6 +587,9 @@ func recordAttempt(t Target, deps Deps, pushErr error, round time.Time) error {
 		case pushErr == nil:
 			entry.IntervalS = int(baseInterval(deps) / time.Second)
 			entry.Rescues = nil
+		case isOwed(deps, pushErr) && deps.NetworkFailure != nil && deps.NetworkFailure(pushErr):
+			entry.IntervalS = int(baseInterval(deps) / time.Second)
+			entry.LastFailure = pushErr.Error()
 		case isOwed(deps, pushErr):
 			current := max(time.Duration(entry.IntervalS)*time.Second, baseInterval(deps))
 			entry.IntervalS = int(min(current*2, ceilingInterval(deps)) / time.Second)
@@ -639,6 +660,13 @@ func ceilingInterval(deps Deps) time.Duration {
 		return deps.Timing.Ceiling
 	}
 	return defaultCeiling
+}
+
+func maxAge(deps Deps) time.Duration {
+	if deps.Timing.MaxAge > 0 {
+		return deps.Timing.MaxAge
+	}
+	return defaultMaxAge
 }
 
 // workRemains reports whether the worktree still has a push to make.

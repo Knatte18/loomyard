@@ -1,4 +1,4 @@
-// ledger_test.go pins the ledger over a temp hub: its writes, the clear time and the reads over landings.
+// ledger_test.go pins the ledger over a temp hub: its writes, the clear time, the milestone and the reads over landings.
 
 package pushledger_test
 
@@ -56,6 +56,14 @@ func TestUpdate_WritesAndRemovesTheEntry(t *testing.T) {
 	got, found, err := pushledger.Read(hub, key)
 	if err != nil || !found || got.Slug != "task" || got.IntervalS != 60 || !got.FirstOwed.Equal(epoch) {
 		t.Errorf("Read() = %+v, %t, %v; want the written entry", got, found, err)
+	}
+	for _, at := range []time.Time{epoch.Add(2 * time.Minute), epoch.Add(time.Minute)} {
+		if err := pushledger.MarkMilestone(hub, at); err != nil {
+			t.Fatalf("MarkMilestone(%v) = %v; want nil", at, err)
+		}
+	}
+	if milestone, err := pushledger.LastMilestone(hub); err != nil || !milestone.Equal(epoch.Add(2*time.Minute)) {
+		t.Errorf("LastMilestone() = %v, %v; want the later mark, %v", milestone, err, epoch.Add(2*time.Minute))
 	}
 	listed, err := pushledger.List(hub)
 	if err != nil || len(listed) != 1 || listed["task-records"].Slug != "task" {
@@ -197,4 +205,7 @@ func TestEmptyHub_ReadsAsAnEmptyLedger(t *testing.T) {
 		t.Errorf("HeldRecordsCommit() held %t, error %v; want nothing", held, err)
 	}
 	requireClear(t, hub, time.Time{})
+	if milestone, err := pushledger.LastMilestone(hub); err != nil || !milestone.IsZero() {
+		t.Errorf("LastMilestone() = %v, %v; want none", milestone, err)
+	}
 }

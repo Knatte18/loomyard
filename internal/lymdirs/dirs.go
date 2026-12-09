@@ -194,6 +194,12 @@ const ClaudeSamplesDirName = "samples"
 // It sits under the machine-wide Claude account directory.
 const ClaudeStatusLineDirName = "statusline"
 
+// HostWaitDirName is the machine-wide directory of host waits under the per-user lym state directory.
+// It holds one wait record per remote host, which a network failure against the host starts.
+// Every git network call of the machine to that host waits it out.
+// It holds the records' locks too.
+const HostWaitDirName = "host-wait"
+
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
 // It holds the ask record and the parent orch's report for each answered ask.
 const ParentReviewDirName = "parent-review"

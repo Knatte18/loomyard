@@ -21,11 +21,15 @@ const SecretPathsKey = "secret_paths"
 // PushIntervalKey is fabric.yaml's key holding the seconds between two pushes of one branch.
 const PushIntervalKey = "push_interval_s"
 
-// PushCeilingKey is fabric.yaml's key holding the most seconds a retry of a failed push or network call waits.
+// PushCeilingKey is fabric.yaml's key holding the most seconds the interval of a refused or otherwise owed push grows to.
+// It is also the longest a driven run waits before it re-steps a network failure.
 const PushCeilingKey = "push_ceiling_s"
 
 // PushNoticeAfterKey is fabric.yaml's key holding the minutes a push stays owed before a notice reports it.
 const PushNoticeAfterKey = "push_notice_after_min"
+
+// PushMaxAgeKey is fabric.yaml's key holding the minutes owed work waits for a milestone before it is pushed anyway.
+const PushMaxAgeKey = "push_max_age_min"
 
 // ArchiveTagRetentionKey is fabric.yaml's key holding the days a local archive tag is kept.
 const ArchiveTagRetentionKey = "archive_tag_retention_days"
@@ -39,6 +43,7 @@ type Config struct {
 	PushIntervalS           int    `yaml:"push_interval_s"`
 	PushCeilingS            int    `yaml:"push_ceiling_s"`
 	PushNoticeAfterMin      int    `yaml:"push_notice_after_min"`
+	PushMaxAgeMin           int    `yaml:"push_max_age_min"`
 	ArchiveTagRetentionDays int    `yaml:"archive_tag_retention_days"`
 }
 
@@ -54,12 +59,15 @@ func (c Config) ArchiveTagRetention() time.Duration {
 
 // PushTiming is how often lym pushes and retries.
 type PushTiming struct {
-	// Interval is the time between two pushes of one branch while pushing works.
+	// Interval is the least time between two pushes of one branch.
 	Interval time.Duration
-	// Ceiling is the longest wait before a retry, never shorter than Interval.
+	// Ceiling is the most the interval of a refused or otherwise owed push grows to, never shorter than Interval.
+	// It is also the longest a driven run waits before it re-steps a network failure.
 	Ceiling time.Duration
 	// NoticeAfter is how long a push stays owed before a notice reports it.
 	NoticeAfter time.Duration
+	// MaxAge is how long owed work waits for a milestone of its hub before it is pushed anyway.
+	MaxAge time.Duration
 }
 
 // PushTiming returns the configured push timing, with no value below one second and Ceiling at least Interval.
@@ -78,6 +86,7 @@ func (c Config) PushTiming() (PushTiming, []string) {
 		Interval:    floored(PushIntervalKey, c.PushIntervalS, time.Second),
 		Ceiling:     floored(PushCeilingKey, c.PushCeilingS, time.Second),
 		NoticeAfter: floored(PushNoticeAfterKey, c.PushNoticeAfterMin, time.Minute),
+		MaxAge:      floored(PushMaxAgeKey, c.PushMaxAgeMin, time.Minute),
 	}
 	if timing.Ceiling < timing.Interval {
 		warnings = append(warnings, fmt.Sprintf("%s is %s, below %s; using %s",
@@ -136,6 +145,7 @@ func ConfigSpec() configengine.Spec {
 			PushIntervalKey:        configengine.CategoryMachine,
 			PushCeilingKey:         configengine.CategoryMachine,
 			PushNoticeAfterKey:     configengine.CategoryMachine,
+			PushMaxAgeKey:          configengine.CategoryMachine,
 			ArchiveTagRetentionKey: configengine.CategoryMachine,
 		},
 	}

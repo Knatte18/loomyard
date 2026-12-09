@@ -1,4 +1,4 @@
-// ledger.go reads and writes the ledger's entries and the hub's clear time.
+// ledger.go reads and writes the ledger's entries, the hub's clear time and its last milestone.
 
 package pushledger
 
@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	ledgerLockName = "ledger.lock"
-	clearFileName  = "clear.json"
-	entrySuffix    = ".json"
-	lockSuffix     = ".lock"
+	ledgerLockName    = "ledger.lock"
+	clearFileName     = "clear.json"
+	milestoneFileName = "milestone.json"
+	entrySuffix       = ".json"
+	lockSuffix        = ".lock"
 )
 
 // Key names one push target of a hub.
@@ -95,8 +96,8 @@ type Landing struct {
 	At time.Time `json:"at"`
 }
 
-// clearRecord is the hub file holding the time the hub last had no owed target.
-type clearRecord struct {
+// timeRecord is a hub file holding one time: when the hub last had no owed target, or its last milestone.
+type timeRecord struct {
 	At time.Time `json:"at"`
 }
 
@@ -163,7 +164,7 @@ func Update(hubPath string, key Key, now time.Time, mutate func(cur Entry, found
 		return nil
 	}
 	clearPath := filepath.Join(dir, clearFileName)
-	if err := state.WriteJSON(clearPath, clearPath+lockSuffix, clearRecord{At: now}); err != nil {
+	if err := state.WriteJSON(clearPath, clearPath+lockSuffix, timeRecord{At: now}); err != nil {
 		return fmt.Errorf("write the push ledger's clear time: %w", err)
 	}
 	return nil
@@ -202,7 +203,7 @@ func readEntries(hubPath string) (map[Key]Entry, error) {
 	entries := map[Key]Entry{}
 	for _, file := range files {
 		name, isEntry := strings.CutSuffix(file.Name(), entrySuffix)
-		if !isEntry || file.Name() == clearFileName {
+		if !isEntry || file.Name() == clearFileName || file.Name() == milestoneFileName {
 			continue
 		}
 		unescaped, err := url.PathUnescape(name)
@@ -223,9 +224,48 @@ func readEntries(hubPath string) (map[Key]Entry, error) {
 // LastClear returns when the hub last had no owed target, zero when no time was written.
 func LastClear(hubPath string) (time.Time, error) {
 	path := filepath.Join(ledgerDir(hubPath), clearFileName)
-	record, _, err := state.ReadJSON[clearRecord](path, path+lockSuffix)
+	record, _, err := state.ReadJSON[timeRecord](path, path+lockSuffix)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("read the push ledger's clear time: %w", err)
+	}
+	return record.At, nil
+}
+
+// MilestonePath returns the file holding the hub's last milestone, which a waiting pusher watches.
+func MilestonePath(hubPath string) string {
+	return filepath.Join(ledgerDir(hubPath), milestoneFileName)
+}
+
+// MarkMilestone records at as the hub's last milestone, a point at which every owed target of the hub pushes.
+// A time at or before the recorded one leaves the record as it is, so the milestone only moves forward.
+func MarkMilestone(hubPath string, at time.Time) error {
+	dir := ledgerDir(hubPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create the push ledger: %w", err)
+	}
+	held, err := lock.AcquireWriteLock(filepath.Join(dir, ledgerLockName))
+	if err != nil {
+		return fmt.Errorf("lock the push ledger: %w", err)
+	}
+	defer held.Release()
+
+	last, err := LastMilestone(hubPath)
+	if err != nil || !at.After(last) {
+		return err
+	}
+	path := MilestonePath(hubPath)
+	if err := state.WriteJSON(path, path+lockSuffix, timeRecord{At: at}); err != nil {
+		return fmt.Errorf("write the push ledger's milestone: %w", err)
+	}
+	return nil
+}
+
+// LastMilestone returns the hub's last milestone, zero when none was marked.
+func LastMilestone(hubPath string) (time.Time, error) {
+	path := MilestonePath(hubPath)
+	record, _, err := state.ReadJSON[timeRecord](path, path+lockSuffix)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read the push ledger's milestone: %w", err)
 	}
 	return record.At, nil
 }

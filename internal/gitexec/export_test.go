@@ -1,6 +1,7 @@
 // export_test.go lets package gitexec_test shorten the remote deadline and the stall bound.
 // It runs the stall check and the remote deadline on their own signal and starts the production stall timer and deadline.
 // It injects a git version line and makes a git start fail.
+// It also reads the host a command reaches, notes an outcome of a command on a host and swaps the machine's host gate.
 
 package gitexec
 
@@ -10,7 +11,29 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/hostwait"
 )
+
+// RemoteHostForTest returns the host the remote command args reaches when run in cwd.
+func RemoteHostForTest(args []string, cwd string) string {
+	return remoteHost(args, cwd)
+}
+
+// NoteHostOutcomeForTest records on gate the outcome of the remote command args: its exit code and its stderr.
+func NoteHostOutcomeForTest(gate hostwait.Gate, host string, started time.Time, args []string, stderr string, exitCode int) {
+	noteHostOutcome(gate, host, started, args, "", stderr, exitCode, nil)
+}
+
+// SetHostGateForTest makes every remote call of the process use gate for its host waits until the test ends.
+// It changes process-global state, so the calling test must not be parallel.
+func SetHostGateForTest(t *testing.T, gate hostwait.Gate) {
+	t.Helper()
+
+	previous := machineHostGate
+	machineHostGate = func() (hostwait.Gate, error) { return gate, nil }
+	t.Cleanup(func() { machineHostGate = previous })
+}
 
 // defaultStallTimer keeps the production stall timer reachable while a test replaces it.
 var defaultStallTimer = startStallTimer
