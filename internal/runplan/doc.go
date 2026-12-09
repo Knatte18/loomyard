@@ -9,6 +9,7 @@
 // A record also carries when the batch last turned terminal.
 // It carries each wait on the run's parent too.
 // A wait opens when the batch is recorded waiting and closes when the batch resumes or ends.
+// ParseState decodes the run-plan part of an implementer's state file for a reader outside the implementer.
 // Progress reads the state into one entry per batch with its cards, phase and times.
 // A display of how far a run has come uses it.
 //

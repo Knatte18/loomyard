@@ -16,8 +16,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // The kinds of wait a run's time is counted under, listed in the order an overlap is credited to them.
@@ -28,6 +31,8 @@ const (
 	WaitEscalation = "escalation"
 	// WaitHalt is a child blocked or failed, or a batten row blocked.
 	WaitHalt = "halt"
+	// WaitBatch is a stretch an implementer's batch was recorded waiting on the run's parent.
+	WaitBatch = "batch_waiting"
 	// WaitLandingBatch is Finalize's wait, with no lock held, for other runs to join its landing batch.
 	WaitLandingBatch = landingwait.KindBatch
 	// WaitLockQueue is a stretch of Finalize's parent lock wait in which the lock was free but another run's turn came first.
@@ -47,7 +52,7 @@ const (
 var landingWaitKinds = []string{WaitLandingBatch, WaitLockQueue, WaitParentLock}
 
 // timingWaitKinds lists every wait kind in crediting order.
-var timingWaitKinds = append([]string{WaitParentReview, WaitEscalation, WaitHalt}, landingWaitKinds...)
+var timingWaitKinds = append([]string{WaitParentReview, WaitEscalation, WaitHalt, WaitBatch}, landingWaitKinds...)
 
 // waitInterval is a stretch of a run's time spent waiting, of one kind.
 type waitInterval struct {
@@ -116,9 +121,11 @@ func stampAfter(rows []timedRow, from, end time.Time) time.Time {
 	return end
 }
 
-// runWaits returns the run's waits:
-// its parent-review rounds, its child's changes into awaiting, blocked or failed, its batten-row halts,
-// and the landing waits its landing wait record holds, each under its own kind.
+// runWaits returns the run's waits, each under its own kind.
+// They are its parent-review rounds and its child's changes into awaiting, blocked or failed.
+// They are also its batten-row halts, the batch waits its implementers' state files hold,
+// and the landing waits its landing wait record holds.
+// A batch wait still open runs to end.
 // A change's or halt's wait runs from its entry to the next row of either history stamped after it,
 // and a wait with no such row runs to end.
 // A parent-review round with no verdict runs to end as well.
@@ -165,10 +172,69 @@ func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 		waits = append(waits, waitInterval{kind: kind, Interval: Interval{From: from, To: stampAfter(rows, from, end)}})
 	}
 
+	for _, wait := range row.batchWaits {
+		to := wait.To
+		if to.IsZero() {
+			to = end
+		}
+		waits = append(waits, waitInterval{kind: WaitBatch, Interval: Interval{From: wait.From, To: to}})
+	}
+
 	for _, wait := range row.landingWaits {
 		waits = append(waits, waitInterval{kind: wait.Kind, Interval: Interval{From: wait.From.UTC().Truncate(time.Second), To: wait.To.UTC().Truncate(time.Second)}})
 	}
 	return waits
+}
+
+// readBatchWaits reads the parent waits of every batch in the run's implementer state files at tip into row.batchWaits.
+// A state file the tree lacks adds nothing, so a run recorded before batches kept their waits counts none.
+// A state file that does not decode is a finding naming it and adds no wait.
+// A wait whose From or To is not an RFC 3339 time is a finding naming the file and the batch, and is left out.
+// A wait with no To stays open.
+func (row *RunRow) readBatchWaits(records Reader, tip gitrepo.TagRef) ([]Finding, error) {
+	var findings []Finding
+	for _, file := range []string{websterengine.StateRel(), weaverengine.StateRel()} {
+		data, err := records.FileAtRevision(tip.Commit, file)
+		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reportengine: read %s at %s: %w", file, tip.Name, err)
+		}
+		state, err := runplan.ParseState(data)
+		if err != nil {
+			findings = append(findings, Finding{Tag: tip.Name, File: file, Error: err.Error()})
+			continue
+		}
+		numbers := make([]int, 0, len(state.Batches))
+		for number := range state.Batches {
+			numbers = append(numbers, number)
+		}
+		slices.Sort(numbers)
+		for _, number := range numbers {
+			if state.Batches[number] == nil {
+				continue
+			}
+			for _, wait := range state.Batches[number].ParentWaits {
+				from, err := time.Parse(time.RFC3339, wait.From)
+				if err != nil {
+					findings = append(findings, Finding{Tag: tip.Name, File: file, Error: fmt.Sprintf("batch %d has a parent wait from %q, which is not an RFC 3339 time: left out", number, wait.From)})
+					continue
+				}
+				interval := Interval{From: from.UTC().Truncate(time.Second)}
+				if wait.To != "" {
+					to, err := time.Parse(time.RFC3339, wait.To)
+					if err != nil {
+						findings = append(findings, Finding{Tag: tip.Name, File: file, Error: fmt.Sprintf("batch %d has a parent wait to %q, which is not an RFC 3339 time: left out", number, wait.To)})
+						continue
+					}
+					interval.To = to.UTC().Truncate(time.Second)
+				}
+				row.batchWaits = append(row.batchWaits, interval)
+			}
+		}
+	}
+	return findings, nil
 }
 
 // readLandingWaits reads the run's landing wait record at tip into row.landingWaits.

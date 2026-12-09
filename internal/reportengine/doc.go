@@ -139,8 +139,11 @@
 // TimingOptions.Sleeps, clipped to the span, is the run's sleep and comes out of every interval,
 // so the phases plus the sleep sum to the span.
 //
-// A wait is time the run spent on someone else, of kind parent_review, escalation or halt,
-// or a landing wait of the run's landing wait record: landing_batch, lock_queue or parent_lock.
+// A wait is time the run spent on someone else, of kind parent_review, escalation or halt.
+// It may also be batch_waiting, an implementer batch recorded waiting on the run's parent.
+// That wait is read from the batch records of the implementer's state file.
+// A landing wait of the run's landing wait record: landing_batch, lock_queue or parent_lock.
+// A state file that does not decode is a finding and adds no batch wait.
 // A landing wait of a kind the report does not know, and a record that does not decode, is a finding.
 // Overlapping waits count once under the kind listed first, and a sleep inside a wait counts as sleep alone.
 // An open wait in a run in flight runs to the snapshot with no finding.

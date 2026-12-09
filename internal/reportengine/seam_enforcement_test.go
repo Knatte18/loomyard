@@ -34,6 +34,9 @@ var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/raddleparser",
 	"github.com/Knatte18/loomyard/internal/landingwait",
 	"github.com/Knatte18/loomyard/internal/planparser",
+	"github.com/Knatte18/loomyard/internal/runplan",
+	"github.com/Knatte18/loomyard/internal/websterengine",
+	"github.com/Knatte18/loomyard/internal/weaverengine",
 	"github.com/Knatte18/loomyard/internal/driftengine",
 	"gopkg.in/yaml.v3",
 }

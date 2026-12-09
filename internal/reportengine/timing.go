@@ -210,7 +210,11 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 			if err != nil {
 				return TimingReport{}, err
 			}
-			readFindings = append(settleFindings, waitFindings...)
+			batchFindings, err := rows[i].readBatchWaits(src.Records, tag)
+			if err != nil {
+				return TimingReport{}, err
+			}
+			readFindings = append(append(settleFindings, waitFindings...), batchFindings...)
 		}
 		run, findings := timeRun(rows[i], opts, src.SnapshotAt)
 		findings = append(readFindings, findings...)
@@ -338,6 +342,11 @@ func selectPairRuns(src Sources, opts TimingOptions, batten *battenIndex, findin
 			return nil, err
 		}
 		*findings = append(*findings, waitFindings...)
+		batchFindings, err := row.readBatchWaits(src.Records, tip)
+		if err != nil {
+			return nil, err
+		}
+		*findings = append(*findings, batchFindings...)
 		stopFindings, err := row.readStops(src.Records, tip)
 		if err != nil {
 			return nil, err

@@ -24,6 +24,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 func secondsAfter(base time.Time, seconds int) time.Time {
@@ -1000,6 +1002,33 @@ func TestComputeTiming(t *testing.T) {
 				garbled := runOf(t, got, "garbled")
 				wantWaits(t, garbled, nil)
 				wantFindings(t, got, [2]string{garbled.Tag, "decode the landing wait record"})
+			},
+		},
+		{
+			name: "a batch recorded waiting on the parent counts as batch_waiting out of active time, an open wait running to the span's close, and a state file that does not decode is a finding",
+			setup: func(w *world) {
+				start := at(10)
+				loom := []shedengine.HistoryEntry{
+					entryAt(loomshed.NamePreflight, secondsAfter(start, 600)),
+					entryAt(loomshed.NameDriftVerify, secondsAfter(start, 900)),
+					entryAt(loomshed.NameDriftRecheck, secondsAfter(start, 2500)),
+					entryAt(loomshed.NameFinalize, secondsAfter(start, 3000)),
+				}
+				state := `{"currentBatch":1,"batches":{"1":{"slug":"one","parentWaits":[` +
+					`{"from":"2026-01-05T10:16:40Z","to":"2026-01-05T10:26:40Z"},{"from":"2026-01-05T10:33:20Z"}]}}}`
+				landedRunWith(w, "waiting", "t1", 14, seedStartedAt(start), loom, map[string]string{websterengine.StateRel(): state})
+				landedRunWith(w, "undecoded", "t2", 14, seedStartedAt(start), loom, map[string]string{weaverengine.StateRel(): "{"})
+			},
+			check: func(t *testing.T, got TimingReport) {
+				waiting := runOf(t, got, "waiting")
+				// The closed wait runs 1000 to 1600 after the start, and the open one from 2000 to the span's close at 3000.
+				wantWaits(t, waiting, map[string]int64{WaitBatch: 600 + 1000})
+				if waiting.SpanSeconds != 3000 || waiting.ActiveSeconds != 1400 {
+					t.Errorf("span, active = %d, %d; want 3000, 1400", waiting.SpanSeconds, waiting.ActiveSeconds)
+				}
+				undecoded := runOf(t, got, "undecoded")
+				wantWaits(t, undecoded, nil)
+				wantFindings(t, got, [2]string{undecoded.Tag, "decode the run-plan state"})
 			},
 		},
 		{

@@ -38,6 +38,11 @@ func DirRel() string {
 	return path.Join(lymdirs.LymDirName, websterDirName)
 }
 
+// StateRel returns the state file's anchor-relative path, `_lym/webster/state.json`, always with forward slashes.
+func StateRel() string {
+	return path.Join(DirRel(), stateFileName)
+}
+
 // ReportsDir returns the path to the directory holding webster's per-batch report files.
 // The path is joined onto the told anchorRoot.
 // It lives under _lym so reports are fabric-synced.

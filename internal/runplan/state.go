@@ -7,6 +7,7 @@ package runplan
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -67,6 +68,16 @@ type State struct {
 	Partition []PartitionBatch `json:"partition,omitempty"`
 	// Batches holds every batch's persisted record, keyed by batch number.
 	Batches map[int]*BatchState `json:"batches"`
+}
+
+// ParseState decodes the run-plan part of an implementer's state file from its bytes.
+// It ignores every key it does not know, since the implementer's own keys sit beside the run-plan ones.
+func ParseState(data []byte) (State, error) {
+	var state State
+	if err := json.Unmarshal(data, &state); err != nil {
+		return State{}, fmt.Errorf("runplan: decode the run-plan state: %w", err)
+	}
+	return state, nil
 }
 
 // PartitionBatch is one recorded batch of a run's partition:
