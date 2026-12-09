@@ -494,6 +494,8 @@ and leaves the rest of the report as it was.
   Outcome: every hub worktree now denies the tools lym never uses (`72390eb38`); per-role tool drops were not adopted, since every agent keeps the same tool set (`e25dcf344`).
 - [usage-outside-runs-2026-11-18](tokens/usage-outside-runs-2026-11-18/report.md) — weekly Claude usage W45 to W47 of every session tokencount does not count, by kind and model, beside the run spend.
   Outcome: open; the listed `tokencount` changes have not been made, such as counting orch sessions from any worktree, other prime agents, and motif and raddle runs.
+- [spend-2026-12-02](tokens/spend-2026-12-02/report.md) — one week of Claude spend on every hub, by hub, row, role, model, effort and cache, the ten dearest sessions, fixed overhead, and the five largest savings.
+  Outcome: open; nothing has yet acted on the study.
 
 ### model-downgrade — cheaper models per role
 
