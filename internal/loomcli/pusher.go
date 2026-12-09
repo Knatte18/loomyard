@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -50,6 +51,9 @@ Where origin cannot take a pair's branch, as one that diverged or that origin en
 of both the pair's branches to rescue branches on origin instead, pauses nothing and alarms the orch once per rescue branch.
 A rescue that fails alarms the orch once per divergence; one deferred by an unreachable origin or a held lock does not.
 It retries an owed push, a rescued one too, once per interval in force, quietly.
+Its pushes fall on the hub's push rounds, the multiples of the interval on the clock.
+With --round-window, which every start of a detached pusher passes, they wait a few seconds there
+for the round's other pushes: one git push per repository carries every branch queued for it.
 It stops on a refused push, a hand-over, a Bolt hold of its run or another machine's ownership of it.
 A pause of the hub or of its run stops it not; only the board's pusher yields to a pause of the hub.
 When it leaves a push unpushed it prints why, and logs it.`,
@@ -65,6 +69,7 @@ When it leaves a push unpushed it prints why, and logs it.`,
 			board, _ := cmd.Flags().GetBool(fabriclayout.PusherBoardFlag)
 			landing, _ := cmd.Flags().GetBool(fabriclayout.PusherLandingFlag)
 			pushNow, _ := cmd.Flags().GetBool(fabriclayout.PusherPushNowFlag)
+			roundWindow, _ := cmd.Flags().GetBool(fabriclayout.PusherRoundWindowFlag)
 
 			var target runpusher.Target
 			var prime *lymcwd.Location
@@ -109,6 +114,10 @@ When it leaves a push unpushed it prints why, and logs it.`,
 				}
 			}
 			defer exemptPusherFromPauseGate(target.Kind)()
+			// The window is process-wide, so only a process that serves this pusher alone sets it.
+			if roundWindow {
+				gitrepo.SetPushRoundWindow(runpusher.RoundWindow)
+			}
 			declined, err := runpusher.Run(ctx, target, deps)
 			switch {
 			case err != nil:
@@ -124,6 +133,7 @@ When it leaves a push unpushed it prints why, and logs it.`,
 	cmd.Flags().Bool(fabriclayout.PusherBoardFlag, false, "push the board's branch")
 	cmd.Flags().Bool(fabriclayout.PusherLandingFlag, false, "serve the landing target of the prime's code branch")
 	cmd.Flags().Bool(fabriclayout.PusherPushNowFlag, false, "push without waiting out the interval")
+	cmd.Flags().Bool(fabriclayout.PusherRoundWindowFlag, false, "wait in each push round for the round's other pushes to queue")
 	_ = cmd.MarkFlagRequired(runpusher.WorktreeFlag)
 	return cmd
 }

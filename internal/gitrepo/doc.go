@@ -63,6 +63,14 @@
 //     Push methods transfer outside the lock and take it only to write the tracking ref or upstream afterwards.
 //     A caller that reads origin and then judges the tracking refs holds the lock across both.
 //     It passes the process's pause gate before taking the lock, so a pause never holds a lock others wait on.
+//   - A push goes out in the repository's push round.
+//     That covers a plain push, as Push, PushBranch, PushCommit and PushRebaseFree make,
+//     a tag push, a remote-branch delete, and a leased update or delete, whose lease its request carries.
+//     It queues its refspec in the common git dir and takes the round lock, passing the pause gate first.
+//     The lock's holder sends every refspec queued for one URL in one git push and answers each push its own outcome,
+//     so the pushes of every worktree and process of a repository share one connection per round.
+//     A ref the remote refused in a push of several is pushed again alone, so it fails no other ref.
+//     SetPushRoundWindow sets how long a process holding the lock waits for more pushes to queue; at zero it pushes at once.
 //   - UpdateRemoteBranchLeased and DeleteRemoteBranchLeased act only while the remote branch sits at the expected SHA;
 //     a moved branch is ErrLeaseRejected, distinct from any other push failure,
 //     and an update refused for want of authentication or permission matches ErrPushAuthRefused.

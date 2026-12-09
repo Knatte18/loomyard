@@ -1,5 +1,7 @@
 // push.go implements the push surface: pushes, remote-branch moves and deletions, and tracking-ref removal.
 // Each push sends to the remote's push URL outside the remote-refs lock.
+// Every push goes out in the repository's push round, with the other pushes queued for the same URL.
+// That covers a tag push, a remote-branch delete and a leased update.
 // Git writes no remote-tracking ref while the transfer runs.
 // Once the transfer succeeded, the push records the result in the tracking ref under the lock.
 // The tracking-ref drop runs wholly under the lock.
@@ -135,6 +137,7 @@ func (r *Repo) pushWithRebaseRetry(ns RefNamespace) error {
 }
 
 // pushPlainWithRetry runs the plain push through PushWithRetry.
+// Each attempt goes out in the repository's push round.
 // Every attempt and backoff runs outside the remote-refs lock.
 // Once an attempt succeeds, the pushed commit is recorded in the branch's tracking ref under the lock.
 // With both remote and branch empty, it pushes the checked-out branch to the default push remote.
@@ -162,8 +165,7 @@ func (r *Repo) pushPlainWithRetry(remote, source, branch string, ns RefNamespace
 		return err
 	}
 	err = PushWithRetry(func() error {
-		_, err := r.runChecked("push", dest.url, source+":"+ns.Branch(branch))
-		return err
+		return r.pushInRound(dest.url, source+":"+ns.Branch(branch), "")
 	}, branch, ns, PushBackoffDelays(), r.pushSleep)
 	if err != nil {
 		return err
@@ -204,9 +206,14 @@ func (r *Repo) PushCommit(remote, sha, branch string, ns RefNamespace) error {
 }
 
 // PushTag pushes the local tag to the named remote, under the origin ref name ns maps the tag to, in one attempt.
-// It never forces, takes no lock and writes no local ref.
+// The push goes out in the repository's push round.
+// It never forces, takes no remote-refs lock and writes no local ref.
 func (r *Repo) PushTag(remote, tag string, ns RefNamespace) error {
-	if _, err := r.runChecked("push", remote, "refs/tags/"+tag+":"+ns.Tag(tag)); err != nil {
+	dest, err := r.resolvePushDestination(remote, tag, ns)
+	if err != nil {
+		return fmt.Errorf("gitrepo: push tag %s to %s: %w", tag, remote, err)
+	}
+	if err := r.pushInRound(dest.url, "refs/tags/"+tag+":"+ns.Tag(tag), ""); err != nil {
 		return fmt.Errorf("gitrepo: push tag %s to %s: %w", tag, remote, err)
 	}
 	return nil
@@ -347,7 +354,7 @@ func (r *Repo) DeleteRemoteBranch(remote, branch string, ns RefNamespace) (delet
 	if !listsRef(listing, remoteRef) {
 		return false, nil
 	}
-	if _, err = r.runChecked("push", dest.url, "--delete", remoteRef); err != nil {
+	if err = r.pushInRound(dest.url, ":"+remoteRef, ""); err != nil {
 		return false, fmt.Errorf("gitrepo: git push --delete: %w", err)
 	}
 	r.recordLandedPush(dest, "", false)
@@ -385,7 +392,7 @@ func (r *Repo) DeleteRemoteBranchLeased(remote, branch, expectSHA string, ns Ref
 	}
 	remoteRef := ns.Branch(branch)
 	lease := "--force-with-lease=" + remoteRef + ":" + expectSHA
-	_, err = r.runChecked("push", lease, dest.url, "--delete", remoteRef)
+	err = r.pushInRound(dest.url, ":"+remoteRef, lease)
 	if err == nil {
 		r.recordLandedPush(dest, "", false)
 		return nil
@@ -419,7 +426,7 @@ func (r *Repo) UpdateRemoteBranchLeased(remote, branch, sha, expectSHA string, n
 	}
 	remoteRef := ns.Branch(branch)
 	lease := "--force-with-lease=" + remoteRef + ":" + expectSHA
-	_, err = r.runChecked("push", lease, dest.url, sha+":"+remoteRef)
+	err = r.pushInRound(dest.url, sha+":"+remoteRef, lease)
 	if err == nil {
 		r.recordLandedPush(dest, sha, false)
 		return nil

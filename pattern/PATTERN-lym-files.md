@@ -126,7 +126,8 @@ A lock file is machine-local, so it never sits beside a tracked file.
   A `_lym` file's lock path comes from `lock.TrackedFileLockPath`, mirroring the file's path.
   A Bolt file's lock path comes from `lock.TrackedLockPath`, by name.
   Neither is ever `path + ".lock"` or `".swaplock"`.
-- A push lock lives in the git dir.
+- A push lock lives in the git dir, and a push round's queued pushes and their outcomes live beside it
+  in the repository's common git dir, since every worktree and process of that repository shares the round.
 - No `*.lock` or `*.swaplock` ignore in `.git/info/exclude` or a `.gitignore` hides a stray lock.
   A stray lock therefore shows in `git status`.
 - A test refuses a lock path built beside a file under `_lym` or in a Bolt checkout.

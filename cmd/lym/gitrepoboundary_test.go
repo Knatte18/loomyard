@@ -39,15 +39,13 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"CherryPick",
 	"CherryPickAbort",
 	"pushWithRebaseRetry",
-	"pushPlainWithRetry",
+	"pushRequests",
 	"resolvePushDestination",
 	"recordPush",
 	"moveTrackingRef",
 	"HasUnpushed",
 	"HasUnpulled",
 	"DeleteRemoteBranch",
-	"DeleteRemoteBranchLeased",
-	"UpdateRemoteBranchLeased",
 	"DropRemoteTracking",
 	"CommitsNotIn",
 	"BlameLines",
@@ -143,7 +141,6 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"WriteCommitTreeAs",
 	"CommitPaths",
 	"MovePath",
-	"PushTag",
 }
 
 // gitrepoBoundaryMinScannedFiles is the vacuous-scan floor for this guard's single-directory walk of internal/gitrepo.

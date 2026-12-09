@@ -96,7 +96,7 @@ func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 			if rec.Role != runproc.RoleSync || rec.PID <= 0 {
 				t.Errorf("record = %+v; want role %q and a pid", rec, runproc.RoleSync)
 			}
-			wantArgs := []string{"loom", "pusher", "--worktree", board, "--board"}
+			wantArgs := []string{"loom", "pusher", "--worktree", board, "--board", "--round-window"}
 			if len(rec.Argv) == 0 || !slices.Equal(rec.Argv[1:], wantArgs) {
 				t.Errorf("record argv = %q; want %q after the binary", rec.Argv, wantArgs)
 			}

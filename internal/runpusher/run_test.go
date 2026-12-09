@@ -59,6 +59,10 @@ type runFake struct {
 	key pushledger.Key
 	// onWait runs at every wait before the clock advances, and lets a row cancel the context or mark the entry.
 	onWait func()
+	// waitOvershoot is how far past its duration each wait ends, as a real timer's does.
+	waitOvershoot time.Duration
+	// pushTakes is how long each push advances the clock.
+	pushTakes time.Duration
 
 	hub        string
 	now        time.Time
@@ -122,6 +126,7 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 		WorktreeGone: func() (bool, error) { return pop(&f.gone, false), nil },
 		Push: func() error {
 			f.pushes++
+			f.now = f.now.Add(f.pushTakes)
 			if len(f.pushErrs) == 0 {
 				return nil
 			}
@@ -139,7 +144,7 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 			if f.onWait != nil {
 				f.onWait()
 			}
-			f.now = f.now.Add(d)
+			f.now = f.now.Add(d + f.waitOvershoot)
 			return ctx.Err()
 		},
 	}
@@ -332,10 +337,38 @@ func TestRun(t *testing.T) {
 			},
 		},
 		{
-			name: "ASecondPusherWaitsOutTheRestOfTheInterval", wantPushes: 1, wantLocks: 1, wantWaits: seconds(40),
+			name: "ASecondPusherWaitsForTheFirstRoundPastTheInterval", wantPushes: 1, wantLocks: 1, wantWaits: seconds(60),
 			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
 				f.ahead = aheadTimes(1)
 				f.seed(t, pushledger.Entry{FirstOwed: f.now.Add(-time.Minute), LastAttempt: f.now.Add(-20 * time.Second), IntervalS: 60})
+			},
+		},
+		{
+			name: "AFirstAttemptWaitsForTheNextRound", wantPushes: 1, wantLocks: 1, wantWaits: seconds(47),
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.now = f.now.Add(13 * time.Second)
+			},
+		},
+		{
+			// The wait ends a millisecond past the round, as a real timer's does; a defect that re-rounds from the clock waits on.
+			name: "AWaitEndingPastItsRoundStillEndsTheInterval", wantPushes: 1, wantLocks: 1, wantWaits: seconds(47),
+			setup: func(_ *testing.T, f *runFake, cancel context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.now = f.now.Add(13 * time.Second)
+				f.waitOvershoot = time.Millisecond
+				f.onWait = func() {
+					if len(f.waits) > 3 {
+						cancel()
+					}
+				}
+			},
+		},
+		{
+			name: "TheIntervalCountsFromTheRoundTheAttemptWaitedFor", wantPushes: 2, wantLocks: 1, wantWaits: seconds(55),
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(2)
+				f.pushTakes = 5 * time.Second
 			},
 		},
 		{

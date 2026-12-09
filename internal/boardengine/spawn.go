@@ -48,7 +48,7 @@ func spawnSync(boardPath string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, fabriclayout.PusherCommand(fabriclayout.PusherFlags{Worktree: abs, Board: true})...)
+	cmd := exec.Command(exe, fabriclayout.PusherCommand(fabriclayout.PusherFlags{Worktree: abs, Board: true, RoundWindow: true})...)
 	cmd.Dir = abs
 	proc.Detach(cmd)
 	// Leave stdin/stdout/stderr nil so no handles are inherited from the parent.

@@ -223,10 +223,11 @@ func declineStart(ledger Deps, reason string) error {
 // It is registered under the hub's owner, so no run's teardown, cancel or hand-over reaches it.
 func pusherRequest(t Target) spawnRequest {
 	args := fabriclayout.PusherCommand(fabriclayout.PusherFlags{
-		Worktree: t.Location.WorktreePath(),
-		Slug:     t.Slug,
-		Board:    t.Kind == KindBoard,
-		Landing:  t.Kind == KindLanding,
+		Worktree:    t.Location.WorktreePath(),
+		Slug:        t.Slug,
+		Board:       t.Kind == KindBoard,
+		Landing:     t.Kind == KindLanding,
+		RoundWindow: true,
 	})
 	return spawnRequest{
 		Args:       args,

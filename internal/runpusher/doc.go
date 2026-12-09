@@ -41,6 +41,11 @@
 // Run is the pusher's body.
 // It takes the lock, then pushes until the target is level with origin, and releases the lock.
 // It pushes the target at most once per interval in force, one push attempt with no transport retry of its own.
+// Its attempts fall on the hub's push rounds, the wall clock's multiples of the base interval, a first attempt too,
+// so every due pusher of the hub pushes in the same round.
+// Each push joins its repository's push round, which sends every branch queued for one remote in one git push.
+// A detached pusher's start passes the verb's round-window flag,
+// and the verb then sets RoundWindow as the time a round waits for the other pushes to queue.
 // Each attempt reads the pause first, then runs the guard, reads the pause again and pushes.
 // A pair's pusher yields to a Bolt hold of its run alone, whose hand-over pushes the run's tips to origin.
 // It never yields to a pause of the hub or of its run.
@@ -62,7 +67,7 @@
 // The push ledger holds each target's entry: when the push became owed, the last attempt and the interval in force.
 // It also holds the last failure of an attempt or of the pusher, and why no pusher pushes the target.
 // A pusher that serves the target clears that reason, a stop of the check only once an attempt passes the check.
-// A pusher started within the interval waits out its rest, so the timing holds across pusher processes.
+// A pusher started within the interval waits for the first round past it, so the timing holds across pusher processes.
 // The entry's push-now mark skips one wait, and a change to the ledger carrying it ends a wait early.
 // A level target's entry is removed unless it holds landings, held records, dropped landings or owed hand-overs.
 // A parent target is also ahead while it owes a hand-over or the reset past a dropped commit.

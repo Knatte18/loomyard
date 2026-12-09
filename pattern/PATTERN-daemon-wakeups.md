@@ -125,6 +125,7 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   the client's connect wait after a spawn also ends when the daemon it started exits, except a lost start race,
 - the pusher's interval wait in `internal/runpusher/run.go`:
   it waits from `fabric.push_interval_s`, doubling to `fabric.push_ceiling_s` while the push stays owed,
+  each wait ends on the next push round, a multiple of `fabric.push_interval_s` on the wall clock, a first attempt's wait included,
   and an `internal/fswatch` event on a push-now mark wakes it, never within a second of the wait's start,
 - the Go driver's network wait in `internal/sheddriver/drive.go`:
   it waits from 15 seconds, doubling to `fabric.push_ceiling_s` while the stop stays a network failure,

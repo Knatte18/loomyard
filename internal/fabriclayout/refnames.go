@@ -156,6 +156,8 @@ const (
 	PusherLandingFlag = "landing"
 	// PusherPushNowFlag asks the target's pusher to push without waiting out the interval.
 	PusherPushNowFlag = "push-now"
+	// PusherRoundWindowFlag makes the pusher's process wait in each push round for the round's other pushes to queue.
+	PusherRoundWindowFlag = "round-window"
 )
 
 // PusherFlags are the values of the pusher verb's flags; a zero field leaves its flag out.
@@ -165,6 +167,8 @@ type PusherFlags struct {
 	Board    bool
 	Landing  bool
 	PushNow  bool
+	// RoundWindow is set by every detached pusher's start, whose pushes share the hub's push rounds.
+	RoundWindow bool
 }
 
 // PusherCommand returns the command line of the pusher verb for flags, without the binary.
@@ -184,6 +188,9 @@ func PusherCommand(flags PusherFlags) []string {
 	}
 	if flags.PushNow {
 		args = append(args, "--"+PusherPushNowFlag)
+	}
+	if flags.RoundWindow {
+		args = append(args, "--"+PusherRoundWindowFlag)
 	}
 	return args
 }

@@ -9,7 +9,7 @@ teardown only via `internal/pairteardown`.
 
 Rule: Pushing run records from Go: the records side first and the code branch only once it landed;
 a push refused after retry leaves a failed-push record and creel notice.
-A teardown's push of a weft branch it archives and deletes goes alone and only logs a refusal. (test)
+A teardown's push of a weft branch it archives and deletes goes with no code branch and only logs a refusal. (test)
 
 Go pushes a run's records side, and in a task pair the code branch goes after it.
 
@@ -27,6 +27,12 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   The interval starts at `fabric.push_interval_s`, doubles on a failed push up to `fabric.push_ceiling_s`,
   and returns to the start once a push lands.
   The hub's push ledger (`internal/pushledger`) keeps it, so the timing holds across pusher processes.
+- Pushes are gathered per hub and per repository, so a busy hub opens few connections to origin.
+  A pusher's attempts, a first one too, fall on the hub's push rounds, the clock's multiples of `fabric.push_interval_s`.
+  Every plain push joins its repository's push round in `internal/gitrepo`:
+  one git push per remote carries every branch queued for it, and each push gets its own ref's outcome.
+  A ref the remote refused in a push of several is pushed again alone, so it holds back no other.
+  A push made outside the pushers, as a landing's or a teardown's, joins the round open on its repository or starts one.
 - An owed push, on an unreachable origin or a held teardown lock, is retried in the pusher with no record and no notice.
   A refused push leaves its record and notice and stops the pusher until the record's way forward clears it.
 - Nothing stops a run's commits from reaching origin.
@@ -56,7 +62,7 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   and its push of the pair's records, whose owed record holds the run;
   the dobby's catch-up push, read before the run starts;
   and PR-Review's task-branch push, which GitHub needs before it opens or merges the pull request.
-- A teardown's archive step pushes the weft branch alone, with no code branch, before the archive tag naming its tip,
+- A teardown's archive step pushes the weft branch with no code branch, in its repository's push round, before the archive tag naming its tip,
   and a refusal of that push is logged only, since the removal archives and deletes the branch anyway.
 
 ### A refused push stays visible

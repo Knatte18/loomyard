@@ -1,5 +1,6 @@
 // run.go is the pusher's body: it takes the worktree's pusher lock and pushes until the worktree is level with origin.
-// It pushes at most once per interval in force and keeps that timing, and why a push stays owed, in the push ledger.
+// It pushes on the hub's push rounds, at most once per interval in force.
+// It keeps that timing, and why a push stays owed, in the push ledger.
 
 package runpusher
 
@@ -27,6 +28,11 @@ const (
 	// owedRepeatsLogged is the count of owed attempts in a row failing with one cause from which each is logged.
 	owedRepeatsLogged = 3
 )
+
+// RoundWindow is how long a pusher that opens a repository's push round waits for the round's other pushes to queue.
+// Every due pusher of the hub wakes at the same round, but each runs its reads and its pre-push check first,
+// so their pushes arrive spread over a few seconds.
+const RoundWindow = 5 * time.Second
 
 // The reasons a pusher or its start gives for leaving an owed push unpushed.
 const (
@@ -237,7 +243,8 @@ func waitForPushNow(hubPath string, key pushledger.Key) func(context.Context, ti
 
 // Run is the pusher of t: it pushes the worktree's commits to origin in order, and returns once it is level or must stop.
 // It takes the pusher lock and returns at once when another pusher holds it.
-// It pushes at most once per interval in force, measured from the last attempt the ledger holds.
+// It pushes at most once per interval in force, measured from the last attempt the ledger holds,
+// and each attempt waits for the next push round of the hub, a first attempt too.
 // A target's entry that asks for a push now skips that wait.
 // Each push attempt reads the pause first, then runs the guard, reads the pause again and pushes.
 // A pause holding the push ends the pusher with nothing pushed.
@@ -382,7 +389,8 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why
 				return true, decline{reason: reason}, err
 			}
 		}
-		if err := awaitInterval(ctx, t, deps); err != nil {
+		round, err := awaitInterval(ctx, t, deps)
+		if err != nil {
 			return true, decline{}, err
 		}
 		before, _, err := pushledger.Read(deps.HubPath, deps.Key)
@@ -402,7 +410,7 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why
 		case errors.As(pushErr, &stop):
 			return true, decline{}, stop.cause
 		}
-		if err := recordAttempt(t, deps, pushErr); err != nil {
+		if err := recordAttempt(t, deps, pushErr, round); err != nil {
 			return false, decline{}, err
 		}
 		if pushErr != nil && !isOwed(deps, pushErr) {
@@ -475,41 +483,87 @@ func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
 	}
 }
 
-// awaitInterval waits out what is left of the interval in force since the target's last attempt.
+// awaitInterval waits for the push round of the target's next attempt.
+// That is the first round once the interval in force since the last attempt has passed.
+// A first attempt waits for the next round.
+// Rounds fall on the wall clock's multiples of the base interval,
+// so every pusher of the hub that is due pushes in the same round and its pushes share one push per repository.
 // An entry asking for a push now is cleared of the mark and waits no more.
-func awaitInterval(ctx context.Context, t Target, deps Deps) error {
+// It returns the round it waited for, and the zero time when a push-now mark ended the wait.
+// The round is fixed before the first wait and moves only when the entry's last attempt or interval changes,
+// so a wait that ends a moment past its round still ends the interval.
+func awaitInterval(ctx context.Context, t Target, deps Deps) (round time.Time, err error) {
+	entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
+	if err != nil {
+		return time.Time{}, err
+	}
+	basis := entry
+	round = nextRound(entry, deps)
 	for {
-		entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
-		if err != nil {
-			return err
-		}
 		if entry.PushNow {
-			return updateEntry(t, deps, func(entry *pushledger.Entry) { entry.PushNow = false })
+			return time.Time{}, updateEntry(t, deps, func(entry *pushledger.Entry) { entry.PushNow = false })
 		}
-		if entry.LastAttempt.IsZero() {
-			return nil
+		if !deps.Now().Before(round) {
+			return round, nil
 		}
-		interval := baseInterval(deps)
-		if entry.IntervalS > 0 {
-			interval = time.Duration(entry.IntervalS) * time.Second
+		if err := deps.Wait(ctx, round.Sub(deps.Now()), nil); err != nil {
+			return time.Time{}, err
 		}
-		remaining := entry.LastAttempt.Add(interval).Sub(deps.Now())
-		if remaining <= 0 {
-			return nil
+		entry, _, err = pushledger.Read(deps.HubPath, deps.Key)
+		if err != nil {
+			return time.Time{}, err
 		}
-		if err := deps.Wait(ctx, remaining, nil); err != nil {
-			return err
+		if !entry.LastAttempt.Equal(basis.LastAttempt) || entry.IntervalS != basis.IntervalS {
+			basis = entry
+			round = nextRound(entry, deps)
 		}
 	}
 }
 
+// nextRound returns the push round of the entry's next attempt.
+// That is the first round at or after the clock, and at or after the last attempt plus the interval in force.
+func nextRound(entry pushledger.Entry, deps Deps) time.Time {
+	due := deps.Now()
+	if !entry.LastAttempt.IsZero() {
+		interval := baseInterval(deps)
+		if entry.IntervalS > 0 {
+			interval = time.Duration(entry.IntervalS) * time.Second
+		}
+		due = later(due, entry.LastAttempt.Add(interval))
+	}
+	return roundAt(due, baseInterval(deps))
+}
+
+// roundAt returns the first push round at or after due: the first multiple of base on the wall clock.
+func roundAt(due time.Time, base time.Duration) time.Time {
+	round := due.Truncate(base)
+	if round.Before(due) {
+		round = round.Add(base)
+	}
+	return round
+}
+
+// later returns the later of a and b.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 // recordAttempt writes the time and failure of a push attempt into the target's entry, with the interval its result sets.
+// The attempt's time is the push round it waited for, so the interval counts from that round and not from the push's end;
+// with no round, a push-now mark having ended the wait, it is the clock's time.
 // A landed push returns the interval to the base, clears the failure and forgets the rescue branches,
 // so a later divergence opens new ones.
 // An owed failure doubles the interval up to the ceiling.
-func recordAttempt(t Target, deps Deps, pushErr error) error {
+func recordAttempt(t Target, deps Deps, pushErr error, round time.Time) error {
+	attemptedAt := round
+	if attemptedAt.IsZero() {
+		attemptedAt = deps.Now()
+	}
 	return updateEntry(t, deps, func(entry *pushledger.Entry) {
-		entry.LastAttempt = deps.Now()
+		entry.LastAttempt = attemptedAt
 		entry.LastFailure = ""
 		switch {
 		case pushErr == nil:

@@ -105,10 +105,10 @@ func TestStart(t *testing.T) {
 	// request builds the spawn the named target of hub asks for.
 	request := func(hub, name string) spawnRequest {
 		args := map[string][]string{
-			"pair":    {"loom", "pusher", "--worktree", filepath.Join(hub, "pair-slug"), "--slug", "pair-slug"},
-			"prime":   {"loom", "pusher", "--worktree", filepath.Join(hub, "prime")},
-			"board":   {"loom", "pusher", "--worktree", filepath.Join(hub, "prime"), "--board"},
-			"landing": {"loom", "pusher", "--worktree", filepath.Join(hub, "prime"), "--landing"},
+			"pair":    {"loom", "pusher", "--worktree", filepath.Join(hub, "pair-slug"), "--slug", "pair-slug", "--round-window"},
+			"prime":   {"loom", "pusher", "--worktree", filepath.Join(hub, "prime"), "--round-window"},
+			"board":   {"loom", "pusher", "--worktree", filepath.Join(hub, "prime"), "--board", "--round-window"},
+			"landing": {"loom", "pusher", "--worktree", filepath.Join(hub, "prime"), "--landing", "--round-window"},
 		}[name]
 		return spawnRequest{
 			Args:       args,

@@ -67,7 +67,7 @@ func startDetachedPush(exe string, req fabriclayout.PushSpawn) error {
 // A request without a code path is the prime's, and names no slug.
 // The owner is the hub, so no run's teardown, cancel or hand-over ends a pusher.
 func pushSpawnCommand(req fabriclayout.PushSpawn) (args []string, dir, owner string) {
-	flags := fabriclayout.PusherFlags{Worktree: req.WarpPath}
+	flags := fabriclayout.PusherFlags{Worktree: req.WarpPath, RoundWindow: true}
 	if req.WarpPath != "" {
 		flags.Slug = filepath.Base(req.WarpPath)
 	} else {
