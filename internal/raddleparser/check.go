@@ -5,6 +5,7 @@ package raddleparser
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -34,6 +35,8 @@ const (
 	CheckBoardUnchecked         = "board-unchecked"
 	CheckDependsCycle           = "depends-cycle"
 	CheckDependsUnknown         = "depends-unknown"
+	CheckDependsLanded          = "depends-landed"
+	CheckDependsMissing         = "depends-missing"
 	CheckPackagesShared         = "packages-shared"
 	CheckRecipeInvalid          = "recipe-invalid"
 	CheckProfileUnknown         = "profile-unknown"
@@ -79,12 +82,21 @@ type Finding struct {
 // Kind is the entry's kind, such as task or project.
 // Open is false for a done entry.
 // Revised is the entry's `revised` stamp in RFC 3339.
+// Packages are the package paths a raddle proposal filed the entry with, none for an entry no raddle run filed.
 type BoardEntry struct {
-	Slug    string
-	Kind    string
-	Labels  []string
-	Open    bool
-	Revised string
+	Slug     string
+	Kind     string
+	Labels   []string
+	Open     bool
+	Revised  string
+	Packages []string
+}
+
+// InFlightRun is a run in flight as the checks read it.
+// Paths are the repository-relative slash paths the run changed since its merge base with its parent.
+type InFlightRun struct {
+	Slug  string
+	Paths []string
 }
 
 // BoardContext is what the checks read of the board, built by the caller.
@@ -94,7 +106,11 @@ type BoardEntry struct {
 // TypeLabels are the board's type labels.
 // LabelVocabulary holds the board's module labels, the configured labels that are not type labels.
 // Profiles maps each part recipe to the profiles of `profiles.yaml` that hold a block for it.
-// Filing is true at Raddle-File's run, where a dependency on an entry gone from the board is dropped.
+// InFlight holds the runs in flight, the run's own entry left out.
+// A caller that sets none sees no depends-missing finding from it.
+// Filing is true at Raddle-File's run.
+// There a dependency on an entry gone from the board is dropped,
+// and the depends-landed and depends-missing checks do not run.
 // LivePattern reports whether the run's PATTERN.md holds the entry id.
 // ValidateSlug returns the refusal of a filed slug by the board's slug rules and the pair slug rule.
 // It returns nil for a slug they admit, and a nil ValidateSlug checks nothing.
@@ -107,6 +123,7 @@ type BoardContext struct {
 	TypeLabels      []string
 	LabelVocabulary []string
 	Profiles        map[string][]string
+	InFlight        []InFlightRun
 	Filing          bool
 	LivePattern     func(id string) bool
 	ValidateSlug    func(slug string) error
@@ -141,6 +158,7 @@ func Check(p Proposal, record []byte, board BoardContext) []Finding {
 		findings = append(findings, Finding{Check: CheckBoardUnchecked, Detail: fmt.Sprintf("the open entry %q carries a module label of the Sketch and is not in board_checked", slug)})
 	}
 	findings = append(findings, c.dependencies()...)
+	findings = append(findings, c.missingEdges()...)
 	findings = append(findings, c.sharedPackages()...)
 	findings = append(findings, c.vocabulary()...)
 	findings = append(findings, c.slugs()...)
@@ -416,7 +434,8 @@ func uncheckedEntries(p Proposal, board BoardContext) []string {
 }
 
 // dependencies reports a depends_on cycle and a depends_on that names no part, no board entry and no board_checked entry.
-// A board_checked entry gone from the board passes as landed, whether or not the run is filing.
+// A board_checked entry gone from the board passes depends-unknown as landed, whether or not the run is filing.
+// Outside filing, a depends_on on a done entry or on a board_checked entry gone from the board is reported as landed.
 func (c *checker) dependencies() []Finding {
 	var findings []Finding
 	parts := c.proposal.Parts
@@ -466,10 +485,66 @@ func (c *checker) dependencies() []Finding {
 			case isPart:
 			case entry < 0 && !checked:
 				findings = append(findings, Finding{Check: CheckDependsUnknown, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, which is no part, no board entry and no board_checked entry", dep)})
+			case !c.board.Filing && (entry < 0 || !c.board.Entries[entry].Open):
+				findings = append(findings, Finding{Check: CheckDependsLanded, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, a task that has landed; way forward: drop the edge from depends_on, since the task has landed, then run lym loom raddle-propose again", dep)})
 			}
 		}
 	}
 	return findings
+}
+
+// missingEdges reports, part by part, open work the part overlaps and neither depends on nor leaves out.
+// The work is an open task of the board filed with a package the part lists,
+// or a run in flight that changed a file directly in a package the part lists.
+// A part reaches work through depends_on, and an edges_left_out entry with a reason waives it.
+// It reports once per part and slug, and nothing while filing.
+func (c *checker) missingEdges() []Finding {
+	if c.board.Filing {
+		return nil
+	}
+	partSlugs := make([]string, len(c.proposal.Parts))
+	for i, part := range c.proposal.Parts {
+		partSlugs[i] = part.Slug
+	}
+	var findings []Finding
+	for _, part := range c.proposal.Parts {
+		reached := c.reachable(part.Slug)
+		seen := map[string]bool{}
+		report := func(slug string, shared []string) {
+			if slug == c.board.Entry || slices.Contains(partSlugs, slug) || seen[slug] || len(shared) == 0 || reached[slug] {
+				return
+			}
+			seen[slug] = true
+			if slices.ContainsFunc(part.EdgesLeftOut, func(left EdgeLeftOut) bool { return left.Slug == slug && strings.TrimSpace(left.Reason) != "" }) {
+				return
+			}
+			findings = append(findings, Finding{Check: CheckDependsMissing, Part: part.Slug, Detail: fmt.Sprintf("the part and %q both change %s; way forward: add %q to the part's depends_on, or list it in edges_left_out with the reason the edge is left out, then run lym loom raddle-propose again", slug, strings.Join(shared, ", "), slug)})
+		}
+		for _, entry := range c.board.Entries {
+			if entry.Open && entry.Kind == KindTask {
+				report(entry.Slug, sharedPackagePaths(part, func(packagePath string) bool { return slices.Contains(entry.Packages, packagePath) }))
+			}
+		}
+		for _, run := range c.board.InFlight {
+			changedDirs := make([]string, len(run.Paths))
+			for i, changed := range run.Paths {
+				changedDirs[i] = path.Dir(changed)
+			}
+			report(run.Slug, sharedPackagePaths(part, func(packagePath string) bool { return slices.Contains(changedDirs, packagePath) }))
+		}
+	}
+	return findings
+}
+
+// sharedPackagePaths returns the paths of part's packages for which touches is true.
+func sharedPackagePaths(part Part, touches func(packagePath string) bool) []string {
+	var shared []string
+	for _, pkg := range part.Packages {
+		if touches(pkg.Path) {
+			shared = append(shared, pkg.Path)
+		}
+	}
+	return shared
 }
 
 // sharedPackages reports two parts with no depends_on path between them that list a common package.

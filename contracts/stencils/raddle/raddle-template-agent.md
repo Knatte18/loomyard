@@ -84,7 +84,7 @@ Put no design question to the operator before the proposal passes the spec's che
   changes behaviour the part reads, or builds what an open risk of the record names.
   A part that renames or moves names across the repository depends on every released task that is not done.
   Leave an edge out only when the overlap is a few lines that merge by hand,
-  or when the other task removes what the part builds on, and tell the operator which and why.
+  or when the other task removes what the part builds on, and list the edge in the part's `edges_left_out` with the reason.
   A Sketch whose raddle run has filed nothing yet can take no edge:
   name it and the packages the two share in the part's `cost_line`.
 - Check every task an open risk of the record names against the board and the main branch's history.

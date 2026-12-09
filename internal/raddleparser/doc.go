@@ -20,5 +20,9 @@
 // Check refuses an Acceptance criteria or Open risks bullet that the record parser reads only in part.
 // Check also refuses a part whose cost line does not state its size, the sum of its packages' sizes,
 // and a darn part past 2,000 changed lines.
+// Outside filing, Check also refuses a depends_on on a task that has landed,
+// and a part that overlaps open work without depending on it or listing it in `edges_left_out`.
+// Open work is an open task whose BoardEntry Packages share a package with the part,
+// or a run in InFlight that changed a file directly in one.
 // RecheckBoard is the second look at the board at approval and at filing.
 package raddleparser

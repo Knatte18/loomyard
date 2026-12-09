@@ -96,7 +96,35 @@ func TestCheck(t *testing.T) {
 		{"DependsOnPartThatIsAlsoANoteIsASlugClash", func(_ *Proposal, b *BoardContext) {
 			b.Entries = append(b.Entries, BoardEntry{Slug: "part-a", Kind: KindNote, Open: true})
 		}, []string{CheckSlugTaken}},
-		{"DependsOnCheckedEntryGoneFromTheBoardPasses", func(p *Proposal, _ *BoardContext) { dependOnGoneEntry(p) }, nil},
+		{"DependsOnCheckedEntryGoneFromTheBoard", func(p *Proposal, _ *BoardContext) { dependOnGoneEntry(p) }, []string{CheckDependsLanded}},
+		{"DependsOnDoneTask", func(p *Proposal, _ *BoardContext) {
+			p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "done-task")
+		}, []string{CheckDependsLanded}},
+		{"OpenTaskSharingAPackageWithNoEdge", func(_ *Proposal, b *BoardContext) { shareInternalA(b) }, []string{CheckDependsMissing}},
+		{"OpenTaskSharingAPackageWithAnEdge", func(p *Proposal, b *BoardContext) {
+			shareInternalA(b)
+			p.Parts[0].DependsOn = []string{"other-open"}
+		}, nil},
+		{"OpenTaskSharingAPackageReachedThroughAnotherPart", func(p *Proposal, b *BoardContext) {
+			shareInternalA(b)
+			p.Parts[1].Packages = p.Parts[0].Packages
+			p.Parts[0].DependsOn = []string{"other-open"}
+		}, nil},
+		{"OpenTaskSharingAPackageLeftOutWithAReason", func(p *Proposal, b *BoardContext) {
+			shareInternalA(b)
+			p.Parts[0].EdgesLeftOut = []EdgeLeftOut{{Slug: "other-open", Reason: "a few lines that merge by hand"}}
+		}, nil},
+		{"OpenTaskSharingAPackageLeftOutWithABlankReason", func(p *Proposal, b *BoardContext) {
+			shareInternalA(b)
+			p.Parts[0].EdgesLeftOut = []EdgeLeftOut{{Slug: "other-open", Reason: " "}}
+		}, []string{CheckDependsMissing}},
+		{"OpenTaskSharingAPackageWhileFiling", func(_ *Proposal, b *BoardContext) {
+			shareInternalA(b)
+			b.Filing = true
+		}, nil},
+		{"RunInFlightChangingAPartsPackageWithNoEdge", func(_ *Proposal, b *BoardContext) {
+			b.InFlight = []InFlightRun{{Slug: "peer", Paths: []string{"internal/b/x.go"}}}
+		}, []string{CheckDependsMissing}},
 		{"DependsOnCheckedEntryGoneFromTheBoardPassesWhileFiling", func(p *Proposal, b *BoardContext) {
 			dependOnGoneEntry(p)
 			b.Filing = true
@@ -206,6 +234,9 @@ func TestCheck_DetailNamesTheWayForward(t *testing.T) {
 			`recipe "tapestry" is neither arras nor darn`, "a part filed from a Sketch is filed with its decision record",
 			"arras is the recipe that builds from it", "set the part's recipe to arras or darn", "lym loom raddle-propose",
 		}},
+		{"DependsMissing", CheckDependsMissing, func(_ *Proposal, b *BoardContext) { shareInternalA(b) }, []string{
+			`"other-open"`, "internal/a", "depends_on", "edges_left_out", "lym loom raddle-propose",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -263,6 +294,11 @@ func TestCheck_BulletCutShort(t *testing.T) {
 func settleRiskOnDoneTask(p *Proposal) {
 	p.Parts[1].OpenRisks = nil
 	p.SettledRisks = []SettledRisk{{Risk: riskOnDoneTask, Landed: []string{"done-task"}}}
+}
+
+// shareInternalA files the board's open task other-open with the package the first part lists.
+func shareInternalA(b *BoardContext) {
+	b.Entries[slices.IndexFunc(b.Entries, func(entry BoardEntry) bool { return entry.Slug == "other-open" })].Packages = []string{"internal/a"}
 }
 
 // dependOnGoneEntry makes the second part depend on an entry the proposal weighed that is not on the board.

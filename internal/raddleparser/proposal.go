@@ -101,8 +101,17 @@ type Part struct {
 	PatternChanges []string  `json:"pattern_changes"`
 	// PatternClusters maps the carried PATTERN changes a live entry absorbs onto that entry.
 	PatternClusters []PatternCluster `json:"pattern_clusters,omitempty"`
-	ExpectedCostUSD *float64         `json:"expected_cost_usd"`
-	CostLine        string           `json:"cost_line"`
+	// EdgesLeftOut lists the open or running work the part overlaps and deliberately does not depend on.
+	EdgesLeftOut    []EdgeLeftOut `json:"edges_left_out,omitempty"`
+	ExpectedCostUSD *float64      `json:"expected_cost_usd"`
+	CostLine        string        `json:"cost_line"`
+}
+
+// EdgeLeftOut is an edge a part leaves out on purpose.
+// Slug is the task the part overlaps and Reason says why no depends_on orders the two.
+type EdgeLeftOut struct {
+	Slug   string `json:"slug"`
+	Reason string `json:"reason"`
 }
 
 // PatternCluster moves one PATTERN change of the Sketch onto the live PATTERN.md entry that absorbs it,

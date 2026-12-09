@@ -51,6 +51,8 @@ A part holds:
 - `packages` — a list of `{path, size}`, `size` the rough number of changed lines.
 - `contract` — `{takes, delivers, exports}`, each a text.
 - `depends_on` — part slugs or board slugs.
+- `edges_left_out` — optional, a list of `{slug, reason}`, one per open or running task the part overlaps and deliberately does not depend on.
+  A `reason` that is not blank waives `depends-missing` for that slug; the operator reads it before approval.
 - `open_risks` and `criteria` — the Sketch's Open risks and Acceptance criteria bullets the part carries, each the bullet's whole text as the decision record holds it.
 - `pattern_changes` — the PATTERN entry ids the part carries, as the Sketch's record names them.
 - `pattern_clusters` — optional, a list of `{sketch_id, entry, text}`, one per carried change a live `PATTERN.md` entry absorbs: `sketch_id` is the carried id, `entry` the live entry's id and `text` its whole new text.
@@ -99,6 +101,10 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `board-unchecked` — an open task or project, other than the run's own entry, that carries a module label the Sketch carries and is absent from `board_checked`.
 - `depends-cycle` — a cycle in `depends_on`.
 - `depends-unknown` — a `depends_on` that names no part, no board entry and no `board_checked` entry; a `board_checked` entry that is gone from the board passes as landed.
+- `depends-landed` — a `depends_on` that names a board entry that is done, or a `board_checked` entry gone from the board.
+  It runs only outside Raddle-File's filing check.
+- `depends-missing` — an open task, or a run in flight, that shares a package with a part and that the part neither reaches through `depends_on` nor lists in `edges_left_out` with a reason.
+  It runs only outside Raddle-File's filing check.
 - `packages-shared` — two parts with no `depends_on` path between them that list a common package.
 - `recipe-invalid` — a recipe that is neither `arras` nor `darn`; for a part naming `tapestry` the finding names `arras` as the recipe of a part filed from a Sketch.
 - `profile-unknown` — a profile that `profiles.yaml` does not hold, or holds without a block for the part's recipe.
