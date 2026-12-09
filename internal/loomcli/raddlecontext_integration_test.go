@@ -34,7 +34,8 @@ func TestRaddleBoardContext(t *testing.T) {
 	board := `{"version":1,"entries":[` +
 		`{"id":1,"slug":"` + sketch + `","title":"Sketch","kind":"task","recipe":"raddle","labels":["sketch","mod-a"],"revised":"2026-11-01T09:00:00Z"},` +
 		`{"id":2,"slug":"open-other","title":"Open","kind":"task","labels":["bug"],"revised":"2026-11-01T10:00:00Z"},` +
-		`{"id":3,"slug":"done-one","title":"Done","kind":"task","labels":["bug"],"status":"done"}]}`
+		`{"id":3,"slug":"done-one","title":"Done","kind":"task","labels":["bug"],"status":"done"},` +
+		`{"id":4,"slug":"old-part","title":"Old part","kind":"task","labels":["bug"]}]}`
 	if err := os.WriteFile(filepath.Join(hub.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
 	}
@@ -47,6 +48,10 @@ func TestRaddleBoardContext(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(storeDir, "store.json"), []byte(`{"hash":"h","filed":["old-part"]}`), 0o644); err != nil {
 		t.Fatalf("write store.json: %v", err)
+	}
+	storedProposal := `{"sketch":"old-sketch","shape":"tasks","parts":[{"slug":"old-part","packages":[{"path":"internal/y","size":5},{"path":"internal/x","size":5}]}]}`
+	if err := os.WriteFile(filepath.Join(storeDir, "proposal.yaml"), []byte(storedProposal), 0o644); err != nil {
+		t.Fatalf("write the stored proposal: %v", err)
 	}
 	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(sketch))
 	if err != nil {
@@ -85,8 +90,14 @@ func TestRaddleBoardContext(t *testing.T) {
 	for _, entry := range got.Entries {
 		open[entry.Slug] = entry.Open
 	}
-	if want := map[string]bool{sketch: true, "open-other": true, "done-one": false}; !equalOpenness(open, want) {
+	if want := map[string]bool{sketch: true, "open-other": true, "done-one": false, "old-part": true}; !equalOpenness(open, want) {
 		t.Errorf("entries open = %v; want %v", open, want)
+	}
+	wantClaims := []raddleparser.PackageClaim{{Slug: "old-part", Packages: []string{"internal/x", "internal/y"}}}
+	if !slices.EqualFunc(got.Claims, wantClaims, func(a, b raddleparser.PackageClaim) bool {
+		return a.Slug == b.Slug && slices.Equal(a.Packages, b.Packages)
+	}) {
+		t.Errorf("Claims = %v; want %v, the open part another split filed with its stored packages", got.Claims, wantClaims)
 	}
 	for _, entry := range got.Entries {
 		if entry.Slug == "open-other" && entry.Revised != "2026-11-01T10:00:00Z" {

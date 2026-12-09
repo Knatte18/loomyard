@@ -14,6 +14,9 @@
 // It returns one Finding per broken rule of the spec.
 // The board's slug rules reach it as a function in the BoardContext,
 // so a slug the board would refuse fails before approval.
+// The BoardContext also lists the work outside the proposal that changes packages, such as runs in flight.
+// Check refuses a part that shares a package with such work, unless a depends_on path orders the two.
+// A part's `edges_left_out` entry that says why the two need no order also lets the part pass.
 // Check refuses a part's `pattern_clusters` mapping the filing could not write.
 // An Open risks bullet the proposal lists under `settled_risks` needs no part to carry it.
 // Check refuses such an entry while a task the bullet names in backticks is open on the board.

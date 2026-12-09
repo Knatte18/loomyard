@@ -56,7 +56,7 @@ Put no design question to the operator before the proposal passes the spec's che
   Merge into one part the work that changes the same packages, or that must run in series anyway.
   Split only where the parts can run in parallel on different packages,
   or where one part would exceed what one run builds:
-  a `darn` part past about 2,000 changed lines, tests included and deleted lines left out,
+  a `darn` part past 2,000 changed lines, tests included and deleted lines left out,
   or past about eight packages, cut into chained darns wherever a seam holds.
   Weigh each part's fixed run cost against its size, and say in each part's `cost_line` why its split stands.
 - Keep work in one `arras` part only when it shares one interface or data shape that a single plan must fix,
@@ -83,7 +83,7 @@ Put no design question to the operator before the proposal passes the spec's che
   changes behaviour the part reads, or builds what an open risk of the record names.
   A part that renames or moves names across the repository depends on every released task that is not done.
   Leave an edge out only when the overlap is a few lines that merge by hand,
-  or when the other task removes what the part builds on, and tell the operator which and why.
+  or when the other task removes what the part builds on, and list that task in the part's `edges_left_out` with why.
   A Sketch whose raddle run has filed nothing yet can take no edge:
   name it and the packages the two share in the part's `cost_line`.
 - Check every task an open risk of the record names against the board and the main branch's history.

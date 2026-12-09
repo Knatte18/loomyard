@@ -51,6 +51,8 @@ A part holds:
 - `packages` — a list of `{path, size}`, `size` the rough number of changed lines.
 - `contract` — `{takes, delivers, exports}`, each a text.
 - `depends_on` — part slugs or board slugs.
+- `edges_left_out` — optional, a list of `{slug, why}`, one per board entry whose work changes a package of the part and that the part leaves out of `depends_on` on purpose.
+  `why` says why the two need no order, such as an overlap of a few lines that merge by hand, and the operator reads it.
 - `open_risks` and `criteria` — the Sketch's Open risks and Acceptance criteria bullets the part carries, each the bullet's whole text as the decision record holds it.
 - `pattern_changes` — the PATTERN entry ids the part carries, as the Sketch's record names them.
 - `pattern_clusters` — optional, a list of `{sketch_id, entry, text}`, one per carried change a live `PATTERN.md` entry absorbs: `sketch_id` is the carried id, `entry` the live entry's id and `text` its whole new text.
@@ -82,6 +84,9 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `criterion-uncarried`, `risk-uncarried` — an Acceptance criterion or Open risk bullet of the record that no part carries;
   an Open risk bullet `settled_risks` lists is exempt.
 - `criterion-unknown`, `risk-unknown` — a bullet a part carries that the record does not hold.
+- `criterion-cut`, `risk-cut` — an Acceptance criterion or Open risk bullet whose list item the record holds past the text the parser reads,
+  such as in a second paragraph or an indented fenced block, so no part can carry it whole;
+  its way forward is a record bullet that holds its whole text in one paragraph.
 - `risk-settled-invalid` — a `settled_risks` entry whose `risk` is no Open risks bullet of the record or is carried by a part too,
   whose `landed` is empty or lists a slug the bullet does not set in backticks,
   or whose bullet sets in backticks a task or project open on the board, the run's own entry aside.
@@ -96,6 +101,11 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `board-unchecked` — an open task or project, other than the run's own entry, that carries a module label the Sketch carries and is absent from `board_checked`.
 - `depends-cycle` — a cycle in `depends_on`.
 - `depends-unknown` — a `depends_on` that names no part, no board entry and no `board_checked` entry; a `board_checked` entry that is gone from the board passes as landed.
+- `depends-landed` — a `depends_on` on a task or project the board holds as done; Raddle-File does not judge it, since an entry may land between approval and filing.
+- `depends-missing` — a part that changes a package other work changes too, with no `depends_on` path to that work's entry
+  and no `edges_left_out` entry with a `why` for it.
+  The other work is each run in flight, with the directory of each path it changed since its merge base,
+  and each open entry another raddle run filed, with the packages its part lists in that run's approved proposal.
 - `packages-shared` — two parts with no `depends_on` path between them that list a common package.
 - `recipe-invalid` — a recipe that is neither `arras` nor `darn`; for a part naming `tapestry` the finding names `arras` as the recipe of a part filed from a Sketch.
 - `profile-unknown` — a profile that `profiles.yaml` does not hold, or holds without a block for the part's recipe.
@@ -109,6 +119,9 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `slug-invalid` — a filed slug the board's slug rules refuse: one over the board's slug length limit, the reserved `root`, or one the pair slug rule refuses, which `lym board` writes and pair creation apply; its way forward is a slug the board admits.
 - `shape-invalid` — a `tapestry` shape with other than one part or with a part that does not build every decision, a `project` or `beam` shape with no project, or another shape with one.
 - `cost-missing` — a missing proposal cost line or next-best cost line.
+- `cost-line-sum` — a part whose `cost_line` states line counts, such as `1,500 changed lines`, none of which is the sum of its package sizes;
+  a count of deleted lines is no stated count.
+- `darn-too-large` — a `darn` part whose package sizes sum past 2,000 changed lines.
 
 The re-check against the board runs at `raddle-approve` and in Raddle-File, which runs it before its first step and again inside its board write.
 It passes only when it names none of these failures:

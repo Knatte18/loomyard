@@ -1,5 +1,5 @@
-// partsplice.go implements two functions over the decision record.
-// SectionBullets reads the top-level bullets of a record section.
+// partsplice.go implements three functions over the decision record.
+// SectionBullets reads the top-level bullets of a record section, and CutBullets names those it reads short.
 // SplicePart cuts one part's decision record out of the record.
 
 package discussionparser
@@ -41,20 +41,43 @@ type PartSplice struct {
 // Neither is a bullet inside a `<!-- lym:carry-over … -->` block of the `## Open risks` section.
 // A record without the section returns none.
 func SectionBullets(record []byte, heading string) []string {
+	bullets, _ := sectionBullets(record, heading)
+	return bullets
+}
+
+// CutBullets returns the bullets of the record's `## <heading>` section that SectionBullets reads short.
+// A bullet is read short when its list item goes on past the lines read:
+// the first non-blank line after them is indented, such as a second paragraph or an indented fenced block.
+// Each bullet is returned as SectionBullets reads it.
+// A record without the section returns none.
+func CutBullets(record []byte, heading string) []string {
+	bullets, cut := sectionBullets(record, heading)
+	var cutBullets []string
+	for i, bullet := range bullets {
+		if cut[i] {
+			cutBullets = append(cutBullets, bullet)
+		}
+	}
+	return cutBullets
+}
+
+// sectionBullets returns the bullets SectionBullets returns.
+// Beside each it reports whether its list item goes on past the lines read.
+func sectionBullets(record []byte, heading string) (bullets []string, cut []bool) {
 	lines := strings.Split(string(record), "\n")
 	fenced := fencedLines(lines)
 	first, end := sectionBounds(lines, fenced, "## "+heading)
 	if first < 0 {
-		return nil
+		return nil, nil
 	}
 	skipped := make([]bool, len(lines))
 	dropCarryOverBlocks(lines, skipped)
 
-	var bullets []string
 	var current []string
-	flush := func() {
+	flush := func(at int) {
 		if current != nil {
 			bullets = append(bullets, strings.Join(current, "\n"))
+			cut = append(cut, itemGoesOn(lines[at:end]))
 			current = nil
 		}
 	}
@@ -62,18 +85,29 @@ func SectionBullets(record []byte, heading string) []string {
 		line := strings.TrimRight(lines[i], " \t\r")
 		switch {
 		case fenced[i] || skipped[i]:
-			flush()
+			flush(i)
 		case isBulletLine(line):
-			flush()
+			flush(i)
 			current = []string{bulletBody(line)}
 		case current != nil && continuesItem(line):
 			current = append(current, strings.TrimSpace(line))
 		default:
-			flush()
+			flush(i)
 		}
 	}
-	flush()
-	return bullets
+	flush(end)
+	return bullets, cut
+}
+
+// itemGoesOn reports whether the first non-blank line of rest is indented, so the list item above rest goes on into it.
+func itemGoesOn(rest []string) bool {
+	for _, line := range rest {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		return line[0] == ' ' || line[0] == '\t'
+	}
+	return false
 }
 
 // bulletBody returns the text of a bullet line after its `-`, `*`, `+` or `<n>.` marker.

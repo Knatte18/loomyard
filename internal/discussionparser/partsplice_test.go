@@ -121,6 +121,33 @@ func TestSectionBullets(t *testing.T) {
 	}
 }
 
+// TestCutBullets covers the bullets whose list item goes on past the lines SectionBullets reads.
+// It also covers the endings that cut no bullet: the next bullet, an unindented paragraph and the section's end.
+func TestCutBullets(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		record string
+		want   []string
+	}{
+		{"SecondParagraphCutsTheBullet", "## Acceptance criteria\n\n- D1: a\n\n  more of D1.\n- D2: b\n", []string{"D1: a"}},
+		{"IndentedFenceCutsTheBullet", "## Acceptance criteria\n\n- D1: a\n  ```\n  code\n  ```\n- D2: b\n", []string{"D1: a"}},
+		{"NextBulletCutsNone", "## Acceptance criteria\n\n- D1: a\n  more\n\n- D2: b\n", nil},
+		{"UnindentedParagraphCutsNone", "## Acceptance criteria\n\n- D1: a\n\nA closing note.\n", nil},
+		{"SectionEndCutsNone", "## Acceptance criteria\n\n- D1: a\n\n## PATTERN changes\n\n  - indented\n", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := CutBullets([]byte(tt.record), "Acceptance criteria"); !slices.Equal(got, tt.want) {
+				t.Errorf("CutBullets() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestMapPatternChanges covers a mapped bullet rewritten in place as a `changes` bullet whatever its action;
 // no mapping leaves the record as it is, and an id the record lacks is refused.
 func TestMapPatternChanges(t *testing.T) {

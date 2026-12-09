@@ -89,20 +89,30 @@ type Part struct {
 	Title string `json:"title"`
 	Type  string `json:"type"`
 	// Labels are the module labels of the modules the part's own work changes; the part is filed with them beside its type.
-	Labels         []string  `json:"labels"`
-	Recipe         string    `json:"recipe"`
-	Profile        string    `json:"profile"`
-	Decisions      []string  `json:"decisions"`
-	Packages       []Package `json:"packages"`
-	Contract       Contract  `json:"contract"`
-	DependsOn      []string  `json:"depends_on"`
-	OpenRisks      []string  `json:"open_risks"`
-	Criteria       []string  `json:"criteria"`
-	PatternChanges []string  `json:"pattern_changes"`
+	Labels    []string  `json:"labels"`
+	Recipe    string    `json:"recipe"`
+	Profile   string    `json:"profile"`
+	Decisions []string  `json:"decisions"`
+	Packages  []Package `json:"packages"`
+	Contract  Contract  `json:"contract"`
+	DependsOn []string  `json:"depends_on"`
+	// EdgesLeftOut lists the entries whose work changes a package of the part and that depends_on leaves out.
+	// Each says why the two need no order.
+	EdgesLeftOut   []LeftOutEdge `json:"edges_left_out,omitempty"`
+	OpenRisks      []string      `json:"open_risks"`
+	Criteria       []string      `json:"criteria"`
+	PatternChanges []string      `json:"pattern_changes"`
 	// PatternClusters maps the carried PATTERN changes a live entry absorbs onto that entry.
 	PatternClusters []PatternCluster `json:"pattern_clusters,omitempty"`
 	ExpectedCostUSD *float64         `json:"expected_cost_usd"`
 	CostLine        string           `json:"cost_line"`
+}
+
+// LeftOutEdge is a board entry whose work changes a package of the part, left out of the part's depends_on on purpose.
+// Why says why the two need no order, such as an overlap of a few lines that merge by hand; the operator reads it.
+type LeftOutEdge struct {
+	Slug string `json:"slug"`
+	Why  string `json:"why"`
 }
 
 // PatternCluster moves one PATTERN change of the Sketch onto the live PATTERN.md entry that absorbs it,

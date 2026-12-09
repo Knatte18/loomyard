@@ -101,6 +101,29 @@ func TestCheck(t *testing.T) {
 			dependOnGoneEntry(p)
 			b.Filing = true
 		}, nil},
+		{"DependsOnALandedTask", func(p *Proposal, _ *BoardContext) { p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "done-task") }, []string{CheckDependsLanded}},
+		{"DependsOnALandedTaskPassesWhileFiling", func(p *Proposal, b *BoardContext) {
+			p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "done-task")
+			b.Filing = true
+		}, nil},
+		{"ClaimOnAPackageWithNoEdge", func(_ *Proposal, b *BoardContext) {
+			b.Claims = []PackageClaim{{Slug: "other-open", Packages: []string{"internal/a"}}}
+		}, []string{CheckDependsMissing}},
+		{"ClaimReachedThroughAnEarlierPartPasses", func(p *Proposal, b *BoardContext) {
+			b.Claims = []PackageClaim{{Slug: "other-open", Packages: []string{"internal/a", "internal/b"}}}
+			p.Parts[0].DependsOn = []string{"other-open"}
+		}, nil},
+		{"ClaimLeftOutWithWhyPasses", func(p *Proposal, b *BoardContext) {
+			b.Claims = []PackageClaim{{Slug: "other-open", Packages: []string{"internal/a"}}}
+			p.Parts[0].EdgesLeftOut = []LeftOutEdge{{Slug: "other-open", Why: "a few lines that merge by hand"}}
+		}, nil},
+		{"ClaimLeftOutWithNoWhy", func(p *Proposal, b *BoardContext) {
+			b.Claims = []PackageClaim{{Slug: "other-open", Packages: []string{"internal/a"}}}
+			p.Parts[0].EdgesLeftOut = []LeftOutEdge{{Slug: "other-open"}}
+		}, []string{CheckDependsMissing}},
+		{"ClaimOfTheRunsOwnEntryPasses", func(_ *Proposal, b *BoardContext) {
+			b.Claims = []PackageClaim{{Slug: "sketch-x", Packages: []string{"internal/a"}}}
+		}, nil},
 		{"PackagesSharedWithNoPathBetween", func(p *Proposal, _ *BoardContext) {
 			p.Parts[1].DependsOn = nil
 			p.Parts[1].Packages = p.Parts[0].Packages
@@ -149,6 +172,22 @@ func TestCheck(t *testing.T) {
 		}, []string{CheckSlugSketch}},
 		{"ProposalCostLineMissing", func(p *Proposal, _ *BoardContext) { p.Cost.Line = "" }, []string{CheckCostMissing}},
 		{"NextBestCostLineMissing", func(p *Proposal, _ *BoardContext) { p.Cost.NextBest.Line = "" }, []string{CheckCostMissing}},
+		{"CostLineCountOffThePackageSum", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "one part of 12 changed lines" }, []string{CheckCostLineSum}},
+		{"CostLineStatingThePackageSumPasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].CostLine = "one part of 10 changed lines and 4 deleted lines, under the 2,000-line cut"
+		}, nil},
+		{"CostLineSumWithAThousandsSeparatorPasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Packages = []Package{{Path: "internal/a", Size: 1500}}
+			p.Parts[0].CostLine = "about 1,500 lines in one package"
+		}, nil},
+		{"DarnPartPastTheCut", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Recipe, p.Parts[0].Profile = RecipeDarn, "quick"
+			p.Parts[0].Packages = []Package{{Path: "internal/a", Size: 1200}, {Path: "internal/c", Size: 801}}
+		}, []string{CheckDarnTooLarge}},
+		{"DarnPartAtTheCutPasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Recipe, p.Parts[0].Profile = RecipeDarn, "quick"
+			p.Parts[0].Packages = []Package{{Path: "internal/a", Size: 2000}}
+		}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,6 +196,34 @@ func TestCheck(t *testing.T) {
 			tt.mutate(&proposal, &board)
 
 			got := checkNames(Check(proposal, checkRecord, board))
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Check() findings = %v; want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCheck_CutRecordBullet pins that a criterion or risk bullet read short fails the proposal.
+// It fails though a part carries the text read, since the record holds the bullet's list item past that text.
+func TestCheck_CutRecordBullet(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		from, to string
+		want     []string
+	}{
+		{"CriterionGoesOnInASecondParagraph", "- D1: first holds.\n", "- D1: first holds.\n\n  It holds on a retry too.\n", []string{CheckCriterionCut}},
+		{"RiskGoesOnInAnIndentedFence", "- Risk one\n", "- Risk one\n  ```\n  detail\n  ```\n", []string{CheckRiskCut}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			record := []byte(strings.Replace(string(checkRecord), tt.from, tt.to, 1))
+
+			got := checkNames(Check(validProposal(), record, validBoard()))
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("Check() findings = %v; want %v", got, tt.want)
