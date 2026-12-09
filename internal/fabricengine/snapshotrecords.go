@@ -1,6 +1,6 @@
-// snapshotrecords.go holds the exported read-only reads of another pair's records:
-// a slug's archive and set-aside tags, one file of a records branch, a branch's upstream,
-// and a pair's branch at its tip.
+// snapshotrecords.go holds the exported read-only reads of another pair's records and of the archive tags.
+// They read a slug's archive and set-aside tags, and every archive tag of the records repository and its origin.
+// They also read one file of a records branch, a branch's upstream, and a pair's branch at its tip.
 // None writes a branch, a tag or a remote-tracking ref; a commit only origin holds is fetched by its SHA alone.
 
 package fabricengine
@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -193,6 +195,89 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 			return nil, fmt.Errorf("read the files of the tag %q: %w", tags[i].Name, err)
 		}
 	}
+	return tags, nil
+}
+
+// RecordsArchiveTags lists the archive tags of the records repository at recordsRoot:
+// its own and those only its origin holds, ordered by committer time, then by name.
+// With slugs given it lists only the tags of those slugs.
+// A tag deleted locally but kept on origin is still listed, from origin's copy.
+// The commits of the tags only origin holds that the repository lacks are fetched by their SHAs.
+// The fetch writes no branch, tag or remote-tracking ref.
+// A repository with no origin lists its own tags alone;
+// a failed read of the origin's config, ls-remote or fetch is returned.
+func RecordsArchiveTags(recordsRoot string, slugs ...string) ([]gitrepo.TagRef, error) {
+	reader := newSnapshotReader("", nil)
+	repo := reader.repo(recordsRoot)
+	wantedSlugs := make(map[string]bool, len(slugs))
+	for _, slug := range slugs {
+		wantedSlugs[slug] = true
+	}
+	wanted := func(name string) bool {
+		if len(slugs) == 0 {
+			return true
+		}
+		slug, named := fabriclayout.ArchiveTagSlug(name)
+		return named && wantedSlugs[slug]
+	}
+
+	local, err := repo.TagRefs(fabriclayout.ArchiveTagPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("list the local archive tags of %s: %w", recordsRoot, err)
+	}
+	local = slices.DeleteFunc(local, func(tag gitrepo.TagRef) bool { return !wanted(tag.Name) })
+	if _, urlErr := repo.RemoteURL(originRemoteName); urlErr != nil {
+		if errors.Is(urlErr, gitrepo.ErrRemoteNotConfigured) {
+			return local, nil
+		}
+		return nil, fmt.Errorf("read the origin of %s: %w", recordsRoot, urlErr)
+	}
+	origin, err := remoteTagsUnder(reader, recordsRoot, fabriclayout.ArchiveTagPrefix, 0)
+	if err != nil {
+		return nil, fmt.Errorf("read the archive tags of %s from origin with git ls-remote: %w", recordsRoot, err)
+	}
+
+	held := make(map[string]bool, len(local))
+	for _, tag := range local {
+		held[tag.Name] = true
+	}
+	var originOnly, commits []string
+	for name, commit := range origin {
+		if !held[name] && wanted(name) {
+			originOnly = append(originOnly, name)
+			commits = append(commits, commit)
+		}
+	}
+	if len(originOnly) == 0 {
+		return local, nil
+	}
+	slices.Sort(commits)
+	commits = slices.DeleteFunc(slices.Compact(commits), repo.SHAExists)
+	if len(commits) > 0 {
+		// --no-tags keeps git from following origin's tags into local ones, which the fetch must never write.
+		if _, err := repo.FetchWithArgs(append([]string{"--no-tags", originRemoteName}, commits...)...); err != nil {
+			return nil, fmt.Errorf("fetch the commits of the %d archive tags only origin holds: %w", len(originOnly), err)
+		}
+	}
+
+	tags := local
+	for _, name := range originOnly {
+		commit := origin[name]
+		logged, err := repo.Log(commit, gitrepo.LogQuery{Limit: 1})
+		if err != nil {
+			return nil, fmt.Errorf("read the commit %s of the archive tag %q: %w", commit, name, err)
+		}
+		if len(logged) == 0 {
+			return nil, fmt.Errorf("read the commit %s of the archive tag %q: git logged no commit", commit, name)
+		}
+		tags = append(tags, gitrepo.TagRef{Name: name, Commit: commit, Committed: logged[0].Committed})
+	}
+	slices.SortFunc(tags, func(a, b gitrepo.TagRef) int {
+		if byTime := a.Committed.Compare(b.Committed); byTime != 0 {
+			return byTime
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
 	return tags, nil
 }
 

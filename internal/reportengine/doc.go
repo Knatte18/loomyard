@@ -1,4 +1,4 @@
-// Package reportengine computes the read-only reports behind `lym report`,
+// Package reportengine computes the reports behind `lym report`,
 // and the per-slug fixer tally `lym gate report` shows.
 // The reports behind `lym report` are convergence, timing, cost, raddle, replies, landed, fixers and digest.
 // Compute reports, per finished run and per ISO week:
@@ -15,7 +15,8 @@
 //
 // The package never imports internal/lymcwd and derives no path of its own.
 // Geometry carries the absolute checkout paths of the code, records and board repositories, and their branch names.
-// The engine writes nothing, takes no lock and makes no commit.
+// The engine's one write is Open's fetch, through fabricengine, of the commits of the archive tags only origin holds;
+// it writes no other file or ref, takes no lock of its own and makes no commit.
 // It names no fabric side and no run-record directory:
 // record paths come from shedrun and the record packages,
 // and the archive tag namespace and task-commit trailer come through fabricengine's neutral exports.
@@ -30,9 +31,8 @@
 // # The run unit
 //
 // Every archive tag whose slug parses is one run, so a reused slug yields one run per tag.
-// Only the records repository's local archive tags are read,
-// and a local tag older than `fabric.archive_tag_retention_days` may have been deleted,
-// so a report may miss a run whose tag is older than that window.
+// The archive tags read are the records repository's own and those only its origin holds,
+// so a run whose local tag was deleted past `fabric.archive_tag_retention_days` still reports.
 // A tag committed before Options.Since is left out; a tag whose slug does not parse is a Finding.
 // A run is full when the seed at the tag names the tapestry, arras, darn or hardener recipe;
 // its status history must also hold a Finalize entry.

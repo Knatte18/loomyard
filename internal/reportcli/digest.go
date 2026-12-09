@@ -62,7 +62,9 @@ events left for the batched report and how many of those a report mail named
 (the "deliveries" list); the counts cover the whole span, with or without
 --important.
 
-It runs from the hub's prime worktree only and writes nothing.
+It runs from the hub's prime worktree only and reads git history, with the
+archive tags the records repository or its origin holds, fetching the commits
+only origin holds.
 
 Example:
   lym report digest --since 8h --format markdown`,

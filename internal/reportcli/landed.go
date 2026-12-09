@@ -92,8 +92,9 @@ Finalize as Done is marked derived, and any other is marked not landed.
                       and kept records at their _lym-relative paths
 
 An extract refuses a directory that is not new or empty, a symlink, the current
-directory or one that holds it. It reads only the archive tags the local records
-repository holds and writes only under <dir> and its .extract sibling.
+directory or one that holds it. It reads the archive tags the records repository
+or its origin holds, fetching the commits only origin holds, and writes files
+only under <dir> and its .extract sibling.
 
 It runs from the hub's prime worktree only.
 

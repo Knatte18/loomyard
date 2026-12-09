@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
@@ -46,7 +46,7 @@ type Sources struct {
 	RecordsTip string
 	BoardTip   string
 
-	// Tags are the archive tags of the records repository, oldest commit first.
+	// Tags are the archive tags of the records repository and those only its origin holds, oldest commit first.
 	Tags []gitrepo.TagRef
 
 	// Branches are the local branches of the records repository, each resolved to its tip, sorted by name.
@@ -57,10 +57,15 @@ type Sources struct {
 }
 
 // Open builds a reader per repository of g and takes one snapshot of their refs.
-// It resolves each branch tip, lists the archive tags, and lists the records repository's local branches.
+// It lists the archive tags the records repository or its origin holds, fetching the commits only origin holds.
+// It then resolves each branch tip and lists the records repository's local branches.
 // It stamps SnapshotAt after the last ref is resolved.
-// A branch that does not resolve is an error naming it, and so is a failed listing.
+// A branch that does not resolve is an error naming it, and so is a failed read of origin's config, listing or fetch.
 func Open(g Geometry) (Sources, error) {
+	tags, err := fabricengine.RecordsArchiveTags(g.RecordsRepo)
+	if err != nil {
+		return Sources{}, fmt.Errorf("reportengine: list archive tags: %w", err)
+	}
 	code, records, board := gitrepo.New(g.CodeRepo), gitrepo.New(g.RecordsRepo), gitrepo.New(g.BoardRepo)
 
 	parentTip, err := branchTip(code, g.ParentBranch)
@@ -74,10 +79,6 @@ func Open(g Geometry) (Sources, error) {
 	boardTip, err := branchTip(board, g.BoardBranch)
 	if err != nil {
 		return Sources{}, err
-	}
-	tags, err := records.TagRefs(fabriclayout.ArchiveTagPrefix)
-	if err != nil {
-		return Sources{}, fmt.Errorf("reportengine: list archive tags: %w", err)
 	}
 	branches, err := records.BranchRefs()
 	if err != nil {

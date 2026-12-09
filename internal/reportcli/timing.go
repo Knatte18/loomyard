@@ -44,8 +44,9 @@ settled each stop. A phase a run holds no row of is reported absent, never as ze
   --by <width>        day (default) or week, the bucket width
   --format <form>     json (default) or markdown
 
-It runs from the hub's prime worktree only, reads git history and the systemd
-journal, and writes nothing. When the journal cannot be read, the hub's
+It runs from the hub's prime worktree only and reads the systemd journal and
+git history, with the archive tags the records repository or its origin holds,
+fetching the commits only origin holds. When the journal cannot be read, the hub's
 recorded pauses stand in for machine sleep, and the sleep note says the
 figures may include sleep.
 

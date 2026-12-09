@@ -33,7 +33,9 @@ carries no figure. A run with an unknown session cost enters no dollar figure.
                       (default: seven days ago)
   --format <form>     json (default) or markdown
 
-It runs from the hub's prime worktree only, reads git history and writes nothing.
+It runs from the hub's prime worktree only and reads git history, with the
+archive tags the records repository or its origin holds, fetching the commits
+only origin holds.
 
 Example:
   lym report cost --since 2026-10-01 --format markdown`,

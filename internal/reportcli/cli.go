@@ -38,8 +38,8 @@ const (
 func Command() *cobra.Command {
 	report := &cobra.Command{
 		Use:   "report",
-		Short: "read-only reports over the hub's records and history",
-		Long: `report holds the read-only reports lym computes from the records it already
+		Short: "reports over the hub's records and history",
+		Long: `report holds the reports lym computes from the records it already
 writes: convergence, which asks whether the orch's work converges, timing,
 which asks where run time went, cost, which asks what landed runs cost in
 dollars and hours, raddle, which asks what each filed Sketch's parts cost
@@ -48,7 +48,8 @@ need chasing for a reply, landed, which lists and extracts landed runs'
 kept records, fixers, which asks how archived runs' gate fixers ended and
 how long they took, and digest, which summarizes a span of the hub's event
 record grouped by entry. Every verb runs from the hub's prime worktree only and
-changes nothing.`,
+changes no branch or tag; every verb but replies reads the archive tags the
+records repository or its origin holds, fetching the commits only origin holds.`,
 		RunE: clihelp.GroupRunE,
 	}
 	report.AddCommand(convergenceCommand())
@@ -108,7 +109,9 @@ prime worktree's beam.halt_chase_min, and the median settle time (the
                       count as repairing fresh code; at least 1 (default 3)
   --format <form>     json (default) or markdown
 
-It runs from the hub's prime worktree only, reads git history and writes nothing.
+It runs from the hub's prime worktree only and reads git history, with the
+archive tags the records repository or its origin holds, fetching the commits
+only origin holds.
 
 Example:
   lym report convergence --format markdown`,

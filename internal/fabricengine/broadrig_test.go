@@ -179,11 +179,11 @@ func mustGit(dir string, args ...string) {
 	}
 }
 
-// tagDatedCommit commits HEAD's tree on no branch of the repository at dir, dated date, and tags the commit as tag.
-// It returns the commit.
-func tagDatedCommit(t *testing.T, dir, tag, date string) string {
+// tagDatedCommit commits the tree treeish names, dated date, on no branch of the repository at dir.
+// It tags the commit as tag and returns it.
+func tagDatedCommit(t *testing.T, dir, tag, date, treeish string) string {
 	t.Helper()
-	cmd := exec.Command("git", "commit-tree", "-m", "dated "+tag, "HEAD^{tree}")
+	cmd := exec.Command("git", "commit-tree", "-m", "dated "+tag, treeish)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), gitkit.FixtureGitEnv+"=1", "GIT_COMMITTER_DATE="+date, "GIT_AUTHOR_DATE="+date)
 	out, err := cmd.Output()

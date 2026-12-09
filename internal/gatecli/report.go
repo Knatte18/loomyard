@@ -1,6 +1,7 @@
-// report.go implements `lym gate report`, the read-only totals of this machine's tier run records.
+// report.go implements `lym gate report`, the totals of this machine's tier run records.
 // It totals them per slug, gate key and the machine the tiers ran on, and gives each gate call's test counts.
 // It also tallies the row gate fixers the runs of those slugs kept.
+// The tally reads the archive tags the records repository or its origin holds, fetching the commits only origin holds.
 
 package gatecli
 
@@ -48,10 +49,10 @@ A record from before --gate has no key and groups under its tier list and scope 
 After the rows, calls gives each gate call's slug, gate key, start and test counts by call_id, oldest first.
 droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec, with the newest such time.
 Inside a hub, fixers lists one row per slug of the rows and run row, such as Darn-Write, whose gate fixers that slug's runs kept.
-A fixer row holds the episodes, the replies, the ends without a reply with their timeouts and interruptions, the passes over and hand-backs to the writer, and the summed spawn-to-end seconds of the timed episodes.
 fixer_findings lists each fixer records file that does not decode and each fixer directory that names no run row.
 --slug keeps one slug's records, and --since YYYY-MM-DD drops the records started, and the fixers spawned, before that day.
-It takes no slot and changes nothing.`,
+The fixer tally reads the archive tags the records repository or its origin holds, fetching the commits only origin holds.
+It takes no slot and changes no branch or tag.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -118,17 +119,18 @@ type fixerSection struct {
 }
 
 // readSlugFixers tallies the row gate fixers the runs of slugs kept, from the records repository of location's hub.
+// It reads the slugs' archive tags the records repository or its origin holds.
 // A fixer spawned before since is dropped.
 func readSlugFixers(location *lymcwd.Location, slugs []string, since time.Time) (fixerSection, error) {
 	root, err := fabricengine.RecordsRepoRoot(location)
 	if err != nil {
 		return fixerSection{}, fmt.Errorf("resolve the hub's records repository: %w", err)
 	}
-	repo := gitrepo.New(root)
-	tags, err := repo.TagRefs(fabriclayout.ArchiveTagPrefix)
+	tags, err := fabricengine.RecordsArchiveTags(root, slugs...)
 	if err != nil {
 		return fixerSection{}, fmt.Errorf("list the archive tags of %s: %w", root, err)
 	}
+	repo := gitrepo.New(root)
 	branches, err := repo.BranchRefs()
 	if err != nil {
 		return fixerSection{}, fmt.Errorf("list the branches of %s: %w", root, err)

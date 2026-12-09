@@ -27,7 +27,9 @@ unknown cost is marked partial.
 
   --format <form>     json (default) or markdown
 
-It runs from the hub's prime worktree only, reads git history and writes nothing.
+It runs from the hub's prime worktree only and reads git history, with the
+archive tags the records repository or its origin holds, fetching the commits
+only origin holds.
 
 Example:
   lym report raddle --format markdown`,

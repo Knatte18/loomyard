@@ -171,7 +171,8 @@ Rule: No code deletes an `archive/<slug>/*` tag on origin.
 Only `internal/fabricengine/housekeeping.go` deletes a local one,
 when it is past `fabric.archive_tag_retention_days` and origin holds it at the same commit.
 `CleanupRemoteWarp` pushes the tags origin lacks and deletes none;
-`lym report landed` reads the local ones.
+the run reports and the gate report's fixer tally read the local ones and those only origin holds,
+fetching the commits of the latter by SHA and writing no tag for them.
 
 Held by review alone; no test enforces it.
 The code review reads each diff for any other deletion of an `archive/` tag.

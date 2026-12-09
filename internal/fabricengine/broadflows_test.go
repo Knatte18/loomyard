@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -168,6 +169,8 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // Its housekeeping runs under another pair's live session.
 // It deletes the local archive tags past retention that origin holds, and keeps a younger one and one origin lacks.
 // It repacks with every reachable object still readable.
+// Read with origin's, the records store's archive tags then list the dropped tag and one only origin holds.
+// Each is dated by its commit, and the read writes no local tag.
 // With origin unreachable, the local teardown still runs and the tip stays under a local archive tag.
 // Remove then fails with ErrArchiveFailed.
 // A discard of a removed pair's unlanded task branch archives its tip on origin and deletes the branch on both sides.
@@ -189,8 +192,8 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		recordsTip := commitFile(t, h.PairRecordsSibling(slug), "_lym/record.txt", "run record\n")
 		recordsRoot := mustRecordsRepoRoot(t, l)
 		const expiredPushed, expiredUnpushed = "archive/expired-pushed/1", "archive/expired-unpushed/1"
-		expiredPushedTip := tagDatedCommit(t, recordsRoot, expiredPushed, "2020-01-01T00:00:00Z")
-		expiredUnpushedTip := tagDatedCommit(t, recordsRoot, expiredUnpushed, "2020-01-02T00:00:00Z")
+		expiredPushedTip := tagDatedCommit(t, recordsRoot, expiredPushed, "2020-01-01T00:00:00Z", "HEAD^{tree}")
+		expiredUnpushedTip := tagDatedCommit(t, recordsRoot, expiredUnpushed, "2020-01-02T00:00:00Z", "HEAD^{tree}")
 		mustGit(recordsRoot, "push", "--quiet", "origin", "refs/tags/"+expiredPushed)
 		h.Topology.SetInFlightProbe(func(string) ([]string, error) { return []string{"other-pair"}, nil })
 
@@ -218,6 +221,29 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		requireStands(t, strings.TrimSpace(midx), true)
 		requireReachableObjectsReadable(t, recordsRoot)
 		requireReachableObjectsReadable(t, l.WorktreePath())
+
+		const originOnly = "archive/origin-only/1"
+		originOnlyTip := tagDatedCommit(t, h.RecordsBare, originOnly, "2020-01-03T00:00:00Z", recordsTip+"^{tree}")
+		listed, err := fabricengine.RecordsArchiveTags(recordsRoot, "expired-pushed", "origin-only")
+		if err != nil {
+			t.Fatalf("RecordsArchiveTags(%s) error = %v", recordsRoot, err)
+		}
+		wantListed := []struct{ name, commit, date string }{
+			{expiredPushed, expiredPushedTip, "2020-01-01T00:00:00Z"},
+			{originOnly, originOnlyTip, "2020-01-03T00:00:00Z"},
+		}
+		if len(listed) != len(wantListed) {
+			t.Fatalf("RecordsArchiveTags(%s) = %+v; want %d tags", recordsRoot, listed, len(wantListed))
+		}
+		for i, want := range wantListed {
+			got := listed[i]
+			if got.Name != want.name || got.Commit != want.commit || got.Committed.UTC().Format(time.RFC3339) != want.date {
+				t.Errorf("RecordsArchiveTags(%s)[%d] = %+v; want %s at %s dated %s", recordsRoot, i, got, want.name, want.commit, want.date)
+			}
+		}
+		if got := refAt(t, recordsRoot, "refs/tags/"+originOnly); got != "" {
+			t.Errorf("archive tag %s in %s = %q after RecordsArchiveTags; want no local tag", originOnly, recordsRoot, got)
+		}
 
 		requireStands(t, h.PairCodeWorktree(slug), false)
 		requireStands(t, h.PairRecordsSibling(slug), false)
@@ -335,7 +361,7 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		// With no in-flight probe the removal's housekeeping runs the full gc, which writes a commit graph.
 		recordsRoot := mustRecordsRepoRoot(t, l)
 		const expired = "archive/expired-pushed/1"
-		tagDatedCommit(t, recordsRoot, expired, "2020-01-01T00:00:00Z")
+		tagDatedCommit(t, recordsRoot, expired, "2020-01-01T00:00:00Z", "HEAD^{tree}")
 		mustGit(recordsRoot, "push", "--quiet", "origin", "refs/tags/"+expired)
 
 		removed, err := h.Topology.Remove(l, slug, true, false, "")

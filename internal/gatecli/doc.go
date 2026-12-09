@@ -876,8 +876,12 @@
 // `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
 // Inside a hub, `fixers` tallies the gate fixers of each reported slug from the hub's records repository.
 // It reads each archive tag and records branch of the slug, and counts a fixer kept at several of them once.
+// A fixer row holds the episodes, the replies, the ends without a reply with their timeouts and interruptions,
+// the passes over and hand-backs to the writer, and the summed spawn-to-end seconds of the timed episodes.
+// The archive tags read are those the records repository or its origin holds;
+// the commits only origin holds are fetched.
 // A malformed `--since` is refused naming the expected form before hub resolution.
-// The verb carries the operator audience annotation, takes no slot and changes nothing.
+// The verb carries the operator audience annotation, takes no slot and changes no branch or tag.
 //
 // # Card verify
 //

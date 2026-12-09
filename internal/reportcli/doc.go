@@ -1,4 +1,4 @@
-// Package reportcli is the report module, which serves these read-only verbs:
+// Package reportcli is the report module, which serves these verbs:
 //
 //   - `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`, the convergence report.
 //   - `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`, the timing report.
@@ -80,5 +80,7 @@
 // The report verbs exit 0 whatever findings the report holds.
 // A record that does not decode is a finding and not a failure.
 // An error from reading the repositories themselves is a JSON error with exit 1.
-// The verbs write nothing, take no lock and make no commit.
+// Every verb but `replies` reads the archive tags the records repository or its origin holds.
+// It fetches the commits only origin holds by their SHAs.
+// That fetch is the verbs' one write to a repository: they write no branch or tag and make no commit.
 package reportcli
