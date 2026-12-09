@@ -1176,6 +1176,8 @@ Fields:
     "status" string|null — new status; null releases a draft task
 
 A task the merge creates is "draft", and a "set_status" of null releases it.
+A merge that removes a part filed from a Sketch is refused when a decision of its record would be left in no
+surviving record of a part filed from that Sketch; store a record holding it on the kept entry first.
 
 Flag:
   --body-file <path>  read the upsert's "body" from the file, or from stdin when the path is "-"; every other field still comes from the payload.
