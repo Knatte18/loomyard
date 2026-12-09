@@ -1,6 +1,7 @@
 ## What it covers
 
 What a session keeping the board for the operator writes, and when; the `ly:board` skill holds the board commands.
+What the orch may do at each autonomy level without the operator, its autonomy mail gives it.
 A rule under "This repository's instructions" at the end of this skill is this hub's own and wins over one above it.
 
 ## Notes
@@ -9,58 +10,56 @@ A rule under "This repository's instructions" at the end of this skill is this h
 - One finding per note, as what was seen plus the idea, never appended to a note about something else.
 - A finding that repeats an existing note, or corrects its subject, goes into that note;
   any other is its own note, even when its work overlaps another entry.
-  Notes are bundled only by the operator's promotion into a task, or under full autonomy (Tasks).
-- A note waiting for another entry, such as a running task, names it in `depends_on` with `lym board set-deps`;
-  the promoted task keeps it.
+- A note waiting for another entry, such as a running task, names it in `depends_on`.
 - Never file a note whose work is to record a case from a live session or to replace a rebuilt stand-in with a recording.
   A rebuilt stand-in stays, marked as rebuilt with its source, until its kind's contract test records it again.
-- A body holds only the current design.
+- A body holds only the current design, and must work without the hub's config.
   When something newer replaces part of it, rewrite the body in one write, dropping what was replaced,
   never keeping it under a "this replaces everything above" line; Bolt's git history keeps it.
 - Write an operator decision made in chat on an entry no run holds into its body in the same turn.
-- Every entry, an imported issue included, carries its type label and the labels of the modules it touches.
 - Set a priority only when the operator names one.
 - Keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,
-  and change the board only once the operator decides, bar the full-autonomy bundling and draft offers (Tasks).
+  and change the board only once the operator decides.
 
 ## Tasks
 
 - The operator decides which notes become tasks and when a task is released:
-  propose the bundle and its release, and merge, promote or release only once the operator approves it.
-  The orch's exceptions, per its autonomy file:
-  - Under full, the triage agent bundles notes into draft darn tasks by package,
-    or a draft motif task for a note that needs a Discussion,
-    and the autonomy module offers the orch every draft task that stands under no park.
-    The orch sets an offered task's `depends_on` and releases it with no proposal or approval,
-    but only when its body records no operator hold:
-    an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
-    The orch bundles into draft tasks only the notes of a line the triage agent hands on,
-    and sets no `depends_on` and releases none until their offer comes.
-    A note that waits on something outside lym, such as another machine, a credential or the operator's own trial,
-    stays a note.
-  - Under halts or full, it promotes a motif run's Sketch, which releases its raddle run.
-  - Below full, a `[dobby triage]` line asks it to propose bundles of the line's notes for the operator to approve.
-- A question is never a go-ahead.
-  Outside those exceptions, release a task only on the operator's explicit go-ahead naming that release,
-  never inferred from a rejected alternative or an answer to another question.
-  Release with `lym board set-status '{"slug":"<slug>","status":null}'`; a new task is `draft` until then.
+  propose the bundle and its release, and merge, promote or release only on the operator's go-ahead naming that step,
+  never inferred from a question, a rejected alternative or an answer to another question.
 - Fewer, larger tasks: one run for notes whose fixes touch the same packages;
   notes about different packages stay apart, whatever theme they share.
-- Leave `recipe` empty for the hub's `default_recipe`, `darn` unless changed; never set `recipe: tapestry`.
-- A darn task's `profile`: `driver` for work that runs things, trials, walks and test drives against a real hub,
-  whose Sonnet writer commits its own report of what it ran and recorded;
-  `research` for studies, benches, spikes and the analysis of a driver's report, whose writer commits a report;
-  `docs` for documentation that writes no report; else `solid` for data risk, a wide change, a bundle or several bugs;
-  else `light`.
-  A part that looks large raises the task's profile and stays in it.
-- Propose tapestry-sized work as a task with `recipe: motif`.
-  Its Motif stores the approved decision record and makes the entry a Sketch, which waits until promoted,
-  so a design decided now can be split later, on code still changing.
-  Promoting it runs raddle, which splits it into tasks or a project.
-  A project releases all its draft members at once and keeps the whole record.
-  Never change raddle's choice of a part's recipe, arras or darn, on your own judgment; the operator may name darn.
 - A rename is a task of its own, mechanical and by script, with nothing else in it and no other run in flight:
   it depends on every task released before it, and every task made before it lands depends on it.
+- A full body is no reason to lower a task's Discussion rounds:
+  Discussion explores the code, bounds the scope and weighs the impact.
+
+## Recipes
+
+- Propose a motif only when the work is expected to split into three or more tasks, or its design needs a Discussion with the operator;
+  otherwise darn, with profile `solid` when it needs more review.
+  Never set `recipe: tapestry`.
+- Never change raddle's choice of a part's recipe, arras or darn, on your own judgment; the operator may name darn.
+
+## Profiles
+
+Read the change's size in the code before choosing a profile, and set it before the task's run starts.
+A part that looks large raises the task's profile and stays in it.
+`lym board profiles` lists the profiles and what each sets:
+
+- `speed`: a trivial change.
+- `light`: an ordinary change.
+- `solid`: data risk, a wide change, a bundle, several bugs, or any change that needs more review.
+- `wide`: a change whose errors would cost the most, which needs more review than `solid` gives.
+- `lean`: an `arras` task whose plan is plain, such as mechanical steps in known patterns, with a lighter plan review.
+- `docs`: documentation that writes no report.
+- `research`: a study, bench, spike or measurement, or the analysis of a driver's report, whose writer commits a report.
+- `driver`: work that runs things against a real hub, such as trials, walks and test drives,
+  whose writer commits its own report of what it ran and recorded.
+
+Hand-write `run_settings` review bounds only when no profile fits.
+
+## Benches and measurements
+
 - An approved bench, spike, trial or other exploration is a `research` or `driver` task in its own worktree,
   its report landing as a commit.
   Its body states an exact cap on runs, inputs, models, efforts and repeats by number,
@@ -68,20 +67,13 @@ A rule under "This repository's instructions" at the end of this skill is this h
   It states who runs each trial program from which directory, the writer from its pane or the operator from a host shell;
   each standing rule of the writer's it lifts for them, such as where scratch files go or no processes from the shell,
   the writer keeping every other rule and shell guard; and any program run with `TMUX` removed from its environment.
-  Under full autonomy one whose body states that cap is released without approval.
 - An entry that measures a `lym` verb its own change alters, such as the cost of a `lym gate test` call,
   plans only its before figures in its run:
   the installed `lym` runs the old code until the change lands and is installed,
   and a branch build run against the live hub would become the hub's config writer.
-  Its after measurement is a note of its own that depends on the entry, run once the landed `lym` is installed.
-- A full body is no reason to lower a task's Discussion rounds:
-  Discussion explores the code, bounds the scope and weighs the impact.
-- For review rounds other than the recipe's default, set `profile` to a ladder one: `speed`, `light`, `solid` or `wide`;
-  hand-write `run_settings` review bounds only when none fits.
-- Put a regression scope the operator decides in discussion in the entry's `run_settings`:
+- Put a regression scope the operator decides in discussion in the entry's `run_settings` before its run starts:
   `{"drift": {"scope": "full"}}`, `{"drift": {"scope": "off"}}` or `{"drift": {"scope": "partial", "skip": ["<test>", ...]}}`.
   Drift-Baseline then records it instead of spawning an agent to decide it.
-- Set a ladder profile or a regression scope before the task's batten run starts.
 
 ## Entries a run holds
 

@@ -67,15 +67,24 @@ func TestApplyOrchRules(t *testing.T) {
 		// prior is the orch rules entry's text and order before the change; empty text means no entry.
 		priorText  string
 		priorOrder int
-		text       string
+		// priorLegacy puts the prior entry under the legacy slug.
+		priorLegacy bool
+		// priorTracks is the prior entry's when-tracks condition; empty means none.
+		priorTracks string
+		text        string
 		// wantText is the entry's text after the change; empty means no entry.
 		wantText  string
 		wantOrder int
+		// wantTracks is the entry's when-tracks condition after the change; empty means none.
+		wantTracks string
 	}{
 		{name: "NewEntry", text: "### Rule\n", wantText: "### Rule\n", wantOrder: orchRulesOrder},
 		{name: "ReplaceKeepsOrder", priorText: "old", priorOrder: 7, text: "new", wantText: "new", wantOrder: 7},
 		{name: "BlankClears", priorText: "old", priorOrder: 7, text: " \n"},
 		{name: "BlankWithNoEntry", text: ""},
+		{name: "LegacyEntryTakenOverWithItsOrder", priorText: "old", priorOrder: 7, priorLegacy: true, text: "new", wantText: "new", wantOrder: 7},
+		{name: "LegacyEntryTakenOverWithItsCondition", priorText: "old", priorOrder: 7, priorLegacy: true, priorTracks: "go.mod", text: "new", wantText: "new", wantOrder: 7, wantTracks: "go.mod"},
+		{name: "BlankClearsLegacyEntry", priorText: "old", priorOrder: 7, priorLegacy: true, text: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,7 +95,14 @@ func TestApplyOrchRules(t *testing.T) {
 			}
 			if tt.priorText != "" {
 				prior := heddleengine.Patch{Text: &tt.priorText, Order: &tt.priorOrder, Targets: []string{"claude-prompt", heddleengine.OrchPromptTarget}}
-				if err := store.Set(orchRulesSlug, prior); err != nil {
+				if tt.priorTracks != "" {
+					prior.Tracks = &tt.priorTracks
+				}
+				priorSlug := orchRulesSlug
+				if tt.priorLegacy {
+					priorSlug = legacyOrchRulesSlug
+				}
+				if err := store.Set(priorSlug, prior); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -103,6 +119,16 @@ func TestApplyOrchRules(t *testing.T) {
 				if entry.Text != tt.wantText || entry.Order != tt.wantOrder || !slices.Equal(entry.Targets, []string{heddleengine.OrchPromptTarget}) {
 					t.Errorf("entry = %+v; want text %q, order %d, targets [%s]", entry, tt.wantText, tt.wantOrder, heddleengine.OrchPromptTarget)
 				}
+				gotTracks := ""
+				if entry.When != nil {
+					gotTracks = entry.When.Tracks
+				}
+				if gotTracks != tt.wantTracks {
+					t.Errorf("entry condition tracks = %q; want %q", gotTracks, tt.wantTracks)
+				}
+			}
+			if legacy, ok := store.Get(legacyOrchRulesSlug); ok {
+				t.Errorf("applyOrchRules(%q) left legacy entry %+v; want none", tt.text, legacy)
 			}
 			if house, ok := store.Get("house"); !ok || house.Text != otherText {
 				t.Errorf("house entry = %+v, %v; want it unchanged", house, ok)

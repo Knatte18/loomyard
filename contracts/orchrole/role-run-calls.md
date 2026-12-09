@@ -75,6 +75,9 @@ filing only work the run does not do as a board note in the task's project.
   once per segment per run.
   At or past it, or at a `hard-cap` escalation, take the work as it stands with `lym loom circling accept <slug>`,
   or raise the hard cap by the command the refusal names for the layer its value comes from.
+  Under full autonomy an accept is refused over an open BLOCKING entry, so drop the task to halts around it:
+  `env -C <wt> lym config beam --layer local --set autonomy=halts`, `lym loom circling accept <slug>`,
+  `env -C <wt> lym config beam --layer local --unset autonomy`, then `env -C <wt> lym loom resume`.
   A new round is expensive:
   before Code-Review, prefer recording the blocking fixes, then `lym loom circling accept <slug>`.
   Grant a round only for findings no decision settles.

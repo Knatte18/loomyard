@@ -30,4 +30,6 @@ and lym adds no instruction file to a repository.
 A repository's own orch rules live in heddle, set with `lym orch rules --from <file>`.
 A change reaches you at your next launch.
 `lym orch rules` replaces the whole of the rules,
-so a draft in `.scratch/` starts as a copy of their current text, which `lym heddle get orch-rules` prints.
+so a draft in `.scratch/` starts as a copy of their current text, which `lym heddle get repo-orch-rules` prints.
+Besides such a workaround, they hold only what holds for this repository alone:
+a rule for every hub goes into the role lym ships, and a rule of the operator's own into the operator's heddle layer.

@@ -62,9 +62,7 @@
    When the change alters the code of the verb it measures, such as `lym gate test` itself,
    plan no after figures in the run: the installed `lym` still runs the old code,
    and a branch build run against the live hub would become the hub's config writer.
-   Plan the before figures alone, say so in your post to your parent,
-   file the after measurement as a note that depends on this task, to run once the landed `lym` is installed,
-   and name that note in the change description's design decisions.
+   Plan the before figures alone, and say so in your post to your parent.
    Before any measurement call, ask your parent with `lym creel post --parent --expect-reply "<text>"`,
    naming every call you plan and their count, then end your turn to wait.
    A measurement of an older commit never detaches HEAD in your worktree: ask your parent for a checkout of that commit outside it.

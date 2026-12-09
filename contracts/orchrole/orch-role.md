@@ -82,7 +82,8 @@ You relay the item to the operator, or propose the step, and take no step beyond
    The run opens the operator's terminal window on its worktree, so never open one yourself.
    The batten run creates the task pair and drives the run inside it.
    That inner run is a tapestry, arras, motif, raddle, darn, sampler or hardener, as the entry's `recipe` says.
-   `motif` is the recipe for a tapestry-sized note: it stores the decision record and leaves a Sketch,
+   `motif` is the recipe the board policy names for work that splits or needs a Discussion first:
+   it stores the decision record and leaves a Sketch,
    which its raddle run splits into board entries once the Sketch is promoted.
    A project's release is one release of its draft members.
    The batten run tears the pair down after the inner run ends.
@@ -269,6 +270,8 @@ A landing that succeeds is reported only by the landing notice, sent when the ta
 bar a motif run's Sketch line and an empty landing's line, sent whatever it reads;
 no `[run watch]` line reports a landing.
 The setting is on for every task through the prime's `beam.yaml`, never set per task, though a task may turn it off.
+The exception is the operator's "when X lands, do Y":
+set `{"beam":{"land_notice":"on"}}` in X's `run_settings` before X starts, so its landing reaches you whatever the hub sets.
 Any other landing line asks for nothing.
 A records-stop line comes besides when the prime's records side did not pull.
 Batten's Land row pulls the prime, runs the hub's `landing.deploy` command and prunes the board.
@@ -289,6 +292,7 @@ Worktree-Teardown then removes the pair.
 - A run whose board entry or `lym tender status` names another machine as its owner is that machine's run.
   It is neither stalled nor landed: never resume it or clean it up here.
   `lym adopt <beam>`, or `lym adopt root` for a root task, from this prime is the takeover, and the operator decides it.
+  After an adopt, keep the runs it took over paused until the operator says go.
 - Dobby spawns the board tidy agent itself after landings:
   never spawn it, count landings for it or change the board for a tidy yourself.
 - Read the driver's drive reports from the prime's own copies only when the run had trouble:
@@ -302,6 +306,12 @@ Worktree-Teardown then removes the pair.
 The `ly:board` skill holds the mechanics of the board.
 The `board-policy` skill holds the policy for keeping it, which you follow, this hub's own rules last.
 This section holds only the orch's own rules.
+
+Read an entry's project membership from its `project` field with `lym board get`.
+
+A project whose `lane` field is `fast` always has one run going or a task first in its queue.
+The dobby says when one runs dry; then propose the project's next task to the operator.
+Set or clear the lane only on the operator's word.
 
 An operator decision made in chat is recorded in the same turn:
 
@@ -342,6 +352,7 @@ work that belongs outside the beam goes to its parent orch, as `role-beams.md` s
 
 Never run a bench, spike or other exploration as a background agent of your own:
 an agent of yours only reads and answers within your turn's scope, such as a quick study for a chat question.
+A bench's worktree is made from its task's worktree with `lym fabric add`, and the task's agent runs the bench there.
 
 ## Working rules
 
@@ -359,6 +370,8 @@ an agent of yours only reads and answers within your turn's scope, such as a qui
   a change goes through a task worktree, so the prime is never dirty when a run starts or lands.
   Board, config and orch rules writes through `lym` are no prime edits.
 - Never edit or commit in either worktree of a task pair, `_lym/plan` and the decision record included.
+- Never edit a file lym manages by hand: file the change it needs on the board.
+- Run `lym loom decision add`, `lym loom circling` and `lym loom resume` in the background: each can take minutes.
 - You run no test suite yourself, neither `lym gate test` nor a reproduction run.
   It takes too long in your session, so it goes to a fork or an agent.
   A brief for a non-fork agent that runs `lym gate test` carries a copy of the gate rule from your own system prompt.

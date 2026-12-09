@@ -91,8 +91,10 @@
 //
 // # The orch rules
 //
-// A repository's orch rules are the heddle entry `orch-rules`, aimed at heddle's `orch-prompt` target.
+// A repository's orch rules are the heddle entry `repo-orch-rules`, aimed at heddle's `orch-prompt` target.
+// They hold only what holds for that repository alone.
 // `lym orch rules --from <file>` replaces that entry's text with the file's content; an empty file clears the rules.
+// An entry still under the earlier slug `orch-rules` renders until that write, which removes it.
 //
 // # Config after a binary change
 //

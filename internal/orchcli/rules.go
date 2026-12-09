@@ -19,7 +19,11 @@ import (
 )
 
 // orchRulesSlug is the slug of the heddle entry that holds the repository's orch rules.
-const orchRulesSlug = "orch-rules"
+const orchRulesSlug = "repo-orch-rules"
+
+// legacyOrchRulesSlug is the slug the repository's orch rules entry had before it was renamed.
+// A hub that still holds an entry under it keeps it rendering until the next write, which takes the entry over.
+const legacyOrchRulesSlug = "orch-rules"
 
 // orchRulesOrder is the render order a new orch rules entry takes:
 // late, so the rules follow the passages every session of the engine shares.
@@ -37,14 +41,18 @@ appended to the system prompt of every orch session launched afterwards. A
 draft therefore starts as a copy of the current text, which
 "lym heddle get %s" prints, and an empty file clears the rules.
 
+A hub whose rules still sit in the entry %s keeps them rendering. The next
+rules write removes that entry, and a new entry takes its render order and condition.
+
 A rules file kept at _lym/orch/rules.md, hub-wide on Bolt or per orch, is no
 longer read. Its content carries over by copying it to a draft file and running
 lym orch rules --from on that draft.
 
 The entry is saved through heddle's write path: under the Bolt write lock,
 followed by the board's detached Bolt sync, which commits and pushes it. A new
-entry takes render order %d; an existing one keeps its order. The envelope
-carries slug and cleared, and a warning when the sync did not start.`, orchRulesSlug, heddleengine.OrchPromptTarget, orchRulesSlug, orchRulesOrder),
+entry takes render order %d, or the order of the entry it takes over; an
+existing one keeps its order. The envelope
+carries slug and cleared, and a warning when the sync did not start.`, orchRulesSlug, heddleengine.OrchPromptTarget, orchRulesSlug, legacyOrchRulesSlug, orchRulesOrder),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -98,9 +106,17 @@ func writeOrchRules(out io.Writer, cwd, from string, changeStore func(cwd string
 
 // applyOrchRules makes text the orch rules entry's text, aimed at the orch-prompt target alone.
 // A blank text removes the entry instead.
-// A new entry takes orchRulesOrder and an existing one keeps its order.
+// Either way it removes an entry under the legacy slug, so the rules never render twice.
+// A new entry takes the legacy entry's order and condition when there was one, else orchRulesOrder and no condition;
+// an existing one keeps its order and condition.
 func applyOrchRules(store *heddleengine.Store, text string) error {
 	_, exists := store.Get(orchRulesSlug)
+	legacy, legacyExists := store.Get(legacyOrchRulesSlug)
+	if legacyExists {
+		if err := store.Remove(legacyOrchRulesSlug); err != nil {
+			return err
+		}
+	}
 	if strings.TrimSpace(text) == "" {
 		if !exists {
 			return nil
@@ -110,6 +126,13 @@ func applyOrchRules(store *heddleengine.Store, text string) error {
 	patch := heddleengine.Patch{Text: &text, Targets: []string{heddleengine.OrchPromptTarget}}
 	if !exists {
 		order := orchRulesOrder
+		if legacyExists {
+			order = legacy.Order
+			if legacy.When != nil {
+				tracks := legacy.When.Tracks
+				patch.Tracks = &tracks
+			}
+		}
 		patch.Order = &order
 	}
 	return store.Set(orchRulesSlug, patch)
