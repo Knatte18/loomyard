@@ -134,11 +134,18 @@
 // Each interval between rows counts under one phase through a closed table per recipe;
 // a row the table lacks counts under other and adds a finding, so a new row shows up rather than vanishing.
 // The jacquard table is tapestry's without its Discussion rows.
+// In both, the webster phase is the implementer row alone:
+// the code review rows and the drift checks count under review, and the Describe row under describe.
 // TimingOptions.Sleeps, clipped to the span, is the run's sleep and comes out of every interval,
 // so the phases plus the sleep sum to the span.
 //
-// A wait is time the run spent on someone else, of kind parent_review, escalation or halt,
+// A wait is time the run spent on someone else, of kind parent_review, escalation, halt or batch_waiting,
 // or a landing wait of the run's landing wait record: landing_batch, lock_queue or parent_lock.
+// A batch_waiting wait is a batch its implementer recorded waiting on the run's parent.
+// It is read from the first-parent history of the implementer's state file at the run's tip, from the span's opening.
+// It runs from the commit that records the batch waiting to the first later commit that does not.
+// A batch still waiting at the last such commit waits to the span's close.
+// A state copy that does not decode is a finding and is passed over.
 // A landing wait of a kind the report does not know, and a record that does not decode, is a finding.
 // Overlapping waits count once under the kind listed first, and a sleep inside a wait counts as sleep alone.
 // An open wait in a run in flight runs to the snapshot with no finding.

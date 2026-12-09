@@ -29,10 +29,14 @@ const (
 	PhaseSetup      = "setup"
 	PhaseDiscussion = "discussion"
 	PhasePlan       = "plan"
-	PhaseWebster    = "webster"
-	// PhaseWrite is a darn run's writer and rewrite of the change description; PhaseReview reviews its committed diff.
-	PhaseWrite           = "write"
-	PhaseReview          = "review"
+	// PhaseWebster is a tapestry or jacquard run's implementer row alone.
+	PhaseWebster = "webster"
+	// PhaseWrite is a darn run's writer and rewrite of the change description.
+	PhaseWrite = "write"
+	// PhaseReview is the review of a run's committed diff: its code review rows and the drift checks around them.
+	PhaseReview = "review"
+	// PhaseDescribe is a tapestry or jacquard run's writing of the change description.
+	PhaseDescribe        = "describe"
 	PhaseMerge           = "merge"
 	PhasePublishFinalize = "publish-finalize"
 	PhaseLand            = "land"
@@ -52,7 +56,7 @@ const (
 )
 
 // timingPhases lists every phase in report order.
-var timingPhases = []string{PhaseSetup, PhaseDiscussion, PhasePlan, PhaseWebster, PhaseWrite, PhaseReview, PhaseMerge, PhasePublishFinalize, PhaseLand, PhasePaused, PhaseOther}
+var timingPhases = []string{PhaseSetup, PhaseDiscussion, PhasePlan, PhaseWebster, PhaseWrite, PhaseReview, PhaseDescribe, PhaseMerge, PhasePublishFinalize, PhaseLand, PhasePaused, PhaseOther}
 
 // Interval is a span of time from From to To.
 type Interval struct {
@@ -198,18 +202,23 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 	rows := append(scratch.Runs, pairRuns...)
 	for i := range rows {
 		var readFindings []Finding
+		tip := gitrepo.TagRef{Name: rows[i].Tag, Commit: rows[i].Commit, Committed: rows[i].Committed}
 		if i < landed {
-			tag := gitrepo.TagRef{Name: rows[i].Tag, Commit: rows[i].Commit, Committed: rows[i].Committed}
-			settleFindings, err := rows[i].readSettles(src.Records, tag)
+			settleFindings, err := rows[i].readSettles(src.Records, tip)
 			if err != nil {
 				return TimingReport{}, err
 			}
-			waitFindings, err := rows[i].readLandingWaits(src.Records, tag)
+			waitFindings, err := rows[i].readLandingWaits(src.Records, tip)
 			if err != nil {
 				return TimingReport{}, err
 			}
 			readFindings = append(settleFindings, waitFindings...)
 		}
+		batchFindings, err := rows[i].readBatchWaits(src.Records, tip)
+		if err != nil {
+			return TimingReport{}, err
+		}
+		readFindings = append(readFindings, batchFindings...)
 		run, findings := timeRun(rows[i], opts, src.SnapshotAt)
 		findings = append(readFindings, findings...)
 		if run.Start.IsZero() {

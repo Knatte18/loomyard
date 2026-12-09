@@ -16,8 +16,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // The kinds of wait a run's time is counted under, listed in the order an overlap is credited to them.
@@ -28,6 +31,8 @@ const (
 	WaitEscalation = "escalation"
 	// WaitHalt is a child blocked or failed, or a batten row blocked.
 	WaitHalt = "halt"
+	// WaitBatchParent is a batch its implementer recorded waiting on a step or an answer only the run's parent can give.
+	WaitBatchParent = "batch_waiting"
 	// WaitLandingBatch is Finalize's wait, with no lock held, for other runs to join its landing batch.
 	WaitLandingBatch = landingwait.KindBatch
 	// WaitLockQueue is a stretch of Finalize's parent lock wait in which the lock was free but another run's turn came first.
@@ -47,7 +52,7 @@ const (
 var landingWaitKinds = []string{WaitLandingBatch, WaitLockQueue, WaitParentLock}
 
 // timingWaitKinds lists every wait kind in crediting order.
-var timingWaitKinds = append([]string{WaitParentReview, WaitEscalation, WaitHalt}, landingWaitKinds...)
+var timingWaitKinds = append([]string{WaitParentReview, WaitEscalation, WaitHalt, WaitBatchParent}, landingWaitKinds...)
 
 // waitInterval is a stretch of a run's time spent waiting, of one kind.
 type waitInterval struct {
@@ -117,11 +122,12 @@ func stampAfter(rows []timedRow, from, end time.Time) time.Time {
 }
 
 // runWaits returns the run's waits:
-// its parent-review rounds, its child's changes into awaiting, blocked or failed, its batten-row halts,
-// and the landing waits its landing wait record holds, each under its own kind.
+// its parent-review rounds, its child's changes into awaiting, blocked or failed, and its batten-row halts.
+// They also hold its batches recorded waiting on its parent and the landing waits its landing wait record holds.
+// Each wait counts under its own kind.
 // A change's or halt's wait runs from its entry to the next row of either history stamped after it,
 // and a wait with no such row runs to end.
-// A parent-review round with no verdict runs to end as well.
+// A parent-review round with no verdict, and a batch still waiting, run to end as well.
 func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 	var waits []waitInterval
 	for _, round := range row.parentRounds {
@@ -165,10 +171,92 @@ func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 		waits = append(waits, waitInterval{kind: kind, Interval: Interval{From: from, To: stampAfter(rows, from, end)}})
 	}
 
+	for _, wait := range row.batchWaits {
+		to := wait.To
+		if to.IsZero() {
+			to = end
+		}
+		waits = append(waits, waitInterval{kind: WaitBatchParent, Interval: Interval{From: wait.From, To: to}})
+	}
+
 	for _, wait := range row.landingWaits {
 		waits = append(waits, waitInterval{kind: wait.Kind, Interval: Interval{From: wait.From.UTC().Truncate(time.Second), To: wait.To.UTC().Truncate(time.Second)}})
 	}
 	return waits
+}
+
+// readBatchWaits reads into row.batchWaits when the run's batches stood recorded waiting on its parent.
+// It walks the first-parent history at tip of each implementer's state file, from the run's span opening.
+// A batch waits from the first commit whose copy records it waiting to the first later commit whose copy does not;
+// one still waiting at the last such commit gets a zero To.
+// A copy that does not decode is a finding and is passed over, so a batch waiting before it goes on waiting.
+// A run no stamp opens a span for reads none.
+func (row *RunRow) readBatchWaits(records Reader, tip gitrepo.TagRef) ([]Finding, error) {
+	rows, _ := mergeRows(*row)
+	opening, found, _ := spanOpening(*row, rows)
+	if !found {
+		return nil, nil
+	}
+
+	var findings []Finding
+	for _, rel := range []string{websterengine.StateRel(), weaverengine.StateRel()} {
+		commits, err := records.Log(tip.Commit, gitrepo.LogQuery{FirstParent: true, Since: opening, PathPrefix: rel})
+		if err != nil {
+			return nil, fmt.Errorf("reportengine: walk the history of %s at %s: %w", rel, tip.Name, err)
+		}
+		waitingSince := map[int]time.Time{}
+		for i := len(commits) - 1; i >= 0; i-- {
+			commit := commits[i]
+			waiting, decodeErr, err := waitingBatches(records, commit.SHA, rel)
+			if err != nil {
+				return nil, fmt.Errorf("reportengine: read %s at %s: %w", rel, commit.SHA, err)
+			}
+			if decodeErr != nil {
+				findings = append(findings, Finding{Tag: tip.Name, File: rel, Error: fmt.Sprintf("the copy at %s is passed over: %v", commit.SHA, decodeErr)})
+				continue
+			}
+			at := commit.Committed.UTC().Truncate(time.Second)
+			for number, from := range waitingSince {
+				if !waiting[number] {
+					row.batchWaits = append(row.batchWaits, Interval{From: from, To: at})
+					delete(waitingSince, number)
+				}
+			}
+			for number := range waiting {
+				if _, open := waitingSince[number]; !open {
+					waitingSince[number] = at
+				}
+			}
+		}
+		for _, from := range waitingSince {
+			row.batchWaits = append(row.batchWaits, Interval{From: from})
+		}
+	}
+	return findings, nil
+}
+
+// waitingBatches returns the numbers of the batches the state copy at rel in rev records waiting on the run's parent.
+// A revision without the file waits on nothing.
+// decodeErr says why a copy that does not decode was read as none; err is a failed read of the repository itself.
+func waitingBatches(records Reader, rev, rel string) (waiting map[int]bool, decodeErr, err error) {
+	data, err := records.FileAtRevision(rev, rel)
+	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := runplan.ParseStateCopy(data)
+	if err != nil {
+		return nil, err, nil
+	}
+	waiting = map[int]bool{}
+	for number, batch := range st.Batches {
+		if batch.WaitsOnParent() {
+			waiting[number] = true
+		}
+	}
+	return waiting, nil, nil
 }
 
 // readLandingWaits reads the run's landing wait record at tip into row.landingWaits.

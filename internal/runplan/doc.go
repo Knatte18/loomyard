@@ -9,6 +9,7 @@
 // A record also carries when the batch last turned terminal.
 // Progress reads the state into one entry per batch with its cards, phase and times.
 // A display of how far a run has come uses it.
+// ParseStateCopy reads the run-plan part of a state file as a commit stores it, for a reader of a run's history.
 //
 // The machinery covers the batch report contract and its parser, and the plan fingerprint and its re-baseline.
 // It also covers the plan re-resolution at dispatch, the post-batch checks and the card gate rendering.

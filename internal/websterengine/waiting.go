@@ -12,7 +12,7 @@ import (
 
 // waitsOnParent reports whether bs is an in-flight batch waiting on a step or an answer only the run's parent can give.
 func waitsOnParent(bs *BatchState) bool {
-	return bs != nil && !bs.Terminal && bs.Status == DigestStatusWaiting
+	return bs.WaitsOnParent()
 }
 
 // recordWaiting records bs as waiting on the parent with digest.

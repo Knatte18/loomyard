@@ -54,7 +54,7 @@ func jacquardPhaseTable() phaseTable {
 			rowFamily(loomshed.NamePlanWrite):   PhasePlan,
 			rowFamily(loomshed.NameWeave):       PhaseWebster,
 			rowFamily(legacyImplementerRow):     PhaseWebster,
-			rowFamily(loomshed.NameCodeBouncer): PhaseWebster,
+			rowFamily(loomshed.NameCodeBouncer): PhaseReview,
 			rowFamily(loomshed.NameParentAlign): PhaseMerge,
 		},
 	}
@@ -62,6 +62,8 @@ func jacquardPhaseTable() phaseTable {
 
 // loomPhases maps every row of a tapestry or jacquard run that a phase table names whole to its phase.
 // The Jacquard block row and Record-Seed count under Preflight's phase.
+// The drift checks count under review with the Code rows, and Describe under its own phase,
+// so the implementer phase holds the implementer row alone.
 func loomPhases() map[string]string {
 	return map[string]string{
 		loomshed.NamePreflight:       PhaseSetup,
@@ -70,14 +72,14 @@ func loomPhases() map[string]string {
 		loomshed.NameAheadCheck:      PhasePlan,
 		loomshed.NameAheadAwait:      PhasePlan,
 		loomshed.NameDependencyAwait: PhasePlan,
-		loomshed.NameDescribe:        PhaseWebster,
+		loomshed.NameDescribe:        PhaseDescribe,
 		loomshed.NameDriftBaseline:   PhasePlan,
 		loomshed.NamePartsWrite:      PhasePlan,
 		loomshed.NamePartsPlanWrite:  PhasePlan,
 		loomshed.NameDriftAwait:      PhasePlan,
 		loomshed.NameDriftExpect:     PhaseSetup,
-		loomshed.NameDriftVerify:     PhaseWebster,
-		loomshed.NameDriftRecheck:    PhaseWebster,
+		loomshed.NameDriftVerify:     PhaseReview,
+		loomshed.NameDriftRecheck:    PhaseReview,
 		loomshed.NamePRReview:        PhasePublishFinalize,
 		loomshed.NameFinalize:        PhasePublishFinalize,
 		loomshed.NameFrictionReflect: PhasePublishFinalize,

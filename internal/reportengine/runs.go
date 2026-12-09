@@ -88,6 +88,10 @@ type RunRow struct {
 	// landingWaits are the waits of known kinds the run's landing wait record holds; only readLandingWaits fills them.
 	landingWaits []landingwait.Wait
 
+	// batchWaits are the stretches the run's batches stood recorded waiting on its parent, a zero To for one still waiting;
+	// only readBatchWaits fills them.
+	batchWaits []Interval
+
 	// childHistory is the loom history at the run's archive tag, or at the branch tip for a run in flight.
 	childHistory []shedengine.HistoryEntry
 

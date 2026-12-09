@@ -66,6 +66,11 @@ func PromptsDir(anchorRoot string) string {
 // stateFileName is state.json's fixed filename inside a webster dir.
 const stateFileName = "state.json"
 
+// StateRel returns the state file's anchor-relative path, `_lym/webster/state.json`, always with forward slashes.
+func StateRel() string {
+	return path.Join(DirRel(), stateFileName)
+}
+
 // State is the durable run state persisted at <websterDir>/state.json:
 // run identity, the run-plan state, the batch cursor, Master strand and session, and the audit and fixer records.
 type State struct {
