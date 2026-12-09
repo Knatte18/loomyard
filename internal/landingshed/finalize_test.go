@@ -929,6 +929,14 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 			},
 		},
 	}
+	beamOwnAdditions := fabriclayout.ConfigChanges{
+		Files: []string{"beam.yaml", "loom.yaml", "shuttle.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent333",
+		Contents: map[string]fabriclayout.ConfigFileContents{
+			"beam.yaml":    {Tip: []byte("pull_request: review\nwindow_placement: own\n")},
+			"loom.yaml":    {Base: []byte("code_max_bounces: 2\n"), Tip: []byte("code_max_bounces: 1\n"), Parent: []byte("code_max_bounces: 2\n")},
+			"shuttle.yaml": {Tip: []byte("model: x\n")},
+		},
+	}
 	autonomyAndMaxRuns := fabriclayout.ConfigChanges{
 		Files: []string{"beam.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent333",
 		Contents: map[string]fabriclayout.ConfigFileContents{
@@ -993,6 +1001,14 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 			wantOutcome:     shedengine.Done,
 			wantInNotice:    []string{"beam.account: base A, tip absent, parent A", "beam.task_account: base B, tip absent, parent B"},
 			wantNotInNotice: []string{"autonomy"},
+		},
+		{
+			name:            "a beam's landing leaves out every key neither the fork point nor the parent holds, and names the rest",
+			changes:         beamOwnAdditions,
+			beam:            true,
+			wantOutcome:     shedengine.Done,
+			wantInNotice:    []string{"loom.code_max_bounces: base 2, tip 1, parent 2"},
+			wantNotInNotice: []string{"pull_request", "window_placement", "shuttle"},
 		},
 		{
 			name:            "a beam.yaml changing autonomy and max_runs names only max_runs",

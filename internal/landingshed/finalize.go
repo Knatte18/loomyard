@@ -921,19 +921,16 @@ func (fz *Finalize) readConfigBeforeMerge() {
 
 // configChangeNotice composes the one-line notice about the task's per-worktree config changes, key by key.
 // It returns "" when there is nothing to report or no seam is wired.
-// The changes and their base are those read before the call's first merge of the parent.
-// The parent values are read again here, and a file that no longer differs from the parent is not named.
-// Per changed file and its module it names each key whose tip value differs from both the fork point and the parent.
-// Each named key comes with its base, tip and parent values;
-// a file that changes no key, such as a comments-only edit, and a key the parent already holds are not named.
+// The changes and their base are read before the call's first merge of the parent, the parent values again here.
+// It names each key whose tip value differs from both the fork point and the parent, with all three values.
+// A file the parent came to hold, a comments-only change and a key the parent already holds are not named.
 // Nor are beam.autonomy, beam.orch_wake_batched and beam.report_batch_min.
 // Nor are the beam.triage_, beam.piecer and beam.answerer keys.
 // Each is the worktree's own setting, so a child's value is never meant for its parent.
-// A beam's landing also leaves out beam.account and beam.task_account.
-// A new beam drops the values its file holds before its first mark.
-// A value set after that mark is its own, so neither an absent key nor a changed one is meant for the parent.
-// Finalize never carries those files to the parent,
-// so the notice tells the orchestrator to re-apply each change meant for the parent.
+// A beam's landing also leaves out beam.account and beam.task_account, which a new beam drops before its first mark,
+// and every key neither the fork point nor the parent holds, such as beam.pull_request:
+// the beam's own worktree set each, so none is meant for the parent.
+// Finalize never carries those files, so the notice tells the orchestrator to re-apply each change meant for the parent.
 // A read or parse failure is logged and reported in the notice instead of stopping the landing.
 func (fz *Finalize) configChangeNotice() string {
 	if fz.deps.ConfigChanges == nil {
@@ -953,7 +950,8 @@ func (fz *Finalize) configChangeNotice() string {
 	}
 
 	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey, beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey, beamsetting.AnswererKey, beamsetting.AnswererTimeoutMinKey}
-	if fz.deps.PullRequest.BeamRecord != nil {
+	beamLanding := fz.deps.PullRequest.BeamRecord != nil
+	if beamLanding {
 		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey)
 	}
 
@@ -974,7 +972,8 @@ func (fz *Finalize) configChangeNotice() string {
 		}
 		var named []string
 		for _, key := range keys {
-			if module == beamsetting.Module && slices.Contains(unnamedBeamKeys, key.Key) {
+			ownKey := module == beamsetting.Module && slices.Contains(unnamedBeamKeys, key.Key)
+			if ownKey || beamLanding && key.Base == configengine.AbsentValue && key.Parent == configengine.AbsentValue {
 				continue
 			}
 			named = append(named, fmt.Sprintf("%s.%s: base %s, tip %s, parent %s", module, key.Key, key.Base, key.Tip, key.Parent))
