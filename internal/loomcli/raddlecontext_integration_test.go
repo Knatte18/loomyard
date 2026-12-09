@@ -7,12 +7,14 @@ package loomcli
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pattern"
@@ -34,7 +36,9 @@ func TestRaddleBoardContext(t *testing.T) {
 	board := `{"version":1,"entries":[` +
 		`{"id":1,"slug":"` + sketch + `","title":"Sketch","kind":"task","recipe":"raddle","labels":["sketch","mod-a"],"revised":"2026-11-01T09:00:00Z"},` +
 		`{"id":2,"slug":"open-other","title":"Open","kind":"task","labels":["bug"],"revised":"2026-11-01T10:00:00Z"},` +
-		`{"id":3,"slug":"done-one","title":"Done","kind":"task","labels":["bug"],"status":"done"}]}`
+		`{"id":3,"slug":"done-one","title":"Done","kind":"task","labels":["bug"],"status":"done"},` +
+		`{"id":4,"slug":"old-part","title":"Old part","kind":"task","labels":["bug"]},` +
+		`{"id":5,"slug":"peer","title":"Peer","kind":"task","labels":["bug"],"status":"running · Plan-Write"}]}`
 	if err := os.WriteFile(filepath.Join(hub.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
 	}
@@ -48,6 +52,12 @@ func TestRaddleBoardContext(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(storeDir, "store.json"), []byte(`{"hash":"h","filed":["old-part"]}`), 0o644); err != nil {
 		t.Fatalf("write store.json: %v", err)
 	}
+	proposal := `{"parts":[{"slug":"old-part","packages":[{"path":"internal/x","size":1}]}]}`
+	if err := os.WriteFile(filepath.Join(storeDir, "proposal.yaml"), []byte(proposal), 0o644); err != nil {
+		t.Fatalf("write proposal.yaml: %v", err)
+	}
+	hubforge.AddPair(t, hub, "peer")
+	gitkit.CommitFile(t, hub.PairCodeWorktree("peer"), "internal/p/x.go", "package p\n", "peer change")
 	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(sketch))
 	if err != nil {
 		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
@@ -85,8 +95,26 @@ func TestRaddleBoardContext(t *testing.T) {
 	for _, entry := range got.Entries {
 		open[entry.Slug] = entry.Open
 	}
-	if want := map[string]bool{sketch: true, "open-other": true, "done-one": false}; !equalOpenness(open, want) {
+	if want := map[string]bool{sketch: true, "open-other": true, "done-one": false, "old-part": true, "peer": true}; !equalOpenness(open, want) {
 		t.Errorf("entries open = %v; want %v", open, want)
+	}
+	if len(got.InFlight) != 0 {
+		t.Errorf("InFlight while filing = %v; want none", got.InFlight)
+	}
+	outsideFiling, err := raddleBoardContext(location, false)
+	if err != nil {
+		t.Fatalf("raddleBoardContext() outside filing error = %v; want nil", err)
+	}
+	if want := []raddleparser.InFlightRun{{Slug: "peer", Paths: []string{"internal/p/x.go"}}}; !reflect.DeepEqual(outsideFiling.InFlight, want) {
+		t.Errorf("InFlight = %v; want %v", outsideFiling.InFlight, want)
+	}
+	for _, entry := range outsideFiling.Entries {
+		if want := []string(nil); entry.Slug != "old-part" && !slices.Equal(entry.Packages, want) {
+			t.Errorf("%s Packages = %v; want none", entry.Slug, entry.Packages)
+		}
+		if want := []string{"internal/x"}; entry.Slug == "old-part" && !slices.Equal(entry.Packages, want) {
+			t.Errorf("old-part Packages = %v; want %v", entry.Packages, want)
+		}
 	}
 	for _, entry := range got.Entries {
 		if entry.Slug == "open-other" && entry.Revised != "2026-11-01T10:00:00Z" {
