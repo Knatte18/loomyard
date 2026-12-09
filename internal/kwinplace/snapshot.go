@@ -75,10 +75,6 @@ func (s Snapshot) orderedDesktops() []Desktop {
 	return slices.SortedFunc(slices.Values(s.Desktops), func(a, b Desktop) int { return cmp.Compare(a.Order, b.Order) })
 }
 
-func (s Snapshot) hasDesktop(id string) bool {
-	return slices.ContainsFunc(s.Desktops, func(d Desktop) bool { return d.ID == id })
-}
-
 // desktopLabel returns the name of the snapshot's desktop of id desktop, for a log, else the id itself.
 func (s Snapshot) desktopLabel(desktop string) string {
 	if i := slices.IndexFunc(s.Desktops, func(d Desktop) bool { return d.ID == desktop }); i >= 0 && s.Desktops[i].Name != "" {
