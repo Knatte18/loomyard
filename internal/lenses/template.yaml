@@ -368,6 +368,17 @@ lenses:
     those the review named. When these findings exceed your tool-call cap,
     rerun the searches for the most severe findings first. Your list: each
     finding you left unchecked.
+  fix-code-consistency: |
+    Own the agreement of the change set with its surroundings and the sets
+    it had to cover. Check that every sibling caller, test, doc or
+    cross-reference the changed code touches or depends on still agrees with
+    it, and look for a change made in one place whose twin elsewhere was left
+    as it was. For each finding whose premise is a set, tests, callers, docs
+    or sites under one key, rerun the finding's own search with one tool call
+    per finding, and check the fix covers every member, not only those the
+    review named. When these findings exceed your tool-call cap, rerun the
+    searches for the most severe findings first. Your list: each finding
+    whose set you left unchecked.
 
 fans:
   standard:
@@ -436,6 +447,5 @@ fans:
     - code-scope
   fix-code:
     - fix-code-correctness
-    - fix-consistency
+    - fix-code-consistency
     - fix-proposal
-    - fix-affected-set

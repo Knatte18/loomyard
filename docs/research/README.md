@@ -83,7 +83,7 @@ and leaves the rest of the report as it was.
 - [lens-fan-lab-phase1.md](burler/lens-fan/lens-fan-lab-phase1.md) — measured runs of the master-instruction variants.
   Outcome: the recommended D text landed (`005be19f8`), and round one of Discussion-Review later defaulted to a lens fan despite the advice to stay solo (`118da09e9`); the quarry kick-start pack for reviewers is open.
 - [lens-fan-overlap](lens-fan-overlap.md) — per review, fix and writer fan, which lenses raise findings another lens also raised, which raise surviving findings alone, and which fans could shrink.
-  Outcome: open; the proposed three-lens `fix-code` fan has not been made.
+  Outcome: the `fix-code` fan was cut to three lenses, a new `fix-code-consistency` lens keeping every check of `fix-affected-set`; every other fan stays as it is.
 
 ## claude — Claude Code features
 

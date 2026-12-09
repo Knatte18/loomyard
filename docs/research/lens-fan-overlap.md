@@ -4,9 +4,11 @@
 date: 2026-12-09
 commit: 5c087b4b6
 by: lens-fan-overlap, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  the fix-code fan was cut to fix-code-correctness, fix-code-consistency and fix-proposal;
+  fix-code-consistency keeps every check of fix-affected-set, which stays in the plan fixer fan.
+  Every other fan stays as it is.
 ```
 
 Every review, fix and writer fan forks one session per lens.
