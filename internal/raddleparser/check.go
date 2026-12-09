@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
@@ -46,6 +47,8 @@ const (
 	CheckSlugInvalid            = "slug-invalid"
 	CheckShapeInvalid           = "shape-invalid"
 	CheckCostMissing            = "cost-missing"
+	CheckCostLineSize           = "cost-line-size"
+	CheckDarnTooLarge           = "darn-too-large"
 	CheckRevisedMoved           = "revised-moved"
 )
 
@@ -113,6 +116,13 @@ type BoardContext struct {
 // a longer id such as D10 is matched whole.
 var decisionIDPattern = regexp.MustCompile(`\bD[1-9][0-9]*\b`)
 
+// darnSizeCut is the most changed lines one darn part may hold.
+const darnSizeCut = 2000
+
+// changedLinesPattern matches a count of changed lines, such as `1,250 changed lines`.
+// The count is a whole number, plain or with comma thousands separators.
+var changedLinesPattern = regexp.MustCompile(`\b(\d{1,3}(?:,\d{3})+|\d+) changed lines?\b`)
+
 // backtickSpanPattern matches a span set in backticks, the way a record bullet names a task by its slug.
 var backtickSpanPattern = regexp.MustCompile("`([^`]+)`")
 
@@ -136,6 +146,7 @@ func Check(p Proposal, record []byte, board BoardContext) []Finding {
 	findings = append(findings, c.slugs()...)
 	findings = append(findings, c.shape()...)
 	findings = append(findings, c.costLines()...)
+	findings = append(findings, c.partSizes()...)
 	return findings
 }
 
@@ -601,6 +612,37 @@ func (c *checker) shape() []Finding {
 		return invalid(fmt.Sprintf("shape %q is none of %s, %s, %s and %s", p.Shape, ShapeTapestry, ShapeTasks, ShapeProject, ShapeBeam))
 	}
 	return nil
+}
+
+// partSizes reports, part by part, a cost line that does not state the part's size and a darn past darnSizeCut.
+// A part's size is the sum of its packages' sizes.
+// A cost line states it when any `<N> changed lines` figure in the line equals it.
+func (c *checker) partSizes() []Finding {
+	var findings []Finding
+	for _, part := range c.proposal.Parts {
+		size := 0
+		for _, pkg := range part.Packages {
+			size += pkg.Size
+		}
+		if !statesSize(part.CostLine, size) {
+			findings = append(findings, Finding{Check: CheckCostLineSize, Part: part.Slug, Detail: fmt.Sprintf("the part's packages sum to %d changed lines and its cost_line does not state that; way forward: state the part's size in its cost_line as `%d changed lines`, then run lym loom raddle-propose again", size, size)})
+		}
+		if part.Recipe == RecipeDarn && size > darnSizeCut {
+			findings = append(findings, Finding{Check: CheckDarnTooLarge, Part: part.Slug, Detail: fmt.Sprintf("the darn part holds %d changed lines, past the cut of %d; way forward: cut the part at a seam into chained darns, or file it as %s", size, darnSizeCut, RecipeArras)})
+		}
+	}
+	return findings
+}
+
+// statesSize reports whether line holds a `<N> changed lines` figure equal to size.
+func statesSize(line string, size int) bool {
+	for _, match := range changedLinesPattern.FindAllStringSubmatch(line, -1) {
+		stated, err := strconv.Atoi(strings.ReplaceAll(match[1], ",", ""))
+		if err == nil && stated == size {
+			return true
+		}
+	}
+	return false
 }
 
 // costLines reports a missing proposal cost line and a missing next-best cost line.

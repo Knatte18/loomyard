@@ -56,7 +56,8 @@ Put no design question to the operator before the proposal passes the spec's che
   Merge into one part the work that changes the same packages, or that must run in series anyway.
   Split only where the parts can run in parallel on different packages,
   or where one part would exceed what one run builds:
-  a `darn` part past about 2,000 changed lines, tests included and deleted lines left out,
+  a `darn` part past 2,000 changed lines, tests included and deleted lines left out,
+  which the proposal's checks refuse,
   or past about eight packages, cut into chained darns wherever a seam holds.
   Weigh each part's fixed run cost against its size, and say in each part's `cost_line` why its split stands.
 - Keep work in one `arras` part only when it shares one interface or data shape that a single plan must fix,
@@ -115,7 +116,7 @@ Put no design question to the operator before the proposal passes the spec's che
 - When a live `PATTERN.md` entry absorbs a PATTERN change the Sketch declares, map the change with the part's `pattern_clusters`, so the part's record declares the live entry; a contract line that folds it in is not enough.
 - Weigh the next-best split too, since the proposal states its cost beside the chosen one.
 - Write each cost line so it says when a cell it rests on reads "too few runs", and never guess a figure for such a cell.
-- The line count a `cost_line` states is the sum of that part's package sizes.
+- A part's `cost_line` states its size as `<N> changed lines`, N the sum of the part's package sizes.
   A package's size counts every line the part adds or writes anew there:
   production code, its tests and test data, which land about as many lines as the code,
   and the lines a move or a rewrite writes anew.

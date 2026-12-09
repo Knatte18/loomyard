@@ -38,7 +38,7 @@ func raddleTestProposal(t *testing.T, costLine string, checked ...raddleparser.B
 		Parts: []raddleparser.Part{{
 			Slug: "part-a", Title: "Part A", Type: "enhancement", Labels: []string{"mod-a"}, Recipe: raddleparser.RecipeArras, Profile: "standard",
 			Decisions: []string{"D1"}, Packages: []raddleparser.Package{{Path: "internal/a", Size: 10}},
-			Criteria: []string{"D1: first holds."}, CostLine: "one tapestry part",
+			Criteria: []string{"D1: first holds."}, CostLine: "10 changed lines; one tapestry part",
 		}},
 		Cost: raddleparser.Cost{Line: costLine, NextBest: raddleparser.NextBest{Split: "two parts", Line: "two tapestry parts"}},
 	})

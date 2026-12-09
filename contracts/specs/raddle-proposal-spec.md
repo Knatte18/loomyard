@@ -58,6 +58,7 @@ A part holds:
   The Sketch's own record keeps its bullets.
 - `expected_cost_usd` — a number, or null when a cell the figure rests on reads "too few runs".
 - `cost_line` — one line saying what the figure rests on and why the part's split stands.
+  It states the part's size as `<N> changed lines`, N the sum of the part's package sizes.
 
 `cost` holds:
 
@@ -111,6 +112,8 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `slug-invalid` — a filed slug the board's slug rules refuse: one over the board's slug length limit, the reserved `root`, or one the pair slug rule refuses, which `lym board` writes and pair creation apply; its way forward is a slug the board admits.
 - `shape-invalid` — a `tapestry` shape with other than one part or with a part that does not build every decision, a `project` or `beam` shape with no project, or another shape with one.
 - `cost-missing` — a missing proposal cost line or next-best cost line.
+- `cost-line-size` — a part whose `cost_line` states no `<N> changed lines` figure equal to the sum of its package sizes.
+- `darn-too-large` — a `darn` part whose package sizes sum past 2,000 changed lines; an `arras` part has no cut here.
 
 The re-check against the board runs at `raddle-approve` and in Raddle-File, which runs it before its first step and again inside its board write.
 It passes only when it names none of these failures:

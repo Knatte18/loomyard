@@ -128,7 +128,7 @@ func TestCheck(t *testing.T) {
 		}, []string{CheckSlugTaken}},
 		{"SlugEqualToTheSketchs", func(p *Proposal, _ *BoardContext) { p.Parts[1].Slug = "sketch-x" }, []string{CheckSlugSketch}},
 		{"SlugFiledTwice", func(p *Proposal, _ *BoardContext) {
-			p.Parts = append(p.Parts, Part{Slug: "part-b", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard", Packages: []Package{{Path: "internal/c", Size: 1}}})
+			p.Parts = append(p.Parts, Part{Slug: "part-b", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard", Packages: []Package{{Path: "internal/c", Size: 1}}, CostLine: "1 changed line"})
 		}, []string{CheckSlugDuplicate}},
 		{"SlugTheBoardRefuses", func(p *Proposal, _ *BoardContext) { p.Parts[1].Slug = refusedSlug }, []string{CheckSlugInvalid}},
 		{"ProjectSlugTheBoardRefuses", func(p *Proposal, _ *BoardContext) {
@@ -149,6 +149,27 @@ func TestCheck(t *testing.T) {
 		}, []string{CheckSlugSketch}},
 		{"ProposalCostLineMissing", func(p *Proposal, _ *BoardContext) { p.Cost.Line = "" }, []string{CheckCostMissing}},
 		{"NextBestCostLineMissing", func(p *Proposal, _ *BoardContext) { p.Cost.NextBest.Line = "" }, []string{CheckCostMissing}},
+		{"CostLineStatingAnotherCount", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "11 changed lines" }, []string{CheckCostLineSize}},
+		{"CostLineStatingNoSize", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "one part" }, []string{CheckCostLineSize}},
+		{"CostLineWithThousandsSeparatorPasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Packages[0].Size = 1500
+			p.Parts[0].CostLine = "1,500 changed lines"
+		}, nil},
+		{"CostLineNamingOtherFiguresBesideTheSizePasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].CostLine = "cut at 2,000 changed lines; this part is 10 changed lines"
+		}, nil},
+		{"DarnPastTheCut", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Recipe = RecipeDarn
+			p.Parts[0].Profile = "quick"
+			p.Parts[0].Packages[0].Size = 2001
+			p.Parts[0].CostLine = "2,001 changed lines"
+		}, []string{CheckDarnTooLarge}},
+		{"DarnAtTheCutPasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Recipe = RecipeDarn
+			p.Parts[0].Profile = "quick"
+			p.Parts[0].Packages[0].Size = 2000
+			p.Parts[0].CostLine = "2,000 changed lines"
+		}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

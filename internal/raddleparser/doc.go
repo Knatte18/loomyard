@@ -18,5 +18,7 @@
 // An Open risks bullet the proposal lists under `settled_risks` needs no part to carry it.
 // Check refuses such an entry while a task the bullet names in backticks is open on the board.
 // Check refuses an Acceptance criteria or Open risks bullet that the record parser reads only in part.
+// Check also refuses a part whose cost line does not state its size, the sum of its packages' sizes,
+// and a darn part past 2,000 changed lines.
 // RecheckBoard is the second look at the board at approval and at filing.
 package raddleparser
