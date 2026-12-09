@@ -7,6 +7,8 @@
 // Every batch record carries when the batch first began.
 // That time is carried across the records that replace it.
 // A record also carries when the batch last turned terminal.
+// It carries each wait on the run's parent too.
+// A wait opens when the batch is recorded waiting and closes when the batch resumes or ends.
 // Progress reads the state into one entry per batch with its cards, phase and times.
 // A display of how far a run has come uses it.
 //

@@ -105,6 +105,15 @@ type ParentAnswer struct {
 	Answer string `json:"answer"`
 }
 
+// ParentWait is one stretch a batch waited on the run's parent.
+// Both times are RFC3339 UTC strings.
+type ParentWait struct {
+	// From is when the batch was recorded waiting.
+	From string `json:"from"`
+	// To is when the wait ended; empty, and left out, while the wait is open.
+	To string `json:"to,omitempty"`
+}
+
 // AmendedCard is one card edit that a rebaseline accepted on a begun batch for its next recovery to render.
 type AmendedCard struct {
 	// Card is the amended card's NN-<slug> id.
@@ -136,6 +145,10 @@ type BatchState struct {
 	// ParentAnswers is every answer the run's parent gave this batch's recovery resumes, oldest first.
 	// A recovery carries it forward and renders it into its prompt.
 	ParentAnswers []ParentAnswer `json:"parentAnswers,omitempty"`
+	// ParentWaits is every stretch the batch waited on the run's parent, oldest first.
+	// Each record that replaces the batch's carries it, as ParentAnswers is carried.
+	// A record written before the field existed has none.
+	ParentWaits []ParentWait `json:"parentWaits,omitempty"`
 	// StartSHA is the repo HEAD immediately before this batch's first attempt started.
 	// It is the durable base-commit record that a resume, an operator diagnosis and the post-batch delta read.
 	// A recovery inherits the stuck attempt's value instead of capturing the head at recovery spawn,
@@ -248,10 +261,35 @@ type BatchState struct {
 }
 
 // MarkTerminal records the batch terminal with status, ended at now.
+// A wait on the parent still open closes at now.
 func (b *BatchState) MarkTerminal(status string, now time.Time) {
 	b.Terminal = true
 	b.Status = status
 	b.EndedAt = now.UTC().Format(time.RFC3339)
+	b.ParentWaits = CarriedParentWaits(b, now)
+}
+
+// OpenParentWait opens a wait on the run's parent at now.
+// It does nothing while the last wait is still open.
+func (b *BatchState) OpenParentWait(now time.Time) {
+	if last := len(b.ParentWaits) - 1; last >= 0 && b.ParentWaits[last].To == "" {
+		return
+	}
+	b.ParentWaits = append(b.ParentWaits, ParentWait{From: now.UTC().Format(time.RFC3339)})
+}
+
+// CarriedParentWaits returns the ParentWaits a fresh record of a batch carries over from prior, the record it replaces.
+// It is a copy of prior's waits with an open last wait closed at now; nil when prior is nil or holds none.
+// prior is left unchanged.
+func CarriedParentWaits(prior *BatchState, now time.Time) []ParentWait {
+	if prior == nil || len(prior.ParentWaits) == 0 {
+		return nil
+	}
+	carried := append([]ParentWait(nil), prior.ParentWaits...)
+	if last := len(carried) - 1; carried[last].To == "" {
+		carried[last].To = now.UTC().Format(time.RFC3339)
+	}
+	return carried
 }
 
 // CarriedBegunAt returns the BegunAt a fresh record of a batch carries over from prior, the record it replaces.
