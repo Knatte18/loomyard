@@ -134,6 +134,8 @@
 // Each interval between rows counts under one phase through a closed table per recipe;
 // a row the table lacks counts under other and adds a finding, so a new row shows up rather than vanishing.
 // The jacquard table is tapestry's without its Discussion rows.
+// In a tapestry or jacquard run the code review rows count under review, and so do Drift-Verify and Drift-Recheck.
+// Describe counts under write, so the webster phase is the implementer row alone.
 // TimingOptions.Sleeps, clipped to the span, is the run's sleep and comes out of every interval,
 // so the phases plus the sleep sum to the span.
 //

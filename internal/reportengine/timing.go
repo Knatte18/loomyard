@@ -29,9 +29,11 @@ const (
 	PhaseSetup      = "setup"
 	PhaseDiscussion = "discussion"
 	PhasePlan       = "plan"
-	PhaseWebster    = "webster"
-	// PhaseWrite is a darn run's writer and rewrite of the change description; PhaseReview reviews its committed diff.
-	PhaseWrite           = "write"
+	// PhaseWebster is the implementer row, Weave, alone.
+	PhaseWebster = "webster"
+	// PhaseWrite is every recipe's Describe row and a darn run's writer and rewrite of the change description.
+	PhaseWrite = "write"
+	// PhaseReview is the review of the committed diff in every recipe.
 	PhaseReview          = "review"
 	PhaseMerge           = "merge"
 	PhasePublishFinalize = "publish-finalize"

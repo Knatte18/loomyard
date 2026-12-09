@@ -287,10 +287,10 @@ var loomRowPhases = []struct{ row, phase string }{
 	{loomshed.NameDiscussionBouncer, PhaseDiscussion},
 	{loomshed.NamePlanWrite, PhasePlan},
 	{loomshed.NamePlanBouncer, PhasePlan},
-	{loomshed.NameDriftVerify, PhaseWebster},
+	{loomshed.NameDriftVerify, PhaseReview},
 	{loomshed.NameWeave, PhaseWebster},
-	{loomshed.NameDriftRecheck, PhaseWebster},
-	{loomshed.NameDescribe, PhaseWebster},
+	{loomshed.NameDriftRecheck, PhaseReview},
+	{loomshed.NameDescribe, PhaseWrite},
 	{loomshed.NameParentAlign, PhaseMerge},
 	{loomshed.NameParentAlign, PhaseMerge},
 	{loomshed.NameParentAlign, PhaseMerge},
@@ -304,13 +304,13 @@ var loomRowPhases = []struct{ row, phase string }{
 	{loomshed.NameDiscussionBurlerFix, PhaseDiscussion},
 	{loomshed.NamePlanBurlerReview, PhasePlan},
 	{loomshed.NamePlanBurlerFix, PhasePlan},
-	{loomshed.NameDriftVerify, PhaseWebster},
-	{loomshed.NameDriftRecheck, PhaseWebster},
+	{loomshed.NameDriftVerify, PhaseReview},
+	{loomshed.NameDriftRecheck, PhaseReview},
 	{loomshed.NameParentAlign, PhaseMerge},
 	{loomshed.NameParentAlign, PhaseMerge},
-	{loomshed.NameCodeBouncer, PhaseWebster},
-	{loomshed.NameCodeBurlerReview, PhaseWebster},
-	{loomshed.NameCodeBurlerFix, PhaseWebster},
+	{loomshed.NameCodeBouncer, PhaseReview},
+	{loomshed.NameCodeBurlerReview, PhaseReview},
+	{loomshed.NameCodeBurlerFix, PhaseReview},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NamePartsWrite, PhasePlan},
 	{loomshed.NamePartsPlanWrite, PhasePlan},
@@ -591,7 +591,7 @@ func TestComputeTiming(t *testing.T) {
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "every"), map[string]int64{
-					PhaseSetup: 660, PhaseDiscussion: 240, PhasePlan: 375, PhaseWebster: 540,
+					PhaseSetup: 660, PhaseDiscussion: 240, PhasePlan: 375, PhaseWebster: 60, PhaseWrite: 60, PhaseReview: 420,
 					PhaseMerge: 300, PhasePublishFinalize: 405, PhaseLand: 60,
 				})
 				if len(got.Findings) != 0 {
@@ -600,7 +600,7 @@ func TestComputeTiming(t *testing.T) {
 			},
 		},
 		{
-			name: "a run counts its Code rows under webster and PR-Review under publish-finalize",
+			name: "a run counts its Code rows under review and PR-Review under publish-finalize",
 			setup: func(w *world) {
 				landedRun(w, "newtail", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
@@ -616,14 +616,14 @@ func TestComputeTiming(t *testing.T) {
 				})
 			},
 			check: func(t *testing.T, got TimingReport) {
-				wantPhases(t, runOf(t, got, "newtail"), map[string]int64{PhaseSetup: 600, PhaseWebster: 900, PhaseMerge: 60, PhasePublishFinalize: 120})
+				wantPhases(t, runOf(t, got, "newtail"), map[string]int64{PhaseSetup: 600, PhaseWebster: 600, PhaseReview: 240, PhaseWrite: 60, PhaseMerge: 60, PhasePublishFinalize: 120})
 				if len(got.Findings) != 0 {
 					t.Errorf("findings = %+v; want none, since every row names a phase", got.Findings)
 				}
 			},
 		},
 		{
-			name: "a skipped Describe is no timed row, so its stretch counts with the next row's and not under Describe's webster phase",
+			name: "a skipped Describe is no timed row, so its stretch counts with the next row's and not under Describe's write phase",
 			setup: func(w *world) {
 				skipped := entryAt(loomshed.NameDescribe, secondsAfter(run, 1260))
 				skipped.Outcome = shedengine.OutcomeSkipped
@@ -691,8 +691,13 @@ func TestComputeTiming(t *testing.T) {
 				if !slices.Equal(darnKeys, wantKeys) {
 					t.Errorf("darn median phases = %v; want %v", darnKeys, wantKeys)
 				}
-				if _, held := loomMedians[PhaseWrite]; held {
-					t.Errorf("loom medians = %+v; want no write phase", loomMedians)
+				for _, phase := range []string{PhaseWebster, PhaseWrite, PhaseReview} {
+					if _, held := loomMedians[phase]; !held {
+						t.Errorf("loom medians = %+v; want a %s phase, since Describe and the code review rows count there", loomMedians, phase)
+					}
+				}
+				if _, held := darnMedians[PhaseWebster]; held {
+					t.Errorf("darn medians = %+v; want no webster phase", darnMedians)
 				}
 				if len(got.Findings) != 0 {
 					t.Errorf("findings = %+v; want none, since every row names a phase", got.Findings)
