@@ -463,6 +463,7 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 		RecoveryEngines:         priorRecoveryEngines,
 		RecoveryStartSHA:        priorRecoveryStart,
 		ParentAnswers:           priorAnswers,
+		ParentWaits:             runplan.CarriedParentWaits(prior, spawnedAt),
 		EarlierSignatureChanges: recordedSignatureChanges(prior),
 		EarlierBatchGates:       recordedBatchGates(prior),
 		SpawnedAt:               spawnedAt.UTC().Format(time.RFC3339),

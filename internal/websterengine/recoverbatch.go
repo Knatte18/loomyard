@@ -431,6 +431,7 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 		CardHashes:              cardHashes,
 		AmendedCards:            amended,
 		ParentAnswers:           answers,
+		ParentWaits:             runplan.CarriedParentWaits(prior, spawnedAt),
 		StartSHA:                start,
 		AuditWarnings:           priorWarnings,
 		SuspectPaths:            priorSuspects,

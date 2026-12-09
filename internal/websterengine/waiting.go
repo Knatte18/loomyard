@@ -18,6 +18,7 @@ func waitsOnParent(bs *BatchState) bool {
 // recordWaiting records bs as waiting on the parent with digest.
 // It archives the report the strand wrote, so a re-begin or a fresh recovery finds none.
 // The batch stays in flight with its recovery count and start commit unchanged, and the in-flight cursor stays on it.
+// It opens a wait on the parent in the batch record.
 func recordWaiting(bs *BatchState, digest *Digest, reportsDir string, number int, slug string, now func() time.Time) error {
 	if _, err := archiveStaleReport(reportsDir, number, slug, now); err != nil {
 		return err
@@ -25,6 +26,7 @@ func recordWaiting(bs *BatchState, digest *Digest, reportsDir string, number int
 	bs.Digest = digest
 	bs.Terminal = false
 	bs.Status = DigestStatusWaiting
+	bs.OpenParentWait(now())
 	return nil
 }
 

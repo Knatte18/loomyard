@@ -1145,7 +1145,8 @@ func TestRecoverBatch_WaitingResume(t *testing.T) {
 	clk := &recoverFakeClock{now: time.Unix(0, 0)}
 	fx.Deps.State.Batches[1] = &websterengine.BatchState{
 		Slug: "json-flag", Kind: "recovery", Status: websterengine.DigestStatusWaiting, Recoveries: 1,
-		Digest: &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusWaiting, Need: "keep the old flag?"},
+		ParentWaits: []websterengine.ParentWait{{From: "2026-06-01T10:00:00Z"}},
+		Digest:      &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusWaiting, Need: "keep the old flag?"},
 	}
 
 	resume := func(answer string) (*recoverDriveResult, error) {
@@ -1189,6 +1190,10 @@ func TestRecoverBatch_WaitingResume(t *testing.T) {
 		t.Fatalf("resume with a failing start: err = %v; want the start error naming the same --answer", err)
 	}
 	requireResumed("keep it\nfor one release\n", first)
+	wantWaits := []websterengine.ParentWait{{From: "2026-06-01T10:00:00Z", To: "1970-01-01T00:00:00Z"}}
+	if got := fx.Deps.State.Batches[1].ParentWaits; !slices.Equal(got, wantWaits) {
+		t.Errorf("ParentWaits after the answered resume = %+v; want %+v", got, wantWaits)
+	}
 
 	writeRecoverReport(t, fx.ReportsDir, "status: NEEDS_PARENT\nhead_sha: "+fx.Git.head+"\nneed: which default?\n")
 	if res, err := resume(""); err != nil || res.Digest == nil || res.Digest.Status != websterengine.DigestStatusWaiting {

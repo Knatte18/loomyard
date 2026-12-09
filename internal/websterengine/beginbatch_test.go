@@ -647,7 +647,8 @@ func TestBeginBatch_Record(t *testing.T) {
 		{
 			name: "a re-begin of a batch waiting on its parent resumes it in flight with its start and its recovery count",
 			prior: &websterengine.BatchState{Slug: "json-flag", Kind: "fork", StartSHA: recordedStart, Status: websterengine.DigestStatusWaiting, Recoveries: 1,
-				Digest: &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusWaiting, Need: "raise the tier 2 timeout"}},
+				ParentWaits: []websterengine.ParentWait{{From: "2026-06-01T10:00:00Z"}},
+				Digest:      &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusWaiting, Need: "raise the tier 2 timeout"}},
 			prepare: func(t *testing.T, fx *beginFixture) {
 				fx.Git.commit()
 			},
@@ -655,6 +656,9 @@ func TestBeginBatch_Record(t *testing.T) {
 			check: func(t *testing.T, fx *beginFixture, bs *websterengine.BatchState) {
 				if bs.Terminal || bs.Status != "" || bs.Digest != nil || bs.Recoveries != 1 {
 					t.Errorf("Batches[1] Terminal, Status, Digest, Recoveries = %v, %q, %v, %d; want false, \"\", nil, 1", bs.Terminal, bs.Status, bs.Digest, bs.Recoveries)
+				}
+				if len(bs.ParentWaits) != 1 || bs.ParentWaits[0].From != "2026-06-01T10:00:00Z" || bs.ParentWaits[0].To == "" {
+					t.Errorf("Batches[1].ParentWaits = %+v; want the prior wait with From kept and To set", bs.ParentWaits)
 				}
 			},
 		},

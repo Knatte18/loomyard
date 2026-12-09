@@ -1465,6 +1465,11 @@ func TestRecordBatch_NeedsParentWaits(t *testing.T) {
 	if got := fx.Deps.State.CurrentBatch; got != 1 {
 		t.Errorf("CurrentBatch = %d; want 1, the waiting batch", got)
 	}
+	if len(bs.ParentWaits) != 1 || bs.ParentWaits[0].To != "" {
+		t.Errorf("Batches[1].ParentWaits = %+v; want exactly one open wait", bs.ParentWaits)
+	} else if _, err := time.Parse(time.RFC3339, bs.ParentWaits[0].From); err != nil {
+		t.Errorf("Batches[1].ParentWaits[0].From = %q; want an RFC 3339 time: %v", bs.ParentWaits[0].From, err)
+	}
 	if _, err := os.Stat(filepath.Join(fx.ReportsDir, websterengine.ReportFileName(1, "json-flag"))); !os.IsNotExist(err) {
 		t.Errorf("stat of the report = %v; want it archived", err)
 	}

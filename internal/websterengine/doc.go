@@ -220,6 +220,8 @@
 // A recovery strand with a question only the parent can answer reports the same way, with the question as its need.
 // Merriam messages its parent and resumes through begin-batch's re-begin or recover-batch once the step is taken.
 // Resuming a recovery takes the parent's reply in `--answer`, which the resumed strand's prompt holds beside the need.
+// Each wait is kept in the batch record's parent waits.
+// It opens when the batch is recorded waiting and closes when begin-batch or recover-batch resumes it.
 // A recovery strand that ends its turn with no report stays dead/asking.
 // Its final message is kept on the digest and quoted by the refusals that halt on it.
 // A waiting batch and a decision with no batch left are the only times Merriam messages its parent;

@@ -24,6 +24,7 @@ type (
 	SuspectPath               = runplan.SuspectPath
 	AmendedCard               = runplan.AmendedCard
 	ParentAnswer              = runplan.ParentAnswer
+	ParentWait                = runplan.ParentWait
 	PartitionBatch            = runplan.PartitionBatch
 	Report                    = runplan.Report
 	ReportRename              = runplan.ReportRename
