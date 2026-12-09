@@ -103,7 +103,7 @@ type DarnInputs struct {
 // It then has the writer name each value no test run confirmed in the change description.
 // No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
 // The writer and its subagents act only on what the verify gate's fixer leaves.
-// Otherwise the step has them run the gate after each commit.
+// Otherwise the step has the writer run the gate after each commit, and its subagents run none.
 // Either way the writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
 // With cfg.ReportDir set, a passage after the step has the writer commit the task's report under that directory.
 // When the directory's index defines a report preamble, the report opens with it, with an open status.

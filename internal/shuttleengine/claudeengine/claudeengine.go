@@ -373,7 +373,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	for _, passage := range standing.Passages {
 		passages = append(passages, passage.Text)
 	}
-	subagentRule := subagentPassage(cfg.Agents, spec.ConfigRole, spec.Skills)
+	subagentRule := subagentPassage(cfg.Agents, spec.ConfigRole, spec.Skills, promptCacheTTL)
 	if subagentRule != "" {
 		passages = append([]string{subagentRule}, passages...)
 	}

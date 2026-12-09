@@ -102,16 +102,10 @@ const promptCacheTTLEnvKey = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 // Those are subagents, forks, and background and helper requests such as compaction.
 // Claude Code counts a few of its helper requests, such as the auto-mode classifier's, as the main conversation.
 // It rides the pane line because the reed server env is scrubbed of CLAUDE_CODE_* at boot.
+// Every line sets it to the main conversation's TTL:
+// a request that asks for one hour does not read a cache entry written at five minutes,
+// so a fork on a longer TTL than its parent would write the parent's whole context again.
 const subagentPromptCacheTTLEnvKey = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"
-
-// subagentPromptCacheTTL is the prompt-cache TTL of a lym-spawned session's requests outside its main conversation.
-// Claude Code moves a background subagent's foreground Bash call to the background after 180 seconds.
-// A subagent whose prompt cache is one hour is exempt.
-// A capped `lym gate test` call waits up to the role's keep-warm cap.
-// On the 5-minute default, a cap past 180 seconds would therefore answer a backgrounded call.
-// One-hour cache writes cost more than 5-minute ones.
-// Subagents, forks, and background and helper requests all pay that price for the exemption.
-const subagentPromptCacheTTL = "1h"
 
 // bashMaxTimeoutEnvKey is the variable Claude Code reads as the ceiling on the Bash tool's timeout parameter.
 // It rides the pane line because the reed server env is scrubbed of CLAUDE_CODE_* at boot.
@@ -125,10 +119,14 @@ const bashMaxTimeout = time.Hour
 // bashMaxTimeoutMS is the Bash tool timeout ceiling in milliseconds, as the decimal string the pane line carries.
 var bashMaxTimeoutMS = strconv.FormatInt(bashMaxTimeout.Milliseconds(), 10)
 
+// oneHourPromptCacheTTL is the one-hour prompt-cache TTL.
+// Claude Code leaves a subagent's foreground Bash call in the foreground past 180 seconds only under it.
+const oneHourPromptCacheTTL = "1h"
+
 // validPromptCacheTTLs is the set of exact, case-sensitive prompt-cache TTL values Claude Code accepts.
 var validPromptCacheTTLs = map[string]bool{
-	"5m": true,
-	"1h": true,
+	"5m":                  true,
+	oneHourPromptCacheTTL: true,
 }
 
 // validatePromptCacheTTL reports an error unless value is one of the TTLs Claude Code accepts.
@@ -343,7 +341,7 @@ func envFileContentFor(goos string) string {
 // Shuttle builds this line before reed forms the strand's name,
 // so the pane shell expands the reference from the export that reed's launch script makes.
 // A non-empty remoteControlName adds --remote-control naming it, so the session starts with remote control on.
-// It sets subagentPromptCacheTTLEnvKey to subagentPromptCacheTTL, so no fork's gate call leaves the foreground early.
+// It sets subagentPromptCacheTTLEnvKey to promptCacheTTL too, so a fork reads the cache its parent wrote.
 // It wraps the finished line in the envFileKey assignment naming envFilePath, so that assignment leads the line.
 // The account's environment is applied outermost, so it wins over a value the pane's own environment holds.
 // An account that names a temp directory exports CLAUDE_CODE_TMPDIR with it.
@@ -378,7 +376,7 @@ func buildLaunchCmd(sh shell.Shell, bin, pointer, settingsPath, sessionID, model
 		cmd = sh.WithEnv(forkSubagentEnvKey, "1", cmd)
 	}
 	cmd = sh.WithEnv(promptCacheTTLEnvKey, promptCacheTTL, cmd)
-	cmd = sh.WithEnv(subagentPromptCacheTTLEnvKey, subagentPromptCacheTTL, cmd)
+	cmd = sh.WithEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL, cmd)
 	cmd = sh.WithEnv(bashMaxTimeoutEnvKey, bashMaxTimeoutMS, cmd)
 	return account.wrap(sh, sh.WithEnv(envFileKey, envFilePath, cmd))
 }
@@ -432,8 +430,8 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // The TTL is spec.Role's from claude.yaml, as for a run, and an invalid TTL anywhere in claude.yaml refuses the open.
 // Both lines open with a statement that exports it as CLAUDE_CODE_PROMPT_CACHE_TTL,
 // so the resume line and its fresh fallback both run under it, in either shell dialect.
-// A second statement exports CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL at one hour.
-// It keeps a fork's gate call from leaving the foreground early.
+// A second statement exports the same TTL as CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL.
+// A fork then reads the cache its parent wrote.
 // A statement that exports or unsets CLAUDE_CONFIG_DIR for the worktree's resolved account follows that export.
 // The account is resolved as a fresh launch resolves it, so an auto setting picks anew;
 // an open takes no reservation, and the status line's launch id is the session id.
@@ -535,7 +533,7 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 		}
 	} else {
 		scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
-		settingsPath, appendPromptPath, err = writeOpenFiles(dir, creelFlagDirForHook, scope, statusLine)
+		settingsPath, appendPromptPath, err = writeOpenFiles(dir, creelFlagDirForHook, scope, statusLine, promptCacheTTL)
 		if err != nil {
 			return shuttleengine.Launch{}, err
 		}
@@ -550,7 +548,7 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	resumeLine := buildOpenCmd(sh, bin, "", sessionID, resolvedModel, spec.Effort, settingsPath, appendPromptPath, skipPermissions, true)
 	fresh, resumeLine = account.withStateHome(sh, fresh), account.withStateHome(sh, resumeLine)
 	exportTTL := sh.ExportEnv(promptCacheTTLEnvKey, promptCacheTTL)
-	exportSubagentTTL := sh.ExportEnv(subagentPromptCacheTTLEnvKey, subagentPromptCacheTTL)
+	exportSubagentTTL := sh.ExportEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL)
 	accountStatement := account.statement(sh)
 	return shuttleengine.Launch{
 		Cmd:        sh.Chain(exportTTL, exportSubagentTTL, accountStatement, fresh),
@@ -563,10 +561,11 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 // writeOpenFiles creates dir and writes an opened session's two files into it.
 // settings.json holds creel's hook delivery over the flag directory creelFlagDirPosix and the scope passed in.
 // A non-empty statusLine is the command the settings run as the session's status line.
-// The append-system-prompt file holds the creel trust sentence.
+// The append-system-prompt file holds the creel trust sentence,
+// and the gate rule when promptCacheTTL is under an hour.
 // It returns the two files' absolute paths.
 // A failure after the directory is created removes it, so a failed launch leaves nothing behind.
-func writeOpenFiles(dir, creelFlagDirPosix string, scope sessionScope, statusLine string) (settingsPath, appendPromptPath string, err error) {
+func writeOpenFiles(dir, creelFlagDirPosix string, scope sessionScope, statusLine, promptCacheTTL string) (settingsPath, appendPromptPath string, err error) {
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", "", fmt.Errorf("resolve the open session directory: %w", err)
@@ -593,7 +592,11 @@ func writeOpenFiles(dir, creelFlagDirPosix string, scope sessionScope, statusLin
 		return "", "", fmt.Errorf("write open settings: %w", err)
 	}
 	appendPromptPath = filepath.Join(absDir, appendPromptFileName)
-	if err := os.WriteFile(appendPromptPath, []byte(appendPromptText("", nil)), 0o644); err != nil {
+	var passages []string
+	if promptCacheTTL != oneHourPromptCacheTTL {
+		passages = []string{subagentGateRule}
+	}
+	if err := os.WriteFile(appendPromptPath, []byte(appendPromptText("", passages)), 0o644); err != nil {
 		return "", "", fmt.Errorf("write open append system prompt: %w", err)
 	}
 	return settingsPath, appendPromptPath, nil
@@ -674,7 +677,7 @@ func buildResumeCmd(sh shell.Shell, bin, settingsPath, sessionID, model, effort,
 		cmd = sh.WithEnv(forkSubagentEnvKey, "1", cmd)
 	}
 	cmd = sh.WithEnv(promptCacheTTLEnvKey, promptCacheTTL, cmd)
-	cmd = sh.WithEnv(subagentPromptCacheTTLEnvKey, subagentPromptCacheTTL, cmd)
+	cmd = sh.WithEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL, cmd)
 	cmd = sh.WithEnv(bashMaxTimeoutEnvKey, bashMaxTimeoutMS, cmd)
 	return account.wrap(sh, sh.WithEnv(envFileKey, envFilePath, cmd))
 }

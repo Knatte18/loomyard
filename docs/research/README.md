@@ -501,7 +501,7 @@ and leaves the rest of the report as it was.
 - [setup-context-2026-12-09](tokens/setup-context-2026-12-09/report.md) — each run role's setup context by source, what the role uses of each source, and the cuts ranked by tokens saved per run.
   Outcome: open; nothing has yet acted on the study.
 - [fork-cache-miss-2026-12-09](tokens/fork-cache-miss-2026-12-09/report.md) — why the first fork of a fan writes its parent's whole context again: forks ask for a one-hour cache under a five-minute parent; the fix and its saving.
-  Outcome: open; the forks' cache lifetime has not been set to the parent's.
+  Outcome: forks now ask for their role's own prompt-cache lifetime, and a role under one hour keeps its gate calls out of its subagents and forks.
 
 ### model-downgrade — cheaper models per role
 

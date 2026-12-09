@@ -807,8 +807,10 @@ User-facing modules each get one `lym <module>` namespace:
   so a session started by hand in the worktree runs at it.
   The engine sets the main conversation's prompt-cache TTL per role on launch, resume and open from `claude.prompt_cache_ttl` and `claude.prompt_cache_ttl_roles` (template: 5 minutes for `driver`, 1 hour for `webster` and `orch`, 5 minutes for every other role).
   `claude.keep_warm_cap` (template 250s) and `claude.keep_warm_cap_roles` set the per-role keep-warm cap beside them.
-  Every request outside the main conversation, a subagent's, a fork's or a helper's, runs under a one-hour prompt cache.
-  The reason is that Claude Code backgrounds a 5-minute-cache subagent's foreground Bash call after 180 seconds.
+  The subagent, fork and helper requests take the same prompt-cache TTL as the role's main conversation, so a fork reads its parent's cache.
+  Since Claude Code backgrounds a subagent's foreground Bash call after 180 seconds unless its cache is one hour,
+  a role under one hour is told in its appended prompt to keep gate calls out of its subagents and forks;
+  an opened session in a hub with no board carries no appended prompt and is not told.
   While the `claude.batching_nudge` block is on, a `PostToolUse` hook after each `Read`, `Grep`, `Glob`, `Bash`, `Edit` or `Write` call runs the hidden `lym shuttle hook-batching`, which adds one line naming the breach and quoting the rule to a session above the block's context threshold whose recent messages make a chain of single lookups (a Bash call with a read-only lookup command such as `grep`, `find` or a git read counting as one), a sliced read of a short or already-read file, or a chain of edit-only messages;
   a subagent's or fork's call is judged against that agent's own transcript, context and nudge count;
   it never denies a call, and the block's switches and thresholds are config.

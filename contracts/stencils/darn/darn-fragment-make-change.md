@@ -1,5 +1,5 @@
 <!-- This is the darn writer's Step 4 list for a run whose verify gate has no cold fixer:
-     the writer and its subagents run the gate themselves,
+     the writer runs the gate itself and its subagents run none,
      bar the measurement calls of an entry whose deliverable is gate measurements,
      which the writer asks its parent for first.
      internal/darnengine's DarnTable reads it for the writer's engine,
@@ -10,7 +10,7 @@
    Follow the existing patterns, and the PATTERN entries in this prompt.
    Each commit is one change, with its own reads, edits and gate run.
 2. {{template "engine-darn-subagents"}}
-   A fresh subagent sees none of this session, so each prompt names the files the subagent owns, the edits to make, and the gate rule from {{template "engine-standing-instructions"}} with the timeout it names, for the subagent to run on its own package.
+   A fresh subagent sees none of this session, so each prompt names the files the subagent owns and the edits to make, and tells the subagent to run no `lym gate test`: your gate run after the commit's last edit tests its package.
    Keep in this session the work that needs the overview: the design, a change that spans packages, the commits and the change description.
    Keep here too the measurement calls of an entry whose deliverable is gate measurements, under item 3's rule for them.
 3. Test with `lym gate test` after the last edit of each commit; it computes its scope from your changes, and when it answers `done: false` with exit 75 the run goes on, so run the same command again; never run a raw test command or a module-wide run.

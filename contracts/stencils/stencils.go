@@ -57,7 +57,7 @@ var LandingTemplatePRReview []byte
 var DarnTemplateWrite []byte
 
 // DarnFragmentMakeChange is the darn writer prompt's Step 4 list when the verify gate has no cold fixer.
-// The writer and its subagents run the gate in it.
+// The writer runs the gate in it, and its subagents run none.
 // The writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
 //
 //go:embed darn/darn-fragment-make-change.md

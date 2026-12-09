@@ -324,11 +324,14 @@
 // The value is fixed for the session's life, since a resume line is never rebuilt.
 // `claude.keep_warm_cap` and `claude.keep_warm_cap_roles` set the longest single wait an agent of a role blocks on.
 // Both lines also carry `BASH_MAX_TIMEOUT_MS` at one hour, so no Bash call stays in the foreground past that ceiling.
-// The launch, resume and open lines carry `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` at one hour.
-// Claude Code moves a background subagent's foreground Bash call to the background after 180 seconds.
-// A subagent whose prompt cache is one hour is exempt.
-// On the 5-minute default, a fork's capped `lym gate test` call would leave the foreground before its keep-warm cap.
-// The hour lets a fork's cache outlive any cap, at one-hour cache-write prices for subagents, forks and helper requests.
+// The launch, resume and open lines carry `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` at the main conversation's TTL.
+// A request that asks for one hour does not read a cache entry written at five minutes,
+// so a fork on a longer TTL than its parent would write the parent's whole context again.
+// Claude Code moves a subagent's foreground Bash call to the background after 180 seconds.
+// Only a subagent whose prompt cache is one hour is exempt.
+// A session on a shorter TTL is therefore told in its appended prompt to keep gate calls out of its subagents and forks.
+// An opened session in a hub with no board carries no appended prompt and gets no such passage.
+// A role on one hour keeps forks whose gate calls stay in the foreground for the whole keep-warm cap.
 //
 // The context reading comes from the transcript a Stop payload names:
 // the latest main-chain assistant usage entry or compaction boundary.
@@ -487,7 +490,8 @@
 // The engine announces each standing tool deny to the session and tells it to trust and answer creel mail.
 // It does so through the run directory's append-system-prompt.txt, which the launch and the resume line both name.
 // The file holds the deny notice and the creel trust sentence.
-// It also holds the subagent passage from the shuttle config's agents.yaml.
+// It also holds the subagent passage, which names the effort and skills from the shuttle config's agents.yaml.
+// On a prompt-cache TTL under an hour the passage also keeps gate calls out of subagents and forks.
 // Finally, it holds the standing passages heddle's layers hold for the claude engine.
 // The text goes in a file because its sentence holds a double quote.
 // An argument passed through pwsh's Legacy mode (an npm claude.cmd shim) would drop that quote.

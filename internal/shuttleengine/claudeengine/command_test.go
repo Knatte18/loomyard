@@ -21,14 +21,14 @@ import (
 )
 
 // Each launch and resume line starts with the per-dialect env assignments:
-// CLAUDE_ENV_FILE, BASH_MAX_TIMEOUT_MS and the one-hour CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL.
+// CLAUDE_ENV_FILE, BASH_MAX_TIMEOUT_MS and CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL at the default 5m.
 // The default 5m CLAUDE_CODE_PROMPT_CACHE_TTL follows them.
 // The env file paths are the ones the tests below thread through.
 const (
 	pwshEnvFilePath  = `C:\run\bash-env.sh`
 	posixEnvFilePath = "/run/bash-env.sh"
-	pwshEnvLead      = `$env:CLAUDE_ENV_FILE = 'C:\run\bash-env.sh'; $env:BASH_MAX_TIMEOUT_MS = '3600000'; $env:CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '1h'; $env:CLAUDE_CODE_PROMPT_CACHE_TTL = '5m'; `
-	posixEnvLead     = `CLAUDE_ENV_FILE='/run/bash-env.sh' BASH_MAX_TIMEOUT_MS='3600000' CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL='1h' CLAUDE_CODE_PROMPT_CACHE_TTL='5m' `
+	pwshEnvLead      = `$env:CLAUDE_ENV_FILE = 'C:\run\bash-env.sh'; $env:BASH_MAX_TIMEOUT_MS = '3600000'; $env:CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = '5m'; $env:CLAUDE_CODE_PROMPT_CACHE_TTL = '5m'; `
+	posixEnvLead     = `CLAUDE_ENV_FILE='/run/bash-env.sh' BASH_MAX_TIMEOUT_MS='3600000' CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL='5m' CLAUDE_CODE_PROMPT_CACHE_TTL='5m' `
 )
 
 func TestClaudeBinary(t *testing.T) {
@@ -381,12 +381,12 @@ func TestBuildLaunchCmd(t *testing.T) {
 
 // openLines returns an open launch's fresh and resume lines with their leading statements stripped.
 // It fails the test unless both lines open with three statements in order.
-// They are the export of ttl, the export of the one-hour subagent TTL, and accountStatement.
+// They are the export of ttl, the export of ttl as the subagent TTL, and accountStatement.
 // accountStatement is the launch's export or unset of CLAUDE_CONFIG_DIR.
 func openLines(t *testing.T, sh shell.Shell, launch shuttleengine.Launch, ttl, accountStatement string) (fresh, resume string) {
 	t.Helper()
 	const marker = "|"
-	lead := strings.TrimSuffix(sh.Chain(sh.ExportEnv(promptCacheTTLEnvKey, ttl), sh.ExportEnv("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "1h"), accountStatement, marker), marker)
+	lead := strings.TrimSuffix(sh.Chain(sh.ExportEnv(promptCacheTTLEnvKey, ttl), sh.ExportEnv("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", ttl), accountStatement, marker), marker)
 	fresh, freshFound := strings.CutPrefix(launch.Cmd, lead)
 	resume, resumeFound := strings.CutPrefix(launch.ResumeCmd, lead)
 	if !freshFound || !resumeFound {
@@ -397,7 +397,7 @@ func openLines(t *testing.T, sh shell.Shell, launch shuttleengine.Launch, ttl, a
 
 // TestOpenLaunch pins the open launch: the fresh line with the name reference and optional model flags;
 // the resume line that falls back to the fresh one;
-// the exports of the role's prompt-cache TTL and the one-hour subagent TTL ahead of both;
+// the exports of the role's prompt-cache TTL, as the main and the subagent TTL, ahead of both;
 // and the refusals made before a session id is minted.
 func TestOpenLaunch(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -442,9 +442,10 @@ func TestOpenLaunch(t *testing.T) {
 	}{
 		{
 			name:       "the role's mapped TTL is exported ahead of both lines",
-			spec:       shuttleengine.OpenSpec{Role: "orch"},
+			spec:       shuttleengine.OpenSpec{Role: "explore"},
+			board:      true,
 			defaultTTL: "1h",
-			ttlRoles:   map[string]string{"orch": "5m"},
+			ttlRoles:   map[string]string{"explore": "5m"},
 			wantTTL:    "5m",
 			check: func(t *testing.T, _ shuttleengine.Launch, fresh, resume string) {
 				resumeLine := strings.Replace(fresh, "--session-id", "--resume", 1)
@@ -453,7 +454,7 @@ func TestOpenLaunch(t *testing.T) {
 				}
 			},
 		},
-		{name: "an unmapped role exports the default TTL", spec: shuttleengine.OpenSpec{Role: "explore"}, defaultTTL: "1h", wantTTL: "1h"},
+		{name: "an unmapped role exports the default TTL", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, defaultTTL: "1h", wantTTL: "1h"},
 		{name: "an invalid TTL is refused", spec: shuttleengine.OpenSpec{Role: "explore"}, defaultTTL: "1H", wantErr: `prompt_cache_ttl "1H"`},
 		{name: "a failed append-prompt write removes the directory", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, obstructAppendPrompt: true, wantErr: "write open append system prompt"},
 		{name: "a board writes the creel settings and the append prompt", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true},
@@ -695,11 +696,14 @@ func TestOpenLaunch(t *testing.T) {
 				}
 			}
 			if tt.board {
+				if tt.check != nil {
+					tt.check(t, launch, fresh, resume)
+				}
 				statusLineAccount := tt.wantStatusLine
 				if statusLineAccount == "" {
 					statusLineAccount = "1"
 				}
-				checkOpenCreelFiles(t, launch, dir, boardDir, machineDirOf(t, engine), sh, fmt.Sprintf("'%s' claude statusline '%s'", testLymPath, statusLineAccount))
+				checkOpenCreelFiles(t, launch, dir, boardDir, machineDirOf(t, engine), sh, fmt.Sprintf("'%s' claude statusline '%s'", testLymPath, statusLineAccount), wantTTL != "1h")
 				return
 			}
 			if launch.CreelHooks {
@@ -745,8 +749,8 @@ func TestOpenLaunch(t *testing.T) {
 // Otherwise it runs wantStatusLine followed by the kind `explore` and the model `default`.
 // Every board row's spec gives both.
 // It then names the launch's session id as its launch, with no activity stamp.
-// The append prompt holds the trust sentence alone.
-func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDir, machineDir string, sh shell.Shell, wantStatusLine string) {
+// The append prompt holds the trust sentence, followed by the gate rule when wantGateRule is set.
+func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDir, machineDir string, sh shell.Shell, wantStatusLine string, wantGateRule bool) {
 	t.Helper()
 	if !launch.CreelHooks {
 		t.Errorf("Launch.CreelHooks = false; want true for an engine told a board directory")
@@ -836,7 +840,11 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 	if err != nil {
 		t.Fatalf("read append-system-prompt.txt: %v", err)
 	}
-	if got, want := string(appendBytes), appendPromptText("", nil); got != want {
+	wantAppend := shuttleengine.CreelTrustSentence
+	if wantGateRule {
+		wantAppend += "\n\n" + subagentGateRule
+	}
+	if got, want := string(appendBytes), wantAppend; got != want {
 		t.Errorf("append-system-prompt.txt = %q; want %q", got, want)
 	}
 }

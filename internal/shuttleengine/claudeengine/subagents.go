@@ -1,5 +1,5 @@
 // subagents.go resolves a launch's effort from agents.yaml and writes what a session gives the subagents it spawns:
-// the appended passage naming their effort and skills, and the fallback effort in the session's settings.
+// the appended passage naming their effort, skills and gate rule, and the fallback effort in the session's settings.
 
 package claudeengine
 
@@ -12,6 +12,14 @@ import (
 
 // modelIDPrefix opens every full Claude model id, such as claude-haiku-5-5.
 const modelIDPrefix = "claude-"
+
+// subagentGateRule keeps gate calls out of the subagents and forks of a session whose prompt cache lives under an hour.
+// Such a session's subagents and forks share its TTL.
+// Claude Code moves their foreground Bash call to the background after 180 seconds,
+// so a gate call there would return before its keep-warm cap.
+const subagentGateRule = "Your prompt cache lives under an hour, and on it Claude Code moves a subagent's foreground Bash call to the background after 180 seconds," +
+	" so every `lym gate test` and `lym gate card-verify` call runs in the main conversation:" +
+	" a subagent's brief tells it to run none, and a fork of this session runs none and leaves its gate calls to the session that spawned it."
 
 // effortFor returns effort when it is set, else the effort agents gives role on model.
 func effortFor(agents agentconfig.Config, role agentconfig.Role, effort, model string) string {
@@ -41,10 +49,25 @@ func subagentEffortEnv(agents agentconfig.Config, role agentconfig.Role) map[str
 	return map[string]string{agentconfig.SubagentEffortEnv: effort}
 }
 
-// subagentPassage returns the appended-prompt passage that tells a session of role what each subagent it spawns gets:
-// an explicit effort by model, and those of skills that fit the subagent's work.
+// subagentPassage returns the appended-prompt passage that tells a session of role what each subagent it spawns gets.
+// When agents names an effort, the passage names an explicit effort by model.
+// It then also names those of skills that fit the subagent's work.
+// When promptCacheTTL is under an hour, it also keeps every gate call out of the session's subagents and forks.
+// It returns "" when it has neither to say.
+func subagentPassage(agents agentconfig.Config, role agentconfig.Role, skills []string, promptCacheTTL string) string {
+	text := subagentEffortText(agents, role, skills)
+	if promptCacheTTL == oneHourPromptCacheTTL {
+		return text
+	}
+	if text == "" {
+		return subagentGateRule
+	}
+	return text + " " + subagentGateRule
+}
+
+// subagentEffortText returns the sentences naming the effort and skills each subagent a session of role spawns gets.
 // It returns "" when agents names no effort.
-func subagentPassage(agents agentconfig.Config, role agentconfig.Role, skills []string) string {
+func subagentEffortText(agents agentconfig.Config, role agentconfig.Role, skills []string) string {
 	byModel, other := agents.ModelEfforts(role)
 	if other == "" {
 		return ""

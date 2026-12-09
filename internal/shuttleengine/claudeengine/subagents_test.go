@@ -61,28 +61,37 @@ func TestPrepare_EffortFromAgentsConfig(t *testing.T) {
 func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	const gateRule = "every `lym gate test` and `lym gate card-verify` call runs in the main conversation"
 	tests := []struct {
-		name        string
+		name string
+		// role is the strand's role, whose prompt-cache TTL the template sets: 5m unless the role is mapped.
+		role        string
 		skills      []string
 		wantPassage []string
-		wantAbsent  string
+		wantAbsent  []string
 	}{
 		{
 			name:        "WithSkills",
 			skills:      []string{"scribe:prose", "scribe:golang-comments"},
-			wantPassage: []string{"`high` on fable, `medium` on any other model", "Your skills are scribe:prose, scribe:golang-comments."},
+			wantPassage: []string{"`high` on fable, `medium` on any other model", "Your skills are scribe:prose, scribe:golang-comments.", gateRule},
 		},
 		{
 			name:        "WithoutSkills",
+			wantPassage: []string{"`high` on fable, `medium` on any other model", gateRule},
+			wantAbsent:  []string{"Your skills are"},
+		},
+		{
+			name:        "OneHourRole_NoGateRule",
+			role:        "webster",
 			wantPassage: []string{"`high` on fable, `medium` on any other model"},
-			wantAbsent:  "Your skills are",
+			wantAbsent:  []string{gateRule},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			runDir := t.TempDir()
-			spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, ConfigRole: agentconfig.RoleDarn, Skills: tt.skills}
+			spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, Role: tt.role, ConfigRole: agentconfig.RoleDarn, Skills: tt.skills}
 			if _, err := engineWith(t, templateConfig(t)).Prepare(runDir, spec, templateAgentsConfig(t)); err != nil {
 				t.Fatalf("Prepare() error = %v", err)
 			}
@@ -95,8 +104,10 @@ func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 					t.Errorf("appended prompt = %q; want it to contain %q", prompt, want)
 				}
 			}
-			if tt.wantAbsent != "" && strings.Contains(string(prompt), tt.wantAbsent) {
-				t.Errorf("appended prompt = %q; want no %q", prompt, tt.wantAbsent)
+			for _, absent := range tt.wantAbsent {
+				if strings.Contains(string(prompt), absent) {
+					t.Errorf("appended prompt = %q; want no %q", prompt, absent)
+				}
 			}
 			settings, err := os.ReadFile(filepath.Join(runDir, settingsFileName))
 			if err != nil {

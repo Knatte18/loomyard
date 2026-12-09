@@ -4,9 +4,10 @@
 date: 2026-12-09
 commit: 65a5c6b00
 by: fork-cache-miss-cause, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  forks now ask for their role's own prompt-cache lifetime,
+  and a role under one hour keeps its gate calls out of its subagents and forks.
 ```
 
 The [spend study of 2026-12-02](../spend-2026-12-02/report.md) found that the first-spawned fork of each fan

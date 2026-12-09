@@ -75,11 +75,11 @@ func leadPrompt(t *testing.T, in DarnInputs, parentName string, table seatengine
 }
 
 // The Step 4 lines that tell the gate rule apart.
-// The writer's and its subagents' gate runs have the verify gate's fixer off,
+// The writer's gate runs have the verify gate's fixer off,
 // and the no-gate step has it on.
 const (
 	ungatedTestStep     = "3. Test with `lym gate test` after the last edit of each commit"
-	ungatedSubagentGate = "the gate rule from your system prompt with the timeout it names, for the subagent to run on its own package"
+	ungatedSubagentGate = "tells the subagent to run no `lym gate test`: your gate run after the commit's last edit tests its package"
 	gatedNoGateStep     = "3. Run no `lym gate test` yourself"
 )
 
