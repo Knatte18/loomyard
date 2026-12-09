@@ -142,7 +142,7 @@ func newParityFixture(t *testing.T) parityFixture {
 	t.Setenv("CLAUDE_CONFIG_DIR", fx.claudeDir)
 	t.Setenv("HOME", base)
 
-	t.Cleanup(shuttleengine.InstallPassageReader(func(_, engine, _ string) (shuttleengine.Standing, error) {
+	t.Cleanup(shuttleengine.InstallPassageReader(func(_, _, engine, _ string) (shuttleengine.Standing, error) {
 		standing := shuttleengine.Standing{
 			Passages:    []shuttleengine.Passage{{Slug: "agents-prompt", Text: "shared passage"}},
 			FileEntries: []shuttleengine.Passage{{Slug: "agents-file", Text: fixtureFileEntryText}},

@@ -4,12 +4,14 @@
 package heddlecli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -31,17 +33,33 @@ var operatorAnnotation = map[string]string{clihelp.AudienceAnnotation: clihelp.A
 
 // entryView is the JSON form of an entry the verbs print.
 type entryView struct {
-	Slug       string   `json:"slug"`
-	Layer      string   `json:"layer"`
-	Overridden bool     `json:"overridden,omitempty"`
-	Order      int      `json:"order"`
-	Targets    []string `json:"targets"`
-	Text       string   `json:"text,omitempty"`
+	Slug       string                  `json:"slug"`
+	Layer      string                  `json:"layer"`
+	Overridden bool                    `json:"overridden,omitempty"`
+	Order      int                     `json:"order"`
+	Targets    []string                `json:"targets"`
+	When       *heddleengine.Condition `json:"when,omitempty"`
+	Text       string                  `json:"text,omitempty"`
 }
 
 // viewOf returns the view of a layered entry, its text left out.
 func viewOf(entry heddleengine.LayeredEntry) entryView {
-	return entryView{Slug: entry.Slug, Layer: entry.Layer, Overridden: entry.Overridden, Order: entry.Order, Targets: entry.Targets}
+	return entryView{Slug: entry.Slug, Layer: entry.Layer, Overridden: entry.Overridden, Order: entry.Order, Targets: entry.Targets, When: entry.When}
+}
+
+// layerWarnings returns the warnings of the layers that did not load, or nil when every one loaded.
+// An operator directory that did not resolve counts as a layer that did not load.
+func (c *heddleCLI) layerWarnings(layers heddleengine.Layers) []string {
+	var warnings []string
+	if c.operatorErr != nil {
+		warnings = append(warnings, fmt.Sprintf("the operator's entries are left out: the per-user lym config directory does not resolve: %v; way forward: set HOME or XDG_CONFIG_HOME to an absolute path, or LOCALAPPDATA on Windows", c.operatorErr))
+	}
+	for _, warning := range []string{layers.OperatorWarning, layers.OverrideWarning} {
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
+	}
+	return warnings
 }
 
 // fileTargetView is the JSON form list prints of a file target and the anchor-relative files it renders into.
@@ -72,7 +90,11 @@ func fileTargetHelp() string {
 }
 
 // layerFlagUsage is the help text of the --layer flag set and remove share.
-const layerFlagUsage = "the layer to change: empty for the repository's entries, " + heddleengine.OverrideLayer + " for the hub's override of a shipped entry"
+const layerFlagUsage = "the layer to change: empty for the repository's entries, " + heddleengine.LayerOperator +
+	" for your own entries in every hub on this machine, written from a host shell, " + heddleengine.OverrideLayer + " for the hub's override of a shipped entry"
+
+// whenTracksFlag is the set flag that gives an entry its condition.
+const whenTracksFlag = "when-tracks"
 
 // noRenderFlag is the flag set and remove share that skips the render into every live worktree of the hub.
 const noRenderFlag = "no-render"
@@ -86,16 +108,22 @@ type worktreeFailure struct {
 	Error    string `json:"error"`
 }
 
-// overrideLayer reports whether layer names the lym overrides.
-// It refuses any value but the empty layer and heddleengine.OverrideLayer.
-func overrideLayer(layer string) (bool, error) {
+// checkWriteLayer refuses a --layer value a write cannot change:
+// any but the empty layer for the repository's entries, heddleengine.LayerOperator and heddleengine.OverrideLayer.
+func checkWriteLayer(layer string) error {
 	switch layer {
-	case "":
-		return false, nil
-	case heddleengine.OverrideLayer:
-		return true, nil
+	case "", heddleengine.LayerOperator, heddleengine.OverrideLayer:
+		return nil
 	}
-	return false, fmt.Errorf("heddle: unknown layer %q; way forward: omit --layer for a repository entry, or give --layer %s to override a shipped entry", layer, heddleengine.OverrideLayer)
+	return fmt.Errorf("heddle: unknown layer %q; way forward: omit --layer for a repository entry, give --layer %s for your own entry in every hub on this machine, or --layer %s to override a shipped entry", layer, heddleengine.LayerOperator, heddleengine.OverrideLayer)
+}
+
+// entryFile returns the file a set or remove of an entry in layer changes: the operator's file or the repository's store.
+func (c *heddleCLI) entryFile(layer string) (storeFile, error) {
+	if layer == heddleengine.LayerOperator {
+		return c.operatorFile()
+	}
+	return c.repositoryFile(), nil
 }
 
 // requireOverrideOn refuses a new override while the hub leaves heddle.lym_override off.
@@ -123,12 +151,13 @@ func (c *heddleCLI) listCmd() *cobra.Command {
 		Use:         "list",
 		Short:       "list every entry in render order with its layer, order and targets",
 		Annotations: operatorAnnotation,
-		Long: `Prints every entry in render order with its slug, layer, order and targets,
-without its text: the entries lym ships first, layer shipped, then the
-repository's, layer repository. A shipped entry whose text the hub's override
-replaces is marked overridden. An override file that does not load is reported
-in warnings and ignored. file_targets names each file target and the files it
-renders into at a worktree's anchor.
+		Long: `Prints every entry in render order with its slug, layer, order, targets and
+condition, without its text: the entries lym ships first, layer shipped, then
+the operator's own, layer operator, then the repository's, layer repository. A
+shipped entry whose text the hub's override replaces is marked overridden. An
+operator or override file that does not load is reported in warnings and
+ignored. file_targets names each file target and the files it renders into at a
+worktree's anchor.
 
 Example:
   lym heddle list`,
@@ -137,7 +166,7 @@ Example:
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			layers, err := heddleengine.ReadLayers(c.boltDir)
+			layers, err := heddleengine.ReadLayers(c.boltDir, c.operatorDir)
 			if err != nil {
 				return c.fail(cmd, err)
 			}
@@ -146,8 +175,8 @@ Example:
 				entries = append(entries, viewOf(entry))
 			}
 			fields := map[string]any{"entries": entries, "file_targets": fileTargets()}
-			if layers.OverrideWarning != "" {
-				fields["warnings"] = []string{layers.OverrideWarning}
+			if warnings := c.layerWarnings(layers); warnings != nil {
+				fields["warnings"] = warnings
 			}
 			clihelp.SetExit(cmd.Context(), output.Ok(c.out, fields))
 			return nil
@@ -162,9 +191,9 @@ func (c *heddleCLI) getCmd() *cobra.Command {
 		Short:       "print one entry in full",
 		Annotations: operatorAnnotation,
 		Long: `Prints the entry with the given slug in full, its layer and text included,
-a shipped entry with the text renders use now. A repository entry that
-shares the slug of a shipped one is printed in shadowed, and an override file
-that does not load is reported in warnings and ignored.
+a shipped entry with the text renders use now. An operator or repository entry
+that shares the slug of an earlier one is printed in shadowed, and an operator
+or override file that does not load is reported in warnings and ignored.
 
 Example:
   lym heddle get house-rules`,
@@ -173,7 +202,7 @@ Example:
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			layers, err := heddleengine.ReadLayers(c.boltDir)
+			layers, err := heddleengine.ReadLayers(c.boltDir, c.operatorDir)
 			if err != nil {
 				return c.fail(cmd, err)
 			}
@@ -192,8 +221,8 @@ Example:
 			if len(views) > 1 {
 				fields["shadowed"] = views[1:]
 			}
-			if layers.OverrideWarning != "" {
-				fields["warnings"] = []string{layers.OverrideWarning}
+			if warnings := c.layerWarnings(layers); warnings != nil {
+				fields["warnings"] = warnings
 			}
 			clihelp.SetExit(cmd.Context(), output.Ok(c.out, fields))
 			return nil
@@ -203,7 +232,7 @@ Example:
 
 // setCmd returns the `heddle set` verb.
 func (c *heddleCLI) setCmd() *cobra.Command {
-	var textFile, targets, layer string
+	var textFile, targets, layer, whenTracks string
 	var order int
 	var noRender bool
 	cmd := &cobra.Command{
@@ -211,46 +240,49 @@ func (c *heddleCLI) setCmd() *cobra.Command {
 		Short:       "create an entry or change the fields given",
 		Annotations: operatorAnnotation,
 		Long: `Creates the repository entry with the given slug, or changes the fields given
-of an existing one. A new entry needs all three flags. A new entry under a
-slug lym ships is refused: shipped entries change only with a lym release.
+of an existing one. A new entry needs --text-file, --order and --targets, and
+none may take a slug lym ships.
 
-  --text-file <path>   the entry's text from a file, or from stdin for -
-  --order <n>          the entry's place in render order
-  --targets <a,b>      the targets the entry is delivered to
-  --layer lym          override the text of the shipped entry with the given
-                       slug instead; it takes --text-file alone, and only a hub
-                       that sets ` + lymOverrideName() + ` takes it
-  --no-render          skip the render into the hub's worktrees
+  --text-file <path>     the entry's text from a file, or from stdin for -
+  --order <n>            the entry's place in render order
+  --targets <a,b>        the targets the entry is delivered to
+  --when-tracks <glob>   render the entry only in a repository that tracks a
+                         file matching glob, such as *.ipynb; an empty glob
+                         clears the condition
+  --layer operator       change your own entry instead, kept per user and read
+                         by every hub on this machine; no sync commits it
+  --layer lym            override the text of the shipped entry with the given
+                         slug instead; it takes --text-file alone, and only a
+                         hub that sets ` + lymOverrideName() + ` takes it
+  --no-render            skip the render into the hub's worktrees
 
 ` + fileTargetHelp() + `
 claude-file reaches Claude sessions alone, codex-file Codex sessions alone, and
-agents-file both. agents-prompt is the prompt target both engines share. An
-entry aimed at claude-settings holds one JSON object and no other target; every
-render merges it into that file. board-policy-skill adds a hub rule to the
-board-policy skill after lym's own policy, and wins where the two differ.
+agents-file both. An entry aimed at claude-settings holds one JSON object and no
+other target. board-policy-skill adds a hub rule to the board-policy skill.
 
-The change is saved under the Bolt write lock with HEDDLE.md, the overview of
-every entry, rendered beside it. Every file target is then rendered into every
-live worktree of the hub, and the worktrees rendered and failed are printed with
-render_warnings; a session there takes the change at its next compaction. The
-board's detached Bolt sync then commits and pushes. A refused change saves and
-renders nothing.
+The change is saved, then rendered into every live worktree of the hub. A
+refused change saves and renders nothing.
 
 Examples:
   lym heddle set house-rules --text-file rules.md --order 10 --targets agents-file,claude-prompt
-  lym heddle set lym-batching --layer lym --text-file tuned.md`,
+  lym heddle set my-habits --layer operator --text-file habits.md --order 10 --targets agents-file
+  lym heddle set notebook-rules --when-tracks '*.ipynb'`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			override, err := overrideLayer(layer)
-			if err != nil {
+			if err := checkWriteLayer(layer); err != nil {
 				return c.fail(cmd, err)
 			}
 			slug := args[0]
-			if override {
+			if layer == heddleengine.OverrideLayer {
 				return c.setOverride(cmd, slug, textFile, !noRender)
+			}
+			file, err := c.entryFile(layer)
+			if err != nil {
+				return c.fail(cmd, err)
 			}
 			var patch heddleengine.Patch
 			if cmd.Flags().Changed("text-file") {
@@ -270,12 +302,16 @@ Examples:
 					patch.Targets = []string{}
 				}
 			}
-			return c.finishWrite(cmd, slug, c.repositoryFile(), !noRender, func(store *heddleengine.Store) error { return store.Set(slug, patch) })
+			if cmd.Flags().Changed(whenTracksFlag) {
+				patch.Tracks = &whenTracks
+			}
+			return c.finishWrite(cmd, slug, file, !noRender, func(store *heddleengine.Store) error { return store.Set(slug, patch) })
 		},
 	}
 	cmd.Flags().StringVar(&textFile, "text-file", "", "read the entry's text from this file, or from stdin for -")
 	cmd.Flags().IntVar(&order, "order", 0, "the entry's place in render order")
 	cmd.Flags().StringVar(&targets, "targets", "", "comma-separated targets the entry is delivered to")
+	cmd.Flags().StringVar(&whenTracks, whenTracksFlag, "", "render the entry only in a repository that tracks a file matching this glob; empty clears it")
 	cmd.Flags().StringVar(&layer, "layer", "", layerFlagUsage)
 	cmd.Flags().BoolVar(&noRender, noRenderFlag, false, noRenderFlagUsage)
 	return cmd
@@ -283,11 +319,11 @@ Examples:
 
 // setOverride stores the text of textFile as the hub's override of the shipped entry slug.
 // With render set it then renders the hub's worktrees as every write does.
-// It refuses --order and --targets, a missing --text-file, and a hub that leaves heddle.lym_override off.
+// It refuses --order, --targets and --when-tracks, a missing --text-file, and a hub that leaves heddle.lym_override off.
 // A refusal saves nothing.
 func (c *heddleCLI) setOverride(cmd *cobra.Command, slug, textFile string, render bool) error {
-	if cmd.Flags().Changed("order") || cmd.Flags().Changed("targets") {
-		return c.fail(cmd, fmt.Errorf("heddle: --layer %s overrides a shipped entry's text alone, so it takes no --order or --targets; way forward: give --text-file only", heddleengine.OverrideLayer))
+	if cmd.Flags().Changed("order") || cmd.Flags().Changed("targets") || cmd.Flags().Changed(whenTracksFlag) {
+		return c.fail(cmd, fmt.Errorf("heddle: --layer %s overrides a shipped entry's text alone, so it takes no --order, --targets or --%s; way forward: give --text-file only", heddleengine.OverrideLayer, whenTracksFlag))
 	}
 	if !cmd.Flags().Changed("text-file") {
 		return c.fail(cmd, fmt.Errorf("heddle: --layer %s needs the override's text; way forward: give it with --text-file", heddleengine.OverrideLayer))
@@ -316,26 +352,31 @@ into every live worktree of the hub and prints the worktrees rendered and
 failed and render_warnings, and lets the board's detached Bolt sync commit and push the store and
 HEDDLE.md. --no-render skips the render into the worktrees.
 A slug lym ships is refused unless the repository holds an entry under it.
-With --layer lym it removes the hub's override of
+With --layer operator it removes your own entry from the operator's file
+instead, which no sync commits. With --layer lym it removes the hub's override of
 the shipped entry instead, whatever ` + lymOverrideName() + ` holds.
 
 Examples:
   lym heddle remove house-rules
+  lym heddle remove my-habits --layer operator
   lym heddle remove lym-batching --layer lym`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			override, err := overrideLayer(layer)
-			if err != nil {
+			if err := checkWriteLayer(layer); err != nil {
 				return c.fail(cmd, err)
 			}
 			slug := args[0]
-			if override {
+			if layer == heddleengine.OverrideLayer {
 				return c.finishWrite(cmd, slug, c.overrideFile(), !noRender, func(overrides *heddleengine.Store) error { return overrides.RemoveOverride(slug) })
 			}
-			return c.finishWrite(cmd, slug, c.repositoryFile(), !noRender, func(store *heddleengine.Store) error { return store.Remove(slug) })
+			file, err := c.entryFile(layer)
+			if err != nil {
+				return c.fail(cmd, err)
+			}
+			return c.finishWrite(cmd, slug, file, !noRender, func(store *heddleengine.Store) error { return store.Remove(slug) })
 		},
 	}
 	cmd.Flags().StringVar(&layer, "layer", "", layerFlagUsage)
@@ -442,31 +483,63 @@ Example:
 	}
 }
 
-// storeFile is a Bolt file a write changes: how it is loaded and saved, and its name.
+// storeFile is a file a write changes: its name, how it is loaded and saved, and the lock it is written under.
+// A file in the Bolt checkout has no lockPath: it is written under the Bolt write lock with HEDDLE.md rendered beside it,
+// and the board's sync commits it after the write.
+// The operator layer's file lies outside every checkout and is written under the lock at lockPath alone.
 type storeFile struct {
-	name string
-	load func(boltDir string) (heddleengine.Store, error)
-	save func(store heddleengine.Store) error
+	name     string
+	load     func() (heddleengine.Store, error)
+	save     func(store heddleengine.Store) error
+	lockPath string
+}
+
+// inBolt reports whether the file lies in the Bolt checkout.
+func (f storeFile) inBolt() bool {
+	return f.lockPath == ""
 }
 
 // repositoryFile returns heddle.json, saved through c's save seam.
 func (c *heddleCLI) repositoryFile() storeFile {
-	return storeFile{name: heddleengine.FileName, load: heddleengine.Load, save: c.saveStore}
+	return storeFile{
+		name: heddleengine.FileName,
+		load: func() (heddleengine.Store, error) { return heddleengine.Load(c.boltDir) },
+		save: c.saveStore,
+	}
 }
 
 // overrideFile returns the file of the hub's lym overrides.
 func (c *heddleCLI) overrideFile() storeFile {
 	return storeFile{
 		name: heddleengine.OverrideFileName,
-		load: heddleengine.LoadOverrides,
+		load: func() (heddleengine.Store, error) { return heddleengine.LoadOverrides(c.boltDir) },
 		save: func(store heddleengine.Store) error { return heddleengine.SaveOverrides(c.boltDir, store) },
 	}
 }
 
-// finishWrite applies change to file under the Bolt write lock and prints the result for slug.
+// operatorFile returns the operator layer's heddle.json, refused when its directory did not resolve.
+func (c *heddleCLI) operatorFile() (storeFile, error) {
+	const wayForward = "way forward: set HOME or XDG_CONFIG_HOME to an absolute path, or LOCALAPPDATA on Windows"
+	if c.operatorErr != nil {
+		return storeFile{}, fmt.Errorf("heddle: the operator layer's directory does not resolve: %w; %s", c.operatorErr, wayForward)
+	}
+	if c.operatorDir == "" {
+		return storeFile{}, errors.New("heddle: the operator layer's directory does not resolve; " + wayForward)
+	}
+	dir := c.operatorDir
+	return storeFile{
+		name:     filepath.Join(dir, heddleengine.FileName),
+		load:     func() (heddleengine.Store, error) { return heddleengine.LoadOperator(dir) },
+		save:     func(store heddleengine.Store) error { return heddleengine.SaveOperator(dir, store) },
+		lockPath: heddleengine.OperatorLockPath(dir),
+	}, nil
+}
+
+// finishWrite applies change to file under its lock and prints the result for slug.
 // With render set it then renders every file target into every live worktree of the hub.
 // It prints the worktrees rendered and failed and the warnings of the rendered ones.
-// It starts the board's detached Bolt sync last, so no render waits behind the sync's hold of the lock.
+// For a file in the Bolt checkout it starts the board's detached Bolt sync last,
+// so no render waits behind the sync's hold of the lock.
 // A refusal prints as the verb's error and renders and syncs nothing.
 // A sync that did not start prints beside the result.
 // It pulls and commits nothing in the foreground.
@@ -486,8 +559,10 @@ func (c *heddleCLI) finishWrite(cmd *cobra.Command, slug string, file storeFile,
 			fields["render_warnings"] = warnings
 		}
 	}
-	if warning := c.syncAfterSave(file); warning != "" {
-		fields["warning"] = warning
+	if file.inBolt() {
+		if warning := c.syncAfterSave(file); warning != "" {
+			fields["warning"] = warning
+		}
 	}
 	clihelp.SetExit(cmd.Context(), output.Ok(c.out, fields))
 	return nil
@@ -586,35 +661,62 @@ func (c *heddleCLI) renderInto(location *lymcwd.Location) (heddleengine.Report, 
 	})
 }
 
-// saveLocked loads file, applies change, saves it and renders the overview, all under the Bolt write lock.
+// saveLocked loads file, applies change and saves it under the file's lock.
+// A file in the Bolt checkout is written under the Bolt write lock, which also covers the overview it renders.
 func (c *heddleCLI) saveLocked(file storeFile, change func(*heddleengine.Store) error) error {
+	if !file.inBolt() {
+		return saveOutsideBolt(file, c.writeLockWait(), change)
+	}
 	lockPath, err := fabricengine.BoltLockPath(c.boltDir, fabriclayout.BoardWriteLockFile)
 	if err != nil {
 		return fmt.Errorf("heddle: %w", err)
 	}
-	boltLock, acquired, err := lock.AcquireWriteLockWithin(lockPath, heddleengine.DefaultBoltLockWait)
+	boltLock, acquired, err := lock.AcquireWriteLockWithin(lockPath, c.writeLockWait())
 	if err != nil {
 		return fmt.Errorf("heddle: %w", err)
 	}
 	if !acquired {
-		return fmt.Errorf("heddle: the Bolt checkout stayed locked for %s, so nothing was saved; way forward: run the verb again", heddleengine.DefaultBoltLockWait)
+		return fmt.Errorf("heddle: the Bolt checkout stayed locked for %s, so nothing was saved; way forward: run the verb again", c.writeLockWait())
 	}
 	defer func() { _ = boltLock.Release() }()
 
-	store, err := file.load(c.boltDir)
-	if err != nil {
-		return err
-	}
-	if err := change(&store); err != nil {
-		return err
-	}
-	if err := file.save(store); err != nil {
+	if err := applyChange(file, change); err != nil {
 		return err
 	}
 	if _, err := heddleengine.RenderOverview(c.boltDir); err != nil {
 		return fmt.Errorf("heddle: %s is saved but %s was not rendered: %w; way forward: run the verb again once the cause is fixed", file.name, heddleengine.OverviewFileName, err)
 	}
 	return nil
+}
+
+// saveOutsideBolt loads file, applies change and saves it under the lock at the file's lockPath.
+// It waits at most wait for the lock.
+// It creates the lock's directory when it is missing.
+func saveOutsideBolt(file storeFile, wait time.Duration, change func(*heddleengine.Store) error) error {
+	if err := os.MkdirAll(filepath.Dir(file.lockPath), 0o755); err != nil {
+		return fmt.Errorf("heddle: create %s: %w", filepath.Dir(file.lockPath), err)
+	}
+	held, acquired, err := lock.AcquireWriteLockWithin(file.lockPath, wait)
+	if err != nil {
+		return fmt.Errorf("heddle: %w", err)
+	}
+	if !acquired {
+		return fmt.Errorf("heddle: %s stayed locked for %s, so nothing was saved; way forward: run the verb again", file.name, wait)
+	}
+	defer func() { _ = held.Release() }()
+	return applyChange(file, change)
+}
+
+// applyChange loads file, applies change and saves it; a refused change saves nothing.
+func applyChange(file storeFile, change func(*heddleengine.Store) error) error {
+	store, err := file.load()
+	if err != nil {
+		return err
+	}
+	if err := change(&store); err != nil {
+		return err
+	}
+	return file.save(store)
 }
 
 // readText returns the text of the file at path, or of stdin for the stdin marker.

@@ -200,7 +200,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		questionDeny: !spec.Interactive,
 	}
 	// The told Board dir is the hub's Bolt checkout, empty outside a hub.
-	standing := shuttleengine.StandingPassages(c.dirs.Board, engineName, spec.Role)
+	standing := shuttleengine.StandingPassages(c.dirs.Board, c.dirs.Anchor, engineName, spec.Role)
 	notice := denyNotice(tools.questionDeny, tools.guards, guardIn)
 	items := []instructionItem{creelHeadItem(notice)}
 	subagentEffort := c.subagentEffort(cfg.Agents, spec.ConfigRole, codex)

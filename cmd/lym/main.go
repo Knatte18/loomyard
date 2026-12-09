@@ -307,8 +307,10 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 				// Every board render shows each beam's and the root's autonomy and pull-request setting as the runs read them.
 				boardengine.InstallBeamModeReader(hubgeom.BeamModes)
+				// Heddle's renders and session passages read the operator layer from the per-user lym config directory.
+				heddleRenderer := heddleengine.NewRenderer()
 				// A worktree that fabric makes or moves reaches heddle through the worktree seam, to render its files.
-				fabricengine.InstallWorktreeSeam(heddleengine.Seam{})
+				fabricengine.InstallWorktreeSeam(heddleengine.Seam{Renderer: heddleRenderer})
 				// The hub workspace file leads a pair's folder name with its project's handle, read from the board.
 				fabricengine.InstallPairFolderNamer(boardengine.WorkspaceFolderNames)
 				// Each workspace file is built by the IDE module, with one beam start task, which the alt+shift+0 key runs.
@@ -317,7 +319,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				// That replayer also claims HEDDLE.md and renders it afresh after each replay.
 				fabricengine.RegisterBoltReplayer(heddleengine.Replayer{})
 				// Every Claude session launched in a hub appends the passages heddle stores for its engine and role, an orch session's orch-prompt ones included.
-				shuttleengine.InstallPassageReader(readHeddleStanding)
+				shuttleengine.InstallPassageReader(heddlePassageReader(heddleRenderer))
 			}
 			// Seeding must never block a command from running, regardless of its outcome.
 			if !underAreaHub {

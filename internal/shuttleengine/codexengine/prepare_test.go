@@ -434,7 +434,7 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 			repo.writeCodexConfig(t, configengine.ConfigFile(board, "codex"), "")
 			engine.dirs.Board = board
 			var asked []string
-			restore := shuttleengine.InstallPassageReader(func(boltDir, engine, role string) (shuttleengine.Standing, error) {
+			restore := shuttleengine.InstallPassageReader(func(boltDir, anchor, engine, role string) (shuttleengine.Standing, error) {
 				asked = append(asked, engine, role)
 				passages := make([]shuttleengine.Passage, len(tt.passages))
 				for i, text := range tt.passages {

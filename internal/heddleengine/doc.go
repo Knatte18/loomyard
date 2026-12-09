@@ -1,13 +1,24 @@
 // Package heddleengine holds heddle's instruction layers and renders them.
-// Two layers hold entries of instruction text, each aimed at targets of a table that is this package's code.
+// Three layers hold entries of instruction text, each aimed at targets of a table that is this package's code.
+// They render in this order: shipped, operator, repository.
 // The shipped layer is lym's own: shipped.json, embedded in the binary, read-only and changed only by a lym release.
 // Two shipped entries come from markdown files instead, so their text is edited as markdown:
 // `lym-glossary` from glossary-core.md, and `lym-board-policy` from board-policy.md.
 // glossary-core.md holds the glossary's everyday terms, which every orch prompt carries;
 // glossary.md holds the full glossary, which is read on demand and is no entry.
-// The repository layer is heddle.json at the Bolt checkout's root, which the `lym heddle` verbs write.
+// The operator layer is the operator's own heddle.json in the per-user lym config directory, outside every repository,
+// so it reaches every hub on the machine; a missing file is an empty layer.
+// The repository layer is heddle.json at the Bolt checkout's root.
+// The `lym heddle` verbs write both.
 // The file targets are the one place a per-worktree file lym seeds is declared, so a new such file is a new target.
 // heddle.json carries a format version, which a save writes and a read keeps.
+// placement-rules.md beside this file holds lym's rules for which layer and target an instruction belongs in.
+//
+// An entry may carry a condition, so an entry that fits only some repositories reaches only those.
+// The one condition kind is a glob: the entry renders only where the repository tracks a file matching it.
+// A render, a show and a session's passages check it against the repository at the worktree's anchor.
+// The check runs git through fabric, since this package runs no git itself.
+// The shipped `lym-notebooks` entry carries the condition `*.ipynb`.
 //
 // A file target is rendered into a git-excluded file at a worktree's anchor.
 // The file sits beside the repository's own CLAUDE and AGENTS files.
@@ -40,6 +51,7 @@
 //
 // RenderOverview writes HEDDLE.md at the Bolt checkout's root, beside heddle.json.
 // It shows each entry once: an entry that reaches several files or prompts has one row and one section naming them all.
+// It leaves the operator layer out, since the file is shared and that layer is one machine's.
 // It holds no state of its own: every `lym heddle` write, Bolt replay and hub config reconcile renders it afresh.
 //
 // A prompt target is read as passages appended to a session's system prompt, the shipped ones first.
@@ -57,6 +69,6 @@
 // With the setting off every override is ignored.
 // The override file is not claimed by heddle's Bolt replayer, so fabric replays a commit of it as a plain cherry-pick.
 //
-// The package runs no git and is handed every path it reads or writes.
+// The package runs no git and is handed every path it reads or writes, bar the per-user lym config directory.
 // lym's appended deny notice and creel sentence stay in claudeengine; heddle adds only the passages its layers hold.
 package heddleengine

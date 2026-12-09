@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
@@ -64,12 +65,26 @@ type Report struct {
 
 // Renderer renders and reads the store.
 // BoltLockWait is how long a read waits for the Bolt write lock, zero meaning DefaultBoltLockWait.
+// OperatorDir is the directory the operator layer's heddle.json is read from, the empty string reading no operator layer.
 type Renderer struct {
 	BoltLockWait time.Duration
+	OperatorDir  string
 }
 
-// Render writes the file targets of req into its anchor from the entries of the shipped layer and the store.
+// NewRenderer returns a Renderer that reads the operator layer from the per-user lym config directory.
+// A directory that does not resolve is logged and leaves the operator layer unread.
+func NewRenderer() Renderer {
+	dir, err := OperatorDir()
+	if err != nil {
+		logger.Warn("heddleengine: the operator layer is left unread (non-fatal)", "error", err)
+	}
+	return Renderer{OperatorDir: dir}
+}
+
+// Render writes the file targets of req into its anchor from the entries of the shipped, operator and repository layers.
 // It also uses the entries derived from the agents.yaml the anchor and the Bolt checkout resolve.
+// An entry whose condition does not hold for the repository at the anchor is left out.
+// An entry whose condition does not read is left out with a warning.
 // It holds the worktree's render lock for the whole read and write.
 // Two renders of one worktree therefore serialize, and the last one's text stands whole.
 // A target with no entry loses its marked file.
@@ -94,12 +109,12 @@ func (r Renderer) Render(req RenderRequest) (Report, error) {
 		return report, err
 	}
 	layers.addDerived(configengine.Dirs{Anchor: req.Anchor, Board: req.BoltDir})
-	for _, warning := range []string{layers.OverrideWarning, layers.DerivedWarning} {
+	entries, skipped := applicable(layers.Ordered(), trackQueryAt(req.Anchor))
+	for _, warning := range append([]string{layers.OverrideWarning, layers.OperatorWarning, layers.DerivedWarning}, skipped...) {
 		if warning != "" {
 			report.warn(warning)
 		}
 	}
-	entries := layers.Ordered()
 
 	tempDir := filepath.Join(req.Anchor, tempDirName)
 	blocked, err := tempDirBlocked(tempDir)
@@ -193,7 +208,17 @@ func (r Renderer) read(boltDir string) (Layers, error) {
 		return Layers{}, fmt.Errorf("the Bolt checkout stayed locked for %s, so %s was not read; way forward: run `%s` again", wait, FileName, renderVerb)
 	}
 	defer func() { _ = boltLock.Release() }()
-	return ReadLayers(boltDir)
+	return ReadLayers(boltDir, r.OperatorDir)
+}
+
+// applicableAt returns the layers' entries in render order whose condition holds for the repository at anchor.
+// An entry whose condition does not read is left out and logged, since a session launch or a show has no report.
+func applicableAt(layers Layers, anchor string) []LayeredEntry {
+	entries, skipped := applicable(layers.Ordered(), trackQueryAt(anchor))
+	for _, warning := range skipped {
+		logger.Warn("heddleengine: an entry's condition did not read (non-fatal)", "anchor", anchor, "warning", warning)
+	}
+	return entries
 }
 
 // tempDirBlocked reports whether dir is a file, or a directory holding anything but files that end in tempSuffix.
@@ -283,32 +308,42 @@ func skillFrontmatter(target Target) string {
 // It reports false when none does.
 // It opens with Marker, which a skill target's frontmatter precedes.
 // The shipped layer's texts follow under their own heading.
-// The repository's texts follow them, under a heading of their own only when shipped texts precede them.
+// The operator's texts follow them, then the repository's.
+// Each of those two sections opens with a heading of its own only when another section precedes it.
 // The claude-file target imports the AGENTS.md files the anchor holds when the anchor holds no CLAUDE.md.
 // The codex-file target opens with the anchor's AGENTS.md when it exists.
 // It never carries the anchor's CLAUDE.md, which is written for Claude Code alone.
 // An entry reaches the target when it names it, or names a shared target that renders into it.
 func fileText(target Target, anchor string, entries []LayeredEntry) (text string, held bool, err error) {
-	var shipped, repository []string
+	var shipped, operator, repository []string
 	for _, entry := range entries {
 		if !reachesFileTarget(target.Name, entry.Targets) {
 			continue
 		}
 		text := strings.Trim(entry.Text, "\n")
-		if entry.Layer == LayerRepository {
+		switch entry.Layer {
+		case LayerRepository:
 			repository = append(repository, text)
-		} else {
+		case LayerOperator:
+			operator = append(operator, text)
+		default:
 			shipped = append(shipped, text)
 		}
 	}
+	sections := []struct {
+		heading string
+		texts   []string
+	}{{shippedHeading, shipped}, {operatorHeading, operator}, {repositoryHeading, repository}}
 	var texts []string
-	if len(shipped) > 0 {
-		texts = append(append(texts, shippedHeading), shipped...)
-		if len(repository) > 0 {
-			texts = append(texts, repositoryHeading)
+	for i, section := range sections {
+		if len(section.texts) == 0 {
+			continue
 		}
+		if i == 0 || len(texts) > 0 {
+			texts = append(texts, section.heading)
+		}
+		texts = append(texts, section.texts...)
 	}
-	texts = append(texts, repository...)
 	if len(texts) == 0 {
 		return "", false, nil
 	}
@@ -347,11 +382,12 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// Show returns the text the named target renders to for the worktree anchor, from the shipped layer and the store.
+// Show returns the text the named target renders to for the worktree anchor, from heddle's layers.
 // It writes nothing.
 // A prompt target gives its passages joined by blank lines, and a target with no entry gives no text.
 // A JSON-object target gives the object its entries fold to, before any merge into the file.
 // The entries derived from the agents.yaml the anchor and boltDir resolve are among them.
+// An entry whose condition does not hold for the repository at anchor is left out.
 // A shared target is refused, since it renders into other targets and has no text of its own.
 func (r Renderer) Show(boltDir, target, anchor string) (string, error) {
 	named, ok := LookupTarget(target)
@@ -365,22 +401,25 @@ func (r Renderer) Show(boltDir, target, anchor string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if named.JSONObject {
+		layers.addDerived(configengine.Dirs{Anchor: anchor, Board: boltDir})
+	}
+	entries := applicableAt(layers, anchor)
 	if named.Delivery == DeliveryPrompt {
 		var texts []string
-		for _, passage := range passagesOf(layers, "", named.Name) {
+		for _, passage := range passagesOf(entries, "", named.Name) {
 			texts = append(texts, passage.Text)
 		}
 		return strings.Join(texts, "\n\n"), nil
 	}
 	if named.JSONObject {
-		layers.addDerived(configengine.Dirs{Anchor: anchor, Board: boltDir})
-		folded, held, _, _ := foldObjects(named, layers.Ordered())
+		folded, held, _, _ := foldObjects(named, entries)
 		if !held {
 			return "", nil
 		}
 		return encodeObject(folded)
 	}
-	text, _, err := fileText(named, anchor, layers.Ordered())
+	text, _, err := fileText(named, anchor, entries)
 	return text, err
 }
 
@@ -395,9 +434,12 @@ type Passage struct {
 }
 
 // Passages returns the entries aimed at prompt targets that reach a session of engine in strand role role.
+// The session runs in the worktree whose anchor is anchor.
+// An entry whose condition does not hold for the repository there is left out.
+// An empty anchor names no repository, so it leaves out every entry with a condition.
 // They come in render order, and an entry aimed at several of those targets gives its passage once.
 // A session no prompt target reaches gets none.
-func (r Renderer) Passages(boltDir, engine, role string) ([]Passage, error) {
+func (r Renderer) Passages(boltDir, anchor, engine, role string) ([]Passage, error) {
 	targets := promptTargetsFor(engine, role)
 	if len(targets) == 0 {
 		return nil, nil
@@ -406,14 +448,14 @@ func (r Renderer) Passages(boltDir, engine, role string) ([]Passage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return passagesOf(layers, engine, targets...), nil
+	return passagesOf(applicableAt(layers, anchor), engine, targets...), nil
 }
 
-// FileEntries returns the entries that render into the file target aimed at engine.
-// They come in render order, keyed as Passages keys them.
+// FileEntries returns the entries that render into the file target aimed at engine at the worktree anchor anchor.
+// They come in render order, keyed and narrowed by their conditions as Passages keys and narrows them.
 // An engine no file target is aimed at gets none.
 // It writes nothing.
-func (r Renderer) FileEntries(boltDir, engine string) ([]Passage, error) {
+func (r Renderer) FileEntries(boltDir, anchor, engine string) ([]Passage, error) {
 	var targets []string
 	for _, target := range targetTable {
 		if engine != "" && target.Delivery == DeliveryFile && target.File != "" && target.Engine == engine {
@@ -427,15 +469,15 @@ func (r Renderer) FileEntries(boltDir, engine string) ([]Passage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return passagesOf(layers, engine, targets...), nil
+	return passagesOf(applicableAt(layers, anchor), engine, targets...), nil
 }
 
-// passagesOf returns the layered entries that reach one of targets, in render order.
+// passagesOf returns the entries that reach one of targets, in the order of entries.
 // An entry counts when it names one of targets or a shared target rendering into one.
 // engine is the session's engine, which fills Passage.Engine for an entry whose reaching targets are all aimed at it.
-func passagesOf(layers Layers, engine string, targets ...string) []Passage {
+func passagesOf(entries []LayeredEntry, engine string, targets ...string) []Passage {
 	var passages []Passage
-	for _, entry := range layers.Ordered() {
+	for _, entry := range entries {
 		if slices.ContainsFunc(targets, func(name string) bool { return reachesFileTarget(name, entry.Targets) }) {
 			passages = append(passages, Passage{
 				Slug:   entry.Slug,

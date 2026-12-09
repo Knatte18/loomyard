@@ -27,7 +27,8 @@ type Standing struct {
 }
 
 // PassageReader returns what heddle's layers hold for a session of an engine in a strand role.
-type PassageReader func(boltDir, engine, role string) (Standing, error)
+// The session runs in the worktree whose anchor is anchor, which decides the entries whose condition holds there.
+type PassageReader func(boltDir, anchor, engine, role string) (Standing, error)
 
 var installedPassageReader atomic.Pointer[PassageReader]
 
@@ -38,10 +39,10 @@ func InstallPassageReader(r PassageReader) (restore func()) {
 }
 
 // StandingPassages returns what the installed reader finds for a session of engine in a strand role.
-// The hub is the one whose Bolt checkout is boltDir.
+// The hub is the one whose Bolt checkout is boltDir, and the session runs in the worktree whose anchor is anchor.
 // It returns the zero Standing for an empty boltDir (a session outside a hub) or with no reader installed.
 // A reader error also returns the zero Standing and is logged at Warn, so an unreadable store never blocks a launch.
-func StandingPassages(boltDir, engine, role string) Standing {
+func StandingPassages(boltDir, anchor, engine, role string) Standing {
 	if boltDir == "" {
 		return Standing{}
 	}
@@ -49,7 +50,7 @@ func StandingPassages(boltDir, engine, role string) Standing {
 	if reader == nil {
 		return Standing{}
 	}
-	standing, err := (*reader)(boltDir, engine, role)
+	standing, err := (*reader)(boltDir, anchor, engine, role)
 	if err != nil {
 		logger.Warn("shuttleengine: the standing passages are unreadable, so the launch carries lym's own sentences only; run `lym heddle list` to inspect the store", "engine", engine, "error", err)
 		return Standing{}

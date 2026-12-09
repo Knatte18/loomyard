@@ -30,6 +30,10 @@ grants:  # what the area reaches outside the hub beyond the grants lym derives f
     kind: path
     path: '{lym_config}/machine.json'
     access: [read]
+  operator-instructions:
+    kind: path
+    path: '{lym_config}/heddle.json'
+    access: [read]
   machine-id:
     kind: machine_id
   creel-approved-hubs:

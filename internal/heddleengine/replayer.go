@@ -39,6 +39,7 @@ var entryFields = entrymerge.Table[Entry]{
 			}
 			return e.Targets
 		}, Set: func(dst *Entry, src Entry) { dst.Targets = slices.Clone(src.Targets) }},
+		{Name: "when", Get: func(e Entry) any { return conditionText(e.When) }, Set: func(dst *Entry, src Entry) { dst.When = src.When }},
 	},
 }
 

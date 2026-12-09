@@ -85,12 +85,19 @@ func TestReplayer(t *testing.T) {
 		}
 	})
 
-	t.Run("TextOnlyTheCommitChangedIsApplied", func(t *testing.T) {
+	t.Run("FieldsOnlyTheCommitChangedAreApplied", func(t *testing.T) {
 		t.Parallel()
 		changed := replayEntry("a", "A local", 1)
 		result, store := applyReplay(t, Store{Entries: []Entry{a, b}}, storeBytes(t, a, b), storeBytes(t, a, b), storeBytes(t, changed, b))
 		if got, _ := store.Get("a"); got.Text != "A local" || result.Empty || len(result.Lost) != 0 {
 			t.Errorf("entry a = %+v, result = %+v; want the local text applied", got, result)
+		}
+
+		conditioned := replayEntry("a", "A", 1)
+		conditioned.When = &Condition{Tracks: "*.ipynb"}
+		result, store = applyReplay(t, Store{Entries: []Entry{a, b}}, storeBytes(t, a, b), storeBytes(t, a, b), storeBytes(t, conditioned, b))
+		if got, _ := store.Get("a"); got.When == nil || got.When.Tracks != "*.ipynb" || result.Empty || len(result.Lost) != 0 {
+			t.Errorf("entry a = %+v, result = %+v; want the local condition applied", got, result)
 		}
 	})
 

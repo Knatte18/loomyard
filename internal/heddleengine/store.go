@@ -24,6 +24,7 @@ const FileName = "heddle.json"
 var slugRule = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // Entry is one instruction text and where it is delivered.
+// When, nil for none, narrows the repositories the entry renders in.
 // Unknown holds the keys this binary does not know, each with its raw JSON value.
 // They are written back after the known keys, in key order.
 type Entry struct {
@@ -31,23 +32,25 @@ type Entry struct {
 	Text    string
 	Order   int
 	Targets []string
+	When    *Condition
 	Unknown map[string]json.RawMessage
 }
 
 // entryKeys is the set of JSON keys Entry declares.
-var entryKeys = map[string]bool{"slug": true, "text": true, "order": true, "targets": true}
+var entryKeys = map[string]bool{"slug": true, "text": true, "order": true, "targets": true, "when": true}
 
 // entryWire is the known part of Entry's JSON form.
 type entryWire struct {
-	Slug    string   `json:"slug"`
-	Text    string   `json:"text"`
-	Order   int      `json:"order"`
-	Targets []string `json:"targets"`
+	Slug    string     `json:"slug"`
+	Text    string     `json:"text"`
+	Order   int        `json:"order"`
+	Targets []string   `json:"targets"`
+	When    *Condition `json:"when,omitempty"`
 }
 
 // MarshalJSON encodes the known keys, then the Unknown ones in key order.
 func (e Entry) MarshalJSON() ([]byte, error) {
-	known := entryWire{Slug: e.Slug, Text: e.Text, Order: e.Order, Targets: e.Targets}
+	known := entryWire{Slug: e.Slug, Text: e.Text, Order: e.Order, Targets: e.Targets, When: e.When}
 	if known.Targets == nil {
 		known.Targets = []string{}
 	}
@@ -68,7 +71,7 @@ func (e *Entry) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	*e = Entry{Slug: known.Slug, Text: known.Text, Order: known.Order, Targets: known.Targets, Unknown: unknown}
+	*e = Entry{Slug: known.Slug, Text: known.Text, Order: known.Order, Targets: known.Targets, When: known.When, Unknown: unknown}
 	return nil
 }
 
@@ -156,7 +159,10 @@ func appendUnknown(object []byte, unknown map[string]json.RawMessage) ([]byte, e
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, ',')
+		// An object with no known member ends in its opening brace, which takes no comma before the first key.
+		if !bytes.HasSuffix(out, []byte("{")) {
+			out = append(out, ',')
+		}
 		out = append(out, encodedKey...)
 		out = append(out, ':')
 		out = append(out, unknown[key]...)
@@ -246,13 +252,15 @@ func (s Store) Get(slug string) (Entry, bool) {
 }
 
 // Patch holds the fields of an entry to change; a nil field is left as it is.
+// Tracks sets the entry's condition to a repository that tracks a file matching it, and the empty string clears it.
 type Patch struct {
 	Text    *string
 	Order   *int
 	Targets []string
+	Tracks  *string
 }
 
-// Set updates the entry with slug by the fields p gives, or creates it, which needs all three fields.
+// Set updates the entry with slug by the fields p gives, or creates it, which needs text, order and targets.
 // The result must be a valid entry, or nothing changes.
 // A new entry under a slug the shipped layer holds is refused.
 func (s *Store) Set(slug string, p Patch) error {
@@ -274,6 +282,15 @@ func (s *Store) Set(slug string, p Patch) error {
 	}
 	if p.Targets != nil {
 		candidate.Targets = slices.Clone(p.Targets)
+	}
+	if p.Tracks != nil {
+		candidate.When = nil
+		if *p.Tracks != "" {
+			candidate.When = &Condition{Tracks: *p.Tracks}
+			if index >= 0 && s.Entries[index].When != nil {
+				candidate.When.Unknown = s.Entries[index].When.Unknown
+			}
+		}
 	}
 	if err := ValidateEntry(candidate); err != nil {
 		return err
@@ -319,7 +336,8 @@ func (s *Store) Remove(slug string) error {
 
 // ValidateEntry refuses an entry that cannot be rendered.
 // It refuses a slug off the slug rule, an empty text, no target, or a target the table does not hold.
-// It also refuses an entry aimed at a JSON-object target beside a text target, or one whose text is no JSON object.
+// It also refuses an entry aimed at a JSON-object target beside a text target, or one whose text is no JSON object,
+// and a condition that names nothing or whose glob is no plain pattern.
 // Each message names the way forward.
 func ValidateEntry(e Entry) error {
 	if !slugRule.MatchString(e.Slug) {
@@ -335,6 +353,9 @@ func ValidateEntry(e Entry) error {
 		if _, ok := LookupTarget(name); !ok {
 			return fmt.Errorf("entry %q names the unknown target %q; way forward: use one of %s", e.Slug, name, strings.Join(TargetNames(), ", "))
 		}
+	}
+	if err := validateCondition(e.Slug, e.When); err != nil {
+		return err
 	}
 	return validateObjectEntry(e.Slug, e.Targets, e.Text)
 }

@@ -32,7 +32,10 @@ const overviewIntro = "What heddle delivers to every worktree and session in thi
 	"- **repo** — this hub's `heddle.json`; yours to change.\n" +
 	"- **lym** — shipped with lym; change it only through an override (`lym heddle set --layer " + OverrideLayer + "`).\n" +
 	"- **lym, overridden** — shipped with lym, its text replaced by this hub's override.\n" +
-	"- **derived** — rendered from this hub's config, such as `agents.yaml`.\n"
+	"- **derived** — rendered from this hub's config, such as `agents.yaml`.\n" +
+	"\n" +
+	"Each operator's own entries, kept outside every repository, are left out here; `lym heddle list` shows them.\n" +
+	"An entry marked with a glob renders only where the repository tracks a file matching it.\n"
 
 // minimumFence is the shortest code fence the overview opens.
 const minimumFence = 3
@@ -75,9 +78,11 @@ func (place overviewPlace) object() bool {
 // It also shows the entries derived from the hub's agents.yaml and heddle.json's entries.
 // The derived entries come from the agents.yaml in the Bolt checkout alone, so a machine-layer agents.yaml is not read.
 // When agents.yaml does not load, the overview says the effort defaults are left out and why.
+// It leaves the operator layer out, since the file is shared through the Bolt checkout and that layer is one machine's.
+// It shows each entry whatever its condition, marked with the condition's glob.
 // It takes no lock; the caller holds the Bolt write lock.
 func RenderOverview(boltDir string) (bool, error) {
-	layers, err := ReadLayers(boltDir)
+	layers, err := ReadLayers(boltDir, "")
 	if err != nil {
 		return false, err
 	}
@@ -114,7 +119,7 @@ func overviewText(layers Layers) string {
 	out.WriteString("\n## At a glance\n\n| Lands in | Source | Entry | What it does |\n|---|---|---|---|\n")
 	for _, place := range places {
 		for _, entry := range place.entries {
-			fmt.Fprintf(&out, "| %s | %s | `%s` | %s |\n", placeTitle(place.targets), entrySource(entry), entry.Slug, tableCell(entrySummary(place.object(), entry)))
+			fmt.Fprintf(&out, "| %s | %s | `%s` | %s |\n", placeTitle(place.targets), entrySource(entry), entry.Slug, tableCell(entrySummary(place.object(), entry)+conditionNote(entry)))
 		}
 	}
 	for _, place := range places {
@@ -289,6 +294,14 @@ func entrySummary(object bool, entry LayeredEntry) string {
 	return first
 }
 
+// conditionNote says where entry renders when its condition narrows that, and is empty otherwise.
+func conditionNote(entry LayeredEntry) string {
+	if entry.When == nil || entry.When.Tracks == "" {
+		return ""
+	}
+	return " (only where the repository tracks `" + entry.When.Tracks + "`)"
+}
+
 // tableCell makes text safe inside a markdown table cell.
 func tableCell(text string) string {
 	return strings.ReplaceAll(text, "|", `\|`)
@@ -297,6 +310,7 @@ func tableCell(text string) string {
 // textPlaceText renders the entries of a text or prompt place by source group.
 // An entry of an open group shows its whole text under its slug;
 // one of a collapsed group shows it folded under its slug and summary.
+// Either names its condition beside its slug.
 func textPlaceText(place overviewPlace) string {
 	var out strings.Builder
 	for _, group := range overviewGroups {
@@ -314,10 +328,10 @@ func textPlaceText(place overviewPlace) string {
 			block := fenced("markdown", strings.Trim(entry.Text, "\n"))
 			if group.collapsed {
 				fmt.Fprintf(&out, "\n<details>\n<summary><code>%s</code> — %s</summary>\n\n%s\n</details>\n",
-					html.EscapeString(entry.Slug), html.EscapeString(entrySummary(place.object(), entry)), block)
+					html.EscapeString(entry.Slug), html.EscapeString(entrySummary(place.object(), entry)+conditionNote(entry)), block)
 				continue
 			}
-			fmt.Fprintf(&out, "\n#### `%s`\n\n%s", entry.Slug, block)
+			fmt.Fprintf(&out, "\n#### `%s`%s\n\n%s", entry.Slug, conditionNote(entry), block)
 		}
 	}
 	return out.String()

@@ -217,7 +217,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			rowSetup.Omitted = append(slices.Clone(setup.Omitted), tt.extraOmitted...)
 			engine.userSetup = &fakeUserSetupSource{setup: rowSetup}
 			engine.runHook = func(shuttleengine.HookRun) ([]byte, error) { return nil, nil }
-			t.Cleanup(shuttleengine.InstallPassageReader(func(string, string, string) (shuttleengine.Standing, error) { return house, nil }))
+			t.Cleanup(shuttleengine.InstallPassageReader(func(string, string, string, string) (shuttleengine.Standing, error) { return house, nil }))
 
 			runDir := t.TempDir()
 			if tt.blockedManifest {

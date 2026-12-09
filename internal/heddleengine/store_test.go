@@ -3,6 +3,7 @@
 package heddleengine
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,9 +16,10 @@ import (
 // storeWithUnknownKeys is a heddle.json with an unknown top-level key and an unknown key on each entry.
 const storeWithUnknownKeys = `{
   "entries": [
-    {"slug": "a", "text": "first", "order": 1, "targets": ["claude-file"], "extra_a": 1},
+    {"slug": "a", "text": "first", "order": 1, "targets": ["claude-file"], "when": {"tracks": "*.ipynb", "since": 2}, "extra_a": 1},
     {"slug": "b", "text": "second", "order": 2, "targets": ["codex-file"], "extra_b": {"k": [1, 2]}},
-    {"slug": "c", "text": "third", "order": 3, "targets": ["claude-prompt"], "extra_c": "x"}
+    {"slug": "c", "text": "third", "order": 3, "targets": ["claude-prompt"], "extra_c": "x"},
+    {"slug": "d0", "text": "fourth", "order": 9, "targets": ["claude-file"], "when": {"branch": "main"}}
   ],
   "top_extra": true
 }`
@@ -86,6 +88,12 @@ func TestStore(t *testing.T) {
 		if got, _ := store.Get("b"); got.Text != "second, edited" {
 			t.Errorf("b.Text = %q; want the edit", got.Text)
 		}
+		if got, _ := store.Get("a"); got.When == nil || got.When.Tracks != "*.ipynb" || len(got.When.Unknown) != 1 {
+			t.Errorf("a.When = %+v; want the glob and the unknown condition key kept", got.When)
+		}
+		if got, _ := store.Get("d0"); got.When == nil || got.When.Tracks != "" || compacted(t, got.When.Unknown["branch"]) != `"main"` {
+			t.Errorf("d0.When = %+v; want the condition holding only an unknown key kept", got.When)
+		}
 
 		if err := store.Set("d", Patch{Text: textOf("fourth"), Order: orderOf(4), Targets: []string{"claude-file"}}); err != nil {
 			t.Fatal(err)
@@ -152,6 +160,8 @@ func TestStore(t *testing.T) {
 			{"SettingsTextIsNoObject", "x", Patch{Text: textOf("deny Workflow"), Order: orderOf(1), Targets: []string{"claude-settings"}}, "one JSON object"},
 			{"SettingsTextIsAList", "x", Patch{Text: textOf(`["Workflow"]`), Order: orderOf(1), Targets: []string{"claude-settings"}}, "one JSON object"},
 			{"SettingsBesideATextTarget", "x", Patch{Text: textOf(`{"a": 1}`), Order: orderOf(1), Targets: []string{"claude-settings", "claude-file"}}, "alone"},
+			{"ConditionGlobDoesNotParse", "x", Patch{Text: textOf("t"), Order: orderOf(1), Targets: []string{"claude-file"}, Tracks: textOf("[x")}, "does not parse"},
+			{"ConditionGlobWithPathspecMagic", "x", Patch{Text: textOf("t"), Order: orderOf(1), Targets: []string{"claude-file"}, Tracks: textOf(":(icase)*.ipynb")}, "plain glob"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -263,8 +273,28 @@ func TestStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, _ := store.Get("a")
-		if got.Order != 9 || got.Text != "t" || len(got.Targets) != 1 || got.Targets[0] != "claude-file" {
+		if got.Order != 9 || got.Text != "t" || len(got.Targets) != 1 || got.Targets[0] != "claude-file" || got.When != nil {
 			t.Errorf("entry after partial Set = %+v", got)
+		}
+
+		if err := store.Set("a", Patch{Tracks: textOf("*.ipynb")}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := store.Get("a"); got.When == nil || got.When.Tracks != "*.ipynb" || got.Order != 9 {
+			t.Errorf("entry after setting its condition = %+v; want the condition and the order kept", got)
+		}
+		store.Entries[0].When.Unknown = map[string]json.RawMessage{"branch": json.RawMessage(`"main"`)}
+		if err := store.Set("a", Patch{Tracks: textOf("*.go")}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := store.Get("a"); got.When == nil || got.When.Tracks != "*.go" || len(got.When.Unknown) != 1 {
+			t.Errorf("entry after changing its glob = %+v; want the unknown condition key kept", got)
+		}
+		if err := store.Set("a", Patch{Tracks: textOf("")}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := store.Get("a"); got.When != nil {
+			t.Errorf("entry after clearing its condition = %+v; want no condition", got)
 		}
 	})
 

@@ -85,9 +85,10 @@ func codexFileWant(opening string, texts ...string) string {
 	return fileTargetWant("codex-file", opening, texts...)
 }
 
-// fileTargetWant returns the file a render writes for target.
-// opening follows the marker when it is non-empty,
-// and the shipped section holds every shipped entry aimed at target or at agents-file.
+// fileTargetWant returns the file a render writes for target at an anchor that lies in no repository.
+// opening follows the marker when it is non-empty.
+// The shipped section holds every shipped entry aimed at target or at agents-file that carries no condition.
+// Such an anchor tracks no file a condition asks for.
 func fileTargetWant(target, opening string, texts ...string) string {
 	parts := []string{Marker}
 	if opening != "" {
@@ -95,6 +96,9 @@ func fileTargetWant(target, opening string, texts ...string) string {
 	}
 	parts = append(parts, shippedHeading)
 	for _, entry := range shippedStore.Ordered() {
+		if entry.When != nil {
+			continue
+		}
 		if slices.Contains(entry.Targets, target) || slices.Contains(entry.Targets, "agents-file") {
 			parts = append(parts, entry.Text)
 		}
@@ -226,7 +230,7 @@ func TestShowAndPassagesReadTheShippedLayerFirst(t *testing.T) {
 			if err != nil || shown != tt.wantPrompt {
 				t.Errorf("Show(claude-prompt) = %q, %v; want %q", shown, err, tt.wantPrompt)
 			}
-			passages, err := r.Passages(f.bolt, "claude", "")
+			passages, err := r.Passages(f.bolt, f.anchor, "claude", "")
 			if want := strings.Split(tt.wantPrompt, "\n\n"); err != nil || !slices.Equal(passageTexts(passages), want) {
 				t.Errorf("Passages(claude) = %q, %v; want %q", passages, err, want)
 			}
@@ -270,27 +274,27 @@ func TestRenderer_EntryKeys(t *testing.T) {
 		want []Passage
 	}{
 		{
-			"PassagesClaude", func() ([]Passage, error) { return r.Passages(f.bolt, "claude", "") },
+			"PassagesClaude", func() ([]Passage, error) { return r.Passages(f.bolt, f.anchor, "claude", "") },
 			[]Passage{{"claude-only", "claude prompt", "claude"}, {"shared", "shared prompt", ""}, {"double", "double prompt", ""}},
 		},
 		{
-			"PassagesCodex", func() ([]Passage, error) { return r.Passages(f.bolt, "codex", "") },
+			"PassagesCodex", func() ([]Passage, error) { return r.Passages(f.bolt, f.anchor, "codex", "") },
 			[]Passage{{"codex-only", "codex prompt", "codex"}, {"shared", "shared prompt", ""}, {"double", "double prompt", ""}},
 		},
 		{
-			"PassagesClaudeOrch", func() ([]Passage, error) { return r.Passages(f.bolt, "claude", "orch") },
+			"PassagesClaudeOrch", func() ([]Passage, error) { return r.Passages(f.bolt, f.anchor, "claude", "orch") },
 			[]Passage{{"claude-only", "claude prompt", "claude"}, {"orch-only", "orch prompt", ""}, {"shared", "shared prompt", ""}, {"double", "double prompt", ""}},
 		},
 		{
-			"FileEntriesClaude", func() ([]Passage, error) { return r.FileEntries(f.bolt, "claude") },
+			"FileEntriesClaude", func() ([]Passage, error) { return r.FileEntries(f.bolt, f.anchor, "claude") },
 			[]Passage{{"claude-file", "claude file", "claude"}, {"shared-file", "shared file", ""}},
 		},
 		{
-			"FileEntriesCodex", func() ([]Passage, error) { return r.FileEntries(f.bolt, "codex") },
+			"FileEntriesCodex", func() ([]Passage, error) { return r.FileEntries(f.bolt, f.anchor, "codex") },
 			[]Passage{{"codex-file", "codex file", "codex"}, {"shared-file", "shared file", ""}},
 		},
-		{"FileEntriesUnknownEngine", func() ([]Passage, error) { return r.FileEntries(f.bolt, "gemini") }, nil},
-		{"FileEntriesNoEngine", func() ([]Passage, error) { return r.FileEntries(f.bolt, "") }, nil},
+		{"FileEntriesUnknownEngine", func() ([]Passage, error) { return r.FileEntries(f.bolt, f.anchor, "gemini") }, nil},
+		{"FileEntriesNoEngine", func() ([]Passage, error) { return r.FileEntries(f.bolt, f.anchor, "") }, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -456,6 +460,9 @@ func TestRender(t *testing.T) {
 				t.Errorf("AGENTS.override.md lacks the shipped section %q", heading)
 			}
 		}
+		if notebooks := "## Edit a Jupyter notebook"; strings.Contains(override, notebooks) {
+			t.Errorf("AGENTS.override.md holds %q at an anchor that tracks no notebook", notebooks)
+		}
 		if want := []string{"CLAUDE.local.md", "AGENTS.override.md", ClaudeSettingsFile, BoardPolicySkillFile}; !slices.Equal(report.Written, want) {
 			t.Errorf("report = %+v; want %v written", report, want)
 		}
@@ -467,6 +474,47 @@ func TestRender(t *testing.T) {
 		mustRender(t, f)
 		if want := claudeFileWant("", "mine"); f.readAnchor(t, "CLAUDE.local.md") != want {
 			t.Errorf("CLAUDE.local.md = %q; want %q", f.readAnchor(t, "CLAUDE.local.md"), want)
+		}
+	})
+
+	t.Run("OperatorEntriesRenderBetweenTheShippedAndTheRepositorysUnderTheirHeading", func(t *testing.T) {
+		t.Parallel()
+		f := newRenderFixture(t, Store{Entries: []Entry{
+			entryFor("repo-file", "repository text", 1, "claude-file"),
+			entryFor("repo-prompt", "repository prompt", 1, "claude-prompt"),
+		}})
+		operatorDir := filepath.Join(t.TempDir(), "lym")
+		if err := SaveOperator(operatorDir, Store{Entries: []Entry{
+			entryFor("mine-file", "operator text", 5, "claude-file"),
+			entryFor("mine-prompt", "operator prompt", 5, "claude-prompt"),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		r := Renderer{OperatorDir: operatorDir}
+		if _, err := r.Render(f.request()); err != nil {
+			t.Fatalf("Render() = %v", err)
+		}
+		want := strings.Replace(claudeFileWant("", "repository text"), repositoryHeading, operatorHeading+"\n\noperator text\n\n"+repositoryHeading, 1)
+		if got := f.readAnchor(t, "CLAUDE.local.md"); got != want {
+			t.Errorf("CLAUDE.local.md = %q; want %q", got, want)
+		}
+		passages, err := r.Passages(f.bolt, f.anchor, "claude", "")
+		if want := []string{"operator prompt", "repository prompt"}; err != nil || !slices.Equal(passageTexts(passages), want) {
+			t.Errorf("Passages(claude) = %v, %v; want %q", passages, err, want)
+		}
+
+		if err := os.WriteFile(filepath.Join(operatorDir, FileName), []byte(`{"entries": [`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		report, err := r.Render(f.request())
+		if err != nil {
+			t.Fatalf("Render() with a malformed operator file = %v", err)
+		}
+		if got, want := f.readAnchor(t, "CLAUDE.local.md"), claudeFileWant("", "repository text"); got != want {
+			t.Errorf("CLAUDE.local.md with a malformed operator file = %q; want %q", got, want)
+		}
+		if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "operator") {
+			t.Errorf("warnings = %v; want one naming the operator's file", report.Warnings)
 		}
 	})
 
@@ -777,16 +825,16 @@ func TestRender(t *testing.T) {
 		if _, err := r.Show(f.bolt, "agents-prompt", f.anchor); err == nil || !strings.Contains(err.Error(), "claude-prompt, codex-prompt") || !strings.Contains(err.Error(), "lym heddle show <target>") {
 			t.Errorf("Show(agents-prompt) = %v; want a refusal naming the targets it renders into and lym heddle show", err)
 		}
-		claude, err := r.Passages(f.bolt, "claude", "")
+		claude, err := r.Passages(f.bolt, f.anchor, "claude", "")
 		if err != nil || !slices.Equal(passageTexts(claude), []string{"prompt one", "prompt two", "shared text", "shared and orch text"}) {
 			t.Errorf("Passages(claude) = %v, %v", claude, err)
 		}
-		claudeOrch, err := r.Passages(f.bolt, "claude", "orch")
+		claudeOrch, err := r.Passages(f.bolt, f.anchor, "claude", "orch")
 		glossary := strings.TrimRight(glossaryCoreText, "\n")
 		if err != nil || !slices.Equal(passageTexts(claudeOrch), []string{glossary, "prompt one", "prompt two", "shared text", "shared and orch text"}) {
 			t.Errorf("Passages(claude, orch) = %v, %v; want each text once", claudeOrch, err)
 		}
-		codex, err := r.Passages(f.bolt, "codex", "")
+		codex, err := r.Passages(f.bolt, f.anchor, "codex", "")
 		if err != nil || !slices.Equal(passageTexts(codex), []string{"shared text", "shared and orch text"}) {
 			t.Errorf("Passages(codex) = %v, %v; want the two agents-prompt texts", codex, err)
 		}
@@ -818,7 +866,7 @@ func TestRender(t *testing.T) {
 			{"CodexWriter", "codex", "writer", nil},
 		}
 		for _, tt := range tests {
-			got, err := r.Passages(f.bolt, tt.engine, tt.role)
+			got, err := r.Passages(f.bolt, f.anchor, tt.engine, tt.role)
 			if err != nil || !slices.Equal(passageTexts(got), tt.want) {
 				t.Errorf("%s: Passages(%q, %q) = %v, %v; want %v", tt.name, tt.engine, tt.role, got, err, tt.want)
 			}

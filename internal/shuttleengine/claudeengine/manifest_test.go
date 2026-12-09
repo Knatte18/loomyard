@@ -287,7 +287,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			if tt.standing != nil {
 				f.engine.dirs.Board = t.TempDir()
 				standing := *tt.standing
-				t.Cleanup(shuttleengine.InstallPassageReader(func(string, string, string) (shuttleengine.Standing, error) { return standing, nil }))
+				t.Cleanup(shuttleengine.InstallPassageReader(func(string, string, string, string) (shuttleengine.Standing, error) { return standing, nil }))
 			}
 			cfg := templateAgentsConfig(t)
 			cfg.DenyPython = tt.denyPython

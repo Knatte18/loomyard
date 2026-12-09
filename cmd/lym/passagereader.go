@@ -8,18 +8,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// readHeddleStanding returns the standing text heddle stores for a session of engine in strand role role:
-// the passages appended to its system prompt and the entries rendered into its engine's instruction file.
-// Both keep heddle's render order.
+// heddlePassageReader returns the reader of a session's standing text, read through renderer.
+// The text is the passages appended to the session's system prompt and the entries in its engine's instruction file.
+// Both hold only the entries whose condition holds at the session's anchor, in heddle's render order.
 // A failed read of the passages is an error; a failed read of the file entries keeps the passages and is logged.
-func readHeddleStanding(boltDir, engine, role string) (shuttleengine.Standing, error) {
-	renderer := heddleengine.Renderer{}
-	passages, err := renderer.Passages(boltDir, engine, role)
-	if err != nil {
-		return shuttleengine.Standing{}, err
+func heddlePassageReader(renderer heddleengine.Renderer) shuttleengine.PassageReader {
+	return func(boltDir, anchor, engine, role string) (shuttleengine.Standing, error) {
+		passages, err := renderer.Passages(boltDir, anchor, engine, role)
+		if err != nil {
+			return shuttleengine.Standing{}, err
+		}
+		fileEntries, err := renderer.FileEntries(boltDir, anchor, engine)
+		return standingFromHeddle(passages, fileEntries, err), nil
 	}
-	fileEntries, err := renderer.FileEntries(boltDir, engine)
-	return standingFromHeddle(passages, fileEntries, err), nil
 }
 
 // standingFromHeddle converts heddle's passages and file entries into a session's standing text.

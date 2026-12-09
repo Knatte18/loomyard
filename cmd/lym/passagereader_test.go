@@ -30,9 +30,9 @@ func TestReadHeddleStanding(t *testing.T) {
 		t.Fatalf("write the heddle store: %v", err)
 	}
 
-	got, err := readHeddleStanding(boltDir, "claude", "writer")
+	got, err := heddlePassageReader(heddleengine.Renderer{})(boltDir, t.TempDir(), "claude", "writer")
 	if err != nil {
-		t.Fatalf("readHeddleStanding() error: %v", err)
+		t.Fatalf("heddlePassageReader() error: %v", err)
 	}
 
 	find := func(passages []shuttleengine.Passage, slug string) (shuttleengine.Passage, bool) {
@@ -45,12 +45,12 @@ func TestReadHeddleStanding(t *testing.T) {
 	}
 	wantPrompt := shuttleengine.Passage{Slug: "reader-test-prompt", Text: "prompt text", Engine: "claude"}
 	if passage, ok := find(got.Passages, wantPrompt.Slug); !ok || passage != wantPrompt {
-		t.Errorf("readHeddleStanding() passages = %+v; want one %+v", got.Passages, wantPrompt)
+		t.Errorf("heddlePassageReader() passages = %+v; want one %+v", got.Passages, wantPrompt)
 	}
 	// An agents-file entry reaches every engine, so its passage carries no engine key.
 	wantFile := shuttleengine.Passage{Slug: "reader-test-file", Text: "file text"}
 	if entry, ok := find(got.FileEntries, wantFile.Slug); !ok || entry != wantFile {
-		t.Errorf("readHeddleStanding() file entries = %+v; want one %+v", got.FileEntries, wantFile)
+		t.Errorf("heddlePassageReader() file entries = %+v; want one %+v", got.FileEntries, wantFile)
 	}
 }
 

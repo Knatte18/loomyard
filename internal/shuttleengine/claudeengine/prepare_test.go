@@ -636,7 +636,7 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 		{
 			name:  "two_passages",
 			board: "bolt",
-			reader: func(string, string, string) (shuttleengine.Standing, error) {
+			reader: func(string, string, string, string) (shuttleengine.Standing, error) {
 				return shuttleengine.Standing{Passages: []shuttleengine.Passage{
 					{Slug: "first", Text: "first passage"},
 					{Slug: "second", Text: "second\nspans lines"},
@@ -648,7 +648,7 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 			name:  "role_reaches_reader",
 			board: "bolt",
 			role:  "orch",
-			reader: func(_, engine, role string) (shuttleengine.Standing, error) {
+			reader: func(_, _, engine, role string) (shuttleengine.Standing, error) {
 				return shuttleengine.Standing{Passages: []shuttleengine.Passage{{Slug: "asked", Text: engine + " " + role}}}, nil
 			},
 			// The orch role's one-hour cache lifetime leaves the gate rule passage out.
@@ -658,7 +658,7 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 		{
 			name:  "outside_hub",
 			board: "",
-			reader: func(string, string, string) (shuttleengine.Standing, error) {
+			reader: func(string, string, string, string) (shuttleengine.Standing, error) {
 				return shuttleengine.Standing{Passages: []shuttleengine.Passage{{Slug: "never-read", Text: "never read"}}}, nil
 			},
 			want:        sentences,
@@ -667,7 +667,7 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 		{
 			name:  "reader_error",
 			board: "bolt",
-			reader: func(string, string, string) (shuttleengine.Standing, error) {
+			reader: func(string, string, string, string) (shuttleengine.Standing, error) {
 				return shuttleengine.Standing{}, errors.New("heddle.json does not decode")
 			},
 			want:       sentences,
@@ -680,9 +680,9 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 			calls := 0
 			if tt.reader != nil {
 				reader := tt.reader
-				t.Cleanup(shuttleengine.InstallPassageReader(func(boltDir, engine, role string) (shuttleengine.Standing, error) {
+				t.Cleanup(shuttleengine.InstallPassageReader(func(boltDir, anchor, engine, role string) (shuttleengine.Standing, error) {
 					calls++
-					return reader(boltDir, engine, role)
+					return reader(boltDir, anchor, engine, role)
 				}))
 			}
 			engine := engineWith(t, templateConfig(t))
