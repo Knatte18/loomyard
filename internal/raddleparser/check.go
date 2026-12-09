@@ -20,6 +20,7 @@ const (
 	CheckCriterionUnknown       = "criterion-unknown"
 	CheckRiskUncarried          = "risk-uncarried"
 	CheckRiskUnknown            = "risk-unknown"
+	CheckBulletCutShort         = "bullet-cut-short"
 	CheckRiskSettledInvalid     = "risk-settled-invalid"
 	CheckPatternUncarried       = "pattern-uncarried"
 	CheckPatternShared          = "pattern-shared"
@@ -123,6 +124,7 @@ func Check(p Proposal, record []byte, board BoardContext) []Finding {
 	c := checker{proposal: p, record: record, board: board, recordIDs: discussionparser.DecisionIDs(record)}
 	var findings []Finding
 	findings = append(findings, c.coverage()...)
+	findings = append(findings, c.cutBullets()...)
 	findings = append(findings, c.settledRisks()...)
 	findings = append(findings, c.criteriaNameDecisions()...)
 	for _, slug := range uncheckedEntries(p, board) {
@@ -222,6 +224,18 @@ func (c *checker) coverage() []Finding {
 		}
 	}
 	return append(findings, c.patternClusters(changes)...)
+}
+
+// cutBullets reports each Acceptance criteria and Open risks bullet the record parser reads only in part.
+// It does so whether or not a part carries the bullet, since every such bullet must be carried or settled.
+func (c *checker) cutBullets() []Finding {
+	var findings []Finding
+	for _, section := range []string{sectionCriteria, sectionOpenRisks} {
+		for _, bullet := range discussionparser.CutShortBullets(c.record, section) {
+			findings = append(findings, Finding{Check: CheckBulletCutShort, Detail: fmt.Sprintf("the %s bullet %q goes on past what the record parser reads; way forward: ask your parent to replace the record so the bullet's whole text stands in one block with no blank line or fenced block inside it, then run lym loom raddle-propose again", section, bullet)})
+		}
+	}
+	return findings
 }
 
 // settledRisks reports a settled_risks entry that the record and the board do not bear out.

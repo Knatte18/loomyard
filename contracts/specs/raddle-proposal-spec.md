@@ -82,6 +82,8 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `criterion-uncarried`, `risk-uncarried` — an Acceptance criterion or Open risk bullet of the record that no part carries;
   an Open risk bullet `settled_risks` lists is exempt.
 - `criterion-unknown`, `risk-unknown` — a bullet a part carries that the record does not hold.
+- `bullet-cut-short` — an Acceptance criteria or Open risks bullet of the record whose list item goes on past what the record parser reads,
+  as an indented paragraph, nested list or fenced block after a blank line; the way forward is a record whose bullet stands in one block.
 - `risk-settled-invalid` — a `settled_risks` entry whose `risk` is no Open risks bullet of the record or is carried by a part too,
   whose `landed` is empty or lists a slug the bullet does not set in backticks,
   or whose bullet sets in backticks a task or project open on the board, the run's own entry aside.

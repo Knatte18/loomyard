@@ -90,32 +90,39 @@ func TestSectionBullets(t *testing.T) {
 		record  string
 		heading string
 		want    []string
+		wantCut []string
 	}{
-		{"PlainBullets", "## Open risks\n\n- a\n- b\n\n## Acceptance criteria\n\n- c\n", "Open risks", []string{"a", "b"}},
-		{"ContinuationLines", "## Open risks\n\n- a\n  more\n  - nested\n- b\n", "Open risks", []string{"a\nmore\n- nested", "b"}},
-		{"UnindentedContinuationLine", "## Acceptance criteria\n\n- D6: the client attaches\nonly inside the area.\n- D7: b\n", "Acceptance criteria", []string{"D6: the client attaches\nonly inside the area.", "D7: b"}},
-		{"IssueNumberContinues", "## Open risks\n\n- a\n#123 b\n- c\n", "Open risks", []string{"a\n#123 b", "c"}},
-		{"PlaceholderContinues", "## Open risks\n\n- a\n<slug> b\n- c\n", "Open risks", []string{"a\n<slug> b", "c"}},
-		{"HeadingEndsBullet", "## Open risks\n\n- a\n### Note\n- b\n", "Open risks", []string{"a", "b"}},
-		{"ThematicBreakEndsBullet", "## Open risks\n\n- a\n---\n- b\n", "Open risks", []string{"a", "b"}},
-		{"SpacedThematicBreakIsNoBullet", "## Open risks\n\n- a\n* * *\n- b\n", "Open risks", []string{"a", "b"}},
-		{"UnderscoreThematicBreakEndsBullet", "## Open risks\n\n- a\n___\n- b\n", "Open risks", []string{"a", "b"}},
-		{"RawTextTagEndsBullet", "## Open risks\n\n- a\n<pre>\n- b\n", "Open risks", []string{"a", "b"}},
-		{"ProcessingInstructionEndsBullet", "## Open risks\n\n- a\n<?x ?>\n- b\n", "Open risks", []string{"a", "b"}},
-		{"DeclarationEndsBullet", "## Open risks\n\n- a\n<!DOCTYPE html>\n- b\n", "Open risks", []string{"a", "b"}},
-		{"CDATAEndsBullet", "## Open risks\n\n- a\n<![CDATA[x]]>\n- b\n", "Open risks", []string{"a", "b"}},
-		{"BlockquoteEndsBullet", "## Open risks\n\n- a\n> quote\n- b\n", "Open risks", []string{"a", "b"}},
-		{"CommentEndsBullet", "## Open risks\n\n- a\n<!-- note -->\n- b\n", "Open risks", []string{"a", "b"}},
-		{"BlockTagEndsBullet", "## Open risks\n\n- a\n<details>\n- b\n", "Open risks", []string{"a", "b"}},
-		{"FencedBulletSkipped", "## Open risks\n\n```\n- fenced\n```\n- real\n", "Open risks", []string{"real"}},
-		{"CarryOverBlockSkipped", "## Open risks\n\n- own\n\n<!-- lym:carry-over code -->\n- carried\n<!-- /lym:carry-over code -->\n", "Open risks", []string{"own"}},
-		{"AbsentHeading", "## Goal\n\n- a\n", "Open risks", nil},
+		{"PlainBullets", "## Open risks\n\n- a\n- b\n\n## Acceptance criteria\n\n- c\n", "Open risks", []string{"a", "b"}, nil},
+		{"ContinuationLines", "## Open risks\n\n- a\n  more\n  - nested\n- b\n", "Open risks", []string{"a\nmore\n- nested", "b"}, nil},
+		{"UnindentedContinuationLine", "## Acceptance criteria\n\n- D6: the client attaches\nonly inside the area.\n- D7: b\n", "Acceptance criteria", []string{"D6: the client attaches\nonly inside the area.", "D7: b"}, nil},
+		{"IssueNumberContinues", "## Open risks\n\n- a\n#123 b\n- c\n", "Open risks", []string{"a\n#123 b", "c"}, nil},
+		{"PlaceholderContinues", "## Open risks\n\n- a\n<slug> b\n- c\n", "Open risks", []string{"a\n<slug> b", "c"}, nil},
+		{"HeadingEndsBullet", "## Open risks\n\n- a\n### Note\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"ThematicBreakEndsBullet", "## Open risks\n\n- a\n---\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"SpacedThematicBreakIsNoBullet", "## Open risks\n\n- a\n* * *\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"UnderscoreThematicBreakEndsBullet", "## Open risks\n\n- a\n___\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"RawTextTagEndsBullet", "## Open risks\n\n- a\n<pre>\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"ProcessingInstructionEndsBullet", "## Open risks\n\n- a\n<?x ?>\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"DeclarationEndsBullet", "## Open risks\n\n- a\n<!DOCTYPE html>\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"CDATAEndsBullet", "## Open risks\n\n- a\n<![CDATA[x]]>\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"BlockquoteEndsBullet", "## Open risks\n\n- a\n> quote\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"CommentEndsBullet", "## Open risks\n\n- a\n<!-- note -->\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"BlockTagEndsBullet", "## Open risks\n\n- a\n<details>\n- b\n", "Open risks", []string{"a", "b"}, nil},
+		{"FencedBulletSkipped", "## Open risks\n\n```\n- fenced\n```\n- real\n", "Open risks", []string{"real"}, nil},
+		{"CarryOverBlockSkipped", "## Open risks\n\n- own\n\n<!-- lym:carry-over code -->\n- carried\n<!-- /lym:carry-over code -->\n", "Open risks", []string{"own"}, nil},
+		{"AbsentHeading", "## Goal\n\n- a\n", "Open risks", nil, nil},
+		{"IndentedParagraphAfterBlankLineCutsBullet", "## Open risks\n\n- a\n\n  more of a\n- b\n", "Open risks", []string{"a", "b"}, []string{"a"}},
+		{"IndentedNestedBulletAfterBlankLineCutsBullet", "## Open risks\n\n- a\n- b\n\n  - nested\n- c\n", "Open risks", []string{"a", "b", "c"}, []string{"b"}},
+		{"UnindentedParagraphAfterBlankLineCutsNothing", "## Open risks\n\n- a\n\nplain paragraph\n- b\n", "Open risks", []string{"a", "b"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			if got := SectionBullets([]byte(tt.record), tt.heading); !slices.Equal(got, tt.want) {
 				t.Errorf("SectionBullets(%q) = %q; want %q", tt.heading, got, tt.want)
+			}
+			if got := CutShortBullets([]byte(tt.record), tt.heading); !slices.Equal(got, tt.wantCut) {
+				t.Errorf("CutShortBullets(%q) = %q; want %q", tt.heading, got, tt.wantCut)
 			}
 		})
 	}

@@ -211,6 +211,33 @@ func TestCheck_DetailNamesTheWayForward(t *testing.T) {
 	}
 }
 
+// TestCheck_BulletCutShort checks that an Open risks bullet cut short by an indented paragraph is refused once.
+// The detail names the section, the bullet's read text and the way forward.
+func TestCheck_BulletCutShort(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	record := []byte(strings.Replace(string(checkRecord), "- Risk one\n", "- Risk one\n\n  the rest of the rule.\n", 1))
+
+	var details []string
+	for _, finding := range Check(validProposal(), record, validBoard()) {
+		if finding.Check != CheckBulletCutShort {
+			t.Errorf("Check() finding %s = %q; want only %s", finding.Check, finding.Detail, CheckBulletCutShort)
+			continue
+		}
+		details = append(details, finding.Detail)
+	}
+
+	if len(details) != 1 {
+		t.Fatalf("Check() %s details = %q; want exactly one", CheckBulletCutShort, details)
+	}
+	for _, want := range []string{"Open risks", "Risk one", "ask your parent"} {
+		if !strings.Contains(details[0], want) {
+			t.Errorf("%s detail = %q; want it to contain %q", CheckBulletCutShort, details[0], want)
+		}
+	}
+}
+
 // settleRiskOnDoneTask moves the second part's open risk, which names the landed done-task, into settled_risks.
 func settleRiskOnDoneTask(p *Proposal) {
 	p.Parts[1].OpenRisks = nil

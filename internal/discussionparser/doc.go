@@ -27,6 +27,9 @@
 // It skips fenced blocks and carry-over blocks.
 // It also skips `### Added after Discussion` entries and appended `## PATTERN changes` bullets.
 //
+// CutShortBullets returns the bullets of a section that SectionBullets reads only in part.
+// Such a list item goes on after a blank line, as an indented paragraph, nested list or fenced block.
+//
 // WriteCarryOver keeps one review segment's carry-over entry in the `## Open risks` section.
 // The entry holds the findings still open when the segment closed.
 // IdentityText returns the record without the carry-over blocks and added-decision entries that the write paths add,
