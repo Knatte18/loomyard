@@ -1,0 +1,1367 @@
+run	fan	perch	round	item	lenses	severity	survived	fate	summary
+area-outside-needs-survey	fix-code	code	1	X1	fix-affected-set,fix-code-correctness,fix-proposal	BLOCKING	yes	fixed	ssh -F "$HOME/.ssh/config" fails inside area; ssh exits before connecting
+area-outside-needs-survey	fix-code	code	1	X2	fix-consistency	LOW	yes	fixed	Report sentence omits that system ssh_config is no longer read
+area-outside-needs-survey	fix-code	code	1	note	-	-	-	-	review round 1 ran solo (no review lens files); only fix fan judged
+area-seccomp-core	review-code	code	1	F1	code-correctness	LOW	yes	fixed	Serve ends supervisor on one transient accept error
+area-seccomp-core	review-code	code	1	F2	-	LOW	yes	fixed	Attach derives tmux socket from shell TMPDIR, not the supervisor's area root
+area-seccomp-core	review-code	code	1	R1	code-correctness	LOW	no	rejected	MkdirAll does not tighten existing state directory mode
+area-seccomp-core	review-code	code	1	R2	code-tests	NIT	no	rejected	Many single-purpose subtests in TestFile and TestRuleset
+area-seccomp-core	review-code	code	1	R3	code-tests	MEDIUM	no	rejected	startRelay prime restriction namesDirectoryIn untested
+area-seccomp-core	review-code	code	1	R4	code-tests	MEDIUM	no	rejected	Attach state machine has no test below tier2
+area-seccomp-core	review-code	code	1	none	code-affected-set	-	-	-	-
+area-seccomp-core	review-code	code	1	none	code-scope	-	-	-	-
+area-seccomp-core	fix-code	code	1	X1	fix-affected-set	LOW	no	rejected	Creelengine server has its own accept loop the fix left untouched
+area-seccomp-core	fix-code	code	1	none	fix-code-correctness	-	-	-	-
+area-seccomp-core	fix-code	code	1	none	fix-consistency	-	-	-	-
+area-seccomp-core	fix-code	code	1	none	fix-proposal	-	-	-	-
+area-seccomp-core	review-plan	plan	1	F1	repo-invariants	BLOCKING	yes	fixed	Card 23 supervisor slackRelay needs slackengine and hubgeom, import cycle
+area-seccomp-core	review-plan	plan	1	F2	repo-invariants	BLOCKING	yes	fixed	No exported run-directory creator on lymtemp area root
+area-seccomp-core	review-plan	plan	1	F3	affected-set	BLOCKING	yes	fixed-differently	In-area Slack readers and writers left unconverted to relay verb
+area-seccomp-core	review-plan	plan	1	F4	-	BLOCKING	yes	fixed-differently	Card 22 slackengine reads config layer files, breaking PATTERN-config-layers
+area-seccomp-core	review-plan	plan	1	F5	guard-reach	BLOCKING	yes	fixed	RootCheck cwd refusal also fires inside the area
+area-seccomp-core	review-plan	plan	1	F6	affected-set,guard-reach	MEDIUM	yes	fixed-differently	Relay forwarding reads, watch and write guarded at four sites only
+area-seccomp-core	review-plan	plan	1	F7	guard-reach	MEDIUM	yes	fixed	Creel spawnDaemon refusal reachable via outbound worker, not a wiring guard
+area-seccomp-core	review-plan	plan	1	F8	guard-reach	MEDIUM	yes	fixed	Claude usage hub walk reads under area hubs
+area-seccomp-core	review-plan	plan	1	F9	-	MEDIUM	yes	fixed	runAreaCapped drops RunMemoryCapped killed result
+area-seccomp-core	review-plan	plan	1	F10	affected-set	LOW	yes	fixed	lym creel hubs dials area hub sockets with raw net.Dial
+area-seccomp-core	review-plan	plan	1	F11	repo-invariants	LOW	yes	fixed	Overview says githubclient and battenshed import areaengine, leaf test forbids
+area-seccomp-core	review-plan	plan	1	F12	-	LOW	yes	fixed	Card 15 names unexported string proc constant for uint64 weight
+area-seccomp-core	review-plan	plan	1	F13	-	LOW	yes	fixed	Card 17 claim cross-hub creel untouched contradicts code and card 22
+area-seccomp-core	review-plan	plan	1	F14	repo-invariants	LOW	yes	fixed	PATTERN EndProcess and cli-cobra backgrounds stale after attach card
+area-seccomp-core	review-plan	plan	1	F15	guard-reach	LOW	yes	fixed	Relay RootCheck exemption guards state that cannot occur
+area-seccomp-core	review-plan	plan	1	F16	-	LOW	yes	fixed	Card 1 re-pins openRoot link and mode checks already tested
+area-seccomp-core	review-plan	plan	1	R1	repo-invariants	LOW	no	rejected	New tests span several tiers with no file named per tier
+area-seccomp-core	fix-plan	plan	1	X1	fix-affected-set	MEDIUM	yes	fixed	runRelay NamedWorktree anchor read under hub unguarded
+area-seccomp-core	fix-plan	plan	1	X2	fix-claims	MEDIUM	yes	fixed	Claim lym slack login refuses from any pane is false
+area-seccomp-core	fix-plan	plan	1	X3	fix-claims	LOW	yes	fixed	Claim configengine opens every layer file via opener overstated
+area-seccomp-core	fix-plan	plan	1	X4	fix-claims	LOW	yes	fixed	Card 18 says RootCheck never runs; it runs and sees no area hub
+area-seccomp-core	fix-plan	plan	1	X5	fix-consistency	MEDIUM	yes	fixed	Overview packages-beyond-record list lacks packages the fix added
+area-seccomp-core	fix-plan	plan	1	X6	fix-consistency	MEDIUM	yes	fixed	Overview import-direction decision contradicts card 23 wiring
+area-seccomp-core	fix-plan	plan	1	X7	fix-consistency	LOW	yes	fixed	Card 1 ImpactSummary stale after run-directory creator
+area-seccomp-core	fix-plan	plan	1	X8	fix-consistency	LOW	yes	fixed	Card 17 ImpactSummary stale after RootCheck and walk changes
+area-seccomp-core	fix-plan	plan	1	X9	fix-consistency	LOW	yes	fixed	Card 23 ImpactSummary stale after reader conversion
+area-seccomp-core	fix-plan	plan	1	X10	fix-proposal	MEDIUM	yes	fixed	Func field makes configengine Dirs non-comparable, breaking existing comparisons
+area-seccomp-core	fix-plan	plan	2	X1	fix-proposal	MEDIUM	yes	fixed	Card 18 named inputs do not reach spawnDaemon through outbound worker
+area-seccomp-core	fix-plan	plan	2	X2	fix-proposal	LOW	yes	fixed	Card 18 omits client paths that also reach spawn seam
+area-seccomp-core	fix-plan	plan	2	none	fix-affected-set	-	-	-	-
+area-seccomp-core	fix-plan	plan	2	none	fix-claims	-	-	-	-
+area-seccomp-core	fix-plan	plan	2	none	fix-consistency	-	-	-	-
+area-seccomp-core	fix-plan	plan	3	X1	fix-claims,fix-consistency,fix-proposal	MEDIUM	yes	fixed	Overview clause omits unreadable-records input that reaches the refusal
+area-seccomp-core	fix-plan	plan	3	X2	fix-claims,fix-consistency	LOW	yes	fixed	Card 18 line 20 says singular input where two are named
+area-seccomp-core	fix-plan	plan	3	X3	fix-proposal	LOW	yes	fixed	Overview dropped D7 refusal from list of what guards spawnDaemon
+area-seccomp-core	fix-plan	plan	3	none	fix-affected-set	-	-	-	-
+area-seccomp-core	twill-plan	plan	1	X1	coverage	BLOCKING	yes	fixed	Relay mailbox reads Bolt record for area hub shortname and socket
+area-seccomp-core	twill-plan	plan	1	X2	coverage,guard-reach	MEDIUM	yes	fixed	Host creel dials and slack config layers bypass DialBeneath and OpenBeneath
+area-seccomp-core	twill-plan	plan	1	X3	coverage	MEDIUM	yes	fixed	No test that area stop follows no link at runproc owner directory
+area-seccomp-core	twill-plan	plan	1	X4	coverage	MEDIUM	yes	fixed	TestArea lacks pane unlink and bind attempts at supervisor socket
+area-seccomp-core	twill-plan	plan	1	X5	coverage	MEDIUM	yes	fixed	TestArea lacks boot request with worktree refused through Dial
+area-seccomp-core	twill-plan	plan	1	X6	coverage	MEDIUM	yes	fixed	Legacy TIOCSTI check host-dependent skip; add pure judge
+area-seccomp-core	twill-plan	plan	1	X7	coverage	MEDIUM	yes	fixed	TestAreaHubRefusal lacks hub-path rows and told plan-directory row
+area-seccomp-core	twill-plan	plan	1	X8	coverage,guard-reach	LOW	yes	fixed-differently	Outside BootArea branch unreachable; made fail-loud wiring guard
+area-seccomp-core	twill-plan	plan	1	X9	coverage	LOW	no	rejected	No real git push test for the credential helper
+area-seccomp-core	twill-plan	plan	1	X10	coverage	LOW	yes	fixed	Host tmux socket location under TMUX_TMPDIR not handled in tests
+area-seccomp-core	twill-plan	plan	1	X11	coverage	LOW	yes	fixed	MarketplaceDirs misses installLocation entries
+area-seccomp-core	twill-plan	plan	1	X12	coverage,guard-reach	MEDIUM	yes	fixed	Exempt verb under area hub must skip logger arm, stencil seed, sweep
+area-seccomp-core	twill-plan	plan	1	X13	coverage	LOW	yes	fixed	CapAdmission judge and supervised-relay refusal lack tests
+area-seccomp-core	twill-plan	plan	1	X14	row-validity	MEDIUM	yes	fixed	ForwardingOnIn needs export_test.go for external TestForwarding
+area-seccomp-core	twill-plan	plan	1	X15	row-validity	MEDIUM	yes	fixed	Inside branch in starter.ensure needs seams and export helper
+area-seccomp-core	twill-plan	plan	1	X16	guard-reach,row-validity	MEDIUM	yes	fixed-differently	OutsideAreaHub refusals unreachable behind RootCheck; make wiring guards
+area-seccomp-core	twill-plan	plan	1	X17	row-validity	MEDIUM	yes	fixed-differently	Existing fixtures lack inside seam; nil reads as outside
+area-seccomp-core	twill-plan	plan	1	X18	row-validity	LOW	yes	fixed	machinecli deps and hubFixture need area fields
+area-seccomp-core	twill-plan	plan	1	X19	row-validity	LOW	yes	fixed	TestSlackGeometry row for registry shortname winning over Bolt
+area-seccomp-core	twill-plan	plan	1	X20	row-validity	LOW	yes	fixed	TestAreaCLI write rows overlap TestCheckWrites
+area-seccomp-core	twill-plan	plan	1	X21	row-validity	LOW	yes	fixed-differently	Capper ordering test uses marker file instead of cmdline check
+area-seccomp-core	twill-plan	plan	1	X22	guard-reach,way-forward	BLOCKING	yes	fixed	Hub with area file gone not found by area stop; add Proc.IsAreaHub
+area-seccomp-core	twill-plan	plan	1	X23	way-forward	BLOCKING	yes	fixed	Start must check paths exist and create token, Slack, Go-cache dirs
+area-seccomp-core	twill-plan	plan	1	X24	guard-reach,way-forward	BLOCKING	yes	fixed	Attach wait must check pid parent behind pidfd until enter
+area-seccomp-core	twill-plan	plan	1	X25	guard-reach,way-forward	MEDIUM	yes	fixed	init, show, start, stop must refuse inside an area
+area-seccomp-core	twill-plan	plan	1	X26	way-forward	MEDIUM	yes	fixed	Stop runs every step then names each failed step
+area-seccomp-core	twill-plan	plan	1	X27	way-forward	MEDIUM	yes	fixed	Dial failures need restart way forward naming lym area start
+area-seccomp-core	twill-plan	plan	1	X28	way-forward	LOW	yes	fixed	LoadFile error names correcting or removing the file
+area-seccomp-core	twill-plan	plan	1	X29	way-forward	LOW	yes	fixed	init refusal names editing file or stopping and removing it
+area-seccomp-core	twill-plan	plan	1	X30	way-forward	LOW	yes	fixed	Scope failure names desktop terminal; wait timeout names stop then start
+area-seccomp-core	twill-plan	plan	1	X31	way-forward	LOW	yes	fixed	Root directory failure names removing directory or fixing owner
+area-seccomp-core	twill-plan	plan	1	X32	way-forward	LOW	yes	fixed	Unknown verb, boot, exec refusals and bad prime name next step
+area-seccomp-core	twill-plan	plan	1	X33	way-forward	LOW	yes	fixed	Attach ends scope processes via EndProcess when StopScope fails
+area-seccomp-core	twill-plan	plan	1	X34	guard-reach	BLOCKING	yes	fixed	In-area BootArea boot with worktree causes lock cycle
+area-seccomp-core	twill-plan	plan	1	X35	guard-reach	BLOCKING	yes	fixed	LockHolder needs device and inode; open daemon.lock with OpenBeneath
+area-seccomp-core	twill-plan	plan	1	X36	guard-reach	MEDIUM	yes	fixed	Records.Live and Record must skip Bolt read of area hub
+area-seccomp-core	twill-plan	plan	1	X37	forced-edits	BLOCKING	yes	fixed	bridgeSender and bridgeReader forwarding reads need forwardingOnIn
+area-seccomp-core	twill-plan	plan	1	X38	forced-edits	LOW	yes	fixed-differently	Card 9 glyphs for linux/windows declaration pairs; state Linux-only
+area-seccomp-core	twill-plan	plan	1	X39	forced-edits	LOW	yes	fixed	TestPersistentPreRunE_InstallsSeams needs Edit for seam installs
+area-seccomp-core	twill-plan	plan	1	X40	forced-edits	LOW	yes	fixed	PATTERN-cli-cobra background lacks areacli imports and slack-setup mount
+area-seccomp-core	twill-plan	plan	1	X41	forced-edits	LOW	yes	fixed	Card 25 also edits overview slack and reed bullets
+area-web-hook-log	review-code	code	1	F1	code-scope	BLOCKING	yes	deferred	Codex sessions get no web hook, against engine parity
+area-web-hook-log	review-code	code	1	F2	code-scope	MEDIUM	yes	fixed	Hook-input fields query and url never confirmed from verbatim source
+area-web-hook-log	review-code	code	1	F3	-	MEDIUM	yes	fixed	Blast radius hubevents understates settings and replay reach
+area-web-hook-log	review-code	code	1	F4	code-tests	MEDIUM	yes	fixed	No test replays a web-log-only commit against the event record
+area-web-hook-log	review-code	code	1	F5	code-tests	LOW	yes	fixed	Settings-document web hook test redundant with golden and checkOpenCreelFiles
+area-web-hook-log	review-code	code	1	F6	code-affected-set	LOW	yes	fixed	Open-launch docs stale or overclaim which sessions carry web hook
+area-web-hook-log	review-code	code	1	F7	code-correctness	LOW	yes	fixed	Missing tool input logs an empty target
+area-web-hook-log	fix-code	code	1	X1	fix-consistency	LOW	yes	fixed	weblog_test.go header still describes the deleted test
+area-web-hook-log	fix-code	code	1	X2	fix-consistency	LOW	yes	fixed	TestWebLookup doc comment omits the null case
+area-web-hook-log	fix-code	code	1	X3	fix-consistency	LOW	yes	fixed	Change description hook bullet still says every opened session
+area-web-hook-log	fix-code	code	1	X4	fix-proposal	LOW	yes	fixed	Description says hooks page read whole; only PreToolUse section was
+area-web-hook-log	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+area-web-hook-log	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+autonomy-core	twill-plan	plan	1	X1	row-validity	BLOCKING	yes	fixed	card 6 halt test asserts wrong receiver for run parent
+autonomy-core	twill-plan	plan	1	X2	row-validity	BLOCKING	yes	fixed	card 10 refused-row loop and RunListing subtest expectations stale
+autonomy-core	twill-plan	plan	1	X3	coverage,forced-edits,row-validity	BLOCKING	yes	fixed	card 10 beam tick test now runs module against hub without creel
+autonomy-core	twill-plan	plan	1	X4	coverage	BLOCKING	yes	fixed	refused-value row expects orch verdict, row answers operator
+autonomy-core	twill-plan	plan	1	X5	guard-reach,way-forward	BLOCKING	yes	fixed	mailbox message with no Fallback has no dispatch branch
+autonomy-core	twill-plan	plan	1	X6	coverage,guard-reach,way-forward	MEDIUM	yes	fixed	failed dispatch acknowledged by ReadAll loses rerouted post
+autonomy-core	twill-plan	plan	1	X7	guard-reach,way-forward	MEDIUM	yes	fixed	relay entry for original moved to orch never cleared
+autonomy-core	twill-plan	plan	1	X8	way-forward	MEDIUM	yes	fixed	ErrNoOrchStrand counts as failed run-watch attempt, line dropped
+autonomy-core	twill-plan	plan	1	X9	guard-reach,way-forward	MEDIUM	yes	fixed	triage line bypasses own-orch liveness guard via module
+autonomy-core	twill-plan	plan	1	X10	row-validity	MEDIUM	yes	fixed	no row makes AUTONOMY program read before strand posts
+autonomy-core	twill-plan	plan	1	X11	coverage,row-validity	MEDIUM	yes	fixed	never-answered and holder-gone rows need orch to read forward
+autonomy-core	twill-plan	plan	1	X12	row-validity	MEDIUM	yes	fixed	Deps.Runs and Deps.Record nil meaning unstated
+autonomy-core	twill-plan	plan	1	X13	coverage	MEDIUM	yes	fixed	NotifyAsker and NotifyFrom run tag untested
+autonomy-core	twill-plan	plan	1	X14	coverage	MEDIUM	yes	fixed	serveDaemon FallbackAfter wiring untested, default off
+autonomy-core	twill-plan	plan	1	X15	coverage	MEDIUM	yes	fixed	no test reaches Hand ErrNoOrchStrand branch
+autonomy-core	twill-plan	plan	1	X16	row-validity	LOW	yes	fixed	storeCreel test adapter declared with no handle
+autonomy-core	twill-plan	plan	1	X17	row-validity	LOW	yes	fixed	module test tier1 spawns nothing, should be tier0
+autonomy-core	twill-plan	plan	1	X18	row-validity	LOW	yes	fixed	TestStore_ProgramHeldQuestion duplicates existing table tests
+autonomy-core	twill-plan	plan	1	X19	row-validity	LOW	yes	fixed	four TestRunPostReceiver rows are the same input
+autonomy-core	twill-plan	plan	1	X20	row-validity	LOW	no	rejected	Fallback-storage guard has no row
+autonomy-core	twill-plan	plan	1	X21	forced-edits	LOW	yes	fixed	dobbyengine seam docs and RunWatchDeps comment name orch destination
+autonomy-core	twill-plan	plan	1	X22	forced-edits	LOW	yes	fixed	orchcli notify.go file comment stale
+autonomy-core	twill-plan	plan	1	X23	forced-edits	LOW	no	rejected	TestPostAsProgram test may break under run rule
+autonomy-core	twill-plan	plan	1	X24	forced-edits	LOW	yes	fixed	PATTERN-lym-files cache list lacks autonomy files
+autonomy-core	twill-plan	plan	1	X25	coverage	LOW	yes	fixed	D1 acceptance test moved to beamcli without record
+autonomy-core	twill-plan	plan	1	X26	coverage	LOW	yes	fixed	hubHoldCheckDeps LimitNotice posts with empty run tags
+autonomy-core	twill-plan	plan	1	X27	coverage	LOW	yes	fixed	parentReceiver passes worktree name, not strand slug
+autonomy-core	twill-plan	plan	1	X28	guard-reach	LOW	yes	fixed	signer condition in card 5 rule unreachable
+autonomy-core	twill-plan	plan	1	X29	guard-reach	LOW	yes	fixed	StaleAfter not bounded against dobby probe interval
+autonomy-core	twill-plan	plan	1	X30	way-forward	LOW	yes	fixed	SettleUnanswered refusals name no next step
+autonomy-core	twill-plan	plan	1	X31	way-forward	LOW	yes	fixed	fallback leaves module forward standing at orch
+autonomy-core	twill-plan	plan	1	X32	way-forward	LOW	yes	fixed	retried Hand writes new forward files, none removed
+autonomy-core	review-plan	plan	1	F1	repo-invariants	BLOCKING	yes	fixed-differently	cards 3, 4, 10 grow files at file-length ratchet
+autonomy-core	review-plan	plan	1	F2	affected-set	MEDIUM	yes	fixed	every Deps.Notice line labelled landing kind
+autonomy-core	review-plan	plan	1	F3	guard-reach	MEDIUM	yes	fixed	RunPostReceiver geometry read failure could fail a post
+autonomy-core	review-plan	plan	1	F4	guard-reach	LOW	yes	carried	relay drop rests on creel refusals it does not make
+autonomy-core	review-plan	plan	1	F5	affected-set,repo-invariants	LOW	yes	fixed	AwaitsReply and OpenQuestions comments go stale
+autonomy-core	review-plan	plan	1	F6	guard-reach	LOW	yes	fixed	holder-settled notice reads chased 0 times
+autonomy-core	review-plan	plan	1	F7	affected-set,repo-invariants	LOW	yes	fixed	GateHoldDeps and dobbyengine doc.go keep old destination
+autonomy-core	review-plan	plan	1	F8	affected-set	LOW	yes	fixed	untagged-post comments become false after run tagging
+autonomy-core	review-plan	plan	1	F9	affected-set	LOW	yes	fixed	Direct dobby line double route unstated
+autonomy-core	review-plan	plan	1	F10	-	LOW	yes	fixed	PATTERN-lym-files listed under Extends but rewritten
+autonomy-core	review-plan	plan	1	F11	guard-reach	NIT	yes	fixed	CREEL notice step-2 trigger is a no-op
+autonomy-core	fix-plan	plan	1	X1	fix-affected-set,fix-proposal	MEDIUM	yes	fixed	dobbyengine doc.go nearest-live-orch definition goes stale
+autonomy-core	fix-plan	plan	1	X2	fix-consistency	LOW	yes	fixed	card 3 ImpactSummary stale after moves
+autonomy-core	fix-plan	plan	1	X3	fix-proposal	MEDIUM	yes	fixed	relay cannot see a reply through Log filtered by original id
+autonomy-core	fix-plan	plan	1	none	fix-claims	-	-	-	-
+autonomy-core	fix-plan	plan	2	X1	fix-consistency	MEDIUM	yes	fixed	bound sentence names wrong trigger for stuck-module fallback
+autonomy-core	fix-plan	plan	2	X2	fix-consistency	LOW	yes	fixed	eventMarked id field unstated beside eventFellBack
+autonomy-core	fix-plan	plan	2	none	fix-affected-set	-	-	-	-
+autonomy-core	fix-plan	plan	2	none	fix-claims	-	-	-	-
+autonomy-core	fix-plan	plan	2	none	fix-proposal	-	-	-	-
+autonomy-core	fix-plan	plan	2	note	-	-	-	-	fix-claims and fix-proposal forks gave no report (API error), counted as none
+autonomy-core	review-code	code	1	F1	code-correctness	MEDIUM	yes	fixed	forward of strand post carries no run tag
+autonomy-core	review-code	code	1	F2	-	MEDIUM	yes	fixed	dobby line handed to module loses its topic
+autonomy-core	review-code	code	1	F3	code-correctness	MEDIUM	yes	fixed	failed first run listing settles every forwarded question
+autonomy-core	review-code	code	1	F4	code-correctness	MEDIUM	yes	fixed	one failing message blocks mailbox and tick record
+autonomy-core	review-code	code	1	F5	-	MEDIUM	yes	fixed	run-notice rules name a level the quote no longer carries
+autonomy-core	review-code	code	1	F6	code-affected-set	MEDIUM	yes	fixed-differently	kind rules contradict operator and held verdict frames
+autonomy-core	review-code	code	1	F7	-	MEDIUM	yes	fixed	dropped check that a beam dobby starts no relay
+autonomy-core	review-code	code	1	F8	code-tests	MEDIUM	yes	fixed-differently	carried Fallback and MarkedAt fields untested
+autonomy-core	review-code	code	1	F9	code-affected-set,code-scope	LOW	yes	fixed-differently	creel post help text lost three unrelated lines
+autonomy-core	review-code	code	1	F10	-	LOW	yes	fixed	Runs re-listed for every forward entry
+autonomy-core	review-code	code	1	F11	code-correctness	LOW	yes	fixed	MarkHeld journals a record per mark per tick
+autonomy-core	review-code	code	1	F12	code-tests	LOW	yes	fixed	daemon protocol settle row repeats store test assertions
+autonomy-core	review-code	code	1	F13	-	NIT	yes	fixed	orchroute doc counts three conditions, rule lists six
+autonomy-core	review-code	code	1	R1	code-scope	LOW	no	rejected	wait-reminder and catch-up seams left out of hand-off
+autonomy-core	review-code	code	1	R2	code-correctness	-	no	rejected	postNotice returns orch error bare
+autonomy-core	review-code	code	1	R3	code-tests	-	no	rejected	module-signed and program-has-read rows missing from rule test
+autonomy-core	review-code	code	1	R4	code-tests	-	no	rejected	module test omits settled entry removal from relay record
+autonomy-core	fix-code	code	1	X1	fix-code-correctness	LOW	no	rejected	MarkHeld skip shrinks tick margin to three quarters
+autonomy-core	fix-code	code	1	X2	fix-code-correctness	LOW	no	rejected	every daemon refusal of relayed reply is dropped
+autonomy-core	fix-code	code	1	X3	fix-consistency	LOW	yes	fixed	Item.Tags doc comment stale
+autonomy-core	fix-code	code	1	X4	fix-consistency	LOW	yes	fixed	run-notice stencil keeps two never-relay sentences
+autonomy-core	fix-code	code	1	none	fix-affected-set	-	-	-	-
+autonomy-core	fix-code	code	1	none	fix-proposal	-	-	-	-
+autonomy-levels-rules	review-discussion	discussion	1	F1	bound-breaker	BLOCKING	yes	fixed	Orch config row at halts lets orch set beam.autonomy or triage keys, raising its own level
+autonomy-levels-rules	review-discussion	discussion	1	F2	bound-breaker	BLOCKING	yes	fixed	Queue move at full is a new orch permission with no bound
+autonomy-levels-rules	review-discussion	discussion	1	F3	interactions,walkthrough	BLOCKING	yes	fixed	Verdicts cannot drive accept sites without level compare; arbiter budget row misread
+autonomy-levels-rules	review-discussion	discussion	1	F4	interactions,walkthrough	MEDIUM	yes	fixed	D8 trigger list has no due trigger, so due note sends no line
+autonomy-levels-rules	review-discussion	discussion	1	F5	bound-breaker,existing-paths,interactions	MEDIUM	yes	fixed-differently	Failed chain read drops carry; note held forever
+autonomy-levels-rules	review-discussion	discussion	1	F6	walkthrough	MEDIUM	yes	fixed	Note fetched after a later-dated tick held forever by creation-time rule
+autonomy-levels-rules	review-discussion	discussion	1	F7	bound-breaker,existing-paths,walkthrough	MEDIUM	yes	fixed	Beam dobby post walks to ancestor orch when own orch down
+autonomy-levels-rules	review-discussion	discussion	1	F8	bound-breaker	MEDIUM	yes	fixed	Held covered notes have no owner at or below full
+autonomy-levels-rules	review-discussion	discussion	1	F9	existing-paths	MEDIUM	yes	fixed	D2 migration misses machine-local beam.yaml carry and profiles module
+autonomy-levels-rules	review-discussion	discussion	1	F10	walkthrough	MEDIUM	yes	fixed	triage_types is a list but per-task lookup reads one string
+autonomy-levels-rules	review-discussion	discussion	1	F11	bound-breaker	MEDIUM	yes	fixed	Unread level full fails open for clean-accept row
+autonomy-levels-rules	review-discussion	discussion	1	F12	-	MEDIUM	yes	carried	Parent question: does design at halts cover run-level design calls
+autonomy-levels-rules	review-discussion	discussion	1	F13	-	MEDIUM	yes	carried	Parent question: may full make a motif task from a note
+autonomy-levels-rules	review-discussion	discussion	1	F14	existing-paths	LOW	yes	fixed	Type labels leak into note module labels
+autonomy-levels-rules	review-discussion	discussion	1	F15	interactions	LOW	yes	fixed	halts wording vs Sketch promotion row
+autonomy-levels-rules	review-discussion	discussion	1	F16	bound-breaker	LOW	yes	fixed	immediate bound misstates tick wait when probe interval exceeds idle ceiling
+autonomy-levels-rules	review-discussion	discussion	1	F17	bound-breaker	LOW	yes	fixed	Migration criterion says walk mails once; precedent mails twice
+autonomy-levels-rules	review-discussion	discussion	1	F18	-	LOW	yes	fixed	Three acceptance criteria name no test tier
+autonomy-levels-rules	review-discussion	discussion	1	F19	-	NIT	yes	fixed	D10 rationale miscounts terms added
+autonomy-levels-rules	fix-discussion	discussion	1	none	fix-claims	-	-	-	-
+autonomy-levels-rules	fix-discussion	discussion	1	X1	fix-consistency,fix-proposal,fix-way-forward	MEDIUM	yes	fixed	D6 still lets hub orch set triage_types against operator-only triage-key row
+autonomy-levels-rules	fix-discussion	discussion	1	X2	fix-consistency	MEDIUM	yes	fixed	D3 Bound reads as Go guarantee though Scope rules out enforcement
+autonomy-levels-rules	fix-discussion	discussion	1	X3	fix-consistency	LOW	yes	fixed	Operator cell at full sentence lost holds-the-run behaviour
+autonomy-levels-rules	fix-discussion	discussion	1	X4	fix-consistency	LOW	yes	fixed	D4 criterion says unread level refuses every accept
+autonomy-levels-rules	fix-discussion	discussion	1	X5	fix-consistency	LOW	yes	fixed	Fresh sentence names only gap rule not first-triage rule
+autonomy-levels-rules	fix-discussion	discussion	1	X6	fix-consistency	LOW	yes	fixed	Constraints line still describes single reinterpretation
+autonomy-levels-rules	fix-discussion	discussion	1	X7	fix-proposal	MEDIUM	yes	fixed	Read set does not say which notes it holds
+autonomy-levels-rules	fix-discussion	discussion	1	X8	fix-proposal	LOW	yes	fixed	Neither listed nor held wording could drop held note
+autonomy-levels-rules	fix-discussion	discussion	1	X9	fix-way-forward	MEDIUM	yes	fixed	Held accept at full has no way forward to the operator
+autonomy-levels-rules	review-discussion	discussion	2	F20	walkthrough	BLOCKING	yes	fixed	Clean round past spent budget matches two D3 accept rows with two verdicts
+autonomy-levels-rules	review-discussion	discussion	2	F21	bound-breaker,interactions	BLOCKING	yes	fixed-differently	Orch can raise task level through its profile or project
+autonomy-levels-rules	review-discussion	discussion	2	F22	interactions	BLOCKING	yes	fixed	stopclass renderer cannot name config keys without breaking leaf-package constraint
+autonomy-levels-rules	review-discussion	discussion	2	F23	bound-breaker,existing-paths,walkthrough	BLOCKING	yes	fixed	D2 rename steps match text only, missing boolean true and false values
+autonomy-levels-rules	review-discussion	discussion	2	F24	interactions	MEDIUM	yes	fixed	Settled halts-design Open risks bullet and Q13 still open
+autonomy-levels-rules	review-discussion	discussion	2	F25	interactions,walkthrough	MEDIUM	yes	fixed	D3 motif row still unsplit despite added entries
+autonomy-levels-rules	review-discussion	discussion	2	R1	bound-breaker,interactions	BLOCKING	no	rejected	beam.triage_wait_h settable by orch bypasses Bound on notes reaching it
+autonomy-levels-rules	review-discussion	discussion	2	R2	interactions,walkthrough	MEDIUM	no	rejected	Split approval at full contradicts parent's release-split-without-asking entry
+autonomy-levels-rules	review-discussion	discussion	2	R3	interactions	MEDIUM	no	rejected	Parent and arbiter entries disagree on projects at full
+autonomy-levels-rules	review-discussion	discussion	2	R4	interactions	LOW	no	rejected	Per-level line posted with no fresh note at that level
+autonomy-levels-rules	review-discussion	discussion	2	R5	bound-breaker	LOW	no	rejected	Note unread at first triage or gap tick escapes hold
+autonomy-levels-rules	review-discussion	discussion	2	R6	walkthrough	MEDIUM	no	rejected	Sweep cannot tell covered notes from uncovered
+autonomy-levels-rules	review-discussion	discussion	2	R7	walkthrough	LOW	no	rejected	Carry skips prime's local file though criterion expects rewrite
+autonomy-levels-rules	fix-discussion	discussion	2	none	fix-way-forward	-	-	-	-
+autonomy-levels-rules	fix-discussion	discussion	2	X1	fix-claims	MEDIUM	yes	fixed	Profile-project row misses ancestor project chain
+autonomy-levels-rules	fix-discussion	discussion	2	X2	fix-proposal	MEDIUM	yes	fixed	Profile-project row misses profile or project named when orch makes entry
+autonomy-levels-rules	fix-discussion	discussion	2	X3	fix-consistency	MEDIUM	yes	fixed	D3 rationale omits motif-task change at full
+autonomy-levels-rules	fix-discussion	discussion	2	X4	fix-consistency	LOW	yes	fixed	D4 criterion omits unreadable-input accept case
+autonomy-levels-rules	twill-discussion	discussion	1	X1	leanness	-	yes	fixed	Open risks repeat other sections
+autonomy-levels-rules	twill-discussion	discussion	1	X2	leanness	-	yes	fixed	Auto-mode assumptions restate values
+autonomy-levels-rules	twill-discussion	discussion	1	X3	leanness	-	yes	fixed	Goal restates the entry's list
+autonomy-levels-rules	twill-discussion	discussion	1	X4	leanness	-	yes	fixed	Scope Out carries rationale
+autonomy-levels-rules	twill-discussion	discussion	1	X5	leanness	-	yes	fixed	D4 lists call sites
+autonomy-levels-rules	twill-discussion	discussion	1	X6	leanness	-	yes	fixed	Notes repeat relevant.md
+autonomy-levels-rules	twill-discussion	discussion	1	X7	leanness	-	yes	fixed	D1 rationale is deliberation
+autonomy-levels-rules	twill-discussion	discussion	1	X8	interactions,walkthrough	-	yes	fixed	Held rule has no per-note cadence state
+autonomy-levels-rules	twill-discussion	discussion	1	X9	bound-breaker,interactions	-	yes	fixed	Held notes trigger lines forever
+autonomy-levels-rules	twill-discussion	discussion	1	X10	interactions	-	yes	fixed	D4 sites without D3 rows
+autonomy-levels-rules	twill-discussion	discussion	1	X11	interactions	-	yes	fixed	D5 drops severe lists the table lacks
+autonomy-levels-rules	twill-discussion	discussion	1	X12	interactions	-	yes	fixed	Intake conclusion trigger dropped
+autonomy-levels-rules	twill-discussion	discussion	1	X13	bound-breaker,interactions,walkthrough	-	yes	fixed	triage_wait_h on a beam's dobby
+autonomy-levels-rules	twill-discussion	discussion	1	X14	interactions	-	yes	fixed	Glossary halts vs Sketch promotion
+autonomy-levels-rules	twill-discussion	discussion	1	X15	interactions	-	yes	fixed	Doc criterion vs migration text
+autonomy-levels-rules	twill-discussion	discussion	1	X16	walkthrough	-	yes	fixed	One line cannot carry two levels
+autonomy-levels-rules	twill-discussion	discussion	1	X17	walkthrough	-	yes	fixed	Triage seams prime-only
+autonomy-levels-rules	twill-discussion	discussion	1	X18	bound-breaker,existing-paths,walkthrough	-	yes	fixed	Prose alias for old stamps
+autonomy-levels-rules	twill-discussion	discussion	1	X19	bound-breaker,walkthrough	-	yes	fixed	Raddle row at off
+autonomy-levels-rules	twill-discussion	discussion	1	X20	walkthrough	-	yes	fixed	Count trigger edges
+autonomy-levels-rules	twill-discussion	discussion	1	X21	existing-paths	-	yes	fixed	Board view shows on
+autonomy-levels-rules	twill-discussion	discussion	1	X22	existing-paths	-	yes	fixed	Bar words and toggle writes
+autonomy-levels-rules	twill-discussion	discussion	1	X23	existing-paths	-	yes	fixed	Old triage state on disk
+autonomy-levels-rules	twill-discussion	discussion	1	X24	bound-breaker,existing-paths	-	yes	fixed	Beam dobby memory at upgrade
+autonomy-levels-rules	twill-discussion	discussion	1	X25	existing-paths	-	yes	fixed	Board view lacks triage keys
+autonomy-levels-rules	twill-discussion	discussion	1	X26	existing-paths	-	yes	fixed	More On readers and orchengine int enum
+autonomy-levels-rules	twill-discussion	discussion	1	X27	bound-breaker	-	yes	fixed	Unread level fallback
+autonomy-levels-rules	twill-discussion	discussion	1	X28	bound-breaker	-	yes	fixed	No triage how-to at off
+autonomy-levels-rules	twill-discussion	discussion	1	X29	bound-breaker	-	yes	fixed	Immediate bound conditions
+autonomy-levels-rules	twill-discussion	discussion	1	X30	board-scope	-	yes	fixed	halts and design recorded as parent question
+autonomy-levels-rules	twill-discussion	discussion	1	X31	board-scope	-	yes	fixed	full and motif tasks recorded as parent question
+autonomy-levels-rules	twill-discussion	discussion	1	X32	board-scope	-	yes	fixed	loomyard triage_types set by operator or hub orch
+autonomy-module	review-discussion	discussion	1	F1	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	Rerouted question held by program loses reply hold, chase and knock-off
+autonomy-module	review-discussion	discussion	1	F2	bound-breaker	BLOCKING	yes	fixed	Fallback covers only dead dobby; live stuck module strands rerouted posts
+autonomy-module	review-discussion	discussion	1	F3	bound-breaker,interactions	BLOCKING	yes	fixed	Answerer free-text relay carries lym authority; read-only limit only in stencil
+autonomy-module	review-discussion	discussion	1	F4	interactions	BLOCKING	yes	fixed-differently	PATTERN-autonomy-module says only module acts, contradicting Scope Out and staying sites
+autonomy-module	review-discussion	discussion	1	F5	bound-breaker,walkthrough	MEDIUM	yes	fixed	Run-slug condition has no source; NotifyAsker and NotifyFrom posts carry no slug
+autonomy-module	review-discussion	discussion	1	F6	bound-breaker,interactions,walkthrough	MEDIUM	yes	fixed-differently	Hold notice not signed as module, so D3 module-sender exclusion does not apply
+autonomy-module	review-discussion	discussion	1	F7	bound-breaker	MEDIUM	yes	fixed	Relay has no rule for gone or moved asker
+autonomy-module	review-discussion	discussion	1	F8	existing-paths	MEDIUM	yes	fixed-differently	Forward may drop Topic and Run tags read by supersede and DropRun
+autonomy-module	review-discussion	discussion	1	F9	existing-paths	MEDIUM	yes	fixed	Quoted original still carries autonomy level stamp to the orch
+autonomy-module	review-discussion	discussion	1	F10	existing-paths	MEDIUM	yes	fixed	In-process hand-off changes Orch seam ErrNoOrchStrand contract
+autonomy-module	review-discussion	discussion	1	F11	interactions	MEDIUM	yes	fixed	D8 flipped rows say make and release but module makes nothing
+autonomy-module	review-discussion	discussion	1	F12	-	MEDIUM	yes	fixed	PATTERN-autonomy-table claims module mail renders the table; D4 uses stencils
+autonomy-module	review-discussion	discussion	1	F13	bound-breaker	LOW	yes	fixed	autonomy-route unread column full lacks reason against most-restrictive rule
+autonomy-module	review-discussion	discussion	1	F14	bound-breaker	LOW	yes	fixed	D8 cycle check is direct only; board cycle check is transitive
+autonomy-module	review-discussion	discussion	1	F15	walkthrough	LOW	yes	carried	D6 landed has no source; board done also covers hand-closed entries
+autonomy-module	review-discussion	discussion	1	F16	-	LOW	yes	fixed	Open risk repeats the settled Auto-mode assumption
+autonomy-module	review-discussion	discussion	1	F17	-	LOW	yes	fixed	Stopclass acceptance bullet names no tier
+autonomy-module	review-discussion	discussion	1	R1	existing-paths	MEDIUM	no	rejected	Module hold silences knock-off for settle:operator halt (knock-off still stands)
+autonomy-module	review-discussion	discussion	2	F18	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	Rerouted question the orch never answers never settles at halts or full with slack
+autonomy-module	review-discussion	discussion	2	F19	bound-breaker,existing-paths,walkthrough	LOW	yes	fixed	D6 landed source (run status) is cleared within ticks of landing
+autonomy-module	review-discussion	discussion	2	R1	existing-paths	MEDIUM	no	rejected	Reroute inside orchroute.Destination would break decision add parent admission
+autonomy-module	review-discussion	discussion	2	R2	interactions,walkthrough	MEDIUM	no	rejected	Sweep-moved original plus forward lets recovered module relay a second answer
+autonomy-module	review-discussion	discussion	2	R3	existing-paths	MEDIUM	no	rejected	Stopped module: sweep re-delivers already-mailed notices as duplicates
+autonomy-module	review-discussion	discussion	2	R4	bound-breaker	MEDIUM	no	rejected	Fallback fixed at post time can name an orch stopped since
+autonomy-module	review-discussion	discussion	2	R5	bound-breaker	MEDIUM	no	rejected	Beam exclusion catches absent-pair notice that run tag should route
+autonomy-module	review-discussion	discussion	2	R6	bound-breaker	LOW	no	rejected	Constraint on Asker users too narrow; reed OOM and runner notifiers also use it
+autonomy-module	review-discussion	discussion	2	R7	bound-breaker	LOW	no	rejected	Answerer shell guard does not refuse creel post
+autonomy-module	fix-discussion	discussion	1	X1	fix-claims,fix-consistency	MEDIUM	yes	fixed	D10 hold notice wrong source and contradicts posts nothing more
+autonomy-module	fix-discussion	discussion	1	X2	fix-claims	MEDIUM	yes	fixed	Constraints misstates what AwaitsReply counts
+autonomy-module	fix-discussion	discussion	1	X3	fix-claims	LOW	yes	fixed	D4 overstates teardown dropping forwards; only unread ones drop
+autonomy-module	fix-discussion	discussion	1	X4	fix-consistency	MEDIUM	yes	fixed	PATTERN-autonomy-module false given D3 fallback paths
+autonomy-module	fix-discussion	discussion	1	X5	fix-consistency	MEDIUM	yes	fixed	Scope In omits creel, orchcli and shuttleengine work
+autonomy-module	fix-discussion	discussion	1	X6	fix-proposal,fix-way-forward	MEDIUM	yes	fixed	Taken question stranded when module dies or hangs
+autonomy-module	fix-discussion	discussion	1	X7	fix-proposal	MEDIUM	yes	fixed	Dropped relay reply leaves original open
+autonomy-module	fix-discussion	discussion	1	X8	fix-proposal	LOW	yes	fixed	Question forward carrying topic can be superseded away
+autonomy-module	fix-discussion	discussion	1	X9	fix-way-forward	MEDIUM	yes	fixed	Unanswered forward leaves original open until run deadline
+autonomy-module	fix-discussion	discussion	1	X10	fix-way-forward	LOW	yes	fixed	Acceptance clause names knock-off a module test cannot drive
+autonomy-module	fix-discussion	discussion	1	X11	fix-way-forward	LOW	yes	fixed	D6 hands unreadable-status note to tidy agent that may not take it
+autonomy-module	fix-discussion	discussion	1	X12	fix-way-forward	LOW	yes	fixed	D8 release routing by draft origin has nothing to read
+autonomy-module	fix-discussion	discussion	2	X1	fix-claims	MEDIUM	yes	fixed	D6 overstates which landings the clear waits for and lists
+autonomy-module	fix-discussion	discussion	2	X2	fix-consistency	LOW	yes	fixed	Scope In omits new dobbyengine prune list
+autonomy-module	fix-discussion	discussion	2	X3	fix-proposal	MEDIUM	yes	fixed	Forward settled holder-gone leaves original open
+autonomy-module	fix-discussion	discussion	2	X4	fix-way-forward	MEDIUM	yes	fixed	Lost CREEL notice leaves original open; notice body is prose
+autonomy-module	fix-discussion	discussion	2	X5	fix-way-forward	LOW	yes	fixed	Failed prune drops slug so note is never pruned
+autonomy-module	twill-discussion	discussion	1	X1	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	Reroute missed halt and row notices and the dobby's own lines to orch
+autonomy-module	twill-discussion	discussion	1	X2	bound-breaker,existing-paths,leanness	MEDIUM	yes	fixed	Claim that halt notices go through orchroute.Asker is false
+autonomy-module	twill-discussion	discussion	1	X3	walkthrough	BLOCKING	yes	fixed	Forward breaks creel one-delivery line limit
+autonomy-module	twill-discussion	discussion	1	X4	interactions	MEDIUM	yes	fixed	Reroute compares a level outside stopclass
+autonomy-module	twill-discussion	discussion	1	X5	bound-breaker,interactions	MEDIUM	yes	fixed	Program stays receiver after dobby dies; posts strand
+autonomy-module	twill-discussion	discussion	1	X6	interactions	MEDIUM	yes	fixed	Module's own hold notice could loop back to it
+autonomy-module	twill-discussion	discussion	1	X7	walkthrough	MEDIUM	yes	fixed	D3 picks module by orch reached, not the run's dobby
+autonomy-module	twill-discussion	discussion	1	X8	walkthrough	MEDIUM	yes	fixed	Reply relay keeps no durable state across restart
+autonomy-module	twill-discussion	discussion	1	X9	walkthrough	MEDIUM	yes	fixed	Rerouted posts with no row get no instruction
+autonomy-module	twill-discussion	discussion	1	X10	existing-paths,leanness	MEDIUM	yes	fixed	Question chase left as open risk; researched and settled
+autonomy-module	twill-discussion	discussion	1	X11	bound-breaker	MEDIUM	yes	fixed	Agent could close the quote fence
+autonomy-module	twill-discussion	discussion	1	X12	existing-paths,interactions	MEDIUM	yes	fixed	darn-from-triage stays orch at full
+autonomy-module	twill-discussion	discussion	1	X13	interactions	MEDIUM	yes	fixed	Sweep could bundle a live ruling note
+autonomy-module	twill-discussion	discussion	1	X14	interactions	LOW	yes	fixed	Tidy agent removing a note mid-merge
+autonomy-module	twill-discussion	discussion	1	X15	bound-breaker,walkthrough	MEDIUM	yes	fixed	Module labels had no source
+autonomy-module	twill-discussion	discussion	1	X16	bound-breaker	MEDIUM	yes	fixed	D6 removed parent decision notes for a task that only left the board
+autonomy-module	twill-discussion	discussion	1	X17	bound-breaker	LOW	yes	fixed	Duplicates by title alone dropped distinct rulings
+autonomy-module	twill-discussion	discussion	1	X18	bound-breaker	MEDIUM	yes	fixed	Older orch stale role file could race module release
+autonomy-module	twill-discussion	discussion	1	X19	existing-paths	LOW	yes	fixed	Stale role files linger after RenderRoleFile change
+autonomy-module	twill-discussion	discussion	1	X20	bound-breaker	MEDIUM	yes	fixed	D10 hard-cap case arrives as settle:operator halt; refused hold had no rule
+autonomy-module	twill-discussion	discussion	1	X21	existing-paths	MEDIUM	yes	fixed	D12 settle-time recheck does not reach piecer and triage settles
+autonomy-module	twill-discussion	discussion	1	X22	bound-breaker	MEDIUM	yes	fixed	D3 unclear on caller and source of the level
+autonomy-module	twill-discussion	discussion	1	X23	board-scope,bound-breaker	MEDIUM	yes	fixed	Glossary task line goes stale
+autonomy-module	twill-discussion	discussion	1	X24	board-scope	LOW	yes	fixed	D9 covers only tidy-filed dead-code notes
+autonomy-module	twill-discussion	discussion	1	X25	leanness	LOW	yes	fixed	Duplicate Auto-mode assumptions and generic PATTERN constraints
+autonomy-module	twill-discussion	discussion	1	X26	leanness	LOW	yes	fixed	D6 criterion blank lines break the bullet
+autonomy-module	twill-discussion	discussion	1	X27	leanness	LOW	yes	fixed	Rationale filler in D5 and D13
+autonomy-module	twill-discussion	discussion	1	X28	leanness	LOW	no	rejected	Cut the Goal's list of seen calls
+autonomy-module	twill-discussion	discussion	1	X29	leanness	LOW	yes	fixed	Shrink Scope In (partly fixed, condensed)
+autonomy-module	twill-discussion	discussion	1	X30	leanness	LOW	no	rejected	Fold Interview Turn 2 into the ledger
+autonomy-table	twill-plan	plan	1	X1	forced-edits	BLOCKING	yes	fixed	orchengine import allowlist lacks stopclass, loomengine, driftengine, beamsetting
+autonomy-table	twill-plan	plan	1	X2	forced-edits	MEDIUM	yes	fixed	board run_settings numeric triage keys arrive as float64 and are refused
+autonomy-table	twill-plan	plan	1	X3	forced-edits	LOW	yes	fixed	reinterpret.go file headers go stale, card 2 omits them
+autonomy-table	twill-plan	plan	1	X4	forced-edits	LOW	yes	fixed	stencil and spec accept-bound wording not listed on card 4
+autonomy-table	twill-plan	plan	1	X5	forced-edits	LOW	yes	fixed	unnamedBeamKeys should list the four new triage keys
+autonomy-table	twill-plan	plan	1	X6	forced-edits	LOW	yes	fixed	level-comparison scan may flag autonomyToggleWord and checkTaskSetting
+autonomy-table	twill-plan	plan	1	X7	coverage	MEDIUM	yes	fixed	no card makes docs name the four triage keys
+autonomy-table	twill-plan	plan	1	X8	coverage,guard-reach	MEDIUM	yes	fixed	driver accept-held row gets an unread level as read off
+autonomy-table	twill-plan	plan	1	X9	coverage,guard-reach	BLOCKING	yes	fixed	intakeText Decide panics on a non-level root value
+autonomy-table	twill-plan	plan	1	X10	coverage	MEDIUM	yes	fixed	intake conclusion owes a line only at full
+autonomy-table	twill-plan	plan	1	X11	coverage	MEDIUM	yes	fixed	change description statement on triage lines has no carrier
+autonomy-table	twill-plan	plan	1	X12	coverage	LOW	no	rejected	StaleWalk rows hold one boolean per place
+autonomy-table	twill-plan	plan	1	X13	coverage,row-validity	MEDIUM	yes	fixed	broad test seeds no pre-change state record
+autonomy-table	twill-plan	plan	1	X14	coverage	LOW	yes	fixed	action row missing from actionOrder escapes the test
+autonomy-table	twill-plan	plan	1	X15	coverage	LOW	no	rejected	covered note adds park exclusion the record does not license
+autonomy-table	twill-plan	plan	1	X16	coverage,row-validity	LOW	yes	fixed	ReadState reading stamped true as halts unpinned
+autonomy-table	twill-plan	plan	1	X17	row-validity	MEDIUM	yes	fixed	hub test has no beam worktree to reach own-orch post
+autonomy-table	twill-plan	plan	1	X18	row-validity	LOW	yes	fixed	TestRuleBudget green-round rows already exist
+autonomy-table	twill-plan	plan	1	X19	row-validity	LOW	yes	fixed	halts row in TestSevereHalts_StallChase repeats existing row
+autonomy-table	twill-plan	plan	1	X20	row-validity	LOW	yes	fixed	overview changed-cell mutation step checks nothing
+autonomy-table	twill-plan	plan	1	X21	row-validity	LOW	yes	fixed	TestLookupTriage overlaps TestLookupTaskSettings rows
+autonomy-table	twill-plan	plan	1	X22	guard-reach,way-forward	MEDIUM	yes	fixed	triage post succeeds while orch down, so notes never return
+autonomy-table	twill-plan	plan	1	X23	way-forward	MEDIUM	yes	fixed	carry marker written though local file rewrite failed
+autonomy-table	twill-plan	plan	1	X24	way-forward	LOW	yes	fixed	unread-level accept refusal drops the refusal naming the fix
+autonomy-table	twill-plan	plan	1	X25	way-forward	LOW	yes	fixed	held accept refusal never names the hold verb
+autonomy-table	twill-plan	plan	1	X26	way-forward	LOW	yes	fixed	old-level refusal names wrong place for a profile block
+autonomy-table	twill-plan	plan	1	X27	way-forward	LOW	no	rejected	refused triage value leaves note out with only a log
+autonomy-table	twill-plan	plan	1	X28	way-forward	LOW	yes	fixed	scan failure message names no way out
+autonomy-table	review-plan	plan	1	F1	repo-invariants	BLOCKING	yes	fixed	cards 4 and 8 edit ratcheted files, no ratchet target
+autonomy-table	review-plan	plan	1	F2	guard-reach	MEDIUM	yes	fixed	owed line flag never clears without a fresh note
+autonomy-table	review-plan	plan	1	F3	guard-reach	MEDIUM	yes	fixed-differently	level-branch scan misses common comparison forms
+autonomy-table	review-plan	plan	1	F4	repo-invariants	MEDIUM	yes	fixed	loop.go at 992 lines, no room for triage block
+autonomy-table	review-plan	plan	1	F5	affected-set	MEDIUM	yes	fixed	card 6 misses hubgeom BeamMode failed-read test literal
+autonomy-table	review-plan	plan	1	F6	affected-set	LOW	yes	fixed	slack hook help text still says autonomy is on
+autonomy-table	review-plan	plan	1	F7	affected-set	LOW	yes	fixed	severe.go file header keeps autonomy is on
+autonomy-table	review-plan	plan	1	F8	-	LOW	yes	fixed	card 8 misdescribes subtests of the test it deletes
+autonomy-table	review-plan	plan	1	F9	guard-reach	LOW	yes	fixed	card 1 prescribes fallbacks for unreachable unknown levels
+autonomy-table	fix-plan	plan	1	X1	fix-affected-set	BLOCKING	yes	fixed	ratchet set also holds loomengine config.go and landingshed finalize.go
+autonomy-table	fix-plan	plan	1	X2	fix-affected-set	LOW	yes	fixed	dobbyengine doc.go line 336 still says autonomy on
+autonomy-table	fix-plan	plan	1	X3	fix-claims	LOW	yes	fixed	owed-flag rule claimed as today's is not today's
+autonomy-table	fix-plan	plan	1	X4	fix-consistency	LOW	yes	fixed	intakeReads comment twin left stale
+autonomy-table	fix-plan	plan	1	X5	fix-proposal	MEDIUM	yes	fixed	scan name list misses lowercase level identifier
+autonomy-table	fix-plan	plan	1	X6	fix-proposal	-	yes	fixed	two seam test docs still say autonomy is on
+autonomy-table	fix-plan	plan	2	X1	fix-affected-set,fix-proposal	MEDIUM	yes	fixed	reworded scan bound still omits comparison forms the scan misses
+autonomy-table	fix-plan	plan	2	none	fix-claims	-	-	-	-
+autonomy-table	fix-plan	plan	2	none	fix-consistency	-	-	-	-
+autonomy-table	review-code	code	1	F1	-	BLOCKING	yes	fixed	stopclass.Actions exported from production but only tests call it
+autonomy-table	review-code	code	1	F2	code-correctness	MEDIUM	yes	fixed	pre-change record seen sets skip notes instead of holding them
+autonomy-table	review-code	code	1	F3	-	MEDIUM	yes	fixed-differently	board clean assertion narrowed without Loosened-Check trailer
+autonomy-table	review-code	code	1	F4	code-affected-set	NIT	yes	fixed	autonomyOnCondition keeps retired level name
+autonomy-table	review-code	code	1	R1	code-correctness,code-scope	LOW	no	rejected	unread-chain note at first triage later listed as new
+autonomy-table	review-code	code	1	R2	code-correctness	LOW	no	rejected	probe tick due line built from fresh unseen notes
+autonomy-table	review-code	code	1	R3	code-scope	LOW	no	rejected	landingshed unnamedBeamKeys gains triage keys unrequested
+autonomy-table	review-code	code	1	R4	code-affected-set	LOW	no	rejected	beamsetting imports stopclass absent from leaf-packages background
+autonomy-table	review-code	code	1	R5	code-tests	MEDIUM	no	rejected	Bouncer FullAutonomy unread-level bound has no test
+autonomy-table	review-code	code	1	R6	code-tests	-	no	rejected	no test that a second walk changes nothing
+autonomy-table	review-code	code	1	R7	code-tests	LOW	no	rejected	wantClosedText asserted on only two budget rows
+autonomy-table	review-code	code	1	R8	code-tests	LOW	no	rejected	14-row Detector table tests the scanner's own helpers
+autonomy-table	fix-code	code	1	X1	fix-code-correctness,fix-proposal	MEDIUM	yes	fixed	tracked-only board check misses untracked config-dir files
+autonomy-table	fix-code	code	1	X2	fix-proposal	LOW	yes	fixed	clearing seen sets wholesale re-lists unread-chain note
+autonomy-table	fix-code	code	1	none	fix-affected-set	-	-	-	-
+autonomy-table	fix-code	code	1	none	fix-consistency	-	-	-	-
+burler-fix-gate-halt-reason	review-code	code	1	F1	code-correctness	MEDIUM	yes	fixed-differently	routedInCause can name a stale Stuck as cause of a budget halt
+burler-fix-gate-halt-reason	review-code	code	1	F2	code-affected-set	LOW	yes	fixed	Status-file spec omits routed Stuck reason and new halt clause
+burler-fix-gate-halt-reason	review-code	code	1	R1	code-tests	LOW	no	rejected	TestStep_BudgetArmIgnoresProducerReason name no longer true after diff
+burler-fix-gate-halt-reason	review-code	code	1	none	code-scope	-	-	-	no findings
+burler-fix-gate-halt-reason	fix-code	code	1	X1	fix-affected-set,fix-consistency	LOW	yes	fixed	doc.go still states the unconditional budget-halt cause rule
+burler-fix-gate-halt-reason	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+burler-fix-gate-halt-reason	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+claude-accounts-design	review-discussion	discussion	1	F1	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	stored row cannot tell hand pin from row written by launch or pick
+claude-accounts-design	review-discussion	discussion	1	F2	bound-breaker	BLOCKING	yes	fixed	status line activity fact unpinned; forks burning quota while session quiet go uncounted
+claude-accounts-design	review-discussion	discussion	1	F3	bound-breaker,interactions,walkthrough	BLOCKING	yes	fixed	thin or zero rate evidence admits every waiting start
+claude-accounts-design	review-discussion	discussion	1	F4	interactions,walkthrough	MEDIUM	yes	fixed	reservation lacks kind and model, and its id does not reach the launch
+claude-accounts-design	review-discussion	discussion	1	F5	bound-breaker	MEDIUM	yes	fixed	admission and reservation write not in one ledger lock hold
+claude-accounts-design	review-discussion	discussion	1	F6	bound-breaker,interactions	MEDIUM	yes	fixed	reservation lapses before the first launch counts as active
+claude-accounts-design	review-discussion	discussion	1	F7	walkthrough	MEDIUM	yes	fixed-differently	unweighted mean of per-interval shares overstates the burn rate
+claude-accounts-design	review-discussion	discussion	1	F8	bound-breaker,walkthrough	MEDIUM	yes	fixed	upgrade leaves every account unread; other hubs' blocks unseen
+claude-accounts-design	review-discussion	discussion	1	F9	interactions	MEDIUM	yes	fixed	resume of run recorded on default contradicts D1 numbered-account rule
+claude-accounts-design	review-discussion	discussion	1	F10	bound-breaker,interactions	MEDIUM	yes	fixed	pre-change sessions never counted active; samples may hold zero launches
+claude-accounts-design	review-discussion	discussion	1	F11	bound-breaker,interactions,walkthrough	MEDIUM	yes	fixed	D13 bound misstates reach to inheriting beams and freezes inherited account
+claude-accounts-design	review-discussion	discussion	1	F12	walkthrough	MEDIUM	yes	fixed	D13 relaunch ends the session the verb runs inside
+claude-accounts-design	review-discussion	discussion	1	F13	bound-breaker	MEDIUM	yes	fixed	walk rename step does not reach board entries' account field
+claude-accounts-design	review-discussion	discussion	1	F14	interactions	MEDIUM	yes	fixed	seven_day acceptance case gives no result and its figures forecast 90 percent
+claude-accounts-design	review-discussion	discussion	1	F15	-	MEDIUM	yes	deferred	config-version-skew conflict is the parent's ordering call
+claude-accounts-design	review-discussion	discussion	1	F16	interactions,walkthrough	LOW	yes	fixed	D9 miscounts resumes that move accounts
+claude-accounts-design	review-discussion	discussion	1	F17	bound-breaker,interactions	LOW	yes	fixed	legacy number above 26 has no letter reading
+claude-accounts-design	review-discussion	discussion	1	F18	bound-breaker	LOW	yes	fixed	registry seed lets through directory resolving to ~/.claude
+claude-accounts-design	review-discussion	discussion	1	F19	bound-breaker	LOW	yes	fixed	registry placed in hubs directory that lymdirs reserves
+claude-accounts-design	review-discussion	discussion	1	F20	bound-breaker,interactions	LOW	yes	fixed	rate_span has no upper bound against 24-hour pruning
+claude-accounts-design	review-discussion	discussion	1	F21	interactions	LOW	yes	fixed	seam constraint omits machine start, orchcli and overview
+claude-accounts-design	review-discussion	discussion	1	F22	walkthrough	LOW	yes	fixed	status line account form and no-hub call undefined
+claude-accounts-design	review-discussion	discussion	1	F23	-	LOW	yes	fixed	D1 unset rests on uncited Claude Code behaviour
+claude-accounts-design	review-discussion	discussion	1	F24	-	LOW	yes	fixed	question ledger Q4, Q6, Q12 drifted from decisions
+claude-accounts-design	review-discussion	discussion	1	F25	-	LOW	yes	fixed	review criteria omit changed doc statements
+claude-accounts-design	review-discussion	discussion	1	F26	-	NIT	yes	fixed	note sits among rejected alternatives
+claude-accounts-design	review-discussion	discussion	1	R1	existing-paths	-	no	rejected	walk never renames row values; row is a machine-local cache
+claude-accounts-design	review-discussion	discussion	1	R2	bound-breaker	-	no	rejected	rename runs only after a committed hub-wide write, not every walk
+claude-accounts-design	review-discussion	discussion	2	F27	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed-differently	letter list default narrows auto to one account; list update not atomic; entries skipped
+claude-accounts-design	review-discussion	discussion	2	F28	-	BLOCKING	yes	fixed	stale Open risks skew bullet still in record
+claude-accounts-design	review-discussion	discussion	2	R1	bound-breaker,walkthrough	-	no	rejected	one-time seed registers accounts operator left unregistered
+claude-accounts-design	review-discussion	discussion	2	R2	bound-breaker	-	no	rejected	relaunch of a watched orch can leave it without a watcher
+claude-accounts-design	review-discussion	discussion	2	R3	bound-breaker	-	no	rejected	pin marker lives in never-tracked cache
+claude-accounts-design	review-discussion	discussion	2	R4	bound-breaker	-	no	rejected	rate_span has no lower bound against 15-minute minimum
+claude-accounts-design	review-discussion	discussion	2	R5	bound-breaker,walkthrough	-	no	rejected	reservation removed before launch counts as active
+claude-accounts-design	review-discussion	discussion	2	R6	bound-breaker	-	no	rejected	lym claude run forwards print flag after double dash
+claude-accounts-design	review-discussion	discussion	2	R7	bound-breaker	-	no	rejected	status line call naming unregistered number has no stated outcome
+claude-accounts-design	review-discussion	discussion	2	R8	walkthrough	-	no	rejected	no carrier for reservation id from dobby to first launch
+claude-accounts-design	review-discussion	discussion	2	R9	walkthrough	-	no	rejected	ended launch counts active for up to 10 minutes
+claude-accounts-design	fix-discussion	discussion	1	X1	fix-claims	MEDIUM	yes	fixed	orch and launches without activity stamp uncounted while forks burn
+claude-accounts-design	fix-discussion	discussion	1	X2	fix-claims	LOW	yes	fixed	silence claim on foreground tool calls rests on partial page read
+claude-accounts-design	fix-discussion	discussion	1	X3	fix-consistency,fix-proposal	MEDIUM	yes	fixed	D13 bound wrong for set auto; inheriting orchs not relaunched
+claude-accounts-design	fix-discussion	discussion	1	X4	fix-consistency	LOW	yes	fixed	support log Q8 and Q10 stale
+claude-accounts-design	fix-discussion	discussion	1	X5	fix-consistency	LOW	yes	fixed	PATTERN background change stated twice in notes and review bullet
+claude-accounts-design	fix-discussion	discussion	1	X6	fix-proposal	MEDIUM	yes	fixed	rate divisor double-counts side-by-side launches of one key
+claude-accounts-design	fix-discussion	discussion	1	X7	fix-proposal	MEDIUM	yes	fixed	account-level rate of 0 with enough active time still admits unbounded
+claude-accounts-design	fix-discussion	discussion	1	X8	fix-proposal	LOW	yes	fixed	Open risks line omits overstated rates beside pre-change sessions
+claude-accounts-design	fix-discussion	discussion	1	X9	fix-way-forward	MEDIUM	yes	fixed	nothing clears a pin marker once set
+claude-accounts-design	fix-discussion	discussion	1	X10	fix-way-forward	LOW	yes	fixed	D13 criterion needed a live orch pane tier
+claude-accounts-design	fix-discussion	discussion	2	none	fix-claims	-	-	-	lens raised no finding
+claude-accounts-design	fix-discussion	discussion	2	X1	fix-consistency	LOW	yes	fixed	tier0 unlisted-letter row has no list to test against
+claude-accounts-design	fix-discussion	discussion	2	X2	fix-consistency	LOW	yes	fixed	support log Q3 default [A] and board-scope 5 stale
+claude-accounts-design	fix-discussion	discussion	2	X3	fix-proposal,fix-way-forward	MEDIUM	yes	fixed	first set of letter list refuses letters walk wrote while unset
+claude-accounts-design	twill-discussion	discussion	1	X1	interactions,walkthrough	-	yes	fixed	seven_day projection to reset blocks every start
+claude-accounts-design	twill-discussion	discussion	1	X2	interactions	-	yes	fixed	reservations missing from measured forecast burn
+claude-accounts-design	twill-discussion	discussion	1	X3	bound-breaker,interactions,walkthrough	-	yes	fixed	reservation not linked to its launch or account
+claude-accounts-design	twill-discussion	discussion	1	X4	interactions	-	yes	fixed	moving orch's account moves untouched tasks
+claude-accounts-design	twill-discussion	discussion	1	X5	existing-paths,interactions	BLOCKING	yes	fixed	auto orch relaunched on every beam-up
+claude-accounts-design	twill-discussion	discussion	1	X6	bound-breaker,existing-paths,interactions	BLOCKING	yes	fixed	resume rule conflicts with usage-limit switch
+claude-accounts-design	twill-discussion	discussion	1	X7	interactions	-	yes	fixed	login refused on account with no login
+claude-accounts-design	twill-discussion	discussion	1	X8	bound-breaker,interactions,walkthrough	-	yes	fixed	legacy number refused before the walk
+claude-accounts-design	twill-discussion	discussion	1	X9	interactions	-	yes	fixed	retired-key criterion named the hub file
+claude-accounts-design	twill-discussion	discussion	1	X10	interactions,walkthrough	-	yes	fixed	no-hub pick set undefined
+claude-accounts-design	twill-discussion	discussion	1	X11	interactions	-	yes	fixed	rename in run_settings is a no-op
+claude-accounts-design	twill-discussion	discussion	1	X12	existing-paths	MEDIUM	yes	fixed	pre-upgrade status line calls and default
+claude-accounts-design	twill-discussion	discussion	1	X13	existing-paths	MEDIUM	yes	fixed	load-time migration writes the retired key
+claude-accounts-design	twill-discussion	discussion	1	X14	existing-paths	MEDIUM	yes	fixed	block writer stays per hub
+claude-accounts-design	twill-discussion	discussion	1	X15	existing-paths	MEDIUM	yes	fixed	creation pick and row readers, launchConfigDir
+claude-accounts-design	twill-discussion	discussion	1	X16	existing-paths	LOW	yes	fixed	validators refuse letters
+claude-accounts-design	twill-discussion	discussion	1	X17	bound-breaker	BLOCKING	yes	fixed	refresh cycle is no relaunch
+claude-accounts-design	twill-discussion	discussion	1	X18	bound-breaker	-	yes	fixed	refresh and distill keep their process
+claude-accounts-design	twill-discussion	discussion	1	X19	bound-breaker	-	yes	fixed	account directory resolving to ~/.claude
+claude-accounts-design	twill-discussion	discussion	1	X20	bound-breaker	-	yes	fixed	sessions neither active nor reserved
+claude-accounts-design	twill-discussion	discussion	1	X21	bound-breaker	-	yes	fixed	block lost at upgrade
+claude-accounts-design	twill-discussion	discussion	1	X22	bound-breaker	-	yes	fixed	empty registry re-seeds
+claude-accounts-design	twill-discussion	discussion	1	X23	board-scope	-	yes	fixed	hand-set task row
+claude-accounts-design	twill-discussion	discussion	1	X24	board-scope	-	yes	fixed	model missing from the rate key
+claude-accounts-design	twill-discussion	discussion	1	X25	board-scope	-	yes	fixed	pacing switch and rate span as keys
+claude-accounts-design	twill-discussion	discussion	1	X26	board-scope	-	yes	fixed	departure from the Idea's key
+claude-accounts-design	twill-discussion	discussion	1	X27	board-scope	-	yes	fixed	config-version-skew risk, later ordered by parent
+claude-accounts-design	twill-discussion	discussion	1	X28	walkthrough	-	yes	fixed	several accounts per task
+claude-accounts-design	twill-discussion	discussion	1	X29	leanness	-	yes	fixed	background change and glossary line placement
+claude-accounts-design	twill-discussion	discussion	1	X30	leanness	-	yes	fixed	nine leanness cuts and folds
+claude-accounts-design	twill-discussion	discussion	1	X31	leanness	-	yes	fixed	payload claim kept only in D7
+claude-accounts-design	twill-discussion	discussion	1	X32	leanness	-	yes	fixed	broad tests per decision, partly merged
+clone-tests-shared-hub	review-code	code	1	F1	code-scope	MEDIUM	yes	deferred	Code landed though package totals show no gain; parent rules whether subtest gains count
+clone-tests-shared-hub	review-code	code	1	F2	code-scope	LOW	yes	fixed	No after-change hubreconcile figure in change description
+clone-tests-shared-hub	review-code	code	1	none	code-affected-set	-	-	-	no findings
+clone-tests-shared-hub	review-code	code	1	none	code-correctness	-	-	-	no findings
+clone-tests-shared-hub	review-code	code	1	none	code-tests	-	-	-	no findings
+clone-tests-shared-hub	fix-code	code	1	X1	fix-affected-set,fix-consistency,fix-proposal	LOW	yes	fixed	Load range 39-49 is a post-run reading, not recorded during the run
+clone-tests-shared-hub	fix-code	code	1	X2	fix-consistency,fix-proposal	LOW	yes	fixed	Base run load unrecorded; "different loads" claim only inferred
+clone-tests-shared-hub	fix-code	code	1	X3	fix-consistency	LOW	no	rejected	Closing no-package-gain sentence sits above the new hubreconcile line
+clone-tests-shared-hub	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+configcli-board-set-flake	review-code	code	1	none	code-affected-set	-	-	-	empty review range, no findings
+configcli-board-set-flake	review-code	code	1	none	code-correctness	-	-	-	empty review range, no findings
+configcli-board-set-flake	review-code	code	1	none	code-scope	-	-	-	empty review range, no findings
+configcli-board-set-flake	review-code	code	1	none	code-tests	-	-	-	empty review range, no findings
+dotnet-clr-crash-cause	fix-code	code	1	X1	fix-affected-set,fix-consistency,fix-proposal	MEDIUM	yes	fixed	Result in short still states exception burst as crash mechanism
+dotnet-clr-crash-cause	fix-code	code	1	X2	fix-consistency,fix-proposal	MEDIUM	yes	fixed	grep -l recount does not produce the new before figure
+dotnet-clr-crash-cause	fix-code	code	1	X3	fix-consistency	LOW	yes	fixed	Reproduction claim that crash needs no concurrent tests is too broad
+dotnet-clr-crash-cause	fix-code	code	1	X4	fix-affected-set	LOW	yes	fixed	Commit bf54a3bdd missing from the changes table
+dotnet-clr-crash-cause	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+dotnet-clr-crash-cause	fix-code	code	1	note	-	-	-	-	review round 1 ran solo (no review lens files); only fix fan judged
+drift-judge-guard-asks	review-code	code	1	F1	code-scope	MEDIUM	yes	fixed	Judge ending non-Done records no window end, so resume misattributes later writes
+drift-judge-guard-asks	review-code	code	1	F2	code-correctness	LOW	yes	fixed	CheckedAt stamped after the scan, so a live chair's write reads as pre-check
+drift-judge-guard-asks	review-code	code	1	F3	code-affected-set	LOW	yes	fixed	Snapshot retake on resume keeps old window start and earlier guard halt
+drift-judge-guard-asks	review-code	code	1	none	code-tests	-	-	-	no findings
+drift-judge-guard-asks	fix-code	code	1	X1	fix-code-correctness	MEDIUM	yes	fixed	recordJudgeEnded errors on records mismatch, aborting pass instead of ending Stuck
+drift-judge-guard-asks	fix-code	code	1	X2	fix-code-correctness	LOW	no	rejected	Probe error after non-Done judge now fails the pass; left as consistent
+drift-judge-guard-asks	fix-code	code	1	X3	fix-consistency	LOW	yes	fixed	New doc.go line exceeds 120 characters
+drift-judge-guard-asks	fix-code	code	1	X4	fix-consistency	LOW	yes	fixed	CheckedAt comment omits the snapshot retake case
+drift-judge-guard-asks	fix-code	code	1	X5	fix-consistency	LOW	yes	fixed	runAgent doc omits the recorded EndedAt on non-Done outcome
+drift-judge-guard-asks	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+drift-judge-guard-asks	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+fabric-branch-and-handle	review-code	code	1	F1	code-correctness	MEDIUM	yes	fixed	Failed own records branch delete skips own code delete yet removal hands over
+fabric-branch-and-handle	review-code	code	1	F2	code-affected-set	MEDIUM	yes	fixed	removeFields envelope drops own_branch and own_branch_kept_reason
+fabric-branch-and-handle	review-code	code	1	F3	code-tests	MEDIUM	yes	fixed	No test drives engine read of other runs' landings in readParentAhead
+fabric-branch-and-handle	review-code	code	1	F4	code-tests	MEDIUM	yes	fixed	No test of failed own records tag ending removal
+fabric-branch-and-handle	review-code	code	1	F5	code-tests	MEDIUM	yes	fixed	No test of own code branch kept by unlanded-work gate
+fabric-branch-and-handle	review-code	code	1	F6	code-scope	MEDIUM	yes	carried	Run pusher reset path can still lose a landing between check and reset
+fabric-branch-and-handle	review-code	code	1	F7	-	MEDIUM	yes	fixed	Merge danger says two-way and fabric despite branch deletions on origin
+fabric-branch-and-handle	review-code	code	1	F8	code-scope	MEDIUM	yes	ruled-in	Measurement report lacks git process count before and after
+fabric-branch-and-handle	review-code	code	1	F9	code-scope	LOW	yes	fixed	Wrong claim that /usr/bin/time excludes git child processes
+fabric-branch-and-handle	review-code	code	1	F10	code-correctness	LOW	yes	fixed-differently	Own records tag after worktree removals leaves colleague records branch unreachable on failure
+fabric-branch-and-handle	review-code	code	1	F11	code-correctness	LOW	yes	ruled-in	Colleague branch knut/<slug> reads as the pair's own
+fabric-branch-and-handle	review-code	code	1	F12	code-affected-set	LOW	yes	fixed	PendingTeardownOf drops follow-up job's tagged tip
+fabric-branch-and-handle	review-code	code	1	F13	code-affected-set	LOW	yes	fixed	Remove docs omit own-branch deletion and new envelope keys
+fabric-branch-and-handle	review-code	code	1	R1	code-scope	LOW	no	rejected	Handle built although measurement did not show handle setup cost
+fabric-branch-and-handle	review-code	code	1	R2	code-correctness	NIT	no	rejected	RemovalResult names no own archive tag
+fabric-branch-and-handle	fix-code	code	1	X1	fix-code-correctness	MEDIUM	yes	fixed	No test catches removal of moved-head refusal in ResetParentToOrigin
+fabric-branch-and-handle	fix-code	code	1	X2	fix-code-correctness,fix-consistency,fix-proposal	LOW	yes	fixed	Equal tips list the same archive tag push twice in way forward
+fabric-branch-and-handle	fix-code	code	1	X3	fix-consistency	MEDIUM	yes	fixed	Description overstates when way forward pushes follow-up tag
+fabric-branch-and-handle	fix-code	code	1	X4	fix-affected-set,fix-consistency	LOW	yes	fixed	TeardownReport.Kept omits own-branch kept reasons
+fabric-branch-and-handle	fix-code	code	1	X5	fix-affected-set	LOW	yes	fixed	docs/overview.md remove text leaves out own-branch removal
+fabric-branch-and-handle	fix-code	code	1	X6	fix-proposal	LOW	yes	fixed	Docs say branch stood on is deleted locally alone, ignoring records branch
+fabric-branch-and-handle	fix-code	code	2	X1	fix-affected-set,fix-consistency	LOW	yes	fixed	Two sibling comments still state old another-slug condition
+fabric-branch-and-handle	fix-code	code	2	X2	fix-consistency	LOW	yes	fixed	Description states earlier CPU tables read no run as fact
+fabric-branch-and-handle	fix-code	code	2	X3	fix-code-correctness	LOW	yes	fixed	Reset lock record identity matches beam run's lock lookup
+fabric-branch-and-handle	fix-code	code	2	X4	fix-code-correctness,fix-proposal	LOW	no	rejected	Earlier-prefix pair beside leftover branch reads as checked out elsewhere
+fabric-runners-first	review-code	code	1	F1	code-scope	MEDIUM	yes	fixed	Add lock-dir restore records KindDirCreated where base recorded nothing
+fabric-runners-first	review-code	code	1	F2	code-tests	MEDIUM	yes	fixed	No test drives a branch delete to a gate refusal via exported verb
+fabric-runners-first	review-code	code	1	F3	code-correctness	LOW	yes	fixed-differently	Failed records prune ends removal before task-branch delete and hand-over
+fabric-runners-first	review-code	code	1	F4	code-correctness	LOW	yes	fixed	runWeftBranchResolve always consults origin, ignoring skip-git and skip-push
+fabric-runners-first	review-code	code	1	F5	code-scope	LOW	yes	fixed	Moved verbs keep Steps structs despite goal saying they lose them
+fabric-runners-first	review-code	code	1	F6	code-affected-set	LOW	yes	fixed-differently	doc.go claims all destructive runners in destroy.go; runPendingClear is elsewhere
+fabric-runners-first	review-code	code	1	F7	code-affected-set	LOW	yes	fixed	Destructive guard allowlist reason names moved os.Remove call site
+fabric-runners-first	review-code	code	1	F8	code-tests	NIT	yes	fixed	Narrow prune test duplicates case table in TestPruneEntries
+fabric-runners-first	review-code	code	1	F9	code-affected-set	NIT	yes	fixed	executor.go header misstates contents
+fabric-runners-first	fix-code	code	1	X1	fix-code-correctness,fix-consistency	MEDIUM	yes	fixed	Change description still says destruction gate test is unchanged
+fabric-runners-first	fix-code	code	1	X2	fix-consistency	LOW	yes	fixed	doc.go universal claim contradicted by runMoveRecordRemove in destroy.go
+fabric-runners-first	fix-code	code	1	X3	fix-proposal	LOW	yes	fixed	F3 fix skipped records removal after transient prune failure, reporting success
+fabric-runners-first	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+fabric-runners-first	fix-code	code	2	none	fix-affected-set	-	-	-	no findings
+fabric-runners-first	fix-code	code	2	none	fix-code-correctness	-	-	-	no findings
+fabric-runners-first	fix-code	code	2	none	fix-consistency	-	-	-	no findings
+fabric-runners-first	fix-code	code	2	none	fix-proposal	-	-	-	no findings
+farm-rerun-void-skips-build	review-code	code	1	F1	code-affected-set	LOW	yes	fixed	farmwire doc keeps old drain rule of another slot count
+farm-rerun-void-skips-build	review-code	code	1	F2	code-affected-set	LOW	yes	fixed	farmserve draining field doc keeps old drain rule
+farm-rerun-void-skips-build	review-code	code	1	F3	code-affected-set	LOW	yes	fixed	Overview and FarmSlotsKey docs say gate.farm.slots sets the offered count
+farm-rerun-void-skips-build	review-code	code	1	F4	-	LOW	yes	fixed	Blast radius farm omits gate build path
+farm-rerun-void-skips-build	review-code	code	1	none	code-correctness	-	-	-	no findings
+farm-rerun-void-skips-build	review-code	code	1	none	code-scope	-	-	-	no findings
+farm-rerun-void-skips-build	review-code	code	1	none	code-tests	-	-	-	no findings
+farm-rerun-void-skips-build	fix-code	code	1	X1	fix-affected-set,fix-consistency	LOW	yes	fixed	scheduler.go drainRefusal text still names another slot count
+farm-rerun-void-skips-build	fix-code	code	1	X2	fix-consistency	LOW	yes	fixed	template.yaml slots comment says running server keeps its count
+farm-rerun-void-skips-build	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+farm-rerun-void-skips-build	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+farm-test-apt-lock-denied	review-code	code	1	F1	code-correctness	LOW	yes	fixed-differently	No-package-tool branch skips git/tmux floor refusal, reporting ready
+farm-test-apt-lock-denied	review-code	code	1	none	code-affected-set	-	-	-	no findings
+farm-test-apt-lock-denied	review-code	code	1	none	code-scope	-	-	-	no findings
+farm-test-apt-lock-denied	review-code	code	1	none	code-tests	-	-	-	no findings
+farm-test-apt-lock-denied	fix-code	code	1	X1	fix-code-correctness,fix-proposal	MEDIUM	yes	fixed	Floor refusal reads cached tool lines, outlasting a git or tmux upgrade
+farm-test-apt-lock-denied	fix-code	code	1	X2	fix-consistency	LOW	yes	fixed	toolBelowFloor doc comment misdescribes its failure argument
+farm-test-apt-lock-denied	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+flake-shuttle-concurrent-sends	review-code	code	1	F1	code-correctness	LOW	yes	fixed-differently	Unbounded wait on noticeSent deadlocks test instead of failing on regression
+flake-shuttle-concurrent-sends	review-code	code	1	none	code-affected-set	-	-	-	no findings
+flake-shuttle-concurrent-sends	review-code	code	1	none	code-scope	-	-	-	no findings
+flake-shuttle-concurrent-sends	review-code	code	1	none	code-tests	-	-	-	no findings
+flake-shuttle-concurrent-sends	fix-code	code	1	X1	fix-proposal	LOW	yes	fixed	Timeout message and comment name a single cause for any non-returning notice Send
+flake-shuttle-concurrent-sends	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+flake-shuttle-concurrent-sends	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+flake-shuttle-concurrent-sends	fix-code	code	1	none	fix-consistency	-	-	-	no findings
+full-autonomy-real-rules	review-discussion	discussion	1	F1	bound-breaker,existing-paths,walkthrough	MEDIUM	yes	fixed	D5 states a typed landing-halt kind landingshed lacks; no durable carrier named
+full-autonomy-real-rules	review-discussion	discussion	1	F2	bound-breaker,existing-paths	MEDIUM	yes	fixed	D5 budget-only re-run overrides landingshed's documented no-rerun rule unaddressed
+full-autonomy-real-rules	review-discussion	discussion	1	F3	bound-breaker,existing-paths,interactions,walkthrough	MEDIUM	yes	fixed	Batched event can be lost: owed line cleared before event append succeeds
+full-autonomy-real-rules	review-discussion	discussion	1	F4	bound-breaker	MEDIUM	yes	fixed-differently	Late-commit window of one interval has no stated basis for cross-machine lag
+full-autonomy-real-rules	review-discussion	discussion	1	F5	bound-breaker,interactions,walkthrough	MEDIUM	yes	fixed-differently	Flush slug scope drops triage outcome events with empty or removed slug
+full-autonomy-real-rules	review-discussion	discussion	1	F6	interactions,walkthrough	MEDIUM	yes	fixed-differently	D4 names no actor for the granted round's circling continue
+full-autonomy-real-rules	review-discussion	discussion	1	F7	walkthrough	MEDIUM	yes	fixed-differently	Digest cannot tell wake from batched line from class field
+full-autonomy-real-rules	review-discussion	discussion	1	F8	bound-breaker	MEDIUM	yes	fixed	D9 guard bound partly unstated: Decision-for notes, task fields, strand name
+full-autonomy-real-rules	review-discussion	discussion	1	F9	-	MEDIUM	yes	fixed	D3 closes segment on ruling whose premise awaits outside action
+full-autonomy-real-rules	review-discussion	discussion	1	F10	-	MEDIUM	yes	deferred	Parent questions: triage agent scope and departures from entry rules 3 and 4
+full-autonomy-real-rules	review-discussion	discussion	1	F11	bound-breaker	LOW	yes	fixed	D4 leaves Harden-Bouncer segment's hard-cap reader unstated
+full-autonomy-real-rules	review-discussion	discussion	1	F12	-	LOW	yes	fixed	D9 seating table gives release order to orch though triage agent releases
+full-autonomy-real-rules	review-discussion	discussion	1	F13	-	LOW	yes	fixed	Several acceptance criteria name no test tier
+full-autonomy-real-rules	fix-discussion	discussion	1	X1	fix-claims	MEDIUM	yes	fixed	Dobby event seam returns no append outcome; D1 rule needs seam change
+full-autonomy-real-rules	fix-discussion	discussion	1	X2	fix-consistency	LOW	yes	fixed	Acceptance bullet still says three hand-on cases; D3 lists four
+full-autonomy-real-rules	fix-discussion	discussion	1	X3	fix-consistency,fix-way-forward	MEDIUM	yes	fixed	D4 in-scope criterion unreachable by driver-rule test; no arbiter criterion
+full-autonomy-real-rules	fix-discussion	discussion	1	X4	fix-consistency	LOW	yes	fixed	Tolerant-records constraint names class but not new beam field
+full-autonomy-real-rules	fix-discussion	discussion	1	X5	fix-consistency	LOW	yes	fixed	Owner halt has two names in D5
+full-autonomy-real-rules	fix-discussion	discussion	1	X6	fix-proposal	MEDIUM	yes	fixed	D5 halt list includes owner halt and omits LandingStopPrefix halts
+full-autonomy-real-rules	fix-discussion	discussion	1	X7	fix-proposal	MEDIUM	yes	fixed	Flush mark rule re-reports events that already woke the orch
+full-autonomy-real-rules	fix-discussion	discussion	1	X8	fix-proposal	LOW	yes	fixed	Guard omits status, depends_on and discussed fields
+full-autonomy-real-rules	fix-discussion	discussion	1	X9	fix-proposal	LOW	yes	fixed	Digest miscounts batched events at span edge
+full-autonomy-real-rules	fix-discussion	discussion	1	X10	fix-way-forward	LOW	yes	fixed	Guard does not say admitted darn task is created released
+full-autonomy-real-rules	review-discussion	discussion	2	F14	interactions	BLOCKING	yes	fixed-differently	Record still prescribes triage agent parent removed; Open risks ask answered questions
+full-autonomy-real-rules	review-discussion	discussion	2	F15	existing-paths	BLOCKING	yes	fixed	D4 grant keyed on hard-cap cause; Bouncer escalates budget at the cap
+full-autonomy-real-rules	review-discussion	discussion	2	F16	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed-differently	Batched events stranded when run level and flushing dobby level differ
+full-autonomy-real-rules	review-discussion	discussion	2	F17	walkthrough	BLOCKING	yes	fixed	D3 continue re-runs round instead of closing no-fixer-work ruling
+full-autonomy-real-rules	review-discussion	discussion	2	R1	interactions	MEDIUM	no	rejected	Arbiter closing verbs read orch rows at full, not lym
+full-autonomy-real-rules	review-discussion	discussion	2	R2	interactions	LOW	no	rejected	Driver-rule bullet still names circling continue at old cap
+full-autonomy-real-rules	review-discussion	discussion	2	R3	bound-breaker,existing-paths,walkthrough	BLOCKING	no	rejected	Restart between append and clear double-reports landing
+full-autonomy-real-rules	review-discussion	discussion	2	R4	bound-breaker	BLOCKING	no	rejected	Reported-once guarantee breaks on crash before mark and on fresh machine
+full-autonomy-real-rules	review-discussion	discussion	2	R5	bound-breaker	MEDIUM	no	rejected	Ended-without-landing line's class unstated
+full-autonomy-real-rules	review-discussion	discussion	2	R6	existing-paths	MEDIUM	no	rejected	Halt kind persisted beside status only; loop envelope and goto reset
+full-autonomy-real-rules	review-discussion	discussion	2	R7	bound-breaker,existing-paths,walkthrough	MEDIUM	no	rejected	D5 re-run wording fits Finalize only, not Parent-Align
+full-autonomy-real-rules	review-discussion	discussion	2	R8	bound-breaker	LOW	no	rejected	Rationale's transience claim unpinned for immediate re-run
+full-autonomy-real-rules	review-discussion	discussion	2	R9	bound-breaker,existing-paths,walkthrough	MEDIUM	no	rejected	D8 reads halt_chase_min from finished run's gone worktree
+full-autonomy-real-rules	fix-discussion	discussion	2	none	fix-claims	-	-	-	-
+full-autonomy-real-rules	fix-discussion	discussion	2	X1	fix-proposal	BLOCKING	yes	fixed	Granted continue at budget escalation hits arbiter's spent-continue closure
+full-autonomy-real-rules	fix-discussion	discussion	2	X2	fix-proposal,fix-way-forward	MEDIUM	yes	fixed	Awaits-operator mark written before grant, listed as grant reader
+full-autonomy-real-rules	fix-discussion	discussion	2	X3	fix-consistency,fix-proposal	MEDIUM	yes	fixed	Operator's added entry on skip flag and triage note types not in body
+full-autonomy-real-rules	twill-discussion	discussion	1	X1	bound-breaker,existing-paths,interactions,walkthrough	-	yes	fixed	D4 continue refused at hard cap; grant raises effective cap
+full-autonomy-real-rules	twill-discussion	discussion	1	X2	bound-breaker,interactions,walkthrough	-	yes	fixed	Batched hand-back or chase goes severe before flush
+full-autonomy-real-rules	twill-discussion	discussion	1	X3	interactions	-	yes	fixed	List-valued setting cell gives no single verdict
+full-autonomy-real-rules	twill-discussion	discussion	1	X4	interactions,walkthrough	-	yes	fixed	No closing verb for fixer-work ruling at hard cap
+full-autonomy-real-rules	twill-discussion	discussion	1	X5	bound-breaker,interactions	-	yes	fixed	Triage fallback has no orch seat
+full-autonomy-real-rules	twill-discussion	discussion	1	X6	interactions	-	yes	fixed	Run notices record no hub event today
+full-autonomy-real-rules	twill-discussion	discussion	1	X7	interactions	-	yes	fixed	Triage line has no class
+full-autonomy-real-rules	twill-discussion	discussion	1	X8	interactions	-	yes	fixed	Triage agent could turn a decision note into a task
+full-autonomy-real-rules	twill-discussion	discussion	1	X9	interactions,leanness	-	yes	fixed	run_settings for per-worktree flush keys
+full-autonomy-real-rules	twill-discussion	discussion	1	X10	bound-breaker,interactions	-	yes	fixed	Note slugs collide across rounds
+full-autonomy-real-rules	twill-discussion	discussion	1	X11	bound-breaker,existing-paths,walkthrough	-	yes	fixed	D5 has no structured cause and no caller ahead of class bound
+full-autonomy-real-rules	twill-discussion	discussion	1	X12	bound-breaker	-	yes	fixed	D5 once-per-visit bound lost on restart
+full-autonomy-real-rules	twill-discussion	discussion	1	X13	existing-paths	-	yes	fixed	Landing notice key and owed line
+full-autonomy-real-rules	twill-discussion	discussion	1	X14	bound-breaker,existing-paths	-	yes	fixed	Board admission claim backwards; new guard keyed on triage record
+full-autonomy-real-rules	twill-discussion	discussion	1	X15	existing-paths	-	yes	fixed	Dobby restart could start a second triage agent
+full-autonomy-real-rules	twill-discussion	discussion	1	X16	walkthrough	-	yes	fixed	Flush cannot scope events to its worktree
+full-autonomy-real-rules	twill-discussion	discussion	1	X17	walkthrough	-	yes	fixed	Mixed-level triage batches
+full-autonomy-real-rules	twill-discussion	discussion	1	X18	bound-breaker	-	yes	fixed	Time-only mark skips a late-committed event
+full-autonomy-real-rules	twill-discussion	discussion	1	X19	existing-paths	-	no	rejected	Arbiter notes pass board guard; third-halt class fires; no change needed
+full-autonomy-real-rules	twill-discussion	discussion	1	X20	board-scope	-	yes	fixed	Frame and D9 rest on creel mail; raised as parent question
+full-autonomy-real-rules	twill-discussion	discussion	1	X21	board-scope	-	yes	fixed	Departures from rules 3 and 4 not under Open risks
+full-autonomy-real-rules	twill-discussion	discussion	1	X22	leanness	-	yes	fixed	Goal evidence list
+full-autonomy-real-rules	twill-discussion	discussion	1	X23	leanness	-	yes	fixed	Notes for the plan writer repeat relevant.md
+full-autonomy-real-rules	twill-discussion	discussion	1	X24	leanness	-	yes	fixed	Scope In mirrors the decisions
+full-autonomy-real-rules	twill-discussion	discussion	1	X25	leanness	-	yes	fixed	Constraints restate decisions
+full-autonomy-real-rules	twill-discussion	discussion	1	X26	leanness	-	yes	fixed	Auto-mode assumptions restate values
+full-autonomy-real-rules	twill-discussion	discussion	1	X27	leanness	-	yes	fixed	D3 forward reference to D9
+full-autonomy-real-rules	twill-discussion	discussion	1	X28	leanness	-	no	rejected	D9's two orch rows bound the triage agent and arbiter
+full-autonomy-real-rules	twill-discussion	discussion	1	X29	leanness	-	no	rejected	Triage outcomes reach orch only at flush; D1's stated default
+full-triage-agent	review-discussion	discussion	1	F1	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	One-write create and release cannot release; board drafts null-status task
+full-triage-agent	review-discussion	discussion	1	F2	bound-breaker	BLOCKING	yes	fixed	Outsider text passes through a removed note in a merge
+full-triage-agent	review-discussion	discussion	1	F3	bound-breaker	MEDIUM	yes	fixed	Allow-list refuses fields an ordinary bundle changes
+full-triage-agent	review-discussion	discussion	1	F4	bound-breaker,existing-paths,walkthrough	MEDIUM	yes	fixed	Settle batching reads a run level the triage settle lacks
+full-triage-agent	review-discussion	discussion	1	F5	existing-paths,walkthrough	MEDIUM	yes	fixed	Cleared skip after escalate leaves note held forever
+full-triage-agent	review-discussion	discussion	1	F6	-	MEDIUM	yes	ruled-in	Who sets depends_on and releases is the parent's call
+full-triage-agent	review-discussion	discussion	1	F7	existing-paths	LOW	yes	fixed	Orch sweep ignores triage_skip
+full-triage-agent	review-discussion	discussion	1	F8	bound-breaker	LOW	yes	fixed	Orch sweep is a second taker of due notes
+full-triage-agent	review-discussion	discussion	1	F9	-	LOW	yes	fixed	100k launch cap assumption cites no source
+full-triage-agent	review-discussion	discussion	2	F10	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	Board cannot tell null-status release from left-draft on a note made task
+full-triage-agent	review-discussion	discussion	2	F11	interactions	BLOCKING	yes	fixed	Decision text not aligned with arbiter's added entry
+full-triage-agent	review-discussion	discussion	2	F12	interactions	BLOCKING	yes	ruled-in	Two added entries settle the release in opposite ways
+full-triage-agent	review-discussion	discussion	2	F13	bound-breaker,existing-paths,interactions,walkthrough	LOW	yes	fixed	D6 names Triage.Level, the dobby's level, as the line's level
+full-triage-agent	review-discussion	discussion	2	F14	bound-breaker,existing-paths,interactions,walkthrough	LOW	yes	fixed	Skip cleared during flight leaves note held for good
+full-triage-agent	review-discussion	discussion	2	R1	bound-breaker,existing-paths,interactions	LOW	no	rejected	Kept note gaining triage_skip after listing makes create write refused
+full-triage-agent	fix-discussion	discussion	1	X1	fix-claims,fix-consistency,fix-proposal	MEDIUM	yes	fixed	D1 Bound says guard always refuses later write; only holds when orch writes first
+full-triage-agent	fix-discussion	discussion	1	X2	fix-claims	LOW	yes	fixed	carriedIssues cited in store.go but defined in merge.go
+full-triage-agent	fix-discussion	discussion	1	X3	fix-consistency	MEDIUM	yes	fixed	Released stamp a release sets was not allowed in D5 create write
+full-triage-agent	fix-discussion	discussion	1	X4	fix-consistency	LOW	yes	fixed	Scope Out line on orch sweep stale against D7
+full-triage-agent	fix-discussion	discussion	1	X5	fix-consistency	LOW	yes	fixed	Refused list entry outside listing omits order rewrite exception
+full-triage-agent	fix-discussion	discussion	1	X6	fix-way-forward	MEDIUM	yes	fixed	D4 escalate-on-refusal clashes with gone and outsider ways forward
+full-triage-agent	fix-discussion	discussion	1	X7	fix-way-forward	LOW	yes	fixed	D4 never has the agent clear priority
+full-triage-agent	fix-discussion	discussion	1	X8	fix-way-forward	LOW	yes	fixed	Acceptance row may not exercise the order allowance
+full-triage-agent	fix-discussion	discussion	2	X1	fix-consistency	LOW	yes	fixed	D1 Bound still describes agent's live-project drafts as before
+full-triage-agent	fix-discussion	discussion	2	X2	fix-consistency	LOW	yes	fixed	D4 escalation phrase beyond depends_on names a call agent no longer makes
+full-triage-agent	fix-discussion	discussion	2	X3	fix-way-forward	LOW	yes	fixed	Live-project release refusal had no way forward of its own
+full-triage-agent	fix-discussion	discussion	2	none	fix-claims	-	-	-	-
+full-triage-agent	fix-discussion	discussion	2	none	fix-proposal	-	-	-	-
+full-triage-agent	fix-discussion	discussion	3	X1	fix-claims,fix-consistency,fix-proposal	LOW	yes	fixed	Acceptance refused-list item names a non-release as a release
+full-triage-agent	fix-discussion	discussion	3	X2	fix-consistency	LOW	yes	fixed	D1 Bound still says orch passes over a released one
+full-triage-agent	fix-discussion	discussion	3	none	fix-way-forward	-	-	-	-
+full-triage-agent	twill-discussion	discussion	1	X1	interactions,walkthrough	BLOCKING	yes	fixed	Guard refused merge edit of kept note; promote lacked profile
+full-triage-agent	twill-discussion	discussion	1	X2	bound-breaker	BLOCKING	yes	fixed	Agent could release a draft the orch made
+full-triage-agent	twill-discussion	discussion	1	X3	bound-breaker	MEDIUM	yes	fixed	Net change cannot tell a merge from a bare remove
+full-triage-agent	twill-discussion	discussion	1	X4	walkthrough	MEDIUM	yes	fixed	Clearing a project then releasing passed the bound
+full-triage-agent	twill-discussion	discussion	1	X5	interactions	MEDIUM	yes	fixed	Notes marked seen at start lost after bounded hand-on retries
+full-triage-agent	twill-discussion	discussion	1	X6	bound-breaker,existing-paths,walkthrough	MEDIUM	yes	fixed	A held line cleared LineOwed
+full-triage-agent	twill-discussion	discussion	1	X7	existing-paths	MEDIUM	yes	fixed	PATTERN-engine-parity not named for the new role
+full-triage-agent	twill-discussion	discussion	1	X8	board-scope	MEDIUM	yes	fixed	Orch keeps depends_on versus agent setting it; put to parent
+full-triage-agent	twill-discussion	discussion	1	X9	board-scope	LOW	no	rejected	Fitted model may mean per note type
+full-triage-agent	twill-discussion	discussion	1	X10	interactions,walkthrough	LOW	yes	fixed	Hand-on re-listed skipped notes
+full-triage-agent	twill-discussion	discussion	1	X11	interactions,leanness	LOW	yes	fixed	Settle prefix too close to dobby triage prefix
+full-triage-agent	twill-discussion	discussion	1	X12	bound-breaker	LOW	yes	fixed	Hand-on line hides what the agent already did
+full-triage-agent	twill-discussion	discussion	1	X13	bound-breaker	LOW	yes	fixed	Skip could overwrite an operator's reason
+full-triage-agent	twill-discussion	discussion	1	X14	bound-breaker	LOW	yes	fixed	A note parked after listing could be promoted
+full-triage-agent	twill-discussion	discussion	1	X15	existing-paths	LOW	yes	fixed	Conclusion inside triage step stalls during adopt hold
+full-triage-agent	twill-discussion	discussion	1	X16	existing-paths	LOW	yes	fixed	Clearing a skip brings a note back late
+full-triage-agent	twill-discussion	discussion	1	X17	existing-paths	LOW	yes	fixed	No triage event at the start
+full-triage-agent	twill-discussion	discussion	1	X18	leanness	MEDIUM	yes	fixed	Notes for the plan writer duplicated relevant.md and D3
+full-triage-agent	twill-discussion	discussion	1	X19	leanness	MEDIUM	yes	fixed	Open risk restated D5's bound
+full-triage-agent	twill-discussion	discussion	1	X20	leanness	LOW	yes	fixed	D2 rejected-alternative sentence
+full-triage-agent	twill-discussion	discussion	1	X21	leanness	LOW	yes	fixed	Auto-mode bullets restating D2, D4, D5
+full-triage-agent	twill-discussion	discussion	1	X22	leanness	LOW	yes	fixed	Generic PATTERN bullets in Constraints
+full-triage-agent	twill-discussion	discussion	1	X23	leanness	LOW	no	rejected	Scope In list restates the decisions
+gate-tier-local-only	review-code	code	1	F1	code-scope	MEDIUM	yes	deferred	Hub farm:false on tier0 and tier1 built by no change; left to parent
+gate-tier-local-only	review-code	code	1	none	code-affected-set	-	-	-	no findings
+gate-tier-local-only	review-code	code	1	none	code-correctness	-	-	-	no findings
+gate-tier-local-only	review-code	code	1	none	code-tests	-	-	-	no findings
+gocache-trim-auto	review-code	code	1	F1	code-correctness	MEDIUM	yes	fixed	Re-exec cuts a build cache trim in flight after its start is recorded
+gocache-trim-auto	review-code	code	1	F2	code-correctness	LOW	yes	fixed	Locate failure reported as a trim of an empty path
+gocache-trim-auto	review-code	code	1	F3	code-correctness	LOW	yes	fixed	Docs say trim runs every tick, but early error returns skip it
+gocache-trim-auto	review-code	code	1	F4	code-affected-set	LOW	yes	fixed	Overview omits the prime dobby's new build cache trim duty
+gocache-trim-auto	review-code	code	1	F5	code-scope	LOW	yes	ruled-in	Beam landings never mark a trim due; only prime landings count
+gocache-trim-auto	review-code	code	1	F6	-	LOW	yes	fixed	Blast radius dobby understates; trim can break gate builds
+gocache-trim-auto	review-code	code	1	none	code-tests	-	-	-	no findings
+gocache-trim-auto	fix-code	code	1	X1	fix-affected-set	LOW	no	rejected	doc.go:208 twin sentence says only a teardown holds the binary check
+gocache-trim-auto	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+gocache-trim-auto	fix-code	code	1	none	fix-consistency	-	-	-	no findings
+gocache-trim-auto	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+gocache-trim-auto	fix-code	code	2	X1	fix-affected-set	LOW	yes	fixed	No test reaches MachineLandings' any-parent read
+gocache-trim-auto	fix-code	code	2	X2	fix-code-correctness,fix-proposal	LOW	no	rejected	Run dropping out of one read returns as fresh landing, marking trim early
+gocache-trim-auto	fix-code	code	2	X3	fix-proposal	LOW	no	rejected	Record baselined before SeenLandings existed marks one extra trim
+gocache-trim-auto	fix-code	code	2	X4	fix-consistency	LOW	yes	fixed	battencli cli.go reads comment omits new MachineLandings
+implementer-batch-progress	review-code	code	1	F1	code-correctness,code-scope	LOW	yes	fixed	Weaver batch waiting on parent never shows 'asks the parent'; status not written
+implementer-batch-progress	review-code	code	1	F2	code-affected-set	LOW	yes	fixed	Overview pane doc paragraph omits the batch lines
+implementer-batch-progress	review-code	code	1	F3	code-affected-set	LOW	yes	fixed	lym beam status help omits the batch lines
+implementer-batch-progress	review-code	code	1	none	code-tests	-	-	-	no findings
+implementer-batch-progress	fix-code	code	1	X1	fix-affected-set	LOW	yes	fixed	docs/overview.md:898 dobby summary line still omits batch lines
+implementer-batch-progress	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+implementer-batch-progress	fix-code	code	1	none	fix-consistency	-	-	-	no findings
+implementer-batch-progress	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+intake-under-full-autonomy	review-discussion	discussion	1	F1	bound-breaker,interactions,walkthrough	BLOCKING	yes	fixed	outsider mark judged per named issue, so mixed listing writes unmarked outsider text
+intake-under-full-autonomy	review-discussion	discussion	1	F2	-	BLOCKING	yes	fixed	config events from configengine form import cycle with fabricengine
+intake-under-full-autonomy	review-discussion	discussion	1	F3	-	BLOCKING	yes	fixed	tier1 test of its own for one refusal
+intake-under-full-autonomy	review-discussion	discussion	1	F4	bound-breaker,interactions,walkthrough	MEDIUM	yes	fixed-differently	held set misses bug notes filed while full was off
+intake-under-full-autonomy	review-discussion	discussion	1	F5	bound-breaker	MEDIUM	yes	fixed	label-only upsert can add bug label to any note
+intake-under-full-autonomy	review-discussion	discussion	1	F6	bound-breaker	MEDIUM	yes	fixed	orch never checks sender of a dobby triage line
+intake-under-full-autonomy	review-discussion	discussion	1	F7	bound-breaker	MEDIUM	yes	fixed	board lock has no timeout and D5 reads GitHub under it
+intake-under-full-autonomy	review-discussion	discussion	1	F8	bound-breaker,interactions	MEDIUM	yes	fixed-differently	no site writes the replay-loss event
+intake-under-full-autonomy	review-discussion	discussion	1	F9	existing-paths	MEDIUM	yes	fixed	uncommitted event line blocks pulled board writes
+intake-under-full-autonomy	review-discussion	discussion	1	F10	walkthrough	MEDIUM	yes	fixed	intake record holds no strand name for D5 guard
+intake-under-full-autonomy	review-discussion	discussion	1	F11	walkthrough	MEDIUM	yes	fixed-differently	refused fold's way forward is a message the agent may not send
+intake-under-full-autonomy	review-discussion	discussion	1	F12	existing-paths,walkthrough	LOW	yes	fixed	D9 does not say which status writes are events
+intake-under-full-autonomy	review-discussion	discussion	1	F13	bound-breaker,interactions,walkthrough	LOW	yes	fixed	empty seen set and absent seen set not told apart
+intake-under-full-autonomy	review-discussion	discussion	1	F14	interactions	LOW	yes	fixed	note marked after orch's read is still promoted
+intake-under-full-autonomy	review-discussion	discussion	1	F15	interactions	NIT	yes	fixed	D9 criterion asks for an entry on a config event
+intake-under-full-autonomy	review-discussion	discussion	1	F16	-	NIT	yes	fixed	role-autonomy.md still says orch files no task
+intake-under-full-autonomy	review-discussion	discussion	1	R1	bound-breaker	LOW	no	rejected	rolled-back board write leaves an event line
+intake-under-full-autonomy	review-discussion	discussion	2	F17	bound-breaker	BLOCKING	yes	fixed-differently	outsider mark fails open when verdict write into intake record fails
+intake-under-full-autonomy	review-discussion	discussion	2	F18	bound-breaker,interactions,walkthrough	MEDIUM	yes	fixed-differently	bug notes under a full beam or filed while dobby down escape held set
+intake-under-full-autonomy	review-discussion	discussion	2	F19	bound-breaker,existing-paths,walkthrough	MEDIUM	yes	fixed-differently	loss events miss the board pusher's replay and dobby's pull
+intake-under-full-autonomy	review-discussion	discussion	2	F20	bound-breaker,existing-paths,walkthrough	MEDIUM	yes	fixed	event lines stay dirty past lock hold; no fabric verb commits scoped path
+intake-under-full-autonomy	review-discussion	discussion	2	R1	interactions,walkthrough	MEDIUM	no	rejected	dobby starts agent for open issue the board already records
+intake-under-full-autonomy	review-discussion	discussion	2	R2	interactions	LOW	no	rejected	D1 never-carried verdict sentence conflicts with D5 record verdicts
+intake-under-full-autonomy	review-discussion	discussion	2	R3	interactions	LOW	no	rejected	no event for lym board intake start
+intake-under-full-autonomy	review-discussion	discussion	2	R4	interactions	LOW	no	rejected	no lock order between intake record and board lock
+intake-under-full-autonomy	review-discussion	discussion	2	R5	interactions	LOW	no	rejected	intake record stores no deadline for dobby conclusion
+intake-under-full-autonomy	review-discussion	discussion	2	R6	existing-paths	LOW	no	rejected	config event appended inside hub-wide commit closure waits on own lock
+intake-under-full-autonomy	review-discussion	discussion	2	R7	existing-paths	LOW	no	rejected	rolled-back board write leaves an event line
+intake-under-full-autonomy	review-discussion	discussion	2	R8	bound-breaker	LOW	no	rejected	creel program stamp wider than D7 bound states
+intake-under-full-autonomy	fix-discussion	discussion	1	X1	fix-claims,fix-proposal,fix-way-forward	MEDIUM	yes	fixed	replay-loss event has no appender for pulls outside boardengine
+intake-under-full-autonomy	fix-discussion	discussion	1	X2	fix-claims,fix-proposal	LOW	yes	fixed	owner claims and machine registration neither evented nor excluded
+intake-under-full-autonomy	fix-discussion	discussion	1	X3	fix-consistency	LOW	yes	fixed	D7 review criterion misses class 2 role-autonomy change
+intake-under-full-autonomy	fix-discussion	discussion	1	X4	fix-consistency	LOW	yes	fixed	question ledger lacks 5-second wait and hold rules
+intake-under-full-autonomy	fix-discussion	discussion	1	X5	fix-consistency	LOW	yes	fixed	D12 task glossary line lacks sender restriction
+intake-under-full-autonomy	fix-discussion	discussion	1	X6	fix-proposal	MEDIUM	yes	fixed	transition hold reads only prime's level, not per-note chain
+intake-under-full-autonomy	fix-discussion	discussion	1	X7	fix-proposal	LOW	yes	fixed	failed scoped commit of an event line unspecified
+intake-under-full-autonomy	fix-discussion	discussion	1	X8	fix-way-forward	MEDIUM	yes	fixed	refused fold's new-note way forward leaves issue open and relisted
+intake-under-full-autonomy	fix-discussion	discussion	2	X1	fix-claims	MEDIUM	yes	fixed	never-come-due claim false for beam switched to full while dobby down
+intake-under-full-autonomy	fix-discussion	discussion	2	X2	fix-claims	LOW	yes	fixed	owner writes' push narrower than pushOwnerCommit
+intake-under-full-autonomy	fix-discussion	discussion	2	X3	fix-consistency	LOW	yes	fixed	Scope omits new fabric verb and push return changes
+intake-under-full-autonomy	fix-discussion	discussion	2	X4	fix-proposal	MEDIUM	yes	fixed	full-since rule holds unlisted notes filed before a short dip
+intake-under-full-autonomy	fix-discussion	discussion	2	X5	fix-proposal	LOW	yes	fixed	D8 commit-in-hold ignores git-off board
+intake-under-full-autonomy	fix-discussion	discussion	2	X6	fix-way-forward	MEDIUM	yes	fixed	retry way forward never progresses for strand outliving its record
+intake-under-full-autonomy	fix-discussion	discussion	2	X7	fix-way-forward	LOW	yes	fixed	intake list full acceptance row sits in wrong test package
+intake-under-full-autonomy	fix-discussion	discussion	3	X1	fix-claims,fix-proposal	LOW	yes	fixed	pullBoltForCatchUp is not the dobby's alone
+intake-under-full-autonomy	fix-discussion	discussion	3	X2	fix-consistency	LOW	yes	fixed	Scope says push verbs return losses while D9 leaves carrier open
+intake-under-full-autonomy	fix-discussion	discussion	3	X3	fix-consistency	LOW	yes	fixed	support log lacks round 3 line and gap bound ledger entry
+intake-under-full-autonomy	fix-discussion	discussion	3	X4	fix-proposal	MEDIUM	yes	fixed	slow tick under full permanently holds notes filed meanwhile
+intake-under-full-autonomy	fix-discussion	discussion	3	X5	fix-way-forward	MEDIUM	yes	fixed	failed push leaves event lines with no step to push them
+intake-under-full-autonomy	fix-discussion	discussion	3	X6	fix-way-forward	LOW	yes	fixed	closing sentence leaves boardengine's own pulls log-only
+intake-under-full-autonomy	twill-discussion	discussion	1	X1	bound-breaker,existing-paths,interactions,walkthrough	-	yes	fixed	board write section appending under held lock deadlocks
+intake-under-full-autonomy	twill-discussion	discussion	1	X2	bound-breaker,interactions,walkthrough	-	yes	fixed	held notes come due, turning backlog into tasks
+intake-under-full-autonomy	twill-discussion	discussion	1	X3	bound-breaker	-	yes	fixed	trust fixed at listing while comments arrive later
+intake-under-full-autonomy	twill-discussion	discussion	1	X4	interactions	-	yes	fixed	intake strand outliving its record writes unguarded
+intake-under-full-autonomy	twill-discussion	discussion	1	X5	interactions	-	yes	fixed	orch acting on a line after a note was marked
+intake-under-full-autonomy	twill-discussion	discussion	1	X6	interactions,walkthrough	-	yes	fixed	two notices for one intake
+intake-under-full-autonomy	twill-discussion	discussion	1	X7	bound-breaker,interactions	-	yes	fixed	two events per intake import
+intake-under-full-autonomy	twill-discussion	discussion	1	X8	interactions,walkthrough	-	yes	fixed	level the orch settles a triage line under; beam-only full
+intake-under-full-autonomy	twill-discussion	discussion	1	X9	bound-breaker,existing-paths	-	yes	fixed	replayer needed on every Bolt commit and version skew
+intake-under-full-autonomy	twill-discussion	discussion	1	X10	existing-paths	-	yes	fixed	outsider_text lost on replay or cleared by upsert
+intake-under-full-autonomy	twill-discussion	discussion	1	X11	existing-paths	-	yes	fixed	board change lost on replay still shows as done
+intake-under-full-autonomy	twill-discussion	discussion	1	X12	existing-paths	-	yes	fixed	lym config editor bypasses configengine.Set
+intake-under-full-autonomy	twill-discussion	discussion	1	X13	existing-paths	-	yes	fixed	program-made config writes mislabelled
+intake-under-full-autonomy	twill-discussion	discussion	1	X14	existing-paths	-	yes	fixed	seen set lost on owner-machine move
+intake-under-full-autonomy	twill-discussion	discussion	1	X15	bound-breaker	-	yes	fixed	halts evented on every probe tick
+intake-under-full-autonomy	twill-discussion	discussion	1	X16	bound-breaker	-	yes	fixed	local appends out of time order
+intake-under-full-autonomy	twill-discussion	discussion	1	X17	bound-breaker	-	no	rejected	two intake agents across an owner move
+intake-under-full-autonomy	twill-discussion	discussion	1	X18	bound-breaker	-	yes	fixed	collaborators editing a trusted issue
+intake-under-full-autonomy	twill-discussion	discussion	1	X19	walkthrough	-	yes	fixed	Slack posts carry no entry
+intake-under-full-autonomy	twill-discussion	discussion	1	X20	walkthrough	-	yes	fixed	note with two module labels in two groups
+intake-under-full-autonomy	twill-discussion	discussion	1	X21	board-scope	-	yes	fixed	triage tasks outside fix-wave
+intake-under-full-autonomy	twill-discussion	discussion	1	X22	board-scope	-	no	rejected	orch releasing tasks itself is the parent's call
+intake-under-full-autonomy	twill-discussion	discussion	1	X23	board-scope	-	no	rejected	darn solid for bundles
+intake-under-full-autonomy	twill-discussion	discussion	1	X24	board-scope	-	no	rejected	board-policy edit beside heddle note
+intake-under-full-autonomy	twill-discussion	discussion	1	X25	leanness	-	yes	fixed	PATTERN restatements and repeated facts in Constraints
+intake-under-full-autonomy	twill-discussion	discussion	1	X26	leanness	-	yes	fixed	Auto-mode assumptions restate picks
+intake-under-full-autonomy	twill-discussion	discussion	1	X27	leanness	-	yes	fixed	Open risks entry repeats D7's bound
+intake-under-full-autonomy	twill-discussion	discussion	1	X28	leanness	-	yes	fixed	code-read list in Notes for the plan writer
+intake-under-full-autonomy	twill-discussion	discussion	1	X29	leanness	-	yes	fixed	D7 repeats D6's level rule
+intake-under-full-autonomy	twill-discussion	discussion	1	X30	leanness	-	yes	fixed	D9 rationale repeats row-status exclusion
+intake-under-full-autonomy	twill-discussion	discussion	1	X31	leanness	-	yes	fixed	note left by triage named with no verb to write it
+keep-landed-run-records	review-code	code	1	F1	code-affected-set	LOW	yes	fixed	Kept directory missing from preflight runStateExemptRels worktree-clean exempt list
+keep-landed-run-records	review-code	code	1	R1	code-correctness,code-scope	MEDIUM	no	rejected	Index row written in pushParent before parent push, no settle after held-merge archive
+keep-landed-run-records	review-code	code	1	R2	code-correctness	LOW	no	rejected	Fix review report not copied when session run returns an error
+keep-landed-run-records	review-code	code	1	R3	code-correctness	LOW	no	rejected	Resumed fixer copies unchanged report again; KeepLandingReport not exclusive create
+keep-landed-run-records	review-code	code	1	R4	code-affected-set	LOW	no	rejected	loomRecordsDirs in driftwiring lacks the kept directory
+keep-landed-run-records	review-code	code	1	R5	code-tests	LOW	no	rejected	Unit test row duplicates a tier-1 row (test economy)
+keep-landed-run-records	fix-code	code	1	none	fix-affected-set	-	-	-	-
+keep-landed-run-records	fix-code	code	1	none	fix-code-correctness	-	-	-	-
+keep-landed-run-records	fix-code	code	1	none	fix-consistency	-	-	-	-
+keep-landed-run-records	fix-code	code	1	none	fix-proposal	-	-	-	-
+keep-landed-run-records	review-plan	plan	1	F1	repo-invariants	BLOCKING	yes	fixed	Card 3 tier0 test spawns child process via exec.Command, banned in tier0
+keep-landed-run-records	review-plan	plan	1	F2	affected-set,repo-invariants	BLOCKING	yes	fixed	Card 7 new Deps seams missing from envkit nilLegal, seam test fails
+keep-landed-run-records	review-plan	plan	1	F3	guard-reach	BLOCKING	no	dispute-upheld	Card 7 squash/halt row order reversed on false held-parent-gate premise
+keep-landed-run-records	review-plan	plan	1	F4	guard-reach	BLOCKING	yes	deferred	Index row written before parent push; protected refusal archives row naming discarded merge
+keep-landed-run-records	review-plan	plan	1	F5	guard-reach	BLOCKING	yes	fixed	keepParentAsks fails update when a done ask's live report is missing
+keep-landed-run-records	review-plan	plan	1	F6	-	MEDIUM	yes	fixed-differently	FindLanding unbounded first-parent ancestry walk spawns git per commit
+keep-landed-run-records	review-plan	plan	1	F7	affected-set,repo-invariants	LOW	yes	fixed	reportcli doc.go verb list misses landed, listed only under Uses
+keep-landed-run-records	review-plan	plan	1	F8	affected-set	LOW	yes	fixed	docs/overview.md artifacts table and exclude passage miss _lym/kept
+keep-landed-run-records	review-plan	plan	1	F9	repo-invariants	LOW	yes	fixed	shedrun doc.go not edited for kept directory and landing records
+keep-landed-run-records	review-plan	plan	1	F10	-	NIT	yes	fixed	Card 5 states no tier0 estimate for TestClient_Calls
+keep-landed-run-records	fix-plan	plan	1	X1	fix-claims	BLOCKING	yes	fixed	Card 7 hand-squash row runs no gate; held parent skips gate on queued paths
+keep-landed-run-records	fix-plan	plan	1	X2	fix-claims,fix-proposal	MEDIUM	yes	fixed	FindLanding bound cut at base fails off first-parent chain; Log cannot stop
+keep-landed-run-records	fix-plan	plan	1	none	fix-affected-set	-	-	-	-
+keep-landed-run-records	fix-plan	plan	1	none	fix-consistency	-	-	-	-
+keep-landed-run-records	twill-plan	plan	1	X1	coverage,forced-edits,guard-reach	BLOCKING	yes	fixed	commitRunStatus must stage kept directory so records commit carries index row
+keep-landed-run-records	twill-plan	plan	1	X2	guard-reach	BLOCKING	yes	fixed	keepTaskTip exceptions apply only once record holds a kept tip
+keep-landed-run-records	twill-plan	plan	1	X3	guard-reach,row-validity	BLOCKING	yes	fixed	Extract rule checks cwd before emptiness
+keep-landed-run-records	twill-plan	plan	1	X4	guard-reach,row-validity	MEDIUM	yes	fixed	Added-entry row order: merge-in, gate halt, hand squash, resume via landHeld
+keep-landed-run-records	twill-plan	plan	1	X5	coverage,row-validity	MEDIUM	yes	fixed	Killed-write row blocks report copy and asserts record copy omits ask
+keep-landed-run-records	twill-plan	plan	1	X6	guard-reach,row-validity	MEDIUM	yes	fixed-differently	Extract part-way failure test moves to TreeReader fake failing on second file
+keep-landed-run-records	twill-plan	plan	1	X7	coverage,row-validity	MEDIUM	yes	fixed	Fixer-report copy subtest: escalating run, removed record, copies 1 to 3 stand
+keep-landed-run-records	twill-plan	plan	1	X8	coverage	MEDIUM	yes	fixed-differently	Teardown archive of kept files: no test, mechanism stated in Shared Decisions
+keep-landed-run-records	twill-plan	plan	1	X9	coverage	MEDIUM	yes	fixed	Tier0 rows for kept tip moves, ancestor exception, up-to-date TaskHead
+keep-landed-run-records	twill-plan	plan	1	X10	coverage	MEDIUM	yes	fixed	Tier1 batch row: leader via landPrefix, member via landHeld
+keep-landed-run-records	twill-plan	plan	1	X11	coverage	MEDIUM	yes	fixed	Tier0 row for held landing recording queue entry's own commit
+keep-landed-run-records	twill-plan	plan	1	X12	coverage	MEDIUM	yes	fixed	driftVerdictWord table test and plain-landing row asserts handle, title, recipe
+keep-landed-run-records	twill-plan	plan	1	X13	way-forward	MEDIUM	yes	fixed	Index row that does not decode is listed with reason, listing continues
+keep-landed-run-records	twill-plan	plan	1	X14	way-forward	MEDIUM	yes	fixed	indexRowBase logs failed board or drift read, leaves fields empty
+keep-landed-run-records	twill-plan	plan	1	X15	way-forward	LOW	yes	fixed	Failed settle or row write is a failed stop naming lym loom resume
+keep-landed-run-records	twill-plan	plan	1	X16	way-forward	LOW	yes	fixed	Failed copy error names blocked path and way forward
+keep-landed-run-records	twill-plan	plan	1	X17	way-forward	LOW	yes	fixed	Seed refuses undecodable copy naming path and way forward
+keep-landed-run-records	twill-plan	plan	1	X18	way-forward	LOW	yes	fixed-differently	Failed rename error says dir is absent and names rerunning extract
+keep-landed-run-records	twill-plan	plan	1	X19	way-forward	LOW	yes	fixed	Leftover-sibling refusal names the sibling's path
+keep-landed-run-records	twill-plan	plan	1	X20	way-forward	LOW	yes	fixed	Extract refuses dir whose parent does not exist, naming way forward
+keep-landed-run-records	twill-plan	plan	1	X21	coverage	LOW	yes	fixed	TestLandedVerb refusal row adds cwd-holding dir and extract without slug
+keep-landed-run-records	twill-plan	plan	1	X22	coverage	LOW	no	rejected	No test for failed rename after removal (test economy)
+keep-landed-run-records	twill-plan	plan	1	X23	coverage	LOW	no	rejected	No tests for empty Kept and unrewritten identical report copy
+keep-landed-run-records	twill-plan	plan	1	X24	coverage	LOW	no	rejected	No tests for card 4 absent report, empty KeptDir, logged copy failure
+keep-landed-run-records	twill-plan	plan	1	X25	coverage	LOW	no	rejected	No LandingNotFound row in card 7 settle tests
+keep-landed-run-records	twill-plan	plan	1	X26	coverage	LOW	yes	fixed	TestPathsOutsideRunRecords adds .tmp- path under kept directory
+keep-landed-run-records	twill-plan	plan	1	X27	guard-reach	LOW	yes	fixed-differently	Stale duplicate fixer report copy; skip unchanged report by mtime and size
+keep-landed-run-records	twill-plan	plan	1	X28	row-validity	LOW	yes	fixed	Card 4 new case becomes subtest beside TestFixerRun_Outcomes table
+keep-landed-run-records	twill-plan	plan	1	X29	row-validity	LOW	yes	fixed	Helper test calls tiergate.Require and estimate rises
+keep-landed-run-records	twill-plan	plan	1	X30	row-validity	LOW	yes	fixed	Segments row keeps only kept copies; archived-round tests cited
+keep-landed-run-records	twill-plan	plan	1	X31	row-validity	LOW	yes	fixed	Cancelled-run and beam rows move from tier1 to tier0 test
+keep-landed-run-records	twill-plan	plan	1	X32	row-validity	LOW	no	rejected	TestLandingRecords claimed redundant with TestUsageRecords
+keep-landed-run-records	twill-plan	plan	1	X33	forced-edits	LOW	yes	fixed	Card 3 edits burlerengine doc.go parent-review asks section
+keep-landed-run-records	twill-plan	plan	1	X34	forced-edits	LOW	yes	fixed	Card 9 edits reportengine doc.go verb list and Command comment
+keep-landed-run-records	twill-plan	plan	1	X35	forced-edits	LOW	yes	fixed	Card 8 and 2 declare TreeEntryKind and file-name constants as plan handles
+kwin-window-not-placed	review-code	code	1	F1	code-affected-set,code-scope	BLOCKING	yes	fixed	PATTERN-config-layers still says task worktree files decide every key but account keys
+kwin-window-not-placed	review-code	code	1	F2	code-scope	MEDIUM	yes	fixed	lym config beam --set window_placement in task worktree still writes silently
+kwin-window-not-placed	review-code	code	1	F3	code-correctness	LOW	yes	fixed	mode_from names machine for desktop value that may come from template
+kwin-window-not-placed	review-code	code	1	F4	code-correctness	LOW	yes	fixed	Refusal way forward does not repair a bad value in a local file
+kwin-window-not-placed	review-code	code	1	F5	code-tests	LOW	yes	fixed	New entry-place rows sit outside the broad entry-place table
+kwin-window-not-placed	review-code	code	1	F6	code-tests	LOW	yes	fixed-differently	Kept test row name contradicts new rule for a real task
+kwin-window-not-placed	review-code	code	1	F7	code-correctness	NIT	yes	fixed	Unreachable TemplateSource case in mode_from switch
+kwin-window-not-placed	review-code	code	1	R1	code-correctness	LOW	no	rejected	Worktree the board lacks has own beam.yaml passed over for window_placement
+kwin-window-not-placed	fix-code	code	1	X1	fix-affected-set,fix-code-correctness,fix-consistency,fix-proposal	MEDIUM	yes	fixed	Way-forward texts name a set command that the new refusal rejects
+kwin-window-not-placed	fix-code	code	1	X2	fix-consistency	MEDIUM	yes	fixed	setModule doc comment overclaims which keys are refused
+kwin-window-not-placed	fix-code	code	1	X3	fix-consistency,fix-proposal	LOW	yes	fixed	Refusal names a board entry that may not exist
+kwin-window-not-placed	fix-code	code	1	X4	fix-proposal	MEDIUM	yes	fixed	Renamed F6 row name states the opposite of the code
+language-as-config	review-discussion	discussion	1	F1	bound-breaker,interactions,walkthrough	BLOCKING	yes	fixed	Narrowing source undefined; deriving from Files would trust dotnet/python narrowed gates
+language-as-config	review-discussion	discussion	1	F2	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	One build-config union cannot reproduce both shell guard and fixer cap sets
+language-as-config	review-discussion	discussion	1	F3	existing-paths,interactions	MEDIUM	yes	fixed-differently	mergerecord Go-package overlap has no reading under D5
+language-as-config	review-discussion	discussion	1	F4	walkthrough	MEDIUM	yes	fixed-differently	D6 exempt set misses kind implementation packages, so scan fails
+language-as-config	review-discussion	discussion	1	F5	existing-paths	MEDIUM	yes	fixed	Fixer cap reads union of test-file patterns, contrary to D2 rationale
+language-as-config	review-discussion	discussion	1	F6	existing-paths	MEDIUM	yes	fixed	Citation check has no plan row to read
+language-as-config	review-discussion	discussion	1	F7	bound-breaker,interactions,walkthrough	MEDIUM	yes	fixed	Formatter read via plan front matter contradicts file-extension lookup; shared extensions unrefused
+language-as-config	review-discussion	discussion	1	F8	interactions	MEDIUM	yes	fixed	Farm block cache dirs cannot be lymdirs constants inside langtable
+language-as-config	review-discussion	discussion	1	F9	interactions	MEDIUM	yes	fixed	D1 bound widens-no-guard unstated against guards rows feed; extension spelling unchecked
+language-as-config	review-discussion	discussion	1	F10	-	MEDIUM	yes	deferred	pytest-counter running peer edits same packages; order is parent decision
+language-as-config	review-discussion	discussion	1	F11	bound-breaker,interactions,walkthrough	LOW	yes	fixed	Plans naming dotnet or python become accepted, contradicting D5 no-change claim
+language-as-config	review-discussion	discussion	1	F12	bound-breaker,interactions	LOW	yes	fixed	Table-as-value rule does not fit farm server or shell guard
+language-as-config	review-discussion	discussion	1	F13	bound-breaker	LOW	yes	fixed	D6 scan misses extensions embedded in longer literals
+language-as-config	review-discussion	discussion	1	F14	-	LOW	yes	fixed	Open risk 1 asks parent a choice the entry leaves to design
+language-as-config	review-discussion	discussion	1	R1	-	-	no	rejected	Per-registry coverage test of D3 held as not per-case
+language-as-config	review-discussion	discussion	1	R2	-	-	no	rejected	D7 older-lymfarm outcome unpinned claim
+language-as-config	review-discussion	discussion	2	F1	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed-differently	Shell guard reading langtable breaks PATTERN-leaf-packages import set
+language-as-config	review-discussion	discussion	2	F2	bound-breaker,interactions,walkthrough	MEDIUM	yes	fixed-differently	D6 scan still fails on Go-only files under no kind
+language-as-config	review-discussion	discussion	2	R1	walkthrough	MEDIUM	no	rejected	planparser has no config load to receive the table
+language-as-config	review-discussion	discussion	2	R2	bound-breaker,walkthrough	LOW	no	rejected	Shell guard fixed list says yaml but site holds ya?ml
+language-as-config	review-discussion	discussion	2	R3	bound-breaker,walkthrough	LOW	no	rejected	Fixer cap Directory.Build. prefix and .github segment in no list
+language-as-config	review-discussion	discussion	2	R4	interactions	MEDIUM	no	rejected	D9 and Open risks lack the arbiter entry's edits
+language-as-config	fix-discussion	discussion	1	X1	fix-claims,fix-proposal	MEDIUM	yes	fixed	Absent test-file patterns would loosen fixer cap for none and python
+language-as-config	fix-discussion	discussion	1	X2	fix-claims	LOW	yes	fixed	docgo.go is not behind a Go plan kind
+language-as-config	fix-discussion	discussion	1	X3	fix-claims	LOW	yes	fixed	fsproj and vbproj also live in NuGet dependency reader
+language-as-config	fix-discussion	discussion	1	X4	fix-consistency	MEDIUM	yes	fixed	D5 opening sentence contradicts Scope kind implementations
+language-as-config	fix-discussion	discussion	1	X5	fix-consistency	MEDIUM	yes	fixed	D6 closed exempt list misses other literal-holding files
+language-as-config	fix-discussion	discussion	1	X6	fix-consistency	LOW	yes	fixed	D1 Bound calls plan and gate facts file facts
+language-as-config	fix-discussion	discussion	1	X7	fix-consistency	LOW	yes	fixed	PATTERN-test-only-code line not narrowed like D3
+language-as-config	fix-discussion	discussion	1	X8	fix-proposal	LOW	yes	fixed	Overlap tied to gate extras kind couples it to guard step
+language-as-config	fix-discussion	discussion	1	none	fix-way-forward	-	-	-	-
+language-as-config	fix-discussion	discussion	2	X1	fix-claims,fix-consistency,fix-proposal	MEDIUM	yes	fixed	Go module, card tier and budget code misfiled under gate extras kind
+language-as-config	fix-discussion	discussion	2	X2	fix-consistency	LOW	yes	fixed	D6 three-way list omits exempt internal/testkit
+language-as-config	fix-discussion	discussion	2	X3	fix-way-forward	MEDIUM	yes	fixed	Shell guard import allowlist test change forbidden by D5 criterion
+language-as-config	twill-discussion	discussion	1	X1	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	none row borrows Go farm language; row may name another's farm block
+language-as-config	twill-discussion	discussion	1	X2	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	D6 scan of row names hits go and none across tree
+language-as-config	twill-discussion	discussion	1	X3	bound-breaker,interactions,walkthrough	BLOCKING	yes	fixed	Extra-row test cannot reach consumers reading embedded global
+language-as-config	twill-discussion	discussion	1	X4	bound-breaker,existing-paths,interactions,walkthrough	-	yes	fixed	Shell guard and fixcap would lose language-neutral entries
+language-as-config	twill-discussion	discussion	1	X5	existing-paths,interactions,walkthrough	-	yes	fixed	commentlint lexes Go, so marker field misleads
+language-as-config	twill-discussion	discussion	1	X6	interactions	-	yes	fixed	Python test-file patterns would change IsAnyLanguageTestFile in every hub
+language-as-config	twill-discussion	discussion	1	X7	interactions,walkthrough	-	yes	fixed	DOTNET_ROOT is code with no server-side kind
+language-as-config	twill-discussion	discussion	1	X8	walkthrough	-	yes	fixed	Held-file layouts live in farmwire for both sides
+language-as-config	twill-discussion	discussion	1	X9	bound-breaker,walkthrough	-	yes	fixed	D7 same-table claim fails for stale lymfarm or empty farm binary
+language-as-config	twill-discussion	discussion	1	X10	existing-paths	-	yes	fixed	join-parts compares raw language strings
+language-as-config	twill-discussion	discussion	1	X11	existing-paths	-	yes	fixed	Plan specs and parser message list old language values
+language-as-config	twill-discussion	discussion	1	X12	bound-breaker,interactions	-	yes	fixed	Glyph name colliding with another row's name
+language-as-config	twill-discussion	discussion	1	X13	bound-breaker	-	yes	fixed	Leaf claim needs PATTERN-leaf-packages change
+language-as-config	twill-discussion	discussion	1	X14	bound-breaker	-	yes	fixed	One entry oversold for farm languages
+language-as-config	twill-discussion	discussion	1	X15	interactions	-	yes	fixed	Glossary forbids scoper row while D5 kept the type
+language-as-config	twill-discussion	discussion	1	X16	interactions	-	yes	fixed	fmt on an extension no row holds
+language-as-config	twill-discussion	discussion	1	X17	interactions	-	yes	fixed	closing.go dotnet restore text
+language-as-config	twill-discussion	discussion	1	X18	board-scope	-	yes	fixed	Test command and result format left uncovered
+language-as-config	twill-discussion	discussion	1	X19	board-scope	-	yes	fixed	One adapter seam read as per-concern registries
+language-as-config	twill-discussion	discussion	1	X20	board-scope	-	yes	fixed	python-plan-glyphs still claims table-driven plan checks
+language-as-config	twill-discussion	discussion	1	X21	board-scope	-	yes	fixed	One config entry may mean hub config; kept as parent question
+language-as-config	twill-discussion	discussion	1	X22	leanness	-	yes	fixed	D5 per-symbol call-site list
+language-as-config	twill-discussion	discussion	1	X23	leanness	-	yes	fixed	No-op changes bullets for sole-parsers and code-conventions
+language-as-config	twill-discussion	discussion	1	X24	leanness	-	yes	fixed	Review D9 bullet checked the support log
+language-as-config	twill-discussion	discussion	1	X25	leanness	-	yes	fixed	File-length constraint on untouched counters.go
+language-as-config	twill-discussion	discussion	1	X26	leanness	-	yes	fixed	Tallies in Constraints
+language-as-config	twill-discussion	discussion	1	X27	leanness	-	yes	fixed	D9 invented other tasks' kind names
+language-as-config	twill-discussion	discussion	1	X28	leanness	-	yes	fixed	YAML only an assumption
+language-as-config	twill-discussion	discussion	1	X29	leanness	-	yes	fixed	D1 rationale repeating rejected-alternative reasoning
+language-as-config	twill-discussion	discussion	1	X30	leanness	-	yes	fixed	Goal repeating Scope's list
+motif-jacquard-config	review-code	code	1	F1	code-correctness	MEDIUM	yes	fixed-differently	Empty old area or empty retired object refused on settings read
+motif-jacquard-config	review-code	code	1	F2	code-affected-set,code-tests	MEDIUM	yes	fixed	Loosened test rows lack Loosened-Check trailer
+motif-jacquard-config	review-code	code	1	F3	code-correctness	LOW	yes	deferred	MoveBetween drops scalar over area; errors on area over scalar
+motif-jacquard-config	review-code	code	1	F4	code-affected-set	LOW	yes	fixed	Four places still say loom or tapestry config
+motif-jacquard-config	review-code	code	1	F5	code-correctness	NIT	yes	fixed	RetiredModules rebuilt specs per leaf key
+motif-jacquard-config	review-code	code	1	R1	code-tests	MEDIUM	no	rejected	Integration subtest does not assert board commits stub removal
+motif-jacquard-config	review-code	code	1	R2	code-tests	LOW	no	rejected	TestMoveSettings rows duplicate the broad walk test
+motif-jacquard-config	review-code	code	1	R3	code-tests	LOW	no	rejected	Two RemoveRetiredStubs rows could merge into one
+motif-jacquard-config	review-code	code	1	none	code-scope	-	-	-	-
+motif-jacquard-config	fix-code	code	1	X1	fix-code-correctness,fix-consistency	LOW	yes	fixed	Retired-module branch of PrepareRunSettings did not prune nested empty areas
+motif-jacquard-config	fix-code	code	1	X2	fix-code-correctness,fix-proposal	LOW	yes	fixed	Empty-area prune too wide, drops empty models alias entries
+motif-jacquard-config	fix-code	code	1	X3	fix-consistency	LOW	yes	fixed	PrepareRunSettings doc line over 120 characters
+motif-jacquard-config	fix-code	code	1	none	fix-affected-set	-	-	-	-
+motif-jacquard-config	review-plan	plan	1	F1	-	BLOCKING	yes	fixed	Card 4 re-declares motif module name constant in runprofile
+motif-jacquard-config	review-plan	plan	1	F2	affected-set	MEDIUM	yes	fixed	Card 4 search misses two loomcli tests and a plan.go comment
+motif-jacquard-config	review-plan	plan	1	F3	guard-reach,repo-invariants	MEDIUM	yes	fixed	Card 8 failed-walk step breaks hub-wide drift.yaml the walk never reads
+motif-jacquard-config	review-plan	plan	1	F4	guard-reach	MEDIUM	yes	deferred	Editor saves can write moved-away key; parent ruled saves refuse it
+motif-jacquard-config	review-plan	plan	1	F5	-	LOW	yes	fixed	Cross-pass Moved lines omit the old file path
+motif-jacquard-config	review-plan	plan	1	F6	-	LOW	yes	fixed	Dry run reports moved discussion keys as also removed
+motif-jacquard-config	review-plan	plan	1	F7	-	LOW	yes	fixed	Card 4 bundles prose-only targets; split into Prosa card
+motif-jacquard-config	review-plan	plan	1	R1	affected-set	LOW	no	rejected	Clone records removed tapestry.yaml as file written
+motif-jacquard-config	fix-plan	plan	1	X1	fix-claims	MEDIUM	yes	fixed	Card 8 hub-wide board row claims no commit but seam counts call
+motif-jacquard-config	fix-plan	plan	1	X2	fix-claims	MEDIUM	yes	fixed	Card 7 claim every read goes through pending is false
+motif-jacquard-config	fix-plan	plan	1	X3	fix-claims	LOW	yes	fixed	Card 8 says local save refused before write; it restores after
+motif-jacquard-config	fix-plan	plan	1	X4	fix-consistency	LOW	yes	fixed	Overview Card 8 tier0 figure below card's own rows
+motif-jacquard-config	fix-plan	plan	1	none	fix-affected-set	-	-	-	-
+motif-jacquard-config	fix-plan	plan	1	none	fix-proposal	-	-	-	-
+motif-jacquard-config	fix-plan	plan	2	X1	fix-proposal	LOW	yes	fixed	TestReinterpretJacquardBlocks doc comment still says without loom.discussion only
+motif-jacquard-config	fix-plan	plan	2	none	fix-affected-set	-	-	-	-
+motif-jacquard-config	fix-plan	plan	2	none	fix-claims	-	-	-	-
+motif-jacquard-config	fix-plan	plan	2	none	fix-consistency	-	-	-	-
+motif-jacquard-config	twill-plan	plan	1	X1	coverage,row-validity	BLOCKING	yes	fixed	Local fixtures use guard keys the motif local layer refuses
+motif-jacquard-config	twill-plan	plan	1	X2	coverage,forced-edits,row-validity	BLOCKING	yes	fixed	Strict motif load needs motif.yaml base fixtures lack
+motif-jacquard-config	twill-plan	plan	1	X3	coverage,row-validity	MEDIUM	yes	fixed	commitOldRunSettings cannot write the row's settings
+motif-jacquard-config	twill-plan	plan	1	X4	coverage	MEDIUM	yes	fixed	Walk test does not assert commits
+motif-jacquard-config	twill-plan	plan	1	X5	coverage	MEDIUM	yes	fixed	D3 restore untested; failed-walk step added
+motif-jacquard-config	twill-plan	plan	1	X6	coverage	MEDIUM	yes	fixed	No test runs lym config tapestry
+motif-jacquard-config	twill-plan	plan	1	X7	coverage	LOW	yes	fixed	Walk fixture names no worktree
+motif-jacquard-config	twill-plan	plan	1	X8	coverage	LOW	no	rejected	Emptied worktree loom.yaml over hub base unreached
+motif-jacquard-config	twill-plan	plan	1	X9	row-validity	BLOCKING	yes	fixed	Card 6 acceptance row has no loom base for LoadTapestryConfig
+motif-jacquard-config	twill-plan	plan	1	X10	row-validity	BLOCKING	yes	fixed	Standalone row header-only end state cannot hold after loom turn
+motif-jacquard-config	twill-plan	plan	1	X11	row-validity	MEDIUM	yes	fixed	logcapture inside a parallel test
+motif-jacquard-config	twill-plan	plan	1	X12	row-validity	MEDIUM	yes	fixed	Mail assertion vague; use two literal lines
+motif-jacquard-config	twill-plan	plan	1	X13	row-validity	LOW	yes	fixed	Card 2 TestSet row repeats Card 5's
+motif-jacquard-config	twill-plan	plan	1	X14	row-validity	LOW	yes	fixed	Exact-byte assertion on jacquard.yaml too brittle
+motif-jacquard-config	twill-plan	plan	1	X15	row-validity	LOW	yes	fixed	Card 9 profile source unstated
+motif-jacquard-config	twill-plan	plan	1	X16	forced-edits	BLOCKING	yes	fixed	Shedcli tests rely on bare discussion scalar refusing
+motif-jacquard-config	twill-plan	plan	1	X17	forced-edits	BLOCKING	yes	fixed	TestFullEnv_FillsEverySeam names tapestry
+motif-jacquard-config	twill-plan	plan	1	X18	forced-edits	MEDIUM	yes	fixed	loomReviewBudget template fallback loses Discussion cap
+motif-jacquard-config	twill-plan	plan	1	X19	forced-edits	MEDIUM	yes	fixed	stepRunSettings closed-key row needs rename to motif
+motif-jacquard-config	twill-plan	plan	1	X20	forced-edits	LOW	yes	fixed	TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate unlisted
+motif-jacquard-config	twill-plan	plan	1	X21	forced-edits	LOW	yes	fixed	configsync.go file comment goes stale
+motif-jacquard-config	twill-plan	plan	1	X22	forced-edits,way-forward	MEDIUM	yes	fixed	Retired module's file error names refused lym config tapestry
+motif-jacquard-config	twill-plan	plan	1	X23	forced-edits	LOW	no	rejected	smoke_helpers_test.go comment stale (already listed doc comment)
+motif-jacquard-config	twill-plan	plan	1	X24	guard-reach	MEDIUM	no	rejected	Editor save of discussion block in loom.yaml not refused
+motif-jacquard-config	twill-plan	plan	1	X25	guard-reach	LOW	yes	fixed	Standalone worktree tapestry.yaml gets header instead of removal
+motif-jacquard-config	twill-plan	plan	1	X26	guard-reach,way-forward	MEDIUM	yes	fixed	Discussion hard-cap raise names key motif lacks
+motif-jacquard-config	twill-plan	plan	1	X27	guard-reach	LOW	yes	fixed	refuseMovedKeys refusal names the area, not the leaf
+motif-jacquard-config	twill-plan	plan	1	X28	way-forward	LOW	yes	fixed	Set way forward drops --layer
+motif-jacquard-config	twill-plan	plan	1	X29	way-forward	LOW	yes	fixed	ValidateLocal way forward covers only files already holding key
+motif-jacquard-config	twill-plan	plan	1	X30	way-forward	LOW	yes	fixed	Stub-then-remove lists the path twice
+pr-review-pair-verb	review-code	code	1	F1	code-affected-set,code-correctness,code-scope	BLOCKING	yes	carried	Review pair records branch is author's <head>-weft and removal pushes it to origin
+pr-review-pair-verb	review-code	code	1	F2	code-affected-set	BLOCKING	yes	carried	prreview tests hand-write GitHub answers above the code reaching GitHub
+pr-review-pair-verb	review-code	code	1	F3	code-correctness	MEDIUM	yes	fixed	ErrBranchExists remedy wrong for a caller on the prime
+pr-review-pair-verb	review-code	code	1	F4	code-tests	MEDIUM	yes	fixed-differently	No test drives DobbyOrphans with a review-pair record
+pr-review-pair-verb	review-code	code	1	F5	code-tests	MEDIUM	yes	fixed	No test pins recordPair keeping other standing pairs' entries
+pr-review-pair-verb	review-code	code	1	F6	code-affected-set	MEDIUM	yes	fixed	PATTERN-pair-remote still states old orphan definition
+pr-review-pair-verb	review-code	code	1	F7	code-affected-set	MEDIUM	yes	fixed	Shuttle open child's exit not logged against PATTERN-child-processes
+pr-review-pair-verb	review-code	code	1	F8	code-correctness	LOW	yes	fixed	Stale review-pair entries keep dobby reading GitHub every probe tick
+pr-review-pair-verb	review-code	code	1	F9	code-correctness	LOW	yes	fixed	Sequential GitHub reads with 30s timeout each can stall dobby probe
+pr-review-pair-verb	review-code	code	1	F10	code-affected-set	LOW	yes	fixed	fabricengine doc omits OriginBranch and ErrOriginBranchMissing
+pr-review-pair-verb	review-code	code	1	F11	code-affected-set	LOW	yes	fixed	dobbyengine doc still states old orphan definition
+pr-review-pair-verb	review-code	code	1	F12	-	LOW	yes	fixed	Blast radius says fabric but diff also changes dobby orphan read
+pr-review-pair-verb	review-code	code	1	F13	code-tests	LOW	yes	fixed	NamedOriginBranchAbsent row duplicates existing Absent row
+pr-review-pair-verb	review-code	code	1	F14	code-correctness	NIT	yes	fixed	Any stat failure reported as a pair already standing
+pr-review-pair-verb	review-code	code	1	F15	code-correctness	NIT	yes	fixed	Orphan notice window between pair add and record write
+pr-review-pair-verb	fix-code	code	1	X1	fix-affected-set,fix-consistency	MEDIUM	yes	fixed	Orphan definition left stale in twin comments, docs and operator notice
+pr-review-pair-verb	fix-code	code	1	X2	fix-consistency	LOW	yes	fixed	Change description order of record and add is stale
+pr-review-pair-verb	fix-code	code	1	X3	fix-consistency	LOW	yes	fixed	Test header comment omits the second review step
+pr-review-pair-verb	fix-code	code	1	X4	fix-code-correctness,fix-proposal	MEDIUM	no	rejected	Record-before-add lets concurrent review prune a not-yet-standing pair
+pr-review-pair-verb	fix-code	code	1	X5	fix-proposal	MEDIUM	yes	fixed	Branch-exists message offers git branch -D without unpushed-commit warning
+pr-review-pair-verb	fix-code	code	1	X6	fix-proposal	LOW	no	rejected	stateHeads is another hand-written GitHub stand-in, deferred with F2
+pr-review-pair-verb	fix-code	code	1	X7	fix-proposal	LOW	yes	fixed	No test pins dobbyOrphans stale-entry filter
+pr-review-pair-verb	fix-code	code	2	X1	fix-affected-set,fix-consistency	MEDIUM	yes	fixed	Dobby orphan notice still names lym fabric remove for a review pair
+pr-review-pair-verb	fix-code	code	2	X2	fix-affected-set	MEDIUM	no	rejected	Kept-pair messages at leftover.go:239 and overviewdobby.go:102 name fabric remove
+pr-review-pair-verb	fix-code	code	2	X3	fix-affected-set	LOW	no	rejected	cleanup.go:572 and resumereconcile.go:130 name fabric remove, self-excluded
+pr-review-pair-verb	fix-code	code	2	X4	fix-consistency	LOW	yes	fixed	pairteardown doc 'Neither settles a board claim' now misreads after review pair
+pr-review-pair-verb	fix-code	code	2	X5	fix-proposal	MEDIUM	no	rejected	Standing pair's own pushes can still push the author-named records branch
+pr-review-pair-verb	fix-code	code	2	X6	fix-proposal	LOW	yes	fixed	Snapshot tag left when dirtiness check refuses removal
+pr-review-pair-verb	fix-code	code	2	X7	fix-proposal	LOW	no	rejected	lym fabric remove still removes a review pair and pushes records
+pr-review-pair-verb	fix-code	code	2	X8	fix-proposal	LOW	yes	fixed	Tests do not show whether local removal leaves local records branch
+pr-review-pair-verb	fix-code	code	2	none	fix-code-correctness	-	-	-	no findings
+pytest-counter	review-plan	plan	1	F1	repo-invariants	BLOCKING	yes	fixed	card 6 Create targets already exist, begin gate refuses
+pytest-counter	review-plan	plan	1	F2	affected-set,repo-invariants	MEDIUM	yes	fixed	card 8 leaves gatecli doc.go and gate-farm.md stale
+pytest-counter	review-plan	plan	1	F3	guard-reach	MEDIUM	yes	fixed	refused chunk ends as fallback, not incomplete-file no-verdict
+pytest-counter	review-plan	plan	1	R1	guard-reach	NIT	no	rejected	sendResults nil branch unreachable in production
+pytest-counter	review-plan	plan	1	R2	affected-set,guard-reach,repo-invariants	-	no	rejected	pytest tier reaches farm only under farm-language scoper
+pytest-counter	fix-plan	plan	1	X1	fix-consistency	LOW	yes	fixed	card 6 ImpactSummary still says gains for built code
+pytest-counter	fix-plan	plan	1	X2	fix-consistency	LOW	yes	fixed	TestResultsFileChunks budgeted as added though it exists
+pytest-counter	fix-plan	plan	1	none	fix-affected-set	-	-	-	-
+pytest-counter	fix-plan	plan	1	none	fix-claims	-	-	-	-
+pytest-counter	fix-plan	plan	1	none	fix-proposal	-	-	-	-
+pytest-counter	fix-code	code	1	none	fix-affected-set	-	-	-	-
+pytest-counter	fix-code	code	1	none	fix-code-correctness	-	-	-	-
+pytest-counter	fix-code	code	1	none	fix-consistency	-	-	-	-
+pytest-counter	fix-code	code	1	none	fix-proposal	-	-	-	-
+python-farm	review-code	code	1	F1	code-tests	MEDIUM	yes	fixed	Extras rule of reachedPackages has no test
+python-farm	review-code	code	1	F2	code-tests	MEDIUM	yes	fixed	Listener admission of a held toolchain has no test
+python-farm	review-code	code	1	F3	code-correctness	LOW	yes	fixed	removeItem deletes wheels even when marker removal fails
+python-farm	review-code	code	1	F4	code-correctness	LOW	yes	fixed	pythonTagFits refuses pyNM tags like py38-none-any
+python-farm	review-code	code	1	F5	code-affected-set	LOW	yes	fixed	Docs say listener fetches wheels; the gate call fetches them
+python-farm	review-code	code	1	F6	code-affected-set	LOW	yes	fixed	Change description gives stale marker layout without cpXY
+python-farm	review-code	code	1	R1	code-affected-set	NIT	no	rejected	UV_PYTHON_DOWNLOADS missing from run-settings doc lists
+python-farm	review-code	code	1	R2	code-scope	NIT	no	rejected	Unrelated gate-farm.md rewording of farm key name
+python-farm	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+python-farm	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+python-farm	fix-code	code	1	none	fix-consistency	-	-	-	no findings
+python-farm	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+python-farm	fix-code	code	2	X1	fix-proposal	LOW	no	rejected	Archive SHA test has no passing wheel; always-reject defect would pass
+python-farm	fix-code	code	2	none	fix-affected-set	-	-	-	no findings
+python-farm	fix-code	code	2	none	fix-code-correctness	-	-	-	no findings
+python-farm	fix-code	code	2	none	fix-consistency	-	-	-	no findings
+python-real-pytest	review-code	code	1	F1	code-affected-set,code-scope	BLOCKING	yes	fixed	Two JUnit recordings hand-edited to made-up path, against stand-in rule
+python-real-pytest	review-code	code	1	F2	-	MEDIUM	yes	deferred	Farm round-trip test never passed in committed form; parent decides
+python-real-pytest	review-code	code	1	F3	code-correctness	LOW	yes	fixed	requireManagedPython skip misnames any uv failure and drops stderr
+python-real-pytest	review-code	code	1	F4	code-correctness	LOW	yes	fixed	Gate closure indexes empty records and panics
+python-real-pytest	review-code	code	1	none	code-tests	-	-	-	no findings
+python-real-pytest	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+python-real-pytest	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+python-real-pytest	fix-code	code	1	none	fix-consistency	-	-	-	no findings
+python-real-pytest	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+python-real-pytest	fix-code	code	2	none	fix-affected-set	-	-	-	no findings
+python-real-pytest	fix-code	code	2	none	fix-code-correctness	-	-	-	no findings
+python-real-pytest	fix-code	code	2	none	fix-consistency	-	-	-	no findings
+python-real-pytest	fix-code	code	2	none	fix-proposal	-	-	-	no findings
+python-support	review-discussion	discussion	1	F1	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed-differently	Pytest JUnit file never returns from a farm run
+python-support	review-discussion	discussion	1	F2	bound-breaker,interactions,walkthrough	BLOCKING	yes	fixed	Import error exits 2, so red-first never counts it red
+python-support	review-discussion	discussion	1	F3	bound-breaker	BLOCKING	yes	fixed-differently	Kept-file rule keeps head text of fixed library module, refusing real fix
+python-support	review-discussion	discussion	1	F4	bound-breaker,interactions,walkthrough	BLOCKING	yes	fixed-differently	Checkout keeping only .py files allows false red from data or settings
+python-support	review-discussion	discussion	1	F5	existing-paths	BLOCKING	yes	fixed	Red-first runs gate.build in checkout through linked .venv
+python-support	review-discussion	discussion	1	F6	bound-breaker,walkthrough	MEDIUM	yes	fixed-differently	Windows-only, sdist-only or fork-marked packages keep ordinary locks off farm
+python-support	review-discussion	discussion	1	F7	walkthrough	MEDIUM	yes	fixed	Wheel filter treats abi3 as a Python tag
+python-support	review-discussion	discussion	1	F8	walkthrough	MEDIUM	yes	carried	Listener resolves toolchain once in anchor, falling back to farm Python
+python-support	review-discussion	discussion	1	F9	bound-breaker,walkthrough	MEDIUM	yes	fixed	Deleted or renamed module selects no importer
+python-support	review-discussion	discussion	1	F10	bound-breaker,interactions	MEDIUM	yes	fixed-differently	uv and venv facts unpinned; uv export emits project
+python-support	review-discussion	discussion	1	F11	bound-breaker,walkthrough	MEDIUM	yes	fixed	Changed conftest import failure exits 4 with no XML
+python-support	review-discussion	discussion	1	F12	bound-breaker,interactions	LOW	yes	fixed	Two programs on PATH versus one per language; extra toolchain contents unstated
+python-support	review-discussion	discussion	1	F13	bound-breaker,walkthrough	LOW	yes	fixed	Inert paths never defined in D2
+python-support	review-discussion	discussion	1	F14	interactions	LOW	yes	fixed	Farm criterion's second call cannot reuse kept build keyed by call id
+python-support	review-discussion	discussion	1	F15	-	LOW	yes	fixed	Acceptance criterion lists D9's own task checks
+python-support	review-discussion	discussion	1	R1	bound-breaker	-	no	rejected	Kept .venv outliving a toolchain change; build keyed per call
+python-support	review-discussion	discussion	2	F16	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	Farm cannot render --junit-xml; no carrier for the JUnit path
+python-support	review-discussion	discussion	2	F17	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed-differently	Node-id import error exits 4; red-first judge has no XML channel
+python-support	review-discussion	discussion	2	F18	bound-breaker,existing-paths,interactions,walkthrough	MEDIUM	yes	fixed	Farm holds only anchor's python toolchain; worktree mismatch reruns locally
+python-support	review-discussion	discussion	2	F19	-	MEDIUM	yes	fixed-differently	Three uv facts still unpinned and deferred to implementer
+python-support	review-discussion	discussion	2	R1	bound-breaker,walkthrough	MEDIUM	no	rejected	Wheel tag filter ignores dot-joined sets and admits musllinux tags
+python-support	review-discussion	discussion	2	R2	bound-breaker	MEDIUM	no	rejected	uv export exports default groups only, so pytest may be missing
+python-support	fix-discussion	discussion	1	X1	fix-claims,fix-proposal,fix-way-forward	BLOCKING	yes	fixed	D6 anchor-path toolchain claim contradicts per-attempt worktree resolution
+python-support	fix-discussion	discussion	1	X2	fix-claims,fix-proposal	MEDIUM	yes	fixed	D7 marker rule counts transitive deps of Windows-only packages
+python-support	fix-discussion	discussion	1	X3	fix-claims,fix-consistency,fix-way-forward	MEDIUM	yes	fixed	Open risk names a test that cannot observe the facts
+python-support	fix-discussion	discussion	1	X4	fix-proposal	BLOCKING	yes	fixed	JUnit file cannot fit a 64 KiB farm frame
+python-support	fix-discussion	discussion	1	X5	fix-proposal	LOW	yes	fixed	Implementation markers treated as unknown in D7
+python-support	fix-discussion	discussion	1	X6	fix-consistency	LOW	yes	fixed	D5 not updated for red-first's .venv link
+python-support	fix-discussion	discussion	1	X7	fix-consistency	LOW	yes	fixed	D8 farm bullet lacks D3's new path back to this machine
+python-support	fix-discussion	discussion	1	X8	fix-consistency	LOW	yes	fixed	D4 tier0 row does not place the source module
+python-support	fix-discussion	discussion	2	X1	fix-proposal	MEDIUM	yes	fixed	Quoted $LYM_JUNIT_FILE never expands on the farm
+python-support	fix-discussion	discussion	2	X2	fix-proposal	MEDIUM	yes	fixed	Any error test case counting red lets fixture errors count red
+python-support	fix-discussion	discussion	2	X3	fix-proposal	LOW	yes	fixed	Held-toolchain list may be stale after farm reconnect
+python-support	fix-discussion	discussion	2	X4	fix-claims	LOW	yes	fixed	D6 sentence overstates when a worktree toolchain runs locally
+python-support	fix-discussion	discussion	2	X5	fix-consistency	LOW	yes	fixed	Scope omits D6's change to Go and .NET placement
+python-support	fix-discussion	discussion	2	X6	fix-way-forward	MEDIUM	yes	fixed	Toolchain-mismatch fallback names no way forward; listener never re-resolves
+python-support	fix-discussion	discussion	2	X7	fix-way-forward	LOW	yes	fixed	Open risk hands fact to parent with no step
+python-support	fix-discussion	discussion	2	X8	fix-way-forward	LOW	yes	fixed	Per-tier JUnit file assumes one invocation
+python-support	fix-discussion	discussion	3	X1	fix-claims	LOW	yes	fixed	Rerun-cause list omits memory-guard stop
+python-support	fix-discussion	discussion	3	X2	fix-consistency	LOW	yes	fixed	Auto-mode assumptions miss the accepted risk
+python-support	fix-discussion	discussion	3	X3	fix-consistency,fix-way-forward	LOW	yes	fixed	D8 omits D6's new bound and how the failure shows
+python-support	fix-discussion	discussion	3	X4	fix-proposal,fix-way-forward	MEDIUM	yes	fixed	--host local reaches only one call; durable switches unnamed
+python-support	fix-discussion	discussion	3	X5	fix-proposal	MEDIUM	no	rejected	Accepting risk reads a farm environment fault as red verdict
+python-support	twill-discussion	discussion	1	X1	existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	Red-first checkout has no .venv or imports head via editable install
+python-support	twill-discussion	discussion	1	X2	existing-paths,interactions	BLOCKING	yes	fixed	Kept farm build's .venv points at earlier run's tree
+python-support	twill-discussion	discussion	1	X3	bound-breaker,walkthrough	BLOCKING	yes	fixed	Build backend not sent, so offline project install fails
+python-support	twill-discussion	discussion	1	X4	bound-breaker,interactions,walkthrough	-	yes	fixed	No toolchain sent leaves wheel filter and UV_PYTHON undefined
+python-support	twill-discussion	discussion	1	X5	existing-paths,interactions	-	yes	fixed	Untracked .venv and caches turn every diff Whole
+python-support	twill-discussion	discussion	1	X6	bound-breaker,interactions,walkthrough	-	yes	fixed	Exit 5, exit 4, missing XML and deselected tests under red-first
+python-support	twill-discussion	discussion	1	X7	interactions	-	yes	fixed	Node-id path base unstated
+python-support	twill-discussion	discussion	1	X8	existing-paths	-	yes	fixed	Exit 5 must read as pass in every exit-code reader
+python-support	twill-discussion	discussion	1	X9	existing-paths	-	yes	fixed	Local fallback must bar placement, not send no dependencies
+python-support	twill-discussion	discussion	1	X10	existing-paths	-	yes	fixed	uv is a carried program
+python-support	twill-discussion	discussion	1	X11	walkthrough	-	yes	fixed	Held files cannot be derived from name and version
+python-support	twill-discussion	discussion	1	X12	bound-breaker,walkthrough	-	yes	fixed	uv python find returns the .venv interpreter
+python-support	twill-discussion	discussion	1	X13	bound-breaker	-	yes	fixed	uv lies outside the distribution root
+python-support	twill-discussion	discussion	1	X14	bound-breaker,walkthrough	-	yes	fixed	New helpers and fixtures not kept in the checkout
+python-support	twill-discussion	discussion	1	X15	walkthrough	-	yes	fixed	Nested and non-Test classes in node ids
+python-support	twill-discussion	discussion	1	X16	walkthrough	-	yes	fixed	pytest_plugins strings unread
+python-support	twill-discussion	discussion	1	X17	bound-breaker	-	yes	fixed	Wheel glibc level unbounded
+python-support	twill-discussion	discussion	1	X18	bound-breaker	-	yes	fixed	Other spellings of the JUnit option
+python-support	twill-discussion	discussion	1	X19	bound-breaker	-	yes	fixed	Skipping build and dist drops source
+python-support	twill-discussion	discussion	1	X20	bound-breaker	-	yes	fixed	.py missing from shell guard's source files
+python-support	twill-discussion	discussion	1	X21	board-scope	-	yes	fixed	D9 split rests on creel answer the record does not cite
+python-support	twill-discussion	discussion	1	X22	leanness	-	yes	fixed	D9 restates quarry's grammar
+python-support	twill-discussion	discussion	1	X23	leanness	-	yes	fixed	uv offline risk defers a fact
+python-support	twill-discussion	discussion	1	X24	leanness	-	yes	fixed	Goal repeats Scope
+python-support	twill-discussion	discussion	1	X25	leanness	-	yes	fixed	PATTERN constraints repeat rationales
+python-support	twill-discussion	discussion	1	X26	leanness	-	yes	fixed	Auto-mode bullets repeat decisions
+python-support	twill-discussion	discussion	1	X27	leanness	-	yes	fixed	Overlapping Review bullets
+python-support	twill-discussion	discussion	1	X28	leanness	-	yes	fixed	D2 rationale narrative
+python-support	twill-discussion	discussion	1	X29	leanness	-	yes	fixed	D6 says its reason twice
+pyt-septim-farm-trial	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+pyt-septim-farm-trial	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+pyt-septim-farm-trial	fix-code	code	1	none	fix-consistency	-	-	-	no findings
+pyt-septim-farm-trial	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+pyt-septim-farm-trial	fix-code	code	1	note	-	-	-	-	review round 1 ran solo (no review lens files); only fix fan judged
+readme-shows-parked	review-code	code	1	none	code-affected-set	-	-	-	no findings
+readme-shows-parked	review-code	code	1	none	code-correctness	-	-	-	no findings
+readme-shows-parked	review-code	code	1	none	code-scope	-	-	-	no findings
+readme-shows-parked	review-code	code	1	none	code-tests	-	-	-	no findings
+recipe-config-by-recipe	review-discussion	discussion	1	F1	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	cross-module pass has no target file on clone and fabric reconcile; seed order contradicts
+recipe-config-by-recipe	review-discussion	discussion	1	F2	interactions	MEDIUM	yes	fixed	whole-area move entry drops old leaves the new path never set
+recipe-config-by-recipe	review-discussion	discussion	1	F3	bound-breaker,interactions	MEDIUM	yes	fixed	in-memory move in PrepareRunSettings contradicts run_settings write refusal
+recipe-config-by-recipe	review-discussion	discussion	1	F4	walkthrough	MEDIUM	yes	fixed-differently	bare scalar loom.discussion has no owner after D1
+recipe-config-by-recipe	review-discussion	discussion	1	F5	existing-paths	MEDIUM	yes	fixed	failed walk loses tapestry.local.yaml; snapshot misses unregistered module files
+recipe-config-by-recipe	review-discussion	discussion	1	F6	bound-breaker,existing-paths,interactions	MEDIUM	yes	fixed	reconcile --apply never reaches board dir; needs --layer default
+recipe-config-by-recipe	review-discussion	discussion	1	F7	-	MEDIUM	yes	deferred	ordering against config-version-skew is the parent's call
+recipe-config-by-recipe	review-discussion	discussion	1	F8	walkthrough	LOW	yes	fixed	pass's file changes reach no commit list
+recipe-config-by-recipe	review-discussion	discussion	1	F9	walkthrough	LOW	yes	fixed	emptied loom files left zero-byte or in place
+recipe-config-by-recipe	review-discussion	discussion	1	F10	-	LOW	yes	fixed	D7 misses Layers rule and Local files section of PATTERN
+recipe-config-by-recipe	review-discussion	discussion	1	F11	-	LOW	yes	fixed-differently	two acceptance criteria name no tier
+recipe-config-by-recipe	review-discussion	discussion	1	F12	interactions	LOW	yes	fixed	Constraint says move runs only in configsync, but D4 moves in configreg
+recipe-config-by-recipe	review-discussion	discussion	1	F13	bound-breaker	LOW	yes	fixed	D5 Bound misses single-pair reconcile
+recipe-config-by-recipe	review-discussion	discussion	2	R1	bound-breaker,existing-paths	LOW	no	rejected	editor save of profiles lets old cross-module name in
+recipe-config-by-recipe	review-discussion	discussion	2	R2	bound-breaker	LOW	no	rejected	older build's write into tapestry stub never read or warned
+recipe-config-by-recipe	review-discussion	discussion	2	R3	bound-breaker	LOW	no	rejected	stub removal undone by older build's reseed
+recipe-config-by-recipe	review-discussion	discussion	2	R4	existing-paths	LOW	no	rejected	Seed-Child leaves stale tapestry.local.yaml merged later
+recipe-config-by-recipe	review-discussion	discussion	2	R5	existing-paths,walkthrough	LOW	no	rejected	standalone checkout: emptied loom refilled, tapestry removed though strict base
+recipe-config-by-recipe	review-discussion	discussion	2	R6	interactions	LOW	no	rejected	Open risks ordering bullet still open after parent decision
+recipe-config-by-recipe	review-discussion	discussion	2	R7	interactions	LOW	no	rejected	profiles-set refusal scope, written value or whole file, unstated
+recipe-config-by-recipe	review-discussion	discussion	2	R8	interactions	NIT	no	rejected	second reconcile changes nothing conflicts with stub removal
+recipe-config-by-recipe	review-discussion	discussion	2	R9	walkthrough	MEDIUM	no	rejected	dry run reports moved block as pruned
+recipe-config-by-recipe	review-discussion	discussion	2	R10	walkthrough	LOW	no	rejected	leaf undefined for list values
+recipe-config-by-recipe	review-discussion	discussion	2	note	-	-	-	-	round-2-review-20261202T130506Z.md is an earlier round-2 attempt; its lens files are gone, so not judged
+recipe-config-by-recipe	fix-discussion	discussion	1	X1	fix-claims,fix-consistency	LOW	yes	fixed	Constraint says clone writes only the pass's file; overreaches
+recipe-config-by-recipe	fix-discussion	discussion	1	X2	fix-claims	LOW	yes	fixed	loomengine load test lacks board-dir base and log capture
+recipe-config-by-recipe	fix-discussion	discussion	1	X3	fix-consistency	MEDIUM	yes	fixed	D4 settings blocks give no order for cross-module table
+recipe-config-by-recipe	fix-discussion	discussion	1	X4	fix-proposal	MEDIUM	yes	fixed	in-memory move in checkProfiles lets old name be written to profiles
+recipe-config-by-recipe	fix-discussion	discussion	1	X5	fix-way-forward	LOW	yes	fixed	no criterion drives the seed path's in-memory move
+recipe-config-by-recipe	twill-discussion	discussion	1	X1	existing-paths,interactions,walkthrough	BLOCKING	yes	fixed	reconcile prunes loom discussion block before motif-owned move
+recipe-config-by-recipe	twill-discussion	discussion	1	X2	bound-breaker,existing-paths,interactions	-	yes	fixed	flat discussion_* names had no owner
+recipe-config-by-recipe	twill-discussion	discussion	1	X3	bound-breaker	BLOCKING	yes	fixed	older build refuses unregistered module in settings block
+recipe-config-by-recipe	twill-discussion	discussion	1	X4	bound-breaker,existing-paths	-	yes	fixed	PrepareRunSettings at seed refuses older build's old name
+recipe-config-by-recipe	twill-discussion	discussion	1	X5	bound-breaker,existing-paths,interactions,walkthrough	-	yes	fixed	ReinterpretJacquardBlocks would copy motif into jacquard recipe block
+recipe-config-by-recipe	twill-discussion	discussion	1	X6	interactions,walkthrough	-	yes	fixed	stub wording contradicted itself; no module turn owned old files
+recipe-config-by-recipe	twill-discussion	discussion	1	X7	walkthrough	-	yes	fixed	new modules' hub files unmentioned
+recipe-config-by-recipe	twill-discussion	discussion	1	X8	bound-breaker	-	yes	fixed	nothing triggers reconcile for a stray file-layer value
+recipe-config-by-recipe	twill-discussion	discussion	1	X9	bound-breaker	-	yes	fixed	new-path-wins drops older build's later write unsaid
+recipe-config-by-recipe	twill-discussion	discussion	1	X10	leanness	-	yes	fixed	plan-writer note repeated D4
+recipe-config-by-recipe	twill-discussion	discussion	1	X11	leanness	-	yes	fixed	D2 rationale argued a rejected alternative
+recipe-config-by-recipe	twill-discussion	discussion	1	X12	leanness	-	yes	fixed	no-live-run_settings fact said twice
+recipe-config-by-recipe	twill-discussion	discussion	1	X13	board-scope,leanness	-	yes	fixed	lean-jacquard path bullet is no risk
+recipe-config-by-recipe	twill-discussion	discussion	1	X14	leanness	-	yes	fixed	dated tuned-values bullet duplicated
+recipe-config-by-recipe	twill-discussion	discussion	1	X15	leanness	-	yes	fixed	Auto-mode assumptions restate decisions
+recipe-config-by-recipe	twill-discussion	discussion	1	X16	leanness	-	no	rejected	leanness F7 asked no change
+recipe-config-by-recipe	twill-discussion	discussion	1	X17	leanness	-	no	rejected	only one fork spawned claim
+report-landed-extract-hangs	review-code	code	1	F1	code-scope	MEDIUM	yes	deferred	Older derived slugs still take tens of seconds against the seconds goal
+report-landed-extract-hangs	review-code	code	1	F2	-	LOW	yes	fixed	Doc says no other tag is read, false when slug has derived run
+report-landed-extract-hangs	review-code	code	1	F3	code-affected-set	LOW	yes	fixed	Compute, readLandings, selectRuns docs omit the joinOnly exception
+report-landed-extract-hangs	review-code	code	1	F4	code-correctness	LOW	yes	fixed	earliestLanding doc states floor as absolute despite tree-match and checkpoint mis-joins
+report-landed-extract-hangs	review-code	code	1	none	code-tests	-	-	-	no findings
+report-landed-extract-hangs	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+report-landed-extract-hangs	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+report-landed-extract-hangs	fix-code	code	1	none	fix-consistency	-	-	-	no findings
+report-landed-extract-hangs	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+test-package-time-budget	review-discussion	discussion	1	F1	bound-breaker,existing-paths,walkthrough	BLOCKING	yes	fixed-differently	D4 skip rests on verifytree.Verify; callers' reruns, bisection and fixers still see budget-only result
+test-package-time-budget	review-discussion	discussion	1	F2	interactions	MEDIUM	yes	fixed	Mixed result: flaky rerun clears budget finding and cold fixer receives it
+test-package-time-budget	review-discussion	discussion	1	F3	bound-breaker,existing-paths,interactions,walkthrough	MEDIUM	yes	fixed-differently	D5 assumes finalize call is whole, but narrowed calls skip watch tests; droppable and seed wrong
+test-package-time-budget	review-discussion	discussion	1	F4	walkthrough	MEDIUM	yes	fixed	D3 touched set equated with diff scope, which includes dependents never touched
+test-package-time-budget	review-discussion	discussion	1	F5	interactions	MEDIUM	yes	fixed-differently	Verdict unstated when a test fails in the budget re-run
+test-package-time-budget	review-discussion	discussion	1	F6	existing-paths	LOW	yes	fixed	Re-run launches appended to Launches would double-count in gate report
+test-package-time-budget	review-discussion	discussion	1	F7	bound-breaker	LOW	yes	fixed	One re-run bound ignores retryTier and farm fallback reruns of the re-run
+test-package-time-budget	review-discussion	discussion	1	F8	interactions	LOW	yes	fixed	PATTERN-gate-slot no-new-holder constraint vs re-run routed local after farm
+test-package-time-budget	review-discussion	discussion	1	F9	bound-breaker	LOW	yes	fixed	D2 never-cached claim unpinned; real pin is -count=1 and test_cache exception
+test-package-time-budget	review-discussion	discussion	1	F10	bound-breaker	LOW	yes	fixed	D6 window assumes every machine rebuilt; older lym names reconcile removing key
+test-package-time-budget	review-discussion	discussion	1	F11	-	LOW	yes	fixed	Tier1 criterion exempt package margin against ceiling unstated
+test-package-time-budget	review-discussion	discussion	1	F12	-	NIT	yes	fixed	Older-lym warning fact stated twice in D6 rationale and constraint
+test-package-time-budget	fix-discussion	discussion	1	X1	fix-claims	LOW	yes	fixed	D6 un-narrowed Finalize records: no field tells narrowed from un-narrowed calls
+test-package-time-budget	fix-discussion	discussion	1	X2	fix-claims	LOW	yes	fixed	D5 tier0-base call skips watch tests in tier0 only
+test-package-time-budget	fix-discussion	discussion	1	X3	fix-claims,fix-way-forward	MEDIUM	yes	fixed	No existing queue-batch Finalize test to extend; criterion needs new test
+test-package-time-budget	fix-discussion	discussion	1	X4	fix-consistency	LOW	yes	fixed	Weaver plan-level verify missing from D4 acceptance criterion
+test-package-time-budget	fix-discussion	discussion	1	X5	fix-consistency	LOW	yes	fixed	D3 held slots line disagrees with farm route sentence
+test-package-time-budget	fix-discussion	discussion	1	X6	fix-consistency	LOW	yes	fixed	D5 rationale still names cutting run's Finalize
+test-package-time-budget	fix-discussion	discussion	1	X7	fix-proposal	MEDIUM	yes	fixed	Halting queue batch charges leader for another member's package
+test-package-time-budget	fix-discussion	discussion	1	X8	fix-proposal	MEDIUM	yes	fixed	Failed re-run dropping budget finding lets over-budget package land via flaky pass
+test-package-time-budget	fix-discussion	discussion	1	X9	fix-proposal,fix-way-forward	LOW	yes	fixed	Farm lease released after attempt; re-run needs lease kept
+test-package-time-budget	review-discussion	discussion	2	F13	bound-breaker,existing-paths,interactions,walkthrough	BLOCKING	yes	fixed-differently	Budget-only flag cannot carry mixed result's budget findings through reruns; resume skips via verified-tree entry
+test-package-time-budget	review-discussion	discussion	2	R1	bound-breaker,interactions,walkthrough	MEDIUM	no	rejected	Killed re-run leaves one noisy measurement failing the package with cut-tests halt
+test-package-time-budget	review-discussion	discussion	2	R2	existing-paths	MEDIUM	no	rejected	lym gate red-first runs not exempted by D2 nor named among D4 sites
+test-package-time-budget	review-discussion	discussion	2	R3	existing-paths	LOW	no	rejected	Cold fixer still sees budget line via full log path or tail
+test-package-time-budget	fix-discussion	discussion	2	X1	fix-claims,fix-proposal	MEDIUM	yes	fixed	Landing rerun falls back to whole command; no verified-entry drop there
+test-package-time-budget	fix-discussion	discussion	2	X2	fix-consistency	LOW	yes	fixed	Bound says nothing else changes but entry drop is new change
+test-package-time-budget	fix-discussion	discussion	2	X3	fix-consistency	LOW	yes	fixed	Weaver's resume half of entry drop has no acceptance criterion
+test-package-time-budget	fix-discussion	discussion	2	X4	fix-way-forward	MEDIUM	yes	fixed	Webster resume-runs-again row cannot be shown with its fake verify seam
+test-package-time-budget	twill-discussion	discussion	1	X1	bound-breaker,interactions	-	yes	fixed	Untouched packages re-run for nothing; D3 re-runs only touched over-budget
+test-package-time-budget	twill-discussion	discussion	1	X2	bound-breaker,existing-paths,interactions,walkthrough	-	yes	fixed	Budget failure reaches cold fixers at row gates; D4 makes own verdict class
+test-package-time-budget	twill-discussion	discussion	1	X3	existing-paths,walkthrough	-	yes	fixed	Finalize flaky rerun clears the budget failure
+test-package-time-budget	twill-discussion	discussion	1	X4	bound-breaker	-	yes	fixed	verifytree rerun repeats the measurement
+test-package-time-budget	twill-discussion	discussion	1	X5	interactions	-	yes	fixed	Re-run's own run record
+test-package-time-budget	twill-discussion	discussion	1	X6	bound-breaker,interactions,walkthrough	-	yes	fixed	Re-run selection kept from first run
+test-package-time-budget	twill-discussion	discussion	1	X7	interactions	-	yes	fixed	Which measurement's slowest tests are reported
+test-package-time-budget	twill-discussion	discussion	1	X8	interactions	-	yes	fixed	Re-run timeout and killed re-run
+test-package-time-budget	twill-discussion	discussion	1	X9	existing-paths	-	yes	fixed	--copies load; D2 skips copies calls
+test-package-time-budget	twill-discussion	discussion	1	X10	bound-breaker,existing-paths,walkthrough	-	yes	fixed	Seed lost to reconcile before rebuild; D6 seeds right after
+test-package-time-budget	twill-discussion	discussion	1	X11	existing-paths	-	yes	fixed	Two rerun kinds ordered in D3
+test-package-time-budget	twill-discussion	discussion	1	X12	existing-paths	-	yes	fixed	Carried runs skip the check; D2 states bound
+test-package-time-budget	twill-discussion	discussion	1	X13	bound-breaker,walkthrough	-	yes	fixed	Droppable notice from lower-tier or only-holding call; D5 uses finalize key
+test-package-time-budget	twill-discussion	discussion	1	X14	bound-breaker,walkthrough	-	yes	fixed	Cached package reads 0 s; counter detects cached
+test-package-time-budget	twill-discussion	discussion	1	X15	walkthrough	-	yes	fixed	Import-path dots in map keys; D1 uses list
+test-package-time-budget	twill-discussion	discussion	1	X16	walkthrough	-	yes	fixed	testdata changes counted in D3
+test-package-time-budget	twill-discussion	discussion	1	X17	bound-breaker	-	yes	fixed	Raising the default stops the gate; warn and ignore
+test-package-time-budget	twill-discussion	discussion	1	X18	bound-breaker	-	no	rejected	Re-run may trip the overrun chase
+test-package-time-budget	twill-discussion	discussion	1	X19	board-scope	-	yes	fixed	finalize-tier2-no-cache may split the call
+test-package-time-budget	twill-discussion	discussion	1	X20	board-scope	-	yes	fixed	Departure from exempt wording named in D1 rationale
+test-package-time-budget	twill-discussion	discussion	1	X21	board-scope	-	yes	fixed	gate-filter-report-fixes overlap open risk
+test-package-time-budget	twill-discussion	discussion	1	X22	leanness	-	yes	fixed	Notes repeat relevant.md
+test-package-time-budget	twill-discussion	discussion	1	X23	leanness	-	yes	fixed	Chase naming bullet moved to Turn 1
+test-package-time-budget	twill-discussion	discussion	1	X24	leanness	-	yes	fixed	Farm constraint restates D3
+test-package-time-budget	twill-discussion	discussion	1	X25	leanness	-	yes	fixed	Auto-mode assumptions repeat decisions
+test-package-time-budget	twill-discussion	discussion	1	X26	leanness	-	yes	fixed	Hub-write rationale stated twice
+test-package-time-budget	twill-discussion	discussion	1	X27	leanness	-	yes	fixed	Scope restates decisions
+test-package-time-budget	twill-discussion	discussion	1	X28	leanness	-	yes	fixed	Open risk repeats D6
+test-package-time-budget	twill-discussion	discussion	1	X29	leanness	-	yes	fixed	Review ordering
+test-package-time-budget	twill-discussion	discussion	1	X30	leanness	-	no	rejected	Lens spawned alone; all six spawned in one message
+tmux-control-mode-probe	fix-code	code	1	none	fix-affected-set	-	-	-	no findings
+tmux-control-mode-probe	fix-code	code	1	none	fix-code-correctness	-	-	-	no findings
+tmux-control-mode-probe	fix-code	code	1	none	fix-consistency	-	-	-	no findings
+tmux-control-mode-probe	fix-code	code	1	none	fix-proposal	-	-	-	no findings
+tmux-control-mode-probe	fix-code	code	1	note	-	-	-	-	review round 1 ran solo (no review lens files); only fix fan judged
+typescript-support	review-discussion	discussion	1	F1	-	BLOCKING	yes	deferred	Unobserved npm and vitest facts left to later tests; parent decision, kept unpinned
+typescript-support	review-discussion	discussion	1	F2	existing-paths,interactions,walkthrough	MEDIUM	yes	fixed	Nothing makes the worktree's node_modules; npm ci in gate.build breaks no-scripts bound
+typescript-support	review-discussion	discussion	1	F3	existing-paths,interactions,walkthrough	MEDIUM	yes	fixed	npm tarball digest cannot be named from farmwire.Dependency; no held marker
+typescript-support	review-discussion	discussion	1	F4	bound-breaker,walkthrough	MEDIUM	yes	fixed	Load failure on base may read unjudged instead of red
+typescript-support	review-discussion	discussion	1	F5	bound-breaker,existing-paths	MEDIUM	yes	fixed	red_first_shared_build silently changes Python red-first build behaviour
+typescript-support	review-discussion	discussion	1	F6	bound-breaker,existing-paths,walkthrough	MEDIUM	yes	fixed	VSTest and JUnitResults placement facts misdescribed as wire fields; RunBar hard-coded
+typescript-support	review-discussion	discussion	1	F7	bound-breaker,walkthrough	MEDIUM	yes	fixed	ParseMintedCSharpID has three callers, one a shared C# fallback
+typescript-support	review-discussion	discussion	1	F8	-	MEDIUM	yes	fixed-differently	Test-side rule gives false reds for TypeScript helper directories
+typescript-support	review-discussion	discussion	1	F9	bound-breaker	MEDIUM	yes	fixed	No check or bound for vitest root differing from tier dir
+typescript-support	review-discussion	discussion	1	F10	bound-breaker	MEDIUM	yes	fixed	Nested tsconfig paths aliases escape D9 and under-select tests
+typescript-support	review-discussion	discussion	1	F11	bound-breaker	MEDIUM	yes	fixed	Narrowed vitest tier matching no file exits non-zero without passWithNoTests
+typescript-support	review-discussion	discussion	1	F12	bound-breaker	MEDIUM	yes	fixed	Key-prefix rule drops nested workspace lock dependencies
+typescript-support	review-discussion	discussion	1	F13	-	MEDIUM	yes	fixed-differently	Tool facts on resolution, tarball layout and vitest paths stated without pin
+typescript-support	review-discussion	discussion	1	F14	bound-breaker	LOW	yes	fixed	Node layout check does not prove a self-contained binary
+typescript-support	review-discussion	discussion	1	F15	interactions	LOW	yes	fixed-differently	settings seam cannot create the per-run npm cache link
+typescript-support	review-discussion	discussion	1	F16	existing-paths	LOW	yes	fixed	Kept build trees store installed node_modules, copied each reuse
+typescript-support	review-discussion	discussion	1	F17	bound-breaker,existing-paths	LOW	yes	fixed	Old hub wheels directory and shared cache target left orphaned
+typescript-support	review-discussion	discussion	1	F18	bound-breaker	LOW	yes	fixed	usageMarker only orders eviction; slot grant keeps trim away from live run
+typescript-support	review-discussion	discussion	1	F19	bound-breaker	LOW	yes	fixed	No local cause for registry needing authentication (401 or 403)
+typescript-support	review-discussion	discussion	1	F20	bound-breaker	LOW	yes	fixed	Quarry no-change claim covers 548bf08, not the v0.6.0 pin
+typescript-support	review-discussion	discussion	1	F21	interactions	LOW	yes	fixed	D3 farm test needs D12 to D14 parts filed later
+typescript-support	review-discussion	discussion	2	F1	existing-paths,interactions	BLOCKING	yes	fixed-differently	Farm-placed hub worktree never gets node_modules; red-first way forward goes to farm
+typescript-support	review-discussion	discussion	2	F2	bound-breaker	BLOCKING	yes	fixed-differently	npm ci deletes node_modules under a concurrent gate call
+typescript-support	review-discussion	discussion	2	R1	bound-breaker,interactions	MEDIUM	no	rejected	Constraints names two npm facts against the arbiter entry's four
+typescript-support	review-discussion	discussion	2	R2	interactions	MEDIUM	no	rejected	Unjudged bounds rest on unobserved vitest JUnit file when no test file found
+typescript-support	review-discussion	discussion	2	R3	walkthrough	LOW	no	rejected	D5 targetdirs fallback behind csharp plan kind is dead code
+typescript-support	review-discussion	discussion	2	R4	walkthrough	LOW	no	rejected	D3 registry entry lacks duty for D11 narrowed-only word
+typescript-support	review-discussion	discussion	2	R5	bound-breaker	MEDIUM	no	rejected	D6 changes layout without protocol bump; mixed-build window
+typescript-support	review-discussion	discussion	2	R6	bound-breaker	LOW	no	rejected	Official tarball unpacked into /usr/local gets misleading cause
+typescript-support	review-discussion	discussion	2	R7	bound-breaker	LOW	no	rejected	D9 does not name moduleSuffixes, rootDirs or exports self-reference
+typescript-support	fix-discussion	discussion	1	X1	fix-claims	LOW	yes	fixed	Support log says every file where only source files count
+typescript-support	fix-discussion	discussion	1	X2	fix-claims,fix-way-forward	MEDIUM	yes	fixed	Red-first without node_modules: unverified JUnit claim and no cause named
+typescript-support	fix-discussion	discussion	1	X3	fix-consistency	LOW	yes	fixed	Auto-mode assumption about scripts off stale after D14 change
+typescript-support	fix-discussion	discussion	1	X4	fix-consistency	LOW	yes	fixed	D6 settings rule ignores the new run-preparation seam
+typescript-support	fix-discussion	discussion	1	X5	fix-proposal	MEDIUM	yes	fixed	Unjudged root message misnames cause in load-failure bound case
+typescript-support	fix-discussion	discussion	1	X6	fix-way-forward	LOW	yes	fixed	D12 self-contained-binary bound names no way forward
+typescript-support	fix-discussion	discussion	1	X7	fix-way-forward	LOW	yes	fixed	Vitest tier without shared_build lacks stated bound
+typescript-support	fix-discussion	discussion	2	X1	fix-claims	LOW	yes	fixed	D2 sources of farm hub node_modules omit local rerun
+typescript-support	fix-discussion	discussion	2	X2	fix-claims	LOW	yes	fixed	D10 misstates where the Python build gives an environment
+typescript-support	fix-discussion	discussion	2	X3	fix-claims	LOW	yes	fixed	D2 bound says reads red where D10 may read unjudged
+typescript-support	fix-discussion	discussion	2	X4	fix-consistency	LOW	yes	fixed	D10 claim that doc becomes true overstated after Python worktree build
+typescript-support	fix-discussion	discussion	2	X5	fix-consistency	LOW	yes	fixed	D17 bullet lacks false red-first half of D2 bound
+typescript-support	fix-discussion	discussion	2	X6	fix-consistency	LOW	yes	fixed	D10 neutral helper list lacks the worktree build step
+typescript-support	fix-discussion	discussion	2	X7	fix-proposal	MEDIUM	yes	fixed	Lock-only npm ci guard skips reinstall for package.json out of step
+typescript-support	fix-discussion	discussion	2	X8	fix-way-forward	LOW	yes	fixed	D10 criterion asks farm placement the red-first checkout never observes
+typescript-support	twill-discussion	discussion	1	X1	leanness	LOW	yes	fixed	D1 rationale holds deliberation about options not chosen
+typescript-support	twill-discussion	discussion	1	X2	leanness	LOW	yes	fixed	D3 history rationale is not a requirement
+typescript-support	twill-discussion	discussion	1	X3	leanness	MEDIUM	yes	fixed	D9 Whole list repeats D8 shared fallback
+typescript-support	twill-discussion	discussion	1	X4	leanness	LOW	yes	fixed	Tool facts stated in two places
+typescript-support	twill-discussion	discussion	1	X5	leanness	LOW	yes	fixed	Tolerant-records constraint bullet carries no requirement
+typescript-support	twill-discussion	discussion	1	X6	board-scope,leanness	LOW	yes	fixed	Open risk on farm-trial ordering restates D6 bound
+typescript-support	twill-discussion	discussion	1	X7	leanness	LOW	yes	fixed	Quarry tag risk stated twice
+typescript-support	twill-discussion	discussion	1	X8	leanness	LOW	yes	fixed	Excalidraw note is quarry's concern
+typescript-support	twill-discussion	discussion	1	X9	leanness	LOW	yes	fixed	D2 type-check paragraph repeats rejected-alternatives reasoning
+typescript-support	twill-discussion	discussion	1	X10	leanness	LOW	yes	fixed	D16 criterion rests on unchecked existing test
+typescript-support	twill-discussion	discussion	1	X11	board-scope	MEDIUM	yes	fixed	Record does not size the work
+typescript-support	twill-discussion	discussion	1	X12	board-scope	LOW	yes	fixed	D15 and entry differ on pin-bump order
+typescript-support	twill-discussion	discussion	1	X13	existing-paths,walkthrough	MEDIUM	yes	fixed	Dependencies placeholder duplicates each kind's settings seam
+typescript-support	twill-discussion	discussion	1	X14	existing-paths	MEDIUM	yes	fixed	Trim may remove tarballs while npm ci reads them
+typescript-support	twill-discussion	discussion	1	X15	existing-paths,interactions,walkthrough	MEDIUM	yes	fixed	Concurrent runs may write the shared npm cache
+typescript-support	twill-discussion	discussion	1	X16	existing-paths,walkthrough	LOW	yes	fixed	Python's own path drops not covered by tool_paths
+typescript-support	twill-discussion	discussion	1	X17	existing-paths	LOW	no	rejected	Whether node_modules travels to farm; docs say ignored paths never travel
+typescript-support	twill-discussion	discussion	1	X18	bound-breaker	MEDIUM	yes	fixed	System and distro Node roots as node-dist root
+typescript-support	twill-discussion	discussion	1	X19	bound-breaker,interactions	MEDIUM	yes	fixed	Exit-code red rule conflicts with JUnit judging
+typescript-support	twill-discussion	discussion	1	X20	bound-breaker	LOW	yes	fixed	.js to .ts mapping in D9 missed .tsx
+typescript-support	twill-discussion	discussion	1	X21	bound-breaker,interactions	MEDIUM	yes	fixed	npm workspaces against D1, D9 and D13
+typescript-support	twill-discussion	discussion	1	X22	bound-breaker	LOW	yes	fixed	None plan on a Go hub seeds nothing
+typescript-support	twill-discussion	discussion	1	X23	bound-breaker	LOW	yes	fixed	Old farm wheel directory left behind
+typescript-support	twill-discussion	discussion	1	X24	bound-breaker	LOW	yes	fixed	npm architecture names need a mapping
+typescript-support	twill-discussion	discussion	1	X25	interactions,walkthrough	MEDIUM	yes	fixed	JUnit classname path base unstated
+typescript-support	twill-discussion	discussion	1	X26	interactions	MEDIUM	yes	fixed	ParseMintedCSharpID against D5 alphabet scan
+typescript-support	twill-discussion	discussion	1	X27	interactions,walkthrough	LOW	yes	fixed	D4 test needs alphabet part before quarry tag
+typescript-support	twill-discussion	discussion	1	X28	interactions	LOW	yes	fixed	Shared build in red-first
+typescript-support	twill-discussion	discussion	1	X29	interactions	LOW	yes	fixed	Conflicting call words check
+typescript-support	twill-discussion	discussion	1	X30	interactions	LOW	yes	fixed	ignore_scripts applied to every command
+typescript-support	twill-discussion	discussion	1	X31	interactions	LOW	yes	fixed	Wire protocol bump needed per part
+typescript-support	twill-discussion	discussion	1	X32	walkthrough	MEDIUM	yes	fixed	Order of install step and shared build on farm unstated
+typescript-support	twill-discussion	discussion	1	X33	walkthrough	MEDIUM	yes	fixed	Whole guard misses inherited tsconfig paths
+typescript-support	twill-discussion	discussion	1	X34	walkthrough	LOW	yes	fixed	Hint can name more than one row
