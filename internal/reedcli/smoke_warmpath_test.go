@@ -72,6 +72,7 @@ func TestSmokeAttach(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	worktree := h.PrimeWorktree()
 	deferHubRelease(t, worktree)
+	stopHubPushersOnCleanup(t, h.Path)
 	socket := reedengine.ServerName(h.Path)
 	tmuxkit.KillOnCleanup(t, tmuxPath, socket)
 	t.Cleanup(func() {

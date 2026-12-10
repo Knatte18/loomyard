@@ -18,14 +18,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -535,6 +538,48 @@ func deferHubRelease(t *testing.T, hub string) {
 
 		if prev != "" && !strings.HasPrefix(strings.ToLower(prev), strings.ToLower(hub)) {
 			_ = os.Chdir(prev)
+		}
+	})
+}
+
+// stopHubPushersOnCleanup registers a cleanup that kills every lym pusher whose working directory is under hubPath.
+// A lym binary that commits to the hub's board starts the board's detached pusher,
+// and that pusher waits out its push interval, so it would outlive the test and fail the package's run.
+// The cleanup fails the test when a pusher still runs ten seconds after the first kill.
+// Registered after the hub fixture, it runs before the hub's removal.
+// It finds pushers through /proc, so where /proc does not exist it finds none.
+func stopHubPushersOnCleanup(t *testing.T, hubPath string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(hubPath)
+	if err != nil {
+		t.Fatalf("resolve hub %s: %v", hubPath, err)
+	}
+	pusherVerb := fabriclayout.PusherCommand(fabriclayout.PusherFlags{})
+	isPusher := func(argv []string) bool {
+		return len(argv) > len(pusherVerb) && slices.Equal(argv[1:1+len(pusherVerb)], pusherVerb)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var running []int
+			for _, pid := range tmuxkit.Pids() {
+				cwd, ok := tmuxkit.ProcCwd(pid)
+				if !ok || !strings.HasPrefix(cwd, root+string(filepath.Separator)) {
+					continue
+				}
+				if argv, ok := tmuxkit.ProcArgv(pid); ok && isPusher(argv) {
+					_ = proc.KillPID(pid)
+					running = append(running, pid)
+				}
+			}
+			if len(running) == 0 {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("lym pushers %v under hub %s still run 10s after they were killed", running, hubPath)
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 	})
 }

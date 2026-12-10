@@ -66,6 +66,8 @@
 // No owed push posts a notice.
 // Owed attempts that fail in a row with one cause are logged at Warn with it once they repeat, so a stuck retry shows.
 // A refused push, a hand-over, a holding pause and a guard stop end the pusher.
+// So does a lym binary that two reads in a row find replaced on disk, read at each pass and at the end of each wait.
+// That end writes no reason, and a deploy's next start runs the new build.
 // The next commit, tick or resume starts it again.
 // Run returns why it left a push unpushed and logs it.
 // It writes that reason, or the failure that ended it, into an owed target's entry.

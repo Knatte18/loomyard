@@ -41,6 +41,7 @@ func TestSmokeDebugLog(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	prime := h.PrimeWorktree()
 	deferHubRelease(t, prime)
+	stopHubPushersOnCleanup(t, h.Path)
 	t.Cleanup(func() {
 		var buf bytes.Buffer
 		clihelp.ExecuteIn(Command(), prime, &buf, []string{"down"})

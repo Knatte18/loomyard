@@ -33,6 +33,9 @@ type PushSummaryDeps struct {
 	BeamCatchUpWaits func() (map[string]CatchUpWait, error)
 	// Threshold reads how long something stays owed before the summary reports it.
 	Threshold func() (time.Duration, error)
+	// BoardSync is the step that pushes the board, shown as the way forward of the board's line while no pusher has tried it.
+	// An empty BoardSync names no step there.
+	BoardSync string
 }
 
 // pushSummary posts one summary once a push or a network wait has stayed owed for the threshold.
@@ -184,6 +187,7 @@ const owedSinceLayout = "2006-01-02 15:04 MST"
 // owedLine names one owed target, since when and how long it has been owed, and why its pusher does not push it.
 // That is a gone worktree, a refused push with its way forward or the reason the ledger records.
 // Failing those, it is the last failure of a push or of its pusher, or that no pusher tried it yet.
+// The board's no-pusher line names the board sync as its way forward when the seams carry one.
 // retried reports whether its pusher retries it by itself, which is so only when it is none of these but a failure.
 func (d *daemon) owedLine(key pushledger.Key, entry pushledger.Entry, first, now time.Time) (line string, retried bool, err error) {
 	line = fmt.Sprintf("%s, owed since %s (%dm)", targetName(key, entry), first.In(now.Location()).Format(owedSinceLayout), minutesSince(first, now))
@@ -210,6 +214,8 @@ func (d *daemon) owedLine(key pushledger.Key, entry pushledger.Entry, first, now
 		return line + ", not pushed: " + entry.Declined, false, nil
 	case entry.LastFailure != "":
 		return line + ", retried after its last failure: " + entry.LastFailure, true, nil
+	case entry.LastAttempt.IsZero() && key == pushledger.BoardKey && d.deps.PushSummary.BoardSync != "":
+		return line + ", no pusher has tried it yet (way forward: " + d.deps.PushSummary.BoardSync + ")", false, nil
 	case entry.LastAttempt.IsZero():
 		return line + ", no pusher has tried it yet", false, nil
 	default:

@@ -1,5 +1,6 @@
 // dobbyagents.go fills the seams of the cold agents a dobby starts besides the board tidy.
-// A beam's describer agent runs after a member landing, and the piecer takes a run notice or a chase.
+// A beam's describer agent runs after a member landing, a root-driven beam's from the dobby driving its tasks.
+// The piecer takes a run notice or a chase.
 // The triage agent takes a `[dobby triage]` line.
 // It also holds the shuttle those agents start on and the model resolution their specs go through.
 
@@ -19,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -173,6 +175,33 @@ func beamDescribeDeps(prime, beam *lymcwd.Location, slug string, dirs configengi
 			return errors.As(err, &afterRecord), err
 		},
 	}, nil
+}
+
+// drivenDescriber returns the seams of the description rewrite of a root-driven beam of the hub of prime.
+// The dobby that drives the beam's tasks runs that rewrite.
+// The describer agent runs in the beam's worktree on the beam's config.
+// It writes its drafts where the beam's own dobby would.
+// A worktree, geometry, model or timeout of the beam that does not resolve is returned.
+func drivenDescriber(prime *lymcwd.Location) func(slug string) (dobbyengine.DrivenDescribeDeps, error) {
+	return func(slug string) (dobbyengine.DrivenDescribeDeps, error) {
+		beam, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+		if err != nil {
+			return dobbyengine.DrivenDescribeDeps{}, err
+		}
+		geometry, err := hubgeom.DobbyGeometry(prime, slug)
+		if err != nil {
+			return dobbyengine.DrivenDescribeDeps{}, err
+		}
+		describe, err := beamDescribeDeps(prime, beam, slug, fabricengine.ConfigDirs(beam))
+		if err != nil {
+			return dobbyengine.DrivenDescribeDeps{}, err
+		}
+		return dobbyengine.DrivenDescribeDeps{
+			Describe:            describe,
+			PullRequestRecorded: func() (bool, error) { return beamPullRequestRecorded(beam, slug) },
+			DraftDir:            geometry.DescribeDir,
+		}, nil
+	}
 }
 
 // beamDescribeFacts reads what the describer agent's prompt names about the beam slug, whose worktree is beam:

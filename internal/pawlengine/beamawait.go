@@ -454,7 +454,8 @@ func (r *awaitRun) landChecks() []string {
 
 // refuse answers a failed re-check: it lifts the landing hold by writing the status naming this row, restarts the dobby while the dobby-stop marker stands, removes the request and posts the blockers.
 // A failed status write keeps the request and the marker, restarts nothing and posts nothing, so the hold is never left standing behind a dropped request, and the wait returns to the floor so the retry is soon.
-// A failed restart leaves the marker standing and adds `lym beam start` to the posted notice.
+// A failed restart leaves the marker standing.
+// The posted notice then names the start command of the dobby that lands the beam.
 func (r *awaitRun) refuse(blockers []string) awaitWake {
 	if err := r.deps.SetStatus(NameBeamAwait); err != nil {
 		logger.Warn("pawlengine: the landing hold could not be lifted, so the request and the marker are kept for the next wake", "producer", r.name, "error", err)

@@ -47,6 +47,7 @@ type runFake struct {
 	conditions  []bool
 	gone        []bool
 	paused      []bool
+	replaced    []bool
 	lockResults []bool
 	pushErrs    []error
 	aheadErr    error
@@ -134,6 +135,7 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 			return "", f.condErr
 		},
 		WorktreeGone: func() (bool, error) { return pop(&f.gone, false), nil },
+		Replaced:     func() bool { return pop(&f.replaced, false) },
 		Push: func() error {
 			f.pushes++
 			f.now = f.now.Add(f.pushTakes)
@@ -426,6 +428,17 @@ func TestRun(t *testing.T) {
 					}
 				}
 			},
+		},
+		{
+			// A pusher of a replaced binary that waited on unchanged would hold the target's lock past the deploy,
+			// so no pusher of the new build could start.
+			name: "AReplacedBinaryEndsThePusherAtTheEndOfItsWait", wantPushes: 1, wantLocks: 1, wantWaits: seconds(120),
+			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(2)
+				f.pushErrs = []error{errOwed}
+				f.replaced = []bool{false, false, true}
+			},
+			check: entryKeptWith("", false, "push owed"),
 		},
 		{
 			name: "TheMaxAgeCountsFromWhenTheAttemptFellDueNotFromThePushEnd", wantPushes: 2, wantLocks: 1, wantWaits: seconds(595),

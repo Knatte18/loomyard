@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -39,6 +40,7 @@ func hubPushSummary(prime *lymcwd.Location) dobbyengine.PushSummaryDeps {
 			}
 			return timing.NoticeAfter, nil
 		},
+		BoardSync: fabriccore.PushStep(fabriclayout.FailedPush{Repo: fabriclayout.RepoBolt}, nil),
 	}
 }
 

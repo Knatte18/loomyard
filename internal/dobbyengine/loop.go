@@ -238,8 +238,12 @@ type Deps struct {
 	PullRequestRecorded func() (bool, error)
 	// BeamDescribe are the seams of the beam's description rewrite after a member landing; a nil Record rewrites nothing.
 	BeamDescribe BeamDescribeDeps
+	// DrivenDescribe returns the seams of the description rewrite of the root-driven beam slug, one DrivenBeams lists.
+	// A nil DrivenDescribe rewrites no driven beam's description.
+	DrivenDescribe func(slug string) (DrivenDescribeDeps, error)
 	// RunParent returns the slug of the worktree the run slug was forked from and lands into, "" for the prime.
-	// The description rewrite describes only the landings into the dobby's own beam; a nil RunParent rewrites nothing.
+	// The description rewrite describes the landings into the dobby's own beam and into each beam DrivenBeams lists.
+	// A nil RunParent rewrites nothing.
 	RunParent func(slug string) (string, error)
 	// LandNotice reports whether beam.land_notice is on for the run slug.
 	// It reads through the per-task lookup up the board's project chain from the run's entry.
@@ -477,8 +481,13 @@ type daemon struct {
 	readyPost logger.Episode
 	// lanePost is the failure episode of the notices of dry fast-lane projects.
 	lanePost logger.Episode
-	// describePullRequest is the failure episode of the description rewrite's read of the beam's landing record.
-	describePullRequest logger.Episode
+	// describePullRequest is the failure episode of the description rewrite's read of a beam's landing record.
+	// It is keyed by beam.
+	describePullRequest logger.EpisodeSet
+	// drivenDescribeRead is the failure episode of the description rewrite's list of the root-driven beams this dobby drives.
+	drivenDescribeRead logger.Episode
+	// drivenDescribeSeams is the failure episode of each root-driven beam's rewrite seams, keyed by beam.
+	drivenDescribeSeams logger.EpisodeSet
 	// describeFailures is the failure episode of the description step, whose error never holds the steps after it.
 	describeFailures logger.Episode
 	// landNoticeLookup guards each run's beam.land_notice lookup by its slug.

@@ -378,7 +378,7 @@ func TestDescribeStep(t *testing.T) {
 			parentErr error
 			want      []string
 		}{
-			{name: "IntoDrivenBeam", parents: map[string]string{"r1": "r"}, want: []string{"m1"}},
+			{name: "IntoAnotherBeam", parents: map[string]string{"r1": "r"}, want: []string{"m1"}},
 			{name: "ParentUnreadable", parentErr: errors.New("no origin record")},
 		}
 		for _, tt := range tests {
@@ -597,6 +597,66 @@ func TestDescribeStep(t *testing.T) {
 					t.Errorf("notices, strands stopped, Describe = %q, %v, %+v; want the one %q, [strand-1] and no agent", h.notices, h.shuttle.stopped, h.state().Describe, wantLine)
 				}
 			})
+		}
+	})
+
+	t.Run("a member landing into a root-driven beam the dobby drives is described with that beam's seams once the driven beams read, until it is no longer driven", func(t *testing.T) {
+		t.Parallel()
+		h := newDescribeHarness(t)
+		h.d.geom.Slug = ""
+		draftDir := filepath.Join(t.TempDir(), DescribeDirName)
+		driven := []string{"r"}
+		var drivenErr error
+		var drivenRecorded []string
+		var drivenPullRequestErr error
+		h.d.deps.DrivenBeams = func() ([]string, error) { return driven, drivenErr }
+		h.d.deps.DrivenDescribe = func(string) (DrivenDescribeDeps, error) {
+			describe := fakeBeamDescribeDeps(h.shuttle)
+			describe.Record = func(_ context.Context, path string) (bool, error) {
+				drivenRecorded = append(drivenRecorded, path)
+				return true, nil
+			}
+			recorded := func() (bool, error) { return true, drivenPullRequestErr }
+			return DrivenDescribeDeps{Describe: describe, PullRequestRecorded: recorded, DraftDir: draftDir}, nil
+		}
+		h.parents = map[string]string{"m1": "other", "r1": "r", "r2": "r"}
+		h.step()
+		h.landed = []string{"m1", "r1"}
+		drivenErr = errors.New("the driven beams are unreadable")
+		h.step()
+		if len(h.shuttle.started) != 0 {
+			t.Fatalf("agents started while the driven beams are unreadable = %d; want 0", len(h.shuttle.started))
+		}
+		drivenErr = nil
+		h.step()
+		if len(h.shuttle.started) != 1 || !strings.Contains(h.shuttle.started[0].Prompt, draftDir) {
+			t.Fatalf("agents started = %d; want 1 writing its draft under %s", len(h.shuttle.started), draftDir)
+		}
+		record := h.state().DrivenDescribes["r"]
+		if record.Describe == nil || !slices.Equal(record.Describe.Landings, []string{"r1"}) || len(h.state().LandedSinceDescribe) != 0 {
+			t.Fatalf("driven record, own landings = %+v, %v; want r's agent over r1 and no own landing", record, h.state().LandedSinceDescribe)
+		}
+		if err := os.WriteFile(record.Describe.DraftPath, []byte("# Ship the beam\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile(%s) = %v; want nil", record.Describe.DraftPath, err)
+		}
+		h.step()
+		if !slices.Equal(drivenRecorded, []string{record.Describe.DraftPath}) || len(h.recorded) != 0 {
+			t.Fatalf("drafts recorded for r, for the own beam = %v, %v; want [%s] and none", drivenRecorded, h.recorded, record.Describe.DraftPath)
+		}
+		if got := h.state().DrivenDescribes; len(got) != 0 {
+			t.Fatalf("driven records = %+v; want none once the draft is recorded", got)
+		}
+
+		drivenPullRequestErr = errors.New("the landing record is unreadable")
+		h.landed = []string{"m1", "r1", "r2"}
+		h.step()
+		if got := h.state().DrivenDescribes["r"].Landed; !slices.Equal(got, []string{"r2"}) {
+			t.Fatalf("r's landings to describe = %v; want [r2] kept while the landing record is unreadable", got)
+		}
+		driven = nil
+		h.step()
+		if got := h.state().DrivenDescribes; len(got) != 0 || len(h.shuttle.started) != 1 {
+			t.Errorf("driven records, agents started = %+v, %d; want r's record dropped once it is no longer driven and no second agent", got, len(h.shuttle.started))
 		}
 	})
 

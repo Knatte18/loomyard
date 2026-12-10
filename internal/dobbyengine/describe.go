@@ -1,4 +1,5 @@
-// describe.go implements dobby's description rewrite for a beam whose pull request is recorded.
+// describe.go implements dobby's description rewrite for a beam whose pull request is recorded:
+// the dobby's own beam, and each root-driven beam whose tasks it drives.
 // After a member landing it spawns the describer agent over the beam.
 // Once the agent's draft passes as a change description, it records the draft in place of the beam's description.
 
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,6 +69,17 @@ type BeamDescribeDeps struct {
 	// an error with recorded set means a step after the record failed, the pull request update among them.
 	// An error with recorded unset leaves the recorded description standing.
 	Record func(ctx context.Context, path string) (recorded bool, err error)
+}
+
+// DrivenDescribeDeps holds the seams of the description rewrite of one root-driven beam.
+// The dobby that drives the beam's tasks runs that rewrite, since the beam runs no dobby of its own.
+type DrivenDescribeDeps struct {
+	// Describe holds the beam's rewrite seams.
+	Describe BeamDescribeDeps
+	// PullRequestRecorded reads whether the beam's landing record holds a pull request.
+	PullRequestRecorded func() (bool, error)
+	// DraftDir is the directory the beam's describer agent writes its drafts in.
+	DraftDir string
 }
 
 // BeamDescribePromptInput carries what the describer stencil's markers are filled from.
@@ -137,57 +150,190 @@ func BeamDescribeSpec(prompt, draftPath, engine string, model shuttleengine.Mode
 	}
 }
 
-// describes reports whether this dobby rewrites its beam's description: a beam's dobby whose rewrite seams are set.
+// describeTarget is one beam whose description the dobby rewrites: its own, or a root-driven beam whose tasks it drives.
+type describeTarget struct {
+	slug string
+	// own reports whether the beam is the dobby's own, whose record is the state's LandedSinceDescribe and Describe.
+	// A driven beam's record is its entry in the state's DrivenDescribes.
+	own                 bool
+	seams               BeamDescribeDeps
+	pullRequestRecorded func() (bool, error)
+	draftDir            string
+}
+
+// landed returns the member landings of the target's beam that s holds as not yet described.
+func (t describeTarget) landed(s State) []string {
+	if t.own {
+		return s.LandedSinceDescribe
+	}
+	return s.DrivenDescribes[t.slug].Landed
+}
+
+// inFlight returns the describer agent of the target's beam that s holds, nil when none runs.
+func (t describeTarget) inFlight(s State) *DescribeState {
+	if t.own {
+		return s.Describe
+	}
+	return s.DrivenDescribes[t.slug].Describe
+}
+
+// update applies mutate to the record of the target's beam in s: its landings to describe and its agent in flight.
+func (t describeTarget) update(s *State, mutate func(landed *[]string, describe **DescribeState)) {
+	if t.own {
+		mutate(&s.LandedSinceDescribe, &s.Describe)
+		return
+	}
+	record := s.DrivenDescribes[t.slug]
+	mutate(&record.Landed, &record.Describe)
+	setDrivenDescribe(s, t.slug, record)
+}
+
+// setDrivenDescribe records record as the description rewrite of the driven beam slug in s.
+// A record with no landing to describe and no agent in flight is removed.
+func setDrivenDescribe(s *State, slug string, record DrivenDescribeState) {
+	if len(record.Landed) == 0 && record.Describe == nil {
+		delete(s.DrivenDescribes, slug)
+		return
+	}
+	if s.DrivenDescribes == nil {
+		s.DrivenDescribes = map[string]DrivenDescribeState{}
+	}
+	s.DrivenDescribes[slug] = record
+}
+
+// describes reports whether this dobby rewrites its own beam's description: a beam's dobby whose rewrite seams are set.
 func (d *daemon) describes() bool {
 	return d.geom.Slug != "" && d.deps.BeamDescribe.Record != nil && d.deps.PullRequestRecorded != nil && d.deps.RunParent != nil
 }
 
-// describeStep spawns the describer agent over the member landings not yet described, unless one is in flight.
+// drivenDescribed lists the root-driven beams whose description this dobby rewrites: each one Deps.DrivenBeams lists.
+// It lists none unless Deps.DrivenDescribe and Deps.RunParent are set.
+// A list that does not read is logged once per episode, and ok is false.
+func (d *daemon) drivenDescribed() (beams []string, ok bool) {
+	if d.deps.DrivenDescribe == nil || d.deps.DrivenBeams == nil || d.deps.RunParent == nil {
+		return nil, true
+	}
+	beams, err := d.deps.DrivenBeams()
+	if err != nil {
+		d.drivenDescribeRead.Fail("dobbyengine: the root-driven beams this dobby drives are unreadable; their descriptions wait", "worktree", d.geom.WorktreeName, "error", err)
+		return nil, false
+	}
+	d.drivenDescribeRead.Recover("dobbyengine: the root-driven beams this dobby drives read again", "worktree", d.geom.WorktreeName)
+	return beams, true
+}
+
+// describeStep rewrites the description of each beam the dobby describes: its own, and each root-driven beam it drives.
+// For each beam it spawns the describer agent over the member landings not yet described, unless one is in flight.
 // It also settles the agent in flight, which keeps the loop out of its idle backoff.
-// It spawns only while Deps.PullRequestRecorded reads a pull request;
+// It spawns only while the beam's pull request read finds one recorded;
 // landings counted while none is recorded are dropped, since no pull request carries the text.
 // An unreadable landing record keeps the landings until it reads, and is logged once per episode.
 // A spawn that fails drops the landings and tells the nearest live orch why, so the next member landing tries again.
+// A driven beam the dobby no longer drives has its record dropped.
+// An agent of that beam still in flight ends at its timeout.
+// A driven beam whose seams do not resolve keeps its record, logged once per episode.
+// One beam's failure holds no other beam's step; the failures are returned joined.
 func (d *daemon) describeStep(ctx context.Context, now time.Time) error {
-	if !d.describes() {
-		return nil
+	targets, err := d.describeTargets()
+	if err != nil {
+		return err
 	}
+	var failures []error
+	for _, t := range targets {
+		failures = append(failures, d.describeBeam(ctx, now, t))
+	}
+	return errors.Join(failures...)
+}
+
+// describeTargets lists the beams describeStep acts on.
+// They are the own beam when the dobby describes it, and each driven beam whose record holds a landing or an agent.
+func (d *daemon) describeTargets() ([]describeTarget, error) {
+	var targets []describeTarget
+	if d.describes() {
+		targets = append(targets, describeTarget{
+			slug: d.geom.Slug, own: true, seams: d.deps.BeamDescribe, pullRequestRecorded: d.deps.PullRequestRecorded, draftDir: d.geom.DescribeDir,
+		})
+	}
+	if d.deps.DrivenDescribe == nil {
+		return targets, nil
+	}
+	record, _, err := ReadState(d.geom.StatePath)
+	if err != nil || len(record.DrivenDescribes) == 0 {
+		return targets, err
+	}
+	driven, ok := d.drivenDescribed()
+	if !ok {
+		return targets, nil
+	}
+	for _, slug := range slices.Sorted(maps.Keys(record.DrivenDescribes)) {
+		if !slices.Contains(driven, slug) {
+			d.dropDrivenDescribe(slug)
+			continue
+		}
+		seams, err := d.deps.DrivenDescribe(slug)
+		if err != nil {
+			d.drivenDescribeSeams.Fail(slug, "dobbyengine: the description rewrite of a root-driven beam does not resolve; its landings wait", "worktree", d.geom.WorktreeName, "beam", slug, "error", err)
+			continue
+		}
+		d.drivenDescribeSeams.Recover(slug, "dobbyengine: the description rewrite of a root-driven beam resolves again", "worktree", d.geom.WorktreeName, "beam", slug)
+		targets = append(targets, describeTarget{slug: slug, seams: seams.Describe, pullRequestRecorded: seams.PullRequestRecorded, draftDir: seams.DraftDir})
+	}
+	return targets, nil
+}
+
+// dropDrivenDescribe removes the description rewrite record of the driven beam slug, which the dobby no longer drives.
+// A failed write is logged, and the next tick drops it again.
+func (d *daemon) dropDrivenDescribe(slug string) {
+	err := UpdateState(d.geom.StatePath, func(s *State) error {
+		delete(s.DrivenDescribes, slug)
+		return nil
+	})
+	if err != nil {
+		logger.Warn("dobbyengine: the description rewrite of a beam this dobby no longer drives could not be dropped", "worktree", d.geom.WorktreeName, "beam", slug, "error", err)
+		return
+	}
+	logger.Info("dobbyengine: the description rewrite of a beam this dobby no longer drives is dropped", "worktree", d.geom.WorktreeName, "beam", slug)
+}
+
+// describeBeam takes the description step of the beam t: it settles its agent in flight, or spawns one over its landings.
+func (d *daemon) describeBeam(ctx context.Context, now time.Time, t describeTarget) error {
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
 		return err
 	}
-	if current.Describe != nil {
-		waiting, err := d.settleDescribe(ctx, now, *current.Describe)
+	if describe := t.inFlight(current); describe != nil {
+		waiting, err := d.settleDescribe(ctx, now, t, *describe)
 		d.busy = d.busy || waiting
 		return err
 	}
-	if len(current.LandedSinceDescribe) == 0 {
+	landed := t.landed(current)
+	if len(landed) == 0 {
 		return nil
 	}
-	recorded, err := d.deps.PullRequestRecorded()
+	recorded, err := t.pullRequestRecorded()
 	if err != nil {
-		d.describePullRequest.Fail("dobbyengine: the beam's landing record is unreadable; the description rewrite waits", "worktree", d.geom.WorktreeName, "error", err)
+		d.describePullRequest.Fail(t.slug, "dobbyengine: the beam's landing record is unreadable; the description rewrite waits", "worktree", d.geom.WorktreeName, "beam", t.slug, "error", err)
 		return nil
 	}
-	d.describePullRequest.Recover("dobbyengine: the beam's landing record reads again; the description rewrite goes on", "worktree", d.geom.WorktreeName)
+	d.describePullRequest.Recover(t.slug, "dobbyengine: the beam's landing record reads again; the description rewrite goes on", "worktree", d.geom.WorktreeName, "beam", t.slug)
 	if !recorded {
-		return d.endDescribe(current.LandedSinceDescribe)
+		return d.endDescribe(t, landed)
 	}
-	if err := d.spawnDescribe(now, current.LandedSinceDescribe); err != nil {
-		return d.endFailedSpawn(ctx, now, current.LandedSinceDescribe, err)
+	if err := d.spawnDescribe(now, t, landed); err != nil {
+		return d.endFailedSpawn(ctx, now, t, landed, err)
 	}
 	return nil
 }
 
-// endFailedSpawn tells the nearest live orch why a spawn failed with cause, then drops landings.
+// endFailedSpawn tells the nearest live orch why a spawn for the beam t failed with cause, then drops landings.
 // The line goes out first, so a post that fails keeps the landings and the next tick tries the spawn again.
 // It returns an error only when the line cannot be posted or the landings cannot be dropped.
-func (d *daemon) endFailedSpawn(ctx context.Context, now time.Time, landings []string, cause error) error {
-	line := fmt.Sprintf("%s: the description rewrite after %s did not start: %v%s", d.geom.Slug, strings.Join(landings, ", "), cause, describeStandsWayForward)
+func (d *daemon) endFailedSpawn(ctx context.Context, now time.Time, t describeTarget, landings []string, cause error) error {
+	line := fmt.Sprintf("%s: the description rewrite after %s did not start: %v%s", t.slug, strings.Join(landings, ", "), cause, describeStandsWayForward)
 	if err := d.postLine(ctx, line); err != nil {
 		return errors.Join(cause, err)
 	}
-	if err := d.endDescribe(landings); err != nil {
+	if err := d.endDescribe(t, landings); err != nil {
 		return errors.Join(cause, err)
 	}
 	d.logLine(now, "description rewrite did not start: "+oneLine(cause.Error()))
@@ -206,10 +352,10 @@ func (d *daemon) postLine(ctx context.Context, line string) error {
 	return nil
 }
 
-// spawnDescribe starts the describer agent over landed and records it in the state record.
+// spawnDescribe starts the describer agent of the beam t over landed and records it in the state record.
 // A record that cannot be written ends the agent again, so no unrecorded agent is left running.
-func (d *daemon) spawnDescribe(now time.Time, landed []string) error {
-	describe := d.deps.BeamDescribe
+func (d *daemon) spawnDescribe(now time.Time, t describeTarget, landed []string) error {
+	describe := t.seams
 	facts, err := describe.Facts()
 	if err != nil {
 		return fmt.Errorf("read the beam's facts for the describer agent: %w", err)
@@ -218,15 +364,15 @@ func (d *daemon) spawnDescribe(now time.Time, landed []string) error {
 	if err != nil {
 		return fmt.Errorf("read the nearest live orch: %w", err)
 	}
-	if err := os.MkdirAll(d.geom.DescribeDir, 0o755); err != nil {
+	if err := os.MkdirAll(t.draftDir, 0o755); err != nil {
 		return err
 	}
-	draftPath := filepath.Join(d.geom.DescribeDir, now.UTC().Format("20060102T150405Z")+".md")
+	draftPath := filepath.Join(t.draftDir, now.UTC().Format("20060102T150405Z")+".md")
 	engine, err := describe.Shuttle.EngineName(describe.Model)
 	if err != nil {
 		return fmt.Errorf("resolve the describer agent's engine: %w", err)
 	}
-	prompt, err := BeamDescribePrompt(d.deps.StencilsDir, engine, BeamDescribePromptInput{Slug: d.geom.Slug, DraftPath: draftPath, Parent: orch, Facts: facts})
+	prompt, err := BeamDescribePrompt(d.deps.StencilsDir, engine, BeamDescribePromptInput{Slug: t.slug, DraftPath: draftPath, Parent: orch, Facts: facts})
 	if err != nil {
 		return err
 	}
@@ -235,55 +381,57 @@ func (d *daemon) spawnDescribe(now time.Time, landed []string) error {
 		return fmt.Errorf("start the describer agent: %w", err)
 	}
 	err = UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Describe = &DescribeState{StrandGUID: guid, DraftPath: draftPath, Deadline: now.Add(describe.Timeout), Landings: slices.Clone(landed)}
+		t.update(s, func(_ *[]string, inFlight **DescribeState) {
+			*inFlight = &DescribeState{StrandGUID: guid, DraftPath: draftPath, Deadline: now.Add(describe.Timeout), Landings: slices.Clone(landed)}
+		})
 		return nil
 	})
 	if err != nil {
-		d.stopDescribeStrand(guid)
+		d.stopDescribeStrand(t, guid)
 		return err
 	}
-	logger.Info("dobbyengine: the describer agent started", "worktree", d.geom.WorktreeName, "landings", len(landed), "draft", draftPath)
+	logger.Info("dobbyengine: the describer agent started", "worktree", d.geom.WorktreeName, "beam", t.slug, "landings", len(landed), "draft", draftPath)
 	d.logLine(now, fmt.Sprintf("description rewrite started after %s: %s", strings.Join(landed, ", "), draftPath))
 	return nil
 }
 
-// settleDescribe ends the agent in flight once its draft passes or its deadline has passed.
+// settleDescribe ends the agent in flight of the beam t once its draft passes or its deadline has passed.
 // The deadline moves out by the time the agent waited at usage limits.
 // It reports whether the agent still runs.
-// A passing draft is recorded through BeamDescribeDeps.Record.
+// A passing draft is recorded through the beam's BeamDescribeDeps.Record.
 // A record that fails, and a deadline passed with no passing draft, post one line to the nearest live orch naming why.
 // A record that committed the description but not the pull request update names `lym beam pr update` as the way forward.
 // Either way the agent's landings leave the landings to describe, so the next member landing rewrites the description.
 // A draft that cannot be read is an error while the deadline stands, and counts as no passing draft once it has passed.
-func (d *daemon) settleDescribe(ctx context.Context, now time.Time, describe DescribeState) (waiting bool, err error) {
+func (d *daemon) settleDescribe(ctx context.Context, now time.Time, t describeTarget, describe DescribeState) (waiting bool, err error) {
 	if describe.OwedLine != "" {
-		return d.concludeDescribe(ctx, describe, describe.OwedLine)
+		return d.concludeDescribe(ctx, t, describe, describe.OwedLine)
 	}
 	landings := strings.Join(describe.Landings, ", ")
-	findings, written, readErr := d.draftFindings(describe.DraftPath)
+	findings, written, readErr := d.draftFindings(t, describe.DraftPath)
 	if readErr == nil && written && len(findings) == 0 {
-		d.stopDescribeStrand(describe.StrandGUID)
-		recorded, recordErr := d.deps.BeamDescribe.Record(ctx, describe.DraftPath)
+		d.stopDescribeStrand(t, describe.StrandGUID)
+		recorded, recordErr := t.seams.Record(ctx, describe.DraftPath)
 		line := ""
 		switch {
 		case recordErr == nil:
 			d.logLine(now, "description rewritten after "+landings)
 		case recorded:
 			d.logLine(now, "description recorded, its pull request not updated: "+oneLine(recordErr.Error()))
-			line = fmt.Sprintf("%s: the description rewrite after %s: %v; way forward: run `lym beam pr update %s`", d.geom.Slug, landings, recordErr, d.geom.Slug)
+			line = fmt.Sprintf("%s: the description rewrite after %s: %v; way forward: run `lym beam pr update %s`", t.slug, landings, recordErr, t.slug)
 		default:
 			d.logLine(now, "description rewrite not recorded: "+oneLine(recordErr.Error()))
-			line = fmt.Sprintf("%s: the description rewrite after %s was not recorded: %v%s", d.geom.Slug, landings, recordErr, describeStandsWayForward)
+			line = fmt.Sprintf("%s: the description rewrite after %s was not recorded: %v%s", t.slug, landings, recordErr, describeStandsWayForward)
 		}
-		return d.concludeDescribe(ctx, describe, line)
+		return d.concludeDescribe(ctx, t, describe, line)
 	}
-	if now.Before(d.agentDeadline(d.deps.BeamDescribe.Shuttle, describe.StrandGUID, describe.Deadline, now)) {
+	if now.Before(d.agentDeadline(t.seams.Shuttle, describe.StrandGUID, describe.Deadline, now)) {
 		if readErr != nil {
 			return true, fmt.Errorf("check the describer agent's draft: %w", readErr)
 		}
 		return true, nil
 	}
-	d.stopDescribeStrand(describe.StrandGUID)
+	d.stopDescribeStrand(t, describe.StrandGUID)
 	cause := "no draft written"
 	switch {
 	case readErr != nil:
@@ -292,18 +440,20 @@ func (d *daemon) settleDescribe(ctx context.Context, now time.Time, describe Des
 		cause = "draft findings: " + strings.Join(findings, "; ")
 	}
 	d.logLine(now, "description rewrite timed out: "+cause)
-	return d.concludeDescribe(ctx, describe, fmt.Sprintf("%s: the describer agent gave no valid description after %s by its deadline (%s)%s", d.geom.Slug, landings, cause, describeStandsWayForward))
+	return d.concludeDescribe(ctx, t, describe, fmt.Sprintf("%s: the describer agent gave no valid description after %s by its deadline (%s)%s", t.slug, landings, cause, describeStandsWayForward))
 }
 
 // concludeDescribe posts line to the nearest live orch when it is not empty, then ends the agent and drops its landings.
 // The line is stored in the agent's record first and the agent is ended only once the post went out,
 // so a post that fails is an error and the next tick posts the stored line without recording again.
-func (d *daemon) concludeDescribe(ctx context.Context, describe DescribeState, line string) (waiting bool, err error) {
+func (d *daemon) concludeDescribe(ctx context.Context, t describeTarget, describe DescribeState, line string) (waiting bool, err error) {
 	if line != "" && describe.OwedLine == "" {
 		err := UpdateState(d.geom.StatePath, func(s *State) error {
-			if s.Describe != nil {
-				s.Describe.OwedLine = line
-			}
+			t.update(s, func(_ *[]string, inFlight **DescribeState) {
+				if *inFlight != nil {
+					(*inFlight).OwedLine = line
+				}
+			})
 			return nil
 		})
 		if err != nil {
@@ -315,34 +465,36 @@ func (d *daemon) concludeDescribe(ctx context.Context, describe DescribeState, l
 			return true, err
 		}
 	}
-	return false, d.endDescribe(describe.Landings)
+	return false, d.endDescribe(t, describe.Landings)
 }
 
 // draftFindings reports whether the draft at path is written and, when it is, what keeps it from passing.
-func (d *daemon) draftFindings(path string) (findings []string, written bool, err error) {
+func (d *daemon) draftFindings(t describeTarget, path string) (findings []string, written bool, err error) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	} else if err != nil {
 		return nil, false, err
 	}
-	findings, err = d.deps.BeamDescribe.Findings(path)
+	findings, err = t.seams.Findings(path)
 	return findings, true, err
 }
 
-// endDescribe clears the agent in flight and drops landings from the landings to describe.
+// endDescribe clears the agent in flight of the beam t and drops landings from its landings to describe.
 // A landing counted after the agent started stays, so it gets a rewrite of its own.
-func (d *daemon) endDescribe(landings []string) error {
+func (d *daemon) endDescribe(t describeTarget, landings []string) error {
 	return UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Describe = nil
-		s.LandedSinceDescribe = slices.DeleteFunc(s.LandedSinceDescribe, func(slug string) bool { return slices.Contains(landings, slug) })
+		t.update(s, func(landed *[]string, inFlight **DescribeState) {
+			*inFlight = nil
+			*landed = slices.DeleteFunc(*landed, func(slug string) bool { return slices.Contains(landings, slug) })
+		})
 		return nil
 	})
 }
 
-// stopDescribeStrand ends the describer agent's strand;
+// stopDescribeStrand ends the strand of the describer agent of the beam t;
 // a failure is logged, since the agent ends on its own at its timeout.
-func (d *daemon) stopDescribeStrand(guid string) {
-	if err := d.deps.BeamDescribe.Shuttle.StopStrand(guid); err != nil {
-		logger.Warn("dobbyengine: the describer agent's strand did not stop", "worktree", d.geom.WorktreeName, "strand", guid, "error", err)
+func (d *daemon) stopDescribeStrand(t describeTarget, guid string) {
+	if err := t.seams.Shuttle.StopStrand(guid); err != nil {
+		logger.Warn("dobbyengine: the describer agent's strand did not stop", "worktree", d.geom.WorktreeName, "beam", t.slug, "strand", guid, "error", err)
 	}
 }

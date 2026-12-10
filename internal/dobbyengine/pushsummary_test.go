@@ -51,6 +51,7 @@ func newSummaryHarness(t *testing.T) *summaryHarness {
 				},
 				Waits:     func() ([]RunView, error) { return h.waits, nil },
 				Threshold: func() (time.Duration, error) { return 10 * time.Minute, nil },
+				BoardSync: "`lym board sync` from the prime worktree",
 			},
 		},
 	}
@@ -104,8 +105,8 @@ func TestPushSummary(t *testing.T) {
 		h.tickAt(9, 0)
 		h.tickAt(10, 1)
 		h.wantNotice(0,
-			"the board, owed since 2026-11-01 12:00 UTC (10m), no pusher has tried it yet",
-			"the branches of "+filepath.Base(worktree)+", owed since 2026-11-01 12:01 UTC (9m)",
+			"the board, owed since 2026-11-01 12:00 UTC (10m), no pusher has tried it yet (way forward: `lym board sync` from the prime worktree);",
+			"the branches of "+filepath.Base(worktree)+", owed since 2026-11-01 12:01 UTC (9m), no pusher has tried it yet.",
 			"bar at Land for 8m")
 		h.tickAt(11, 1)
 

@@ -4,7 +4,8 @@
 // and the gate must not narrow to whether fabric is wired for the worktree;
 // that would stop seeding real-hub cases that must seed.
 // seedStencilsAt is driven directly, since seedStencils is a no-op under testing.Testing().
-// Its first call seeds and commits both subtrees, and a second call writes nothing.
+// Its first call seeds and commits both subtrees and starts the board's pusher.
+// A second call writes nothing and starts none.
 // A command driven through the root leaves the hub unseeded under go test.
 // Its envelope never gains a mutations or partial key.
 
@@ -78,7 +79,13 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 	// The identity drives only the writer keys in the banners;
 	// the commit label always names the running test binary.
 	identity := buildvcs.Identity{Revision: "0123456789abcdef0123456789abcdef01234567", Time: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-	seed := func() { seedStencilsAt(hub.Path, worktree, stencilstore.ModeProduction, identity) }
+	// pusherStarts records the Bolt checkout of each board pusher a seed pass started.
+	var pusherStarts []string
+	startBoardPusher := func(boltDir string) error {
+		pusherStarts = append(pusherStarts, boltDir)
+		return nil
+	}
+	seed := func() { seedStencilsAt(hub.Path, worktree, stencilstore.ModeProduction, identity, startBoardPusher) }
 	seedSubject := func(subtree string) string {
 		return fabriclayout.SeedCommitMessage(subtree, fabricengine.BinaryLabel())
 	}
@@ -111,6 +118,9 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 		}
 		if !strings.HasPrefix(seedSubject("stencils"), "lym: seed stencils (") || !strings.HasPrefix(seedSubject("specs"), "lym: seed specs (") {
 			t.Errorf("seed subjects %q and %q do not carry a parenthesised label", seedSubject("stencils"), seedSubject("specs"))
+		}
+		if want := []string{fabriclayout.BoltDir(hub.Path)}; !slices.Equal(pusherStarts, want) {
+			t.Errorf("board pushers started = %q, want %q: the seed commits go to origin through the board's pusher", pusherStarts, want)
 		}
 	}) {
 		return
@@ -184,9 +194,13 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 		gitkit.Git(t, board, "remote", "set-url", "origin", unreachableOrigin)
 		tip := gitkit.RevParse(t, board, "HEAD")
 		logs := logcapture.Capture(t)
+		startsBefore := len(pusherStarts)
 
 		seed()
 
+		if len(pusherStarts) != startsBefore {
+			t.Errorf("board pushers started by a pass with nothing due = %q; want none", pusherStarts[startsBefore:])
+		}
 		for path, want := range before {
 			got, err := os.ReadFile(path)
 			if err != nil {
@@ -233,7 +247,7 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 		// A later writer, so the reseeded banner differs from the committed copy and there is something to commit.
 		later := buildvcs.Identity{Revision: "fedcba9876543210fedcba9876543210fedcba98", Time: identity.Time.Add(time.Hour)}
 
-		seedStencilsAt(hub.Path, worktree, stencilstore.ModeProduction, later)
+		seedStencilsAt(hub.Path, worktree, stencilstore.ModeProduction, later, startBoardPusher)
 
 		if _, err := os.Stat(discussionPath); err != nil {
 			t.Fatalf("stat %s: %v; want the stencil reseeded", discussionPath, err)

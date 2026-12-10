@@ -170,7 +170,10 @@ func TidySpec(prompt, reportPath, engine string, model shuttleengine.ModelChoice
 // While a board-tidy agent is in flight nothing is counted,
 // so the record's slugs since the last tidy are exactly the agent's.
 // A dobby that rewrites its beam's description also records each landing into its own beam as one to describe.
-// A landing into a root-driven beam it drives counts for the tidy alone.
+// A dobby with driven-beam rewrite seams records each landing into a root-driven beam it drives.
+// That landing is one to describe for that beam.
+// While the beams it drives do not read, no fresh landing is counted, so a later tick counts each once they read.
+// A landing into any other beam counts for the tidy alone.
 // So does a landing whose run's parent does not read, which is logged.
 // Deps.MachineLandings also marks a landing into any beam on this machine as one since the last build cache trim started.
 // A baselined record not yet marked machine-only has its landed-since-tidy list emptied once, ahead of the count.
@@ -214,26 +217,49 @@ func (d *daemon) countLandings(now time.Time) error {
 		}
 		fresh := slices.DeleteFunc(slices.Clone(landed), func(slug string) bool { return s.CountedLandings[slug] })
 		sort.Strings(fresh)
+		var driven []string
+		if len(fresh) > 0 {
+			var read bool
+			if driven, read = d.drivenDescribed(); !read {
+				return nil
+			}
+		}
 		for _, slug := range fresh {
 			s.CountedLandings[slug] = true
 			s.LandedSinceTidy = append(s.LandedSinceTidy, slug)
-			if d.describes() && d.landedIntoOwnBeam(slug) {
+			beam, described := d.describedBeamOf(slug, driven)
+			switch {
+			case !described:
+			case beam == d.geom.Slug:
 				s.LandedSinceDescribe = append(s.LandedSinceDescribe, slug)
+			default:
+				record := s.DrivenDescribes[beam]
+				record.Landed = append(record.Landed, slug)
+				setDrivenDescribe(s, beam, record)
 			}
 		}
 		return nil
 	})
 }
 
-// landedIntoOwnBeam reports whether the run slug landed into this dobby's own beam.
-// A parent that does not read is logged and reads as another beam, so the landing is not described.
-func (d *daemon) landedIntoOwnBeam(slug string) bool {
+// describedBeamOf returns the beam whose description the landing of the run slug is one to describe for.
+// That is the dobby's own beam when it describes it, or a beam of driven.
+// driven lists the root-driven beams whose descriptions it rewrites.
+// described is false for a landing into any other beam and for a run whose parent does not read, which is logged.
+func (d *daemon) describedBeamOf(slug string, driven []string) (beam string, described bool) {
+	describesOwn := d.describes()
+	if !describesOwn && len(driven) == 0 {
+		return "", false
+	}
 	parent, err := d.deps.RunParent(slug)
 	if err != nil {
 		logger.Warn("dobbyengine: a landed run's parent is unreadable; its landing is not described", "worktree", d.geom.WorktreeName, "slug", slug, "error", err)
-		return false
+		return "", false
 	}
-	return parent == d.geom.Slug
+	if (describesOwn && parent == d.geom.Slug) || (parent != "" && slices.Contains(driven, parent)) {
+		return parent, true
+	}
+	return "", false
 }
 
 // tidyStep spawns the board-tidy agent at every beam.board_tidy_every landings unless one is in flight.

@@ -29,6 +29,8 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   the pusher's attempts for the board and for the landing target, and for a target holding a landing, go out at once and mark one too.
   Every records target owed when a milestone is marked pushes then.
   Owed work that sees no milestone for `fabric.push_max_age_min` is pushed anyway, and that push marks a milestone.
+- A pusher exits once two reads in a row, at a pass or at the end of a wait, find its lym binary replaced on disk,
+  so no pusher of an old build holds its target's lock past a deploy, and the next start runs the new build.
 - A pusher pushes its target at most once per interval in force.
   The interval starts at `fabric.push_interval_s`, doubles on an owed push the remote answered up to `fabric.push_ceiling_s`,
   and returns to the start once a push lands.

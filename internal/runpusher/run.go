@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
 const (
@@ -82,6 +83,9 @@ func isOwed(deps Deps, pushErr error) bool {
 // errPauseHolds ends an attempt before its push, since a pause holds the push.
 var errPauseHolds = errors.New("runpusher: a pause holds the push")
 
+// errBinaryReplaced ends a wait of a pusher whose lym binary was replaced on disk, so the next start runs the new build.
+var errBinaryReplaced = errors.New("runpusher: the lym binary was replaced")
+
 // stopError wraps the failure of a read or the guard that ends the pusher, so no retry treats it as an owed push.
 type stopError struct {
 	cause error
@@ -136,11 +140,15 @@ type Deps struct {
 	// Wait waits d and returns early with nil when wake delivers, the entry asks for a push now or the hub marks a milestone.
 	// It returns ctx's error once ctx ends.
 	Wait func(ctx context.Context, d time.Duration, wake <-chan struct{}) error
+	// Replaced reports whether the lym binary this process started from was replaced on disk.
+	// Nil reads it as never replaced.
+	Replaced func() bool
 	// Parent holds the seams of the parent step, filled for a target runs land on.
 	Parent ParentDeps
 }
 
 // NewDeps fills every seam of t that reads the worktree, the hub or the clock, pushing on timing.
+// Its binary read watches the lym binary this process started from.
 // A pair's push is held by a Bolt hold of its run alone, never by a pause of the hub or of the run.
 // The board's is held by the pause gate's coverage, and the prime's and the landing target's by none.
 // The landing target and a beam pair also get their parent seams.
@@ -176,6 +184,7 @@ func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
 		Key:            key,
 		Now:            time.Now,
 		Wait:           waitForWake(hubPath, key),
+		Replaced:       selfexec.New().Replaced,
 	}
 	switch {
 	case t.Pair:
@@ -251,6 +260,9 @@ func waitForWake(hubPath string, key pushledger.Key) func(context.Context, time.
 
 // Run is the pusher of t: it pushes the worktree's commits to origin in order, and returns once it is level or must stop.
 // It takes the pusher lock and returns at once when another pusher holds it.
+// It reads the lym binary it started from at each pass and at the end of each wait.
+// Once two reads in a row find that binary replaced on disk, it returns.
+// It then pushes nothing more and writes no reason, and the next start runs the new build.
 // It pushes at most once per interval in force, measured from the last attempt the ledger holds.
 // A records target's attempt waits for a milestone of the hub, or for its work to reach the max age.
 // A target's entry that asks for a push now skips that wait.
@@ -378,6 +390,9 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why
 		if err := ctx.Err(); err != nil {
 			return true, decline{}, err
 		}
+		if binaryReplaced(deps) != nil {
+			return true, decline{}, nil
+		}
 		reason, err := whyNotPush(deps)
 		if err != nil || reason != "" {
 			return reason != "", decline{reason: reason}, err
@@ -394,11 +409,17 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why
 		}
 		if onMark {
 			reason, err := awaitMark(ctx, deps)
+			if errors.Is(err, errBinaryReplaced) {
+				return true, decline{}, nil
+			}
 			if err != nil || reason != "" {
 				return true, decline{reason: reason}, err
 			}
 		}
 		attemptedAt, err := awaitDue(ctx, t, deps)
+		if errors.Is(err, errBinaryReplaced) {
+			return true, decline{}, nil
+		}
 		if err != nil {
 			return true, decline{}, err
 		}
@@ -474,6 +495,7 @@ func clearCheckStop(t Target, deps Deps) error {
 
 // awaitMark waits until the target's entry asks for a push now or holds no landing.
 // It returns why it stopped waiting when the start conditions stop holding while it waits.
+// A wait that ends with the lym binary replaced returns errBinaryReplaced.
 func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
 	for {
 		entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
@@ -484,6 +506,9 @@ func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
 			return "", nil
 		}
 		if err := deps.Wait(ctx, ceilingInterval(deps), nil); err != nil {
+			return "", err
+		}
+		if err := binaryReplaced(deps); err != nil {
 			return "", err
 		}
 		if reason, err := whyNotPush(deps); err != nil || reason != "" {
@@ -501,6 +526,7 @@ func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
 // so every records target of the hub owed by then pushes with it.
 // The due time comes from the ledger alone, never from when a wait ended,
 // so a wait that ends a moment past it still ends the wait.
+// A wait that ends with the lym binary replaced returns errBinaryReplaced.
 func awaitDue(ctx context.Context, t Target, deps Deps) (time.Time, error) {
 	for {
 		entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
@@ -526,6 +552,9 @@ func awaitDue(ctx context.Context, t Target, deps Deps) (time.Time, error) {
 		due, marks := nextDue(entry, milestone, now, deps)
 		if now.Before(due) {
 			if err := deps.Wait(ctx, due.Sub(now), nil); err != nil {
+				return time.Time{}, err
+			}
+			if err := binaryReplaced(deps); err != nil {
 				return time.Time{}, err
 			}
 			continue
@@ -683,6 +712,16 @@ func workRemains(deps Deps) (more bool, reason string, err error) {
 		return false, "", err
 	}
 	return reason == "", reason, nil
+}
+
+// binaryReplaced returns errBinaryReplaced, and logs it, once the process's lym binary is replaced on disk.
+// It returns nil before that.
+func binaryReplaced(deps Deps) error {
+	if deps.Replaced == nil || !deps.Replaced() {
+		return nil
+	}
+	logger.Info("runpusher: the lym binary was replaced, so the pusher exits and the next start runs the new build", "target", deps.Key)
+	return errBinaryReplaced
 }
 
 // whyNotPush returns why the pusher may not push.

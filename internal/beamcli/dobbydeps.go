@@ -648,12 +648,12 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		}
 	}
 	deps.CanLand, deps.Land, deps.DrivenBeams = hubLandSeams(prime, geom)
+	deps.RunParent, deps.DrivenDescribe = parents.Of, drivenDescriber(prime)
 	if geom.Slug != "" {
 		// The removed worktree's config is gone by the time this stops a strand, so the runner is built over the prime.
 		deps.PrimeTidyShuttle = &runnerAgentShuttle{worktree: prime}
 		deps.BeamReady = func() (bool, error) { return hubLandDeps(prime).Ready(geom.Slug) }
 		deps.PullRequestRecorded = func() (bool, error) { return beamPullRequestRecorded(worktree, geom.Slug) }
-		deps.RunParent = parents.Of
 		if describe, err := beamDescribeDeps(prime, worktree, geom.Slug, dirs); err != nil {
 			logger.Warn("beamcli: the describer agent's model or timeout does not resolve; the beam's description rewrite is off", "beam", geom.Slug, "error", err)
 		} else {

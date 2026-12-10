@@ -1,6 +1,6 @@
 // stencilseed.go runs the stencil and deployed-specs seed pass once per process, from `newRoot`'s `PersistentPreRunE`.
 // The pass reconciles the board's stencils and specs subtrees against their shipped registries.
-// It writes both in one pull-first Bolt write.
+// It writes both in one pull-first Bolt write, and a write that committed starts the board's background pusher.
 // The pass logs its mutation record and never puts it in a command's JSON envelope.
 
 package main
@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/contracts/specs"
 	"github.com/Knatte18/loomyard/contracts/stencils"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -58,7 +59,7 @@ func seedStencils(cmd *cobra.Command) {
 	running := buildvcs.Running()
 	// The read path orders writers the way the refresh does, so a descendant build's board copy is never read unchecked.
 	stencilstore.RegisterOrdering(stencilsource.StencilSource(worktree, "", running).Older)
-	seedStencilsAt(hub, worktree, stencilstore.ModeFor(buildinfo.IsDev(), buildinfo.IsProduction(), running.Clean()), running)
+	seedStencilsAt(hub, worktree, stencilstore.ModeFor(buildinfo.IsDev(), buildinfo.IsProduction(), running.Clean()), running, boardengine.SpawnSync)
 }
 
 // skipStencilSeed reports whether cmd opts out of the stencil seed pass.
@@ -109,8 +110,11 @@ func stencilSeedTarget(ctx context.Context) (hub, worktree string, ok bool) {
 // With either due, one pull-first Bolt write carries both subtrees' writes, stencils then specs:
 // one pull and one seed-commit drop precede both writes,
 // so the specs write never drops the stencils commit the same pass made.
-// The pass is best-effort: a skipped pull or a failed write is logged and never fails the command.
-func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildvcs.Identity) {
+// A write that committed calls startBoardPusher with the Bolt checkout,
+// so the seed commits reach origin through the board's background pusher and never wait for a later board write.
+// The pass is best-effort: a skipped pull, a failed write and a pusher that did not start are logged.
+// None of them fails the command.
+func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildvcs.Identity, startBoardPusher func(boltDir string) error) {
 	sourceDir := filepath.Join(worktree, "contracts", "stencils")
 	if _, err := os.Stat(sourceDir); err != nil {
 		// The empty string means "no source tree here", which keeps the port-back drift warning silent in a consumer repo instead of firing on every run.
@@ -136,7 +140,8 @@ func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildv
 		return
 	}
 
-	res, err := fabricengine.NewBolt(fabriclayout.BoltDir(hub)).PullThenCommitWritten(writes, fabricengine.NewMutations(hub))
+	boltDir := fabriclayout.BoltDir(hub)
+	res, err := fabricengine.NewBolt(boltDir).PullThenCommitWritten(writes, fabricengine.NewMutations(hub))
 	if err != nil {
 		logger.Warn("stencilseed: seeding the board failed", "error", err)
 		return
@@ -146,6 +151,12 @@ func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildv
 		return
 	}
 	logger.Info("stencilseed: seeded", "commits", len(res.SHAs), "shas", res.SHAs)
+	if !res.Committed {
+		return
+	}
+	if err := startBoardPusher(boltDir); err != nil {
+		logger.Warn("stencilseed: the board's pusher did not start, so the seed commits wait for the board's next push", "bolt", boltDir, "error", err)
+	}
 }
 
 // seedSubtree reports whether reconciling baseDir against registry would write anything.

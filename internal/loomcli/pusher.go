@@ -56,7 +56,8 @@ It retries an owed push, a rescued one too, once per interval in force, quietly;
 a network failure waits out the machine's wait on the host instead of a longer interval.
 With --round-window, which every start of a detached pusher passes, each push waits a few seconds at its repository's push round
 for the round's other pushes: one git push per repository carries every branch queued for it.
-It stops on a refused push, a hand-over, a Bolt hold of its run or another machine's ownership of it.
+It stops on a refused push, a hand-over, a Bolt hold of its run or another machine's ownership of it,
+and once its lym binary is replaced on disk, so the next start runs the new build.
 A pause of the hub or of its run stops it not; only the board's pusher yields to a pause of the hub.
 When it leaves a push unpushed it prints why, and logs it.`,
 		Args: cobra.NoArgs,

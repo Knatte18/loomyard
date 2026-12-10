@@ -43,6 +43,9 @@ type State struct {
 	LandedSinceDescribe []string `json:"landed_since_describe,omitempty"`
 	// Describe is the describer agent in flight, nil when none is.
 	Describe *DescribeState `json:"describe,omitempty"`
+	// DrivenDescribes is the description rewrite of each root-driven beam this dobby drives, keyed by slug.
+	// An entry stands while it holds a landing to describe or an agent in flight.
+	DrivenDescribes map[string]DrivenDescribeState `json:"driven_describes,omitempty"`
 	// Piecers are the piecers in flight, and those whose stop still owes the orch its line.
 	Piecers []PiecerState `json:"piecers,omitempty"`
 	// LandNotices is the memory of the landing notices of the runs seen ahead of their Land row, keyed by slug.
@@ -183,6 +186,13 @@ type DescribeState struct {
 	Deadline   time.Time `json:"deadline"`
 	Landings   []string  `json:"landings,omitempty"`
 	OwedLine   string    `json:"owed_line,omitempty"`
+}
+
+// DrivenDescribeState is the description rewrite of one root-driven beam, kept as a beam's dobby keeps its own.
+// Landed holds the member landings its description is not yet rewritten after, and Describe its agent in flight.
+type DrivenDescribeState struct {
+	Landed   []string       `json:"landed,omitempty"`
+	Describe *DescribeState `json:"describe,omitempty"`
 }
 
 // ReadState reads the record at path under its lock and reports whether it was found.

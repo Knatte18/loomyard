@@ -609,17 +609,24 @@
 //
 //   - A beam's dobby whose Deps.BeamDescribe.Record is set records each landing into its own beam as one to describe.
 //     Deps.RunParent names the beam a run landed into.
-//     A landing into a root-driven beam it drives is not described, so no dobby rewrites such a beam's description.
+//     A root-driven beam runs no dobby of its own, so the dobby that drives its tasks rewrites its description.
+//     With Deps.DrivenDescribe set, that dobby records each landing into a beam Deps.DrivenBeams lists as one to describe,
+//     and keeps the beam's landings and agent in State.DrivenDescribes.
+//     It drops the record of a beam it no longer drives.
+//     While the beams it drives do not read, it counts no fresh landing, for the board tidy either, until they read.
 //     A landing that waits on a board-tidy agent in flight is described once the tidy settles.
-//   - While Deps.PullRequestRecorded reads a pull request recorded for the beam,
+//   - While the beam's pull request read finds one recorded,
+//     Deps.PullRequestRecorded for the own beam and the beam's DrivenDescribeDeps.PullRequestRecorded for a driven one,
 //     dobby spawns the describer agent over the landings to describe, unless one is in flight.
 //     The agent rewrites the beam's description whole.
 //     It reads the recorded one, the beam's commits and every member pull request.
-//     Its one output is a draft under `.lym/beam/describe/`, named by its UTC timestamp.
+//     Its one output is a draft under the beam's `.lym/beam/describe/`, named by its UTC timestamp.
 //   - Landings counted while no pull request is recorded are dropped;
 //     an unreadable landing record keeps them until it reads, logged once per episode.
-//   - Once the draft passes Deps.BeamDescribe.Findings, dobby ends the agent.
-//     It records the draft through Deps.BeamDescribe.Record,
+//   - Once the draft passes the beam's Findings seam,
+//     Deps.BeamDescribe.Findings for the own beam and DrivenDescribeDeps.Describe.Findings for a driven one,
+//     dobby ends the agent.
+//     It records the draft through the beam's Record seam,
 //     which replaces the beam's description, commits it and updates the pull request.
 //   - A spawn that fails, a record that fails, and an agent with no passing draft by its timeout
 //     leave the recorded description standing.
@@ -627,7 +634,7 @@
 //     and the next member landing rewrites the description again.
 //     A record that committed the description but not the pull request update posts the way forward `lym beam pr update`.
 //   - An error of the description step is logged once per episode and holds no other step of the tick.
-//   - The prime's dobby rewrites nothing.
+//   - The prime's dobby rewrites no description of its own, only those of the root-driven beams it drives.
 //
 // The done-run clear:
 //
@@ -684,7 +691,8 @@
 //   - The owed period starts at the earliest thing owed and lasts while anything is.
 //     Once it has lasted PushSummaryDeps.Threshold, one notice lists each owed branch with the time it became owed,
 //     its minutes and why its pusher does not push it: a refused one with its way forward,
-//     a gone worktree, the reason the push ledger records, the last failure of a push or its pusher or no attempt yet.
+//     a gone worktree, the reason the push ledger records, the last failure of a push or its pusher or no attempt yet,
+//     the board's naming the board sync as its way forward.
 //     It also lists each waiting run with its producer, and each catch-up waiting on origin with its minutes.
 //     It says lym retries by itself only when every owed branch is retried; otherwise each other branch needs its step.
 //     No further summary follows in that period.
