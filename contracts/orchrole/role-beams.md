@@ -1,5 +1,6 @@
 <!-- This is the orch role's on-demand file for making and landing a beam, for a drained beam,
-     for moving a running task to another parent, and for passing work outside a beam to its parent orch.
+     for moving a running task to another parent, for a change of a beam project's scope,
+     and for passing work outside a beam to its parent orch.
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
 # Beams
 
@@ -226,6 +227,16 @@ No agent cherry-picks, merges or checks out the archive tag into the new task br
 since the old tip can carry unlanded commits of the old parent into a parent that never took them.
 Work the fresh run keeps is written again through its own plan and gates.
 A move before any code commit leaves an empty diff, and the note alone carries the old run's work.
+
+## A beam project's scope
+
+A change of a beam project's scope, from its run's Record-Write on, is recorded on the beam
+with `lym loom decision add`, as on a task a run holds.
+The beam's own orch records it, and any other orch passes the call to it.
+The board refuses an edit of the project's body once its project record exists;
+the verb's notice reaches the live agents of every member run.
+The project record holds only what binds the whole project, its goal, bounds and constraints every member follows;
+it is no log of what landed, so a member landing never touches it.
 
 ## Passing work to a parent orch
 

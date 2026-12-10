@@ -506,6 +506,8 @@ and leaves the rest of the report as it was.
   Outcome: ranks 2, 4, 6 to 8, 10 and 12 were made (`setup-context-cuts`); ranks 3 and 9 wait on a launch check, and ranks 1, 5, 11 and 13 were left out.
 - [fork-cache-miss-2026-12-09](tokens/fork-cache-miss-2026-12-09/report.md) — why the first fork of a fan writes its parent's whole context again: forks ask for a one-hour cache under a five-minute parent; the fix and its saving.
   Outcome: forks now ask for their role's own prompt-cache lifetime, and a role under one hour keeps its gate calls out of its subagents and forks.
+- [orch-role-section-use-2026-12-10](tokens/orch-role-section-use-2026-12-10/report.md) — which sections of the orch role's main file the orch acted on in one week, and which serve only a rare event.
+  Outcome: the role's main file moved its rare-event sections to on-demand files and cut its repeats of the board skills (`orch-role-trim`).
 
 ### model-downgrade — cheaper models per role
 

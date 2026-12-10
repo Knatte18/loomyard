@@ -19,6 +19,8 @@ var Role []byte
 var (
 	//go:embed role-beams.md
 	beams []byte
+	//go:embed role-benches.md
+	benches []byte
 	//go:embed role-chases.md
 	chases []byte
 	//go:embed role-code-review.md
@@ -33,6 +35,12 @@ var (
 	intake []byte
 	//go:embed role-landing-halts.md
 	landingHalts []byte
+	//go:embed role-operator-tools.md
+	operatorTools []byte
+	//go:embed role-pull-request.md
+	pullRequest []byte
+	//go:embed role-raddle-split.md
+	raddleSplit []byte
 	//go:embed role-record-review.md
 	recordReview []byte
 	//go:embed role-row-reached.md
@@ -41,6 +49,8 @@ var (
 	runCalls []byte
 	//go:embed role-slack.md
 	slack []byte
+	//go:embed role-stop-forks.md
+	stopForks []byte
 	//go:embed role-triage.md
 	triage []byte
 )
@@ -49,17 +59,22 @@ var (
 // Each key is the file name its text renders to beside the role, the name the role calls it by.
 // Each text is a leading comment, then a body with no marker.
 var OnDemand = map[string][]byte{
-	"role-beams.md":         beams,
-	"role-chases.md":        chases,
-	"role-code-review.md":   codeReview,
-	"role-drift-judge.md":   driftJudge,
-	"role-findings.md":      findings,
-	"role-hibernate.md":     hibernate,
-	"role-intake.md":        intake,
-	"role-landing-halts.md": landingHalts,
-	"role-record-review.md": recordReview,
-	"role-row-reached.md":   rowReached,
-	"role-run-calls.md":     runCalls,
-	"role-slack.md":         slack,
-	"role-triage.md":        triage,
+	"role-beams.md":          beams,
+	"role-benches.md":        benches,
+	"role-chases.md":         chases,
+	"role-code-review.md":    codeReview,
+	"role-drift-judge.md":    driftJudge,
+	"role-findings.md":       findings,
+	"role-hibernate.md":      hibernate,
+	"role-intake.md":         intake,
+	"role-landing-halts.md":  landingHalts,
+	"role-operator-tools.md": operatorTools,
+	"role-pull-request.md":   pullRequest,
+	"role-raddle-split.md":   raddleSplit,
+	"role-record-review.md":  recordReview,
+	"role-row-reached.md":    rowReached,
+	"role-run-calls.md":      runCalls,
+	"role-slack.md":          slack,
+	"role-stop-forks.md":     stopForks,
+	"role-triage.md":         triage,
 }

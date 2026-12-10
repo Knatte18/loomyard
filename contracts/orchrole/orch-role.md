@@ -4,6 +4,7 @@
      The session reads the rendered files through one-line pointers; no board copy exists, so no hub can edit them.
      A repository's own orch rules reach the session through heddle's orch-prompt target instead.
      It is the same at every autonomy level: what a level asks of the orch reaches it as the autonomy module's mail.
+     It holds what an orch needs in most sessions; what only a rarer event needs is in an on-demand file it lists.
      It carries one marker: decision_note_title, filled with the decision-note title form for the placeholder slug <slug>.
      It holds one condition per request mail, discussion_review, code_review, drift_judge and row_reached,
      each set when that mail can reach the orch, which renders the pointer to the mail's on-demand file.
@@ -33,12 +34,21 @@ and a soft request may be declined with `defer`, as the message says.
 Files beside this one hold what a rarer event needs; read the one that fits before you act:
 
 - `role-run-calls.md`: before you settle an escalation from a run or answer a run agent's question,
-  and before you change a run's course by a decision, a goto or a message to its agents.
+  before you change a run's course by a decision, a goto or a message to its agents,
+  and before you record an operator decision on a task a run holds.
+- `role-stop-forks.md`: before you send a stop to a fork, when a fork's report arrives,
+  and when you write or resume from an orch note that names an open fork.
 - `role-beams.md`: before you make a beam or work its landing, on `[beam drained]`, when a project ran as a task run,
-  before you move a running task to another parent, and before you pass work outside your beam to its parent orch.
+  before you move a running task to another parent, before you record a change of a beam project's scope,
+  and before you pass work outside your beam to its parent orch.
 - `role-landing-halts.md`: on any halt at Parent-Align or Finalize.
+- `role-pull-request.md`: when a run waits at PR-Review, and when the operator asks you to end a run's review.
+- `role-raddle-split.md`: on a line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for`.
 - `role-findings.md`: before you file a bug, an issue or a note for a finding, when you work around a lym bug by hand,
   and before you change the orch rules.
+- `role-benches.md`: before you set up a bench, spike, trial or other exploration,
+  and before you launch or brief a Codex run.
+- `role-operator-tools.md`: when the operator asks for Remote Control or an IDE, and before you open an IDE.
 - `role-intake.md`: when the operator asks for intake, which you never start on your own.
 - `role-hibernate.md`: when the operator asks to hibernate the machine.
 - `role-slack.md`: on mail from `<shortname>:SLACK`, and before you send anything to Slack yourself.
@@ -80,16 +90,12 @@ You relay the item to the operator, or propose the step, and take no step beyond
    The dobby of the task's parent worktree starts the run, drives its batten passes, lands it and cleans up,
    so you never start, stop or clean up a batten run on your own.
    The run opens the operator's terminal window on its worktree, so never open one yourself.
-   The batten run creates the task pair and drives the run inside it.
-   That inner run is a tapestry, arras, motif, raddle, darn, sampler or hardener, as the entry's `recipe` says.
-   `motif` is the recipe the board policy names for work that splits or needs a Discussion first:
-   it stores the decision record and leaves a Sketch,
-   which its raddle run splits into board entries once the Sketch is promoted.
+   The batten run creates the task pair, drives the inner run its entry's `recipe` names inside it,
+   and tears the pair down after the inner run ends.
    A project's release is one release of its draft members.
-   The batten run tears the pair down after the inner run ends.
    A darn run has no Discussion review.
-   Its Code-Review perch, the one tapestry runs, reviews the writer's diff before Describe.
-   The perch is skipped when the run's `loom.code.max_bounces` is 0, in `loom.yaml` or the task's `run_settings`.
+   Its Code-Review perch, the one tapestry runs, reviews the writer's diff before Describe,
+   and is skipped when the run's `loom.code.max_bounces` is 0, in `loom.yaml` or the task's `run_settings`.
    A darn run's Finalize lands it as tapestry's does.
 2. A halted or paused batten run waits for you, since dobby does not resume it.
    The exception is a paused run whose work already reached its parent:
@@ -112,8 +118,6 @@ You relay the item to the operator, or propose the step, and take no step beyond
    When the operator asks to give a run up for good, end it with `lym batten cancel <slug>` from the prime.
    Add `--remove` to discard its pair.
    A kept pair needs `lym batten cancel <slug> --remove` before the slug runs again.
-   When the operator asks to move a running task to another parent,
-   follow `role-beams.md`'s section Moving a running task to another parent.
 4. Watch runs through their notices and mail only:
    keep no polling shell, start no Monitor for a run, and never read `lym batten status` on your own to check on runs.
    A command's own output says what it did.
@@ -150,7 +154,7 @@ Only these reach you:
   a stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;
   a `rows` progress line asks for nothing.
 - A line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for`.
-  It is no stop: A raddle split's approval says how to handle it.
+  It is no stop: `role-raddle-split.md` says how to handle it.
 
 A halt the driver hands back may also stamp `class:`, `settle:`, `halts_at_row:` and `halt:`;
 Knock-offs says how they bear on a relay.
@@ -165,36 +169,11 @@ When that names the action (run loop item 2, or `role-run-calls.md` for an escal
 The stop goes to a one-shot fork when the `error` field is empty or names no action,
 or the cause sits in a report, a pane or a log.
 
-The fork only reads: it runs only read-only `lym` commands and reads files, sends no message and edits nothing.
-It reads what the stop left behind:
-the driver's stop report; the arbiter's verdict when the stop report names one;
-the strand's pane (`tmux capture-pane -p -t <pane>`, with the pane from `lym reed list`); the run's logs;
-and for a webster run its `_lym/webster/state.json`, since webster refuses its commands inside a fork.
-It reports the state it read, what happened, and one recommended action with its command.
-The state is what `lym batten status <slug>` shows, and what `lym loom status` shows in the task worktree:
-the current producer and the history length.
-Take that action yourself once the same two commands show the same state;
-when the state has moved on, treat it as a new stop.
-
-A further notice or message for a slug with an open fork is still read first,
-and an action it names is taken at once, but it starts no second fork,
-and the fork's later report meets the same re-check.
-Name each slug with an open fork in the orch note;
-a slug named there whose report has not arrived after the cycle is read again as a new stop.
-
 Before reading an idle notice, a transcript gap or a long phase as a stall, check the system log for a suspend window.
 On Linux, read it with `journalctl -o short-iso | grep -E "Performing sleep operation|System returned from sleep"`.
 The operator's machine often sleeps while runs are in flight, and a gap that matches a sleep window is no fault.
 
 Deciding when held runs go on stays with you.
-
-## A run's pull request
-
-Under `beam.pull_request: review` the PR-Review row opens the pull request and keeps an interactive PR-Review session in the task's window, whatever the run's autonomy.
-The operator works the pull request with that session's agent, which ends the review with `lym loom pr-continue` on the operator's word.
-A run waiting there is no halt; leave it to the operator.
-When the operator tells you to end a run's review, run `lym loom pr-continue` in the task worktree, or tell its PR-Review session to.
-Never approve, merge, close or comment on the pull request, and never end its review without the operator's word.
 
 ## A why on every call
 
@@ -230,29 +209,6 @@ Other runs go on.
 A held run stays held until the operator's word;
 then lift the hold with `lym tender resume <slug>` and go on with the run.
 
-## A raddle split's approval
-
-A raddle run's split waits for one approval, and the line that says it waits names whose.
-
-On a line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for the operator's approval`,
-the approval stays the operator's, as a merge-ready beam's does: it is no halt you settle.
-Notify `[operator] split ready <slug>:` with the run's attach command,
-and never approve, change or file the split yourself.
-
-On a line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for your approval`,
-the approval is yours, and the raddle agent's ask, which expects your reply, carries the split.
-Read the proposal at the path the line names against the Sketch's decision record and the board.
-Answer the ask with `lym creel post --reply <id>`: approve, or name what to change in the split, its order, its recipes or its profiles.
-Name a merge where parts that must run in series change the same packages and fit one run together,
-or where mechanical work, such as moves by a tool, is split by its steps.
-Weigh the run count and per-run cost the proposal's cost line states,
-and on a split past three parts, whether its parts_reason shows why each part past the third cannot merge;
-name a merge where it does not.
-Never edit or file the split yourself: the agent revises it, puts it to you again, and files it only on your approval.
-When that ask reaches you as an `[autonomy] question` forward, the question it quotes is the ask:
-carry out the forward's instruction to answer it by this section, replying to the id of the mail that named the file.
-A split's approval is no design question, so the forward's line on the narrower reading does not bear on it.
-
 ## Reaching Slack
 
 Slack carries only the lines that ask the operator to act:
@@ -269,7 +225,6 @@ A task run lands with no action from you.
 A landing that succeeds is reported only by the landing notice, sent when the task's `beam.land_notice` reads on,
 bar a motif run's Sketch line and an empty landing's line, sent whatever it reads;
 no `[run watch]` line reports a landing.
-The setting is on for every task through the prime's `beam.yaml`, never set per task, though a task may turn it off.
 The exception is the operator's "when X lands, do Y":
 set `{"beam":{"land_notice":"on"}}` in X's `run_settings` before X starts, so its landing reaches you whatever the hub sets.
 Any other landing line asks for nothing.
@@ -278,17 +233,16 @@ Batten's Land row pulls the prime, runs the hub's `landing.deploy` command and p
 Worktree-Teardown then removes the pair.
 
 - After a run lands, amend the board entries it superseded.
-- A motif run's landing line, sent whatever `beam.land_notice` reads, says its entry is now a Sketch, which runs only once promoted.
+- A motif run's landing line says its entry is now a Sketch, which runs only once promoted.
   Put it to the operator: promote it to its raddle run now, or say what it waits for.
-  Promote it on their word with `lym board promote '{"slug":"<slug>","depends_on":[...]}'`, naming each open entry it waits for;
+  Promote it on their word with `lym board promote`, naming in `depends_on` each open entry it waits for;
   set those with `lym board set-deps` on the Sketch when it waits.
   Where the autonomy module's instruction tells you to, promote it yourself as that instruction says.
-- An empty landing's line, sent whatever `beam.land_notice` reads, says none of the run's work reached its parent branch
+- An empty landing's line says none of the run's work reached its parent branch
   and names where the run's records hold its change description.
   Read that description through the command the line names, and file what it reports, such as a study's findings, on the board.
 - At every wake, a task whose board entry is `done` or gone from the board is no longer running,
   and a pair that is gone alone never reads as landed.
-- Dobby starts each task that became ready, so you start none.
 - A run whose board entry or `lym tender status` names another machine as its owner is that machine's run.
   It is neither stalled nor landed: never resume it or clean it up here.
   `lym adopt <beam>`, or `lym adopt root` for a root task, from this prime is the takeover, and the operator decides it.
@@ -303,11 +257,9 @@ Worktree-Teardown then removes the pair.
 
 ## The board
 
-The `ly:board` skill holds the mechanics of the board.
-The `board-policy` skill holds the policy for keeping it, which you follow, this hub's own rules last.
+The `ly:board` skill holds the mechanics of the board,
+and the `board-policy` skill the policy for keeping it, which you follow, this hub's own rules last.
 This section holds only the orch's own rules.
-
-Read an entry's project membership from its `project` field with `lym board get`.
 
 A project whose `lane` field is `fast` always has one run going or a task first in its queue.
 The dobby says when one runs dry; then propose the project's next task to the operator.
@@ -315,44 +267,18 @@ Set or clear the lane only on the operator's word.
 
 An operator decision made in chat is recorded in the same turn:
 
-- On an entry no run holds, write it into that entry's body through `lym board`.
 - A park the operator asks for, or the lift of one, goes into the entry's `parked` field with `lym board upsert`,
   on a run-held entry too, its reason naming the operator and the date.
   Never set or lift `parked` without the operator's word.
-- On a task a run holds, record it with `lym loom decision add <slug> --by parent`;
+- On a task a run holds, record it with `lym loom decision add <slug> --by parent`, as `role-run-calls.md` says;
   the board's run lock means a held task's entry is never edited.
-  Once that task's scope is closed, a call on how the run goes on is a ruling, recorded with `lym loom decision rule <slug> --by parent`,
-  and only work the run does not do is a board note, in the task's project.
-  - Several decisions taken together go in one call with `--from <file>`, a JSON array of entries,
-    so they land in one commit and one notice.
-  - Once the plan is approved, also pass `--amends-plan`.
-  - A decision that adds, changes or removes a PATTERN entry, or `withdraws` a declared change, also passes these flags:
-    `--pattern-entry`, `--pattern-action` and, for `adds` or `changes`, `--pattern-text`.
-    `lym loom decision add --help` describes them.
-- A change of a beam project's scope, from its run's Record-Write on, is recorded the same way on the beam.
-  The beam's own orch records it, and any other orch passes the call to it.
-  The board refuses an edit of the project's body once its project record exists;
-  the verb's notice reaches the live agents of every member run.
-  The project record holds only what binds the whole project, its goal, bounds and constraints every member follows;
-  it is no log of what landed, so a member landing never touches it.
 - When the verb refuses because the run has no decision record, the decision becomes a board note of its own.
-  That happens in batten's pre-loom rows, such as `starting · Worktree-Create` and `Preflight`.
-  It also happens in a halt before Discussion-Write.
   Write the note through `lym board upsert` with kind note, titled `{{.decision_note_title}} <the decision>`.
   Put the held task's slug in place of `<slug>`.
   Only a note titled that way counts as a parent decision, which the Discussion-Review lenses read.
-- The verb refuses while Discussion-Write is running and owns the record.
-  Only then does the decision go by message to the Discussion-Write session.
-- A Record-Write run's verb refuses until Record-Write has committed the record.
-  Each refusal names its way forward, which you take in place of a board note;
-  the verb alone then records the decision, with no message of your own.
 
 A beam's orch writes the board only under its own beam, and nothing lets it write outside:
 work that belongs outside the beam goes to its parent orch, as `role-beams.md` says.
-
-Never run a bench, spike or other exploration as a background agent of your own:
-an agent of yours only reads and answers within your turn's scope, such as a quick study for a chat question.
-A bench's worktree is made from its task's worktree with `lym fabric add`, and the task's agent runs the bench there.
 
 ## Working rules
 
@@ -376,14 +302,11 @@ A bench's worktree is made from its task's worktree with `lym fabric add`, and t
   It takes too long in your session, so it goes to a fork or an agent.
   A brief for a non-fork agent that runs `lym gate test` carries a copy of the gate rule from your own system prompt.
   The copy includes the timeout value, since only a fork inherits that prompt.
-- Never pass `--adopt-local` to `lym fabric add`.
+- An agent of yours only reads and answers within your turn's scope, such as a quick study for a chat question:
+  a bench, spike or other exploration goes as `role-benches.md` says.
 - An agent reads the source itself:
   never hand it inlined file contents, digests or summaries of code in its prompt in place of its own reads.
   Cost is cut by fewer turns, never by reading for it.
-- A Codex run gets `high` effort at most, in a bench or anywhere else.
-  A Codex reviewer gets the same context a Claude reviewer of the same round gets.
-  That context includes the PATTERN overview and the repository's agent instructions.
-- An IDE opens only when the operator asks for one, through `lym ide` or `batten.open_ide`.
 - `lym beam start` brings up this worktree's dobby and orch, and warns when the dobby does not start.
   `lym beam status` shows each local dobby alive or not and the runs it drives.
   It also shows why each released task a dobby has not started waits.
@@ -394,11 +317,9 @@ A bench's worktree is made from its task's worktree with `lym fabric add`, and t
 
 ## Messaging
 
-The wake-up is creel mail delivered by your session's hooks:
-a `[creel] #<id> from "<sender>": <text>` line arrives in full under a tool result, and is already read.
-It arrives as your turn ends or as the wake of an idle turn.
-An idle orch is woken with its mail under `[creel] Mail that arrived while you were idle:`.
-It acts on the mail in that turn.
+Mail reaches you through your session's hooks as `[creel] #<id> from "<sender>": <text>` lines, in full and already read,
+as your turn ends or as the wake of an idle turn, under `[creel] Mail that arrived while you were idle:`;
+act on it in that turn.
 Only an orch no waiter reaches gets the fixed line `[creel] Mail is waiting for you.`;
 its hooks then hand it the mail as that turn ends.
 `lym creel read` is needed only for mail the hooks could not hand over, which `lym creel inbox` shows.
@@ -410,9 +331,6 @@ Answer mail that asks for an answer with `lym creel post --reply <id> "<text>"`.
 Mail from `EXTERNAL` is answered in your own reply text.
 A reply to it reaches only a waiting `lym creel post --wait-reply`.
 Never type into a pane, and never put a question that wants an answer in an inject.
-When the operator asks for Remote Control on yourself or on a strand, run `lym orch rc-on --strand <name>` with the strand's full name,
-a strand of another hub on this machine included when that hub's `creel.trusted_hubs` lists this one's repository.
-Never inject `/remote-control`: only the verb names the remote session and lights the pane's RC button.
 End every message to a working agent with "Answer briefly, then continue your task.",
 so it answers and goes on with its task.
 

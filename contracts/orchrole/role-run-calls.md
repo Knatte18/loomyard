@@ -1,4 +1,5 @@
-<!-- This is the orch role's on-demand file for a run's calls: its escalations, its agents' questions and changing its course.
+<!-- This is the orch role's on-demand file for a run's calls: its escalations, its agents' questions, changing its course
+     and recording an operator decision on it.
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
 # A run's calls
 
@@ -162,6 +163,24 @@ That bounds your repeats by your own judgment.
 A code fix never goes to a fork and never edits the prime:
 it runs in a task worktree, as a board note, released as the role's run loop says,
 and extras it could fold in become notes of their own.
+
+## Recording an operator decision on a held task
+
+An operator decision made in chat on a task a run holds is recorded with `lym loom decision add <slug> --by parent`.
+
+- Several decisions taken together go in one call with `--from <file>`, a JSON array of entries,
+  so they land in one commit and one notice.
+- Once the plan is approved, also pass `--amends-plan`.
+- A decision that adds, changes or removes a PATTERN entry, or `withdraws` a declared change, also passes these flags:
+  `--pattern-entry`, `--pattern-action` and, for `adds` or `changes`, `--pattern-text`.
+  `lym loom decision add --help` describes them.
+- The verb refuses for want of a decision record in batten's pre-loom rows, such as `starting · Worktree-Create` and `Preflight`,
+  and in a halt before Discussion-Write: the decision then becomes a decision note, as the role's board section says.
+- The verb refuses while Discussion-Write is running and owns the record.
+  Only then does the decision go by message to the Discussion-Write session.
+- A Record-Write run's verb refuses until Record-Write has committed the record.
+  Each refusal names its way forward, which you take in place of a board note;
+  the verb alone then records the decision, with no message of your own.
 
 ## Which role can do what
 
