@@ -149,12 +149,13 @@ func TestCommand_MergeScenario(t *testing.T) {
 			setupConflictingDivergenceCLI(t, h.PrimeWorktree(), "flow-feature", "flow-a.txt")
 			setupConflictingDivergenceCLI(t, h.PrimeWorktree(), "flow-feature", "flow-b.txt")
 			// A webster run with no outcome is in flight, so merge-in warns for state under the hub's own anchor.
+			// Its begun batch makes Webster the active implementer, whatever implementer the setting names.
 			// The state is committed on the prime weft before the weft feature branch is cut, so the pair stays clean.
 			websterDir := websterengine.Dir(h.Location.AnchorPath())
 			if err := os.MkdirAll(websterDir, 0o755); err != nil {
 				t.Fatalf("MkdirAll(%s): %v", websterDir, err)
 			}
-			if err := os.WriteFile(filepath.Join(websterDir, "state.json"), []byte("{}\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(websterDir, "state.json"), []byte(`{"batches":{"1":{}}}`+"\n"), 0o644); err != nil {
 				t.Fatalf("WriteFile(state.json): %v", err)
 			}
 			gitkit.MustRun(t, h.PrimeRecords(), "git", "add", "-A")

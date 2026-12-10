@@ -574,11 +574,14 @@ and leaves the rest of the report as it was.
 - [weaver-bench-revised](weaver-bench-revised.md) — Weaver on one card per batch, led by `haiku[medium]`, `haiku[high]` or `sonnet[medium]`, against Webster on one landed plan.
   Outcome: Webster stayed the default, and Weaver dropped the Haiku-led one-card setup for a Sonnet ladder with multi-card `dag` batches and narrower batch tests (`3630becca`, `weaver-tuning`).
 - [weaver-tuning-bench](weaver-tuning-bench.md) — start context, re-read tokens and test time per batch after Weaver's tuning change, against one-card batches.
-  Outcome: the tuned defaults stayed, and the batches that peaked over budget led to a refit of the `dag` weights (`05c5135c2`, `webster-batch-budget-gate-record`).
+  Outcome: the tuned defaults stayed, and the batches that peaked over budget led to a refit of the `dag` weights (`05c5135c2`, `webster-batch-budget-gate-record`);
+  Weaver became the default implementer (`f93f5cfe8`, `weaver-default-implementer`).
 - [dag-estimate-calibration-2026-11-30](weaver/dag-estimate-calibration-2026-11-30.md) — what the `dag` profile's batch estimate left out against that run's measured peaks, and the refitted coefficients.
   Outcome: the refitted `dag` weights shipped (`05c5135c2`, `webster-batch-budget-gate-record`); a later bench still had batches over budget (`710f6612d`, `weaver-bench-quality-review`), which is still open.
 - [weaver-bench-quality-review](weaver-bench-quality-review.md) — batches, estimate against measured peak, cost and test time under the refitted `dag` coefficients, and a review of the result against the landed code.
-  Outcome: the review findings that the landed code shared were fixed (`9442fd9d5`, `manifest-parity-review-leftovers`); the `dag` weights that let batches peak over budget are still unchanged.
+  Outcome: the review findings that the landed code shared were fixed (`9442fd9d5`, `manifest-parity-review-leftovers`);
+  Weaver became the default implementer (`f93f5cfe8`, `weaver-default-implementer`);
+  the `dag` weights that let batches peak over budget are still unchanged.
 - [weaver-parallel-study](weaver-parallel-study.md) — the wall time landed Weaver runs would have saved by running independent batches, or single cards, in parallel.
   Outcome: declined; parallel batches are not built, as the study advised; a way for a plan to say that a card runs after all others is still open.
 - [implementer-time-breakdown](implementer-time-breakdown.md) — where the implementer phase of ten landed Weaver and Webster runs went, what stalled `kde-window-placement-build`, and where the time can be cut.

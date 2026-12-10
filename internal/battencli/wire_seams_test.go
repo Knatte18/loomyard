@@ -838,7 +838,7 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	}
 	checkWeaverVerifyFixerBound("with a begun Weaver state")
 
-	// With Webster's state file corrupt the seam refuses, and the setting naming weaver still selects Weaver's bound.
+	// With Webster's state file corrupt the seam refuses, and the shipped setting naming weaver selects Weaver's bound.
 	websterStatePath := filepath.Join(websterengine.Dir(anchorPath), "state.json")
 	if err := os.MkdirAll(filepath.Dir(websterStatePath), 0o755); err != nil {
 		t.Fatal(err)
@@ -846,7 +846,7 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	if err := os.WriteFile(websterStatePath, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeConfigLayer(fabriclayout.BoltDir(taskLocation.HubPath), loomengine.ArrasModule, strings.Replace(loomengine.TapestryConfigTemplate(), "implementer: webster", "implementer: weaver", 1))
+	writeConfigLayer(fabriclayout.BoltDir(taskLocation.HubPath), loomengine.ArrasModule, loomengine.TapestryConfigTemplate())
 	checkWeaverVerifyFixerBound("beside a corrupt Webster state with the setting naming weaver")
 }
 

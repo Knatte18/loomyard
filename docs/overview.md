@@ -883,7 +883,7 @@ User-facing modules each get one `lym <module>` namespace:
   and only a conflict whose fix would change what a card does ends the run stuck.
   `recover-batch`, `fix-verify` and `fix-plan` boot the same private reed session `run` does, because each spawns a cold strand of its own;
   the read-only verbs still boot nothing.
-  Loom's `Weave` row runs webster when the `arras.implementer` key, settable per task through `run_settings`, names `webster`, its default, and runs weaver when it names `weaver`;
+  Loom's `Weave` row runs webster when the `arras.implementer` key, settable per task through `run_settings`, names `webster`, and runs weaver when it names `weaver`, its default;
   the row's `Implementer` engine reads the key,
   and webster partitions the plan itself at the row's start.
   The board status and the batten overview show the run's active implementer beside the row, as `Weave · Weaver` or `Weave · Webster`;

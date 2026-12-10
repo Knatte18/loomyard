@@ -1409,19 +1409,19 @@ func TestConfigTemplate_ContainsEveryConfigYAMLTag(t *testing.T) {
 	}
 }
 
-// TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue pins the arras.implementer key.
+// TestConfigTemplate_ImplementerDefaultsToWeaverAndAcceptsALocalValue pins the arras.implementer key.
 // No config struct carries it, since the recipe reads it where it builds the Implementer row.
-// arras.yaml's template defaults it to webster.
+// arras.yaml's template defaults it to weaver.
 // TapestryConfigSpec leaves it unguarded, so the local layer may set it.
-func TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue(t *testing.T) {
+func TestConfigTemplate_ImplementerDefaultsToWeaverAndAcceptsALocalValue(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	var template map[string]any
 	if err := yaml.Unmarshal([]byte(TapestryConfigTemplate()), &template); err != nil {
 		t.Fatalf("parse TapestryConfigTemplate(): %v", err)
 	}
-	if got := template["implementer"]; got != "webster" {
-		t.Errorf("TapestryConfigTemplate() implementer = %v; want webster", got)
+	if got := template["implementer"]; got != "weaver" {
+		t.Errorf("TapestryConfigTemplate() implementer = %v; want weaver", got)
 	}
 	// CategoryNone is the zero Category, so a dropped entry reads the same as a declared one unless presence is checked.
 	got, declared := TapestryConfigSpec().Categories["implementer"]

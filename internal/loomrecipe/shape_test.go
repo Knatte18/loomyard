@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // wantProducerRow is one expected row of the producer table: its name, engine and concrete producer type.
@@ -105,7 +104,7 @@ var wantProducerTable = []wantProducerRow{
 	{loomshed.NameDependencyAwait, "DependencyAwait", dependencyAwaitType},
 	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
 	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
-	{loomshed.NameWeave, "Implementer", reflect.TypeOf(loomshed.NewWebsterProducer("", configengine.Dirs{}, nil, websterengine.RunDeps{}, nil, weaverengine.ActiveDeps{}))},
+	{loomshed.NameWeave, "Implementer", reflect.TypeOf(loomshed.NewWeaverProducer("", configengine.Dirs{}, nil, weaverengine.RunDeps{}, weaverengine.ActiveDeps{}))},
 	{loomshed.NameParentAlign, "ParentAlign", reflect.TypeOf(&landingshed.ParentAlign{})},
 	{loomshed.NameDriftVerify, "DriftVerify", driftVerifyType},
 	{loomshed.NameCodeBouncer, "Bouncer", bouncerType},
@@ -120,7 +119,7 @@ var wantProducerTable = []wantProducerRow{
 
 // testEnv builds the shedrecipe.Env and shedbuild.ShedPaths pair from envkit.FullEnv.
 // Its path fields are absolute paths under one t.TempDir().
-// It seeds the bouncer stencils and replaces the webster run, the shuttle, the seats and the burler with fakes,
+// It seeds the bouncer stencils and replaces the weaver run, the shuttle, the seats and the burler with fakes,
 // so the discussion and plan paths it points at stay absent on disk.
 // ApprovePlan keeps FullEnv's non-nil no-op.
 // This file's subject is the constructed producer table and its routing graph.
@@ -131,7 +130,7 @@ func testEnv(t *testing.T) (shedrecipe.Env, shedbuild.ShedPaths) {
 	env := envkit.FullEnv(t)
 	dir := filepath.Dir(env.StatusPath)
 	stencilkit.SeedInto(t, env.StencilsDir)
-	env.WebsterRun = (&fakeWebsterRun{}).run
+	env.WeaverRun = fakeWeaverRun
 	env.Shuttle = newLoomShuttle("", false)
 	env.Seats = newLoomSeats("", false)
 	env.Burler = newLoomBurler(t)

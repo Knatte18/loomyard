@@ -4,7 +4,7 @@
 // The shedrecipe.Env/shedbuild.ShedPaths pair points at that anchor.
 // The seam structs come from envkit.FullEnv and the shuttle and burler fakes from shedfake.
 // This file holds what serves this package alone: the discussion and plan fixtures and the batcher config writer.
-// It also holds the role-dispatching shuttle and burler scripts, and the webster run fake.
+// It also holds the role-dispatching shuttle and burler scripts, and the weaver run fake.
 
 package loomrecipe
 
@@ -35,7 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
-	"github.com/Knatte18/loomyard/internal/websterengine"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // setRowProducer replaces the producer of shed's row named name with producer.
@@ -186,15 +186,9 @@ func seedPlanFixture(t *testing.T, anchorPath string, approved bool) {
 	}
 }
 
-// fakeWebsterRun is a shedadapters.WebsterRunner fake recording the RunDeps it was called with and
-// returning a fixed done outcome.
-type fakeWebsterRun struct {
-	receivedDeps []websterengine.RunDeps
-}
-
-func (f *fakeWebsterRun) run(deps websterengine.RunDeps, _ websterengine.RunOptions) (websterengine.RunResult, error) {
-	f.receivedDeps = append(f.receivedDeps, deps)
-	return websterengine.RunResult{Outcome: "done"}, nil
+// fakeWeaverRun is a shedadapters.WeaverRunner fake returning Weaver's done outcome.
+func fakeWeaverRun(weaverengine.RunDeps) (weaverengine.RunResult, error) {
+	return weaverengine.RunResult{Outcome: "done"}, nil
 }
 
 // newLoomShuttle returns the shedfake.Shuttle serving the spawn roles of every Bouncer row.
@@ -450,7 +444,7 @@ func writeBatcherConfig(t *testing.T, anchorPath, content string) {
 }
 
 // buildSequenceFixture builds a temp anchor whose on-disk state makes three real, non-injectable checks pass.
-// The checks are Discussion-Write's gate, Plan-Write's gate, and Webster's batcher load, all on the main line.
+// The checks are Discussion-Write's gate, Plan-Write's gate, and the implementer's batcher load, all on the main line.
 // It returns the anchor path with the shedrecipe.Env and shedbuild.ShedPaths pair that points at it.
 // The Env starts from envkit.FullEnv.
 // It overrides the anchor, the paths, the loom shuttle, the burler, and the specs the sequence tests script.
@@ -473,8 +467,8 @@ func writeBatcherConfig(t *testing.T, anchorPath, content string) {
 // Preflight is not injected here: New builds it from env.Cwd via preflightEntry.
 // A caller that drives Run replaces its producer after New through setRowProducer.
 // Record-Seed reads the fixture's discussion pair, so it finds the record and writes nothing.
-// WebsterRun is a fake run that reports Webster's own done outcome.
-// WebsterDeps keeps the placeholder seams of envkit.FullEnv.
+// WeaverRun is a fake run that reports Weaver's own done outcome.
+// WeaverDeps keeps the placeholder seams of envkit.FullEnv.
 // LockPath and StatusLockPath get two distinct paths, because shedengine rejects a pair that names one file.
 //
 // Merge-In, Publish and Finalize are the real producers, and this fixture never drives any of them to a genuine merge.
@@ -587,7 +581,7 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 	env.RecordSeed.RecordPath = decisionRecordPath
 	env.RecordSeed.SupportLogPath = supportLogPath
 	env.RecordSeed.DiscussionDir = discussionDir
-	env.WebsterRun = (&fakeWebsterRun{}).run
+	env.WeaverRun = fakeWeaverRun
 	env.ImplementerSeam.AnchorRoot = dir
 	env.Landing = landing
 	env.Shuttle = newLoomShuttle(planDir, true)

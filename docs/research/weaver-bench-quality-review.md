@@ -8,6 +8,7 @@ status: acted-on
 outcome: >-
   the review findings that the landed code shared were fixed
   (`9442fd9d5`, `manifest-parity-review-leftovers`);
+  Weaver became the default implementer (`f93f5cfe8`, `weaver-default-implementer`);
   the `dag` weights that let batches peak over budget are still unchanged.
 ```
 

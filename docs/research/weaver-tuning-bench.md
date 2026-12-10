@@ -8,7 +8,8 @@ status: acted-on
 outcome: >-
   the tuned defaults stayed,
   and the batches that peaked over budget led to a refit of the `dag` weights
-  (`05c5135c2`, `webster-batch-budget-gate-record`).
+  (`05c5135c2`, `webster-batch-budget-gate-record`);
+  Weaver became the default implementer (`f93f5cfe8`, `weaver-default-implementer`).
 ```
 
 2026-11-30.

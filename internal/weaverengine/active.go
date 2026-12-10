@@ -18,7 +18,7 @@ import (
 type Implementer string
 
 const (
-	// ImplementerWebster is the in-session implementer, and the setting's default.
+	// ImplementerWebster is the in-session implementer, and the answer when no setting is wired or it cannot be read.
 	ImplementerWebster Implementer = "webster"
 	// ImplementerWeaver is the cold-start implementer with model escalation.
 	ImplementerWeaver Implementer = "weaver"
@@ -59,7 +59,7 @@ type ActiveDeps struct {
 	// AnchorRoot is the anchor both implementers' run directories hang off.
 	AnchorRoot string
 	// Setting reads `arras.implementer`.
-	// Nil answers webster, the setting's default.
+	// Nil answers webster.
 	Setting func() (string, error)
 	// StateHistory returns Weaver's state file's versions on the records branch's first-parent line, newest first.
 	StateHistory func() ([]StateVersion, error)
