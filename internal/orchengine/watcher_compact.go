@@ -52,7 +52,7 @@ func (w *Watcher) reloadAfterCompaction(st State, now time.Time) error {
 		return w.toIdle(st, fmt.Sprintf("resume stencil %s failed to render: %v", resumeStencilName, err))
 	}
 	st.PendingResume = WithPresence(w.paths, resume)
-	return w.startReload(st, now, true)
+	return w.startReload(st, now)
 }
 
 // withdrawQueuedCompact withdraws the `/compact` inject still queued after the session compacted on its own.

@@ -508,7 +508,7 @@ func TestCompact_CompletionRemovesOnlyASatisfiedCompactRequest(t *testing.T) {
 	}
 }
 
-func TestCompact_CycleReloadsPluginsThenPointerNamingTheNote(t *testing.T) {
+func TestCompact_CycleReloadsPluginsSkillsThenPointerNamingTheNote(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -517,17 +517,21 @@ func TestCompact_CycleReloadsPluginsThenPointerNamingTheNote(t *testing.T) {
 	e.reachCompacting()
 	e.landBoundary(e.state().PhaseEnteredAt.Add(time.Second), 150)
 	e.tick() // boundary read: the plugins queued
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins || !st.ReloadSkipsSkills {
+	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins {
 		t.Fatalf("state = %+v", st)
 	} else if !st.RoleRereadOwed {
 		t.Errorf("RoleRereadOwed = false, want the compaction to owe the role reread until the pointer is read")
 	}
-	e.tick() // the plugins typed, the pointer queued
+	e.tick() // the plugins typed: the skills load queued
+	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepSkills {
+		t.Fatalf("state = %+v, want the skills step after the plugins", st)
+	}
+	e.endTurn("skills loaded")
 	e.endTurn("resumed")
 	if st := e.state(); st.RoleRereadOwed {
 		t.Errorf("RoleRereadOwed = true, want it settled by the pointer's turn end")
 	}
-	e.assertReload("compact:", e.state().LastHandoff, false)
+	e.assertReload("compact:", e.state().LastHandoff)
 	if role, err := os.ReadFile(e.paths.RolePath); err != nil || !strings.Contains(string(role), "Decision for <slug>:") {
 		t.Errorf("role file = %q, %v; want it rendered", role, err)
 	}
@@ -579,11 +583,15 @@ func TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped(t *testing.T)
 			}
 			e.landBoundary(boundary, 150)
 			e.tick() // boundary read: the plugins queued
-			e.tick() // the plugins typed, the pointer step
+			e.tick() // the plugins typed: the skills load queued
+			e.endTurn("skills loaded")
 			if tt.wantTyped {
 				e.endTurn("resumed")
 			}
 
+			if got := e.s.count(reloadSkillsCall); got != 1 {
+				t.Errorf("skills loaded %d times, want 1; calls = %q", got, e.s.calls)
+			}
 			wantTyped := 0
 			if tt.wantTyped {
 				wantTyped = 1

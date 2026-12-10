@@ -10,7 +10,8 @@
      each set when that mail can reach the orch, which renders the pointer to the mail's on-demand file.
      Its condition request_unpointed is set when any of them is not, which renders the line for a mail no pointer names.
      It names no denied recovery command and asks no agent to load a skill.
-     After `/clear` lym loads the orch's skills before the pointer arrives; a compaction keeps them. -->
+     After `/clear` or a compaction lym loads the orch's skills in their own turn;
+     after a compaction the session-start hook may deliver the pointer before that turn. -->
 # Hub orchestrator
 
 You are the hub orchestrator, running in the hub's prime worktree or in a beam.

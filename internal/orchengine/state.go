@@ -191,9 +191,6 @@ type State struct {
 	ReloadTypedAt time.Time `json:"reload_typed_at"`
 	// ReloadRetry is the skills the retry step still loads; empty outside it.
 	ReloadRetry []string `json:"reload_retry"`
-	// ReloadSkipsSkills is true for a reload entered after a compaction, which has no skills step;
-	// false after `/clear`.
-	ReloadSkipsSkills bool `json:"reload_skips_skills"`
 
 	// UsageLimitAt is when the watcher first read the orch's newest turn end as the provider's usage limit;
 	// zero while no limit stands.
@@ -504,7 +501,7 @@ func ResetForFreshLaunch(s State, strand string, launchedAt time.Time) State {
 	s.CompactionBaseline = launchedAt
 	s.LaunchedAt = launchedAt
 	s.RoleRereadOnLaunch = false
-	s.ReloadStep, s.ReloadTypedAt, s.ReloadRetry, s.ReloadSkipsSkills = ReloadStepSkills, time.Time{}, nil, false
+	s.ReloadStep, s.ReloadTypedAt, s.ReloadRetry = ReloadStepSkills, time.Time{}, nil
 	s.LastContextTokens, s.LastContextKnown = 0, false
 	s.ReadingTurnEnd = nil
 	if s.Phase != "" && s.Phase != PhaseIdle {

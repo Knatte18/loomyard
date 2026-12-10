@@ -1262,13 +1262,11 @@ func (e *watchEnv) endTurn(msg string) {
 // reloadSkillsCall is the call that loads every one of reloadSkills in one turn.
 var reloadSkillsCall = "skills:" + strings.Join(reloadSkills, ",")
 
-// assertReload checks the calls after prefix are the plugins reload, one skills load when afterClear, then a pointer naming the role file and, when note is not empty, the note.
-func (e *watchEnv) assertReload(prefix, note string, afterClear bool) {
+// assertReload checks the calls after prefix are the plugins reload, one skills load and a pointer.
+// The pointer names the role file and, when note is not empty, the note.
+func (e *watchEnv) assertReload(prefix, note string) {
 	e.t.Helper()
-	want := []string{reloadPluginsCall}
-	if afterClear {
-		want = append(want, reloadSkillsCall)
-	}
+	want := []string{reloadPluginsCall, reloadSkillsCall}
 	got := e.callsAfter(prefix)
 	if len(got) != len(want)+1 || !slices.Equal(got[:len(want)], want) {
 		e.t.Fatalf("calls after %q = %v, want %v and a pointer", prefix, got, want)
@@ -1293,7 +1291,7 @@ func TestWatcher_ClearCycleReloadsSkillsThenPointer(t *testing.T) {
 	e.withSkills()
 	e.reachClearing()
 	e.tick() // the clear typed: resuming, the plugins reload queued and nothing else
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins || st.ReloadTypedAt.IsZero() || st.ReloadSkipsSkills {
+	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins || st.ReloadTypedAt.IsZero() {
 		t.Fatalf("state = %+v, want the plugins step queued", st)
 	}
 	if got := e.callsAfter("clear"); !slices.Equal(got, []string{reloadPluginsCall}) {
@@ -1310,7 +1308,7 @@ func TestWatcher_ClearCycleReloadsSkillsThenPointer(t *testing.T) {
 	}
 	e.s.usage["resumed"] = 300
 	e.endTurn("resumed")
-	e.assertReload("clear", e.state().LastHandoff, true)
+	e.assertReload("clear", e.state().LastHandoff)
 	if st := e.state(); st.Phase != PhaseIdle || st.LastContextTokens != 300 || st.ReloadStep != ReloadStepSkills {
 		t.Errorf("state = %+v", st)
 	}
@@ -1638,9 +1636,10 @@ func TestWatcher_HookDeliveredPointerIsSkippedAndAnythingElseIsTyped(t *testing.
 				}
 			}
 			e.endTurn("a") // the boundary is read and the reload starts: the plugins queued
-			e.tick()       // the plugins typed, the pointer step
+			e.tick()       // the plugins typed: the skills load queued
+			e.endTurn("skills loaded")
 
-			wantCalls := []string{reloadPluginsCall}
+			wantCalls := []string{reloadPluginsCall, reloadSkillsCall}
 			if tt.wantTyped {
 				wantCalls = append(wantCalls, "send:"+pointer)
 				if st := e.state(); st.Phase != PhaseResuming {
@@ -1686,18 +1685,17 @@ func TestWatcher_ClearCycleTypesThePointerWhenTheMarkPredatesTheBaseline(t *test
 	}
 }
 
-func TestWatcher_AutoCompactionReloadsPluginsThenPointer(t *testing.T) {
+func TestWatcher_AutoCompactionReloadsPluginsSkillsThenPointer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	e := newWatchEnv(t)
 	e.withSkills()
-	e.w = e.newWatcher()
 	boundary := e.clock.now.Add(time.Second)
 	e.s.autoCompact = map[string]shuttleengine.CompactionBoundary{"a": freshBoundary(boundary)}
 	e.s.usage["a"] = 100
 	e.endTurn("a")
-	if st := e.state(); st.Phase != PhaseResuming || !st.CompactionBaseline.Equal(boundary) || !st.ReloadSkipsSkills || st.ReloadStep != ReloadStepPlugins {
+	if st := e.state(); st.Phase != PhaseResuming || !st.CompactionBaseline.Equal(boundary) || st.ReloadStep != ReloadStepPlugins {
 		t.Fatalf("state = %+v, want resuming at the plugins step with the baseline at the boundary", st)
 	}
 	if got := e.c.count("hold:"); got != 1 {
@@ -1706,13 +1704,17 @@ func TestWatcher_AutoCompactionReloadsPluginsThenPointer(t *testing.T) {
 	if role, err := os.ReadFile(e.paths.RolePath); err != nil || !strings.Contains(string(role), "Decision for <slug>:") {
 		t.Errorf("role file = %q, %v; want it rendered", role, err)
 	}
-	e.tick() // the plugins typed, the pointer queued with no skills step in between
+	e.tick() // the plugins typed: the skills load queued
+	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepSkills {
+		t.Fatalf("state = %+v, want the skills step after the plugins", st)
+	}
 	if got := e.c.count("hold:"); got != 2 || e.c.count("release:") != 0 {
 		t.Errorf("holds = %d releases = %d, want the hold renewed through the steps and kept", got, e.c.count("release:"))
 	}
+	e.endTurn("skills loaded")
 	e.endTurn("resumed")
-	if got := e.s.calls; len(got) != 2 || got[0] != reloadPluginsCall || e.s.count("skills:") != 0 {
-		t.Fatalf("calls = %v, want the plugins reload then the pointer and no skills load", got)
+	if got := e.s.calls; len(got) != 3 || !slices.Equal(got[:2], []string{reloadPluginsCall, reloadSkillsCall}) {
+		t.Fatalf("calls = %v, want the plugins reload, the skills load, then the pointer", got)
 	}
 	pointer := e.s.calls[len(e.s.calls)-1]
 	if !strings.Contains(pointer, e.paths.RolePath) || strings.Contains(pointer, "note") {
@@ -1726,7 +1728,7 @@ func TestWatcher_AutoCompactionReloadsPluginsThenPointer(t *testing.T) {
 	}
 	e.endTurn("later") // the same boundary again: no second reload
 	e.tick()
-	if len(e.s.calls) != 2 {
+	if len(e.s.calls) != 3 {
 		t.Errorf("a handled boundary reloaded twice: %v", e.s.calls)
 	}
 }

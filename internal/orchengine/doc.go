@@ -176,11 +176,13 @@
 //
 // # The reload sequence
 //
-// A compaction keeps the skills the session invoked, and `/clear` loses them;
-// both lose the role.
+// `/clear` and a compaction both lose the role, and neither leaves a session that can be relied on to follow its skills.
+// A request to load them in context text, such as a compaction hook adds, is not acted on;
+// a typed user turn is.
 // The sequence runs these steps, each one creel inject with the pending step persisted first:
-// plugins, then after `/clear` a skills step with an optional retry step, then the one-line pointer.
-// After a compaction the pointer follows the plugins step directly.
+// plugins, a skills step with an optional retry step, then the one-line pointer.
+// The skills step loads the orch role's skills from agents.yaml, the list a fresh launch loads.
+// It types the one-turn load message every starting run gets, and classifies its turn the same way.
 // Every step times out from its first queueing; a plugins or skills step is then skipped,
 // and the pointer step returns to idle with `resume timed out`.
 // A skill the provider does not know, or the model did not load, is skipped with a logged cause.
@@ -190,6 +192,7 @@
 // after `/clear`, after a compaction the watcher ran, and after an auto-compaction.
 // An auto-compaction is found in idle as a main-chain compaction boundary after State.CompactionBaseline.
 // It has exactly one turn end after it; the pointer then names no note.
+// A `/compact` the operator types writes the same boundary, so it is found and reloaded the same way.
 // A fresh launch sets the baseline to the launch time, so no boundary reloads twice.
 //
 // The provider's session-start hook can deliver the pointer itself after a compaction:

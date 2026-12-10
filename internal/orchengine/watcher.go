@@ -130,7 +130,7 @@ type Watcher struct {
 	cfg         Config
 	paths       Paths
 	stencilsDir string
-	skills      []string // Skills the reload sequence's skills step loads in one turn after a clear, before the pointer.
+	skills      []string // Skills the reload sequence's skills step loads in one turn after a clear or a compaction, before the pointer.
 	clock       Clock
 
 	// compactedAt is the time of an auto-compaction boundary a turn end read confirmed fresh and not yet reloaded from;
@@ -201,7 +201,7 @@ type phaseEvents struct {
 }
 
 // NewWatcher builds a watcher over session and creel.
-// skills is the orch skill list the reload sequence loads after a clear.
+// skills is the orch skill list the reload sequence loads after a clear or a compaction.
 func NewWatcher(session Session, creel Creel, cfg Config, paths Paths, stencilsDir string, skills []string, clock Clock) *Watcher {
 	return &Watcher{session: session, creel: creel, cfg: cfg, paths: paths, stencilsDir: stencilsDir, skills: skills, clock: clock}
 }
@@ -873,7 +873,7 @@ func (w *Watcher) toIdle(st State, abortReason string) error {
 	st.Pending, st.RequestID, st.RequestReadAt = nil, 0, time.Time{}
 	st.PendingHandoff, st.PendingResume = "", ""
 	st.PointerMarkSince = time.Time{}
-	st.ReloadStep, st.ReloadTypedAt, st.ReloadRetry, st.ReloadSkipsSkills = ReloadStepSkills, time.Time{}, nil, false
+	st.ReloadStep, st.ReloadTypedAt, st.ReloadRetry = ReloadStepSkills, time.Time{}, nil
 	st.Stuck, st.StuckByCreel = "", false
 	st.LastInjectionOffset = w.cursor
 	if abortReason != "" {
@@ -1215,7 +1215,7 @@ func (w *Watcher) tickClearing(st State, now time.Time) error {
 	}
 	st.PointerMarkSince = st.CompactionBaseline
 	oweRoleReread(&st)
-	return w.startReload(st, now, false)
+	return w.startReload(st, now)
 }
 
 // removeSatisfiedRequest removes a pending cycle request of mode made no later than effectAt.
@@ -1238,7 +1238,8 @@ func (w *Watcher) removeSatisfiedRequest(mode string, effectAt time.Time) error 
 	return nil
 }
 
-// startAutoReload reloads the plugins and the role after an auto-compaction read at a turn end, once the creel hold is taken.
+// startAutoReload reloads the plugins, the skills and the role after an auto-compaction read at a turn end.
+// It starts once the creel hold is taken.
 // The baseline moves to the boundary when the phase is entered, so no boundary reloads twice.
 // A role-file render failure returns to idle with the reason.
 // It also forgets the boundary, so the failure is reported once and the next turn end retries it.
@@ -1261,15 +1262,13 @@ func (w *Watcher) startAutoReload(st State, now time.Time) error {
 	st.CompactionBaseline = w.compactedAt
 	st.PendingResume = WithPresence(w.paths, pointer)
 	w.compactedAt = time.Time{}
-	return w.startReload(st, now, true)
+	return w.startReload(st, now)
 }
 
 // startReload enters the resuming phase at its plugins step and queues it.
-// skipsSkills is true for a reload after a compaction, which keeps the session's skills;
-// it is false after `/clear`, which loses them.
 // The caller must have set st.PendingResume to the pointer line.
-func (w *Watcher) startReload(st State, now time.Time, skipsSkills bool) error {
-	st.ReloadStep, st.ReloadTypedAt, st.ReloadRetry, st.ReloadSkipsSkills = ReloadStepPlugins, time.Time{}, nil, skipsSkills
+func (w *Watcher) startReload(st State, now time.Time) error {
+	st.ReloadStep, st.ReloadTypedAt, st.ReloadRetry = ReloadStepPlugins, time.Time{}, nil
 	st, err := w.enter(st, PhaseResuming, now)
 	if err != nil {
 		return err
@@ -1279,13 +1278,13 @@ func (w *Watcher) startReload(st State, now time.Time, skipsSkills bool) error {
 }
 
 // reloadStep returns the step st is in, normalised.
-// A reload that skips the skills has no skills step, and an empty skill list has none either.
+// An empty skill list has no skills step.
 // A retry step with nothing to retry has no retry, and any value that is none of these is the pointer step.
 func (w *Watcher) reloadStep(st State) int {
 	switch {
 	case st.ReloadStep == ReloadStepPlugins:
 		return ReloadStepPlugins
-	case st.ReloadStep == ReloadStepSkills && len(w.skills) > 0 && !st.ReloadSkipsSkills:
+	case st.ReloadStep == ReloadStepSkills && len(w.skills) > 0:
 		return ReloadStepSkills
 	case st.ReloadStep == ReloadStepRetry && len(st.ReloadRetry) > 0:
 		return ReloadStepRetry
@@ -1385,7 +1384,7 @@ func (w *Watcher) settleSkillTurn(st State, now time.Time, step int, skills []st
 }
 
 // tickResuming walks the reload sequence one step at a time.
-// The sequence runs the plugins step, and the skills step after `/clear`.
+// The sequence runs the plugins step and the skills step.
 // Then come the retry step, when skills were left missing, and the pointer step.
 // The plugins step moves on once creel typed its inject, injected or unconfirmed.
 // A skills or retry step is confirmed by a turn end read after its inject's newest sending record.
@@ -1412,11 +1411,7 @@ func (w *Watcher) tickResuming(st State, now time.Time) error {
 		switch step {
 		case ReloadStepPlugins:
 			w.logTyped(st, reloadStepName(step))
-			next := ReloadStepSkills
-			if st.ReloadSkipsSkills {
-				next = ReloadStepPointer
-			}
-			return w.advanceReload(st, now, next, nil)
+			return w.advanceReload(st, now, ReloadStepSkills, nil)
 		case ReloadStepPointer:
 			if turnEnd, ok := w.turnEndAfterSending(outcome.SendingAt); ok {
 				reading, err := w.session.ContextTokens(st.Strand, turnEnd)
@@ -1437,11 +1432,7 @@ func (w *Watcher) tickResuming(st State, now time.Time) error {
 		switch step {
 		case ReloadStepPlugins:
 			logger.Warn("orch: reload step skipped", "step", reloadStepName(step), "cause", "timeout", "strandGUID", st.Strand)
-			next := ReloadStepSkills
-			if st.ReloadSkipsSkills {
-				next = ReloadStepPointer
-			}
-			return w.advanceReload(st, now, next, nil)
+			return w.advanceReload(st, now, ReloadStepSkills, nil)
 		case ReloadStepPointer:
 			// The persisted reading predates the reload and says nothing about the new context.
 			st.LastContextTokens, st.LastContextKnown = 0, false
