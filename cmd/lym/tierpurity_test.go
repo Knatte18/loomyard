@@ -1,6 +1,7 @@
 // tierpurity_test.go enforces the Test Tier Purity Invariant.
 // A *_test.go file whose tests are `tier0` (their opening tiergate.Require names tier 0) performs no expensive spawn.
-// The banned spawns are gitexec.Run, exec.Command, exec.CommandContext and hubforge.NewHub, which builds a real hub.
+// The banned spawns are gitexec's run functions, exec.Command, exec.CommandContext and hubforge.NewHub.
+// hubforge.NewHub builds a real hub.
 // Every gitkit export is banned except the hermetic-environment helper.
 // A support file, one holding no test function, is not scanned.
 // One test binary holds every tier, so its helpers may serve any tier's tests.
@@ -13,8 +14,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
@@ -51,8 +56,10 @@ var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{
 	{Key: "internal/machinecli/start_integration_test.go", Why: "waits for the placement child to exit through the kit's spawn-free Pids and ProcCwd probes; starts no server"},
 }
 
-// bannedTokens are the raw substrings a tier0 *_test.go file may not contain.
-// Matching is raw-substring, not whole-token or AST, so exec.Command also matches exec.CommandContext.
+// bannedTokens are the spawning names a tier0 *_test.go file may not contain.
+// A token ending in a name matches that whole name only, never a longer name it prefixes,
+// so every spawning name is a token of its own, such as each gitexec run function and exec.CommandContext.
+// A token ending in a dot bans every name of its package.
 // The gitkit spawn is not a token here;
 // gitkitSpawnReference (cmd/lym/gitkitspawn_test.go) defines it once, for this scan and the Hermetic Env scan alike.
 // The tmuxkit spawn is not a token here either;
@@ -70,7 +77,12 @@ var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{
 // The guard narrows this gap but does not close it.
 var bannedTokens = []string{
 	"gitexec.Run",
+	"gitexec.RunGit",
+	"gitexec.RunStdin",
+	"gitexec.RunWithin",
+	"gitexec.RunWithEnv",
 	"exec.Command",
+	"exec.CommandContext",
 	"hubforge.NewHub",
 	"hubforge.CopyHub",
 	"hubforge.SharedHub",
@@ -79,11 +91,12 @@ var bannedTokens = []string{
 }
 
 // TestTierPurity_UntaggedTestsSpawnNothing walks every `*_test.go` file under the module root.
-// It fails if a tier0 file contains a banned spawn token as a raw substring.
+// It fails if a tier0 file contains a banned spawn token as a whole name.
 // A tier0 file is one whose tests `impactset.FileTier` reads as tier 0.
 // The file or its containing directory may still contain one if it is on the `allowedSpawners` allowlist.
 // It also fails if a tier1 file references a tmuxkit spawn, unless `allowedTmuxkitOutsideTmuxTier` lists it.
 // A support file holding no test function is skipped.
+// It also fails if gitexec exports a run function that has no token of its own in `bannedTokens`.
 //
 //lym:guard
 //lym:only parent-align finalize
@@ -106,6 +119,63 @@ func TestTierPurity_UntaggedTestsSpawnNothing(t *testing.T) {
 	if len(failures) > 0 {
 		t.Errorf("`PATTERN-test-speed` violated:\n%s", strings.Join(failures, "\n"))
 	}
+
+	for _, name := range gitexecRunFunctions(t) {
+		if runToken := "gitexec." + name; !slices.Contains(bannedTokens, runToken) {
+			t.Errorf("gitexec exports run function %s, but bannedTokens has no %q token — add it to bannedTokens in cmd/lym/tierpurity_test.go", name, runToken)
+		}
+	}
+}
+
+// gitexecRunFunctions returns every exported package-level gitexec function or variable name that starts with "Run".
+// Each such name starts git, so each needs a spawn token of its own under whole-name matching.
+// The scan covers the package's in-package test files too, since a test hook they export is callable as gitexec.Name.
+func gitexecRunFunctions(t *testing.T) []string {
+	t.Helper()
+	dir := filepath.Join(scankit.Root(t), "internal", "gitexec")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read gitexec sources: %v", err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, entry.Name()), nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("parse gitexec source: %v", err)
+		}
+		if file.Name.Name != "gitexec" {
+			continue
+		}
+		for _, decl := range file.Decls {
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				if decl.Recv == nil {
+					names = appendRunName(names, decl.Name)
+				}
+			case *ast.GenDecl:
+				if decl.Tok != token.VAR {
+					continue
+				}
+				for _, spec := range decl.Specs {
+					for _, name := range spec.(*ast.ValueSpec).Names {
+						names = appendRunName(names, name)
+					}
+				}
+			}
+		}
+	}
+	return names
+}
+
+// appendRunName appends name to names when it is exported and starts with "Run".
+func appendRunName(names []string, name *ast.Ident) []string {
+	if name.IsExported() && strings.HasPrefix(name.Name, "Run") {
+		return append(names, name.Name)
+	}
+	return names
 }
 
 // tierPurityFailures returns the Test Tier Purity failures of one test file:
@@ -171,6 +241,8 @@ func TestTierPurityFailures(t *testing.T) {
 		{"SupportFileIsSkipped", "package p\n\nfunc helper() { exec.Command(\"git\") }\n", false, ""},
 		{"Tier0FileWithoutSpawn", "package p\n\nfunc TestA(t *testing.T) {}\n", false, ""},
 		{"Tier0FileWithBannedToken", "package p\n\nfunc TestA(t *testing.T) { exec.Command(\"git\") }\n", false, "banned token \"exec.Command\""},
+		{"Tier0FileWithALongerBannedName", "package p\n\nfunc TestA(t *testing.T) { exec.CommandContext(ctx, \"git\") }\n", false, "banned token \"exec.CommandContext\""},
+		{"Tier0FileCallingRunGitIsJudgedByItsOwnToken", "package p\n\nfunc TestA(t *testing.T) { gitexec.RunGit(nil, \"\") }\n", false, "banned token \"gitexec.RunGit\""},
 		{"Tier1FileReferencingTmuxkitSpawn", requireImport + "func TestA(t *testing.T) {\n\ttiergate.Require(t, 1)\n\ttmuxkit.Socket(t)\n}\n", false, "tmuxkit spawn \"tmuxkit.Socket\""},
 		{"Tier1FileOnTheTmuxkitAllowlist", requireImport + "func TestA(t *testing.T) {\n\ttiergate.Require(t, 1)\n\ttmuxkit.Socket(t)\n}\n", true, ""},
 		{"Tier2FileReferencingTmuxkitSpawn", requireImport + "func TestA(t *testing.T) {\n\ttiergate.Require(t, 2)\n\ttmuxkit.Socket(t)\n}\n", false, ""},
@@ -200,10 +272,10 @@ func TestTierPurityFailures(t *testing.T) {
 	}
 }
 
-// TestFirstBannedToken_RecognizesDeltaGit proves `firstBannedToken` finds the literal DeltaGit token in test source.
+// TestFirstBannedToken_MatchesWholeNames proves `firstBannedToken` finds a token only as a whole name in test source.
 //
-//testtiming:keep proves the TestTierPurity_UntaggedTestsSpawnNothing guard fires on a tier0 file carrying the DeltaGit token
-func TestFirstBannedToken_RecognizesDeltaGit(t *testing.T) {
+//testtiming:keep proves the TestTierPurity_UntaggedTestsSpawnNothing guard fires on a whole banned name and on no longer one
+func TestFirstBannedToken_MatchesWholeNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
 		name string
@@ -211,6 +283,9 @@ func TestFirstBannedToken_RecognizesDeltaGit(t *testing.T) {
 		want bool
 	}{
 		{"direct DeltaGit call", "package p\n\nfunc f() { repo.DeltaGit(from, to, \".\") }\n", true},
+		{"token at the end of the source", "package p\n\n// DeltaGit", true},
+		{"longer name the token prefixes", "package p\n\nfunc f() { repo.DeltaGitStats(from, to) }\n", false},
+		{"package qualifier token bans every name", "package p\n\nfunc f() { lymbin.Build(t) }\n", true},
 		{"no banned token at all", "package p\n\nfunc f() { repo.Resolve(targets) }\n", false},
 	}
 	for _, tt := range tests {
@@ -223,14 +298,36 @@ func TestFirstBannedToken_RecognizesDeltaGit(t *testing.T) {
 	}
 }
 
-// firstBannedToken returns the first `bannedTokens` entry, in declared order, that appears in data as a raw substring.
+// firstBannedToken returns the first `bannedTokens` entry, in declared order, that appears in data as a whole name.
 // It reports whether an entry was found.
 func firstBannedToken(data []byte) (string, bool) {
 	content := string(data)
 	for _, token := range bannedTokens {
-		if strings.Contains(content, token) {
+		if containsWholeName(content, token) {
 			return token, true
 		}
 	}
 	return "", false
+}
+
+// containsWholeName reports whether token appears in content with no identifier character right after it.
+// A token ending in a dot matches wherever it appears, since what follows it is the name it qualifies.
+func containsWholeName(content, token string) bool {
+	for start := 0; ; {
+		index := strings.Index(content[start:], token)
+		if index < 0 {
+			return false
+		}
+		end := start + index + len(token)
+		if strings.HasSuffix(token, ".") || end == len(content) || !isIdentifierByte(content[end]) {
+			return true
+		}
+		start = end
+	}
+}
+
+// isIdentifierByte reports whether b can continue a Go identifier;
+// every byte of a multi-byte UTF-8 rune counts, since a Go identifier may hold a non-ASCII letter.
+func isIdentifierByte(b byte) bool {
+	return b == '_' || b >= utf8.RuneSelf || ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9')
 }

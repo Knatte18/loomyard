@@ -113,7 +113,8 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 
 ## `tier0` tests spawn nothing
 
-- No `gitexec.Run` or `RunGit`, and no `exec.Command` or `CommandContext`, appears in a file of `tier0` tests.
+- No `gitexec` run function, such as `gitexec.Run` or `RunGit`, and no `exec.Command` or `CommandContext`, appears in a file of `tier0` tests.
+  Each banned name is matched whole, so a longer name it only prefixes passes.
   Nor does `hubforge.NewHub`, `hubforge.CopyHub`, `hubforge.SharedHub` or a gitkit spawn.
 - Every `gitkit` export except `gitkit.HermeticGitEnv` counts as a gitkit spawn;
   the set is defined once in `cmd/lym/gitkitspawn_test.go`.
