@@ -663,6 +663,10 @@ User-facing modules each get one `lym <module>` namespace:
   The tasks are reached through "Tasks: Run Task" or the seeded key bindings:
   `ctrl+alt+a` runs `reed attach` and `alt+shift+9` runs `board open`;
   no task runs on folder open, so opening a worktree in VS Code starts no session and no `claude`.
+  lym launches `code` with no flag and records no workspace trust,
+  so a task window opens in VS Code's restricted mode, which runs no workspace task and applies no restricted workspace setting.
+  An agent can rewrite a task worktree's `.vscode/` files, so the operator declines VS Code's trust prompt there.
+  Trusting the hub's or a beam's workspace marks every folder it lists trusted, its task worktrees included.
   `lym ide spawn` and batten's Seed-IDE row write this config through one shared path.
   `lym ide spawn` regenerates `tasks.json` on every spawn, overwriting an untracked one.
   In an existing `settings.json` it sets only the window title and colour keys lym owns.

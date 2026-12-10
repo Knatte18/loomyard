@@ -17,7 +17,7 @@ import (
 // It starts the "code" command detached (cmd.Start(), not Run()) so the caller does not block on the editor process.
 // It wraps start failures with context.
 func Launch(target string, files ...string) error {
-	cmd := exec.Command("code", append([]string{target}, files...)...)
+	cmd := exec.Command("code", launchArguments(target, files)...)
 
 	logger.Info("vscode: spawning VS Code launch", "target", target, "files", files)
 	if err := cmd.Start(); err != nil {

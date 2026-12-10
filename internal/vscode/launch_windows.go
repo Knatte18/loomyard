@@ -15,7 +15,7 @@ import (
 //
 // It runs "code" via cmd /c for PATH resolution and hides the console window.
 func Launch(target string, files ...string) error {
-	cmd := exec.Command("cmd", append([]string{"/c", "code", target}, files...)...)
+	cmd := exec.Command("cmd", append([]string{"/c", "code"}, launchArguments(target, files)...)...)
 
 	proc.HideWindow(cmd)
 

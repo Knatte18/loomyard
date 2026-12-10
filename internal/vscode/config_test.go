@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -37,7 +38,7 @@ func assertLook(t *testing.T, settings map[string]any) {
 
 // TestWriteVSCodeConfigCreatesFilesWhenAbsent pins the full generated config:
 // the settings.json keys, and the one on-demand reed attach task with its command, args and presentation.
-// The config has no folder-open trigger.
+// The config has no folder-open trigger, and its settings hold no workspace trust key.
 //
 //testtiming:keep pins the whole settings.json and the attach task's shape, which no covering test asserts
 func TestWriteVSCodeConfigCreatesFilesWhenAbsent(t *testing.T) {
@@ -58,6 +59,23 @@ func TestWriteVSCodeConfigCreatesFilesWhenAbsent(t *testing.T) {
 		t.Fatalf("settings.json is not valid JSON: %v", err)
 	}
 	assertLook(t, settings)
+	var keys []string
+	for key := range settings {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	wantKeys := []string{
+		"files.watcherExclude",
+		"terminal.integrated.defaultLocation",
+		"window.title",
+		"workbench.colorCustomizations",
+		"workbench.editorAssociations",
+		"workbench.secondarySideBar.defaultVisibility",
+		"workbench.startupEditor",
+	}
+	if !reflect.DeepEqual(keys, wantKeys) {
+		t.Errorf("settings.json keys = %q; want %q", keys, wantKeys)
+	}
 	if got := settings["terminal.integrated.defaultLocation"]; got != "editor" {
 		t.Errorf("terminal.integrated.defaultLocation = %v; want \"editor\" so the reed attach terminal opens in the main area", got)
 	}

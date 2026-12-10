@@ -6,7 +6,9 @@ commit: c8d19684a
 by: llm-code-run-unconfined, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; path 15 is closed as far as VS Code allows: lym launches task worktrees with no trust flag and records no trust,
+  a test pins that, and the operator declines trust for them, since VS Code cannot force restricted mode;
+  the other paths are not yet acted on.
 ```
 
 The operator's question: lym itself counts as safe, and a tented LLM is not enough
