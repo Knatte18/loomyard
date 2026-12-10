@@ -477,6 +477,8 @@ A tree walk in `cmd/lym/clitree_test.go` pins the form of `Use`, `Short` and `Lo
 `main` and the tests share `run(args, stdout, stderr)`.
 It builds a fresh root, runs it through `clihelp.RunRoot` and returns the exit code;
 a test passes one buffer as both writers, so it neither spawns a binary nor traps `os.Exit`.
+An invocation that reaches the mounted `lym tenter` subtree runs outside `RunRoot`, with no JSON envelope and no exit sweep,
+and exits with the status tenter's `cli.ExitStatus` answers.
 A test drives one module without the cobra root through `clihelp.Execute(<module>.Command(), out, args)`,
 or through `clihelp.ExecuteIn(<module>.Command(), cwd, out, args)` at an explicit working directory.
 `ExecuteIn` seeds `cwd` into the execution context.
@@ -486,7 +488,7 @@ They seed an explicit cwd or propagate an existing context instead of relying on
 A handler reads the cwd back via `lymcwd.CwdFrom(cmd.Context())`.
 `cmd/lym/main.go` uses `RunRoot`.
 
-All commands print JSON: `{"ok":true, ...}` on success, `{"ok":false,"error":"..."}` on failure (exit code 1).
+All commands but `lym tenter` print JSON: `{"ok":true, ...}` on success, `{"ok":false,"error":"..."}` on failure (exit code 1).
 On a terminal, an `operator` command prints each envelope line as a short summary, rendered by `output.Summary`.
 The summary gives the outcome, the fields, and each error, warning and way forward on one line each.
 Long lists collapse to a count.
@@ -1243,6 +1245,10 @@ User-facing modules each get one `lym <module>` namespace:
   and `name` in an agent's hands is a glyph-spelling machine, the one thing the copied-verbatim rule exists to prevent.
   `quarrycli` is a named CLI/Cobra Invariant package-naming deviation:
   it imports `internal/planglyph`, not a `quarryengine`.
+  ✅ Implemented.
+- **tenter** — the tenter module's own command, mounted as `lym tenter` from `cmd/lym/tentermount.go`,
+  with tenter's verbs, its plain output lines and its exit statuses, 125 for a usage error.
+  lym's root persistent flags reach its visible commands, so `--json` there prints cobra's plain help and exits 0.
   ✅ Implemented.
 - **discussionparser** (`internal/discussionparser`) — the sole reader of `_lym/discussion/`'s on-disk format;
   it reads the decision record's required sections, the support log's existence and the relevant list's format.

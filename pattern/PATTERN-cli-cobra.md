@@ -73,6 +73,23 @@ Deviations:
 - `prcli` uses `internal/prreview`, with no engine package of its own.
 - `hardencli` calls the functions of `hardenshed`, `loomcli`, `fabriccli`, `fabricengine`, `configengine`, `shedrun`, `buildvcs` and `selfexec`, with no engine package of its own.
 
+### Mounted tenter command
+
+`cmd/lym` mounts the `tenter` command of the tenter module's `cli` package as `lym tenter`.
+Its subtree runs as tenter's own binary runs it:
+the root's hook returns at once for it, and `run` executes it outside `clihelp.RunRoot`, with no JSON error envelope and no exit sweep.
+Its exit status is the one tenter's `ExitStatus` answers.
+lym's root persistent flags reach the subtree's visible commands,
+while its hidden roles take them unparsed as arguments.
+Those flags are `-v`/`--verbose`, `--envelope`, `--json` and `-h`/`--help`.
+`-v` and `--envelope` are accepted and do nothing there,
+and `--json` prints cobra's plain help and exits 0 instead of tenter's 125 refusal.
+tenter's `cli` package doc lets a host accept what these flags do in the subtree.
+lym's package initialisers still run in every process of the subtree.
+That includes the hidden role processes before the confinement.
+Among them, the logger opens and creates `LYM_LOG_FILE` when it is set.
+Its commands keep tenter's own form, so the tree walks in `cmd/lym/clitree_test.go` skip its subtree.
+
 ## Sole wiring
 
 Rule: Wiring standalone CLI: `internal/cliwire` alone resolves target dir, repo root and state. (test)

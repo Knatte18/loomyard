@@ -22,8 +22,9 @@ import (
 )
 
 // walkCommands calls fn on cmd and every descendant, skipping cobra's completion subtree.
+// It also skips the tenter mount, whose commands keep the tenter module's own form and errors.
 func walkCommands(cmd *cobra.Command, fn func(*cobra.Command)) {
-	if cmd.Name() == "completion" {
+	if cmd.Name() == "completion" || inTenterMount(cmd) {
 		return
 	}
 	fn(cmd)

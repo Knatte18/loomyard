@@ -104,10 +104,23 @@ func describeArea(hubPath string) (map[string]any, error) {
 		"hub":                     hubPath,
 		"path_grants":             shownGrants,
 		"hubs_outside_creel_root": unreachable,
-		"contract":                tenter.ContractOf(areaengine.Ruleset(geom, file)),
+		"contract":                areaContract(areaengine.Ruleset(geom, file)),
 	}
 	if err := tenter.CheckKernel(tenter.LandlockABI()); err != nil {
 		fields["kernel_refusal"] = err.Error()
 	}
 	return fields, nil
+}
+
+// areaNetworkReach is the network of a process the area restricts.
+// The restriction handles no network right and the area runs in no network namespace of its own.
+const areaNetworkReach = "open: the ruleset handles no network right, so a restricted process reaches every host and port the machine reaches"
+
+// areaContract answers the contract of the area's rules, which keeps their order, with the area's open network.
+// A contract states the network of a program confined in a network namespace of its own;
+// the area restricts its processes in place, so the network the contract states for a closed namespace is replaced.
+func areaContract(rules []tenter.Rule) tenter.Contract {
+	contract := tenter.ContractOf(rules, tenter.NetworkPolicy{Access: tenter.NetworkAccessNone, LocalTCP: tenter.LocalTCPDeny})
+	contract.Outside.Network = areaNetworkReach
+	return contract
 }

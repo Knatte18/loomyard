@@ -3,6 +3,8 @@
 // Package main is the cobra root for the lym CLI.
 // It assembles each module's Command() into a single root and mounts the shortcuts of internal/shortcutcli on it.
 // It installs --json help and delegates execution to cobra via clihelp.RunRoot.
+// It also mounts the tenter module's own command as `lym tenter`, which runs as tenter's own binary runs it:
+// the root's hook, the JSON error envelope and the exit sweep leave that subtree alone.
 package main
 
 import (
@@ -103,6 +105,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	root.SetArgs(args)
+	if target, _, err := root.Find(args); err == nil && inTenterMount(target) {
+		return runTenterMount(root)
+	}
 	code := clihelp.RunRoot(root, stdout)
 	notifyExitAndSweep(code)
 	return code
@@ -303,12 +308,16 @@ envelope: what it did, each error and warning, and each way forward, with long
 lists collapsed to a count. --envelope prints the full envelope instead; any
 output that is no terminal, as an agent's or a script's, gets the envelope.
 
-Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, webster, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, area, help.
+Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, webster, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, area, tenter, help.
 Shortcuts, declared in internal/shortcutcli's embedded file, are listed under their own heading in lym --help.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		// Modules' PersistentPreRunE hooks run after root's via EnableTraverseRunHooks.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			// tenter's hidden roles run in this hook's process before the confinement, so the hook does nothing there.
+			if inTenterMount(cmd) {
+				return nil
+			}
 			// The area check comes first: an error here stops every module's own pre-run.
 			if err := checkAreaHub(cmd, args); err != nil {
 				return err
@@ -415,6 +424,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		hardencli.Command(),
 		prcli.Command(),
 		areacli.Command(),
+		newTenterCommand(),
 	)
 
 	// The area command takes its Slack verb here, since the area module cannot import the Slack module.
