@@ -190,6 +190,7 @@
 //
 // ComputeRaddle reports, per Sketch a raddle run filed, its predicted cost against what its filed parts cost.
 // It reads each store.json through boardengine.ParseRaddleStoreEntry.
+// It reads the stores at the board tip and, from the board's history, every store a prune removed.
 // A part with no archive tag is listed as unlanded.
 // The actual cost is partial when a run holds a session of unknown cost, no session or an undecodable usage directory.
 // It is nil when no session cost is known.

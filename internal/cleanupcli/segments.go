@@ -92,14 +92,15 @@ func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(
 			if err != nil {
 				return nil, err
 			}
-			removed, err := board.Prune(apply)
+			pruned, err := board.Prune(apply)
 			if err != nil {
 				return nil, err
 			}
+			removed := pruned.Removed
 			if removed == nil {
 				removed = []string{}
 			}
-			return map[string]any{"removed": removed}, nil
+			return map[string]any{"removed": removed, "raddle_stores": pruned.RaddleStores}, nil
 		}},
 		{name: "orch", run: func(apply bool) (any, error) {
 			orchs, err := hubOrchs(location)

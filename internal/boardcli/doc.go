@@ -81,6 +81,7 @@
 //
 // `raddle <slug>` prints, verbatim with no envelope, the approved raddle proposal the raddle store holds for the slug.
 // It reads only, and works after the run's landing pruned the Sketch.
+// Prune removes the store once neither the Sketch nor any entry it filed is on the board.
 //
 // The intake verbs work on the hub's own GitHub repository, read through `internal/hubissues`.
 // The repository is resolved by `fabricengine.HubRepoURL`.

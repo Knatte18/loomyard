@@ -362,22 +362,23 @@ Example:
 		Short:       "remove the done tasks, clearing finished work off the board",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Without --apply, prune is a read-only dry run: it prints the slugs it would remove and changes nothing.
-With --apply it removes every task whose status is done, strips the removed slugs from the remaining
-tasks' depends_on, and prints the removed slugs. Takes no payload. The output carries "applied": true or false.
+With --apply it removes every task whose status is done, strips the removed slugs from the remaining tasks' depends_on, and prints the removed slugs.
+It also removes the raddle store of every Sketch whose own entry and filed entries are all off the board, and prints those Sketches as "raddle_stores".
+Takes no payload. The output carries "applied": true or false.
 
 Example:
   lym board prune
   lym board prune --apply`,
 		Args: cobra.NoArgs,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			removed, err := b.Prune(pruneApply)
+			pruned, err := b.Prune(pruneApply)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			if removed == nil {
-				removed = []string{}
+			if pruned.Removed == nil {
+				pruned.Removed = []string{}
 			}
-			return output.Ok(out, map[string]any{"removed": removed, "applied": pruneApply})
+			return output.Ok(out, map[string]any{"removed": pruned.Removed, "raddle_stores": pruned.RaddleStores, "applied": pruneApply})
 		}),
 	}
 	pruneCmd.Flags().BoolVar(&pruneApply, "apply", false, "remove the done tasks (default is dry-run/report)")
@@ -416,10 +417,9 @@ Examples:
 		Short:       "print the approved raddle proposal that filed a Sketch or one of its entries",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Print the approved proposal.yaml of the raddle run that split a Sketch, verbatim, with no envelope.
-The slug is the Sketch's own or any slug its run filed, a project's included.
-The raddle store outlives prune, so the lookup works after the run's landing pruned the Sketch, and on another
-machine once its board pulled the store commit. It reads only.
-An error for a slug the store does not hold: "lym report raddle" lists every stored Sketch.
+The slug is the Sketch's own or any slug its run filed, a project's included. It reads only.
+The raddle store stays until prune leaves neither the Sketch nor any entry it filed on the board, so the lookup works after the run's landing pruned the Sketch, and on another machine once its board pulled the store commit.
+An error for a slug the store does not hold: "lym report raddle" lists every Sketch ever stored.
 
 Example:
   lym board raddle my-sketch`,
@@ -430,7 +430,7 @@ Example:
 				return outputError(out, err.Error())
 			}
 			if !found {
-				return outputError(out, fmt.Sprintf("the raddle store holds no Sketch or filed entry %q: `lym report raddle` lists every stored Sketch", args[0]))
+				return outputError(out, fmt.Sprintf("the raddle store holds no Sketch or filed entry %q: `lym report raddle` lists every Sketch ever stored", args[0]))
 			}
 			if _, err := out.Write(proposal); err != nil {
 				return outputError(out, err.Error())

@@ -174,8 +174,8 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 			if err != nil {
 				return err
 			}
-			removed, err := board.Prune(true)
-			logger.Info("battencli: land board prune", "slug", slug, "removed", removed)
+			pruned, err := board.Prune(true)
+			logger.Info("battencli: land board prune", "slug", slug, "removed", pruned.Removed, "raddle_stores", pruned.RaddleStores)
 			return err
 		},
 		LandLock: battenshed.PrimeLock{

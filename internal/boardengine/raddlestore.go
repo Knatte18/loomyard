@@ -65,9 +65,27 @@ func (s RaddleStore) Slugs() []string {
 	return slugs
 }
 
+// offBoard returns, in Sketch slug order, the Sketch of every store entry whose Sketch and filed slugs tasks all lack.
+// Such a store guards nothing: the run's own entry and every entry it filed have left the board.
+func (s RaddleStore) offBoard(tasks []Task) []string {
+	onBoard := make(map[string]bool, len(tasks))
+	for _, task := range tasks {
+		onBoard[task.Slug] = true
+	}
+	sketches := []string{}
+	for _, entry := range s.entries {
+		if onBoard[entry.Sketch] || slices.ContainsFunc(entry.Filed, func(slug string) bool { return onBoard[slug] }) {
+			continue
+		}
+		sketches = append(sketches, entry.Sketch)
+	}
+	return sketches
+}
+
 // RaddleProposal returns the approved proposal.yaml of the store directory that holds slug, reading without the lock.
 // slug is the Sketch's own slug or any slug the Sketch's run filed, and found is false when the store holds neither.
-// The store outlives the prune, so the answer holds after the Sketch is pruned.
+// The store stays until a prune leaves neither the Sketch nor any entry it filed on the board,
+// so the answer holds after the Sketch alone is pruned.
 func (b *Board) RaddleProposal(slug string) ([]byte, bool, error) {
 	store, err := ReadRaddleStore(b.boardPath)
 	if err != nil {

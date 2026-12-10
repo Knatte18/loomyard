@@ -508,7 +508,8 @@ User-facing modules each get one `lym <module>` namespace:
   A Sketch, or any discussed note whose decision record is stored, becomes a task only as a raddle run's entry.
   A plain `lym board promote` of it makes that entry.
   `lym board raddle <slug>` prints the approved proposal from the raddle store on the Bolt.
-  The store keeps each filed Sketch's proposal after prune.
+  The store keeps a filed Sketch's proposal until prune leaves neither the Sketch nor any entry it filed on the board,
+  and then removes the store; `lym report raddle` still reads it from the board branch's history.
   `lym board intake` lists the open issues of the hub's own GitHub repository not yet on the board.
   It imports one as a note or folds it into an entry, and it closes noise with a stated reason.
   The hub's repository is the one its recorded binding names, else its origin remote,
@@ -980,7 +981,7 @@ User-facing modules each get one `lym <module>` namespace:
   The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours, read from the usage records each run keeps, with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;
   a cell under `report.cost_min_runs` reads "too few runs".
   The digest summarizes a span of the hub's event record, grouped by entry.
-  The raddle report says, per Sketch a raddle run filed, the cost its approved proposal predicted against the summed cost of its filed parts' runs, the parts not yet landed and whether its approver changed the proposal, read from the raddle store on the board branch.
+  The raddle report says, per Sketch a raddle run filed, the cost its approved proposal predicted against the summed cost of its filed parts' runs, the parts not yet landed and whether its approver changed the proposal, read from the raddle store on the board branch and, for a store a prune removed, from the branch's history.
   The replies report counts, per receiver role over the creel journal's seven days, the replies creel was asked for, the replies it got, the chases it sent and the messages left unanswered.
   Convergence and timing cover tapestry, arras, darn and hardener runs, each tagged with its recipe, and read records lym already writes.
   ✅ Implemented. See the `internal/reportengine` package documentation.

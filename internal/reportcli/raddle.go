@@ -19,7 +19,8 @@ func raddleCommand() *cobra.Command {
 		Use:         "raddle",
 		Short:       "report each filed Sketch's predicted cost against what its filed parts cost",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `raddle reads the raddle store on the board branch and reports, per Sketch a
+		Long: `raddle reads the raddle store on the board branch, and from the branch's history
+every store a board prune removed, and reports, per Sketch a
 raddle run filed, the cost its approved proposal predicted, the summed session
 cost of its filed parts' runs, the parts not yet landed and whether the approved
 proposal differs from the cold one. An actual cost that leaves out a session of

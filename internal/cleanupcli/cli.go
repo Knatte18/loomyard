@@ -19,7 +19,7 @@ func Command() *cobra.Command {
 	var apply bool
 	cmd := &cobra.Command{
 		Use:         "cleanup",
-		Short:       "remove the hub prime's routine leftovers: finished batten runs, done board entries, old handoffs, scratch, logs and temp",
+		Short:       "remove the hub prime's routine leftovers: finished batten runs, done board entries, unused raddle stores, old handoffs, scratch, logs and temp",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Without --apply, cleanup is a dry run: it lists, per segment, what --apply would
 remove, prints "applied": false and changes nothing. With --apply it removes it.
@@ -27,7 +27,7 @@ It runs from the hub's prime worktree and from any beam, and refuses elsewhere.
 
 Before its segments it reconciles the hub's branches against origin and prints the
 report as "reconcile", beside "mutations" and "partial". The dry run only judges:
-it moves, replays and tears down nothing, no tracking ref included, and the report
+it moves, replays and tears down nothing, and the report
 names each move and teardown that --apply's segments account for. --apply moves the
 branches and tears down the pairs of runs origin has ended, then runs the segments
 over the reconciled state. A stop on Bolt or the prime's records branch, or a
@@ -37,7 +37,7 @@ pair is only reported, and an unreachable origin is a warning.
 Segments, in order, each calling its owner's own cleanup in-process:
   batten      done runs' records and scratch, and aged orphan scratch (lym batten cleanup);
               push_spawned says its records push was started, not that origin took it
-  board       done board entries (lym board prune)
+  board       done board entries and unused raddle stores (lym board prune)
   orch        every handoff but the last one the orchestrator cycled from
   scratch     old children of the prime's .scratch/ that no open board entry cites
   logs        trace files past the retention bounds, in the prime and the board, and

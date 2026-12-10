@@ -439,7 +439,8 @@
 // A raddle run that files a Sketch's entries keeps a store on the Bolt beside board.json.
 // The store is the directory `raddle/<sketch slug>/` (RaddleStoreDir).
 // `store.json` is written last as the filing's done marker.
-// Prune never touches the store, so the store outlives the entries it filed.
+// Prune removes a Sketch's store directory once the board holds neither the Sketch's entry nor any entry it filed.
+// Until then the store outlives the entries prune removes.
 // RaddleStore.Holds answers the entry of the Sketch slug, or of the Sketch whose `filed` holds the slug.
 // The write critical section refuses a write that makes a slug the store holds, whether or not the pair slug seam is set.
 // The exception is a made entry that carries a store entry's Sketch slug and that entry's recorded created stamp.

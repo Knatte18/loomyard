@@ -21,16 +21,22 @@ func proposalText(expected string) string {
 	return fmt.Sprintf(`{"sketch":"s","cost":{"expected_usd":%s}}`, expected)
 }
 
-// storeSketch commits the store directory of sketch to the board:
+// storeSketch commits the store directory of sketch, with no created stamp, to the board at hour 20:
 // its store.json recording filed and project, the approved proposal and the cold proposal.
 func storeSketch(t *testing.T, w *world, sketch string, filed []string, project, approved, cold string) {
 	t.Helper()
+	storeSketchCreated(t, w, sketch, time.Time{}, 20, filed, project, approved, cold)
+}
 
-	record, err := json.Marshal(boardengine.RaddleStoreEntry{Hash: raddleparser.Hash([]byte(approved)), Filed: filed, Project: project})
+// storeSketchCreated commits the store directory of sketch to the board at hour, its store.json stamped created.
+func storeSketchCreated(t *testing.T, w *world, sketch string, created time.Time, hour int, filed []string, project, approved, cold string) {
+	t.Helper()
+
+	record, err := json.Marshal(boardengine.RaddleStoreEntry{Created: created, Hash: raddleparser.Hash([]byte(approved)), Filed: filed, Project: project})
 	if err != nil {
 		t.Fatalf("marshal store record: %v", err)
 	}
-	w.board.commitOnChain("store-"+sketch, at(50), map[string]string{
+	w.board.commitOnChain("store-"+sketch, at(hour), map[string]string{
 		boardengine.RaddleStoreRecordRel(sketch):  string(record),
 		boardengine.RaddleProposalRel(sketch):     approved,
 		boardengine.RaddleColdProposalRel(sketch): cold,
@@ -44,11 +50,13 @@ func landedPart(w *world, slug string, hour int, costs ...string) {
 	for i, cost := range costs {
 		sessions[fmt.Sprint(i)] = sessionText(cost, time.Time{}, time.Time{})
 	}
-	w.tagWith(slug, "sha-"+slug, at(hour), seedText("tapestry"), "", usageFiles(sessions, runText("tapestry", "p", false), ""))
+	w.tagWith(slug, fmt.Sprintf("sha-%s-%d", slug, hour), at(hour), seedText("tapestry"), "", usageFiles(sessions, runText("tapestry", "p", false), ""))
 }
 
 // TestComputeRaddle covers the predicted and actual cost of a Sketch:
 // its unlanded parts, a changed proposal, a partial actual cost, the filed project and an undecodable store file.
+// It also covers a store a prune removed, read from the board's history,
+// and a part slug a removed store and a later store both filed.
 func TestComputeRaddle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -99,6 +107,38 @@ func TestComputeRaddle(t *testing.T) {
 				landedPart(w, "z1", 40, "2")
 			},
 			want: []RaddleRow{{Sketch: "zeta", PredictedUSD: figure(2), ActualUSD: figure(2), Unlanded: []string{}}},
+		},
+		{
+			name: "AStoreAPruneRemovedIsReadFromTheBoardHistory",
+			build: func(t *testing.T, w *world) {
+				storeSketch(t, w, "eta", []string{"e1"}, "", proposalText("2"), proposalText("2"))
+				storeSketch(t, w, "theta", []string{"t1"}, "", proposalText("1"), proposalText("1"))
+				w.board.commitOnChain("prune-eta", at(60), nil,
+					boardengine.RaddleStoreRecordRel("eta"), boardengine.RaddleProposalRel("eta"), boardengine.RaddleColdProposalRel("eta"))
+				landedPart(w, "e1", 40, "3")
+			},
+			want: []RaddleRow{
+				{Sketch: "eta", PredictedUSD: figure(2), ActualUSD: figure(3), Unlanded: []string{}},
+				{Sketch: "theta", PredictedUSD: figure(1), Unlanded: []string{"t1"}},
+			},
+		},
+		{
+			name: "EachStoreOfAReusedPartSlugCountsOnlyItsOwnRuns",
+			build: func(t *testing.T, w *world) {
+				storeSketchCreated(t, w, "iota", at(10), 12, []string{"p1"}, "", proposalText("2"), proposalText("2"))
+				w.board.commitOnChain("prune-iota", at(60), nil,
+					boardengine.RaddleStoreRecordRel("iota"), boardengine.RaddleProposalRel("iota"), boardengine.RaddleColdProposalRel("iota"))
+				// kappa's Sketch was created before iota's, but its store was filed after the prune removed iota's.
+				storeSketchCreated(t, w, "kappa", at(5), 70, []string{"p1"}, "", proposalText("4"), proposalText("4"))
+				landedPart(w, "p1", 30, "1")
+				// The run at hour 65 landed after the prune at hour 60 removed its store, and still counts for it.
+				landedPart(w, "p1", 65, "2")
+				landedPart(w, "p1", 80, "6")
+			},
+			want: []RaddleRow{
+				{Sketch: "iota", PredictedUSD: figure(2), ActualUSD: figure(3), Unlanded: []string{}},
+				{Sketch: "kappa", PredictedUSD: figure(4), ActualUSD: figure(6), Unlanded: []string{}},
+			},
 		},
 		{
 			name: "AnUndecodableStoreFileIsAFindingAndNoRow",

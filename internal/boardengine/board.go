@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	flock "github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
@@ -659,23 +660,55 @@ func (b *Board) PromoteTo(idOrSlug any, recipe, account string, dependsOn []stri
 	return PromoteResult{Task: result.(Task), Siblings: siblings, RecordWarning: warning}, nil
 }
 
+// PruneResult is what a prune removed or, in a dry run, would remove.
+type PruneResult struct {
+	// Removed holds the slugs of the removed entries.
+	Removed []string
+	// RaddleStores holds the Sketch slug of each removed raddle store directory.
+	RaddleStores []string
+}
+
 // Prune removes every done entry under the write lock, except an abandoned entry and a project a kept entry names.
-// It returns the removed slugs; the render that follows drops their design docs.
+// It then removes the raddle store directory of every Sketch whose own entry and filed entries are all off the board.
+// That store's done marker and slug guard then guard nothing.
+// The render that follows drops the removed entries' design docs.
+// A raddle store that cannot be read is logged and kept whole, so the entries still prune.
+// A store directory that cannot be removed is logged with its path, left out of the result, and the prune goes on.
 // With apply false it is a dry run:
-// the slugs a pruning run would remove are reported, and the store is neither saved nor rendered.
+// the entries and stores a pruning run would remove are reported, and nothing is saved, removed or rendered.
 // A dry run still takes the board write lock, creating the board directory and the lock file when they are absent.
-func (b *Board) Prune(apply bool) ([]string, error) {
-	result, err := b.boardCriticalSection(func(store *Store) (any, error) {
-		removed := store.Prune()
-		if !apply {
-			return noWrite{result: removed}, nil
+func (b *Board) Prune(apply bool) (PruneResult, error) {
+	var result PruneResult
+	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+		result.Removed = store.Prune()
+		raddleStore, err := ReadRaddleStore(b.boardPath)
+		if err != nil {
+			logger.Warn("boardengine: prune keeps every raddle store, since the store cannot be read", "cause", err)
 		}
-		return removed, nil
-	}, nil)
+		result.RaddleStores = raddleStore.offBoard(store.Tasks())
+		if !apply {
+			return noWrite{}, nil
+		}
+		return nil, nil
+	}, func() error {
+		// A failed removal fails nothing: board.json is saved by now,
+		// and the decision records, render and sync of the pruned entries must still run.
+		removed := make([]string, 0, len(result.RaddleStores))
+		for _, sketch := range result.RaddleStores {
+			dir := RaddleStoreDir(b.boardPath, sketch)
+			if err := os.RemoveAll(dir); err != nil {
+				logger.Warn("boardengine: prune left a raddle store it could not remove; remove the directory by hand", "sketch", sketch, "path", dir, "cause", err)
+				continue
+			}
+			removed = append(removed, sketch)
+		}
+		result.RaddleStores = removed
+		return nil
+	})
 	if err != nil {
-		return nil, err
+		return PruneResult{}, err
 	}
-	return result.([]string), nil
+	return result, nil
 }
 
 // Find returns the entries whose slug, title, brief or body contains text and that carry every label in labels.

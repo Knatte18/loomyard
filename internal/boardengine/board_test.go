@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -334,8 +336,8 @@ func TestPruneRemovesDoneEntryAndDesignDocKeepsAbandoned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prune(false): %v", err)
 	}
-	if len(dry) != 1 || dry[0] != "finished" {
-		t.Errorf("dry run reported %v; want [finished]", dry)
+	if len(dry.Removed) != 1 || dry.Removed[0] != "finished" {
+		t.Errorf("dry run reported %v; want [finished]", dry.Removed)
 	}
 	if _, found, _ := w.GetTask("finished"); !found {
 		t.Errorf("dry run removed the done entry")
@@ -347,12 +349,12 @@ func TestPruneRemovesDoneEntryAndDesignDocKeepsAbandoned(t *testing.T) {
 		t.Errorf("dry run changed board.json (read err %v)", err)
 	}
 
-	removed, err := w.Prune(true)
+	pruned, err := w.Prune(true)
 	if err != nil {
 		t.Fatalf("Prune: %v", err)
 	}
-	if len(removed) != 1 || removed[0] != "finished" {
-		t.Errorf("removed = %v; want [finished]", removed)
+	if len(pruned.Removed) != 1 || pruned.Removed[0] != "finished" {
+		t.Errorf("removed = %v; want [finished]", pruned.Removed)
 	}
 	if _, err := os.Stat(filepath.Join(boardPath, "proposal-finished.md")); !os.IsNotExist(err) {
 		t.Errorf("design doc of pruned entry must be gone; stat err = %v", err)
@@ -362,6 +364,56 @@ func TestPruneRemovesDoneEntryAndDesignDocKeepsAbandoned(t *testing.T) {
 	}
 	if _, found, _ := w.GetTask("dropped"); !found {
 		t.Errorf("abandoned entry must survive prune")
+	}
+}
+
+// TestPruneRemovesARaddleStoreOnceNoEntryItNamesIsLeft asserts Prune removes a Sketch's raddle store directory.
+// It does so once the Sketch's own entry and every entry it filed are off the board, and keeps it while one is left.
+// A dry run reports the store it would remove and keeps it.
+func TestPruneRemovesARaddleStoreOnceNoEntryItNamesIsLeft(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		done       []string
+		apply      bool
+		wantStores []string
+	}{
+		{"EveryEntryDoneRemovesTheStore", []string{"plan", "plan-a", "plan-b"}, true, []string{"plan"}},
+		{"AnOpenFiledEntryKeepsTheStore", []string{"plan", "plan-a"}, true, []string{}},
+		{"AnOpenSketchEntryKeepsTheStore", []string{"plan-a", "plan-b"}, true, []string{}},
+		{"ADryRunReportsTheStoreAndKeepsIt", []string{"plan", "plan-a", "plan-b"}, false, []string{"plan"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b, boardPath := newPromotionBoard(t)
+			// The entries are made before the store holds their slugs, which the store would refuse to make.
+			for _, slug := range []string{"plan", "plan-a", "plan-b"} {
+				mustUpsertEntry(t, b, map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": bugLabels})
+			}
+			done := boardengine.StatusDone
+			for _, slug := range tt.done {
+				if err := b.SetStatus(slug, &done); err != nil {
+					t.Fatalf("SetStatus(%q) error = %v; want nil", slug, err)
+				}
+			}
+			writeRaddleStore(t, boardPath, "plan", boardengine.RaddleStoreEntry{Hash: "h", Filed: []string{"plan-a", "plan-b"}})
+
+			pruned, err := b.Prune(tt.apply)
+
+			if err != nil {
+				t.Fatalf("Prune(%t) error = %v; want nil", tt.apply, err)
+			}
+			if diff := cmp.Diff(tt.wantStores, pruned.RaddleStores); diff != "" {
+				t.Errorf("Prune(%t) raddle stores mismatch (-want +got):\n%s", tt.apply, diff)
+			}
+			_, statErr := os.Stat(boardengine.RaddleStoreDir(boardPath, "plan"))
+			if gone := os.IsNotExist(statErr); gone != (tt.apply && len(tt.wantStores) > 0) {
+				t.Errorf("store directory gone = %t (stat error %v); want %t", gone, statErr, tt.apply && len(tt.wantStores) > 0)
+			}
+		})
 	}
 }
 

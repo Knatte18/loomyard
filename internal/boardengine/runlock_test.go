@@ -120,9 +120,9 @@ func TestRunLock(t *testing.T) {
 			return err
 		}},
 		{name: "prune dropping a done dependency", locked: map[string]any{"depends_on": []string{"fin"}}, extra: []map[string]any{done}, act: func(b *boardengine.Board) error {
-			removed, err := b.Prune(true)
-			if err == nil && (len(removed) != 1 || removed[0] != "fin") {
-				t.Errorf("prune removed %v, want [fin]", removed)
+			pruned, err := b.Prune(true)
+			if err == nil && (len(pruned.Removed) != 1 || pruned.Removed[0] != "fin") {
+				t.Errorf("prune removed %v, want [fin]", pruned.Removed)
 			}
 			return err
 		}},
@@ -302,9 +302,9 @@ func TestRunLock(t *testing.T) {
 		if _, err := b.UpsertTask(map[string]any{"slug": "locked", "order": []string{"open", "fin"}}); !errors.Is(err, boardengine.ErrRunLocked) {
 			t.Errorf("hand change of the order of a held project error = %v; want ErrRunLocked", err)
 		}
-		removed, err := b.Prune(true)
-		if err != nil || len(removed) != 1 || removed[0] != "fin" {
-			t.Fatalf("Prune(true) = %v, %v; want [fin] removed and no refusal, since the order rewrite only drops a done slug", removed, err)
+		pruned, err := b.Prune(true)
+		if err != nil || len(pruned.Removed) != 1 || pruned.Removed[0] != "fin" {
+			t.Fatalf("Prune(true) = %v, %v; want [fin] removed and no refusal, since the order rewrite only drops a done slug", pruned.Removed, err)
 		}
 		held, _, err := b.GetTask("locked")
 		if err != nil || !slices.Equal(held.Order, []string{"open"}) {
