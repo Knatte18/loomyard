@@ -579,7 +579,8 @@ func (c *battenCLI) primeShuttle(dirs configengine.Dirs) (sheddriver.AgentShuttl
 		var taskLocation *lymcwd.Location
 		taskLocation, err = taskWorktreeLocation(location, c.slug)
 		if err == nil {
-			runner.SetSessionEnd(shedadapters.UsageRecorder(taskLocation, shuttleengines.RecordReaders(dirs)))
+			runner.SetSessionEnd(shedadapters.UsageRecorder(taskLocation, hubgeom.UsageHistoryPath(taskLocation), shuttleengines.RecordReaders(dirs)))
+			runner.SetLaunchEstimate(shedadapters.LaunchEstimator(taskLocation, hubgeom.UsageHistoryPath(taskLocation)))
 		}
 	}
 	if err != nil {

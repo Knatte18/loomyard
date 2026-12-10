@@ -25,7 +25,7 @@ Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_ly
   shuttle run directories, reed state, loom scratch, gate and verify records, the parent lock, the run process registry,
   the creel journal, adopt check views, failed-push records, the hibernate request, the pause record,
   the push ledger, the Go driver's network wait record, the merge-in base file,
-  the landing queue's entries and move mark, and the detach marker.
+  the landing queue's entries and move mark, the detach marker, and the hub's session history of finished agent sessions.
 - An absent cache reads as empty and refuses nothing.
   A lost sent-notice memory can repeat a notice or a revive once.
 - A tracked value that holds only on the machine that wrote it, such as a Claude session id or an absolute path,

@@ -25,15 +25,20 @@ func TestClaude_ReserveLaunchRoom(t *testing.T) {
 	}
 	spec := shuttleengine.Spec{RowName: "Darn-Write", ModelChoice: shuttleengine.ModelChoice{Model: "opus"}}
 
-	// ask asks engine for room at at.
-	ask := func(t *testing.T, engine *Claude, at time.Time) shuttleengine.LaunchRoom {
+	// askExpecting asks engine for room at at for a session expected to run for expected.
+	askExpecting := func(t *testing.T, engine *Claude, at time.Time, expected time.Duration) shuttleengine.LaunchRoom {
 		t.Helper()
 		engine.now = func() time.Time { return at }
-		room, err := engine.ReserveLaunchRoom(spec)
+		room, err := engine.ReserveLaunchRoom(spec, expected)
 		if err != nil {
 			t.Fatalf("ReserveLaunchRoom() at %v error: %v", at, err)
 		}
 		return room
+	}
+	// ask asks engine for room at at for a session whose time is unknown.
+	ask := func(t *testing.T, engine *Claude, at time.Time) shuttleengine.LaunchRoom {
+		t.Helper()
+		return askExpecting(t, engine, at, 0)
 	}
 	// waits returns the waits engine's overview lists at at.
 	waits := func(t *testing.T, engine *Claude, at time.Time) []shuttleengine.LaunchWait {
@@ -87,6 +92,56 @@ func TestClaude_ReserveLaunchRoom(t *testing.T) {
 		}
 	})
 
+	t.Run("ASessionExpectedToOutrunTheFirstAccountsWindowIsReservedOnOneWithRoom", func(t *testing.T) {
+		t.Parallel()
+
+		// Account 1 is at 60% and rates a Darn-Write session at 10 points an hour; account 2 is at 80% with no rate.
+		// By the forecast to the one-hour horizon account 1 ranks first, at 70% against 80%.
+		// Over a four-hour session account 1 reaches 100%, past the target, while account 2 stays at 80%.
+		session := activeLaunch{Kind: "Darn-Write", Model: "opus"}
+		samples := []usageSample{
+			sampleAt(time.Hour, reset, map[string]float64{fiveHourWindow: 50}, session),
+			sampleAt(0, reset, map[string]float64{fiveHourWindow: 60}, session),
+		}
+		tests := []struct {
+			name        string
+			expected    time.Duration
+			wantAccount string
+		}{
+			{name: "AnUnknownTimeTakesTheFirstByTheForecast", wantAccount: "1"},
+			{name: "AFourHourSessionTakesTheAccountWithRoom", expected: 4 * time.Hour, wantAccount: "2"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				engine := reservingEngine(t, "", "t")
+				seedUsage(t, engine, map[string]usageRecord{
+					"1": windowsRecord(reset, map[string]float64{fiveHourWindow: 60}),
+					"2": windowsRecord(reset, map[string]float64{fiveHourWindow: 80}),
+				})
+				for _, sample := range samples {
+					if err := appendSample(samplePath(machineDirOf(t, engine), "1"), sample); err != nil {
+						t.Fatalf("seed a sample of account 1: %v", err)
+					}
+				}
+
+				if room := askExpecting(t, engine, forecastNow, tt.expected); !room.Admitted {
+					t.Fatalf("ReserveLaunchRoom(%v) = %+v; want admitted", tt.expected, room)
+				}
+				ledger := readLedger(t, engine)
+				for _, held := range ledger.Reservations {
+					if held.Account != tt.wantAccount {
+						t.Errorf("reservation on account %s; want %s", held.Account, tt.wantAccount)
+					}
+				}
+				if len(ledger.Reservations) != 1 {
+					t.Errorf("ledger reservations = %+v; want one", ledger.Reservations)
+				}
+			})
+		}
+	})
+
 	t.Run("AReservationNoLaunchTookIsTheLaunchsRoom", func(t *testing.T) {
 		t.Parallel()
 
@@ -113,7 +168,7 @@ func TestClaude_ReserveLaunchRoom(t *testing.T) {
 
 		agentSpec := spec
 		agentSpec.ConfigRole = agentconfig.RoleAgent
-		room, err := engine.ReserveLaunchRoom(agentSpec)
+		room, err := engine.ReserveLaunchRoom(agentSpec, 0)
 		if err != nil || room != (shuttleengine.LaunchRoom{Admitted: true}) {
 			t.Errorf("ReserveLaunchRoom() = %+v, %v; want admitted at once", room, err)
 		}
