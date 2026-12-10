@@ -8,7 +8,10 @@ status: acted-on
 outcome: >-
   `internal/gatecli`'s four farm-rig tests run at landing only,
   and its detached-run join waits a cap computed from the lease (rank 1, and rank 4 in part, `ts-gatecli-task-gate`);
-  the rest of rank 4 and the other ranked redesigns are open.
+  `internal/loomcli`'s fixtures end the pusher at once,
+  one parent push flow runs over the four-pair template and the pairs its steps add,
+  and the single-seam tests share hubs (ranks 2 and 5, `ts-loomcli-pusher`);
+  the rest of rank 4 and ranks 3, 6 and 7 are open.
 ```
 
 Where the test time of `internal/gatecli`, `internal/loomcli` and `cmd/lym` goes, why the earlier cuts gained little,

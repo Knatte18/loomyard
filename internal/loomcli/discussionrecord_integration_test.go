@@ -20,10 +20,39 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestApproveDiscussion_Real drives approveDiscussion over one real pair per row, each with its own board entry.
+// resetDiscussionState returns the pair at location to the state a fresh hub copy has for the entry slug.
+// It removes the board entry and the decision record file stored beside the board.
+// It removes the discussion directory's decision record and support log, and any file or directory planted there.
+// A discussion directory replaced by a plain file is removed too.
+// It leaves every committed state alone, so a commit a row made stays in the records history.
+func resetDiscussionState(t *testing.T, location *lymcwd.Location, board *boardengine.Board, slug string) {
+	t.Helper()
+	if _, found, err := board.GetTask(slug); err != nil {
+		t.Fatalf("GetTask() error = %v; want nil", err)
+	} else if found {
+		if err := board.RemoveTask(slug); err != nil {
+			t.Fatalf("RemoveTask() error = %v; want nil", err)
+		}
+	}
+	record := runRecordOf(location, shedrun.RecipeTapestry)
+	if info, err := os.Lstat(record.dir); err == nil && !info.IsDir() {
+		if err := os.Remove(record.dir); err != nil {
+			t.Fatalf("Remove(blocking file) error = %v; want nil", err)
+		}
+	}
+	storedFile := filepath.Join(fabriclayout.BoardDir(location.HubPath), boardengine.DecisionFileName(slug))
+	for _, path := range []string{storedFile, record.path, record.supportLog} {
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatalf("RemoveAll(%s) error = %v; want nil", path, err)
+		}
+	}
+}
+
+// TestApproveDiscussion_Real drives approveDiscussion over one real pair, with one board entry per row.
 // It asserts what the seam stores and when it fails.
 // It is serial because it sets the board skip variable, which is process-global.
-// Its rows run in parallel under it, each over a hub copy of its own.
+// Its rows run in order over a single hub copy, and each starts from a reset of the state the rows before it left.
+// The seam commits nothing, so no row depends on another's history.
 func TestApproveDiscussion_Real(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv("BOARD_SKIP_GIT", "1")
@@ -44,18 +73,18 @@ func TestApproveDiscussion_Real(t *testing.T) {
 		{"AbsentEntryFailsTheSettle", false, false, true, "lym board upsert", false, false},
 		{"MissingWorkingCopyFailsTheSettle", true, false, false, "read the decision record", false, false},
 	}
+	hub := hubforge.CopyHub(t, pairHubShape)
+	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
+	if err != nil {
+		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
+	}
+	board, err := boardengine.OpenHub(location.HubPath)
+	if err != nil {
+		t.Fatalf("OpenHub() error = %v; want nil", err)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			hub := hubforge.CopyHub(t, pairHubShape)
-			location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
-			if err != nil {
-				t.Fatalf("ResolveWorktree() error = %v; want nil", err)
-			}
-			board, err := boardengine.OpenHub(location.HubPath)
-			if err != nil {
-				t.Fatalf("OpenHub() error = %v; want nil", err)
-			}
+			resetDiscussionState(t, location, board, slug)
 			if tt.withEntry {
 				if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Approve", "kind": "task", "labels": []string{"bug"}}); err != nil {
 					t.Fatalf("UpsertTask() error = %v; want nil", err)
@@ -77,7 +106,7 @@ func TestApproveDiscussion_Real(t *testing.T) {
 				}
 			}
 
-			err = approveDiscussion(location, shedrun.SelfRunID)
+			err := approveDiscussion(location, shedrun.SelfRunID)
 			if tt.wantErr == "" && err != nil {
 				t.Fatalf("approveDiscussion() error = %v; want nil", err)
 			}
@@ -100,21 +129,26 @@ func TestApproveDiscussion_Real(t *testing.T) {
 	}
 }
 
-// TestSeedDiscussedRecord_Real drives seedDiscussedRecord over one real pair per row, each with its own board entry.
+// TestSeedDiscussedRecord_Real drives seedDiscussedRecord over one real pair, with one board entry per row.
 // It asserts what the seam seeds into the run and commits.
 // It is serial because it sets the board skip variable, which is process-global.
-// Its rows run in parallel under it, each over a hub copy of its own.
+// Its rows run in order over a single hub copy, and each starts from a reset of the state the rows before it left.
+// The rows that commit come last, and the later one stores a record of its own,
+// so a commit asserted at HEAD is the row's own and never one an earlier row left.
+// A row that must fail its commit runs before any row has committed, so the commit has something to fail on.
 func TestSeedDiscussedRecord_Real(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv("BOARD_SKIP_GIT", "1")
 
 	const slug = hubforge.TemplatePairSlug
-	stored := loomshed.BoardRecord("The approved goal.")
+	const defaultGoal = "The approved goal."
 	const existingLog = "# Support log\n\nWritten by the run.\n"
 	tests := []struct {
 		name      string
 		withEntry bool
 		discussed bool
+		// goal, when set, replaces the goal the stored record holds.
+		goal string
 		// dropStoredFile removes the flagged entry's record file from the board directory.
 		dropStoredFile bool
 		// existingRecord and existingLog, when set, are on disk in the run's discussion directory before the seam runs.
@@ -134,28 +168,33 @@ func TestSeedDiscussedRecord_Real(t *testing.T) {
 		// wantNoSupportLog asserts no support log was written before the failure.
 		wantNoSupportLog bool
 	}{
-		{name: "DiscussedEntrySeedsAndCommitsItsRecord", withEntry: true, discussed: true, wantSeeded: true},
 		{name: "UndiscussedEntrySeedsNothing", withEntry: true},
 		{name: "AbsentEntrySeedsNothing"},
 		{name: "FlaggedEntryWithMissingRecordFileSeedsNothing", withEntry: true, discussed: true, dropStoredFile: true},
-		{name: "ExistingRecordIsOverwrittenAndExistingSupportLogKept", withEntry: true, discussed: true, existingRecord: "# Old record\n", existingLog: existingLog, wantSeeded: true},
 		{name: "UnwritableDiscussionDirectoryFails", withEntry: true, discussed: true, blockDir: true, errContains: "create the discussion directory", wantNoSupportLog: true},
 		{name: "UnwritableRecordFileFails", withEntry: true, discussed: true, blockRecordWrite: true, errContains: "write the stored decision record", wantNoSupportLog: true},
 		{name: "UnreadableStoredRecordFails", withEntry: true, discussed: true, blockStoredFile: true, errContains: "read decision record", wantNoSupportLog: true},
 		{name: "LockedIndexFailsTheCommit", withEntry: true, discussed: true, lockIndex: true, errContains: "commit the stored decision record"},
+		{name: "DiscussedEntrySeedsAndCommitsItsRecord", withEntry: true, discussed: true, wantSeeded: true},
+		{name: "ExistingRecordIsOverwrittenAndExistingSupportLogKept", withEntry: true, discussed: true, goal: "A later approved goal.", existingRecord: "# Old record\n", existingLog: existingLog, wantSeeded: true},
+	}
+	hub := hubforge.CopyHub(t, pairHubShape)
+	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
+	if err != nil {
+		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
+	}
+	board, err := boardengine.OpenHub(location.HubPath)
+	if err != nil {
+		t.Fatalf("OpenHub() error = %v; want nil", err)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			hub := hubforge.CopyHub(t, pairHubShape)
-			location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
-			if err != nil {
-				t.Fatalf("ResolveWorktree() error = %v; want nil", err)
+			resetDiscussionState(t, location, board, slug)
+			goal := defaultGoal
+			if tt.goal != "" {
+				goal = tt.goal
 			}
-			board, err := boardengine.OpenHub(location.HubPath)
-			if err != nil {
-				t.Fatalf("OpenHub() error = %v; want nil", err)
-			}
+			stored := loomshed.BoardRecord(goal)
 			if tt.withEntry {
 				if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Seed", "kind": "task", "labels": []string{"bug"}}); err != nil {
 					t.Fatalf("UpsertTask() error = %v; want nil", err)

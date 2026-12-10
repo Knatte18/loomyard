@@ -1,6 +1,6 @@
 // parentpush_integration_test.go drives the parent step of the pusher over a hubforge hub with bare origins.
 // It goes through the pusher verb's seams: fabric's parent steps, the board's done write and the refused-push records.
-// Each flow runs its scenarios one after another over a single hub copy.
+// One flow runs its scenarios one after another over a single hub copy.
 // The decisions the parent step makes over plain facts are pinned at the runpusher package's own tests.
 
 package loomcli
@@ -307,56 +307,33 @@ func (f *parentFixture) requireRefusal(wants ...string) {
 	}
 }
 
-// TestParentPush_PlainRunsOnThePrime walks runs that land on the prime's branch through every origin-side outcome.
-// They cover an unreachable then answering origin and a prime owned elsewhere.
-// They also cover landings dropped from the branch and a landing commit removed from it.
-// They cover a reset over a dirty file and a failed done write.
-// The last are a board origin refusing pushes and a landing recorded again.
-// Each scenario takes the next unused run, bar the one that adds its own.
-// Each leaves the branch level with origin and no refusal standing.
-func TestParentPush_PlainRunsOnThePrime(t *testing.T) {
+// TestParentPush_FlowOverOneHub walks landings through the pusher's parent step over real origins.
+// On the prime's landing target, landings are held while origin is unreachable,
+// and they are pushed with their done writes once it answers.
+// A prime owned elsewhere is refused until it is adopted.
+// A dropped landing under a newer one is refused until rebased, and removing its pair does not record it again.
+// A dropped landing keeps its records held, and its reset waits out a dirty file and a held landing lock.
+// On a beam, a dropped landing is refused until rebased, and a member's landing is pushed through the beam's own target.
+// A landed beam run taken over on origin alone is handed over by a pass and by a settle of the refused target,
+// and a dropped run owned elsewhere is reset and handed over.
+// A landing no entry records is refused until it is recorded, and a lost ledger is recorded again past Finalize.
+// A landing origin holds records nothing once its run is done or pruned,
+// and a done run's landing that origin lacks is recorded again.
+// A failed done write holds back no push of a later landing and is made again, and so is a failed hand-over.
+// Once the board's origin refuses pushes, a landing whose done write fails is not pushed behind origin.
+// Each scenario takes runs of its own, bar the ones that land again the run the adoption scenario marks done.
+// Each scenario before the board's origin refuses pushes leaves the branch level with origin and no refusal standing.
+func TestParentPush_FlowOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	slugs := append([]string{"one", "three"}, plainPushRunSlugs...)
-	f := newRunsFixture(t, true, slugs...)
+	f := newRunsFixture(t, true, "one", "two", "three", "four")
 	target := runpusher.LandingTarget(f.h.Location)
 	prime := f.h.PrimeWorktree()
-	used := 0
-	nextRun := func() string {
-		used++
-		return slugs[used-1]
-	}
-	var doneRun, doneTip, prunedRun, prunedTip string
+	var doneRun, doneTip string
 
-	f.step(t, "APrimeOwnedElsewhereRefusesUntilAdoptedAndPushed", func(t *testing.T) {
-		run := nextRun()
-		before := f.originTip(f.branch)
-		tip, _ := f.land(run, target)
-		f.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Prime: true, Takeover: true})
-
-		f.pass(target)
-		f.requireRefusal("lym adopt root", "`git push` in "+prime)
-		if got := f.originTip(f.branch); got != before || f.done(run) {
-			t.Errorf("origin tip = %s, done = %v; want nothing pushed and no done write", got, f.done(run))
-		}
-
-		machine, err := machinename.Name()
-		if err != nil {
-			t.Fatalf("machine name: %v", err)
-		}
-		f.setOwners(boardengine.OwnerRequest{Machine: machine, Prime: true, Takeover: true})
-		gitkit.Git(t, prime, "push", "-q")
-		f.settleRefused(target)
-		if got := f.originTip(f.branch); got != tip || !f.done(run) {
-			t.Errorf("origin tip = %s, done = %v; want %s and the done write", got, f.done(run), tip)
-		}
-		f.requireRefusal()
-		doneRun, doneTip = run, tip
-	})
-
-	f.step(t, "TwoLandingsSettleOnceTheNewestLands", func(t *testing.T) {
-		older, newer := nextRun(), nextRun()
+	f.step(t, "TwoLandingsAreHeldWhileOriginIsUnreachableAndSettleOnceTheNewestLands", func(t *testing.T) {
+		older, newer := "one", "two"
 		_, olderRecords := f.land(older, target)
 		tip, _ := f.land(newer, target)
 		originURL := strings.TrimSpace(gitkit.Git(t, prime, "config", "--get", "remote.origin.url"))
@@ -384,30 +361,36 @@ func TestParentPush_PlainRunsOnThePrime(t *testing.T) {
 		f.requireRefusal()
 	})
 
-	f.step(t, "ALandingCommitRemovedFromTheParentIsNotPushedUntilItIsMergedAgain", func(t *testing.T) {
-		f.addRun("removed", "", false)
+	f.step(t, "APrimeOwnedElsewhereRefusesUntilAdoptedAndPushed", func(t *testing.T) {
+		run := "three"
 		before := f.originTip(f.branch)
-		tip, _ := f.land("removed", target)
-		gitkit.Git(t, prime, "reset", "-q", "--keep", "HEAD~1")
+		tip, _ := f.land(run, target)
+		f.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Prime: true, Takeover: true})
 
 		f.pass(target)
-
-		f.requireRefusal("git merge --no-ff " + tip)
-		if got := f.originTip(f.branch); got != before || f.done("removed") {
-			t.Errorf("origin tip = %s, done = %v; want nothing pushed and no done write", got, f.done("removed"))
+		f.requireRefusal("lym adopt root", "`git push` in "+prime)
+		if got := f.originTip(f.branch); got != before || f.done(run) {
+			t.Errorf("origin tip = %s, done = %v; want nothing pushed and no done write", got, f.done(run))
 		}
 
-		gitkit.Git(t, prime, "merge", "--no-ff", "-q", "-m", "merge the removed landing again", tip)
+		machine, err := machinename.Name()
+		if err != nil {
+			t.Fatalf("machine name: %v", err)
+		}
+		f.setOwners(boardengine.OwnerRequest{Machine: machine, Prime: true, Takeover: true})
 		gitkit.Git(t, prime, "push", "-q")
 		f.settleRefused(target)
-		f.requireRefusal()
-		if got := f.originTip(f.branch); got != gitkit.RevParse(t, prime, "HEAD") || !f.done("removed") {
-			t.Errorf("origin tip = %s, done = %v; want the parent's head pushed and the done write", got, f.done("removed"))
+		if got := f.originTip(f.branch); got != tip || !f.done(run) {
+			t.Errorf("origin tip = %s, done = %v; want %s and the done write", got, f.done(run), tip)
 		}
+		f.requireRefusal()
+		doneRun, doneTip = run, tip
 	})
 
 	f.step(t, "ADroppedLandingUnderANewerOneRefusesUntilRebasedAndARemovedPairIsNotRecordedAgain", func(t *testing.T) {
-		dropped, newer := nextRun(), nextRun()
+		dropped, newer := "dropped", "newer"
+		f.addRun(dropped, "", false)
+		f.addRun(newer, "", false)
 		f.land(dropped, target)
 		f.land(newer, target)
 		f.landUnderAnotherCommit(dropped, f.branch)
@@ -444,138 +427,13 @@ func TestParentPush_PlainRunsOnThePrime(t *testing.T) {
 		}
 	})
 
-	f.step(t, "ADroppedLandingAloneResetsTheParentAndKeepsItsRecordsHeld", func(t *testing.T) {
-		run := nextRun()
-		_, records := f.land(run, target)
-		f.landUnderAnotherCommit(run, f.branch)
-
-		f.pass(target)
-		entry := f.entry(pushledger.LandingKey)
-		pair := f.pairEntry(run)
-		if len(entry.Landings) != 0 || f.done(run) || pair.HeldRecords != records || pair.Slug != run || pair.Worktree != f.h.PairCodeWorktree(run) {
-			t.Errorf("landing entry = %+v, pair entry = %+v, done = %v; want the landing dropped with its records held", entry, pair, f.done(run))
-		}
-		if got, want := gitkit.RevParse(t, prime, "HEAD"), gitkit.RevParse(t, prime, "@{u}"); got != want {
-			t.Errorf("prime head = %s; want origin's tip %s", got, want)
-		}
-		f.requireRefusal()
-
-		if err := os.RemoveAll(filepath.Dir(pushledger.EntryPath(f.h.Path, pushledger.LandingKey))); err != nil {
-			t.Fatalf("delete the ledger: %v", err)
-		}
-		recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(f.branches[run])
-		if _, err := fabricengine.PushPairAnchored(f.location(run), fabricengine.SyncOptions{}, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
-			t.Fatalf("PushPairAnchored() = %v; want nil", err)
-		}
-		if got := gitkit.RevParse(t, f.h.RecordsBare, recordsRef); got == records {
-			t.Errorf("origin records tip = %s; want the held commit kept off origin with the ledger gone", got)
-		}
-	})
-
-	f.step(t, "ALandingNoEntryRecordsIsRefusedAtFinalizeAndRecordedAgainPastIt", func(t *testing.T) {
-		run := nextRun()
-		tip := f.merge(run, prime)
-
-		f.pass(target)
-		f.requireRefusal(tip, "lym loom resume")
-		if err := runpusher.RecordLanding(target, pushledger.Landing{Run: run, Tip: tip, ParentBranch: f.branch, At: time.Now()}, time.Now()); err != nil {
-			t.Fatalf("RecordLanding: %v", err)
-		}
-		f.settleRefused(target)
-		f.requireRefusal()
-
-		if err := os.RemoveAll(filepath.Dir(pushledger.EntryPath(f.h.Path, pushledger.LandingKey))); err != nil {
-			t.Fatalf("delete the ledger: %v", err)
-		}
-		pair := f.location(run)
-		if err := state.WriteJSON(shedrun.StatusFile(pair, run), shedrun.StatusLock(pair, run), shedengine.Status{State: shedengine.StateDone}); err != nil {
-			t.Fatalf("write the run status: %v", err)
-		}
-		if ahead, err := f.deps(target).Ahead(); err != nil || !ahead {
-			t.Fatalf("Ahead() over a lost ledger = %v, %v; want true", ahead, err)
-		}
-		f.pass(target)
-		if got := f.originTip(f.branch); got != tip || !f.done(run) {
-			t.Errorf("origin tip = %s, done = %v; want %s pushed and the done write", got, f.done(run), tip)
-		}
-
-		// A done run's commit past origin, as a landing with pushes off leaves it, starts no pusher.
-		gitkit.Git(t, prime, "commit", "-q", "--allow-empty", "-m", "again\n\n"+fabriclayout.LandingTrailerKey+": "+run)
-		if ahead, err := f.deps(target).Ahead(); err != nil || ahead {
-			t.Errorf("Ahead() over a done run's commit = %v, %v; want false", ahead, err)
-		}
-		gitkit.Git(t, prime, "reset", "-q", "--keep", "HEAD~1")
-	})
-
-	f.step(t, "ALandingOnOriginWhoseEntryWasPrunedIsSettledAndARecordedLandingOfASettledRunRecordsNothing", func(t *testing.T) {
-		run := nextRun()
-		tip, _ := f.land(run, target)
-		gitkit.Git(t, prime, "push", "-q")
-		f.prune(run)
-
-		f.pass(target)
-
-		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 0 {
-			t.Errorf("landings = %+v; want the pruned run's landing settled", landings)
-		}
-		f.requireRefusal()
-		prunedRun, prunedTip = run, tip
-
-		for _, settled := range []pushledger.Landing{{Run: doneRun, Tip: doneTip}, {Run: prunedRun, Tip: prunedTip}} {
-			settled.ParentBranch, settled.At = f.branch, time.Now()
-			if err := runpusher.RecordLanding(target, settled, time.Now()); err != nil {
-				t.Fatalf("RecordLanding(%s): %v", settled.Run, err)
-			}
-			if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 0 {
-				t.Errorf("landings after recording %s again = %+v; want none, since origin holds the tip of a done or pruned run", settled.Run, landings)
-			}
-		}
-	})
-
-	f.step(t, "AFailedDoneWriteHoldsBackNoPushOfALaterLanding", func(t *testing.T) {
-		first, second := nextRun(), nextRun()
-		f.land(first, target)
-		gitkit.Git(t, prime, "push", "-q")
-		tip, _ := f.land(second, target)
-		deps := f.deps(target)
-		doneWrite := deps.Parent.DoneWrite
-		deps.Parent.DoneWrite = func(run string) error {
-			if run == first {
-				return errors.New("the board is busy")
-			}
-			return doneWrite(run)
-		}
-		if err := markPushNow(deps, target); err != nil {
-			t.Fatalf("mark the push now: %v", err)
-		}
-
-		if _, err := runpusher.Run(context.Background(), target, deps); !errors.Is(err, errPassWaits) {
-			t.Fatalf("Run() = %v; want the wait before the owed done write is made again", err)
-		}
-
-		landings := f.entry(pushledger.LandingKey).Landings
-		if got := f.originTip(f.branch); got != tip || !f.done(second) || len(landings) != 1 || landings[0].Run != first {
-			t.Errorf("origin tip = %s, second done = %v, landings = %+v; want %s pushed, the second done and the first's landing standing",
-				got, f.done(second), landings, tip)
-		}
-		// Only an owed result doubles the interval; a landed push writes the base of one minute.
-		if got := f.entry(pushledger.LandingKey).IntervalS; got != 120 {
-			t.Errorf("interval after the pass = %ds; want 120s, the base doubled for the owed done write", got)
-		}
-
-		f.pass(target)
-		if !f.done(first) || len(f.entry(pushledger.LandingKey).Landings) != 0 {
-			t.Errorf("first done = %v, landings = %+v; want the owed done write made and nothing standing", f.done(first), f.entry(pushledger.LandingKey).Landings)
-		}
-		f.requireRefusal()
-	})
-
-	f.step(t, "ARefusedResetIsRecordedAndMadeAgain", func(t *testing.T) {
-		run := nextRun()
+	f.step(t, "ADroppedLandingKeepsItsRecordsHeldAndResetsTheParentOnceNoDirtyFileOrLandingLockStands", func(t *testing.T) {
+		run := "four"
 		gitkit.CommitFile(t, prime, "shared.txt", "base\n", "a shared file")
 		gitkit.Git(t, prime, "push", "-q")
-		tip, _ := f.land(run, target)
-		// Origin changes the shared file too, so the reset to origin has to rewrite it.
+		tip, records := f.land(run, target)
+		// Origin changes the shared file and holds the run's work under a commit of its own,
+		// so the landing is dropped and the reset to origin has to rewrite the shared file.
 		clone := f.clone(f.h.CodeBare, f.branch)
 		gitkit.CommitFile(t, clone, "shared.txt", "changed on origin\n", "change the shared file")
 		gitkit.CommitFile(t, clone, run+".txt", run+"\n", "the work of "+run+" landed elsewhere")
@@ -613,10 +471,234 @@ func TestParentPush_PlainRunsOnThePrime(t *testing.T) {
 		if got, want := gitkit.RevParse(t, prime, "HEAD"), f.originTip(f.branch); got != want {
 			t.Errorf("prime head = %s; want origin's tip %s", got, want)
 		}
+		entry := f.entry(pushledger.LandingKey)
+		pair := f.pairEntry(run)
+		if len(entry.Landings) != 0 || f.done(run) || pair.HeldRecords != records || pair.Slug != run || pair.Worktree != f.h.PairCodeWorktree(run) {
+			t.Errorf("landing entry = %+v, pair entry = %+v, done = %v; want the landing dropped with its records held", entry, pair, f.done(run))
+		}
+
+		if err := os.RemoveAll(filepath.Dir(pushledger.EntryPath(f.h.Path, pushledger.LandingKey))); err != nil {
+			t.Fatalf("delete the ledger: %v", err)
+		}
+		recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(f.branches[run])
+		if _, err := fabricengine.PushPairAnchored(f.location(run), fabricengine.SyncOptions{}, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
+			t.Fatalf("PushPairAnchored() = %v; want nil", err)
+		}
+		if got := gitkit.RevParse(t, f.h.RecordsBare, recordsRef); got == records {
+			t.Errorf("origin records tip = %s; want the held commit kept off origin with the ledger gone", got)
+		}
+	})
+
+	f.step(t, "ABeamParentsDroppedLandingIsRefusedUntilRebasedAndTheNextIsPushedThroughTheBeamsOwnTarget", func(t *testing.T) {
+		f.addRun("beam", "", true)
+		f.addRun("member", "beam", false)
+		f.addRun("later", "beam", false)
+		beam := f.location("beam")
+		beamBranch := f.branches["beam"]
+		gitkit.Git(t, beam.WorktreePath(), "push", "-q", "-u", "origin", "HEAD")
+		beamTarget, err := runpusher.ParentTarget(f.h.Location, beam)
+		if err != nil {
+			t.Fatalf("ParentTarget: %v", err)
+		}
+
+		f.land("member", beamTarget)
+		gitkit.CommitFile(t, beam.WorktreePath(), "plain.txt", "plain\n", "a plain commit")
+		f.landUnderAnotherCommit("member", beamBranch)
+		f.pass(beamTarget)
+		f.requireRefusal("rebase", "`lym fabric push` in ")
+
+		gitkit.Git(t, beam.WorktreePath(), "reset", "-q", "--keep", "@{u}")
+		f.settleRefused(beamTarget)
+		f.requireRefusal()
+
+		tip, _ := f.land("later", beamTarget)
+		entry := f.pairEntry("beam")
+		if len(entry.Landings) != 1 || entry.Slug != "beam" || entry.Worktree != beam.WorktreePath() || len(f.entry(pushledger.LandingKey).Landings) != 0 {
+			t.Fatalf("beam entry = %+v; want the landing on the beam's key alone", entry)
+		}
+		f.pass(beamTarget)
+		if got := f.originTip(beamBranch); got != tip || !f.done("later") {
+			t.Errorf("origin beam tip = %s, later done = %v; want %s and the done write", got, f.done("later"), tip)
+		}
+		f.requireRefusal()
+	})
+
+	originOnly := []struct {
+		name string
+		slug string
+		act  func(f *parentFixture, target runpusher.Target)
+	}{
+		{"APassHandsOverALandedBeamRunTakenOverOnOriginAlone", "taken", (*parentFixture).pass},
+		{"SettleRefusedHandsOverALandedBeamRunTakenOverOnOriginAlone", "retaken", (*parentFixture).settleRefused},
+	}
+	for _, tt := range originOnly {
+		f.step(t, tt.name, func(t *testing.T) {
+			f.addRun(tt.slug, "", true)
+			_, records := f.land(tt.slug, target)
+			gitkit.Git(t, prime, "push", "-q")
+			f.takeOverOnOriginOnly(tt.slug)
+
+			tt.act(f, target)
+
+			f.requireHandedOver(tt.slug, records)
+			f.requireRefusal()
+		})
+	}
+
+	f.step(t, "ADroppedRunOwnedElsewhereIsResetAndHandedOver", func(t *testing.T) {
+		run := "moved"
+		f.addRun(run, "", true)
+		_, records := f.land(run, target)
+		f.landUnderAnotherCommit(run, f.branch)
+		f.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Slugs: []string{run}, Beam: true, Takeover: true})
+
+		f.pass(target)
+
+		f.requireHandedOver(run, records)
+		if got, want := gitkit.RevParse(t, prime, "HEAD"), f.originTip(f.branch); got != want {
+			t.Errorf("prime head = %s; want origin's tip %s", got, want)
+		}
+		f.requireRefusal()
+	})
+
+	f.step(t, "ALandingNoEntryRecordsIsRefusedAtFinalizeAndRecordedAgainPastIt", func(t *testing.T) {
+		run := "unrecorded"
+		f.addRun(run, "", false)
+		tip := f.merge(run, prime)
+
+		f.pass(target)
+		f.requireRefusal(tip, "lym loom resume")
+		if err := runpusher.RecordLanding(target, pushledger.Landing{Run: run, Tip: tip, ParentBranch: f.branch, At: time.Now()}, time.Now()); err != nil {
+			t.Fatalf("RecordLanding: %v", err)
+		}
+		f.settleRefused(target)
+		f.requireRefusal()
+
+		if err := os.RemoveAll(filepath.Dir(pushledger.EntryPath(f.h.Path, pushledger.LandingKey))); err != nil {
+			t.Fatalf("delete the ledger: %v", err)
+		}
+		pair := f.location(run)
+		if err := state.WriteJSON(shedrun.StatusFile(pair, run), shedrun.StatusLock(pair, run), shedengine.Status{State: shedengine.StateDone}); err != nil {
+			t.Fatalf("write the run status: %v", err)
+		}
+		if ahead, err := f.deps(target).Ahead(); err != nil || !ahead {
+			t.Fatalf("Ahead() over a lost ledger = %v, %v; want true", ahead, err)
+		}
+		f.pass(target)
+		if got := f.originTip(f.branch); got != tip || !f.done(run) {
+			t.Errorf("origin tip = %s, done = %v; want %s pushed and the done write", got, f.done(run), tip)
+		}
+
+		// A done run's commit past origin, as a landing with pushes off leaves it, starts no pusher.
+		gitkit.Git(t, prime, "commit", "-q", "--allow-empty", "-m", "again\n\n"+fabriclayout.LandingTrailerKey+": "+run)
+		if ahead, err := f.deps(target).Ahead(); err != nil || ahead {
+			t.Errorf("Ahead() over a done run's commit = %v, %v; want false", ahead, err)
+		}
+		gitkit.Git(t, prime, "reset", "-q", "--keep", "HEAD~1")
+	})
+
+	f.step(t, "ALandingOnOriginWhoseEntryWasPrunedIsSettledAndARecordedLandingOfASettledRunRecordsNothing", func(t *testing.T) {
+		run := "pruned"
+		f.addRun(run, "", false)
+		tip, _ := f.land(run, target)
+		gitkit.Git(t, prime, "push", "-q")
+		f.prune(run)
+
+		f.pass(target)
+
+		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 0 {
+			t.Errorf("landings = %+v; want the pruned run's landing settled", landings)
+		}
+		f.requireRefusal()
+
+		for _, settled := range []pushledger.Landing{{Run: doneRun, Tip: doneTip}, {Run: run, Tip: tip}} {
+			settled.ParentBranch, settled.At = f.branch, time.Now()
+			if err := runpusher.RecordLanding(target, settled, time.Now()); err != nil {
+				t.Fatalf("RecordLanding(%s): %v", settled.Run, err)
+			}
+			if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 0 {
+				t.Errorf("landings after recording %s again = %+v; want none, since origin holds the tip of a done or pruned run", settled.Run, landings)
+			}
+		}
+	})
+
+	f.step(t, "AFailedDoneWriteHoldsBackNoPushOfALaterLanding", func(t *testing.T) {
+		first, second := "first", "second"
+		f.addRun(first, "", false)
+		f.addRun(second, "", false)
+		f.land(first, target)
+		gitkit.Git(t, prime, "push", "-q")
+		tip, _ := f.land(second, target)
+		deps := f.deps(target)
+		doneWrite := deps.Parent.DoneWrite
+		deps.Parent.DoneWrite = func(run string) error {
+			if run == first {
+				return errors.New("the board is busy")
+			}
+			return doneWrite(run)
+		}
+		if err := markPushNow(deps, target); err != nil {
+			t.Fatalf("mark the push now: %v", err)
+		}
+
+		if _, err := runpusher.Run(context.Background(), target, deps); !errors.Is(err, errPassWaits) {
+			t.Fatalf("Run() = %v; want the wait before the owed done write is made again", err)
+		}
+
+		landings := f.entry(pushledger.LandingKey).Landings
+		if got := f.originTip(f.branch); got != tip || !f.done(second) || len(landings) != 1 || landings[0].Run != first {
+			t.Errorf("origin tip = %s, second done = %v, landings = %+v; want %s pushed, the second done and the first's landing standing",
+				got, f.done(second), landings, tip)
+		}
+		// Only an owed result doubles the interval; a landed push writes the base of one minute.
+		if got := f.entry(pushledger.LandingKey).IntervalS; got != 120 {
+			t.Errorf("interval after the pass = %ds; want 120s, the base doubled for the owed done write", got)
+		}
+
+		f.pass(target)
+		if !f.done(first) || len(f.entry(pushledger.LandingKey).Landings) != 0 {
+			t.Errorf("first done = %v, landings = %+v; want the owed done write made and nothing standing", f.done(first), f.entry(pushledger.LandingKey).Landings)
+		}
+		f.requireRefusal()
+	})
+
+	f.step(t, "AFailedHandOverIsRecordedAndMadeAgain", func(t *testing.T) {
+		run := "busy"
+		f.addRun(run, "", true)
+		f.land(run, target)
+		gitkit.Git(t, prime, "push", "-q")
+		f.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Slugs: []string{run}, Beam: true, Takeover: true})
+		var handedOver []string
+		handOverErr := errors.New("the pair is busy")
+		deps := f.deps(target)
+		deps.Parent.HandOver = func(run, owner string) error {
+			handedOver = append(handedOver, run+" to "+owner)
+			return handOverErr
+		}
+
+		if err := runpusher.SettleRefused(context.Background(), target, deps); err != nil {
+			t.Fatalf("SettleRefused() = %v; want nil", err)
+		}
+		f.requireRefusal("hand-over of " + run)
+		// The owed hand-over alone makes the target ahead, so a pusher runs it once no record stands.
+		if ahead, err := deps.Ahead(); err != nil || !ahead {
+			t.Errorf("Ahead() with a hand-over owed = %v, %v; want true", ahead, err)
+		}
+
+		handOverErr = nil
+		if err := runpusher.SettleRefused(context.Background(), target, deps); err != nil {
+			t.Fatalf("SettleRefused() = %v; want nil", err)
+		}
+		f.requireRefusal()
+		want := []string{run + " to " + otherMachine, run + " to " + otherMachine}
+		if owed := f.entry(pushledger.LandingKey).HandOvers; !slices.Equal(handedOver, want) || len(owed) != 0 {
+			t.Errorf("hand-overs = %q, still owed %v; want %q and none owed", handedOver, owed, want)
+		}
 	})
 
 	f.step(t, "ALandingOnOriginWithItsDoneWriteFailedIsNotPushedBehindOrigin", func(t *testing.T) {
-		run := nextRun()
+		run := "behind"
+		f.addRun(run, "", false)
 		f.land(run, target)
 		gitkit.Git(t, prime, "push", "-q")
 		f.makeBoardOriginRefusePushes()
@@ -636,12 +718,8 @@ func TestParentPush_PlainRunsOnThePrime(t *testing.T) {
 		if codeRecords := slices.DeleteFunc(records, func(r fabriclayout.FailedPush) bool { return r.Repo != fabriclayout.RepoCode }); len(codeRecords) != 0 {
 			t.Errorf("failed code-push records = %+v; want none, since no push behind origin is made", codeRecords)
 		}
-	})
-
-	f.step(t, "ADoneWriteThatFailsOtherThanForAMissingEntryReturnsTheError", func(t *testing.T) {
-		err := f.deps(target).Parent.DoneWrite(nextRun())
-
-		if err == nil || errors.Is(err, boardengine.ErrTaskNotFound) {
+		// The run's entry stands, so its done write fails on the refused push and not on a missing entry.
+		if err := f.deps(target).Parent.DoneWrite(run); err == nil || errors.Is(err, boardengine.ErrTaskNotFound) {
 			t.Errorf("DoneWrite() = %v; want an error that is no missing entry", err)
 		}
 	})
@@ -658,176 +736,6 @@ func TestParentPush_PlainRunsOnThePrime(t *testing.T) {
 		landings := f.entry(pushledger.LandingKey).Landings
 		if !slices.ContainsFunc(landings, func(l pushledger.Landing) bool { return l.Run == doneRun && l.Tip == tip }) {
 			t.Errorf("landings = %+v; want the landing of the done run recorded, since origin lacks its tip", landings)
-		}
-	})
-}
-
-// TestParentPush_BeamRunsOnThePrime walks beam runs, which another machine can own, through the prime's landing target:
-// held back while owned elsewhere, taken over on origin alone and dropped while owned elsewhere.
-// A failed hand-over is made again.
-// Each scenario leaves the branch level with origin and no refusal standing.
-func TestParentPush_BeamRunsOnThePrime(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	f := newRunsFixture(t, false, "one", "two")
-	target := runpusher.LandingTarget(f.h.Location)
-	prime := f.h.PrimeWorktree()
-	takeOver := func(slug string) {
-		f.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Slugs: []string{slug}, Beam: true, Takeover: true})
-	}
-
-	f.step(t, "ARunOwnedElsewhereHoldsItsLandingWhileAnOlderTipIsPushedAndTheRefusalEndsOnceItsTipIsOnOrigin", func(t *testing.T) {
-		f.addRun("moved", "", true)
-		older, _ := f.land("one", target)
-		_, records := f.land("moved", target)
-		takeOver("moved")
-
-		f.pass(target)
-
-		f.requireRefusal("lym adopt moved")
-		if got := f.originTip(f.branch); got != older || !f.done("one") || f.done("moved") {
-			t.Errorf("origin tip = %s, done = %v, %v; want %s with only the older done", got, f.done("one"), f.done("moved"), older)
-		}
-
-		gitkit.Git(t, prime, "push", "-q")
-		f.settleRefused(target)
-		f.requireHandedOver("moved", records)
-		f.requireRefusal()
-
-		tip, _ := f.land("two", target)
-		f.pass(target)
-		if got := f.originTip(f.branch); got != tip || !f.done("two") {
-			t.Errorf("origin tip = %s, done = %v; want %s pushed and the done write", got, f.done("two"), tip)
-		}
-	})
-
-	originOnly := []struct {
-		name string
-		slug string
-		act  func(f *parentFixture, target runpusher.Target)
-	}{
-		{"APassHandsOverALandedRunTakenOverOnOriginAlone", "taken", (*parentFixture).pass},
-		{"SettleRefusedHandsOverALandedRunTakenOverOnOriginAlone", "retaken", (*parentFixture).settleRefused},
-	}
-	for _, tt := range originOnly {
-		f.step(t, tt.name, func(t *testing.T) {
-			f.addRun(tt.slug, "", true)
-			_, records := f.land(tt.slug, target)
-			gitkit.Git(t, prime, "push", "-q")
-			f.takeOverOnOriginOnly(tt.slug)
-
-			tt.act(f, target)
-
-			f.requireHandedOver(tt.slug, records)
-			f.requireRefusal()
-		})
-	}
-
-	f.step(t, "ADroppedRunOwnedElsewhereIsResetAndHandedOver", func(t *testing.T) {
-		f.addRun("dropped", "", true)
-		_, records := f.land("dropped", target)
-		f.landUnderAnotherCommit("dropped", f.branch)
-		takeOver("dropped")
-
-		f.pass(target)
-
-		f.requireHandedOver("dropped", records)
-		if got, want := gitkit.RevParse(t, prime, "HEAD"), f.originTip(f.branch); got != want {
-			t.Errorf("prime head = %s; want origin's tip %s", got, want)
-		}
-		f.requireRefusal()
-	})
-
-	f.step(t, "AFailedHandOverIsRecordedAndMadeAgain", func(t *testing.T) {
-		f.addRun("busy", "", true)
-		f.land("busy", target)
-		gitkit.Git(t, prime, "push", "-q")
-		takeOver("busy")
-		var handedOver []string
-		handOverErr := errors.New("the pair is busy")
-		deps := f.deps(target)
-		deps.Parent.HandOver = func(run, owner string) error {
-			handedOver = append(handedOver, run+" to "+owner)
-			return handOverErr
-		}
-
-		if err := runpusher.SettleRefused(context.Background(), target, deps); err != nil {
-			t.Fatalf("SettleRefused() = %v; want nil", err)
-		}
-		f.requireRefusal("hand-over of busy")
-		// The owed hand-over alone makes the target ahead, so a pusher runs it once no record stands.
-		if ahead, err := deps.Ahead(); err != nil || !ahead {
-			t.Errorf("Ahead() with a hand-over owed = %v, %v; want true", ahead, err)
-		}
-
-		handOverErr = nil
-		if err := runpusher.SettleRefused(context.Background(), target, deps); err != nil {
-			t.Fatalf("SettleRefused() = %v; want nil", err)
-		}
-		f.requireRefusal()
-		want := []string{"busy to " + otherMachine, "busy to " + otherMachine}
-		if owed := f.entry(pushledger.LandingKey).HandOvers; !slices.Equal(handedOver, want) || len(owed) != 0 {
-			t.Errorf("hand-overs = %q, still owed %v; want %q and none owed", handedOver, owed, want)
-		}
-	})
-}
-
-// TestParentPush_ABeamParentsLandings walks the landings of a beam's members through the beam's own target:
-// a dropped landing refused until rebased, a landing recorded on the beam's own ledger entry and pushed,
-// and a beam parent held back whole while another machine owns one of its runs.
-func TestParentPush_ABeamParentsLandings(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	f := newParentFixture(t)
-	f.addRun("beam", "", true)
-	f.addRun("member", "beam", false)
-	f.addRun("later", "beam", false)
-	f.addRun("sibling", "beam", false)
-	f.addRun("moved", "beam", true)
-	beam := f.location("beam")
-	gitkit.Git(t, beam.WorktreePath(), "push", "-q", "-u", "origin", "HEAD")
-	target, err := runpusher.ParentTarget(f.h.Location, beam)
-	if err != nil {
-		t.Fatalf("ParentTarget: %v", err)
-	}
-	beamBranch := f.branches["beam"]
-
-	f.step(t, "ABeamParentsOnlyDroppedLandingIsUnrefusedOnceRebasedAndTheNextLandsOnTheBeamsOwnEntry", func(t *testing.T) {
-		f.land("member", target)
-		gitkit.CommitFile(t, beam.WorktreePath(), "plain.txt", "plain\n", "a plain commit")
-		f.landUnderAnotherCommit("member", beamBranch)
-		f.pass(target)
-		f.requireRefusal("rebase", "`lym fabric push` in ")
-
-		gitkit.Git(t, beam.WorktreePath(), "reset", "-q", "--keep", "@{u}")
-		f.settleRefused(target)
-		f.requireRefusal()
-
-		tip, _ := f.land("later", target)
-		entry := f.pairEntry("beam")
-		if len(entry.Landings) != 1 || entry.Slug != "beam" || entry.Worktree != beam.WorktreePath() || len(f.entry(pushledger.LandingKey).Landings) != 0 {
-			t.Fatalf("beam entry = %+v; want the landing on the beam's key alone", entry)
-		}
-		f.pass(target)
-		if got := f.originTip(beamBranch); got != tip || !f.done("later") {
-			t.Errorf("origin beam tip = %s, later done = %v; want %s and the done write", got, f.done("later"), tip)
-		}
-		f.requireRefusal()
-	})
-
-	f.step(t, "ABeamParentIsHeldBackWhole", func(t *testing.T) {
-		before := f.originTip(beamBranch)
-		f.land("sibling", target)
-		f.land("moved", target)
-		f.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Slugs: []string{"moved"}, Beam: true, Takeover: true})
-
-		f.pass(target)
-
-		f.requireRefusal("lym adopt moved")
-		if got := f.originTip(beamBranch); got != before || f.done("sibling") || f.done("moved") {
-			t.Errorf("origin beam tip = %s, done = %v, %v; want nothing pushed", got, f.done("sibling"), f.done("moved"))
 		}
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -376,12 +377,28 @@ const fixtureProcessPatience = 10 * time.Second
 // fixtureProcessPoll is the interval at which a fixture's cleanup rescans for the processes under its temp dirs.
 const fixtureProcessPoll = 20 * time.Millisecond
 
+// pusherVerb is the command line of the pusher verb with no flags, which every pusher's argv holds after the binary.
+var pusherVerb = fabriclayout.PusherCommand(fabriclayout.PusherFlags{})
+
+// isPusherCommand reports whether argv holds the pusher verb's words side by side.
+func isPusherCommand(argv []string) bool {
+	for i := 0; i+len(pusherVerb) <= len(argv); i++ {
+		if slices.Equal(argv[i:i+len(pusherVerb)], pusherVerb) {
+			return true
+		}
+	}
+	return false
+}
+
 // waitForFixtureProcessesToExit registers a cleanup that ends every process whose cwd is under the test's temp dirs.
 // A push into a bare repository leaves a git process there for a moment,
 // and a verb's detached `lym board sync` runs on after the verb returns.
 // Either would otherwise write into a directory the temp-dir removal is deleting.
 // Either could also outlive the package's run, whose end fails on every process left running.
-// The cleanup waits up to patience for them to exit, then kills and logs each one still running.
+// A `lym loom pusher` a verb started is killed at once, unlogged:
+// it waits out its push interval, longer than any patience, so waiting for it only delays the test.
+// A pusher first killed once the patience is spent restarts it.
+// The cleanup waits up to patience for the others to exit, then kills and logs each one still running.
 // A process that appears after a kill is killed and logged in turn, a further patience later.
 // The cleanup fails the test when the only processes left after that patience are ones it already killed.
 // It is registered after the fixture, so it runs before the fixture's removal.
@@ -397,6 +414,17 @@ func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 			left := processesUnder(root)
 			if len(left) == 0 {
 				return
+			}
+			for _, pid := range left {
+				if argv, ok := tmuxkit.ProcArgv(pid); ok && !killed[pid] && isPusherCommand(argv) {
+					_ = proc.KillPID(pid)
+					killed[pid] = true
+					// A pusher first seen at the deadline still gets a full patience to vanish before the check below.
+					// Only a kill past the deadline renews it, so pushers that keep appearing never hold the cleanup open.
+					if !time.Now().Before(deadline) {
+						deadline = time.Now().Add(patience)
+					}
+				}
 			}
 			if time.Now().Before(deadline) {
 				continue

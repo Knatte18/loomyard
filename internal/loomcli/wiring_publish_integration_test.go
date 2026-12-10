@@ -1,12 +1,16 @@
 // wiring_publish_integration_test.go drives wireLanding over a real hub and pair.
 // The landing deps carry what wire loaded from the hub.
+// It also drives the other seams wire fills, over one shared hub copy:
+// the pusher start, the Describe table, the drift verdict and the Go driver deps.
 
 package loomcli
 
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/darnengine"
@@ -18,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -121,9 +126,14 @@ func TestWireLanding_FillsTheLandingSeamsPerRecipe(t *testing.T) {
 	}
 }
 
-// TestWire_DescribeTableCarriesTheDriftVerdict asserts the Describe table holds the drift_verdict value.
-// The value is the regression check that wire renders from the run's scope record.
-func TestWire_DescribeTableCarriesTheDriftVerdict(t *testing.T) {
+// TestWire_SeamsReadTheHubsConfigAndRecords asserts the seams wire fills carry what the hub's config and records hold.
+// The steps share one hub copy and run in order, each after the ones whose writes it must not see:
+// the pusher start asks for the pair's target, before any step writes;
+// the DriftVerdict seam answers no section while no scope record exists, then renders the newest records commit's;
+// the Describe table holds the drift_verdict that wire renders from the run's scope record;
+// and the Go driver deps carry the configured network wait, the no-history-entry halt flag and the gate.yaml scoper.
+// The Describe step writes the same full scope the records commit holds, and the config files are written last.
+func TestWire_SeamsReadTheHubsConfigAndRecords(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -132,61 +142,99 @@ func TestWire_DescribeTableCarriesTheDriftVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree error = %v; want nil", err)
 	}
-	stencilkit.SeedInto(t, fabriclayout.StencilsDir(location.HubPath))
-	err = driftengine.UpdateScope(driftengine.NewPaths(location.AnchorPath()), func(driftengine.ScopeRecord, bool) (driftengine.ScopeRecord, error) {
-		return driftengine.ScopeRecord{Scope: driftengine.ScopeFull}, nil
+
+	t.Run("StartPusherAsksForThePairsPusher", func(t *testing.T) {
+		var started []string
+		c := &loomCLI{runID: shedrun.SelfRunID, pusherStart: func(target runpusher.Target) (bool, error) {
+			if !target.Pair {
+				t.Errorf("target.Pair = false; want a pair's target")
+			}
+			started = append(started, target.Location.WorktreeName+"/"+target.Slug)
+			return false, nil
+		}}
+		if err := c.wire(location, location.AnchorPath()); err != nil {
+			t.Fatalf("wire() = %v; want nil", err)
+		}
+
+		c.startPusher()
+
+		if want := []string{"pair/pair"}; !slices.Equal(started, want) {
+			t.Errorf("pushers asked for = %q; want %q", started, want)
+		}
 	})
-	if err != nil {
-		t.Fatalf("UpdateScope() error = %v; want nil", err)
-	}
 
-	c := &loomCLI{runID: shedrun.SelfRunID}
-	if err := c.wire(location, location.AnchorPath()); err != nil {
-		t.Fatalf("wire() = %v; want nil", err)
-	}
-	table, err := c.env.DescribeTable()
-	if err != nil {
-		t.Fatalf("DescribeTable() error = %v; want nil", err)
-	}
+	t.Run("DriftVerdictRendersTheScopeRecord", func(t *testing.T) {
+		deps := landingDeps(location, shedrun.RecipeTapestry, websterengine.Geometry{}, "task", "main",
+			true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
 
-	const want = "## Regression check\n\n- Scope: full.\n- Check: not run."
-	if got := table.Values["drift_verdict"]; got != want {
-		t.Errorf("DescribeTable() drift_verdict = %q; want %q", got, want)
-	}
-}
+		if got, err := deps.DriftVerdict(); err != nil || got != "" {
+			t.Fatalf("DriftVerdict() with no scope record = %q, %v; want an empty section and nil", got, err)
+		}
 
-// The test asserts the DriftVerdict seam answers no section while the run has recorded no scope.
-// Once a records commit exists, the seam renders the records of the newest one at call time.
-func TestLandingDeps_DriftVerdict_RendersTheScopeRecord(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	hub := hubforge.CopyHub(t, pairHubShape)
-	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
-	if err != nil {
-		t.Fatalf("ResolveWorktree error = %v; want nil", err)
-	}
-	deps := landingDeps(location, shedrun.RecipeTapestry, websterengine.Geometry{}, "task", "main",
-		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
-
-	if got, err := deps.DriftVerdict(); err != nil || got != "" {
-		t.Fatalf("DriftVerdict() with no scope record = %q, %v; want an empty section and nil", got, err)
-	}
-
-	records := driftRecordsDeps(location)
-	records.CommitWithTrailers = func(relPaths []string, trailers []fabriclayout.Trailer) error {
-		_, _, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(location.HubPath), location, relPaths, "seed the drift records", trailers, fabricengine.SyncOptions{})
-		return err
-	}
-	err = driftengine.WriteRecords(records, func(scope *driftengine.ScopeRecord, _ *driftengine.JudgedRecord) error {
-		scope.Scope = driftengine.ScopeFull
-		return nil
+		records := driftRecordsDeps(location)
+		records.CommitWithTrailers = func(relPaths []string, trailers []fabriclayout.Trailer) error {
+			_, _, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(location.HubPath), location, relPaths, "seed the drift records", trailers, fabricengine.SyncOptions{})
+			return err
+		}
+		err := driftengine.WriteRecords(records, func(scope *driftengine.ScopeRecord, _ *driftengine.JudgedRecord) error {
+			scope.Scope = driftengine.ScopeFull
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("WriteRecords() error = %v; want nil", err)
+		}
+		const want = "## Regression check\n\n- Scope: full.\n- Check: not run."
+		if got, err := deps.DriftVerdict(); err != nil || got != want {
+			t.Errorf("DriftVerdict() with a records commit = %q, %v; want %q, nil", got, err, want)
+		}
 	})
-	if err != nil {
-		t.Fatalf("WriteRecords() error = %v; want nil", err)
-	}
-	const want = "## Regression check\n\n- Scope: full.\n- Check: not run."
-	if got, err := deps.DriftVerdict(); err != nil || got != want {
-		t.Errorf("DriftVerdict() with a records commit = %q, %v; want %q, nil", got, err, want)
-	}
+
+	t.Run("DescribeTableCarriesTheDriftVerdict", func(t *testing.T) {
+		stencilkit.SeedInto(t, fabriclayout.StencilsDir(location.HubPath))
+		err := driftengine.UpdateScope(driftengine.NewPaths(location.AnchorPath()), func(driftengine.ScopeRecord, bool) (driftengine.ScopeRecord, error) {
+			return driftengine.ScopeRecord{Scope: driftengine.ScopeFull}, nil
+		})
+		if err != nil {
+			t.Fatalf("UpdateScope() error = %v; want nil", err)
+		}
+
+		c := &loomCLI{runID: shedrun.SelfRunID}
+		if err := c.wire(location, location.AnchorPath()); err != nil {
+			t.Fatalf("wire() = %v; want nil", err)
+		}
+		table, err := c.env.DescribeTable()
+		if err != nil {
+			t.Fatalf("DescribeTable() error = %v; want nil", err)
+		}
+
+		const want = "## Regression check\n\n- Scope: full.\n- Check: not run."
+		if got := table.Values["drift_verdict"]; got != want {
+			t.Errorf("DescribeTable() drift_verdict = %q; want %q", got, want)
+		}
+	})
+
+	t.Run("GoDriverDepsCarryTheConfiguredNetworkWait", func(t *testing.T) {
+		writeConfigFile(t, configengine.ConfigFile(hub.BoardDir(), "fabric"),
+			strings.Replace(fabricengine.ConfigTemplate(), "push_ceiling_s: 300", "push_ceiling_s: 77", 1))
+		writeHubGateConfig(t, hub.Path, strings.Replace(gateConfigWithTwoTiers(), "scoper: none", "scoper: python", 1))
+		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
+		if err := c.wire(location, location.AnchorPath()); err != nil {
+			t.Fatalf("wire() = %v; want nil", err)
+		}
+		if c.env.HubLanguage != "python" {
+			t.Errorf("wire() Env.HubLanguage = %q; want %q, the hub's gate.yaml scoper", c.env.HubLanguage, "python")
+		}
+
+		deps, err := c.goDriverDepsFor(func() error { return nil })
+
+		if err != nil {
+			t.Fatalf("goDriverDepsFor() = %v; want nil", err)
+		}
+		if want := shedrun.DriveWaitRecord(location, shedrun.SelfRunID); deps.NetworkWaitCeiling != 77*time.Second || deps.WaitRecordPath != want {
+			t.Errorf("ceiling = %s, wait record = %q; want 1m17s and %q", deps.NetworkWaitCeiling, deps.WaitRecordPath, want)
+		}
+		if !deps.PreconditionHaltsLeaveNoEntry {
+			t.Error("PreconditionHaltsLeaveNoEntry = false; want true, since loom's shed restores before any row")
+		}
+	})
 }

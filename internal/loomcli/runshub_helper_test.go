@@ -20,20 +20,12 @@ type runsHubKey struct {
 	worked bool
 }
 
-// plainPushRunSlugs are the run names that TestParentPush_PlainRunsOnThePrime takes its runs from.
-// They follow `one` and `three`.
-var plainPushRunSlugs = []string{
-	"ended", "foreign", "fixed", "ruled", "unjudged", "paused", "moved", "orphan", "homeless", "behind", "requested",
-}
-
 // runsHubStartStates lists every start state a landing test copies; add a new one here.
 var runsHubStartStates = []struct {
 	slugs  []string
 	worked bool
 }{
 	{[]string{"one", "two", "three", "four"}, true},
-	{append([]string{"one", "three"}, plainPushRunSlugs...), true},
-	{[]string{"one", "two"}, false},
 }
 
 // runsHubRegistrations holds the one registration of each start state in runsHubStartStates.

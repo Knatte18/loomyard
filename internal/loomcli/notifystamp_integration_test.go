@@ -1,5 +1,5 @@
 // notifystamp_integration_test.go proves what loomcli's seams stamp on the notices they post, over a real hub:
-// a halt notice carries the run's autonomy, and a verify-budget notice names the run.
+// a verify-budget notice names the run, and a halt notice carries the run's autonomy.
 // Creel's daemon runs in process over the hub's own delivery, whose reed reads a recorded tmux.
 
 package loomcli
@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -124,10 +122,15 @@ func postedSubjects(t *testing.T, h *hubforge.Hub) []string {
 	return subjects
 }
 
-// TestHaltNoticeSeams_CarryTheRunsAutonomy pins that the hand-back seam and the pre-push check post their lines stamped.
+// TestNoticeSeams_StampTheNoticesTheyPost pins what the seams that post to the hub's orch stamp on the notice.
+// Over one hub copy and one creel daemon, it runs these steps in order:
+// a darn run's verify-budget notice opens with the run's slug, since several runs post to one orch;
+// then the hand-back seam and the pre-push check post lines stamped with the autonomy.
 // The stamp is the autonomy the pair's beam.yaml holds when each line is built.
+// The budget step runs first because it reads no beam.yaml, which the autonomy step writes.
+// Each step compares only the subjects it posted itself.
 // It runs without t.Parallel: the strand environment variable is process-global.
-func TestHaltNoticeSeams_CarryTheRunsAutonomy(t *testing.T) {
+func TestNoticeSeams_StampTheNoticesTheyPost(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
 
@@ -137,103 +140,60 @@ func TestHaltNoticeSeams_CarryTheRunsAutonomy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", hubforge.TemplatePairSlug, err)
 	}
-	c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
-	if err := c.wire(pair, pair.AnchorPath()); err != nil {
-		t.Fatalf("wire() = %v; want nil", err)
-	}
-	driverDeps, err := c.goDriverDepsFor(func() error { return nil })
-	if err != nil {
-		t.Fatalf("goDriverDepsFor() = %v; want nil", err)
-	}
-	handBack := driverDeps.HandBack.Notify
-	prePush := newPrePushCheck(pair, shedrun.SelfRunID).notify
 
-	tests := []struct {
-		name     string
-		autonomy string
-		post     func(line string) error
-	}{
-		{"HandBackHalts", "halts", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
-		{"HandBackOff", "off", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
-		{"PrePushHalts", "halts", prePush},
-		{"PrePushOff", "off", prePush},
-	}
-	var want []string
-	for _, tt := range tests {
-		writeConfigFile(t, configengine.ConfigFile(pair.AnchorPath(), "beam"), "autonomy: "+tt.autonomy+"\n")
-		if err := tt.post(tt.name); err != nil {
-			t.Fatalf("%s: post = %v; want nil", tt.name, err)
+	t.Run("VerifyBudgetNoticeNamesTheRun", func(t *testing.T) {
+		seedDarnHubConfig(t, h.Path, "3")
+		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
+		_, budget, err := c.treeScopeSettings(pair)
+		if err != nil {
+			t.Fatalf("treeScopeSettings() = _, _, %v; want nil", err)
 		}
-		want = append(want, tt.name+"; autonomy: "+tt.autonomy)
-	}
+		before := len(postedSubjects(t, h))
 
-	if got := postedSubjects(t, h); !slices.Equal(got, want) {
-		t.Errorf("posted subjects = %q; want %q", got, want)
-	}
-}
+		if err := budget.Notify("Darn-Write gate: the verify gate has run past its 30m0s budget"); err != nil {
+			t.Fatalf("Notify() = %v; want nil", err)
+		}
 
-// TestGoDriverDeps_CarryTheConfiguredNetworkWait pins the Go driver's network wait ceiling and wait record path.
-// It also pins that loom's precondition halts are told to leave no history entry,
-// and that wire carries the hub's gate.yaml scoper into Env.HubLanguage.
-func TestGoDriverDeps_CarryTheConfiguredNetworkWait(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+		want := []string{"loom " + hubforge.TemplatePairSlug + ": Darn-Write gate: the verify gate has run past its 30m0s budget"}
+		if got := postedSubjects(t, h)[before:]; !slices.Equal(got, want) {
+			t.Errorf("posted subjects = %q; want %q", got, want)
+		}
+	})
 
-	h := hubforge.CopyHub(t, pairHubShape)
-	writeConfigFile(t, configengine.ConfigFile(h.BoardDir(), "fabric"),
-		strings.Replace(fabricengine.ConfigTemplate(), "push_ceiling_s: 300", "push_ceiling_s: 77", 1))
-	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
-	if err != nil {
-		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", hubforge.TemplatePairSlug, err)
-	}
-	writeHubGateConfig(t, h.Path, strings.Replace(gateConfigWithTwoTiers(), "scoper: none", "scoper: python", 1))
-	c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
-	if err := c.wire(pair, pair.AnchorPath()); err != nil {
-		t.Fatalf("wire() = %v; want nil", err)
-	}
-	if c.env.HubLanguage != "python" {
-		t.Errorf("wire() Env.HubLanguage = %q; want %q, the hub's gate.yaml scoper", c.env.HubLanguage, "python")
-	}
+	t.Run("HaltNoticesCarryTheRunsAutonomy", func(t *testing.T) {
+		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
+		if err := c.wire(pair, pair.AnchorPath()); err != nil {
+			t.Fatalf("wire() = %v; want nil", err)
+		}
+		driverDeps, err := c.goDriverDepsFor(func() error { return nil })
+		if err != nil {
+			t.Fatalf("goDriverDepsFor() = %v; want nil", err)
+		}
+		handBack := driverDeps.HandBack.Notify
+		prePush := newPrePushCheck(pair, shedrun.SelfRunID).notify
+		before := len(postedSubjects(t, h))
 
-	deps, err := c.goDriverDepsFor(func() error { return nil })
+		tests := []struct {
+			name     string
+			autonomy string
+			post     func(line string) error
+		}{
+			{"HandBackHalts", "halts", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
+			{"HandBackOff", "off", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
+			{"PrePushHalts", "halts", prePush},
+			{"PrePushOff", "off", prePush},
+		}
+		var want []string
+		for _, tt := range tests {
+			writeConfigFile(t, configengine.ConfigFile(pair.AnchorPath(), "beam"), "autonomy: "+tt.autonomy+"\n")
+			if err := tt.post(tt.name); err != nil {
+				t.Fatalf("%s: post = %v; want nil", tt.name, err)
+			}
+			want = append(want, tt.name+"; autonomy: "+tt.autonomy)
+		}
 
-	if err != nil {
-		t.Fatalf("goDriverDepsFor() = %v; want nil", err)
-	}
-	if want := shedrun.DriveWaitRecord(pair, shedrun.SelfRunID); deps.NetworkWaitCeiling != 77*time.Second || deps.WaitRecordPath != want {
-		t.Errorf("ceiling = %s, wait record = %q; want 1m17s and %q", deps.NetworkWaitCeiling, deps.WaitRecordPath, want)
-	}
-	if !deps.PreconditionHaltsLeaveNoEntry {
-		t.Error("PreconditionHaltsLeaveNoEntry = false; want true, since loom's shed restores before any row")
-	}
-}
-
-// TestVerifyBudgetNotice_NamesTheRun pins that a darn run's verify-budget notice opens with the run's slug.
-// Several runs post to one orch, so a notice without the slug leaves the orch guessing which run it is about.
-// It runs without t.Parallel: the strand environment variable is process-global.
-func TestVerifyBudgetNotice_NamesTheRun(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Setenv(agentname.StrandNameEnv, "")
-
-	h := hubforge.CopyHub(t, pairHubShape)
-	startNoticeOrch(t, h)
-	seedDarnHubConfig(t, h.Path, "3")
-	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
-	if err != nil {
-		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", hubforge.TemplatePairSlug, err)
-	}
-	c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
-	_, budget, err := c.treeScopeSettings(pair)
-	if err != nil {
-		t.Fatalf("treeScopeSettings() = _, _, %v; want nil", err)
-	}
-
-	if err := budget.Notify("Darn-Write gate: the verify gate has run past its 30m0s budget"); err != nil {
-		t.Fatalf("Notify() = %v; want nil", err)
-	}
-
-	want := []string{"loom " + hubforge.TemplatePairSlug + ": Darn-Write gate: the verify gate has run past its 30m0s budget"}
-	if got := postedSubjects(t, h); !slices.Equal(got, want) {
-		t.Errorf("posted subjects = %q; want %q", got, want)
-	}
+		if got := postedSubjects(t, h)[before:]; !slices.Equal(got, want) {
+			t.Errorf("posted subjects = %q; want %q", got, want)
+		}
+	})
 }
