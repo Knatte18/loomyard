@@ -503,7 +503,7 @@ and leaves the rest of the report as it was.
 - [spend-2026-12-02](tokens/spend-2026-12-02/report.md) — one week of Claude spend on every hub, by hub, row, role, model, effort and cache, the ten dearest sessions, fixed overhead, and the five largest savings.
   Outcome: open; nothing has yet acted on the study.
 - [setup-context-2026-12-09](tokens/setup-context-2026-12-09/report.md) — each run role's setup context by source, what the role uses of each source, and the cuts ranked by tokens saved per run.
-  Outcome: ranks 2, 4, 6 to 8, 10 and 12 were made (`setup-context-cuts`); ranks 3 and 9 wait on a launch check, and ranks 1, 5, 11 and 13 were left out.
+  Outcome: ranks 2, 4, 6 to 8, 10 and 12 were made (`setup-context-cuts`), then ranks 3 and 9 once a launch showed both mechanisms work; ranks 1, 5, 11 and 13 were left out.
 - [fork-cache-miss-2026-12-09](tokens/fork-cache-miss-2026-12-09/report.md) — why the first fork of a fan writes its parent's whole context again: forks ask for a one-hour cache under a five-minute parent; the fix and its saving.
   Outcome: forks now ask for their role's own prompt-cache lifetime, and a role under one hour keeps its gate calls out of its subagents and forks.
 - [orch-role-section-use-2026-12-10](tokens/orch-role-section-use-2026-12-10/report.md) — which sections of the orch role's main file the orch acted on in one week, and which serve only a rare event.

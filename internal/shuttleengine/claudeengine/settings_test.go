@@ -41,9 +41,10 @@ func hooksFor(doc map[string]any, event string) []any {
 	return entries
 }
 
-// TestBuildSettings_LeavesWorktreeSettingsOut pins that a session's document holds none of the worktree-wide keys.
+// TestBuildSettings_LeavesWorktreeSettingsOut pins the worktree-wide keys out of a document built with no session scope.
 // Those are the keys the worktree's rendered .claude/settings.local.json sets.
 // It holds in every run mode, in a hub and out of one.
+// A session scope may add its own per-session permissions.deny.
 //
 //testtiming:keep pins the absence of the worktree-wide keys in every run mode, which its covering tests do not assert
 func TestBuildSettings_LeavesWorktreeSettingsOut(t *testing.T) {

@@ -1,4 +1,5 @@
-// scope.go decides a Claude session's scope: the plugins, skills and memory the session gets.
+// scope.go decides a Claude session's scope:
+// the plugins, skills, agent types, memory and git status block the session gets.
 // It reads the claude.session_scope block, the skills the session preloads and the plugins Claude Code has installed.
 // It also declares the settings fields that carry the scope.
 
@@ -31,10 +32,16 @@ type ScopeConfig struct {
 	// SkillsOff names the skills turned off in every session that does not preload them, as Claude Code lists them.
 	// A plugin's skill named here stays listed, because Claude Code ignores skillOverrides for an installed plugin's skills.
 	SkillsOff []string `yaml:"skills_off"`
+	// AgentsOff names the agent types denied to every session but the orch's, as the Agent tool lists them.
+	// Claude Code leaves a denied type out of the Agent tool's listing, so no such session carries its description.
+	AgentsOff []string `yaml:"agents_off"`
 }
 
 // skillOff is the skillOverrides value that turns a skill off.
 const skillOff = "off"
+
+// agentTypeDenyFormat renders the permission rule that denies one agent type of the Agent tool.
+const agentTypeDenyFormat = "Agent(%s)"
 
 // claudeConfigDirEnv names the variable that moves Claude Code's config directory away from the default.
 // The default is claudeConfigDirName under the home directory.
@@ -58,6 +65,17 @@ type sessionScope struct {
 	AutoMemoryEnabled *bool `json:"autoMemoryEnabled,omitempty"`
 	// Env holds the environment variables the session sets, such as the effort its subagents fall back to.
 	Env map[string]string `json:"env,omitempty"`
+	// IncludeGitInstructions, when set, switches the git status block of the session's system prompt;
+	// nil leaves it to the other layers.
+	IncludeGitInstructions *bool `json:"includeGitInstructions,omitempty"`
+	// Permissions holds the permission rules the scope adds; Claude Code joins them with every other layer's.
+	Permissions *scopePermissions `json:"permissions,omitempty"`
+}
+
+// scopePermissions is the permissions object of a session scope.
+type scopePermissions struct {
+	// Deny lists the permission rules that refuse a call, such as the rule denying one agent type.
+	Deny []string `json:"deny"`
 }
 
 // resolveSessionScope returns the scope of a session from its preloaded skills and the installed plugin ids.
@@ -68,8 +86,9 @@ type sessionScope struct {
 // The board policy's project skill is off in a session that does not preload it.
 // It is rendered into every worktree, so nothing else hides it.
 // A plugin that is on lists all of its skills: no setting hides one skill of it.
-// The orch session alone keeps its auto-memory; every other session has it off.
-// The scope changes no session's tools, so every session keeps the same tool set.
+// The orch session alone keeps its auto-memory, its git status block and every agent type;
+// every other session has the first two off and is denied each agent type of cfg.AgentsOff.
+// The Agent tool itself stays, so every session keeps the same tool set.
 func resolveSessionScope(cfg ScopeConfig, installed []string, preloaded []string, orch bool) sessionScope {
 	if !cfg.Enabled {
 		return sessionScope{}
@@ -106,8 +125,16 @@ func resolveSessionScope(cfg ScopeConfig, installed []string, preloaded []string
 		scope.SkillOverrides = overrides
 	}
 	if !orch {
-		memory := false
+		memory, gitInstructions := false, false
 		scope.AutoMemoryEnabled = &memory
+		scope.IncludeGitInstructions = &gitInstructions
+		if len(cfg.AgentsOff) > 0 {
+			deny := make([]string, 0, len(cfg.AgentsOff))
+			for _, agentType := range cfg.AgentsOff {
+				deny = append(deny, fmt.Sprintf(agentTypeDenyFormat, agentType))
+			}
+			scope.Permissions = &scopePermissions{Deny: deny}
+		}
 	}
 	return scope
 }
@@ -115,7 +142,8 @@ func resolveSessionScope(cfg ScopeConfig, installed []string, preloaded []string
 // sessionScopeFor returns the scope of a session that preloads skills and has the given strand role.
 // It reads the installed plugins from configDir, the Claude Code config directory the session launches with.
 // A directory or plugins file it cannot read is logged and names no plugin,
-// so the scope still turns off cfg's skills and the memory of a session that is not the orch.
+// so the scope still turns off cfg's skills.
+// A session that is not the orch still loses its memory, its git status block and the agent types of cfg.AgentsOff.
 func (c *Claude) sessionScopeFor(cfg ScopeConfig, skills []string, role, configDir string) sessionScope {
 	if !cfg.Enabled {
 		return sessionScope{}

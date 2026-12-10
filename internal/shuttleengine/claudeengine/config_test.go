@@ -77,6 +77,7 @@ func TestLoadConfig(t *testing.T) {
 				"anthropic-skills:skill-creator",
 				"anthropic-skills:xlsx",
 			},
+			AgentsOff: []string{"claude", "claude-code-guide", "Explore", "Plan", "statusline-setup"},
 		},
 		Pacing: PacingConfig{
 			Enabled: true, FiveHourTarget: 95, OrchReserve: 85, RateSpan: "1h", MinimumActiveTime: "15m", FallbackCap: 2, Horizon: "1h",

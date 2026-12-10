@@ -16,7 +16,7 @@ import (
 )
 
 // scopeSettingsKeys are the settings keys a session scope writes.
-var scopeSettingsKeys = []string{"enabledPlugins", "skillOverrides", "autoMemoryEnabled", "env"}
+var scopeSettingsKeys = []string{"enabledPlugins", "skillOverrides", "autoMemoryEnabled", "env", "includeGitInstructions", "permissions"}
 
 // scopeKeysOf returns the scope keys a settings document holds, with their values.
 func scopeKeysOf(t *testing.T, data []byte) map[string]any {
@@ -69,7 +69,7 @@ func writeMalformedPlugins(t *testing.T) string {
 }
 
 // TestSessionScope_WrittenSettingsPerRole pins the scope keys of the settings document each kind of session gets:
-// the orch, which keeps its memory;
+// the orch, which keeps its memory, git status block and agent types;
 // an opened session with no skills;
 // the board session with the ly plugin and scribe skills;
 // a darn writer with its language's skills; and a scope switched off.
@@ -77,7 +77,8 @@ func TestSessionScope_WrittenSettingsPerRole(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	installed := []string{"ly@loomyard", "mill@millhouse", "prowler@scribe", "scribe@scribe"}
-	enabled := ScopeConfig{Enabled: true, SkillsOff: []string{"anthropic-skills:docx", "scribe:prose"}}
+	enabled := ScopeConfig{Enabled: true, SkillsOff: []string{"anthropic-skills:docx", "scribe:prose"}, AgentsOff: []string{"Explore", "Plan"}}
+	withoutAgentsOff := ScopeConfig{Enabled: true}
 	tests := []struct {
 		name      string
 		cfg       ScopeConfig
@@ -95,19 +96,25 @@ func TestSessionScope_WrittenSettingsPerRole(t *testing.T) {
 		{
 			name: "OpenedSessionWithoutSkills",
 			cfg:  enabled,
-			want: `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":false},"skillOverrides":{"anthropic-skills:docx":"off","board-policy":"off","scribe:prose":"off"},"autoMemoryEnabled":false}`,
+			want: `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":false},"skillOverrides":{"anthropic-skills:docx":"off","board-policy":"off","scribe:prose":"off"},"autoMemoryEnabled":false,"includeGitInstructions":false,"permissions":{"deny":["Agent(Explore)","Agent(Plan)"]}}`,
 		},
 		{
 			name:      "BoardSession",
 			cfg:       enabled,
 			preloaded: []string{"scribe:prose", "scribe:conversation", "board-policy", "ly:board"},
-			want:      `{"enabledPlugins":{"ly@loomyard":true,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"anthropic-skills:docx":"off"},"autoMemoryEnabled":false}`,
+			want:      `{"enabledPlugins":{"ly@loomyard":true,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"anthropic-skills:docx":"off"},"autoMemoryEnabled":false,"includeGitInstructions":false,"permissions":{"deny":["Agent(Explore)","Agent(Plan)"]}}`,
 		},
 		{
 			name:      "DarnWriter",
 			cfg:       enabled,
 			preloaded: []string{"scribe:prose", "scribe:golang-testing"},
-			want:      `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"anthropic-skills:docx":"off","board-policy":"off"},"autoMemoryEnabled":false}`,
+			want:      `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"anthropic-skills:docx":"off","board-policy":"off"},"autoMemoryEnabled":false,"includeGitInstructions":false,"permissions":{"deny":["Agent(Explore)","Agent(Plan)"]}}`,
+		},
+		{
+			name:      "WriterWithNoAgentTypeOff",
+			cfg:       withoutAgentsOff,
+			preloaded: []string{"scribe:prose"},
+			want:      `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"board-policy":"off"},"autoMemoryEnabled":false,"includeGitInstructions":false}`,
 		},
 		{
 			name:      "ScopeOff",
@@ -202,7 +209,8 @@ func TestClaudeConfigDir(t *testing.T) {
 // That scope is the one the shipped claude.yaml turns on.
 // A run's and an opened session's plugins follow their preloaded skills, and their auto-memory is off.
 // An opened orch session's auto-memory is left alone.
-// No session's settings deny a tool.
+// An opened session's settings deny the agent types the shipped claude.yaml lists.
+// An opened orch session's settings deny none.
 // If Prepare cannot read the plugins file, no plugin is named and the run's auto-memory is still off.
 func TestSessionScope_ReachesWrittenSettings(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -256,9 +264,18 @@ func TestSessionScope_ReachesWrittenSettings(t *testing.T) {
 		role string
 		// wantMemoryOff is whether the settings turn auto-memory off.
 		wantMemoryOff bool
+		// wantPermissions is the settings' permissions object, nil when the settings hold none.
+		wantPermissions any
 	}{
-		{"OpenLaunch", "board", true},
-		{"OpenLaunchOrch", "orch", false},
+		{
+			name:          "OpenLaunch",
+			role:          "board",
+			wantMemoryOff: true,
+			wantPermissions: map[string]any{"deny": []any{
+				"Agent(claude)", "Agent(claude-code-guide)", "Agent(Explore)", "Agent(Plan)", "Agent(statusline-setup)",
+			}},
+		},
+		{name: "OpenLaunchOrch", role: "orch", wantMemoryOff: false},
 	}
 	for _, tt := range openLaunchTests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -281,12 +298,8 @@ func TestSessionScope_ReachesWrittenSettings(t *testing.T) {
 			if _, ok := got["autoMemoryEnabled"]; ok != tt.wantMemoryOff {
 				t.Errorf("autoMemoryEnabled present = %v; want %v for role %q", ok, tt.wantMemoryOff, tt.role)
 			}
-			var doc map[string]any
-			if err := json.Unmarshal(data, &doc); err != nil {
-				t.Fatalf("parse settings.json %q: %v", data, err)
-			}
-			if _, ok := doc["permissions"]; ok {
-				t.Errorf("permissions = %v; want no tool denied for role %q", doc["permissions"], tt.role)
+			if !reflect.DeepEqual(got["permissions"], tt.wantPermissions) {
+				t.Errorf("permissions = %v; want %v for role %q", got["permissions"], tt.wantPermissions, tt.role)
 			}
 		})
 	}

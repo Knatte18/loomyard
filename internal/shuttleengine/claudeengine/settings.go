@@ -5,8 +5,10 @@
 // A document holds only what differs per session or role: hooks naming the session's own paths, its denies and its scope.
 // A setting every session of a worktree shares comes from the worktree's `.claude/settings.local.json` instead.
 // Examples are `attribution` and `promptSuggestionEnabled`.
-// The one Agent-tool deny refuses a subagent a git worktree of its own, so a subagent works in its session's worktree;
-// every other Agent call runs, since a subagent or fork runs inside the session and shows in its own pane.
+// The one Agent-tool hook deny refuses a subagent a git worktree of its own.
+// A subagent works in its session's worktree instead.
+// Beyond the agent types the session scope denies, every other Agent call runs:
+// a subagent or fork runs inside the session and shows in its own pane.
 
 package claudeengine
 

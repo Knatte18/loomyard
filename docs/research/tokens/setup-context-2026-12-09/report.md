@@ -10,9 +10,11 @@ outcome: >-
   rubric, the judge and the gate fixer point at PATTERN.md, the Bouncer passes preload no
   skill, review and hand-back roles get shorter parent passages, and the writer's bug and drift
   passages render only where they apply. Ranks 1 and 5 were left out to keep one tool set, and
-  rank 13 is scribe's own. Ranks 3 and 9 wait on a launch showing that a denied agent type
-  leaves the listing and that includeGitInstructions false drops the git status block; rank 11
-  was left out, since the nicknames entry is hub config that a board session also reads.
+  rank 13 is scribe's own. Ranks 3 and 9 were made once a launch showed that a denied agent type
+  leaves the listing and that includeGitInstructions false drops the git status block: every
+  session but the orch's denies the agent types of claude.session_scope.agents_off and sets
+  includeGitInstructions false. Rank 11 was left out, since the nicknames entry is hub config that
+  a board session also reads.
 ```
 
 A run session's setup context is what it holds when its own work starts:

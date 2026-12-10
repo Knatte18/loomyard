@@ -507,7 +507,8 @@
 // and that package documents what each row matches, lets through and falsely denies.
 // The one Agent row denies a call that sets `isolation: "worktree"`, in every run,
 // so a subagent works in its session's worktree and Claude Code makes no git worktree inside it.
-// Every other Agent call runs: a subagent or fork runs inside the session and shows in its own pane.
+// Beyond the agent types the session scope denies, every other Agent call runs:
+// a subagent or fork runs inside the session and shows in its own pane.
 // Every row is a guardrail over static text and not a barrier.
 // The python row is installed in every run, and its hook asks `shuttle hook-python-allowed` on each matching call,
 // so a change of `shuttle.deny_python` reaches running sessions with no restart;
@@ -551,8 +552,10 @@
 // Claude Code's `--settings` layer outranks the user's and the repository's settings, so the scope holds.
 // A plugin is on exactly when the session preloads a skill of it; a plugin that is on lists all of its skills.
 // That is because Claude Code honours `skillOverrides` for a plugin's skill only through its claude.ai skill sync.
-// A session whose strand role is the orch's alone keeps its auto-memory.
-// The scope denies no tool, since every agent keeps the same tool set.
+// A session whose strand role is the orch's alone keeps its auto-memory, its git status block and every agent type.
+// Every other session sets `includeGitInstructions` false and denies each type of `claude.session_scope.agents_off`,
+// so its Agent tool lists none of them.
+// The Agent tool itself stays in every session, so every agent keeps the same tool set.
 // A config directory or plugins file the engine cannot read is logged and names no plugin.
 // An opened session outside a hub gets no scope; its settings hold the status line alone.
 //

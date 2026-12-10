@@ -798,8 +798,8 @@ User-facing modules each get one `lym <module>` namespace:
   prompt suggestions off, which the idle read needs, and claude.ai connectors, Claude Code's bundled skills and its `Workflow` tool off.
   While the `claude.session_scope` block is on, the documents scope what each session loads, over the user's and the repository's settings:
   an installed plugin is on only when the session preloads one of its skills, so the orch and the board session get the `ly` plugin in every hub and a writer does not, the `claude.session_scope.skills_off` list is off, the `board-policy` project skill is off in a session that does not preload it, a plugin that is on lists all of its skills, since no setting hides one skill of it,
-  and every session but the orch's gets no auto-memory.
-  Every agent keeps the same tool set, so no document denies a tool to one role.
+  and every session but the orch's gets no auto-memory and no git status block, and is denied each agent type of `claude.session_scope.agents_off`, so its Agent tool lists none of them.
+  Every agent keeps the same tool set: the Agent tool stays in every session, though its listing drops the denied agent types.
   The skills a session loads come from the hub's `agents.skills`, by the config role its spec names, followed by `language.skills` for a code role;
   a launch whose model-spec names no effort takes `--effort` from the `agents.efforts` table by role and model.
   The appended prompt tells the session the explicit `effort` each Agent tool call takes and the skills a subagent's brief names,
