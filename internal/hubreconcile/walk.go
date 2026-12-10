@@ -237,12 +237,13 @@ var spawnBoardSync = boardengine.SpawnSync
 // Each leaves the board's file once the prime's upstream branch holds a beam.yaml that sets its key,
 // and the board's file without those settings joins the commit.
 // A value its key does not take stays in the board's file.
-// The heddle overview is rendered afresh from what heddle holds, and joins the commit when its bytes changed.
+// The heddle overview and the orch prompt file are rendered afresh from what heddle holds and the build's orch role,
+// and each joins the commit when its bytes changed.
 // The walk renames an older build's account numbers to letters.
 // A hub's account letter list, when set, takes each of those letters it lacks.
 // The commit therefore lands before any rename to that letter.
 // The board is pulled first: when it cannot be brought up to date, nothing is written and skipped is true.
-// A reconcile or commit failure restores the board's config files and the overview to their prior bytes.
+// A reconcile or commit failure restores the board's config files and both heddle files to their prior bytes.
 // It also removes a marker or template base the pass wrote.
 // Once the commit lands, the hub's orch is mailed what the reinterpretations rewrote or flagged.
 // It is also mailed what the seed-only files took from their template or kept against it.
@@ -266,8 +267,10 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			if err != nil {
 				return nil, err
 			}
-			if err := snapshotFile(prior, filepath.Join(boardDir, heddleengine.OverviewFileName)); err != nil {
-				return nil, err
+			for _, name := range []string{heddleengine.OverviewFileName, heddleengine.OrchPromptFileName} {
+				if err := snapshotFile(prior, filepath.Join(boardDir, name)); err != nil {
+					return nil, err
+				}
 			}
 			_ = snapshotFile(primeBefore, configengine.ConfigFile(prime.Anchor, dobbyengine.ConfigSpec().Name))
 			results, err := configsync.ReconcileHubWideAt(boardDir, prime.Anchor, configsync.HubWideOptions{Apply: true, SeedDefaults: true})
@@ -305,9 +308,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			reinterpreted = append(reinterpreted, lettersWritten...)
 			written = appendMissing(written, reinterpreted...)
 			notices = append(append(lines, beamLines...), letterLines...)
-			if renderHeddleOverview(boardDir) {
-				written = append(written, heddleengine.OverviewFileName)
-			}
+			written = append(written, renderHeddleFiles(boardDir)...)
 			if hooks.afterHubWideWrite != nil {
 				if err := hooks.afterHubWideWrite(); err != nil {
 					return nil, err
@@ -355,17 +356,31 @@ func recordConfigWriter(boardDir string) {
 	}
 }
 
-// renderHeddleOverview renders the heddle overview in boardDir afresh and reports whether its bytes changed.
-// The shipped entries it lists change with a lym build while heddle.json stays as it is,
-// so the walk a new build runs is what renews it.
-// A failed render is logged and leaves the file as it was,
+// renderHeddleFiles renders the heddle overview and the orch prompt file in boardDir afresh.
+// It returns the names of those whose bytes changed.
+// The shipped entries and the orch role they show change with a lym build while heddle.json stays as it is,
+// so the walk a new build runs is what renews them.
+// A failed render is logged and leaves its file as it was,
 // so a heddle store that does not load never blocks the config reconcile.
-func renderHeddleOverview(boardDir string) bool {
-	changed, err := heddleengine.RenderOverview(boardDir)
-	if err != nil {
-		logger.Warn("hubreconcile: the heddle overview was not rendered and stays as it was", "board", boardDir, "file", heddleengine.OverviewFileName, "error", err,
-			"way_forward", "fix the cause the error names; the next `lym heddle set` or `lym heddle remove` renders it")
-		return false
+func renderHeddleFiles(boardDir string) []string {
+	renders := []struct {
+		name   string
+		render func(string) (bool, error)
+	}{
+		{heddleengine.OverviewFileName, heddleengine.RenderOverview},
+		{heddleengine.OrchPromptFileName, heddleengine.RenderOrchPrompt},
+	}
+	var changed []string
+	for _, file := range renders {
+		written, err := file.render(boardDir)
+		if err != nil {
+			logger.Warn("hubreconcile: a heddle file was not rendered and stays as it was", "board", boardDir, "file", file.name, "error", err,
+				"way_forward", "fix the cause the error names; the next `lym heddle set` or `lym heddle remove` renders it")
+			continue
+		}
+		if written {
+			changed = append(changed, file.name)
+		}
 	}
 	return changed
 }

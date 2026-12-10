@@ -72,6 +72,8 @@ var claudeLiteralAllowlist = []scankit.Entry{
 	{Key: "internal/heddlecli/cli.go#commandOf#system prompt", Why: "the heddle help text names where a prompt target lands, in a Claude session; it is the operator's reference, never a launched prompt"},
 	{Key: "internal/heddleengine/overview.go#placeTitle#system prompt", Why: "HEDDLE.md's place titles name where a prompt target lands, in a Claude session; HEDDLE.md is the operator's overview, never a launched prompt"},
 	{Key: "internal/heddleengine/overview.go#placeReach#system prompt", Why: "HEDDLE.md's place reach names where a prompt target lands, in a Claude session; HEDDLE.md is the operator's overview, never a launched prompt"},
+	{Key: "internal/heddleengine/orchprompt.go#orchPromptIntro#system prompt", Why: "ORCH.md's intro names where the orch's heddle entries land, in the orch's Claude session; ORCH.md is a reader's copy, never a launched prompt"},
+	{Key: "internal/heddleengine/orchprompt.go#orchPromptText#system prompt", Why: "ORCH.md's section heading names where the orch's heddle entries land, in the orch's Claude session; ORCH.md is a reader's copy, never a launched prompt"},
 }
 
 // declarationUnit is one top-level const, var, type or function of a Go file, named for the allowlist key.

@@ -76,9 +76,10 @@ tracks a file matching its glob. A hub that sets
 ` + lymOverrideName() + ` may override a shipped entry's text with set --layer lym.
 
 set and remove change the repository's store under the Bolt write lock, render
-HEDDLE.md, the overview of every entry, beside it, render every file target
+HEDDLE.md, the overview of every entry, and ORCH.md, what an orch session
+reads at its launch, beside it, render every file target
 into every live worktree of the hub unless given --no-render, and start the
-board's detached Bolt sync, which commits and pushes the store and HEDDLE.md.
+board's detached Bolt sync, which commits and pushes the store, HEDDLE.md and ORCH.md.
 With --layer operator they change the operator's file instead, which no sync
 commits. A worktree also takes a change when lym makes it, at a take-in render
 and at a hand render; a Claude session takes it at its launch or adoption, or

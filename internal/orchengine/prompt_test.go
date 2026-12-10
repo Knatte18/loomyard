@@ -272,3 +272,44 @@ func TestRenderPointers_MultiLineOverrideFails(t *testing.T) {
 		}
 	}
 }
+
+// TestHubRole_ListsEverySideFileWithItsEvent pins the role a reader of the whole hub sees.
+// It points to every request mail's on-demand file, so it carries no line for an unpointed mail,
+// and it keeps neither its leading comment nor an unfilled marker.
+// Every on-demand file is listed once, in the order the role names them, with an event of one line.
+func TestHubRole_ListsEverySideFileWithItsEvent(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	role, sideFiles, err := HubRole()
+	if err != nil {
+		t.Fatalf("HubRole() error = %v", err)
+	}
+	if strings.Contains(role, "{{") || strings.Contains(role, "<!--") {
+		t.Errorf("HubRole() role keeps its leading comment or an unfilled marker:\n%s", role)
+	}
+	if strings.Contains(role, "that no line above names") {
+		t.Errorf("HubRole() role carries the line for a request mail with no pointer; want every request pointed")
+	}
+	listed := map[string]int{}
+	lastIndex := -1
+	for _, side := range sideFiles {
+		listed[side.Name]++
+		if side.Event == "" || strings.ContainsAny(side.Event, "\r\n") {
+			t.Errorf("HubRole() side file %s has event %q; want one non-empty line", side.Name, side.Event)
+		}
+		index := strings.Index(role, "- `"+side.Name+"`:")
+		if index <= lastIndex {
+			t.Errorf("HubRole() lists %s at role offset %d, after offset %d; want the role's order", side.Name, index, lastIndex)
+		}
+		lastIndex = index
+	}
+	for name := range orchrole.OnDemand {
+		if listed[name] != 1 {
+			t.Errorf("HubRole() lists %s %d times; want once", name, listed[name])
+		}
+	}
+	if len(sideFiles) != len(orchrole.OnDemand) {
+		t.Errorf("HubRole() lists %d side files; want one per on-demand file, %d", len(sideFiles), len(orchrole.OnDemand))
+	}
+}

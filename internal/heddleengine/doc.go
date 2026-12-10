@@ -53,6 +53,10 @@
 // It shows each entry once: an entry that reaches several files or prompts has one row and one section naming them all.
 // It leaves the operator layer out, since the file is shared and that layer is one machine's.
 // It holds no state of its own: every `lym heddle` write, Bolt replay and hub config reconcile renders it afresh.
+// RenderOrchPrompt writes ORCH.md beside it at the same three points:
+// what an orch session reads at its launch, the `orch-prompt` entries, then the orch role and a table of its side files.
+// The role ships with the orch module, so the program installs its reader through InstallOrchRoleReader;
+// with none installed ORCH.md is not written.
 //
 // A prompt target is read as passages appended to a session's system prompt, the shipped ones first.
 // A prompt target reaches the sessions its row names by engine, by strand role, or both:

@@ -47,6 +47,9 @@ Heddle's instruction text is stored once per layer and rendered from those store
 - `HEDDLE.md` at the Bolt checkout's root shows every entry the shipped and repository layers hold.
   Only `heddleengine.RenderOverview` writes it: the `lym heddle` write path after each save, heddle's Bolt replayer after each replay,
   and the hub config reconcile's board write once per lym build.
+- `ORCH.md` beside it shows what an orch session reads at its launch: the `orch-prompt` entries, the orch role and its side files.
+  Only `heddleengine.RenderOrchPrompt` writes it, at the same three points;
+  the role reaches it through the reader the `lym` program installs, since `heddleengine` does not import the orch module.
 
 ## Lym instructions in code
 

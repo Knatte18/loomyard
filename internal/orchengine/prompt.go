@@ -81,6 +81,11 @@ func requestsOf(p Paths) map[RoleRequest]bool {
 	if p.Requests != nil {
 		return p.Requests()
 	}
+	return everyRequest()
+}
+
+// everyRequest reads every request mail as one that can reach the orch.
+func everyRequest() map[RoleRequest]bool {
 	all := make(map[RoleRequest]bool, len(RoleRequests()))
 	for _, request := range RoleRequests() {
 		all[request] = true
@@ -143,9 +148,16 @@ func RenderRoleFile(p Paths) error {
 			return fmt.Errorf("orch: remove the stale role file %s: %w", name, err)
 		}
 	}
-	values := map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>")}
-	requests := requestsOf(p)
-	values[requestUnpointedMarker] = ""
+	_, err := writeFilled(roleName, orchrole.Role, p.RolePath, roleValues(requestsOf(p)))
+	return err
+}
+
+// roleValues returns the values the role renders with.
+// The decision-note title marker holds the title form for the placeholder slug "<slug>".
+// Each request mail's condition is set when requests reports the mail as able to reach the orch.
+// The unpointed condition is set while any request cannot.
+func roleValues(requests map[RoleRequest]bool) map[string]string {
+	values := map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>"), requestUnpointedMarker: ""}
 	for _, request := range RoleRequests() {
 		values[string(request)] = ""
 		if requests[request] {
@@ -154,8 +166,57 @@ func RenderRoleFile(p Paths) error {
 			values[requestUnpointedMarker] = "on"
 		}
 	}
-	_, err := writeFilled(roleName, orchrole.Role, p.RolePath, values)
-	return err
+	return values
+}
+
+// SideFile is one on-demand file the role lists, with the event the role names for reading it.
+type SideFile struct {
+	Name  string
+	Event string
+}
+
+// HubRole returns the orch role's text as it renders for an orch that every request mail can reach.
+// Its leading comment is dropped, and it serves a reader of the whole hub rather than one orch's session.
+// One orch's own copy points to a request mail's on-demand file only while that mail can reach it.
+// It also returns the on-demand files the role lists, in the role's order.
+// Each comes with the event that sends the orch to it.
+func HubRole() (role string, sideFiles []SideFile, err error) {
+	role, err = fill(roleName, orchrole.Role, roleValues(everyRequest()), nil, false)
+	if err != nil {
+		return "", nil, err
+	}
+	return role, listedSideFiles(role), nil
+}
+
+// sideFileBulletPrefix opens a role line that lists an on-demand file by name.
+const sideFileBulletPrefix = "- `"
+
+// listedSideFiles returns the on-demand files the rendered role lists, in the role's order.
+// A file is listed by a bullet that opens with its name in a code span and a colon;
+// the bullet's text after the colon, its indented continuation lines joined, is the file's event.
+// A bullet naming a file that is no on-demand file is passed over.
+func listedSideFiles(role string) []SideFile {
+	var files []SideFile
+	continuing := false
+	for line := range strings.Lines(role) {
+		line = strings.TrimRight(line, "\r\n")
+		if continuing && strings.HasPrefix(line, "  ") && strings.TrimSpace(line) != "" {
+			files[len(files)-1].Event += " " + strings.TrimSpace(line)
+			continue
+		}
+		continuing = false
+		rest, isBullet := strings.CutPrefix(line, sideFileBulletPrefix)
+		if !isBullet {
+			continue
+		}
+		name, event, named := strings.Cut(rest, "`:")
+		if _, onDemand := orchrole.OnDemand[name]; !named || !onDemand {
+			continue
+		}
+		files = append(files, SideFile{Name: name, Event: strings.TrimSpace(event)})
+		continuing = true
+	}
+	return files
 }
 
 // roleFilesChangedSince reports whether the role at path or any on-demand file beside it was modified after since.

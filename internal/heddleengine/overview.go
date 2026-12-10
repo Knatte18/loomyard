@@ -87,16 +87,21 @@ func RenderOverview(boltDir string) (bool, error) {
 		return false, err
 	}
 	layers.addDerived(configengine.Dirs{Board: boltDir})
-	text := overviewText(layers)
-	current, err := os.ReadFile(filepath.Join(boltDir, OverviewFileName))
+	return writeChanged(boltDir, OverviewFileName, overviewText(layers))
+}
+
+// writeChanged writes text to the file name in dir unless the file already holds it, and reports whether it wrote.
+// The write is atomic, so a reader never sees a partial file.
+func writeChanged(dir, name, text string) (bool, error) {
+	current, err := os.ReadFile(filepath.Join(dir, name))
 	switch {
 	case err == nil && string(current) == text:
 		return false, nil
 	case err != nil && !errors.Is(err, os.ErrNotExist):
-		return false, fmt.Errorf("read %s: %w", OverviewFileName, err)
+		return false, fmt.Errorf("read %s: %w", name, err)
 	}
-	if err := fsx.AtomicWrite(boltDir, OverviewFileName, text); err != nil {
-		return false, fmt.Errorf("write %s: %w", OverviewFileName, err)
+	if err := fsx.AtomicWrite(dir, name, text); err != nil {
+		return false, fmt.Errorf("write %s: %w", name, err)
 	}
 	return true, nil
 }

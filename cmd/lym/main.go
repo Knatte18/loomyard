@@ -357,8 +357,10 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				fabricengine.InstallPairFolderNamer(boardengine.WorkspaceFolderNames)
 				// Each workspace file is built by the IDE module, with one beam start task, which the alt+shift+0 key runs.
 				fabricengine.SetWorkspaceBuilder(&ideengine.Workspace)
+				// ORCH.md, which heddle renders beside HEDDLE.md, shows the orch role the orch module renders.
+				heddleengine.InstallOrchRoleReader(orchRoleReader)
 				// A records replay merges heddle.json by entry through heddle's Bolt replayer.
-				// That replayer also claims HEDDLE.md and renders it afresh after each replay.
+				// That replayer also claims HEDDLE.md and ORCH.md and renders them afresh after each replay.
 				fabricengine.RegisterBoltReplayer(heddleengine.Replayer{})
 				// Every Claude session launched in a hub appends the passages heddle stores for its engine and role, an orch session's orch-prompt ones included.
 				shuttleengine.InstallPassageReader(heddlePassageReader(heddleRenderer))

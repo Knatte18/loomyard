@@ -76,9 +76,10 @@ func TestReplayer(t *testing.T) {
 	t.Run("NameAndClaims", func(t *testing.T) {
 		t.Parallel()
 		r := Replayer{}
-		if r.Name() != "heddle" || !r.Claims("heddle.json") || !r.Claims("HEDDLE.md") ||
-			r.Claims("board.json") || r.Claims("sub/heddle.json") || r.Claims("sub/HEDDLE.md") || r.Claims(OverrideFileName) {
-			t.Error("Replayer must be named heddle and claim exactly heddle.json and HEDDLE.md at the root, leaving the override file unclaimed")
+		if r.Name() != "heddle" || !r.Claims("heddle.json") || !r.Claims("HEDDLE.md") || !r.Claims(OrchPromptFileName) ||
+			r.Claims("board.json") || r.Claims("sub/heddle.json") || r.Claims("sub/HEDDLE.md") || r.Claims("sub/"+OrchPromptFileName) ||
+			r.Claims(OverrideFileName) {
+			t.Error("Replayer must be named heddle and claim exactly heddle.json, HEDDLE.md and ORCH.md at the root, leaving the override file unclaimed")
 		}
 		if _, isLedger := any(r).(fabricengine.RunLedger); isLedger {
 			t.Error("Replayer is a run ledger")

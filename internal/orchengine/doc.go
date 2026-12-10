@@ -49,6 +49,8 @@
 // The render is the same at every autonomy level: the role carries no level text,
 // and the autonomy module's mail to the orch carries the instruction a level asks for.
 // RenderRoleFile deletes a copy of an on-demand file an earlier release rendered and this one no longer does.
+// HubRole renders the role for a reader of the whole hub, and it points to every request mail's on-demand file.
+// It also lists the on-demand files the role names, each with the event that sends the orch to it.
 // The role file carries no command list and no repository rules:
 // it sends the session to `lym help index`.
 // A repository's orch rules reach the session through heddle's `orch-prompt` target.

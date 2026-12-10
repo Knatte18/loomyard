@@ -347,10 +347,10 @@ func (c *heddleCLI) removeCmd() *cobra.Command {
 		Short:       "remove an entry",
 		Annotations: operatorAnnotation,
 		Long: `Removes the repository entry with the given slug, saves the store under the
-Bolt write lock with HEDDLE.md rendered beside it, renders every file target
+Bolt write lock with HEDDLE.md and ORCH.md rendered beside it, renders every file target
 into every live worktree of the hub and prints the worktrees rendered and
-failed and render_warnings, and lets the board's detached Bolt sync commit and push the store and
-HEDDLE.md. --no-render skips the render into the worktrees.
+failed and render_warnings, and lets the board's detached Bolt sync commit and push the store,
+HEDDLE.md and ORCH.md. --no-render skips the render into the worktrees.
 A slug lym ships is refused unless the repository holds an entry under it.
 With --layer operator it removes your own entry from the operator's file
 instead, which no sync commits. With --layer lym it removes the hub's override of
@@ -484,7 +484,8 @@ Example:
 }
 
 // storeFile is a file a write changes: its name, how it is loaded and saved, and the lock it is written under.
-// A file in the Bolt checkout has no lockPath: it is written under the Bolt write lock with HEDDLE.md rendered beside it,
+// A file in the Bolt checkout has no lockPath.
+// It is written under the Bolt write lock with HEDDLE.md and ORCH.md rendered beside it,
 // and the board's sync commits it after the write.
 // The operator layer's file lies outside every checkout and is written under the lock at lockPath alone.
 type storeFile struct {
@@ -662,7 +663,8 @@ func (c *heddleCLI) renderInto(location *lymcwd.Location) (heddleengine.Report, 
 }
 
 // saveLocked loads file, applies change and saves it under the file's lock.
-// A file in the Bolt checkout is written under the Bolt write lock, which also covers the overview it renders.
+// A file in the Bolt checkout is written under the Bolt write lock.
+// The lock also covers the overview and the orch prompt file it renders.
 func (c *heddleCLI) saveLocked(file storeFile, change func(*heddleengine.Store) error) error {
 	if !file.inBolt() {
 		return saveOutsideBolt(file, c.writeLockWait(), change)
@@ -685,6 +687,9 @@ func (c *heddleCLI) saveLocked(file storeFile, change func(*heddleengine.Store) 
 	}
 	if _, err := heddleengine.RenderOverview(c.boltDir); err != nil {
 		return fmt.Errorf("heddle: %s is saved but %s was not rendered: %w; way forward: run the verb again once the cause is fixed", file.name, heddleengine.OverviewFileName, err)
+	}
+	if _, err := heddleengine.RenderOrchPrompt(c.boltDir); err != nil {
+		return fmt.Errorf("heddle: %s is saved but %s was not rendered: %w; way forward: run the verb again once the cause is fixed", file.name, heddleengine.OrchPromptFileName, err)
 	}
 	return nil
 }
