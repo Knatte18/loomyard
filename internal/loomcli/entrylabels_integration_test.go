@@ -35,13 +35,11 @@ func TestEntryLabels_ReadsTheRunsBoardEntryAtEachCall(t *testing.T) {
 		t.Fatalf("entryLabels()() with no board entry = %v, %v; want nil labels and no error", got, err)
 	}
 
-	for _, want := range [][]string{{"bug"}, {"enhancement"}} {
-		if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Fix it", "kind": "task", "labels": want}); err != nil {
-			t.Fatalf("UpsertTask(%v) error = %v; want nil", want, err)
-		}
-		got, err := labels()
-		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("entryLabels()() = %v, %v; want %v and no error, read from the board at this call", got, err, want)
-		}
+	want := []string{"bug"}
+	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Fix it", "kind": "task", "labels": want}); err != nil {
+		t.Fatalf("UpsertTask(%v) error = %v; want nil", want, err)
+	}
+	if got, err := labels(); err != nil || !slices.Equal(got, want) {
+		t.Errorf("entryLabels()() = %v, %v; want %v and no error, read from the board at this call", got, err, want)
 	}
 }

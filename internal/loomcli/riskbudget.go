@@ -6,12 +6,12 @@ package loomcli
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
@@ -68,8 +68,8 @@ func withRiskBudget(location *lymcwd.Location, recipe string, gate gateslot.Conf
 		return cfg, "", err
 	}
 	key := gateslot.RiskProfileKeyName(level)
-	if _, known := profiles.ByName[name]; !known {
-		return cfg, "", fmt.Errorf("config key %q names unknown run profile %q (known: %s); way forward: name a known profile in it, or set it to \"\", with \"lym config gate\" from the hub's prime worktree", key, name, strings.Join(profiles.Names(), ", "))
+	if err := loomcore.UnknownRiskProfile(key, name, profiles.Names()); err != nil {
+		return cfg, "", err
 	}
 	settings, held, err := profiles.Block(name, recipe)
 	if err != nil {
@@ -87,18 +87,17 @@ func withRiskBudget(location *lymcwd.Location, recipe string, gate gateslot.Conf
 	if err != nil {
 		return cfg, "", invalid(err)
 	}
-	if caps := layered.Caps(loomengine.PerchCode); caps.Hard < caps.Soft {
-		return cfg, "", fmt.Errorf("config key %s: leaves the Code-Review hard cap %d below its budget %d; way forward: set both caps in that block with \"lym config profiles\" from the hub's prime worktree, then re-run the verb", block, caps.Hard, caps.Soft)
+	caps := layered.Caps(loomengine.PerchCode)
+	if err := loomcore.RiskCapsRefusal(block, caps.Soft, caps.Hard); err != nil {
+		return cfg, "", err
 	}
 	// Laid over an empty config, the block shows the hard cap it sets itself.
 	own, err := loomengine.ApplyCodeProfile(dirs, loomengine.Config{}, settings)
 	if err != nil {
 		return cfg, "", invalid(err)
 	}
-	if own.Code.HardMaxBounces > 0 {
-		hardKey := loomengine.FullKeyName(reviewbudget.HardKey(string(loomengine.PerchCode)))
-		hardCapRaise = fmt.Sprintf(`run "lym config profiles --set %s.%s.%s=<n>" from the hub's prime worktree, since the run profile %s names sets the cap`, name, recipe, hardKey, key)
-	}
+	hardKey := loomengine.FullKeyName(reviewbudget.HardKey(string(loomengine.PerchCode)))
+	hardCapRaise = loomcore.RiskHardCapRaise(name, recipe, hardKey, key, own.Code.HardMaxBounces)
 	logger.Info("loom: the run takes the Code-Review settings of its risk level's run profile", "risk", level, "profile", name, "recipe", recipe)
 	return layered, hardCapRaise, nil
 }

@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/darnengine"
@@ -21,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -127,14 +127,17 @@ func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) 
 			return "", false, err
 		}
 		targets, scoped := darnengine.TreeScopedTargets(darnengine.Config{TreeScope: treeScope}, paths)
-		if !scoped || len(targets) == 0 {
-			return "", scoped, nil
+		switch loomcore.ClassifyTreeScope(scoped, targets) {
+		case loomcore.TreeScopeOff:
+			return "", false, nil
+		case loomcore.TreeScopeNothing:
+			return "", true, nil
 		}
 		keyCall, err := call(gateKey)
 		if err != nil {
 			return "", false, err
 		}
-		return keyCall + " " + strings.Join(targets, " "), true, nil
+		return loomcore.TreeScopedCommand(keyCall, targets), true, nil
 	}
 }
 

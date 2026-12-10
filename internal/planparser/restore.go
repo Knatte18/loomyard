@@ -66,12 +66,18 @@ func RestoreRenumber(ops RenumberIO, planDir, journalPath string) (*RestoreResul
 	return &RestoreResult{Removed: journal.Created, Restored: restored}, nil
 }
 
+// IsTopLevelPlanFile reports whether name is the overview or a card file.
+// name is the base name of a file at a plan directory's top level.
+func IsTopLevelPlanFile(name string) bool {
+	return name == overviewFileName || journalCardFileRe.MatchString(name)
+}
+
 // journalNameOK reports whether name is the overview or a card file name, a base name with no path separator.
 func journalNameOK(name string) bool {
 	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
 		return false
 	}
-	return name == overviewFileName || journalCardFileRe.MatchString(name)
+	return IsTopLevelPlanFile(name)
 }
 
 // readRenumberJournal reads and decodes the journal at journalPath.

@@ -740,6 +740,7 @@ func TestRestoreRenumber(t *testing.T) {
 		{name: "name inside a prior generation", betaSlug: "beta", journal: outside("round-1/prior-generation/01-a.md"), want: planparser.ErrRenumberJournalInvalid},
 		{name: "name with a backslash", betaSlug: "beta", journal: outside(`a\\b.md`), want: planparser.ErrRenumberJournalInvalid},
 		{name: "name that is neither overview nor card file", betaSlug: "beta", journal: outside("notes.md"), want: planparser.ErrRenumberJournalInvalid},
+		{name: "card file name with a space", betaSlug: "beta", journal: outside("01 spaced.md"), want: planparser.ErrRenumberJournalInvalid},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

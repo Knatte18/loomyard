@@ -81,19 +81,6 @@ func TestWithRiskBudget_FollowsTheTaskChange(t *testing.T) {
 
 	wantRiskBudget(t, "a standalone run, which records no parent branch", hubLocation(t, "pair", "."), shedrun.RecipeDarn, 2, 3)
 
-	unknown := riskTestGate
-	unknown.Risk.HighProfile = "nosuch"
-	if _, _, err := withRiskBudget(location, shedrun.RecipeDarn, unknown, layeredCodeBudget()); err == nil || !strings.Contains(err.Error(), "gate.risk.high_profile") || !strings.Contains(err.Error(), "lym config gate") {
-		t.Errorf("withRiskBudget() with an unknown high-risk profile error = %v; want one naming gate.risk.high_profile and lym config gate", err)
-	}
-
-	writeConfigFile(t, configengine.ConfigFile(hub.BoardDir(), "profiles"), "odd:\n  darn:\n    loom: {code: {max_bounces: 5}}\n")
-	odd := riskTestGate
-	odd.Risk.HighProfile = "odd"
-	if _, _, err := withRiskBudget(location, shedrun.RecipeDarn, odd, layeredCodeBudget()); err == nil || !strings.Contains(err.Error(), "profiles.odd.darn") || !strings.Contains(err.Error(), "hard cap 3 below its budget 5") {
-		t.Errorf("withRiskBudget() with a block leaving the hard cap below the budget error = %v; want one naming profiles.odd.darn and both caps", err)
-	}
-
 	writeConfigFile(t, configengine.ConfigFile(hub.BoardDir(), "profiles"), "bad:\n  darn:\n    loom: {code: {max_bounces: -1}}\n")
 	bad := riskTestGate
 	bad.Risk.HighProfile = "bad"

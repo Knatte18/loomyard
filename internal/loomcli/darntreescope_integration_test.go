@@ -134,13 +134,6 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 	seam := locate(t, slug)
 	deps := landing(t, slug)
 
-	if !t.Run("a pair with no commit of its own is tree-scoped over no targets and runs nothing", func(t *testing.T) {
-		assertAnswer(t, seam, "", true)
-		assertLanding(t, deps, "")
-	}) {
-		return
-	}
-
 	if !t.Run("a docs-only diff under a tree with an empty target is tree-scoped and runs nothing", func(t *testing.T) {
 		gitkit.CommitFile(t, worktree, "docs/ä.md", "docs\n", "docs change")
 		assertAnswer(t, seam, "", true)

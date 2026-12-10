@@ -57,6 +57,10 @@ type runFake struct {
 	parent runpusher.ParentDeps
 	// doneRuns records each run the done write marked.
 	doneRuns []string
+	// tipPushes records each tip the parent step pushed.
+	tipPushes []string
+	// refusals records each reason the parent step recorded for a held-back push.
+	refusals []string
 	// key is the ledger key of the target, the records key when empty.
 	key pushledger.Key
 	// onWait runs at every wait before the clock advances, and lets a row cancel the context or mark the entry.
@@ -493,6 +497,31 @@ func TestRun(t *testing.T) {
 			check: func(t *testing.T, f *runFake) {
 				if !reflect.DeepEqual(f.doneRuns, []string{"member"}) {
 					t.Errorf("runs marked done = %q; want member alone", f.doneRuns)
+				}
+			},
+		},
+		{
+			name: "AParentOwnedElsewhereIsPushedNeitherByTipNorByBranch", pair: true, wantGuardCalls: 1, wantLocks: 1,
+			wantDeclined: "its parent push is refused while another machine owns the parent or a carried run",
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.seed(t, pushledger.Entry{Landings: []pushledger.Landing{{Run: "member", Tip: "abc", ParentBranch: "wt", At: f.now}}})
+				f.parent = runpusher.ParentDeps{
+					PushTip:              func(tip string) error { f.tipPushes = append(f.tipPushes, tip); return nil },
+					Fetch:                func() error { return nil },
+					LandingCommits:       func() (map[string]string, error) { return nil, nil },
+					OriginHolds:          func(string) (bool, error) { return false, nil },
+					WorkUnderOtherCommit: func(string) (bool, error) { return false, nil },
+					Carries:              func(string, string) (bool, error) { return true, nil },
+					ParentOwner:          func() (string, error) { return "elsewhere", nil },
+					RunOwner:             func(string) (string, string, error) { return "", "", nil },
+					RecordRefusal:        func(reason, _ string) error { f.refusals = append(f.refusals, reason); return nil },
+				}
+			},
+			check: func(t *testing.T, f *runFake) {
+				want := []string{`the parent is owned by machine "elsewhere"`}
+				if len(f.tipPushes) != 0 || !reflect.DeepEqual(f.refusals, want) {
+					t.Errorf("tips pushed = %q, refusals = %q; want no tip pushed and %q", f.tipPushes, f.refusals, want)
 				}
 			},
 		},

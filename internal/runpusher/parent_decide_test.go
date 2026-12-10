@@ -112,26 +112,100 @@ func TestDecideParentPush(t *testing.T) {
 	}
 }
 
-func TestParentOwnedRefusalNamesTheAdoptOfItsSubject(t *testing.T) {
+func TestHoldWholeParentPush(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	unrecorded := []blocker{{commit: "tip-gap", reason: "gap reason", wayForward: "gap way"}}
+	const ownedReason = `the parent is owned by machine "elsewhere"`
+	const adoptRoot = "run `lym adopt root` on this machine, then run " + decideStep
 	tests := []struct {
-		name   string
-		target Target
-		want   string
+		name        string
+		target      Target
+		parentOwner string
+		anyLanding  bool
+		wantStop    bool
+		wantReasons []string
+		wantWays    []string
 	}{
-		{"TheLandingTargetAdoptsTheRoot", Target{Kind: KindLanding}, "run `lym adopt root` on this machine, then run " + decideStep},
-		{"ABeamPairAdoptsItsSlug", Target{Slug: "beam", Pair: true}, "run `lym adopt beam` on this machine, then run " + decideStep},
+		{
+			name:        "APrimeOwnedElsewhereHoldsEveryLandingAndAdoptsTheRoot",
+			target:      Target{Kind: KindLanding},
+			parentOwner: "elsewhere",
+			anyLanding:  true,
+			wantStop:    true,
+			wantReasons: []string{ownedReason},
+			wantWays:    []string{adoptRoot},
+		},
+		{
+			name:        "ABeamPairOwnedElsewhereHoldsEveryLandingAndAdoptsItsSlug",
+			target:      Target{Slug: "beam", Pair: true},
+			parentOwner: "elsewhere",
+			anyLanding:  true,
+			wantStop:    true,
+			wantReasons: []string{ownedReason},
+			wantWays:    []string{"run `lym adopt beam` on this machine, then run " + decideStep},
+		},
+		{
+			name:        "AParentOwnedElsewhereWithNoLandingRecordsTheOwnerAlone",
+			target:      Target{Kind: KindLanding},
+			parentOwner: "elsewhere",
+			wantStop:    true,
+			wantReasons: []string{ownedReason},
+			wantWays:    []string{adoptRoot},
+		},
+		{
+			name:        "WithNoLandingTheUnrecordedCommitsHoldThePush",
+			target:      Target{Kind: KindLanding},
+			wantStop:    true,
+			wantReasons: []string{"gap reason"},
+			wantWays:    []string{"gap way"},
+		},
+		{
+			name:       "AStandingLandingOfAParentOwnedHereIsLeftToBeJudged",
+			target:     Target{Kind: KindLanding},
+			anyLanding: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reason, wayForward := parentOwnedRefusal(tt.target, "elsewhere", decideStep)
+			held, stop := holdWholeParentPush(tt.target, tt.parentOwner, decideStep, tt.anyLanding, unrecorded)
 
-			if reason != `the parent is owned by machine "elsewhere"` || wayForward != tt.want {
-				t.Errorf("parentOwnedRefusal() = %q, %q; want the owner named and %q", reason, wayForward, tt.want)
+			if stop != tt.wantStop {
+				t.Errorf("holdWholeParentPush() stop = %v; want %v", stop, tt.wantStop)
+			}
+			if !slices.Equal(held.reasons, tt.wantReasons) || !slices.Equal(held.waysForward, tt.wantWays) {
+				t.Errorf("holdWholeParentPush() held = %q, %q; want %q, %q", held.reasons, held.waysForward, tt.wantReasons, tt.wantWays)
+			}
+		})
+	}
+}
+
+func TestLandingAccounted(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	entry := pushledger.Entry{
+		Landings: []pushledger.Landing{{Run: "standing", Tip: "tip-standing"}},
+		Dropped:  map[string]string{"dropped": "tip-dropped"},
+	}
+	tests := []struct {
+		name string
+		run  string
+		want bool
+	}{
+		{"ARecordedRunIsAccountedFor", "standing", true},
+		{"ADroppedRunIsAccountedFor", "dropped", true},
+		{"ARunNeitherRecordedNorDroppedIsNot", "lost", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := landingAccounted(entry, tt.run); got != tt.want {
+				t.Errorf("landingAccounted(%q) = %v; want %v", tt.run, got, tt.want)
 			}
 		})
 	}

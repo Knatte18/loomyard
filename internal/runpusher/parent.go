@@ -185,8 +185,7 @@ func prepareParent(t Target, deps Deps) error {
 		return err
 	}
 	for _, run := range slices.Sorted(maps.Keys(commits)) {
-		recorded := slices.ContainsFunc(entry.Landings, func(landing pushledger.Landing) bool { return landing.Run == run })
-		if recorded || entry.Dropped[run] != "" {
+		if landingAccounted(entry, run) {
 			continue
 		}
 		done, err := p.RunDone(run)
@@ -217,6 +216,13 @@ func prepareParent(t Target, deps Deps) error {
 		}
 	}
 	return nil
+}
+
+// landingAccounted reports whether entry already accounts for the landing commit of run.
+// A standing landing and a dropped one each account for it.
+func landingAccounted(entry pushledger.Entry, run string) bool {
+	recorded := slices.ContainsFunc(entry.Landings, func(landing pushledger.Landing) bool { return landing.Run == run })
+	return recorded || entry.Dropped[run] != ""
 }
 
 // refreshTips re-reads each landing's tip after a rebase of the parent.
@@ -474,8 +480,7 @@ func unrecordedBlockers(deps Deps, entry pushledger.Entry) ([]blocker, error) {
 	}
 	var blockers []blocker
 	for _, run := range slices.Sorted(maps.Keys(commits)) {
-		recorded := slices.ContainsFunc(entry.Landings, func(landing pushledger.Landing) bool { return landing.Run == run })
-		if recorded || entry.Dropped[run] != "" {
+		if landingAccounted(entry, run) {
 			continue
 		}
 		done, err := p.RunDone(run)
@@ -531,16 +536,8 @@ func pushParent(t Target, deps Deps) (held refusal, pushed bool, err error) {
 		}
 		owners[landing.Run] = [2]string{owner, subject}
 	}
-	if parentOwner != "" {
-		reason, wayForward := parentOwnedRefusal(t, parentOwner, p.PushStep)
-		held.add(reason, wayForward)
-		return held, false, nil
-	}
-	if len(landings) == 0 {
-		for _, b := range blockers {
-			held.add(b.reason, b.wayForward)
-		}
-		return held, false, nil
+	if whole, stop := holdWholeParentPush(t, parentOwner, p.PushStep, len(landings) > 0, blockers); stop {
+		return whole, false, nil
 	}
 
 	for _, landing := range landings {
@@ -630,6 +627,23 @@ func decideParentPush(kind TargetKind, pushStep string, candidates []pushCandida
 		tip = ""
 	}
 	return held, tip
+}
+
+// holdWholeParentPush reports whether the parent push stops before any landing is judged, and what holds it back.
+// A parent another machine owns, parentOwner not empty, stops it with that refusal alone.
+// With no landing standing, it stops with the refusals of blockers.
+func holdWholeParentPush(t Target, parentOwner, pushStep string, anyLanding bool, blockers []blocker) (held refusal, stop bool) {
+	if parentOwner != "" {
+		held.add(parentOwnedRefusal(t, parentOwner, pushStep))
+		return held, true
+	}
+	if anyLanding {
+		return held, false
+	}
+	for _, b := range blockers {
+		held.add(b.reason, b.wayForward)
+	}
+	return held, true
 }
 
 // parentOwnedRefusal returns the refusal of a parent push whose parent another machine owns.

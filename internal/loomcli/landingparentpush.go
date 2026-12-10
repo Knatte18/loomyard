@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -43,8 +42,9 @@ func parentPushState(l *lymcwd.Location) func() (landingshed.ParentPush, error) 
 		if err != nil {
 			return landingshed.ParentPush{}, err
 		}
-		state := landingshed.ParentPush{Owed: len(tips) > 0}
-		if parent.Pair {
+		read := runpusher.DecideParentPushRead(parent, tips)
+		state := landingshed.ParentPush{Owed: read.Owed}
+		if read.AnyRefusal {
 			state.Refused, err = fabricengine.RefusedPushStands(parent.Location)
 		} else {
 			state.Refused, err = runpusher.TargetRefused(parent)
@@ -76,12 +76,9 @@ func parentFailedPushWayForward(parent runpusher.Target, owed bool) (string, err
 	if err != nil {
 		return "", err
 	}
-	for _, record := range records {
-		named := record.Repo == fabriclayout.RepoCode && record.Branch == codeBranch ||
-			record.Repo == fabriclayout.RepoRecords && record.Branch == recordsBranch
-		if named && fabricengine.IsPushOwed(&fabricengine.PushFailedError{Record: record}) == owed {
-			return fabricengine.FailedPushWayForward(record), nil
-		}
+	record, found := runpusher.StandingFailedPush(records, codeBranch, recordsBranch, owed)
+	if !found {
+		return "", nil
 	}
-	return "", nil
+	return fabricengine.FailedPushWayForward(record), nil
 }

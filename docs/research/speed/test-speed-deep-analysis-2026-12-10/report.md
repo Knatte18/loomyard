@@ -20,6 +20,13 @@ outcome: >-
   a traced tier1 call started 16,063 git processes, down from 32,424; the queue tests' share fell from 21,546 to 3,543,
   and their four templates add about 1,940 to the builds outside any test.
   Each flow ran 2.3 to 3.4 s alone, and the package took 14.7 s at tier1 in one call at a load of 11.4.
+  The parent push flow became four parallel flows over copies of the four-pair template,
+  its owed-tip and failed-push record rules became pure functions with tier0 rows in `internal/runpusher`,
+  and four rules of the `lym loom` verbs, three of them held only by hub tests,
+  became pure functions in `internal/loomcore` (rank 3 and rank 5 in part, `ts-loomcli-parent-push`):
+  a traced tier1 call started 15,587 git processes, down from the 16,063 measured at `314b09edf`,
+  whose Go code the change's base shares.
+  The four flows read 2.4 to 4.6 s and the local landing flow 5.2 s in one tier1 call of 10.6 s at a load of 8.5 on 12 cores.
   The rest of rank 4 and rank 6 are open.
 ```
 

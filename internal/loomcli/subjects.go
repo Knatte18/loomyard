@@ -14,8 +14,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -24,10 +22,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -35,12 +35,6 @@ import (
 // harnessOwnFiles are the worktree-relative files the harness itself writes into a task worktree.
 // A code subject leaves each out of the task's patch while it is untracked.
 var harnessOwnFiles = []string{".scratch_task.json"}
-
-// planOverviewFile is the plan directory's overview file, whose identity text leaves Approve's flag out.
-const planOverviewFile = "00-overview.md"
-
-// planCardFilePattern matches a plan directory's top-level card file.
-var planCardFilePattern = regexp.MustCompile(`^\d+-\S+\.md$`)
 
 // documentSubject returns the identity of the artifacts paths name, in order.
 // The decision record is hashed through its identity text,
@@ -52,18 +46,20 @@ var planCardFilePattern = regexp.MustCompile(`^\d+-\S+\.md$`)
 // An absent path hashes as absent, so creating it changes the subject.
 // When it returns no error, it always reports found and leaves Base empty.
 func documentSubject(location *lymcwd.Location, paths []string) (shedadapters.Subject, bool, error) {
-	decisionRecord := filepath.Clean(loomengine.DiscussionDecisionRecord(location))
+	decisionRecord := loomengine.DiscussionDecisionRecord(location)
 	digest := sha256.New()
 	for _, path := range paths {
 		info, err := os.Stat(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			writeSubjectPart(digest, path, "absent", nil)
-			continue
-		}
-		if err != nil {
+		exists := !errors.Is(err, fs.ErrNotExist)
+		if exists && err != nil {
 			return shedadapters.Subject{}, false, fmt.Errorf("loom: read review artifact %s: %w", path, err)
 		}
-		if info.IsDir() {
+		kind := loomcore.ClassifySubjectPath(path, decisionRecord, exists, exists && info.IsDir())
+		switch kind {
+		case loomcore.SubjectPathAbsent:
+			writeSubjectPart(digest, path, "absent", nil)
+			continue
+		case loomcore.SubjectPathPlan:
 			if err := hashPlanDirectory(digest, path); err != nil {
 				return shedadapters.Subject{}, false, err
 			}
@@ -73,7 +69,7 @@ func documentSubject(location *lymcwd.Location, paths []string) (shedadapters.Su
 		if err != nil {
 			return shedadapters.Subject{}, false, fmt.Errorf("loom: read review artifact %s: %w", path, err)
 		}
-		if filepath.Clean(path) == decisionRecord {
+		if kind == loomcore.SubjectPathDecisionRecord {
 			content = discussionparser.IdentityText(content)
 		}
 		writeSubjectPart(digest, path, "file", content)
@@ -90,20 +86,16 @@ func hashPlanDirectory(digest hash.Hash, dir string) error {
 	}
 	var names []string
 	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		if name := entry.Name(); name == planOverviewFile || planCardFilePattern.MatchString(name) {
-			names = append(names, name)
+		if !entry.IsDir() {
+			names = append(names, entry.Name())
 		}
 	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range loomcore.PlanSubjectFiles(names, planparser.IsTopLevelPlanFile) {
 		content, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return fmt.Errorf("loom: read review artifact %s: %w", filepath.Join(dir, name), err)
 		}
-		if name == planOverviewFile {
+		if name == runplan.PlanOverviewFile {
 			content = planparser.IdentityText(content)
 		}
 		writeSubjectPart(digest, filepath.Join(dir, name), "file", content)

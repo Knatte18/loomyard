@@ -43,6 +43,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -1090,7 +1091,7 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 		if err != nil {
 			return refuse("read the entry's labels: %s; %s", err, decisionWayRetry)
 		}
-		if slices.Contains(labels, gateslot.BugLabel) {
+		if loomcore.RedFirstLiftPassesClosedScope(labels, gateslot.BugLabel) {
 			scopeRefusal = ""
 		}
 	}
@@ -1102,7 +1103,6 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	if due, _ := boardCopyDue(deps, currentRow); due {
 		wayCommit += `, then "lym loom decision store" once "lym fabric commit" has landed the record`
 	}
-
 	hasPlan, err := deps.hasPlan()
 	if err != nil {
 		return refuse("read the run's recipe: %s; %s", err, decisionWayRetry)

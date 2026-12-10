@@ -99,4 +99,6 @@
 // It pushes the newest tip nothing holds back, and never a commit the parent no longer holds.
 // Nothing moves while another machine owns the parent or a carried run: the push is refused and recorded.
 // A parent target TargetRefused reads as refused starts no pusher; SettleRefused settles it once its way forward ran.
+// DecideParentPushRead and StandingFailedPush decide how a landing reads its parent's push from facts already read:
+// whether a landing tip is still owed, which refusal read answers, and which failed-push record stands for the parent.
 package runpusher
