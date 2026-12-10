@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +165,31 @@ func (r *Repo) StageAndCommit(msg string, files []string) (sha string, committed
 		return "", false, err
 	}
 	return sha, true, nil
+}
+
+// NewPathsIn returns, sorted, every path under pathspec that staging and committing it would add as a new file:
+// an untracked file git does not ignore, and a path already staged as added.
+// Paths are relative to the checkout root, and a pathspec that matches nothing yields none.
+func (r *Repo) NewPathsIn(pathspec []string) ([]string, error) {
+	if len(pathspec) == 0 {
+		return nil, nil
+	}
+	untracked, err := r.runChecked(append([]string{"ls-files", "--others", "--exclude-standard", "-z", "--"}, pathspec...)...)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: git ls-files --others: %w", err)
+	}
+	staged, err := r.runChecked(append([]string{"diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z", "--"}, pathspec...)...)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: git diff --cached --diff-filter=A: %w", err)
+	}
+	var paths []string
+	for _, p := range strings.Split(untracked+"\x00"+staged, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
 }
 
 // CommitEmpty records an empty commit whose tree is identical to its parent's.
@@ -337,6 +363,44 @@ func (r *Repo) ChangedFilesSince(sha string) ([]string, error) {
 				files = append(files, change.To.Name)
 			}
 		}
+		return files, nil
+	})
+}
+
+// AddedFilesBetween returns, sorted, the repo-relative paths head's tree holds that base's tree does not.
+// A path renamed between the two counts as added under its new name.
+// It returns ErrInvalidSHA if either SHA is invalid.
+func (r *Repo) AddedFilesBetween(base, head string) ([]string, error) {
+	if !validSHA(base) || !validSHA(head) {
+		return nil, ErrInvalidSHA
+	}
+
+	return readGoGit(r, func(repo *git.Repository) ([]string, error) {
+		baseTree, err := treeForRev(repo, base)
+		if err != nil {
+			return nil, fmt.Errorf("gitrepo: resolve tree for %s: %w", base, err)
+		}
+		headTree, err := treeForRev(repo, head)
+		if err != nil {
+			return nil, fmt.Errorf("gitrepo: resolve tree for %s: %w", head, err)
+		}
+
+		changes, err := object.DiffTree(baseTree, headTree)
+		if err != nil {
+			return nil, fmt.Errorf("gitrepo: diff trees: %w", err)
+		}
+
+		var files []string
+		for _, change := range changes {
+			action, err := change.Action()
+			if err != nil {
+				return nil, fmt.Errorf("gitrepo: classify change: %w", err)
+			}
+			if action == merkletrie.Insert {
+				files = append(files, change.To.Name)
+			}
+		}
+		slices.Sort(files)
 		return files, nil
 	})
 }

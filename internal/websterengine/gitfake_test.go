@@ -58,6 +58,8 @@ type fakeGit struct {
 	treeBlobPaths map[string][]string
 	// logs maps a registered commit to the entry CommitLog returns for it; a commit not listed has an empty subject and no departures.
 	logs map[string]websterengine.CommitLogEntry
+	// added maps a head commit to the paths AddedPaths reports it adds over any base; a head not listed adds none.
+	added map[string][]string
 	// commitLogCalls counts the CommitLog calls.
 	commitLogCalls int
 	// registered counts the SHAs minted so far.
@@ -340,6 +342,8 @@ func (g *fakeGit) CommitLog(_, base, head string) ([]websterengine.CommitLogEntr
 func (g *fakeGit) IgnoredPath(_, path string) (bool, error) { return g.ignored[path], nil }
 
 func (g *fakeGit) OtherWorktrees(string) ([]string, error) { return g.others, nil }
+
+func (g *fakeGit) AddedPaths(_, _, head string) ([]string, error) { return g.added[head], nil }
 
 func (g *fakeGit) PathDiffers(_, _, path string) (bool, error) { return g.differing[path], nil }
 

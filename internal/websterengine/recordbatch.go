@@ -5,6 +5,7 @@
 // It always advances the transcript attribution.
 // It checks that the batch report is present and parses it.
 // It cross-checks the report's head SHA against the fork's self-reported head_sha.
+// It fails a batch whose commits add a secret file.
 // It persists the distilled digest.
 // RecordBatch never touches the fabric repo.
 // The caller fabric-commits state.json and the batch report once RecordBatch returns successfully.
@@ -25,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/cardverify"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/secretpath"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -223,6 +225,9 @@ type RecordDeps struct {
 	// VerifyTimeout bounds each card verify command the policy-warning evidence re-run executes;
 	// zero means cardverify.DefaultTimeout.
 	VerifyTimeout time.Duration
+	// SecretPaths matches the secret files a batch's commits must not add;
+	// the zero Matcher holds lym's shipped patterns alone.
+	SecretPaths secretpath.Matcher
 }
 
 // RecordResult is what a successful record-batch call returns.
@@ -268,6 +273,7 @@ func archiveUnattributable(deps RecordDeps, number int, slug string, cause error
 // A correctness finding, or a policy finding whose evidence re-run fails, fails the batch.
 // Such a failure returns a *BatchFailedError naming `lym webster recover-batch`.
 // It comes with a RecordResult carrying the failed digest.
+// A batch whose commits add a secret file fails the same way, whatever its report says.
 // A NEEDS_PARENT report records the batch as waiting with its need and archives the report.
 // A call on a waiting batch refuses, naming the resume step.
 // An OK report returns *LaterTargetRemovedError once per bracket:
@@ -507,6 +513,14 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 		warnings = append(warnings, moved)
 	}
 
+	// A secret file the batch committed sits in the branch's history whatever the report says,
+	// so the batch fails before any evidence re-run or post-batch pass.
+	if bfe, err := failOnSecretPaths(deps, bs, number, slug, report.HeadSHA); err != nil {
+		return nil, err
+	} else if bfe != nil {
+		return &RecordResult{Digest: bs.Digest, Failed: true, Warnings: warnings}, bfe
+	}
+
 	// An OK report with policy findings, or a batch with earlier warnings, needs its cards' verify commands to pass:
 	// a policy warning is only safe to carry once the work is evidenced.
 	// A FAILED report takes its policy findings as warnings with no re-run.
@@ -600,6 +614,45 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 	deps.State.CurrentBatch = 0
 
 	return &RecordResult{Digest: &digest, Warnings: warnings}, nil
+}
+
+// failOnSecretPaths fails the batch when its commits add a path deps.SecretPaths matches.
+// The commits run from the batch's start commit to headSHA.
+// It returns nil and nil when they add none.
+// The way forward resets the batch to its start, which drops the commits but leaves each file on disk untracked.
+// It then deletes those files and recovers the batch.
+func failOnSecretPaths(deps RecordDeps, bs *BatchState, number int, slug, headSHA string) (*BatchFailedError, error) {
+	added, err := deps.Geom.git().AddedPaths(deps.Geom.WorktreeRoot, bs.StartSHA, headSHA)
+	if err != nil {
+		return nil, err
+	}
+	hits := deps.SecretPaths.Hits(added)
+	if len(hits) == 0 {
+		return nil, nil
+	}
+	paths := make([]string, len(hits))
+	for i, h := range hits {
+		paths[i] = h.Path
+	}
+	steps := wayForwardSteps(
+		resetVerb(ResetToBatchStart, number),
+		"delete "+strings.Join(paths, ", ")+" from the worktree",
+		fmt.Sprintf("lym webster recover-batch %02d", number),
+	)
+	return failBatch(failBatchInput{
+		State:        deps.State,
+		Batch:        bs,
+		Number:       number,
+		Slug:         slug,
+		ReportsDir:   deps.Geom.ReportsDir,
+		PaneCwd:      deps.Geom.PaneCwd,
+		WorktreeRoot: deps.Geom.WorktreeRoot,
+		Git:          deps.Geom.Git,
+		HeadSHA:      headSHA,
+		Reasons:      []string{"the batch's commits add a secret file: " + secretpath.Describe(hits)},
+		WayForward:   strings.TrimPrefix(steps, "way forward: "),
+		Now:          time.Now,
+	})
 }
 
 // failOnCorrectness fails the batch on its audit findings, naming the correctness findings' paths as suspects.
