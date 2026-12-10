@@ -36,6 +36,14 @@
       }
     },
     {
+      "slug": "lym-quotes",
+      "text": "## Quote word for word\n\n- A quote is word for word, typos included; give other wording as a paraphrase, without quotation marks.",
+      "order": 50,
+      "targets": [
+        "agents-file"
+      ]
+    },
+    {
       "slug": "lym-no-attribution",
       "text": "{\"attribution\": {\"commit\": \"\", \"pr\": \"\"}}",
       "order": 100,
@@ -73,6 +81,14 @@
       "order": 140,
       "targets": [
         "claude-settings"
+      ]
+    },
+    {
+      "slug": "lym-orch-rules",
+      "text": "## Orch rules\n\n- Keep Haiku workers under 100k context.\n- A note is planned or deleted, never left idle.\n- Name an entry by its handle, slug and what it does.\n- Name menus, settings and buttons in English.\n- \"Stuck\" or \"just fix it\" at a stop is a go-ahead: settle it with the recommended option.\n- At a review escalation over narrower tests only, accept.\n- Never run a trial or a Python program yourself.",
+      "order": 200,
+      "targets": [
+        "orch-prompt"
       ]
     }
   ]

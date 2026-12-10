@@ -106,7 +106,6 @@ func BoltFiles() []BoltFile {
 
 // render rewrites the view's file in the Bolt checkout boltDir from heddle's layers there and reports whether it changed.
 // It shows the shipped entries with any override in force and the entries derived from the Bolt checkout's agents.yaml.
-// It leaves the operator layer out, since the file is shared through the Bolt checkout and that layer is one machine's.
 // It shows each entry whatever its condition.
 func (view targetView) render(boltDir string) (bool, error) {
 	layers, err := readBoltLayers(boltDir)

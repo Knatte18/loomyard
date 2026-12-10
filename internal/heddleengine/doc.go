@@ -1,15 +1,12 @@
 // Package heddleengine holds heddle's instruction layers and renders them.
-// Three layers hold entries of instruction text, each aimed at targets of a table that is this package's code.
-// They render in this order: shipped, operator, repository.
+// Two layers hold entries of instruction text, each aimed at targets of a table that is this package's code.
+// They render in this order: shipped, repository.
 // The shipped layer is lym's own: shipped.json, embedded in the binary, read-only and changed only by a lym release.
 // Two shipped entries come from markdown files instead, so their text is edited as markdown:
 // `lym-glossary` from glossary-core.md, and `lym-board-policy` from board-policy.md.
 // glossary-core.md holds the glossary's everyday terms, which every orch prompt carries;
 // glossary.md holds the full glossary, which is read on demand and is no entry.
-// The operator layer is the operator's own heddle.json in the per-user lym config directory, outside every repository,
-// so it reaches every hub on the machine; a missing file is an empty layer.
-// The repository layer is heddle.json at the Bolt checkout's root.
-// The `lym heddle` verbs write both.
+// The repository layer is heddle.json at the Bolt checkout's root, which the `lym heddle` verbs write.
 // The file targets are the one place a per-worktree file lym seeds is declared, so a new such file is a new target.
 // heddle.json carries a format version, which a save writes and a read keeps.
 // placement-rules.md beside this file holds lym's rules for which layer and target an instruction belongs in.
@@ -57,7 +54,6 @@
 // ORCH.md shows what an orch session reads at its launch:
 // the `orch-prompt` entries, then the orch role and its side files.
 // HEDDLE.md indexes them: a section per file, listing each entry that feeds it by order, source and slug.
-// The files leave the operator layer out, since they are shared and that layer is one machine's.
 // They hold no state of their own:
 // every `lym heddle` write, Bolt replay and hub config reconcile renders them all afresh.
 // The orch role ships with the orch module, so the program installs its reader through InstallOrchRoleReader;
@@ -78,6 +74,6 @@
 // With the setting off every override is ignored.
 // The override file is not claimed by heddle's Bolt replayer, so fabric replays a commit of it as a plain cherry-pick.
 //
-// The package runs no git and is handed every path it reads or writes, bar the per-user lym config directory.
+// The package runs no git and is handed every path it reads or writes.
 // lym's appended deny notice and creel sentence stay in claudeengine; heddle adds only the passages its layers hold.
 package heddleengine

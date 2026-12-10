@@ -242,6 +242,16 @@ func TestShowAndPassagesReadTheShippedLayerFirst(t *testing.T) {
 	}
 }
 
+// shippedOrchRulesText returns the text of the shipped orch rules entry, which every orch session's passages open with.
+func shippedOrchRulesText(t *testing.T) string {
+	t.Helper()
+	entry, found := shippedStore.Get("lym-orch-rules")
+	if !found {
+		t.Fatal("the shipped layer holds no lym-orch-rules entry")
+	}
+	return entry.Text
+}
+
 // passageTexts returns the text of each passage in order.
 func passageTexts(passages []Passage) []string {
 	var texts []string
@@ -474,47 +484,6 @@ func TestRender(t *testing.T) {
 		mustRender(t, f)
 		if want := claudeFileWant("", "mine"); f.readAnchor(t, "CLAUDE.local.md") != want {
 			t.Errorf("CLAUDE.local.md = %q; want %q", f.readAnchor(t, "CLAUDE.local.md"), want)
-		}
-	})
-
-	t.Run("OperatorEntriesRenderBetweenTheShippedAndTheRepositorysUnderTheirHeading", func(t *testing.T) {
-		t.Parallel()
-		f := newRenderFixture(t, Store{Entries: []Entry{
-			entryFor("repo-file", "repository text", 1, "claude-file"),
-			entryFor("repo-prompt", "repository prompt", 1, "claude-prompt"),
-		}})
-		operatorDir := filepath.Join(t.TempDir(), "lym")
-		if err := SaveOperator(operatorDir, Store{Entries: []Entry{
-			entryFor("mine-file", "operator text", 5, "claude-file"),
-			entryFor("mine-prompt", "operator prompt", 5, "claude-prompt"),
-		}}); err != nil {
-			t.Fatal(err)
-		}
-		r := Renderer{OperatorDir: operatorDir}
-		if _, err := r.Render(f.request()); err != nil {
-			t.Fatalf("Render() = %v", err)
-		}
-		want := strings.Replace(claudeFileWant("", "repository text"), repositoryHeading, operatorHeading+"\n\noperator text\n\n"+repositoryHeading, 1)
-		if got := f.readAnchor(t, "CLAUDE.local.md"); got != want {
-			t.Errorf("CLAUDE.local.md = %q; want %q", got, want)
-		}
-		passages, err := r.Passages(f.bolt, f.anchor, "claude", "")
-		if want := []string{"operator prompt", "repository prompt"}; err != nil || !slices.Equal(passageTexts(passages), want) {
-			t.Errorf("Passages(claude) = %v, %v; want %q", passages, err, want)
-		}
-
-		if err := os.WriteFile(filepath.Join(operatorDir, FileName), []byte(`{"entries": [`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		report, err := r.Render(f.request())
-		if err != nil {
-			t.Fatalf("Render() with a malformed operator file = %v", err)
-		}
-		if got, want := f.readAnchor(t, "CLAUDE.local.md"), claudeFileWant("", "repository text"); got != want {
-			t.Errorf("CLAUDE.local.md with a malformed operator file = %q; want %q", got, want)
-		}
-		if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "operator") {
-			t.Errorf("warnings = %v; want one naming the operator's file", report.Warnings)
 		}
 	})
 
@@ -831,7 +800,8 @@ func TestRender(t *testing.T) {
 		}
 		claudeOrch, err := r.Passages(f.bolt, f.anchor, "claude", "orch")
 		glossary := strings.TrimRight(glossaryCoreText, "\n")
-		if err != nil || !slices.Equal(passageTexts(claudeOrch), []string{glossary, "prompt one", "prompt two", "shared text", "shared and orch text"}) {
+		orchRules := shippedOrchRulesText(t)
+		if err != nil || !slices.Equal(passageTexts(claudeOrch), []string{orchRules, glossary, "prompt one", "prompt two", "shared text", "shared and orch text"}) {
 			t.Errorf("Passages(claude, orch) = %v, %v; want each text once", claudeOrch, err)
 		}
 		codex, err := r.Passages(f.bolt, f.anchor, "codex", "")
@@ -852,15 +822,16 @@ func TestRender(t *testing.T) {
 		}})
 		r := Renderer{}
 		glossary := strings.TrimRight(glossaryCoreText, "\n")
+		orchRules := shippedOrchRulesText(t)
 		tests := []struct {
 			name   string
 			engine string
 			role   string
 			want   []string
 		}{
-			{"ClaudeOrch", "claude", "orch", []string{glossary, "house rule", "orch rule", "shared rule"}},
-			{"ClaudeNumberedOrch", "claude", "orch-2", []string{glossary, "house rule", "orch rule", "shared rule"}},
-			{"CodexOrch", "codex", "orch", []string{glossary, "orch rule", "shared rule"}},
+			{"ClaudeOrch", "claude", "orch", []string{orchRules, glossary, "house rule", "orch rule", "shared rule"}},
+			{"ClaudeNumberedOrch", "claude", "orch-2", []string{orchRules, glossary, "house rule", "orch rule", "shared rule"}},
+			{"CodexOrch", "codex", "orch", []string{orchRules, glossary, "orch rule", "shared rule"}},
 			{"ClaudeWriter", "claude", "writer", []string{"house rule", "shared rule"}},
 			{"ClaudeOrchLookalike", "claude", "orchard", []string{"house rule", "shared rule"}},
 			{"CodexWriter", "codex", "writer", nil},
@@ -872,8 +843,8 @@ func TestRender(t *testing.T) {
 			}
 		}
 		shown, err := r.Show(f.bolt, "orch-prompt", f.anchor)
-		if err != nil || shown != glossary+"\n\norch rule\n\nshared rule" {
-			t.Errorf("Show(orch-prompt) = %q, %v; want the core glossary then the two orch passages", shown, err)
+		if err != nil || shown != orchRules+"\n\n"+glossary+"\n\norch rule\n\nshared rule" {
+			t.Errorf("Show(orch-prompt) = %q, %v; want the shipped orch rules, the core glossary, then the two orch passages", shown, err)
 		}
 	})
 }

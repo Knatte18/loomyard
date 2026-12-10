@@ -22,7 +22,6 @@ const orchPromptIntro = "What an orch session of this hub reads at its launch, i
 	"- **Side files** — the files beside the role, each read on the event the role names. They ship with the role.\n" +
 	"\n" +
 	"The system prompt also carries the entries `" + SessionPromptsFileName + "` shows for every session of the orch's engine, and lym's own launch text.\n" +
-	"Each operator's own entries, kept outside every repository, are left out here; `lym heddle list` shows them.\n" +
 	"The role points to every request mail's side file here; one orch's own copy points to one only while that mail can reach it.\n"
 
 // OrchSideFile is one file beside the orch role, with the event the role names for reading it.
@@ -54,7 +53,6 @@ func InstallOrchRoleReader(r OrchRoleReader) (restore func()) {
 // It renders from the installed orch role and heddle's layers in boltDir.
 // With no reader installed it writes nothing and reports no change.
 // It shows the shipped entries with any override in force.
-// It leaves the operator layer out, since the file is shared through the Bolt checkout and that layer is one machine's.
 // It shows each entry whatever its condition, marked with the condition's glob.
 // It takes no lock; the caller holds the Bolt write lock.
 func RenderOrchPrompt(boltDir string) (bool, error) {
@@ -72,7 +70,7 @@ func RenderOrchPrompt(boltDir string) (bool, error) {
 // renderOrchPrompt rewrites OrchPromptFileName in boltDir from role and heddle's layers there.
 // It reports whether the file changed.
 func renderOrchPrompt(boltDir string, role OrchRole) (bool, error) {
-	layers, err := ReadLayers(boltDir, "")
+	layers, err := ReadLayers(boltDir)
 	if err != nil {
 		return false, err
 	}

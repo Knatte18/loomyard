@@ -7,8 +7,6 @@ Apply them when you add an instruction, and when you move one that sits in the w
 
 - A rule for every hub that runs lym is **shipped**: lym's own code, stencils, specs or heddle's shipped layer.
 - A rule for this repository alone is in the **repository** layer, the hub's `heddle.json`.
-- A rule for the operator alone, in every repository, is in the **operator** layer,
-  the operator's `heddle.json` in the per-user lym config directory, written with `lym heddle set --layer operator`.
 
 ## 2. Who needs it, and when, decides its carrier
 
@@ -16,8 +14,7 @@ Apply them when you add an instruction, and when you move one that sits in the w
 - Claude agents alone: `claude-file`, or `claude-prompt` for the system prompt.
   Codex agents alone: `codex-file`.
 - Claude's tool permissions and settings: `claude-settings`.
-- The orch, all the time: the orch role text under `contracts/orchrole` when shipped,
-  and the `orch-prompt` target for the repository and operator layers.
+- The orch, all the time: the `orch-prompt` target, or, for a shipped rule, the orch role text under `contracts/orchrole`.
 - The orch at one kind of mail: that kind's autonomy stencil under `contracts/stencils/autonomy/`.
 - One role at one row: that role's stencil.
 - Every role that picks an entry's recipe, profile or bundle: the `board-policy` skill, which each of those roles loads.

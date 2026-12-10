@@ -18,20 +18,14 @@ const (
 	LayerShipped = "shipped"
 	// LayerRepository is the repository's own layer, heddle.json in the Bolt checkout.
 	LayerRepository = "repository"
-	// LayerOperator is the operator's own layer, heddle.json in the per-user lym config directory.
-	// Every hub on the machine reads it.
-	LayerOperator = "operator"
 	// LayerDerived holds the entries lym builds from the hub's config at each render, such as its effort defaults.
 	LayerDerived = "derived"
 )
 
-// Headings open the sections of a file target several layers write to,
-// so the operator's and the repository's texts stay apart from lym's and from each other.
+// Headings open the sections of a file target both layers write to, so the repository's texts stay apart from lym's.
 const (
 	// shippedHeading opens the shipped layer's section.
 	shippedHeading = "# LoomYard's own instructions"
-	// operatorHeading opens the operator layer's section when another section precedes it.
-	operatorHeading = "# The operator's instructions"
 	// repositoryHeading opens the repository layer's section when another section precedes it.
 	repositoryHeading = "# This repository's instructions"
 )
@@ -116,8 +110,7 @@ func decodeShipped(data []byte) Store {
 }
 
 // Layers is what a render reads besides the shipped layer.
-// Repository is the repository's store, and Operator the operator's.
-// OperatorWarning is set when the operator's file did not load, and Operator is then empty.
+// Repository is the repository's store.
 // Overrides holds the lym overrides in force, and is empty while the hub's heddle.lym_override setting is off.
 // OverrideWarning is set when the setting is on but the override file did not load.
 // In that case Overrides is empty and the shipped texts stand.
@@ -125,8 +118,6 @@ func decodeShipped(data []byte) Store {
 // DerivedWarning is set when one could not be built.
 type Layers struct {
 	Repository      Store
-	Operator        Store
-	OperatorWarning string
 	Overrides       Store
 	OverrideWarning string
 	Derived         []Entry
@@ -141,8 +132,8 @@ type LayeredEntry struct {
 	Overridden bool
 }
 
-// Ordered returns the entries in render order: the shipped layer's in order, then the derived ones.
-// The operator's follow in order, then the repository's in order.
+// Ordered returns the entries in render order:
+// the shipped layer's in order, the derived ones, then the repository's in order.
 // Each entry is marked with its layer.
 // A shipped entry carries the text of its override when Overrides holds one that is not blank.
 // This is the render order of every target.
@@ -159,23 +150,18 @@ func (l Layers) Ordered() []LayeredEntry {
 	for _, entry := range l.Derived {
 		layered = append(layered, LayeredEntry{Entry: entry, Layer: LayerDerived})
 	}
-	for _, entry := range l.Operator.Ordered() {
-		layered = append(layered, LayeredEntry{Entry: entry, Layer: LayerOperator})
-	}
 	for _, entry := range l.Repository.Ordered() {
 		layered = append(layered, LayeredEntry{Entry: entry, Layer: LayerRepository})
 	}
 	return layered
 }
 
-// ReadLayers loads the repository's store from the Bolt checkout boltDir, and the operator's from operatorDir.
-// An empty operatorDir reads no operator layer.
+// ReadLayers loads the repository's store from the Bolt checkout boltDir.
 // It also loads the lym overrides when the hub sets heddle.lym_override.
-// An operator or override file that does not load is left empty and sets its warning.
-// Neither may stop the repository's entries from reading:
-// the operator's file is one machine's, and the overrides only tune lym's own text.
+// An override file that does not load is left empty and sets its warning.
+// The overrides only tune lym's own text, so they may not stop the repository's entries from reading.
 // It takes no lock; the caller does.
-func ReadLayers(boltDir, operatorDir string) (Layers, error) {
+func ReadLayers(boltDir string) (Layers, error) {
 	repository, err := Load(boltDir)
 	if err != nil {
 		return Layers{}, err
@@ -185,12 +171,6 @@ func ReadLayers(boltDir, operatorDir string) (Layers, error) {
 		return Layers{}, err
 	}
 	layers := Layers{Repository: repository}
-	if operatorDir != "" {
-		if layers.Operator, err = LoadOperator(operatorDir); err != nil {
-			layers.Operator = Store{}
-			layers.OperatorWarning = fmt.Sprintf("the operator's entries are left out: %v", err)
-		}
-	}
 	if cfg.LymOverride {
 		if layers.Overrides, err = LoadOverrides(boltDir); err != nil {
 			layers.Overrides = Store{}
@@ -200,7 +180,7 @@ func ReadLayers(boltDir, operatorDir string) (Layers, error) {
 	return layers, nil
 }
 
-// refuseShipped refuses a new repository or operator entry under slug when the shipped layer holds it.
+// refuseShipped refuses a new repository entry under slug when the shipped layer holds it.
 // Its message names the way forward.
 // The caller asks it only for a slug its store holds no entry under.
 // An entry that shares a shipped slug therefore stays open to change and removal.

@@ -197,11 +197,13 @@ func TestStore(t *testing.T) {
 			{"lym-plan-edits-before-gate", "agents-file", "## Make every round of edits in this order", false},
 			{"lym-shell-directory", "agents-file", "## ", true},
 			{"lym-notebooks", "agents-file", "## ", true},
+			{"lym-quotes", "agents-file", "## Quote word for word", false},
 			{"lym-no-attribution", "claude-settings", "", false},
 			{"lym-plugins", "claude-settings", "", false},
 			{"lym-tool-deny", "claude-settings", "", false},
 			{"lym-session-scope", "claude-settings", "", false},
 			{"lym-prompt-suggestion-off", "claude-settings", "", false},
+			{"lym-orch-rules", "orch-prompt", "## Orch rules", false},
 			{"lym-glossary", "orch-prompt", "## ", true},
 			{"lym-board-policy", "board-policy-skill", "## What it covers", false},
 		}

@@ -35,7 +35,6 @@ const overviewIntro = "What heddle delivers to every worktree and session in thi
 	"- **lym, overridden** — shipped with lym, its text replaced by this hub's override.\n" +
 	"- **derived** — rendered from this hub's config, such as `agents.yaml`.\n" +
 	"\n" +
-	"Each operator's own entries, kept outside every repository, are left out here; `lym heddle list` shows them.\n" +
 	"An entry marked with a glob renders only where the repository tracks a file matching it.\n"
 
 // minimumFence is the shortest code fence the overview opens.
@@ -89,10 +88,9 @@ func RenderOverview(boltDir string) (bool, error) {
 }
 
 // readBoltLayers reads heddle's layers in the Bolt checkout boltDir for a file rendered there for a reader.
-// It reads no operator layer, since such a file is shared through the Bolt checkout and that layer is one machine's.
 // The derived entries come from the agents.yaml in the Bolt checkout alone, so a machine-layer agents.yaml is not read.
 func readBoltLayers(boltDir string) (Layers, error) {
-	layers, err := ReadLayers(boltDir, "")
+	layers, err := ReadLayers(boltDir)
 	if err != nil {
 		return Layers{}, err
 	}

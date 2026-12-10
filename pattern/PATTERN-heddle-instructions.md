@@ -5,7 +5,7 @@ Every instruction is placed by heddle's placement rules.
 
 ## Heddle rendering
 
-Rule: Rendering heddle entries into a file or prompt: only via `heddleengine`, from its shipped layer, the operator's `heddle.json`, Bolt's `heddle.json` and, under `heddle.lym_override`, lym overrides; each `heddle.json` written only via `lym heddle` or, for Bolt's, its replayer; fabric names no heddle file.
+Rule: Rendering heddle entries into a file or prompt: only via `heddleengine`, from its shipped layer, Bolt's `heddle.json` and, under `heddle.lym_override`, lym overrides; each `heddle.json` written only via `lym heddle` or, for Bolt's, its replayer; fabric names no heddle file.
 
 Heddle's instruction text is stored once per layer and rendered from those stores, never from a copy.
 
@@ -13,9 +13,6 @@ Heddle's instruction text is stored once per layer and rendered from those store
   It holds lym's own entries and changes only with a lym release.
   Its glossary entry, `lym-glossary`, is embedded from `glossary-core.md` beside it, the glossary's everyday terms.
   `glossary.md` beside it is the one copy of the full glossary, which `lym heddle glossary` prints on demand.
-- The operator layer is `heddle.json` in the per-user lym config directory, outside every repository.
-  Every hub on the machine reads it, and it renders after the shipped layer and before the repository layer.
-  The `lym heddle` verbs alone write it, under a lock beside it; the files `heddleengine.BoltFiles` lists leave it out and no sync commits it.
 - The repository layer is `heddle.json` at the Bolt checkout's root.
 - An entry of any layer may carry a condition: it renders only where the repository tracks a file matching a glob.
   A render, a show and a session's passages check it at the worktree's anchor, through fabric's tracked-file query.
@@ -64,7 +61,7 @@ Rule: Adding or moving any instruction to agents: in the layer and carrier `inte
 
 Held by review alone; no test enforces it.
 
-- Who a rule holds for decides its layer: shipped, repository or operator.
+- Who a rule holds for decides its layer: shipped or repository.
 - Who needs it, and when, decides its carrier: a heddle target, the orch role, an autonomy stencil, a role's stencil, the `board-policy` skill, or a command's skill or `--help`.
 - When no carrier reaches exactly the agents a rule concerns, the loading is fixed and the text is never copied.
 - A rule names no count, model or bound; it names the command that shows them.

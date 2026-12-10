@@ -416,14 +416,12 @@ func TestHeddleCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("OperatorEntryRendersOnlyWhereTheRepositoryTracksItsGlob", func(t *testing.T) {
+	t.Run("EntryWithAConditionRendersOnlyWhereTheRepositoryTracksItsGlob", func(t *testing.T) {
 		t.Parallel()
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		cwd := primeCwd(h)
 		seedStore(t, h, map[string][]string{"house": {"claude-file"}})
-		rec := &recorder{}
-		c := rec.cli()
-		c.operatorDir = filepath.Join(t.TempDir(), "lym")
+		c := (&recorder{}).cli()
 		claudeFile := func() string {
 			t.Helper()
 			data, err := os.ReadFile(filepath.Join(h.PrimeWorktree(), "CLAUDE.local.md"))
@@ -433,54 +431,18 @@ func TestHeddleCLI(t *testing.T) {
 			return string(data)
 		}
 
-		env := requireOK(t, runVerb(c, cwd, "operator text", "set", "mine", "--layer", "operator", "--text-file", "-", "--order", "1", "--targets", "claude-file", "--when-tracks", "*.ipynb"))
-		if got, want := renderedNames(t, env), filepath.Base(h.PrimeWorktree()); got != want {
-			t.Errorf("rendered after set --layer operator = %q; want %q", got, want)
+		requireOK(t, runVerb(c, cwd, "notebook text", "set", "notebooks", "--text-file", "-", "--order", "2", "--targets", "claude-file", "--when-tracks", "*.ipynb"))
+		if notebooks := listedEntry(t, requireOK(t, runVerb(c, cwd, "", "list")), "notebooks"); !reflect.DeepEqual(notebooks["when"], map[string]any{"tracks": "*.ipynb"}) {
+			t.Errorf("list entry %v; want its condition", notebooks)
 		}
-		if _, err := os.Stat(filepath.Join(c.operatorDir, heddleengine.FileName)); err != nil {
-			t.Errorf("stat the operator's %s: %v; want it saved", heddleengine.FileName, err)
-		}
-		if rec.saves != 0 || len(rec.syncs) != 0 {
-			t.Errorf("repository saves = %d, syncs = %d; want neither for an operator write", rec.saves, len(rec.syncs))
-		}
-		listed := requireOK(t, runVerb(c, cwd, "", "list"))
-		if got, want := strings.Join(entrySlugs(t, listed), ","), listedWithShipped("mine", "house"); got != want {
-			t.Errorf("list slugs = %q; want %q, the operator's entry between lym's and the repository's", got, want)
-		}
-		if mine := listedEntry(t, listed, "mine"); mine["layer"] != heddleengine.LayerOperator || !reflect.DeepEqual(mine["when"], map[string]any{"tracks": "*.ipynb"}) {
-			t.Errorf("list entry %v; want layer %s and its condition", mine, heddleengine.LayerOperator)
-		}
-		if strings.Contains(claudeFile(), "operator text") {
+		if strings.Contains(claudeFile(), "notebook text") {
 			t.Errorf("CLAUDE.local.md = %q; want the entry left out while the repository tracks no notebook", claudeFile())
 		}
 
 		gitkit.CommitFile(t, h.PrimeWorktree(), "notes/analysis.ipynb", "{}\n", "add a notebook")
 		requireOK(t, runVerb(c, cwd, "", "render"))
-		if want := "\n\n# The operator's instructions\n\noperator text\n\n# This repository's instructions\n\ntext of house\n"; !strings.HasSuffix(claudeFile(), want) {
+		if want := "\n\n# This repository's instructions\n\ntext of house\n\nnotebook text\n"; !strings.HasSuffix(claudeFile(), want) {
 			t.Errorf("CLAUDE.local.md = %q; want it to end with %q", claudeFile(), want)
-		}
-
-		operatorPath := filepath.Join(c.operatorDir, heddleengine.FileName)
-		before, err := os.ReadFile(operatorPath)
-		if err != nil {
-			t.Fatalf("read the operator's %s: %v", heddleengine.FileName, err)
-		}
-		heldOperator, err := lock.AcquireWriteLock(heddleengine.OperatorLockPath(c.operatorDir))
-		if err != nil {
-			t.Fatalf("AcquireWriteLock: %v", err)
-		}
-		c.lockWait = 50 * time.Millisecond
-		requireRefusal(t, runVerb(c, cwd, "changed", "set", "mine", "--layer", "operator", "--text-file", "-"), "stayed locked")
-		if after, _ := os.ReadFile(operatorPath); string(after) != string(before) {
-			t.Errorf("the operator's %s = %q after a refused write; want it unchanged", heddleengine.FileName, after)
-		}
-		if err := heldOperator.Release(); err != nil {
-			t.Fatalf("Release: %v", err)
-		}
-
-		requireOK(t, runVerb(c, cwd, "", "remove", "mine", "--layer", "operator"))
-		if got, want := strings.Join(entrySlugs(t, requireOK(t, runVerb(c, cwd, "", "list"))), ","), listedWithShipped("house"); got != want {
-			t.Errorf("list slugs after remove = %q; want %q", got, want)
 		}
 	})
 

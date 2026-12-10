@@ -358,8 +358,8 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 				// Every board render shows each beam's and the root's autonomy and pull-request setting as the runs read them.
 				boardengine.InstallBeamModeReader(hubgeom.BeamModes)
-				// Heddle's renders and session passages read the operator layer from the per-user lym config directory.
-				heddleRenderer := heddleengine.NewRenderer()
+				// Heddle's renders and session passages share one renderer.
+				heddleRenderer := heddleengine.Renderer{}
 				// A worktree that fabric makes or moves reaches heddle through the worktree seam, to render its files.
 				fabricengine.InstallWorktreeSeam(heddleengine.Seam{Renderer: heddleRenderer})
 				// The hub workspace file leads a pair's folder name with its project's handle, read from the board.

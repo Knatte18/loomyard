@@ -65,23 +65,11 @@ type Report struct {
 
 // Renderer renders and reads the store.
 // BoltLockWait is how long a read waits for the Bolt write lock, zero meaning DefaultBoltLockWait.
-// OperatorDir is the directory the operator layer's heddle.json is read from, the empty string reading no operator layer.
 type Renderer struct {
 	BoltLockWait time.Duration
-	OperatorDir  string
 }
 
-// NewRenderer returns a Renderer that reads the operator layer from the per-user lym config directory.
-// A directory that does not resolve is logged and leaves the operator layer unread.
-func NewRenderer() Renderer {
-	dir, err := OperatorDir()
-	if err != nil {
-		logger.Warn("heddleengine: the operator layer is left unread (non-fatal)", "error", err)
-	}
-	return Renderer{OperatorDir: dir}
-}
-
-// Render writes the file targets of req into its anchor from the entries of the shipped, operator and repository layers.
+// Render writes the file targets of req into its anchor from the entries of the shipped and repository layers.
 // It also uses the entries derived from the agents.yaml the anchor and the Bolt checkout resolve.
 // An entry whose condition does not hold for the repository at the anchor is left out.
 // An entry whose condition does not read is left out with a warning.
@@ -110,7 +98,7 @@ func (r Renderer) Render(req RenderRequest) (Report, error) {
 	}
 	layers.addDerived(configengine.Dirs{Anchor: req.Anchor, Board: req.BoltDir})
 	entries, skipped := applicable(layers.Ordered(), trackQueryAt(req.Anchor))
-	for _, warning := range append([]string{layers.OverrideWarning, layers.OperatorWarning, layers.DerivedWarning}, skipped...) {
+	for _, warning := range append([]string{layers.OverrideWarning, layers.DerivedWarning}, skipped...) {
 		if warning != "" {
 			report.warn(warning)
 		}
@@ -208,7 +196,7 @@ func (r Renderer) read(boltDir string) (Layers, error) {
 		return Layers{}, fmt.Errorf("the Bolt checkout stayed locked for %s, so %s was not read; way forward: run `%s` again", wait, FileName, renderVerb)
 	}
 	defer func() { _ = boltLock.Release() }()
-	return ReadLayers(boltDir, r.OperatorDir)
+	return ReadLayers(boltDir)
 }
 
 // applicableAt returns the layers' entries in render order whose condition holds for the repository at anchor.
@@ -308,32 +296,28 @@ func skillFrontmatter(target Target) string {
 // It reports false when none does.
 // It opens with Marker, which a skill target's frontmatter precedes.
 // The shipped layer's texts follow under their own heading.
-// The operator's texts follow them, then the repository's.
-// Each of those two sections opens with a heading of its own only when another section precedes it.
+// The repository's follow them, under a heading of their own only when the shipped section precedes them.
 // The claude-file target imports the AGENTS.md files the anchor holds when the anchor holds no CLAUDE.md.
 // The codex-file target opens with the anchor's AGENTS.md when it exists.
 // It never carries the anchor's CLAUDE.md, which is written for Claude Code alone.
 // An entry reaches the target when it names it, or names a shared target that renders into it.
 func fileText(target Target, anchor string, entries []LayeredEntry) (text string, held bool, err error) {
-	var shipped, operator, repository []string
+	var shipped, repository []string
 	for _, entry := range entries {
 		if !reachesFileTarget(target.Name, entry.Targets) {
 			continue
 		}
 		text := strings.Trim(entry.Text, "\n")
-		switch entry.Layer {
-		case LayerRepository:
+		if entry.Layer == LayerRepository {
 			repository = append(repository, text)
-		case LayerOperator:
-			operator = append(operator, text)
-		default:
+		} else {
 			shipped = append(shipped, text)
 		}
 	}
 	sections := []struct {
 		heading string
 		texts   []string
-	}{{shippedHeading, shipped}, {operatorHeading, operator}, {repositoryHeading, repository}}
+	}{{shippedHeading, shipped}, {repositoryHeading, repository}}
 	var texts []string
 	for i, section := range sections {
 		if len(section.texts) == 0 {

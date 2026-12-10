@@ -36,12 +36,6 @@ type heddleCLI struct {
 	save func(boltDir string, store heddleengine.Store) error
 	// spawnSync starts the board's detached Bolt sync of the checkout.
 	spawnSync func(boltDir string) error
-	// operatorDir is the directory of the operator layer's heddle.json.
-	// The pre-run resolves it to the per-user lym config directory unless a test has set it.
-	operatorDir string
-	// operatorErr is why the operator layer's directory did not resolve.
-	// It refuses a write to that layer and shows as a warning in list and get.
-	operatorErr error
 	// lockWait is how long a write waits for its lock; zero means heddleengine.DefaultBoltLockWait.
 	lockWait time.Duration
 }
@@ -64,10 +58,9 @@ func commandOf(c *heddleCLI) *cobra.Command {
 	heddle := &cobra.Command{
 		Use:   groupName,
 		Short: "list, set, remove, show and render the instruction entries heddle stores for the hub, and print lym's glossary",
-		Long: `heddle delivers the instruction text agents get from three layers: the
-entries lym ships in its binary, read-only; the operator's own in heddle.json
-in the per-user lym config directory, which every hub on the machine reads; and
-the repository's own in heddle.json in the hub's Bolt checkout. It renders file
+		Long: `heddle delivers the instruction text agents get from two layers: the
+entries lym ships in its binary, read-only, and the repository's own in
+heddle.json in the hub's Bolt checkout. It renders file
 targets into git-excluded files at a worktree's anchor directory, in that
 order, and it appends prompt targets to the system prompt of the Claude
 sessions launched in the hub: claude-prompt to every one, orch-prompt to an
@@ -81,8 +74,7 @@ files, the session prompts, an orch session, the board-policy skill and the
 Claude settings receive. They render every file target
 into every live worktree of the hub unless given --no-render, and start the
 board's detached Bolt sync, which commits and pushes the store and those files.
-With --layer operator they change the operator's file instead, which no sync
-commits. A worktree also takes a change when lym makes it, at a take-in render
+A worktree also takes a change when lym makes it, at a take-in render
 and at a hand render; a Claude session takes it at its launch or adoption, or
 at its next compaction after a file render. Every verb but glossary runs from a
 code worktree of a hub.`,
@@ -113,10 +105,8 @@ func (c *heddleCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) e
 	return nil
 }
 
-// wire resolves the hub of cwd into c's location and Bolt checkout, and the operator layer's directory.
+// wire resolves the hub of cwd into c's location and Bolt checkout.
 // A cwd that does not resolve is refused with the way forward.
-// An operator directory that does not resolve refuses a write to that layer and leaves the layer unread.
-// The list and get verbs warn of it.
 // A worktree fabric does not drive keeps fabric's own error text.
 // A hub without a Bolt checkout is refused, and the error names `lym fabric clone`, which creates one.
 func (c *heddleCLI) wire(cwd string) error {
@@ -133,10 +123,6 @@ func (c *heddleCLI) wire(cwd string) error {
 	}
 	c.location = location
 	c.boltDir = boltDir
-	if c.operatorDir == "" && c.operatorErr == nil {
-		c.operatorDir, c.operatorErr = heddleengine.OperatorDir()
-	}
-	c.renderer.OperatorDir = c.operatorDir
 	return nil
 }
 

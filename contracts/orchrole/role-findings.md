@@ -32,4 +32,4 @@ A change reaches you at your next launch.
 `lym orch rules` replaces the whole of the rules,
 so a draft in `.scratch/` starts as a copy of their current text, which `lym heddle get repo-orch-rules` prints.
 Besides such a workaround, they hold only what holds for this repository alone:
-a rule for every hub goes into the role lym ships, and a rule of the operator's own into the operator's heddle layer.
+a rule for every hub goes into what lym ships.
