@@ -67,6 +67,7 @@ func callsAny(data []byte, token string) bool {
 //lym:watch internal/landingshed/verifygate.go internal/loomshed/redfirstgate.go internal/testkit/scankit/*.go
 func TestVerifiedTree_PlanVerifySitesCallVerify(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	seen := map[string]bool{}
 	scankit.Walk(t, scankit.Options{Roots: []string{"internal"}}, func(f *scankit.File) {
 		for _, site := range planVerifySites {
@@ -95,6 +96,7 @@ func TestVerifiedTree_PlanVerifySitesCallVerify(t *testing.T) {
 //lym:only parent-align finalize
 func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allowedSeen := map[string]bool{}
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {
 		if strings.HasPrefix(f.Rel, "internal/verifytree/") || !callsAny(f.Data, "verifyrun.Run(") {
@@ -120,6 +122,7 @@ func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 //lym:only parent-align finalize
 func TestVerifiedTree_NoRetiredMarker(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {
 		if callsAny(f.Data, retiredMarkerName) {
 			t.Errorf("`PATTERN-gate-slot` violated: %s names the retired %s marker", f.Rel, retiredMarkerName)

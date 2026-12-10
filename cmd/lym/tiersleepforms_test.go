@@ -4,9 +4,11 @@
 package main
 
 import (
+	"go/parser"
 	"go/token"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -54,7 +56,11 @@ func TestFindLongLiteralSleep_DetectsAllArgumentForms(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fset := token.NewFileSet()
-			_, found := findLongLiteralSleep(fset, tt.name+".go", []byte(tt.src))
+			file, err := parser.ParseFile(fset, tt.name+".go", tt.src, scankit.SharedMode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, found := findLongLiteralSleep(fset, file)
 			if found != tt.want {
 				t.Errorf("findLongLiteralSleep(%s) found = %v; want %v", tt.name, found, tt.want)
 			}

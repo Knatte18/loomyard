@@ -3,9 +3,11 @@ package scankit
 import (
 	"fmt"
 	"go/parser"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,6 +71,7 @@ func TestWalk_Filters(t *testing.T) {
 		{"shallow", Options{Base: base, Shallow: true}, []string{"a.go"}},
 		{"shallow root", Options{Base: base, Roots: []string{"sub"}, Shallow: true}, []string{"sub/b.go"}},
 		{"roots", Options{Base: base, Roots: []string{"sub/deep"}}, []string{"sub/deep/c.go"}},
+		{"file root", Options{Base: base, Roots: []string{"sub/b.go", "sub/notes.md"}}, []string{"sub/b.go"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,13 +89,49 @@ func TestWalk_FileContents(t *testing.T) {
 		if string(f.Data) != "package a\n\nfunc F() {}\n" {
 			t.Errorf("Data = %q", f.Data)
 		}
+		imports := f.AST(t, parser.ImportsOnly)
 		if f.AST(t, parser.ParseComments).Name.Name != "a" {
 			t.Error("AST package name")
 		}
-		if f.AST(t, 0) != f.AST(t, 0) {
+		full := f.AST(t, 0)
+		if full != f.AST(t, 0) {
 			t.Error("AST not cached")
 		}
+		if full == imports {
+			t.Error("AST(0) returned the ImportsOnly tree; want one parse per mode")
+		}
+		if len(full.Decls) != 1 {
+			t.Errorf("AST(0) has %d declarations; want 1", len(full.Decls))
+		}
 	})
+}
+
+func TestWalk_ModuleRootFilesAreSharedAcrossWalks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const kitDir = "internal/testkit/scankit"
+	byRel := func(opts Options) map[string]*File {
+		files := map[string]*File{}
+		Walk(t, opts, func(f *File) { files[f.Rel] = f })
+		return files
+	}
+	first := byRel(Options{Roots: []string{kitDir}, Filter: All})
+	second := byRel(Options{Base: Root(t), Roots: []string{kitDir}, Filter: All})
+	kitFile := first[kitDir+"/scankit.go"]
+	if kitFile == nil || first[kitDir+"/scankit_test.go"] == nil {
+		t.Fatalf("module walk of %s = %v; want scankit.go and scankit_test.go", kitDir, slices.Sorted(maps.Keys(first)))
+	}
+	if second[kitDir+"/scankit.go"] != kitFile {
+		t.Error("a second walk over the module root yielded a new File for scankit.go; want the shared one")
+	}
+	if kitFile.AST(t, SharedMode) != second[kitDir+"/scankit.go"].AST(t, SharedMode) {
+		t.Error("two walks over the module root parsed scankit.go twice in SharedMode; want one shared tree")
+	}
+
+	base := writeTree(t, map[string]string{"a.go": "package a\n"})
+	if byRel(Options{Base: base})["a.go"] == byRel(Options{Base: base})["a.go"] {
+		t.Error("two walks over a tree outside the module root yielded the same File; want each read afresh")
+	}
 }
 
 func TestAllowlist_Matching(t *testing.T) {

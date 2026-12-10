@@ -65,8 +65,9 @@ func isSpawnSpecType(expr ast.Expr) bool {
 //lym:only parent-align finalize
 func TestSpawnRole_NoInlineRoleLiteral(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	scanned := scankit.Walk(t, scankit.Options{}, func(f *scankit.File) {
-		for _, finding := range roleLiteralFindings(f.FileSet(), f.AST(t, 0), f.Rel) {
+		for _, finding := range roleLiteralFindings(f.FileSet(), f.AST(t, scankit.SharedMode), f.Rel) {
 			t.Error(finding)
 		}
 	})

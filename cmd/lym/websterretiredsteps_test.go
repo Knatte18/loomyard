@@ -7,11 +7,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,19 +54,11 @@ func scanRetiredSteps(file, text string, firstLine int) []deniedRecoveryHit {
 }
 
 // scanRetiredStepsGoFile scans the string literals of one Go source file.
-func scanRetiredStepsGoFile(t *testing.T, root, path string) []deniedRecoveryHit {
+func scanRetiredStepsGoFile(t *testing.T, f *scankit.File) []deniedRecoveryHit {
 	t.Helper()
-	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatalf("parse %s: %v", path, err)
-	}
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		t.Fatalf("rel %s: %v", path, err)
-	}
+	fset := f.FileSet()
 	var hits []deniedRecoveryHit
-	ast.Inspect(parsed, func(n ast.Node) bool {
+	ast.Inspect(f.AST(t, scankit.SharedMode), func(n ast.Node) bool {
 		lit, ok := n.(*ast.BasicLit)
 		if !ok || lit.Kind != token.STRING {
 			return true
@@ -79,7 +67,7 @@ func scanRetiredStepsGoFile(t *testing.T, root, path string) []deniedRecoveryHit
 		if err != nil {
 			return true
 		}
-		hits = append(hits, scanRetiredSteps(filepath.ToSlash(rel), text, fset.Position(lit.Pos()).Line)...)
+		hits = append(hits, scanRetiredSteps(f.Rel, text, fset.Position(lit.Pos()).Line)...)
 		return true
 	})
 	return hits
@@ -97,59 +85,17 @@ func scanRetiredStepsGoFile(t *testing.T, root, path string) []deniedRecoveryHit
 //lym:watch internal/testkit/scankit/*.go
 func TestWebsterRetiredSteps_ScannedSurfaceHasNone(t *testing.T) {
 	tiergate.Require(t, 0)
-	root := scankit.Root(t)
+	t.Parallel()
 	var hits []deniedRecoveryHit
-	scanned := 0
 
-	for _, dir := range retiredStepsTextSurfaces {
-		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			scanned++
-			hits = append(hits, scanRetiredSteps(filepath.ToSlash(rel), string(data), 1)...)
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("walk %s: %v", dir, err)
-		}
-	}
-
-	internalDir := filepath.Join(root, "internal")
-	entries, err := os.ReadDir(internalDir)
-	if err != nil {
-		t.Fatalf("read %s: %v", internalDir, err)
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || !hasAnyPrefix(entry.Name(), retiredStepsGoModulePrefixes) {
-			continue
-		}
-		err := filepath.WalkDir(filepath.Join(internalDir, entry.Name()), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			scanned++
-			hits = append(hits, scanRetiredStepsGoFile(t, root, path)...)
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("walk %s: %v", entry.Name(), err)
-		}
-	}
+	// The empty suffix in Exts selects every file but a test file.
+	textScanned := scankit.Walk(t, scankit.Options{Roots: retiredStepsTextSurfaces, Exts: []string{""}}, func(f *scankit.File) {
+		hits = append(hits, scanRetiredSteps(f.Rel, string(f.Data), 1)...)
+	})
+	scankit.RequireFloor(t, textScanned, 10, "webster retired-steps text surfaces")
+	scanned := textScanned + scankit.Walk(t, scankit.Options{Roots: moduleDirsWithPrefix(t, retiredStepsGoModulePrefixes)}, func(f *scankit.File) {
+		hits = append(hits, scanRetiredStepsGoFile(t, f)...)
+	})
 
 	scankit.RequireFloor(t, scanned, 20, "webster retired-steps scan")
 

@@ -111,11 +111,12 @@ const spawnObservabilityMinScannedFiles = 200
 //lym:only parent-align finalize
 func TestSpawnObservability_ProductionSpawnsAreLogged(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(spawnObservabilityAllowedSpawners)
 	var failures []string
 
 	scanned := scankit.Walk(t, scankit.Options{Roots: spawnObservabilityScanRoots}, func(f *scankit.File) {
-		if !fileHasUnloggedSpawn(f.AST(t, 0)) {
+		if !fileHasUnloggedSpawn(f.AST(t, scankit.SharedMode)) {
 			return
 		}
 		if allow.Allowed(f.Rel) {

@@ -10,10 +10,9 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -114,20 +113,11 @@ func forbiddenByMarker(before string) bool {
 }
 
 // scanDeniedRecoveryGoFile scans the string literals of one Go source file.
-func scanDeniedRecoveryGoFile(t *testing.T, root, path string) []deniedRecoveryHit {
+func scanDeniedRecoveryGoFile(t *testing.T, f *scankit.File) []deniedRecoveryHit {
 	t.Helper()
-	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatalf("parse %s: %v", path, err)
-	}
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		t.Fatalf("rel %s: %v", path, err)
-	}
-	rel = filepath.ToSlash(rel)
+	fset := f.FileSet()
 	var hits []deniedRecoveryHit
-	ast.Inspect(parsed, func(n ast.Node) bool {
+	ast.Inspect(f.AST(t, scankit.SharedMode), func(n ast.Node) bool {
 		lit, ok := n.(*ast.BasicLit)
 		if !ok || lit.Kind != token.STRING {
 			return true
@@ -136,10 +126,32 @@ func scanDeniedRecoveryGoFile(t *testing.T, root, path string) []deniedRecoveryH
 		if err != nil {
 			return true
 		}
-		hits = append(hits, scanDeniedRecovery(rel, text, fset.Position(lit.Pos()).Line)...)
+		hits = append(hits, scanDeniedRecovery(f.Rel, text, fset.Position(lit.Pos()).Line)...)
 		return true
 	})
 	return hits
+}
+
+// moduleDirsWithPrefix returns the directories under internal/ whose names start with one of prefixes.
+// Each is a slash path relative to the module root.
+// It fails the test when no directory matches, since a walk given no roots scans the whole module.
+func moduleDirsWithPrefix(t *testing.T, prefixes []string) []string {
+	t.Helper()
+	internalDir := filepath.Join(scankit.Root(t), "internal")
+	entries, err := os.ReadDir(internalDir)
+	if err != nil {
+		t.Fatalf("read %s: %v", internalDir, err)
+	}
+	var dirs []string
+	for _, entry := range entries {
+		if entry.IsDir() && hasAnyPrefix(entry.Name(), prefixes) {
+			dirs = append(dirs, path.Join("internal", entry.Name()))
+		}
+	}
+	if len(dirs) == 0 {
+		t.Fatalf("no directory under %s starts with any of %q", internalDir, prefixes)
+	}
+	return dirs
 }
 
 // TestNoDeniedRecovery_ScannedSurfaceHasNone fails, naming file and line, for every denied form the scanned surface offers.
@@ -154,59 +166,17 @@ func scanDeniedRecoveryGoFile(t *testing.T, root, path string) []deniedRecoveryH
 //lym:watch internal/loom*/*.go internal/loom*/*/*.go internal/shellguard/*.go internal/testkit/scankit/*.go
 func TestNoDeniedRecovery_ScannedSurfaceHasNone(t *testing.T) {
 	tiergate.Require(t, 0)
-	root := scankit.Root(t)
+	t.Parallel()
 	var hits []deniedRecoveryHit
-	scanned := 0
 
-	for _, dir := range deniedRecoveryTextSurfaces {
-		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			scanned++
-			hits = append(hits, scanDeniedRecovery(filepath.ToSlash(rel), string(data), 1)...)
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("walk %s: %v", dir, err)
-		}
-	}
-
-	internalDir := filepath.Join(root, "internal")
-	entries, err := os.ReadDir(internalDir)
-	if err != nil {
-		t.Fatalf("read %s: %v", internalDir, err)
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || !hasAnyPrefix(entry.Name(), deniedRecoveryGoModulePrefixes) {
-			continue
-		}
-		err := filepath.WalkDir(filepath.Join(internalDir, entry.Name()), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			scanned++
-			hits = append(hits, scanDeniedRecoveryGoFile(t, root, path)...)
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("walk %s: %v", entry.Name(), err)
-		}
-	}
+	// The empty suffix in Exts selects every file but a test file.
+	textScanned := scankit.Walk(t, scankit.Options{Roots: deniedRecoveryTextSurfaces, Exts: []string{""}}, func(f *scankit.File) {
+		hits = append(hits, scanDeniedRecovery(f.Rel, string(f.Data), 1)...)
+	})
+	scankit.RequireFloor(t, textScanned, 100, "no-denied-recovery text surfaces")
+	scanned := textScanned + scankit.Walk(t, scankit.Options{Roots: moduleDirsWithPrefix(t, deniedRecoveryGoModulePrefixes)}, func(f *scankit.File) {
+		hits = append(hits, scanDeniedRecoveryGoFile(t, f)...)
+	})
 
 	scankit.RequireFloor(t, scanned, 20, "no-denied-recovery scan")
 

@@ -98,6 +98,7 @@ const uncontainedWriteMinScannedFiles = 30
 //lym:watch internal/fabricengine/*.go internal/fabricengine/*/*.go internal/testkit/scankit/*.go
 func TestNoUncontainedWrite_FabricengineProductionSource(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(uncontainedWriteAllowlist)
 
 	var scanned int

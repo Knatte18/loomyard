@@ -8,7 +8,6 @@ package main
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"strconv"
 
@@ -22,13 +21,8 @@ var allowedLongSleepers = []scankit.Entry{
 	{Key: "internal/loomcli/validateprogress_test.go", Why: "its sleeps run on a testing/synctest fake clock and block no real time"},
 }
 
-// findLongLiteralSleep parses data as Go and finds time.Sleep(...) calls with duration >= 1 second.
-func findLongLiteralSleep(fset *token.FileSet, filename string, data []byte) (evidence string, found bool) {
-	file, err := parser.ParseFile(fset, filename, data, 0)
-	if err != nil {
-		return "", false
-	}
-
+// findLongLiteralSleep finds a time.Sleep(...) call of at least one second in file, whose positions fset holds.
+func findLongLiteralSleep(fset *token.FileSet, file *ast.File) (evidence string, found bool) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		if found {
 			// Once a match is found, return false to skip the subtree.

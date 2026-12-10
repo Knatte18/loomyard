@@ -47,15 +47,10 @@ func engineToolHits(rel, content string) []string {
 	return hits
 }
 
-// goLiteralHits returns one "line N: SendMessage" entry per string literal of the Go source src that names the tool.
+// goLiteralHits returns one "line N: SendMessage" entry per string literal of file that names the tool;
+// fset holds file's positions.
 // A comment naming the tool is no hit.
-func goLiteralHits(t *testing.T, rel string, src []byte) []string {
-	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, rel, src, 0)
-	if err != nil {
-		t.Fatalf("parse %s: %v", rel, err)
-	}
+func goLiteralHits(fset *token.FileSet, file *ast.File) []string {
 	var hits []string
 	ast.Inspect(file, func(n ast.Node) bool {
 		lit, ok := n.(*ast.BasicLit)
@@ -137,7 +132,12 @@ func TestAgentMessaging_NoEngineTool(t *testing.T) {
 		for _, tt := range literalTests {
 			t.Run("goLiteralHits_"+tt.name, func(t *testing.T) {
 				t.Parallel()
-				got := goLiteralHits(t, "p.go", []byte(tt.src))
+				fset := token.NewFileSet()
+				file, err := parser.ParseFile(fset, "p.go", tt.src, scankit.SharedMode)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := goLiteralHits(fset, file)
 				if strings.Join(got, "|") != strings.Join(tt.want, "|") {
 					t.Errorf("goLiteralHits() = %q; want %q", got, tt.want)
 				}
@@ -192,7 +192,7 @@ func TestAgentMessaging_NoEngineTool(t *testing.T) {
 		scankit.RequireFloor(t, scannedFixtures, 5, "testdata prompt fixtures")
 
 		scannedGo := scankit.Walk(t, scankit.Options{}, func(f *scankit.File) {
-			for _, hit := range goLiteralHits(t, f.Rel, f.Data) {
+			for _, hit := range goLiteralHits(f.FileSet(), f.AST(t, scankit.SharedMode)) {
 				failures = append(failures, fmt.Sprintf("%s: %s", f.Rel, hit))
 			}
 		})

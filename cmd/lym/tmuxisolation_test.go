@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build/constraint"
-	"go/parser"
 	"os"
 	"path/filepath"
 	"slices"
@@ -204,7 +203,7 @@ func tmuxIsolationFailures(t *testing.T, opts scankit.Options, allow *scankit.Al
 	opts.Filter = scankit.Test
 	packages := map[string][]isolationFile{}
 	scanned = scankit.Walk(t, opts, func(f *scankit.File) {
-		file := f.AST(t, parser.ParseComments|parser.SkipObjectResolution)
+		file := f.AST(t, scankit.SharedMode)
 		expr := buildConstraint(file)
 		dir := filepath.ToSlash(filepath.Dir(f.Rel))
 		declared, calls := declaresTestMain(file, dir)
@@ -266,6 +265,7 @@ func tmuxIsolationFailures(t *testing.T, opts scankit.Options, allow *scankit.Al
 //lym:only parent-align finalize
 func TestTmuxIsolation_EveryTestPackageRunsThroughTmuxkitMain(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(allowedNoTmuxMain)
 	failures, _, scanned := tmuxIsolationFailures(t, scankit.Options{}, allow)
 	scankit.RequireFloor(t, scanned, 1, "tmux isolation scan")

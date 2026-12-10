@@ -7,7 +7,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -114,7 +113,7 @@ func headlessSpawnFailures(t *testing.T, opts scankit.Options, allow *scankit.Al
 	t.Helper()
 	scanned = scankit.Walk(t, opts, func(f *scankit.File) {
 		rel := filepath.ToSlash(f.Rel)
-		file := f.AST(t, parser.SkipObjectResolution)
+		file := f.AST(t, scankit.SharedMode)
 		inClaudeEngine := strings.HasPrefix(rel, claudeEngineDir)
 		var fileFailures []string
 		report := func(pos token.Pos, shape string) {

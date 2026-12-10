@@ -161,6 +161,7 @@ const gitrepoBoundaryMinScannedFiles = 5
 //lym:watch internal/gitrepo/*.go internal/testkit/scankit/*.go
 func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	const dir = "internal/gitrepo"
 
 	runBoundMethods := map[string]bool{}
@@ -168,7 +169,7 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 	runnerGitexecCalls := map[string]int{}
 
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{dir}, Shallow: true}, func(f *scankit.File) {
-		file := f.AST(t, 0)
+		file := f.AST(t, scankit.SharedMode)
 
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)

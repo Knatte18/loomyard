@@ -80,6 +80,7 @@ type pkgHermeticStatus struct {
 //lym:only parent-align finalize
 func TestHermeticGitEnv_GitSpawningPackagesHaveTestMain(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	var fileEntries, dirEntries []scankit.Entry
 	for _, e := range allowedNonHermetic {
 		if strings.HasSuffix(e.Key, "_test.go") {

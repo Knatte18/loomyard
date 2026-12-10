@@ -82,6 +82,7 @@ func glyphChokepointViolation(data []byte) (line int, reason string) {
 //lym:only parent-align finalize
 func TestGlyphConversionChokepoint_NoLocalConversion(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	var failures []string
 
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {

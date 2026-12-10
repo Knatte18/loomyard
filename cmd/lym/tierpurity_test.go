@@ -102,14 +102,15 @@ var bannedTokens = []string{
 //lym:only parent-align finalize
 func TestTierPurity_UntaggedTestsSpawnNothing(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	spawners := scankit.NewAllowlist(allowedSpawners)
 	sleepers := scankit.NewAllowlist(allowedLongSleepers)
 	tmuxless := scankit.NewAllowlist(allowedTmuxkitOutsideTmuxTier)
 	var failures []string
 
 	scanned := scankit.Walk(t, scankit.Options{Filter: scankit.Test}, func(f *scankit.File) {
-		file := f.AST(t, parser.ParseComments|parser.SkipObjectResolution)
-		failures = append(failures, tierPurityFailures(f.Rel, f.Abs, f.Data, file, spawners, sleepers, tmuxless)...)
+		file := f.AST(t, scankit.SharedMode)
+		failures = append(failures, tierPurityFailures(f.Rel, f.FileSet(), f.Data, file, spawners, sleepers, tmuxless)...)
 	})
 	scankit.RequireFloor(t, scanned, 20, "tier purity guard")
 	spawners.RequireNoStale(t)
@@ -179,11 +180,11 @@ func appendRunName(names []string, name *ast.Ident) []string {
 }
 
 // tierPurityFailures returns the Test Tier Purity failures of one test file:
-// rel is its module-relative path, abs its absolute path, data its source and file its parse.
+// rel is its module-relative path, data its source, file its parse and fset the file set holding the parse's positions.
 // A support file holding no test function yields none.
 // A tier0 file fails on a banned spawn token or a long literal sleep unless the matching allowlist lists it;
 // a tier1 file fails on a tmuxkit spawn reference unless tmuxless lists it.
-func tierPurityFailures(rel, abs string, data []byte, file *ast.File, spawners, sleepers, tmuxless *scankit.Allowlist) []string {
+func tierPurityFailures(rel string, fset *token.FileSet, data []byte, file *ast.File, spawners, sleepers, tmuxless *scankit.Allowlist) []string {
 	if len(tierlint.TestFunctions(file)) == 0 {
 		return nil
 	}
@@ -214,7 +215,7 @@ func tierPurityFailures(rel, abs string, data []byte, file *ast.File, spawners, 
 
 	// Sleep guard is an independent check and must still run for every tier0 file.
 	if !sleepers.Allowed(rel) {
-		if evidence, found := findLongLiteralSleep(token.NewFileSet(), abs, data); found {
+		if evidence, found := findLongLiteralSleep(fset, file); found {
 			failures = append(failures, fmt.Sprintf(
 				"%s: contains a literal time.Sleep(...) of >= 1s in a tier0 test file (%s) — move it to a tier1 test, shrink the duration, or add an allowedLongSleepers entry in cmd/lym/tiersleep_test.go with a reason",
 				rel, evidence,
@@ -250,7 +251,8 @@ func TestTierPurityFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			file, err := parser.ParseFile(token.NewFileSet(), rel, tt.src, parser.ParseComments|parser.SkipObjectResolution)
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, rel, tt.src, scankit.SharedMode)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -258,7 +260,7 @@ func TestTierPurityFailures(t *testing.T) {
 			if tt.allowTmuxkit {
 				tmuxEntries = append(tmuxEntries, scankit.Entry{Key: rel, Why: "fixture"})
 			}
-			got := tierPurityFailures(rel, rel, []byte(tt.src), file, scankit.NewAllowlist(nil), scankit.NewAllowlist(nil), scankit.NewAllowlist(tmuxEntries))
+			got := tierPurityFailures(rel, fset, []byte(tt.src), file, scankit.NewAllowlist(nil), scankit.NewAllowlist(nil), scankit.NewAllowlist(tmuxEntries))
 			if tt.want == "" {
 				if len(got) != 0 {
 					t.Errorf("tierPurityFailures() = %q; want none", got)

@@ -8,7 +8,6 @@ package main
 
 import (
 	"fmt"
-	"go/parser"
 	"os"
 	"path/filepath"
 	"sort"
@@ -25,7 +24,7 @@ func cgoImportFailures(t *testing.T, opts scankit.Options) (failures []string, s
 	t.Helper()
 	opts.Filter = scankit.All
 	scanned = scankit.Walk(t, opts, func(f *scankit.File) {
-		file := f.AST(t, parser.ImportsOnly)
+		file := f.AST(t, scankit.SharedMode)
 		for _, imp := range file.Imports {
 			if imp.Path.Value != `"C"` {
 				continue

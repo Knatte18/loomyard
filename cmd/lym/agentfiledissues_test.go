@@ -31,6 +31,7 @@ const createIssueCall = "selfreportengine.CreateIssue"
 //lym:only parent-align finalize
 func TestAgentFiledIssues_NoCreateIssueOutsideSelfreport(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(agentFiledIssuesAllowlist)
 	var failures []string
 

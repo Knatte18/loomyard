@@ -65,6 +65,7 @@ const checkedCallMinScannedFiles = 200
 //lym:only parent-align finalize
 func TestCheckedCallInvariant_RawSitesMarkedAndPinned(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	var markerFailures []string
 	pkgRawCounts := map[string]int{}
 

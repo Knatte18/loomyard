@@ -51,6 +51,7 @@ var cwdMutationAllowlist = []scankit.Entry{}
 //lym:watch internal/testkit/scankit/*.go
 func TestCwdMutation_MigratedFilesStayChdirFree(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	subjects := scankit.NewAllowlist(cwdMutationSubjectFiles)
 	allow := scankit.NewAllowlist(cwdMutationAllowlist)
 	var scanned int

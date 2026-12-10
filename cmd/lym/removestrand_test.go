@@ -7,7 +7,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +32,7 @@ func removeStrandSelectors(t *testing.T, base string, allow *scankit.Allowlist) 
 	t.Helper()
 	var found []string
 	scankit.Walk(t, scankit.Options{Base: base, Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {
-		tree := f.AST(t, parser.SkipObjectResolution)
+		tree := f.AST(t, scankit.SharedMode)
 		ast.Inspect(tree, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok || sel.Sel.Name != "RemoveStrand" {

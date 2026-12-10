@@ -9,7 +9,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"os"
 	"path/filepath"
 	"sort"
@@ -74,7 +73,7 @@ func bareTempFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 		if strings.HasPrefix(rel, lymtempDir) {
 			return
 		}
-		file := f.AST(t, parser.SkipObjectResolution)
+		file := f.AST(t, scankit.SharedMode)
 		osName := osImportName(file)
 		if osName == "" {
 			return
@@ -110,6 +109,7 @@ func bareTempFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 //lym:only parent-align finalize
 func TestBareTemp_NoCreationInTheBareSystemTempDirectory(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(allowedBareTemp)
 	failures, scanned := bareTempFailures(t, scankit.Options{}, allow)
 	scankit.RequireFloor(t, scanned, 1, "bare temp scan")

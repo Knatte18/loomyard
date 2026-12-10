@@ -22,15 +22,10 @@ import (
 // Below this floor the check fails rather than passing on a near-empty scan.
 const tolerantRecordsMinScannedFiles = 200
 
-// strictDecodeFindings parses data as Go and returns one message per call to DisallowUnknownFields, with its position.
+// strictDecodeFindings returns one message per call to DisallowUnknownFields in file.
+// Each message carries the call's position, from fset, under the file name rel.
 // A comment or a string that names the method is never a finding.
-func strictDecodeFindings(filename string, data []byte) ([]string, error) {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filename, data, 0)
-	if err != nil {
-		return nil, err
-	}
-
+func strictDecodeFindings(rel string, fset *token.FileSet, file *ast.File) []string {
 	var findings []string
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -38,11 +33,13 @@ func strictDecodeFindings(filename string, data []byte) ([]string, error) {
 			return true
 		}
 		if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "DisallowUnknownFields" {
-			findings = append(findings, fmt.Sprintf("%s: calls DisallowUnknownFields", fset.Position(call.Pos())))
+			position := fset.Position(call.Pos())
+			position.Filename = rel
+			findings = append(findings, fmt.Sprintf("%s: calls DisallowUnknownFields", position))
 		}
 		return true
 	})
-	return findings, nil
+	return findings
 }
 
 // TestTolerantRecords_NoStrictJSONDecode enforces `PATTERN-tolerant-records`.
@@ -51,6 +48,7 @@ func strictDecodeFindings(filename string, data []byte) ([]string, error) {
 //lym:only parent-align finalize
 func TestTolerantRecords_NoStrictJSONDecode(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	t.Run("detector", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
@@ -65,10 +63,12 @@ func TestTolerantRecords_NoStrictJSONDecode(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				findings, err := strictDecodeFindings(tt.name+".go", []byte("package p\n\nimport (\n\t\"encoding/json\"\n\t\"io\"\n)\n\nvar _ = json.Valid\nvar _ io.Reader\n\n"+tt.src))
+				fset := token.NewFileSet()
+				file, err := parser.ParseFile(fset, tt.name+".go", "package p\n\nimport (\n\t\"encoding/json\"\n\t\"io\"\n)\n\nvar _ = json.Valid\nvar _ io.Reader\n\n"+tt.src, scankit.SharedMode)
 				if err != nil {
 					t.Fatal(err)
 				}
+				findings := strictDecodeFindings(tt.name+".go", fset, file)
 				if len(findings) != tt.want {
 					t.Errorf("findings = %q; want %d", findings, tt.want)
 				}
@@ -80,12 +80,7 @@ func TestTolerantRecords_NoStrictJSONDecode(t *testing.T) {
 		t.Parallel()
 		var failures []string
 		scanned := scankit.Walk(t, scankit.Options{}, func(f *scankit.File) {
-			findings, err := strictDecodeFindings(f.Rel, f.Data)
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("%s: %v", f.Rel, err))
-				return
-			}
-			for _, finding := range findings {
+			for _, finding := range strictDecodeFindings(f.Rel, f.FileSet(), f.AST(t, scankit.SharedMode)) {
 				failures = append(failures, finding+"; decode tolerantly, and rewrite the record through internal/state")
 			}
 		})

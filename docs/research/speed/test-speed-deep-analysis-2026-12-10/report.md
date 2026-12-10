@@ -11,7 +11,10 @@ outcome: >-
   `internal/loomcli`'s fixtures end the pusher at once,
   one parent push flow runs over the four-pair template and the pairs its steps add,
   and the single-seam tests share hubs (ranks 2 and 5, `ts-loomcli-pusher`);
-  the rest of rank 4 and ranks 3, 6 and 7 are open.
+  scankit shares one read and parse of each module file, and cmd/lym's guards run in parallel (rank 7, `ts-cmdlym-one-parse`):
+  cmd/lym's package time under a finalize call fell from 19.4 and 21.5 s to 7.7 and 9.0 s.
+  The two before runs ran beside other test runs and the two after runs ran alone, so part of the fall is load.
+  The rest of rank 4 and ranks 3 and 6 are open.
 ```
 
 Where the test time of `internal/gatecli`, `internal/loomcli` and `cmd/lym` goes, why the earlier cuts gained little,

@@ -1,5 +1,8 @@
 // Package scankit is the shared harness for source-scan invariant tests.
 // It locates the module root and walks source files under the shared skip set.
+// A walk over the module root reads each directory and file once for the life of the test binary,
+// and every such walk yields the same File values, so a parse in one mode serves every guard that asks for it;
+// guards that pass SharedMode share one parse of each file, and the walks can run in parallel tests.
 // It matches findings against allowlists that report their own stale entries.
 // It guards a scan against running vacuously and checks a package's imports.
 // ImportGraph and TestFileImports read the module's own import edges, and Closure follows them.
@@ -19,8 +22,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
+
+// SharedMode is the parse mode the module's guards share, so one parse of each file serves all of them.
+// It keeps comments and skips object resolution.
+const SharedMode = parser.ParseComments | parser.SkipObjectResolution
 
 // FileFilter selects which files a walk yields by their test-file suffix.
 type FileFilter int
@@ -66,34 +74,52 @@ type Options struct {
 }
 
 // File is one scanned file.
+// A file of a walk over the module root is shared by every test of the binary, which may run in parallel:
+// a caller only reads Data and the syntax trees AST returns, and never changes them.
+// File is safe for concurrent use under that rule.
 type File struct {
 	// Rel is the slash-separated path relative to the walk's base.
 	Rel  string
 	Abs  string
 	Data []byte
 
-	ast  *ast.File
-	fset *token.FileSet
-	err  error
-	done bool
+	fset   *token.FileSet
+	mu     sync.Mutex
+	parses map[parser.Mode]*parsedFile
 }
 
-// AST parses the file on first use and caches the result.
+// parsedFile is the outcome of parsing a file in one mode, computed once.
+type parsedFile struct {
+	once sync.Once
+	ast  *ast.File
+	err  error
+}
+
+func newFile(rel, abs string, data []byte) *File {
+	return &File{Rel: rel, Abs: abs, Data: data, fset: token.NewFileSet(), parses: map[parser.Mode]*parsedFile{}}
+}
+
+// AST parses the file in mode on the first call with that mode and returns that same tree on every later call.
 // A parse error fails the test through t.
 func (f *File) AST(t testing.TB, mode parser.Mode) *ast.File {
 	t.Helper()
-	if !f.done {
-		f.fset = token.NewFileSet()
-		f.ast, f.err = parser.ParseFile(f.fset, f.Abs, f.Data, mode)
-		f.done = true
+	f.mu.Lock()
+	parsed := f.parses[mode]
+	if parsed == nil {
+		parsed = &parsedFile{}
+		f.parses[mode] = parsed
 	}
-	if f.err != nil {
-		t.Fatalf("parse %s: %v", f.Rel, f.err)
+	f.mu.Unlock()
+	parsed.once.Do(func() {
+		parsed.ast, parsed.err = parser.ParseFile(f.fset, f.Abs, f.Data, mode)
+	})
+	if parsed.err != nil {
+		t.Fatalf("parse %s: %v", f.Rel, parsed.err)
 	}
-	return f.ast
+	return parsed.ast
 }
 
-// FileSet returns the file set the file was parsed into, or nil before the file is first parsed.
+// FileSet returns the file set that holds the positions of every tree AST returned for the file.
 func (f *File) FileSet() *token.FileSet { return f.fset }
 
 // startDir is the test binary's working directory at package init, before any test changes it.
@@ -137,27 +163,102 @@ func findModuleRoot(start string) (string, error) {
 	}
 }
 
-// Walk visits every file the options select and returns how many it visited.
+// Walk visits every file the options select, in lexical order, and returns how many it visited.
+// A walk whose base is the module root yields the binary's shared File values;
+// any other base is read afresh on each call.
 func Walk(t testing.TB, opts Options, fn func(f *File)) int {
 	t.Helper()
-	files, err := collect(opts, rootOrBase(t, opts))
+	base := Root(t)
+	var source fileSource = module
+	if opts.Base != "" && filepath.Clean(opts.Base) != base {
+		base = opts.Base
+		source = diskSource{}
+	}
+	files, err := collect(opts, base, source)
 	if err != nil {
 		t.Fatalf("scankit: %v", err)
 	}
-	for i := range files {
-		fn(&files[i])
+	for _, f := range files {
+		fn(f)
 	}
 	return len(files)
 }
 
-func rootOrBase(t testing.TB, opts Options) string {
-	if opts.Base != "" {
-		return opts.Base
-	}
-	return Root(t)
+// fileSource supplies a walk's directory listings and files.
+type fileSource interface {
+	readDir(dir string) ([]fs.DirEntry, error)
+	file(base, abs string) (*File, error)
 }
 
-func collect(opts Options, base string) ([]File, error) {
+// diskSource reads every listing and file afresh.
+type diskSource struct{}
+
+func (diskSource) readDir(dir string) ([]fs.DirEntry, error) { return os.ReadDir(dir) }
+
+func (diskSource) file(base, abs string) (*File, error) { return readFile(base, abs) }
+
+func readFile(base, abs string) (*File, error) {
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := filepath.Rel(base, abs)
+	if err != nil {
+		return nil, err
+	}
+	return newFile(filepath.ToSlash(rel), abs, data), nil
+}
+
+// moduleTree holds the module root's directory listings and files, each read once for the life of the test binary.
+// Every walk over the module root reads through it, so the guards share one read and one parse per mode of each file.
+// The tree is held until the binary exits.
+type moduleTree struct {
+	mu    sync.Mutex
+	dirs  map[string]*cachedListing
+	files map[string]*cachedFile
+}
+
+type cachedListing struct {
+	once    sync.Once
+	entries []fs.DirEntry
+	err     error
+}
+
+type cachedFile struct {
+	once sync.Once
+	file *File
+	err  error
+}
+
+var module = &moduleTree{dirs: map[string]*cachedListing{}, files: map[string]*cachedFile{}}
+
+func (m *moduleTree) readDir(dir string) ([]fs.DirEntry, error) {
+	m.mu.Lock()
+	listing := m.dirs[dir]
+	if listing == nil {
+		listing = &cachedListing{}
+		m.dirs[dir] = listing
+	}
+	m.mu.Unlock()
+	listing.once.Do(func() { listing.entries, listing.err = os.ReadDir(dir) })
+	return listing.entries, listing.err
+}
+
+func (m *moduleTree) file(base, abs string) (*File, error) {
+	m.mu.Lock()
+	cached := m.files[abs]
+	if cached == nil {
+		cached = &cachedFile{}
+		m.files[abs] = cached
+	}
+	m.mu.Unlock()
+	cached.once.Do(func() { cached.file, cached.err = readFile(base, abs) })
+	return cached.file, cached.err
+}
+
+// collect returns the files under base that opts selects, depth first in lexical order.
+// A root that is not a directory is yielded itself when it matches.
+func collect(opts Options, base string, source fileSource) ([]*File, error) {
 	exts := opts.Exts
 	if len(exts) == 0 {
 		exts = []string{".go"}
@@ -166,39 +267,53 @@ func collect(opts Options, base string) ([]File, error) {
 	if len(roots) == 0 {
 		roots = []string{"."}
 	}
-	var files []File
+	var files []*File
 	for _, r := range roots {
 		start := filepath.Join(base, filepath.FromSlash(r))
-		err := filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				if p == start {
-					return nil
-				}
-				if opts.Shallow || skipDir(d.Name()) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !matches(d.Name(), exts, opts.Filter) {
-				return nil
-			}
-			data, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(base, p)
-			if err != nil {
-				return err
-			}
-			files = append(files, File{Rel: filepath.ToSlash(rel), Abs: p, Data: data})
-			return nil
-		})
+		info, err := os.Lstat(start)
 		if err != nil {
 			return nil, err
 		}
+		if info.IsDir() {
+			files, err = collectDir(opts, exts, base, start, source, files)
+		} else if matches(info.Name(), exts, opts.Filter) {
+			var f *File
+			f, err = source.file(base, start)
+			files = append(files, f)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// collectDir appends the files under dir that opts selects to files.
+// It enters no subdirectory of a shallow walk, nor one the shared skip set names.
+func collectDir(opts Options, exts []string, base, dir string, source fileSource, files []*File) ([]*File, error) {
+	entries, err := source.readDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		p := filepath.Join(dir, entry.Name())
+		if entry.IsDir() {
+			if opts.Shallow || skipDir(entry.Name()) {
+				continue
+			}
+			if files, err = collectDir(opts, exts, base, p, source, files); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if !matches(entry.Name(), exts, opts.Filter) {
+			continue
+		}
+		f, err := source.file(base, p)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, f)
 	}
 	return files, nil
 }

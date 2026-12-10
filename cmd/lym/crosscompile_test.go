@@ -32,6 +32,7 @@ import (
 //lym:only parent-align finalize
 func TestCrossCompileLinux(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Parallel()
 	// Skip when the go toolchain is not on PATH, so a minimal CI image without it does not fail the gate.
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not on PATH")

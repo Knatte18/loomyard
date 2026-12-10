@@ -185,6 +185,7 @@ func tickerCallPositions(fset *token.FileSet, file *ast.File) []string {
 //lym:only parent-align finalize
 func TestDaemonWakeups_UnboundedWaitsStayAboveTheFloor(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	t.Run("detector", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
@@ -253,7 +254,7 @@ func TestDaemonWakeups_UnboundedWaitsStayAboveTheFloor(t *testing.T) {
 			if slices.Contains(unboundedWaitFiles, f.Rel) {
 				return
 			}
-			file := f.AST(t, 0)
+			file := f.AST(t, scankit.SharedMode)
 			for _, position := range tickerCallPositions(f.FileSet(), file) {
 				failures = append(failures, fmt.Sprintf("%s: time.NewTicker or time.Tick outside the declared unbounded-wait files; list the loop in unboundedWaitFiles in cmd/lym/daemonwakeups_test.go, or explain it there, in the same commit", position))
 			}

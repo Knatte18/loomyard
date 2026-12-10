@@ -200,6 +200,7 @@ var destructiveGuardReadOnlyResultTypes = []struct {
 //lym:watch internal/fabricengine/*.go internal/fabricengine/*/*.go internal/testkit/scankit/*.go
 func TestNoDestructiveBypass_FabricengineProductionSource(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(destructiveGuardAllowlist)
 
 	var scanned int
@@ -251,6 +252,7 @@ func TestNoDestructiveBypass_FabricengineProductionSource(t *testing.T) {
 //lym:watch internal/fabricengine/*.go internal/fabriclayout/*.go internal/testkit/scankit/*.go
 func TestMutationRecord_FabricengineProductionSource(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	moduleRoot := scankit.Root(t)
 
 	destroyPath := filepath.Join(moduleRoot, "internal", "fabricengine", "destroy.go")

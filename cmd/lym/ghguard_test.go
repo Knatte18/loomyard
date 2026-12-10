@@ -40,6 +40,7 @@ const ghLookPathLiteral = `LookPath("gh")`
 //lym:only parent-align finalize
 func TestGHGuard_NoShellOutOutsideGithubclient(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(ghGuardAllowlist)
 	var failures []string
 
@@ -132,6 +133,7 @@ const pullRequestImportLine = `"github.com/Knatte18/loomyard/internal/pullreques
 //lym:only parent-align finalize
 func TestPullRequestGuard_OnlyLandingAndTeardown(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	calls := scankit.NewAllowlist(pullRequestCallAllowlist)
 	edits := scankit.NewAllowlist(issueEditAllowlist)
 	imports := scankit.NewAllowlist(pullRequestImportAllowlist)

@@ -49,6 +49,7 @@ const rawGitMutationMinScannedFiles = 4
 //lym:watch internal/websterengine/*.go internal/websterengine/*/*.go internal/testkit/scankit/*.go
 func TestNoRawGitMutation_WebsterProductionSource(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(rawGitMutationAllowlist)
 
 	var scanned int

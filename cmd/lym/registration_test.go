@@ -51,13 +51,14 @@ func isCommandFunc(fd *ast.FuncDecl) bool {
 //lym:only parent-align finalize
 func TestRegistration_AllModulesRegistered(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	repoRoot := scankit.Root(t)
 
 	// Phase 1: walk internal/ and collect packages with Command().
 	discovered := make(map[string]bool)
 
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal"}}, func(sf *scankit.File) {
-		f := sf.AST(t, parser.SkipObjectResolution)
+		f := sf.AST(t, scankit.SharedMode)
 		for _, decl := range f.Decls {
 			fd, ok := decl.(*ast.FuncDecl)
 			if !ok {

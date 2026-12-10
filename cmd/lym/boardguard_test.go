@@ -10,7 +10,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"strings"
 	"testing"
 
@@ -47,6 +46,7 @@ const boardGuardMinScannedFiles = 5
 //lym:watch internal/testkit/scankit/*.go
 func TestBoardGuard_NoRawGitImportOrShellOut(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	const dir = "internal/boardengine"
 
 	var scanned int
@@ -58,7 +58,7 @@ func TestBoardGuard_NoRawGitImportOrShellOut(t *testing.T) {
 		}
 		scanned++
 
-		if imp, bad := firstBannedBoardImport(f.AST(t, parser.ImportsOnly)); bad {
+		if imp, bad := firstBannedBoardImport(f.AST(t, scankit.SharedMode)); bad {
 			failures = append(failures, fmt.Sprintf(
 				"%s: imports banned package %q -- route fabric-repo git operations through internal/fabricengine's commit and push entry points for the records side instead (see `PATTERN-fabric-boundary`)",
 				f.Rel, imp,

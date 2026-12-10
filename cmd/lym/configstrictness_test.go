@@ -104,6 +104,7 @@ const configStrictnessMinScannedFiles = 50
 //lym:only parent-align finalize
 func TestConfigStrictness_PinnedCallSiteSets(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	collectedDegrading := map[string]bool{}
 	collectedStrict := map[string]bool{}
 

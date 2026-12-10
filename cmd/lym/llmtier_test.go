@@ -9,7 +9,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"os"
 	"path/filepath"
 	"sort"
@@ -153,7 +152,7 @@ func llmTierFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowlis
 		if !inKit && !isTest {
 			return
 		}
-		file := f.AST(t, parser.ParseComments|parser.SkipObjectResolution)
+		file := f.AST(t, scankit.SharedMode)
 		if inKit {
 			if used := nonLookPathExecUse(file); used != "" {
 				failures = append(failures, fmt.Sprintf("%s: uses exec.%s; llmkit's `os/exec` exemption is bounded to exec.LookPath", f.Rel, used))
@@ -179,6 +178,7 @@ func llmTierFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowlis
 //lym:only parent-align finalize
 func TestLLMTier_OnlyLLMFilesReachAnLLM(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	allow := scankit.NewAllowlist(allowedLLMTierScanData)
 	failures, scanned := llmTierFailures(t, scankit.Options{}, allow)
 	scankit.RequireFloor(t, scanned, 20, "llm tier guard")
