@@ -469,6 +469,8 @@ and leaves the rest of the report as it was.
   Outcome: open; `internal/gatecli`'s shared farm flows run on two farms side by side, and its bound on heavy process trees serves tests in order and weighs a tree by whether it builds (`gatecli-speed-rest`); `internal/loomcli`'s tier1 waits were cut and its longest flows split (`83b144d63`, `loomcli-tier1-speed`), still above its target, as measured in [loomcli-tier1-remeasure-2026-12-07](speed/loomcli-tier1-remeasure-2026-12-07/report.md).
 - [loomcli-tier1-remeasure-2026-12-07](speed/loomcli-tier1-remeasure-2026-12-07/report.md) — `internal/loomcli`'s tier1 before and after its waits were cut and its longest flows split, interleaved under the load the machine had: package time, summed test time and the slowest tests.
   Outcome: open; nothing has yet cut the fixture work of `internal/loomcli`'s tier1 flows.
+- [test-speed-deep-analysis-2026-12-10](speed/test-speed-deep-analysis-2026-12-10/report.md) — where the test time of `internal/gatecli`, `internal/loomcli` and `cmd/lym` goes as a task's gate runs them, why the earlier cuts gained little, and the redesigns ranked by time saved per task gate.
+  Outcome: open; nothing has yet acted on the study.
 
 ## survey — ideas from outside projects
 
