@@ -1,5 +1,5 @@
-// wait.go holds the module's batching of the held-turn notices of a run agent that waits on purpose:
-// an agent whose last question its parent answered, and that has posted nothing since.
+// wait.go holds the module's batching of the held-turn notices of a run agent that waits on purpose.
+// Such an agent has a question an answerer works on, or its last question was answered and it has posted nothing since.
 
 package autonomyengine
 
@@ -62,23 +62,36 @@ func (m *Module) startWait(asker, run string, now time.Time) {
 	}
 }
 
-// endWait drops the wait of sender, if it has one, with any notice batched during it.
-// It is called where newer mail carries the agent's state, so the batched notice is not mailed.
+// endWait drops the wait of sender, if it has one, and every held-turn notice of sender the module batched.
+// It is called where newer mail carries the agent's state, so a batched notice is not mailed.
 func (m *Module) endWait(sender string) error {
 	record, err := m.readRecord()
 	if err != nil {
 		return err
 	}
-	if _, waiting := record.Waits[sender]; !waiting {
+	_, waiting := record.Waits[sender]
+	batchedOnAnswerer := slices.ContainsFunc(slices.Collect(maps.Values(record.Answerers)), func(entry answererEntry) bool {
+		return entry.Asker == sender && entry.Held != nil
+	})
+	if !waiting && !batchedOnAnswerer {
 		return nil
 	}
-	return m.updateRecord(func(record *relayRecord) { delete(record.Waits, sender) })
+	return m.updateRecord(func(record *relayRecord) {
+		delete(record.Waits, sender)
+		for id, entry := range record.Answerers {
+			if entry.Asker == sender {
+				entry.Held = nil
+				record.Answerers[id] = entry
+			}
+		}
+	})
 }
 
-// batchHeldNotice batches the run post item, which names orch as its fallback.
-// It does so when item is a held-turn notice of an agent whose wait began less than heldWaitBound before now,
-// and the autonomy-route row gives lym the item at the run's level.
-// A held-turn notice of a waiting agent that fails either condition ends the wait and supersedes the notice batched.
+// batchHeldNotice batches the run post item, which names orch as its fallback, in place of mailing it.
+// It does so when item is a held-turn notice and the autonomy-route row gives lym the item at the run's level.
+// The notice is batched on the answerer working on the agent's question, where one is.
+// Otherwise it is batched on the agent's wait, where that began less than heldWaitBound before now.
+// A held-turn notice it does not batch supersedes every notice of the agent batched before, which it drops.
 // It reports whether it batched the notice, so the caller mails nothing.
 // Only a notice a program signed counts, since a run agent's own post ends its wait.
 // The batch is recorded as a hub event delivered to the batched report.
@@ -94,23 +107,46 @@ func (m *Module) batchHeldNotice(item Item, orch string, now time.Time) (bool, e
 	if err != nil {
 		return false, err
 	}
+	questionID, answering := answeredQuestionOf(record, agent)
 	wait, waiting := record.Waits[agent]
-	if !waiting {
-		return false, nil
-	}
 	level, read := m.deps.Level(item.Slug)
-	if now.Sub(wait.AnsweredAt) >= heldWaitBound || stopclass.Decide(stopclass.ActionAutonomyRoute, level, read) != stopclass.VerdictLym {
-		// The caller mails this newer notice, so the older one must not follow it.
+	routed := stopclass.Decide(stopclass.ActionAutonomyRoute, level, read) == stopclass.VerdictLym
+	if !routed || !(answering || waiting && now.Sub(wait.AnsweredAt) < heldWaitBound) {
+		// The caller mails this newer notice, so an older one must not follow it.
 		return false, m.endWait(agent)
 	}
-	wait.Held = &batchedNotice{ID: item.ID, Sender: item.Sender, Line: item.Line, Topic: item.Tags.Topic, Orch: orch}
-	if err := m.updateRecord(func(record *relayRecord) { record.Waits[agent] = wait }); err != nil {
+	notice := &batchedNotice{ID: item.ID, Sender: item.Sender, Line: item.Line, Topic: item.Tags.Topic, Orch: orch}
+	why := fmt.Sprintf("its last question was answered at %s and it has posted nothing since", wait.AnsweredAt.UTC().Format(time.RFC3339))
+	err = m.updateRecord(func(record *relayRecord) {
+		if answering {
+			entry := record.Answerers[questionID]
+			entry.Held = notice
+			record.Answerers[questionID] = entry
+			return
+		}
+		wait.Held = notice
+		record.Waits[agent] = wait
+	})
+	if err != nil {
 		return false, err
 	}
-	m.recordDelivered(item.Slug, fmt.Sprintf("batched the held-turn notice #%d of %s", item.ID, agent),
-		fmt.Sprintf("its last question was answered at %s and it has posted nothing since", wait.AnsweredAt.UTC().Format(time.RFC3339)),
-		hubevents.DeliveryBatched)
+	if answering {
+		why = fmt.Sprintf("an answerer works on its question #%d", questionID)
+	}
+	m.recordDelivered(item.Slug, fmt.Sprintf("batched the held-turn notice #%d of %s", item.ID, agent), why, hubevents.DeliveryBatched)
 	return true, nil
+}
+
+// answeredQuestionOf returns the id of agent's question that an answerer of record works on.
+// It reports whether an answerer works on one.
+// A question whose hand-on to the orch has begun has no answerer working on it.
+func answeredQuestionOf(record relayRecord, agent string) (int64, bool) {
+	for _, id := range slices.Sorted(maps.Keys(record.Answerers)) {
+		if entry := record.Answerers[id]; entry.Asker == agent && entry.HandOn == "" {
+			return id, true
+		}
+	}
+	return 0, false
 }
 
 // releaseWaits ends every wait that began heldWaitBound or more before now, and every wait whose run left this dobby.
@@ -134,7 +170,7 @@ func (m *Module) releaseWaits(ctx context.Context, now time.Time) error {
 			continue
 		}
 		if !gone && wait.Held != nil {
-			if err := m.mailBatched(ctx, wait); err != nil {
+			if err := m.mailBatched(ctx, wait.Run, *wait.Held); err != nil {
 				failures = append(failures, err)
 				continue
 			}
@@ -144,9 +180,8 @@ func (m *Module) releaseWaits(ctx context.Context, now time.Time) error {
 	return errors.Join(failures...)
 }
 
-// mailBatched mails the orch the notice wait batched, as a run post of the wait's run.
-func (m *Module) mailBatched(ctx context.Context, wait agentWait) error {
-	held := wait.Held
+// mailBatched mails the orch the batched notice held, as a run post of run.
+func (m *Module) mailBatched(ctx context.Context, run string, held batchedNotice) error {
 	orch := held.Orch
 	if orch == "" {
 		strand, recorded := m.deps.Orch()
@@ -157,11 +192,11 @@ func (m *Module) mailBatched(ctx context.Context, wait agentWait) error {
 	}
 	item := Item{
 		Kind:   KindRunPost,
-		Slug:   wait.Run,
+		Slug:   run,
 		Line:   held.Line,
 		Sender: held.Sender,
 		ID:     held.ID,
-		Tags:   creelengine.PostTags{Run: wait.Run, Topic: held.Topic, Fallback: held.Orch},
+		Tags:   creelengine.PostTags{Run: run, Topic: held.Topic, Fallback: held.Orch},
 	}
 	return m.dispatch(ctx, item, orch)
 }

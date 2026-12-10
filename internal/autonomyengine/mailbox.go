@@ -120,7 +120,8 @@ func (m *Module) handleReply(ctx context.Context, now time.Time, reply creelengi
 // forwardPost dispatches a post or question that a run sent the module to the orch it names, or to the dobby's orch.
 // A question goes to an answerer instead where the answerer-start row gives lym the start at the run's level read now.
 // A post or question ends its sender's wait.
-// A held-turn notice of an agent within its wait is batched instead, where lym takes the item at the run's level.
+// A held-turn notice of an agent within its wait, or whose question an answerer works on, is batched instead.
+// It is batched only where lym takes the item at the run's level.
 // It records the message in the relay record's Sent list once it went out or was batched.
 func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelengine.Message) error {
 	item := Item{

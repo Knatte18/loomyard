@@ -167,6 +167,8 @@ type answererEntry struct {
 	// HandOn is the reason the question goes on to the orch once the answerer ended without an answer the module relays.
 	// It is empty while the answerer works.
 	HandOn string `json:"hand_on,omitempty"`
+	// Held is the newest held-turn notice of the asker batched while the answerer works, nil while none is.
+	Held *batchedNotice `json:"held,omitempty"`
 }
 
 // answererVerdict is what an answerer writes to its verdict file.
@@ -390,7 +392,7 @@ func (m *Module) answererDeadline(entry answererEntry, now time.Time) time.Time 
 // The reply opens with the instruction naming the answer as the answerer's reading of the run's records.
 // Under it comes the answer, quoted as data.
 // A reply creel refuses hands the question on to the orch with the answer, since a refusal repeats on every retry.
-// A relayed answer starts the asker's wait.
+// A relayed answer starts the asker's wait and drops the held-turn notice batched while the answerer worked.
 func (m *Module) relayAnswer(ctx context.Context, now time.Time, entry answererEntry, answer string) error {
 	instruction, err := stencilstore.Read(m.deps.StencilsDir, answererReplyStencilName)
 	if err != nil {
@@ -424,6 +426,9 @@ func (m *Module) startHandOn(ctx context.Context, entry answererEntry, reason st
 // Recording the forward drops the entry in the same write, so the question goes out once.
 // The forward's instruction comes from the question's row at the level read now.
 // So a question handed on after the level dropped to off goes on to the operator.
+// A held-turn notice of the asker batched while the answerer worked goes to the orch first, as a run post.
+// The entry drops the notice once it is mailed,
+// so a hand-on retried after a failed question send does not mail it again.
 func (m *Module) handOnQuestion(ctx context.Context, entry answererEntry) error {
 	orch := entry.Orch
 	if orch == "" {
@@ -432,6 +437,15 @@ func (m *Module) handOnQuestion(ctx context.Context, entry answererEntry) error 
 			return fmt.Errorf("hand question #%d on: %w", entry.OriginalID, dobbyengine.ErrNoOrchStrand)
 		}
 		orch = strand
+	}
+	if entry.Held != nil {
+		if err := m.mailBatched(ctx, entry.Run, *entry.Held); err != nil {
+			return err
+		}
+		entry.Held = nil
+		if err := m.putAnswerer(entry); err != nil {
+			return err
+		}
 	}
 	item := Item{
 		Kind:   KindQuestion,

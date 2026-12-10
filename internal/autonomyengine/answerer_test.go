@@ -1,5 +1,6 @@
 // answerer_test.go pins the module's answerer over a real creel store driven in process and a fake agent shuttle:
 // its start on a question at full, the relay of its answer, its hand-ons, and a level dropped to off meanwhile.
+// It pins too what becomes of the asker's held-turn notice while the answerer works.
 
 package autonomyengine_test
 
@@ -84,16 +85,21 @@ func TestModule_AnswersAQuestionAtFull(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const questionPrefix = "[autonomy] question p: "
+	const (
+		questionPrefix = "[autonomy] question p: "
+		runPostPrefix  = "[autonomy] run-post p: "
+	)
 	w := newModuleWorld(t, stopclass.LevelFull)
 	shuttle := &shuttleFake{}
 	w.withAnswerer(shuttle)
 	module := w.newModule()
 	w.tick(module)
 
-	// A question starts one read-only answerer on its own verdict file, and nothing reaches the orch.
+	// A question starts one read-only answerer on its own verdict file.
+	// Nothing reaches the orch, not even the notice that the asker is held on its question.
 	first := w.post("may I run the two measurement calls?", true)
 	w.tick(module)
+	w.postHeldNotice("waiting for the answer on the measurement calls")
 	w.tick(module)
 	if len(shuttle.started) != 1 {
 		t.Fatalf("the module started %d answerers for one question; want 1", len(shuttle.started))
@@ -121,13 +127,26 @@ func TestModule_AnswersAQuestionAtFull(t *testing.T) {
 	if len(shuttle.stopped) != 1 || shuttle.stopped[0] != "guid-1" {
 		t.Errorf("stopped strands = %v; want [guid-1]", shuttle.stopped)
 	}
+	if mail := w.readAll(orchStrand); len(mail) != 0 {
+		t.Errorf("the orch holds %+v once the answer was relayed; want nothing, the held-turn notice dropped", mail)
+	}
 
 	// An escalate hands the question on to the orch, its reason quoted under the question.
+	// The held-turn notice batched while the answerer worked goes to the orch with it.
 	w.post("which schema?", true)
 	w.tick(module)
+	w.postHeldNotice("waiting for the schema")
+	w.tick(module)
+	if mail := w.readAll(orchStrand); len(mail) != 0 {
+		t.Errorf("the orch holds %+v while the answerer works; want nothing", mail)
+	}
 	writeVerdict(t, shuttle, "verdict: escalate\nreason: the record leaves the schema open\n")
 	w.tick(module)
-	escalated := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix)
+	handedOn := w.readAll(orchStrand)
+	if held := forwardFileOf(t, lineOpening(t, handedOn, runPostPrefix), runPostPrefix); !strings.Contains(held, "waiting for the schema") {
+		t.Errorf("the handed-on held-turn notice's forward lacks the agent's last message:\n%s", held)
+	}
+	escalated := forwardFileOf(t, lineOpening(t, handedOn, questionPrefix), questionPrefix)
 	if header, _, _ := strings.Cut(escalated, "\n"); header != "kind: question; verdict: orch" {
 		t.Errorf("escalated forward's first line = %q; want %q", header, "kind: question; verdict: orch")
 	}

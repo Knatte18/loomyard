@@ -2349,6 +2349,10 @@ for an hour after the answer, each held-turn notice of the agent goes to the bat
 A notice taken at `off`, or past the hour, goes to the orch, ends the wait and drops the one batched.
 A post or question of the agent's own ends the wait;
 a wait that outlasts the hour sends the orch the newest notice it batched.
+While an answerer works on a run agent's question, each held-turn notice of the agent is batched the same way,
+the newest one kept.
+It goes to the orch, ahead of the question, only when the answerer hands the question on.
+A relayed answer drops it, as does an answerer ended with no hand-on or a post or question of the agent's own.
 
 At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
