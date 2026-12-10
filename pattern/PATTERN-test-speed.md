@@ -116,6 +116,10 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - No `gitexec` run function, such as `gitexec.Run` or `RunGit`, and no `exec.Command` or `CommandContext`, appears in a file of `tier0` tests.
   Each banned name is matched whole, so a longer name it only prefixes passes.
   Nor does `hubforge.NewHub`, `hubforge.CopyHub`, `hubforge.SharedHub` or a gitkit spawn.
+- The bar holds for a call refused before git starts, such as a `RunGit` that rejects its arguments.
+  The scan reads source text and cannot tell a refused call from one that spawns,
+  and a test that relies on the refusal would start git at `tier0` unseen the day the refusal stops working.
+  Such a test is `tier1`.
 - Every `gitkit` export except `gitkit.HermeticGitEnv` counts as a gitkit spawn;
   the set is defined once in `cmd/lym/gitkitspawn_test.go`.
 - Any `lymbin.` reference, which builds the `lym` binary, is likewise barred in a file of `tier0` tests.
