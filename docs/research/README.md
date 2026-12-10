@@ -335,6 +335,9 @@ and leaves the rest of the report as it was.
 - [area-outside-needs-survey.md](area-outside-needs-survey.md) — every denial and every need outside the area that a hub's life meets inside a closed area, from two walks under `strace` on Neve, with a choice for each and the design questions, built by its walk test, `internal/areacli/survey_linux_test.go` at the study's commit, and [its table builder](platform/area-outside-needs-survey/tables/main.go).
   Outcome: open; `lym claude login` now hands Claude the terminal as its standard output (`area-claude-login-print`); questions 1, 2, 3, 5 and 6 are acted on, as entries of the area's grant list `area.grants`: the area shell's own rc file, `/dev/tty`, the machine id written by `lym area start`, `~/.ssh/config` and the public keys, and a PATH built from the execute rows with LYM_ variables kept by name; question 8 is acted on, as a walk up a directory's ancestors for an area hub reads every process's cgroup once instead of once per ancestor, and a pass over the hub records once instead of once per hub; question 4, Claude Code's state home, waits on its own task, and questions 7 and 9 are not acted on.
 
+- [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.
+  Outcome: open; nothing has yet acted on the study.
+
 ## quarry — code search
 
 - [tsa-quarry-2026-10-24](quarry/tsa-quarry-2026-10-24/report.md) — ideas from tree-sitter-analyzer for quarry.
