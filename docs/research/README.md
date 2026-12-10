@@ -58,7 +58,7 @@ and leaves the rest of the report as it was.
 ## burler — review rounds, lenses and fixers
 
 - [arras-code-perch-yield](arras-code-perch-yield.md) — what the Code-Review perch found on 35 plan-reviewed arras runs and 40 darn runs of the same weeks: defects against test, docs, convention and scope findings, by round and lens, its cost, and a cheaper perch per recipe.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: the code-tests lens left the review-code fans (`492ad0530`), and every starting profile runs the Code-Review perch for one round (`324ef1cda`); the reviewer models are unchanged.
 - [burler-fan-tuning-bench-2026-10-16](burler/burler-fan-tuning-bench-2026-10-16/report.md) — whether a tuned lens fan broadens a Burler review.
   Outcome: the tuned fan landed as `review-discussion`, with a walkthrough lens, a wider `existing-paths` and no off-lens escape (`005be19f8`); round one of Discussion-Review runs it by default (`118da09e9`).
 - [burler-fork-review-audit-2026-10-16](burler/burler-fork-review-audit-2026-10-16/report.md) — a reviewer master that forks its review, fixes, and reviews its own fix.

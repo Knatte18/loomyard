@@ -438,8 +438,9 @@ func TestConfigOverRealHub(t *testing.T) {
 		baseOriginal, baseErr := os.ReadFile(baseFile)
 		const lightDarn = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"opus[medium]\"}}\n"
 		const lightDarnSolo = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: \"\", reviewer_model: \"opus[medium]\"}}\n"
-		const solidDarn = "  darn:\n    loom: {code: {max_bounces: 2, hard_max_bounces: 3, reviewer_model: \"opus[medium]\"}}\n"
-		const solidDarnBase = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 4, reviewer_model: \"opus[medium]\"}}\n"
+		// solid's darn block reads as light's, so the replace below finds it once light's block is made solo.
+		const solidDarn = lightDarn
+		const solidDarnBase = "  darn:\n    loom: {code: {max_bounces: 3, hard_max_bounces: 4, reviewer_model: \"opus[medium]\"}}\n"
 		const solidDarnTuned = "  darn:\n    loom: {code: {max_bounces: 5, hard_max_bounces: 4, reviewer_model: \"opus[medium]\"}}\n"
 		olderTemplate := strings.Replace(runprofile.ConfigTemplate(), lightDarn, lightDarnSolo, 1)
 		basePlanted := strings.Replace(olderTemplate, solidDarn, solidDarnBase, 1)
@@ -473,8 +474,8 @@ func TestConfigOverRealHub(t *testing.T) {
 		restoreProfiles()
 		for key, want := range map[string]string{
 			"removed": "[light.darn.loom.code.reviewer_fan]",
-			"updated": "[solid.darn.loom.code.hard_max_bounces: 4 -> 3]",
-			"differs": "[solid.darn.loom.code.max_bounces: file 5, template 2]",
+			"updated": "[solid.darn.loom.code.hard_max_bounces: 4 -> 2]",
+			"differs": "[solid.darn.loom.code.max_bounces: file 5, template 1]",
 		} {
 			if got := fmt.Sprint(reconcileModule(t, result, "profiles")[key]); got != want {
 				t.Errorf("dry-run profiles %s = %s; want %s", key, got, want)

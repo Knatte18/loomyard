@@ -443,7 +443,6 @@ fans:
   review-code:
     - code-correctness
     - code-affected-set
-    - code-tests
     - code-scope
   fix-code:
     - fix-code-correctness

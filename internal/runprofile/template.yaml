@@ -7,6 +7,7 @@
 # A task names a profile in its board entry's profile field, or takes its recipe's entry under defaults when it names none;
 # batten's Seed-Child writes the block of the recipe the task runs into the pair's local config, with the task's own run_settings layered on top.
 # Each perch's hard cap is its rounds plus one, so `lym loom circling continue` can grant one more round.
+# The Code-Review perch runs at most one round in every profile, since a second round found almost no defect.
 # Every darn block sets loom.code.reviewer_model to an Opus model-spec:
 # a darn run's Code-Review perch is its only review,
 # so it judges the entry's work items, decisions and acceptance steps as well as the diff.
@@ -70,9 +71,9 @@ solid:
   motif:
     motif: {discussion: {max_bounces: 2, hard_max_bounces: 3}}
   darn:
-    loom: {code: {max_bounces: 2, hard_max_bounces: 3, reviewer_model: "opus[medium]"}}
+    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: "opus[medium]"}}
   sampler:
-    loom: {code: {max_bounces: 2, hard_max_bounces: 3}}
+    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}
     sampler: {code_review: true}
   raddle:
     loom: {raddle: {auto_approve: false}}
@@ -87,9 +88,9 @@ wide:
   motif:
     motif: {discussion: {max_bounces: 3, hard_max_bounces: 4}}
   darn:
-    loom: {code: {max_bounces: 3, hard_max_bounces: 4, reviewer_model: "opus[medium]"}}
+    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: "opus[medium]"}}
   sampler:
-    loom: {code: {max_bounces: 3, hard_max_bounces: 4}}
+    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}
     sampler: {code_review: true}
   raddle:
     loom: {raddle: {auto_approve: false}}

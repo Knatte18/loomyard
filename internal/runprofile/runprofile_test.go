@@ -95,7 +95,7 @@ func TestLoad(t *testing.T) {
 }
 
 // TestTemplateLadder pins the template's ladder: each profile's review rounds and hard caps per perch for loom;
-// the Code perch's for darn, every hard cap its rounds plus one.
+// the Code perch's for darn, every hard cap its rounds plus one and no Code perch past one round.
 // It also pins that each profile's sampler block carries its darn block's rounds;
 // sampler.code_review is on from light up, and sampler has no default profile.
 // Only the darn block sets the Code-Review reviewer, to opus[medium].
@@ -131,8 +131,8 @@ func TestTemplateLadder(t *testing.T) {
 	}{
 		{"speed", 0, 0, 1, 0, []string{"tapestry", "arras"}},
 		{"light", 1, 1, 1, 1, nil},
-		{"solid", 2, 2, 1, 2, nil},
-		{"wide", 3, 2, 1, 3, nil},
+		{"solid", 2, 2, 1, 1, nil},
+		{"wide", 3, 2, 1, 1, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {

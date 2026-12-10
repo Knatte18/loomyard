@@ -4,9 +4,10 @@
 date: 2026-12-10
 commit: c096833ec
 by: arras-code-perch-yield, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  the code-tests lens left the review-code fans (`492ad0530`), and every starting profile
+  runs the Code-Review perch for one round (`324ef1cda`); the reviewer models are unchanged.
 ```
 
 Can the Code-Review perch be dropped, or made cheaper, on arras runs whose plan was reviewed,

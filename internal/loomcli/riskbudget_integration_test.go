@@ -20,7 +20,7 @@ import (
 )
 
 // riskTestGate ranks core/ high and Markdown low.
-// The profiles are the template's: speed's darn block sets 0 and 1 rounds, wide's 3 and 4.
+// The profiles are the template's: speed's darn block sets 0 and 1 rounds, wide's 1 and 2.
 var riskTestGate = gateslot.Config{Risk: gateslot.RiskConfig{HighPaths: []string{"core/*"}, LowPaths: []string{"*.md"}, HighProfile: "wide", LowProfile: "speed"}}
 
 // layeredCodeBudget returns a config whose Code-Review budget, 2 rounds under a hard cap of 3, no profile above holds.
@@ -69,7 +69,7 @@ func TestWithRiskBudget_FollowsTheTaskChange(t *testing.T) {
 	}{
 		{"an empty change keeps the layered budget", "", shedrun.RecipeDarn, 2, 3},
 		{"a Markdown-only change takes the low-risk profile's budget", "notes.md", shedrun.RecipeDarn, 0, 1},
-		{"a change touching a high-risk path takes the high-risk profile's budget", "core/c.go", shedrun.RecipeDarn, 3, 4},
+		{"a change touching a high-risk path takes the high-risk profile's budget", "core/c.go", shedrun.RecipeDarn, 1, 2},
 		{"a profile with no block for the recipe keeps the layered budget", "", shedrun.RecipePawl, 2, 3},
 	}
 	for _, step := range steps {
@@ -131,7 +131,7 @@ func TestWithRiskBudget_RanksAMovedFileByBothPaths(t *testing.T) {
 	gitkit.Git(t, pair, "mv", "core/c.go", "moved.md")
 	gitkit.Git(t, pair, "commit", "-q", "-m", "move core/c.go")
 
-	wantRiskBudget(t, "a file moved out of a high-risk path", location, shedrun.RecipeDarn, 3, 4)
+	wantRiskBudget(t, "a file moved out of a high-risk path", location, shedrun.RecipeDarn, 1, 2)
 }
 
 // TestRiskBudget_ReachesEveryReaderOfTheCodeReviewBudget pins that the run reads one budget under gate.risk.
@@ -178,11 +178,11 @@ func TestRiskBudget_ReachesEveryReaderOfTheCodeReviewBudget(t *testing.T) {
 	if err := c.wire(location, location.AnchorPath()); err != nil {
 		t.Fatalf("wire() = %v; want nil", err)
 	}
-	if segment := c.env.Segments["Code-Review"]; segment.MaxBounces != 3 || segment.HardMaxBounces != 4 {
-		t.Errorf("Segments[Code-Review] over a high-risk change = %+v; want budget 3 and hard cap 4", segment)
+	if segment := c.env.Segments["Code-Review"]; segment.MaxBounces != 1 || segment.HardMaxBounces != 2 {
+		t.Errorf("Segments[Code-Review] over a high-risk change = %+v; want budget 1 and hard cap 2", segment)
 	}
 	hard, raise, err := perchHardCap(location, shedrun.RecipeDarn, loomshed.NameCodeBouncer)
-	if want := "lym config profiles --set wide.darn.loom.code.hard_max_bounces=<n>"; err != nil || hard != 4 || !strings.Contains(raise, want) {
-		t.Errorf("perchHardCap() over a high-risk change = %d, %q, %v; want 4, a route holding %q, nil", hard, raise, err, want)
+	if want := "lym config profiles --set wide.darn.loom.code.hard_max_bounces=<n>"; err != nil || hard != 2 || !strings.Contains(raise, want) {
+		t.Errorf("perchHardCap() over a high-risk change = %d, %q, %v; want 2, a route holding %q, nil", hard, raise, err, want)
 	}
 }

@@ -371,7 +371,7 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 			}
 		}
 	}
-	for fanName, wantEntries := range map[string]int{"standard": 5, "full": 8, "discussion": 5, "plan": 5, "twill-discussion": 6, "twill-plan": 5, "review-discussion": 4, "review-plan": 3, "fix-discussion": 4, "fix-plan": 4, "review-code": 4, "fix-code": 3} {
+	for fanName, wantEntries := range map[string]int{"standard": 5, "full": 8, "discussion": 5, "plan": 5, "twill-discussion": 6, "twill-plan": 5, "review-discussion": 4, "review-plan": 3, "fix-discussion": 4, "fix-plan": 4, "review-code": 3, "fix-code": 3} {
 		entries, ok := cfg.Fans[fanName]
 		if !ok {
 			t.Errorf("seeded template is missing fan %q", fanName)
@@ -389,7 +389,7 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 		"review-plan":       {"affected-set", "guard-reach", "repo-invariants"},
 		"fix-discussion":    {"fix-consistency", "fix-claims", "fix-proposal", "fix-way-forward"},
 		"fix-plan":          {"fix-consistency", "fix-claims", "fix-proposal", "fix-affected-set"},
-		"review-code":       {"code-correctness", "code-affected-set", "code-tests", "code-scope"},
+		"review-code":       {"code-correctness", "code-affected-set", "code-scope"},
 		"fix-code":          {"fix-code-correctness", "fix-code-consistency", "fix-proposal"},
 	}
 	procedureLenses := map[string]bool{}
@@ -415,6 +415,8 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 	}
 
 	procedureLenses["board-scope"] = true
+	// code-tests is a procedure lens no seeded fan names; it stays defined so a fan that names it still loads.
+	procedureLenses["code-tests"] = true
 
 	// A perch's writer runs every procedure its reviewer judges it by.
 	// It runs each one itself, or through the writer lens that absorbed it.
