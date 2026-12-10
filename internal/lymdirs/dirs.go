@@ -22,6 +22,10 @@ const BoltDirName = "_bolt"
 // The operator writes it; lym never does.
 const TenterGateConfigDirName = "_tenter-gate"
 
+// TenterConfigDirName is the directory in the hub's Bolt checkout that holds the policy every agent's tenter reads.
+// The operator writes it from outside tenter; lym and its agents only read it.
+const TenterConfigDirName = "_tenter"
+
 // OldLayoutBoardDirName is the board directory a hub of an earlier layout holds beside its pairs, with no Bolt checkout.
 // No lym reads such a hub; the name serves to tell one apart and name its way forward.
 const OldLayoutBoardDirName = "_board"

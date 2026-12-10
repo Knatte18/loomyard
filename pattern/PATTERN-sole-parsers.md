@@ -27,6 +27,8 @@ Each on-disk format has one parser; consumers read only its model.
 - The hub's event record: `internal/hubevents`, through `ReadSpan`, with its `Recorder` the one writer and its `Replayer` the one merge.
   The web log beside it has the same writer and merge, `Recorder.AppendWeb` its one append.
 - The language table file: `internal/langtable`, through `Parse`.
+- The placeholders a tenter grants file declares: `internal/tenting`, through `DeclaredPlaceholders`;
+  every other check of the file is tenter's own.
 
 A format another task adds joins this list with its sole parser.
 

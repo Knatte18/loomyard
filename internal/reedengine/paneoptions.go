@@ -1,5 +1,5 @@
 // paneoptions.go sets the tmux user options that identify strands:
-// @strand, @strand_color and @lym_strand_name on each strand pane, and @lym_strands on the strand window.
+// @strand, @strand_color, @lym_strand_name and @lym_warn on each strand pane, and @lym_strands on the strand window.
 // It also names @lym_console, the marker of the operator console pane that the key bindings read.
 // No Go decision reads them back but two clicks read @lym_strand_name.
 // The button click reads it for {strand}, and the RC click reads it to name the agent it acts on.
@@ -31,7 +31,12 @@ func strandLabel(name string) string {
 // @strand holds only the role.
 const strandNamePaneOption = "@lym_strand_name"
 
-// setStrandPaneOptionsLocked sets @strand and @lym_strand_name on a strand's pane.
+// strandWarningPaneOption is the pane option holding a strand's warning, which the status bar shows on its button.
+// Like the bar's other options it is display only, and no Go decision reads it.
+const strandWarningPaneOption = "@lym_warn"
+
+// setStrandPaneOptionsLocked sets @strand, @lym_strand_name and @lym_warn on a strand's pane.
+// An empty warning unsets @lym_warn.
 // It sets @strand_color when the strand's segment resolves to a color, and unsets it otherwise.
 // An empty strand name unsets @lym_strand_name, so a stale name never outlives a relaunch under no name.
 // A failure is logged and never fails the step.
@@ -45,6 +50,13 @@ func (e *Engine) setStrandPaneOptionsLocked(paneID string, s Strand) {
 	}
 	if err := e.tmux.run(nameArgv...); err != nil {
 		logger.Warn("reed: could not set the strand name option", "option", strandNamePaneOption, "strand", s.GUID, "pane", paneID, "err", err)
+	}
+	warningArgv := []string{"set-option", "-p", "-t", paneID, strandWarningPaneOption, s.Warning}
+	if s.Warning == "" {
+		warningArgv = []string{"set-option", "-p", "-u", "-t", paneID, strandWarningPaneOption}
+	}
+	if err := e.tmux.run(warningArgv...); err != nil {
+		logger.Warn("reed: could not set the strand warning option", "option", strandWarningPaneOption, "strand", s.GUID, "pane", paneID, "err", err)
 	}
 	if color, ok := e.segmentColor(s.Segment); ok {
 		if tmuxColor, ok := segmentcolor.TmuxColor(color); ok {

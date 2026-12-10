@@ -1,5 +1,5 @@
 // creel.go defines the seam between the watcher and creel, the hub's message and inject daemon.
-// It also defines the plain values that cross the seam.
+// It also defines the plain values that cross the seam, and the watcher's record of a failed creel call.
 //
 // The watcher addresses creel by receiver name and reads none of creel's own types,
 // so this package imports no creel package (Told-Geometry Invariant).
@@ -7,7 +7,11 @@
 
 package orchengine
 
-import "time"
+import (
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/logger"
+)
 
 // Creel is the watcher's view of creel.
 // Every call signs as the watcher's own program and addresses the receiver by its full strand name.
@@ -99,4 +103,22 @@ type CreelSent struct {
 type CreelWithdrawn struct {
 	ID      int64
 	Subject string
+}
+
+// creelFailed records a failed creel call.
+// It is logged once per change of error and written to st.Stuck with StuckByCreel set.
+// The failure is no tick error, so a creel outage holds the cycle and never ends the watcher;
+// the returned error is only a failed save.
+func (w *Watcher) creelFailed(st *State, err error) error {
+	w.creelFailedTick = true
+	text := err.Error()
+	if text != w.lastCreelError {
+		logger.Warn("orch: a creel call failed; the cycle is held until creel answers", "strandGUID", st.Strand, "phase", string(st.Phase), "cause", text)
+		w.lastCreelError = text
+	}
+	if st.Stuck == text && st.StuckByCreel {
+		return nil
+	}
+	st.Stuck, st.StuckByCreel = text, true
+	return w.save(*st)
 }

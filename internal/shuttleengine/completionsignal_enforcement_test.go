@@ -127,7 +127,7 @@ var negativeVerdictMarkers = map[string]bool{
 //   - stopForRelaunch [Errorf] — the failed mark write and the failed end of the strand's process.
 //     Each is a refusal to relaunch that leaves the run running, so neither is a verdict on whether it finished.
 //   - relaunchUnderAccount [Errorf] — one refusal that never began a relaunch, which is no verdict,
-//     and three failures of the relaunch's steps, each handed to endFailedRelaunch,
+//     and two failures of the relaunch's steps, each wrapped with its step and handed to endFailedRelaunch,
 //     which classifies the end through classifyDeadlineExpiry before it finalizes or abandons the start.
 //   - relaunchSpec [Errorf] — the refusal of a resume whose live holder cannot be ruled out,
 //     returned to relaunchUnderAccount, which ends it through endFailedRelaunch.
@@ -161,7 +161,7 @@ var auditedNegativeVerdictReturns = map[string]int{
 	"recordStop [Errorf]":                             1,
 	"RecordInterruptedStop [Errorf]":                  1,
 	"stopForRelaunch [Errorf]":                        2,
-	"relaunchUnderAccount [Errorf]":                   4,
+	"relaunchUnderAccount [Errorf]":                   3,
 	"relaunchSpec [Errorf]":                           1,
 	"endStoppedRelaunch [Errorf]":                     1,
 }

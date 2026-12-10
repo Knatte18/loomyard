@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -228,7 +229,10 @@ func runOperatorSession(cmd *cobra.Command, verb string, given, claudeArgs []str
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
-		launch = operatorLaunchInTenter(launch, workingLocation(), cmd.ErrOrStderr())
+		launch, err = operatorLaunchInTenter(launch, workingLocation(), cmd.ErrOrStderr())
+		if err != nil {
+			return output.Err(out, err.Error())
+		}
 		code, err := startOperatorSession(launch, number, cmd.InOrStdin(), clihelp.TerminalWriter(cmd.OutOrStdout()), cmd.ErrOrStderr())
 		if err != nil {
 			return output.Err(out, err.Error())
@@ -314,31 +318,45 @@ func stdinIsTerminal(in io.Reader) bool {
 // Inside tenter the launch's variables are set again, since tenter passes on only the variables its policy keeps.
 // With the switch on and no tenter to run, or a switch that cannot be read, it prints a warning to stderr.
 // It then returns launch unchanged, so the session starts without tenter.
-func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcwd.Location, stderr io.Writer) shuttleengine.OperatorLaunch {
+// With the switch on and tenter found, a policy that cannot be read or resolved is an error, and no session starts.
+func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcwd.Location, stderr io.Writer) (shuttleengine.OperatorLaunch, error) {
 	if location == nil {
-		return launch
+		return launch, nil
 	}
 	switchName := configengine.KeyName(shuttleengine.ConfigSpec().Name, shuttleengine.TentingKey)
 	cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(location), shuttleengine.ConfigSpec().Name)
 	if err != nil {
 		warnOperatorUnconfined(stderr, fmt.Sprintf("%s could not be read (%v)", switchName, err))
-		return launch
+		return launch, nil
 	}
 	if !cfg.Tenting {
-		return launch
+		return launch, nil
 	}
 	tenterPath := tenting.Look()
 	if tenterPath == "" {
 		warnOperatorUnconfined(stderr, fmt.Sprintf("%s is on but %s", switchName, tenting.Absence()))
-		return launch
+		return launch, nil
 	}
 	binary := launch.Binary
 	// Inside tenter a bare name is looked up on the PATH the policy keeps, so it is resolved on this process's PATH first.
 	if resolved, err := exec.LookPath(binary); err == nil {
 		binary = resolved
 	}
-	launch.Binary, launch.Args = tenting.Confinement{Tenter: tenterPath}.Argv(binary, launch.Args, launch.Env)
-	return launch
+	confinement, err := tenting.ForAgent(tenterPath, cfg.BoltDir, location.WorktreePath())
+	if err != nil {
+		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but the policy the session starts under cannot be resolved, so the session does not start: %w; way forward: fix what it names, or turn %s off", switchName, err, switchName)
+	}
+	launch.Binary, launch.Args = confinement.Argv(binary, launch.Args, launch.Env)
+	if confinement.ConfigDir != "" {
+		// The config directory is tenter's own variable, set on the process the launch starts, which is tenter.
+		env := maps.Clone(launch.Env)
+		if env == nil {
+			env = map[string]string{}
+		}
+		env[tenting.ConfigDirEnv] = confinement.ConfigDir
+		launch.Env = env
+	}
+	return launch, nil
 }
 
 // warnOperatorUnconfined prints and logs the warning that the operator's session starts outside tenter because of cause.

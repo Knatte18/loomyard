@@ -164,7 +164,9 @@
 //
 // # Display-only options
 //
-// The wait, check, @strand, @strand_color, @lym_unseen and @lym_orch_dir options are display only (PATTERN-reed-panes).
+// The wait, check, @strand, @strand_color, @lym_warn, @lym_unseen and @lym_orch_dir options are display only.
+// PATTERN-reed-panes states the rule.
+// @lym_warn holds the warning a strand's spawner or its latest relaunch set, which the strand's button shows.
 // A Go decision reads only these options:
 //
 //   - pane options: @lym_strand_name and @lym_rc

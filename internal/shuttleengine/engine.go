@@ -60,6 +60,11 @@ type Launch struct {
 	// the tool-boundary claim, the turn-end Stop delivery and the idle waiter.
 	// That allows creel to ring the strand's bell.
 	CreelHooks bool
+	// Warning is a short note the status bar shows on the session's strand button, empty for none.
+	// shuttle sets it, never an engine.
+	Warning string
+	// Tented reports that the launch's lines run inside tenter; shuttle sets it, never an engine.
+	Tented bool
 }
 
 // PaneInput is one step of provider-specific key choreography sent to a pane via reed's send-keys.

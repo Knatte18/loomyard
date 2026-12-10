@@ -30,7 +30,7 @@ type fakeSession struct {
 	exited  bool
 	events  []shuttleengine.Event
 	usage   map[string]int // Turn-end message to tokens; a missing message is unknown.
-	idle    bool           // Answered by SessionIdle, which only the hub pause reads.
+	idle    bool           // Answered by SessionIdle, which the hub pause and the restart for the tenting switch read.
 	idleSeq []bool         // Consumed before idle.
 	// calls lists the steps the fake creel accepted in order, "send:<text>" for a post or a text inject, "clear", "reload-plugins", "skills:<list>" and "compact:<focus>", then every interrupt.
 	calls        []string
@@ -72,6 +72,16 @@ type fakeSession struct {
 	refusedErr error
 	// readGUIDs lists the strand guid each ReadEvents call named.
 	readGUIDs []string
+	// tentingChanged is the answer TentingChanged gives, and tentingErr its error while set.
+	tentingChanged bool
+	tentingErr     error
+	// tentingAsks counts the TentingChanged calls.
+	tentingAsks int
+}
+
+func (f *fakeSession) TentingChanged(string) (bool, error) {
+	f.tentingAsks++
+	return f.tentingChanged, f.tentingErr
 }
 
 func (f *fakeSession) SessionState(string) (shuttleengine.RunSessionState, error) {

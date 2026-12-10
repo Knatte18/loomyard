@@ -145,7 +145,10 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	if err != nil {
 		return OpenResult{}, err
 	}
-	launch = r.launchWithTenter(launch)
+	launch, err = r.launchWithTenter(spec.Role, launch)
+	if err != nil {
+		return OpenResult{}, err
+	}
 
 	marker := openMarkerPath(r.anchorPath, token)
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
@@ -157,6 +160,7 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 		Segment:    string(spec.Segment),
 		Provider:   engineName,
 		CreelHooks: launch.CreelHooks,
+		Warning:    launch.Warning,
 		Cmd:        endSessionLine(launch.Cmd, marker),
 		ResumeCmd:  endSessionLine(launch.ResumeCmd, marker),
 		SessionID:  launch.SessionID,

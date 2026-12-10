@@ -19,6 +19,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
+// heldTurnEnd is a plain Stop or a live ask that left the run's output files missing.
+// The run is held rather than ended.
+type heldTurnEnd struct {
+	// message is the agent's last message at the turn end.
+	message string
+	// offset is the events-file byte offset just past the turn end's line.
+	offset int64
+	// raw is the turn end's events-file line.
+	raw []byte
+	// background is true when the turn end left background work of the session that is still running.
+	background bool
+}
+
 const (
 	// holdNoticeSettle is how long a Spec.HoldDeferral run waits after a held turn end before it asks the predicate.
 	// It is short enough to notify a real stall within a minute and long enough for creel mail to reach an idle peer.

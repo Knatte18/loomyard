@@ -14,6 +14,45 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
+// checkResume prepares and checks a spec that resumes an existing session, against the runner's pane cwd.
+// An engine with the TranscriptCarrier capability first brings the session's transcript into its account.
+// Then engine's SessionResumer check runs.
+// It returns the check's warning, empty for a spec with no ResumeSessionID.
+// It also returns whether the transcript was copied.
+// Spec.TranscriptCopied reports a copy an earlier check made.
+// A carry failure refuses the resume as the check's own refusal does.
+// A *SessionHeldError refusal carries the copy fact, since the copy came before the holder test.
+// An engine without the SessionResumer capability is an error, so no run resumes a session unchecked.
+func (r *Runner) checkResume(spec Spec, engine Engine) (string, bool, error) {
+	if spec.ResumeSessionID == "" {
+		return "", false, nil
+	}
+	resumer, ok := engine.(SessionResumer)
+	if !ok {
+		return "", false, fmt.Errorf("shuttle: resume check: the engine does not implement the SessionResumer capability (CheckResume), so it cannot resume a session")
+	}
+	copied := spec.TranscriptCopied
+	if carrier, ok := engine.(TranscriptCarrier); ok {
+		carriedNow, err := carrier.CarryTranscript(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
+		if err != nil {
+			return "", false, fmt.Errorf("shuttle: resume check: %w", err)
+		}
+		copied = copied || carriedNow
+	}
+	warning, err := resumer.CheckResume(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
+	if err != nil {
+		var held *SessionHeldError
+		if errors.As(err, &held) {
+			held.TranscriptCopied = copied
+		}
+		return "", false, fmt.Errorf("shuttle: resume check: %w", err)
+	}
+	if warning != "" {
+		logger.Warn("shuttle: resume check could not confirm the session", "sessionID", spec.ResumeSessionID, "warning", warning)
+	}
+	return warning, copied, nil
+}
+
 // interruptedResumePreamble opens the prompt of a start that resumes an interrupted session.
 // The session already holds its first prompt and its own progress,
 // so the preamble tells it to continue rather than start over.

@@ -1,9 +1,14 @@
 package tenting_test
 
 import (
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -25,6 +30,12 @@ func TestConfinement_Line(t *testing.T) {
 			tenting.Confinement{Tenter: "/opt/bin/tenter", ConfigDir: "/srv/policy/gate"},
 			"go test ./x",
 			`TENTER_CONFIG_DIR='/srv/policy/gate' '/opt/bin/tenter' run -- 'sh' -c 'go test ./x'`,
+		},
+		{
+			"SetsEachPlaceholderInNameOrder",
+			tenting.Confinement{Tenter: "/opt/bin/tenter", Values: map[string]string{"worktree": "/w/it's", "bolt": "/h/checkout"}},
+			"claude",
+			`'/opt/bin/tenter' run --set 'bolt=/h/checkout' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
 		},
 	}
 	for _, tt := range tests {
@@ -56,6 +67,13 @@ func TestConfinement_Argv(t *testing.T) {
 			"/opt/bin/tenter",
 			[]string{"run", "--", "env", "-u", "X", "CLAUDE_CONFIG_DIR=/a", "/usr/bin/claude", "--continue"},
 		},
+		{
+			"SetsEachPlaceholder",
+			tenting.Confinement{Tenter: "/opt/bin/tenter", Values: map[string]string{"worktree": "/w"}},
+			nil,
+			"/opt/bin/tenter",
+			[]string{"run", "--set", "worktree=/w", "--", "/usr/bin/claude", "--continue"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,6 +81,168 @@ func TestConfinement_Argv(t *testing.T) {
 			program, args := tt.confinement.Argv("/usr/bin/claude", []string{"--continue"}, tt.env)
 			if program != tt.wantProgram || !slices.Equal(args, tt.wantArgs) {
 				t.Errorf("Argv(%v) = %q, %q; want %q, %q", tt.env, program, args, tt.wantProgram, tt.wantArgs)
+			}
+		})
+	}
+}
+
+func TestForAgent(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	worktree := t.TempDir()
+	if err := os.Mkdir(filepath.Join(worktree, ".git"), 0o755); err != nil {
+		t.Fatalf("create the worktree's git directory: %v", err)
+	}
+	// boltWith returns a Bolt checkout whose config directory holds grants, or none when grants is empty.
+	boltWith := func(t *testing.T, grants string) string {
+		t.Helper()
+		bolt := t.TempDir()
+		if grants == "" {
+			return bolt
+		}
+		configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
+		if err := os.Mkdir(configDir, 0o755); err != nil {
+			t.Fatalf("create the config directory: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte(grants), 0o644); err != nil {
+			t.Fatalf("write the grants file: %v", err)
+		}
+		return bolt
+	}
+	tests := []struct {
+		name       string
+		grants     string
+		outsideHub bool
+		// boltLinked makes the Bolt checkout a worktree of a repository whose git common directory lies elsewhere.
+		boltLinked bool
+		// wantValues maps each placeholder to its value.
+		// "bolt", "worktree" and "bolt/common" stand for the start's paths.
+		wantValues map[string]string
+		wantErr    bool
+	}{
+		{name: "OutsideAHubLeavesTenterItsOwnConfig", outsideHub: true},
+		{name: "NoGrantsFileSetsNoPlaceholder"},
+		{name: "NoPlaceholdersSetsNone", grants: "grants: {}\n"},
+		{
+			name:       "SetsTheDeclaredPlaceholdersAlone",
+			grants:     "placeholders:\n  worktree: {kind: dir}\n  git_common_dir: {kind: dir}\n  notes: {kind: file}\ngrants: {}\n",
+			wantValues: map[string]string{"worktree": "worktree", "git_common_dir": "worktree/.git"},
+		},
+		{name: "SetsTheBolt", grants: "placeholders:\n  bolt: {kind: dir}\n", wantValues: map[string]string{"bolt": "bolt"}},
+		{
+			name: "SetsTheBoltsGitCommonDir", grants: "placeholders:\n  bolt_git_common_dir: {kind: dir}\n", boltLinked: true,
+			wantValues: map[string]string{"bolt_git_common_dir": "bolt/common"},
+		},
+		{name: "AnUnparsableGrantsFileFails", grants: "placeholders: [\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			bolt := boltWith(t, tt.grants)
+			boltCommon := ""
+			if tt.boltLinked {
+				boltCommon = linkToCommonDir(t, bolt)
+			}
+			if tt.outsideHub {
+				bolt = ""
+			}
+			got, err := tenting.ForAgent("/opt/bin/tenter", bolt, worktree)
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("ForAgent() = %+v; want an error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ForAgent() error = %v", err)
+			}
+			wantConfigDir := ""
+			if bolt != "" {
+				wantConfigDir = filepath.Join(bolt, lymdirs.TenterConfigDirName)
+			}
+			var wantValues map[string]string
+			for name, stand := range tt.wantValues {
+				if wantValues == nil {
+					wantValues = map[string]string{}
+				}
+				wantValues[name] = map[string]string{"bolt": bolt, "worktree": worktree, "worktree/.git": filepath.Join(worktree, ".git"), "bolt/common": boltCommon}[stand]
+			}
+			if got.Tenter != "/opt/bin/tenter" || got.ConfigDir != wantConfigDir || !maps.Equal(got.Values, wantValues) {
+				t.Errorf("ForAgent() = %+v; want tenter /opt/bin/tenter, config dir %q and values %v", got, wantConfigDir, wantValues)
+			}
+		})
+	}
+}
+
+// linkToCommonDir makes dir a worktree of a repository in a directory of its own, through a .git file.
+// It returns that repository's git common directory.
+func linkToCommonDir(t *testing.T, dir string) string {
+	t.Helper()
+	common := t.TempDir()
+	gitDir := filepath.Join(common, "worktrees", "linked")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatalf("create the worktree's git directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "commondir"), []byte("../..\n"), 0o644); err != nil {
+		t.Fatalf("write the commondir file: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+gitDir+"\n"), 0o644); err != nil {
+		t.Fatalf("write the .git file: %v", err)
+	}
+	return common
+}
+
+func TestLayerNames(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		notEnforced string
+		want        []string
+	}{
+		{"None", "", nil},
+		{"OneLayer", "terminal (dev.tty.legacy_tiocsti is 1)", []string{"terminal"}},
+		{"ReasonsWithCommas", "namespaces (userns off, mnt off), proc (needs namespaces), landlock", []string{"namespaces", "proc", "landlock"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tenting.LayerNames(tt.notEnforced); !slices.Equal(got, tt.want) {
+				t.Errorf("LayerNames(%q) = %q; want %q", tt.notEnforced, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCheckOf(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name            string
+		status          int
+		stderr          string
+		wantNotEnforced string
+		wantRefused     bool
+	}{
+		{name: "EveryLayerEnforced", status: 0},
+		{
+			name:            "LayersNotEnforced",
+			status:          0,
+			stderr:          "tenter: not enforced: namespaces (user namespaces are restricted), terminal (legacy_tiocsti is 1)\n",
+			wantNotEnforced: "namespaces (user namespaces are restricted), terminal (legacy_tiocsti is 1)",
+		},
+		{name: "ARefusal", status: 125, stderr: "tenter: config directory /h/checkout/_tenter is not approved\n", wantRefused: true},
+		{name: "AShellThatCannotRun", status: 126, stderr: "tenter: sh: permission denied\n", wantRefused: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tenting.CheckOf(tt.status, tt.stderr)
+			if errors.Is(err, tenting.ErrRefused) != tt.wantRefused || (err != nil && !tt.wantRefused) {
+				t.Fatalf("CheckOf(%d, %q) error = %v; want refused %v", tt.status, tt.stderr, err, tt.wantRefused)
+			}
+			if got.NotEnforced != tt.wantNotEnforced {
+				t.Errorf("CheckOf(%d, %q).NotEnforced = %q; want %q", tt.status, tt.stderr, got.NotEnforced, tt.wantNotEnforced)
 			}
 		})
 	}

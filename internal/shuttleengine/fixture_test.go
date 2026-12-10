@@ -8,6 +8,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // defaultConfig is the Config most tests that never poll use.
@@ -54,6 +55,8 @@ type fixtureSettings struct {
 	separateRunDir bool
 	engines        *EngineSet
 	tenter         string
+	tenterCheck    tenting.Check
+	tenterCheckErr error
 }
 
 type fixtureOpt func(*fixtureSettings)
@@ -85,6 +88,11 @@ func withTenter(path string) fixtureOpt {
 	return func(s *fixtureSettings) { s.tenter = path }
 }
 
+// withTenterCheck makes each check start of tenter answer check and err, where it reports every layer enforced otherwise.
+func withTenterCheck(check tenting.Check, err error) fixtureOpt {
+	return func(s *fixtureSettings) { s.tenterCheck, s.tenterCheckErr = check, err }
+}
+
 // withSeparateRunDir points the run-dir root at its own temp directory through Config.RunDir,
 // so a test can seed run.json files without reasoning about the anchor-relative default layout.
 func withSeparateRunDir() fixtureOpt {
@@ -111,7 +119,10 @@ func newFixture(t *testing.T, reed ReedOps, engine Engine, opts ...fixtureOpt) *
 	}
 	fx.Runner = NewRunner(reed, engines, fx.Anchor, fx.Worktree, s.cfg)
 	fx.Runner.SetClock(s.clk)
-	fx.Runner.findTenter = func() string { return s.tenter }
+	fx.Runner.tenter = tenterSeams{
+		find:  func() string { return s.tenter },
+		check: func(tenting.Confinement, string) (tenting.Check, error) { return s.tenterCheck, s.tenterCheckErr },
+	}
 	fx.DotLym = filepath.Join(fx.Anchor, lymdirs.DotLymDirName)
 	fx.RunRoot = runDirRoot(s.cfg, fx.Anchor)
 	if s.guid != "" {

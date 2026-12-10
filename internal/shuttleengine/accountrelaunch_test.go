@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -445,6 +446,58 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				}
 				if len(h.notices) != 0 {
 					t.Errorf("notices = %q; want no hold notice", h.notices)
+				}
+			},
+		},
+		{
+			name: "ATentingSwitchTurnedOnResumesTheIdleSessionInsideTenter", finishes: true,
+			events: "START\nSTOP:held\n",
+			setup: func(h *waitRelaunchHarness) {
+				h.reed.Screen = "IDLE"
+				h.fx.Runner.cfg.Tenting = true
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/tenter" }
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string) (tenting.Check, error) {
+					return tenting.Check{NotEnforced: "namespaces (user namespaces are restricted)"}, nil
+				}
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				h.checkRelaunched(t)
+				if spec := h.engine.prepared[0]; spec.ResumeSessionID != "session-1" || spec.Prompt != tentingRestartLine() {
+					t.Errorf("the restart's Prepare spec = %+v; want session-1 resumed with the tenting restart line", spec)
+				}
+				relaunched := h.reed.RelaunchStrandCalls[0].Spec
+				if !strings.HasPrefix(relaunched.Cmd, "'/opt/bin/tenter' run ") {
+					t.Errorf("RelaunchStrand Cmd = %q; want it run inside tenter", relaunched.Cmd)
+				}
+				if relaunched.Warning != "tenter lacks namespaces" {
+					t.Errorf("RelaunchStrand Warning = %q; want %q", relaunched.Warning, "tenter lacks namespaces")
+				}
+				if !h.record.Tented {
+					t.Error("the record reads the session outside tenter; want it inside after the restart")
+				}
+			},
+		},
+		{
+			name: "ATentingSwitchTurnedOnOverARefusingTenterKeepsTheSessionRunningAndNoticesItOnce", timeout: 2 * time.Minute,
+			events: "START\nSTOP:held\n",
+			setup: func(h *waitRelaunchHarness) {
+				h.reed.Screen = "IDLE"
+				h.fx.Runner.cfg.Tenting = true
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/tenter" }
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string) (tenting.Check, error) {
+					return tenting.Check{}, fmt.Errorf("%w: config directory not approved", tenting.ErrRefused)
+				}
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeTimeout {
+					t.Errorf("Wait() = outcome %q, error %v; want the run left waiting until it timed out", h.result.Outcome, h.err)
+				}
+				if got := callsOf(h.reed.CallLog, "EndStrandProcess") + callsOf(h.reed.CallLog, "RelaunchStrand"); got != 0 {
+					t.Errorf("reed calls = %v; want the session neither ended nor relaunched", h.reed.CallLog)
+				}
+				refusals := slices.DeleteFunc(slices.Clone(h.notices), func(notice string) bool { return !strings.HasPrefix(notice, "[tenter]") })
+				if len(refusals) != 1 || !strings.Contains(refusals[0], "tenter approve") {
+					t.Errorf("tenter notices = %q; want one naming tenter approve", refusals)
 				}
 			},
 		},

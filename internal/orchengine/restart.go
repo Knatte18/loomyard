@@ -93,6 +93,57 @@ func (w *Watcher) restartOnTurnEnd(st State, limit shuttleengine.UsageLimit, tur
 	return true, false, nil
 }
 
+// tentingCheckEvery is how often the watcher of an idle orch compares the session's confinement with the tenting switch.
+const tentingCheckEvery = 30 * time.Second
+
+// tentingCheck is the watcher's comparison of the orch's confinement with the tenting switch.
+type tentingCheck struct {
+	// next is when the next comparison is due; zero before the first.
+	next time.Time
+	// failures is the episode of failed comparisons, logged once per episode.
+	failures logger.Episode
+}
+
+// restartOnTentingChange restarts the orch's session through Resume when the tenting switch changed since its launch.
+// A session that runs without tenter so comes back inside it once the switch turns on, and the other way round.
+// It compares at most once per tentingCheckEvery, and restarts only an idle session:
+// a session in a turn is compared again once the turn ended.
+// A failed comparison is logged once per episode, and it and a failed idle probe restart nothing.
+// It reports whether a restart ran, and whether the watcher ends because the restart failed.
+// A failed restart records the exit reason in st, which it saves.
+func (w *Watcher) restartOnTentingChange(st State, now time.Time) (restarted, ended bool, err error) {
+	if w.restart == nil || w.restart.Resume == nil || now.Before(w.tenting.next) {
+		return false, false, nil
+	}
+	w.tenting.next = now.Add(tentingCheckEvery)
+	changed, err := w.session.TentingChanged(st.Strand)
+	if err != nil {
+		w.tenting.failures.Fail("orch: comparing the orch's confinement with the tenting switch failed", "strandGUID", st.Strand, "cause", err)
+		return false, false, nil
+	}
+	w.tenting.failures.Recover("orch: the orch's confinement compares with the tenting switch again", "strandGUID", st.Strand)
+	if !changed {
+		return false, false, nil
+	}
+	probe, err := w.session.SessionIdle(st.Strand)
+	if err != nil || !probe.Idle {
+		logger.Debug("orch: the restart for the tenting switch waits for an idle orch", "strandGUID", st.Strand, "cause", err)
+		return false, false, nil
+	}
+	logger.Info("orch: restarting the orch's session to apply a change of the tenting switch", "strandGUID", st.Strand)
+	next, err := w.restart.Resume(st)
+	if err != nil {
+		logger.Warn("orch: restarting the orch's session for the tenting switch failed; the watcher ends; way forward: run `lym beam start`",
+			"strandGUID", st.Strand, "cause", err)
+		st.WatcherExit = fmt.Sprintf("restart for the tenting switch failed: %v", err)
+		return true, true, w.save(st)
+	}
+	if next.Strand == st.Strand {
+		logger.Info("orch: the restart for the tenting switch was dropped since its strand was replaced or removed", "strandGUID", st.Strand)
+	}
+	return true, false, nil
+}
+
 // strandNotLive handles a tick whose strand is not live, and reports whether the watcher ends.
 // A strand that is down ends the watcher, as does an exited one when the watcher was told no Exited restart.
 // An exited strand first gets the owner check, which stops a beam another machine now owns instead.

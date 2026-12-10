@@ -3,10 +3,15 @@
 package shuttleengine
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -57,38 +62,99 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	launch := Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1"}
 	wrappedCmd := `'/opt/bin/tenter' run -- 'sh' -c 'launch-cmd'`
 	wrappedResumeCmd := `'/opt/bin/tenter' run -- 'sh' -c 'resume-cmd'`
-	tenting := fastConfig
-	tenting.Tenting = true
+	tentingCfg := fastConfig
+	tentingCfg.Tenting = true
+
+	bolt := t.TempDir()
+	configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatalf("create the config directory: %v", err)
+	}
+	grants := "placeholders:\n  worktree: {kind: dir}\n  bolt: {kind: dir}\ngrants: {}\n"
+	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte(grants), 0o644); err != nil {
+		t.Fatalf("write the grants file: %v", err)
+	}
+	inHub := tentingCfg
+	inHub.BoltDir = bolt
+	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
+	hubLine := func(worktree, line string) string {
+		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/tenter' run --set 'bolt=" + bolt + "' --set 'worktree=" + worktree + "' -- 'sh' -c '" + line + "'"
+	}
+	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 
 	tests := []struct {
 		name          string
 		cfg           Config
 		tenter        string
-		wantCmd       string
-		wantResumeCmd string
+		check         tenting.Check
+		checkErr      error
+		wantCmd       func(worktree string) string
+		wantResumeCmd func(worktree string) string
+		wantErr       error
+		wantNotices   []string
+		wantWarning   string
 	}{
-		{"SwitchOffStartsOutsideAnInstalledTenter", fastConfig, tenter, "launch-cmd", "resume-cmd"},
-		{"SwitchOnStartsInTenter", tenting, tenter, wrappedCmd, wrappedResumeCmd},
-		{"SwitchOnWithNoTenterStartsOutside", tenting, "", "launch-cmd", "resume-cmd"},
+		{name: "SwitchOffStartsOutsideAnInstalledTenter", cfg: fastConfig, tenter: tenter, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
+		{name: "SwitchOnStartsInTenter", cfg: tentingCfg, tenter: tenter, wantCmd: fixed(wrappedCmd), wantResumeCmd: fixed(wrappedResumeCmd)},
+		{name: "SwitchOnWithNoTenterStartsOutside", cfg: tentingCfg, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
+		{
+			name:          "InAHubReadsBoltsConfigWithThisMachinesPaths",
+			cfg:           inHub,
+			tenter:        tenter,
+			wantCmd:       func(worktree string) string { return hubLine(worktree, "launch-cmd") },
+			wantResumeCmd: func(worktree string) string { return hubLine(worktree, "resume-cmd") },
+		},
+		{
+			name:          "MissingLayersAreNoticed",
+			cfg:           tentingCfg,
+			tenter:        tenter,
+			check:         tenting.Check{NotEnforced: "terminal (dev.tty.legacy_tiocsti is 1)"},
+			wantCmd:       fixed(wrappedCmd),
+			wantResumeCmd: fixed(wrappedResumeCmd),
+			wantNotices:   []string{`[tenter] the "writer" session starts under tenter, which does not enforce: terminal (dev.tty.legacy_tiocsti is 1)`},
+			wantWarning:   "tenter lacks terminal",
+		},
+		{name: "ARefusedStartStartsNoSession", cfg: inHub, tenter: tenter, checkErr: refusal, wantErr: tenting.ErrRefused},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
 			engine := &fakeEngine{PrepareLaunch: launch}
-			fx := newFixture(t, reed, engine, withConfig(tt.cfg), withTenter(tt.tenter))
+			fx := newFixture(t, reed, engine, withConfig(tt.cfg), withTenter(tt.tenter), withTenterCheck(tt.check, tt.checkErr))
+			var notices []string
+			fx.Runner.SetNotifier(func(line string) error {
+				notices = append(notices, line)
+				return nil
+			})
 			readyStart(reed, engine)
 
-			if _, err := fx.Runner.Start(Spec{Prompt: "x", OutputFiles: []string{"out.md"}}); err != nil {
+			_, err := fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}})
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || !strings.Contains(err.Error(), "tenter approve") {
+					t.Errorf("Start() error = %v; want one matching %v that names tenter approve", err, tt.wantErr)
+				}
+				if len(reed.AddStrandCalls) != 0 {
+					t.Errorf("AddStrand calls = %d; want 0", len(reed.AddStrandCalls))
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("Start() error = %v", err)
 			}
-
 			if len(reed.AddStrandCalls) != 1 {
 				t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
 			}
 			got := reed.AddStrandCalls[0]
-			if got.Cmd != tt.wantCmd || got.ResumeCmd != tt.wantResumeCmd {
-				t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want %q and %q", got.Cmd, got.ResumeCmd, tt.wantCmd, tt.wantResumeCmd)
+			wantCmd, wantResumeCmd := tt.wantCmd(fx.Worktree), tt.wantResumeCmd(fx.Worktree)
+			if got.Cmd != wantCmd || got.ResumeCmd != wantResumeCmd {
+				t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want %q and %q", got.Cmd, got.ResumeCmd, wantCmd, wantResumeCmd)
+			}
+			if got.Warning != tt.wantWarning {
+				t.Errorf("AddStrand Warning = %q; want %q", got.Warning, tt.wantWarning)
+			}
+			if !slices.Equal(notices, tt.wantNotices) {
+				t.Errorf("notices = %q; want %q", notices, tt.wantNotices)
 			}
 		})
 	}
@@ -96,7 +162,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	t.Run("OpenRunsTheSessionInTenterAndEndsItsStrandOutside", func(t *testing.T) {
 		t.Parallel()
 		reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "guid-1"}}
-		fx := newFixture(t, reed, &openerFakeEngine{launch: launch}, withConfig(tenting), withTenter(tenter))
+		fx := newFixture(t, reed, &openerFakeEngine{launch: launch}, withConfig(tentingCfg), withTenter(tenter))
 
 		if _, err := fx.Runner.Open(OpenSpec{Role: "explore"}); err != nil {
 			t.Fatalf("Open() error = %v", err)
@@ -110,4 +176,9 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want them to open with %q and %q and end the strand after", got.Cmd, got.ResumeCmd, wrappedCmd, wrappedResumeCmd)
 		}
 	})
+}
+
+// fixed returns a pane line that does not depend on the session's worktree.
+func fixed(line string) func(string) string {
+	return func(string) string { return line }
 }

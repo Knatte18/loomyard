@@ -85,9 +85,12 @@ const (
 	// windowButtonFormat is one window button, a window range labelled with the window name and lit while that window is current.
 	windowButtonFormat = "#[range=window|#{window_index} #{?window_active,list=focus bg=white fg=black bold," + unlitButtonStyle + "}] #{window_name} #[norange list=on default] "
 
-	// windowWaitFormat expands, for the window the #{W:} loop is on, each of its panes' strandWaitFormat:
-	// every waiting strand of an own window shows on its button.
-	windowWaitFormat = "#{P:" + strandWaitFormat + "}"
+	// strandWarningFormat expands to " ⚠<warning>" while the pane's @lym_warn is set, and to nothing otherwise.
+	strandWarningFormat = "#{?#{@lym_warn}, ⚠#{@lym_warn},}"
+
+	// windowWaitFormat expands each pane's strandWaitFormat and strandWarningFormat for the window the #{W:} loop is on.
+	// Every waiting or warned strand of an own window shows on its button.
+	windowWaitFormat = "#{P:" + strandWaitFormat + strandWarningFormat + "}"
 
 	// ownWindowButtonFormat is one own-window button, a window range labelled with the window name and its panes' wait marks.
 	// It is lit in the window's @strand_color while the window is current;

@@ -121,3 +121,9 @@ func (s runnerSession) SwitchAccountOnLimit(guid string, turnEnd shuttleengine.E
 func (s runnerSession) RefusedResume(guid string, turnEnd shuttleengine.Event) (bool, error) {
 	return s.runner.RefusedResume(guid, turnEnd)
 }
+
+// TentingChanged reports whether the strand guid's run runs inside tenter where a launch now would not, or the other way.
+// A move into tenter that tenter's check start refuses is an error.
+func (s runnerSession) TentingChanged(guid string) (bool, error) {
+	return s.runner.TentingChanged(guid)
+}

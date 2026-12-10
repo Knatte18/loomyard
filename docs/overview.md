@@ -423,7 +423,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs and the area registry in the hub directory under the per-user state directory, which map a hub's shortname to its path, creel socket and repository, over `internal/state`, the Bolt shortname record and `internal/areaengine`
-├── internal/tenting/             finding tenter on PATH and rendering the shell line or argument list that runs a program under `tenter run`
+├── internal/tenting/             finding tenter on PATH, resolving an agent's config directory and placeholder values, checking a start, and rendering the shell line or argument list that runs a program under `tenter run`
 ├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the grant list file beside the area file, the rules it hands tenter, the inside test over `/proc`, the start's write checks, and the supervisor, its launcher and its client
 ├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys
@@ -752,9 +752,19 @@ User-facing modules each get one `lym <module>` namespace:
   Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
   While `shuttle.tenting` is on, off by default, every such session, the orch's included, starts inside `tenter run` on Linux.
   The worktree its pane runs in is tenter's start root.
+  In a hub every session reads the one policy in `_tenter/` in the Bolt checkout,
+  which the operator edits, commits and approves with `tenter approve` from outside tenter, and no lym program writes;
+  this machine's worktree and Bolt checkout paths, and the git common directories of both, fill the placeholders that policy declares.
+  A check start of tenter comes before each launch:
+  a start tenter refuses, such as one on a policy a pull changed and no one approved yet, fails the launch with `tenter approve` as its way forward,
+  and one tenter lets go on without some layers warns, tells the run's parent where the launching program sends it notices,
+  and names the layers on the strand's status bar button.
   With the switch on and no `tenter` on PATH, the session starts without tenter and the launch logs a warning;
   with it off, every session starts as before.
   A worktree's local layer may turn it on for that worktree alone.
+  A change of the switch reaches running sessions: a waiting run, and the orch's watcher for the orch's session,
+  resume a session that runs inside tenter where a launch now would not, or the other way, once it is idle.
+  A restart into tenter that tenter refuses leaves the session running as it is.
   The same switch starts the operator's own session from `lym claude run` and `lym claude login` under `tenter run`.
   `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model, an alias such as `opus` or a full model id;
   no lym config key sets an advisor, and the codex engine refuses one.

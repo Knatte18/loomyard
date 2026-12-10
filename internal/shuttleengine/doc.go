@@ -48,10 +48,27 @@
 // While `shuttle.tenting` is on, every session a Runner launches, started, relaunched or opened, runs inside tenter.
 // tenter is looked up on PATH at each launch, on Linux alone.
 // The session's launch and resume lines run as `tenter run -- sh -c '<line>'` from the pane's working directory.
-// tenter takes the worktree that directory lies in as its start root and reads its policy from there.
+// In a hub every session reads the one policy in `_tenter/` in the hub's Bolt checkout, named by `TENTER_CONFIG_DIR`,
+// so a `_tenter/` in a worktree is never read.
+// The worktree root, the Bolt checkout and the git common directory of each differ between machines.
+// So each is passed by `--set` as the value of its placeholder, for the placeholders the policy declares alone:
+// `worktree`, `bolt`, `git_common_dir` and `bolt_git_common_dir`.
+// A check start of tenter from the same directory comes before each launch.
+// A start tenter refuses fails the launch with `tenter approve` as the operator's way forward, and no session starts.
+// A policy not approved, or approved on a layer missing now, is refused.
+// A policy changed by a pull therefore stops the next launch until the operator approves it.
+// A start tenter lets go on without some layers is logged at Warn and noticed through the runner's notifier.
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
 // With the switch on and no `tenter` found, the launch logs a warning and the session starts without tenter.
 // With the switch off, every session starts unconfined, whether or not tenter is installed.
+// The switch is read again at each launch, and the run record keeps whether the session's launch ran inside tenter.
+// A waiting run compares that with the switch at most once per half minute.
+// When they differ, it resumes the session in its strand once the session is idle, under the switch's new value;
+// Runner.TentingChanged answers the same comparison for the orch's watcher.
+// A restart into tenter gets a check start of tenter before anything is stopped,
+// and a refusal leaves the session running as it is and is noticed through the runner's notifier.
+// A session opened with no run record is not compared.
+// A session whose record names no session, or whose engine resumes none, is never restarted.
 //
 // # Structure
 //

@@ -212,11 +212,12 @@ func TestAttachArgv_PreflightOnAKnownGoodSession(t *testing.T) {
 	// The set-option calls are the bar pins and the button row invocation.
 	// They also include the window-size pin, the follow-command and button-command pins, and the build-stamp unset.
 	// Each of the follow-command and button-command pins is set, or unset when its line cannot be composed.
-	// They also include the window marker and the strand pane's two options.
+	// They also include the window marker and the strand pane's four options:
+	// @strand, @lym_strand_name, @lym_warn and @strand_color.
 	// They also include the status interval.
 	// They also unset the Slack toggle pin, the RC pin and the autonomy toggle pin.
 	// The console marker goes on the recorded Selvage pane.
-	wantSetOptionCalls := 20 + wantShellPins
+	wantSetOptionCalls := 21 + wantShellPins
 	if setOptions := fake.ArgvFor("set-option"); len(setOptions) != wantSetOptionCalls {
 		t.Fatalf("AttachArgv() issued %d set-option calls, want %d: %v", len(setOptions), wantSetOptionCalls, setOptions)
 	}

@@ -25,6 +25,8 @@ const (
 	relaunchFresh
 	// relaunchRepeat launches the run's own spec again unchanged.
 	relaunchRepeat
+	// relaunchTenting resumes the run's session, with the tenting restart line as its first turn.
+	relaunchTenting
 )
 
 // errRelaunchDeclined marks a relaunch that never began, so the caller handles the usage limit as it would without one.
@@ -226,6 +228,7 @@ func (run *Run) relaunchAfterLoadHold(launch relaunchLaunch) (Result, error) {
 }
 
 // relaunchUnderAccount relaunches the run's session in its strand, under the account the worktree now resolves to.
+// It serves an account switch, a refused resume and a change of the tenting switch.
 // launch selects the launch the session gets, and startPath says the caller is a start that holds no handle yet.
 //
 // It marks the record relaunching and ends the strand's process, keeping the strand, through stopForRelaunch.
@@ -260,11 +263,10 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if err != nil {
 		return run.endFailedRelaunch(err, startPath)
 	}
-	launched, err := run.engine.Prepare(run.runDir, spec, run.runner.cfg)
+	launched, err := run.runner.prepareLaunch(run.engine, run.runDir, spec)
 	if err != nil {
-		return run.endFailedRelaunch(fmt.Errorf("prepare the relaunched session: %w", err), startPath)
+		return run.endFailedRelaunch(err, startPath)
 	}
-	launched = withSessionEnd(spec, run.runDir, run.runner.launchWithTenter(launched))
 
 	eventsOffset := eventsSize(run.state.EventsPath)
 	stopped, err = run.updateRelaunchRecord(func(rs *RunState) {
@@ -272,6 +274,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 		rs.PromptLine = launched.PromptLine
 		rs.Started = false
 		rs.RecordsSessionStarts = launched.RecordsSessionStarts
+		rs.Tented = launched.Tented
 		rs.TranscriptCopied = copied
 		rs.PromptOffset, rs.LaunchOffset = eventsOffset, eventsOffset
 	})
@@ -287,11 +290,11 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if err := copyManifest(runDirRoot(run.runner.cfg, run.runner.anchorPath), run.state.RunID, run.runDir); err != nil {
 		logger.Warn("shuttle: keep the relaunched launch's manifest copy failed (non-fatal)", "runDir", run.runDir, "error", err)
 	}
-	reedSpec := reedengine.RelaunchSpec{Cmd: launched.Cmd, ResumeCmd: launched.ResumeCmd, SessionID: launched.SessionID}
+	reedSpec := reedengine.RelaunchSpec{Cmd: launched.Cmd, ResumeCmd: launched.ResumeCmd, SessionID: launched.SessionID, Warning: launched.Warning}
 	if err := run.runner.reed.RelaunchStrand(run.state.StrandGUID, reedSpec); err != nil {
 		return run.endFailedRelaunch(fmt.Errorf("relaunch the strand: %w", err), startPath)
 	}
-	logger.Info("shuttle: relaunched the session under the switched account", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", launched.SessionID)
+	logger.Info("shuttle: relaunched the session in its strand", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", launched.SessionID)
 
 	run.startupEventsOffset = eventsOffset
 	run.dismissed, run.dismissedAt = false, time.Time{}
@@ -331,13 +334,16 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 	spec := run.spec
 	switch launch {
-	case relaunchContinue:
+	case relaunchContinue, relaunchTenting:
 		if run.state.SessionID == "" {
 			return Spec{}, false, errors.New("the run records no session to resume")
 		}
 		spec.ResumeSessionID = run.state.SessionID
 		spec.ResumeRunDir = run.runDir
 		spec.Prompt = accountSwitchContinueLine
+		if launch == relaunchTenting {
+			spec.Prompt = tentingRestartLine()
+		}
 		spec.SkipSkillLoadTurn = true
 		spec.TranscriptCopied = false
 	case relaunchFresh:
@@ -363,7 +369,7 @@ func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 // That leaves the strand and the finalize to Wait.
 // Otherwise it ends the start through abandonStartup, which finalizes once and removes the strand.
 func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, error) {
-	logger.Warn("shuttle: the relaunch under the switched account failed; the run ends as a strand that died", "strandGUID", run.state.StrandGUID, "error", cause)
+	logger.Warn("shuttle: the relaunch of the session failed; the run ends as a strand that died", "strandGUID", run.state.StrandGUID, "error", cause)
 	outcome := run.classifyDeadlineExpiry(OutcomeDied)
 	if startPath {
 		if outcome == OutcomeDone {

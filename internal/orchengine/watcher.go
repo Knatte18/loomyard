@@ -109,6 +109,9 @@ type Session interface {
 	SwitchAccountOnLimit(guid string, turnEnd shuttleengine.Event) (bool, error)
 	// RefusedResume reports whether turnEnd is the first turn end of a refused resume of the run identified by guid.
 	RefusedResume(guid string, turnEnd shuttleengine.Event) (bool, error)
+	// TentingChanged reports whether a launch now would put the run identified by guid on the other side of tenter.
+	// A move into tenter that tenter's check start refuses is an error, so the watcher restarts nothing.
+	TentingChanged(guid string) (bool, error)
 	// Interrupt stops the session's running turn with the provider's interrupt key, sent only into a pane showing one.
 	// It fails with shuttleengine.ErrNoRunningTurn when the pane shows none.
 	// It fails with shuttleengine.ErrRewindPickerOpen when it closed an open rewind picker.
@@ -190,6 +193,8 @@ type Watcher struct {
 	ownerAdoptHeld bool
 	// restart is the told restarts of the orch's session, nil when the watcher was never told them.
 	restart *OrchRestart
+	// tenting is the comparison of the orch's confinement with the tenting switch.
+	tenting tentingCheck
 }
 
 // phaseEvents records what the current non-idle phase has observed.
@@ -411,6 +416,9 @@ func (w *Watcher) tick() (done bool, err error) {
 		if !st.UsageLimitAt.IsZero() {
 			return false, w.tickUsageLimit(st, now)
 		}
+		if restarted, ended, err := w.restartOnTentingChange(st, now); restarted {
+			return ended, err
+		}
 		return false, w.tickIdle(st, now)
 	case PhaseHandoffRequested:
 		return false, w.tickHandoff(st, now)
@@ -450,24 +458,6 @@ func (w *Watcher) recordSessionID(st *State) error {
 // orchName returns the full name of the orch strand the state records, read from reed at each call.
 func (w *Watcher) orchName(st State) (string, error) {
 	return w.session.StrandName(st.Strand)
-}
-
-// creelFailed records a failed creel call.
-// It is logged once per change of error and written to st.Stuck with StuckByCreel set.
-// The failure is no tick error, so a creel outage holds the cycle and never ends the watcher;
-// the returned error is only a failed save.
-func (w *Watcher) creelFailed(st *State, err error) error {
-	w.creelFailedTick = true
-	text := err.Error()
-	if text != w.lastCreelError {
-		logger.Warn("orch: a creel call failed; the cycle is held until creel answers", "strandGUID", st.Strand, "phase", string(st.Phase), "cause", text)
-		w.lastCreelError = text
-	}
-	if st.Stuck == text && st.StuckByCreel {
-		return nil
-	}
-	st.Stuck, st.StuckByCreel = text, true
-	return w.save(*st)
 }
 
 // retryFreshLaunch retries the withdraw and the release made around a fresh launch.

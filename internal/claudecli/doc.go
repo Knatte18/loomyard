@@ -40,6 +40,9 @@
 // login starts an account with no login; run refuses one, and passes the words after `--` to claude.
 // While `shuttle.tenting` is on for the working directory's worktree, the session starts under `tenter run`;
 // with no tenter to run it starts without tenter after a warning.
+// In a hub it reads the policy in `_tenter/` in the Bolt checkout that every agent of the hub reads.
+// This machine's paths fill the placeholders that policy declares.
+// A policy lym cannot read or resolve refuses the start.
 // Under tenter, Claude is looked up on the operator's PATH,
 // and its account's variables are set through `env`, which the policy must let the session run.
 // Given no account, either verb lists the registered accounts and their hub letters on standard error.

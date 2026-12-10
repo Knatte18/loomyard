@@ -53,6 +53,10 @@ type Strand struct {
 	// Reed stores it and never reads what it means.
 	// A strand recorded before the field existed, or added outside shuttle, decodes with none.
 	CreelHooks bool `json:"creelHooks,omitempty"`
+	// Warning is a short note its spawner or its latest relaunch set for the status bar to show on the strand's button.
+	// It is empty for none.
+	// Reed stores it and never reads what it means.
+	Warning string `json:"warning,omitempty"`
 	// LymBin is the absolute `lym` path the strand's pane prelude exported as LYM_BIN at its latest launch.
 	// It is empty when no prelude was composed.
 	// A strand recorded before the field existed decodes with none.

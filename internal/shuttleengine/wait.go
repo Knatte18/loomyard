@@ -443,6 +443,9 @@ func (run *Run) Wait() (Result, error) {
 			}
 		}
 
+		if result, finished, terr := run.restartOnTentingChange(); finished {
+			return result, terr
+		}
 		run.advanceUsageLimitWait()
 		if result, finished, ferr := run.retryAPIError(); finished {
 			return result, ferr
@@ -1167,19 +1170,6 @@ func positionedTurnStarts(engine Engine, data []byte, startOffset int64) []posit
 		}
 	}
 	return starts
-}
-
-// heldTurnEnd is a plain Stop or a live ask that left the run's output files missing.
-// The run is held rather than ended.
-type heldTurnEnd struct {
-	// message is the agent's last message at the turn end.
-	message string
-	// offset is the events-file byte offset just past the turn end's line.
-	offset int64
-	// raw is the turn end's events-file line.
-	raw []byte
-	// background is true when the turn end left background work of the session that is still running.
-	background bool
 }
 
 // offsetPastEvent returns the events-file offset just past the line ev was parsed from.

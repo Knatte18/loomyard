@@ -17,6 +17,33 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// configSource is the directories and the module name a config was loaded from.
+type configSource struct {
+	dirs   configengine.Dirs
+	module string
+}
+
+// tentingNow reads the tenting switch as the config's layers hold it now, so a change reaches a runner already running.
+// A config built in code, with no source, answers the value it holds.
+func (c Config) tentingNow() (bool, error) {
+	if c.source.module == "" {
+		return c.Tenting, nil
+	}
+	spec := ConfigSpec()
+	spec.Name = c.source.module
+	resolved, err := configengine.LoadOrTemplate(c.source.dirs, spec)
+	if err != nil {
+		return false, err
+	}
+	var read struct {
+		Tenting bool `yaml:"tenting"`
+	}
+	if err := yaml.Unmarshal(resolved, &read); err != nil {
+		return false, fmt.Errorf("unmarshal shuttle config: %w", err)
+	}
+	return read.Tenting, nil
+}
+
 // Config represents the resolved shuttle.yaml configuration.
 // It holds run directories, timeouts, poll knobs, and the python guard switch.
 type Config struct {
@@ -82,6 +109,15 @@ type Config struct {
 	// It answers the skills of a spec's config role and the efforts an engine gives a launch and its subagents.
 	// No shuttle.yaml key sets it.
 	Agents agentconfig.Config `yaml:"-"`
+
+	// BoltDir is the hub's Bolt checkout the config was loaded from, empty outside a hub.
+	// A session under tenter reads its policy from the config directory there.
+	// No shuttle.yaml key sets it.
+	BoltDir string `yaml:"-"`
+
+	// source is where the config was loaded from, the zero value for a config built in code.
+	// A long-lived runner reads the tenting switch from it again at each launch.
+	source configSource
 }
 
 // StartAllowance returns the longest a start may take:
@@ -196,6 +232,8 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Agents = agents
+	cfg.BoltDir = dirs.Board
+	cfg.source = configSource{dirs: dirs, module: module}
 
 	return cfg, nil
 }

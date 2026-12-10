@@ -63,8 +63,12 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)
 	}
+	launch, err = runner.launchWithTenter(spec.Role, launch)
+	if err != nil {
+		return Result{}, false, err
+	}
 	// A gated run's outputs existing does not mean the gate passed, so the strand carries no done-when list.
-	strand, err := runner.reed.AddStrand(strandAddSpec(spec, run.engineName, runner.launchWithTenter(launch), nil))
+	strand, err := runner.reed.AddStrand(strandAddSpec(spec, run.engineName, launch, nil))
 	if err != nil {
 		return Result{}, false, fmt.Errorf("add the resumed session's strand: %w", err)
 	}
@@ -78,6 +82,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	run.state.Started = false
 	run.state.PromptLine = ""
 	run.state.RecordsSessionStarts = launch.RecordsSessionStarts
+	run.state.Tented = launch.Tented
 	run.state.TranscriptCopied = transcriptCopied
 	run.state.LaunchOffset = startupEventsOffset
 	saveErr := run.saveState()

@@ -40,5 +40,25 @@ type ReedOps interface {
 	SetWaitMark(guid, label string, start time.Time) error
 }
 
+// strandAddSpec returns the reed request that registers the strand of a run of spec.
+// The run is launched through launch on the engine engineName.
+// doneWhen is the strand's done-when list, nil for a strand reed must never drop as finished.
+func strandAddSpec(spec Spec, engineName string, launch Launch, doneWhen []string) reedengine.AddSpec {
+	return reedengine.AddSpec{
+		Role:         spec.Role,
+		NameOverride: spec.NameOverride,
+		Segment:      string(spec.Segment),
+		Provider:     engineName,
+		CreelHooks:   launch.CreelHooks,
+		Warning:      launch.Warning,
+		Parent:       spec.Parent,
+		Cmd:          launch.Cmd,
+		ResumeCmd:    launch.ResumeCmd,
+		SessionID:    launch.SessionID,
+		Display:      spec.Display,
+		DoneWhen:     doneWhen,
+	}
+}
+
 // Compile-time proof that *reedengine.Engine satisfies ReedOps as-is.
 var _ ReedOps = (*reedengine.Engine)(nil)

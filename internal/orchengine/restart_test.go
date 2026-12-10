@@ -249,3 +249,59 @@ func TestWatcher_RefusedResumeStartsTheOrchFresh(t *testing.T) {
 		})
 	}
 }
+
+func TestWatcher_TentingChangeRestartsAnIdleOrch(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name       string
+		changed    bool
+		idle       bool
+		compareErr error
+		resumeErr  error
+		wantEnded  bool
+		wantCalls  []string
+	}{
+		{name: "AChangeResumesAnIdleOrch", changed: true, idle: true, wantCalls: []string{"resume"}},
+		{name: "ABusyOrchWaitsForItsTurnToEnd", changed: true},
+		{name: "NoChangeRestartsNothing", idle: true},
+		{name: "AFailedComparisonRestartsNothing", changed: true, idle: true, compareErr: errBoom},
+		{name: "AFailedResumeEndsTheWatcher", changed: true, idle: true, resumeErr: errBoom, wantEnded: true, wantCalls: []string{"resume"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newRestartEnv(t)
+			e.failWith = tt.resumeErr
+			e.s.tentingChanged, e.s.tentingErr, e.s.idle = tt.changed, tt.compareErr, tt.idle
+
+			done, err := e.w.Tick()
+			if err != nil || done != tt.wantEnded {
+				t.Fatalf("Tick = %v, %v; want done %v and no error", done, err, tt.wantEnded)
+			}
+			if !slices.Equal(e.calls, tt.wantCalls) {
+				t.Errorf("restarts = %v; want %v", e.calls, tt.wantCalls)
+			}
+			if st := e.state(); tt.wantEnded && !strings.HasPrefix(st.WatcherExit, "restart for the tenting switch failed") {
+				t.Errorf("WatcherExit = %q; want the failed restart recorded", st.WatcherExit)
+			}
+		})
+	}
+
+	t.Run("ABusyOrchIsComparedAgainOnlyAfterTheInterval", func(t *testing.T) {
+		t.Parallel()
+		e := newRestartEnv(t)
+		e.s.tentingChanged, e.s.idle = true, false
+		e.tick()
+		e.tick()
+		if e.s.tentingAsks != 1 {
+			t.Fatalf("comparisons within the interval = %d; want 1", e.s.tentingAsks)
+		}
+		e.s.idle = true
+		e.clock.advance(tentingCheckEvery)
+		e.tick()
+		if e.s.tentingAsks != 2 || !slices.Equal(e.calls, []string{"resume"}) {
+			t.Errorf("comparisons = %d and restarts = %v; want 2 and one resume once the turn ended", e.s.tentingAsks, e.calls)
+		}
+	})
+}

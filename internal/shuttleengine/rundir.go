@@ -165,6 +165,9 @@ type RunState struct {
 	// RecordsSessionStarts is the launch's declaration that it writes a session-start line, copied from the launch.
 	// Startup needs that line beside the ready pane; a false value keeps pane-only startup.
 	RecordsSessionStarts bool `json:"recordsSessionStarts,omitempty"`
+	// Tented records that the session's latest launch ran inside tenter.
+	// A session whose record no longer matches the tenting switch is restarted under it once idle.
+	Tented bool `json:"tented,omitempty"`
 	// ForkSubagents records whether the spawning Spec authorized forking subagents, copied at spawn.
 	ForkSubagents bool `json:"forkSubagents,omitempty"`
 	// Engine is the name of the engine the run was started with.

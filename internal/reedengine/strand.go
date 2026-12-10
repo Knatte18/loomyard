@@ -48,6 +48,8 @@ type AddSpec struct {
 	Provider string
 	// CreelHooks is stamped verbatim onto the new strand's CreelHooks.
 	CreelHooks bool
+	// Warning is stamped verbatim onto the new strand's Warning.
+	Warning string
 }
 
 // Removed reports every strand a removal deleted: the target plus its whole descendant subtree.
@@ -416,6 +418,7 @@ func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 		Segment:    spec.Segment,
 		Provider:   spec.Provider,
 		CreelHooks: spec.CreelHooks,
+		Warning:    spec.Warning,
 	})
 	strand := &st.Strands[len(st.Strands)-1]
 

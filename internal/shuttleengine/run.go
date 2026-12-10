@@ -59,8 +59,8 @@ type Runner struct {
 	launchEstimate func(Spec) time.Duration
 	// replyProbe reports whether a strand awaits the reply to a question it asked; nil, the default, holds no turn end.
 	replyProbe func(strand string) (bool, error)
-	// findTenter answers the path of tenter to start agents in, "" for none; nil, the default, looks it up on PATH.
-	findTenter func() string
+	// tenter replaces how the runner finds tenter and checks a start in it; the zero value, the default, uses the real ones.
+	tenter tenterSeams
 	// pause is the pause geometry the runner was told, the zero value when it was told none and reads no record.
 	pause pauserecord.Geometry
 	// gateWaits reads the spans in which a run's session waited on a gate call of its own; nil, the default, reads none.
@@ -99,6 +99,7 @@ func (r *Runner) holdFor(guid string) *turnStartHold {
 // SetNotifier sets the function Wait calls once with a notice line for each held turn end of an autonomous run,
 // and a start calls once when its skill-load turn is held on a lasting API error.
 // A start also calls it once when its prompt is still held busy after its last send.
+// A start under tenter calls it once when tenter does not enforce every layer.
 // A nil notify, the default, holds silently.
 // A notify error is logged and never ends the run.
 func (r *Runner) SetNotifier(notify func(line string) error) {
@@ -330,6 +331,8 @@ type Run struct {
 	recordMu sync.Mutex
 	// stopMarked reports a recorded stop on this handle, so finalize stores the stop outcome over the classified one.
 	stopMarked bool
+	// tentingWatch is Wait's comparison of the session's confinement with the tenting switch.
+	tentingWatch tentingWatch
 	// sendMu orders in-process sends on this run; Send and sendWithin hold it through the idle wait and the delivery check.
 	sendMu sync.Mutex
 	// promptDelivered reports the deferred prompt typed through this handle.
@@ -719,12 +722,11 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		return nil, Result{}, fmt.Errorf("shuttle: start run: %w", err)
 	}
 
-	launch, err := engine.Prepare(runDir, spec, r.cfg)
+	launch, err := r.prepareLaunch(engine, runDir, spec)
 	if err != nil {
 		_ = os.RemoveAll(runDir)
-		return nil, Result{}, fmt.Errorf("shuttle: prepare run: %w", err)
+		return nil, Result{}, err
 	}
-	launch = withSessionEnd(spec, runDir, r.launchWithTenter(launch))
 
 	if err := recordEngineRun(root, engineName); err != nil {
 		_ = os.RemoveAll(runDir)
@@ -782,6 +784,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		PID:          os.Getpid(),
 
 		RecordsSessionStarts: launch.RecordsSessionStarts,
+		Tented:               launch.Tented,
 		PromptLine:           launch.PromptLine,
 		Step:                 r.step,
 		ForkSubagents:        spec.ForkSubagents,
@@ -843,25 +846,6 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		return run, result, err
 	}
 	return run, Result{}, nil
-}
-
-// strandAddSpec returns the reed request that registers the strand of a run of spec.
-// The run is launched through launch on the engine engineName.
-// doneWhen is the strand's done-when list, nil for a strand reed must never drop as finished.
-func strandAddSpec(spec Spec, engineName string, launch Launch, doneWhen []string) reedengine.AddSpec {
-	return reedengine.AddSpec{
-		Role:         spec.Role,
-		NameOverride: spec.NameOverride,
-		Segment:      string(spec.Segment),
-		Provider:     engineName,
-		CreelHooks:   launch.CreelHooks,
-		Parent:       spec.Parent,
-		Cmd:          launch.Cmd,
-		ResumeCmd:    launch.ResumeCmd,
-		SessionID:    launch.SessionID,
-		Display:      spec.Display,
-		DoneWhen:     doneWhen,
-	}
 }
 
 // loadSkillsThenPrompt runs the skill-loading step of a launch that deferred its prompt, once the provider is ready.
@@ -1146,45 +1130,6 @@ func (run *Run) settleLoadTurn(loader SkillLoader, skills []string, timeout time
 		logger.Warn("shuttle: skill skipped", "skill", skill, "cause", "not loaded", "strandGUID", guid)
 	}
 	return nil, false, nil
-}
-
-// checkResume prepares and checks a spec that resumes an existing session, against the runner's pane cwd.
-// An engine with the TranscriptCarrier capability first brings the session's transcript into its account.
-// Then engine's SessionResumer check runs.
-// It returns the check's warning, empty for a spec with no ResumeSessionID.
-// It also returns whether the transcript was copied.
-// Spec.TranscriptCopied reports a copy an earlier check made.
-// A carry failure refuses the resume as the check's own refusal does.
-// A *SessionHeldError refusal carries the copy fact, since the copy came before the holder test.
-// An engine without the SessionResumer capability is an error, so no run resumes a session unchecked.
-func (r *Runner) checkResume(spec Spec, engine Engine) (string, bool, error) {
-	if spec.ResumeSessionID == "" {
-		return "", false, nil
-	}
-	resumer, ok := engine.(SessionResumer)
-	if !ok {
-		return "", false, fmt.Errorf("shuttle: resume check: the engine does not implement the SessionResumer capability (CheckResume), so it cannot resume a session")
-	}
-	copied := spec.TranscriptCopied
-	if carrier, ok := engine.(TranscriptCarrier); ok {
-		carriedNow, err := carrier.CarryTranscript(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
-		if err != nil {
-			return "", false, fmt.Errorf("shuttle: resume check: %w", err)
-		}
-		copied = copied || carriedNow
-	}
-	warning, err := resumer.CheckResume(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
-	if err != nil {
-		var held *SessionHeldError
-		if errors.As(err, &held) {
-			held.TranscriptCopied = copied
-		}
-		return "", false, fmt.Errorf("shuttle: resume check: %w", err)
-	}
-	if warning != "" {
-		logger.Warn("shuttle: resume check could not confirm the session", "sessionID", spec.ResumeSessionID, "warning", warning)
-	}
-	return warning, copied, nil
 }
 
 // ResumeWarning returns the warning the engine's resume check reported for a resumed session it could not confirm.
