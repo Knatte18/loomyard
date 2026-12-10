@@ -1,0 +1,59 @@
+round: 1
+fan: review-plan
+fix_fan: fix-plan
+fans_recorded: true
+lenses:
+    - affected-set
+    - guard-reach
+    - repo-invariants
+fix_lenses:
+    - fix-consistency
+    - fix-claims
+    - fix-proposal
+    - fix-affected-set
+fix_forks: 4
+review:
+    engine: claude
+    model: opus
+    effort: medium
+    start: 2026-11-27T14:25:17Z
+    end: 2026-11-27T15:39:13.343597286+01:00
+    wall_seconds: 836.343597286
+    tokens_known: true
+    fresh_tokens: 581286
+    cache_read_tokens: 10360993
+    forks: 3
+    fork_fresh_tokens: 250335
+    fork_cache_read_tokens: 3410355
+    fork_fresh_share: 0.43065719800580093
+fix:
+    engine: claude
+    model: opus
+    effort: medium
+    start: 2026-11-27T14:39:14Z
+    end: 2026-11-27T15:53:33.063103389+01:00
+    wall_seconds: 859.063103389
+    tokens_known: true
+    fresh_tokens: 483588
+    cache_read_tokens: 5831663
+seed:
+    - engine: claude
+      model: sonnet
+      effort: medium
+      start: 2026-11-27T14:24:07Z
+      end: 2026-11-27T15:25:16.296642494+01:00
+      wall_seconds: 69.296642494
+      tokens_known: true
+      fresh_tokens: 109244
+      cache_read_tokens: 267106
+judge:
+    - engine: claude
+      model: sonnet
+      effort: medium
+      start: 2026-11-27T14:53:34Z
+      end: 2026-11-27T15:54:10.700626131+01:00
+      wall_seconds: 36.700626131
+      tokens_known: true
+      fresh_tokens: 49447
+      cache_read_tokens: 138552
+attempt: "1"

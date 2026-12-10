@@ -1,0 +1,15 @@
+round: 1
+fan: review-discussion
+fix_fan: fix-discussion
+fans_recorded: true
+seed:
+    - engine: claude
+      model: sonnet
+      effort: medium
+      start: 2026-11-27T12:54:13Z
+      end: 2026-11-27T13:54:46.355129324+01:00
+      wall_seconds: 33.355129324
+      tokens_known: true
+      fresh_tokens: 44101
+      cache_read_tokens: 125251
+attempt: "1"

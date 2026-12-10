@@ -1,0 +1,1149 @@
+####### 001-docs-reference.diff
+diff --git a/docs/reference/claude-accounts.md b/docs/reference/claude-accounts.md
+index e97c4b20d..41171c4a9 100644
+--- a/docs/reference/claude-accounts.md
++++ b/docs/reference/claude-accounts.md
+@@ -190,6 +190,20 @@ Every other fresh launch in a task worktree whose setting is `auto` waits the sa
+ so a running run's later launches and a hand `lym batten run` pass never go ahead on an account that refuses them.
+ It asks again after 15 seconds, the wait doubling to a minute, and reserves the account that admits it, which the launch then takes.
+ The first launch of a run dobby started takes dobby's reservation and does not wait.
++
++Such a launch is also judged by how long its session is expected to run.
++Each session of a run that ends done adds its span to the hub's session history,
++under the run's recipe and profile, the row it ran in and its role.
++A launch's expected time is the median span of the newest sessions of its recipe, profile, row and role, ten at most;
++with fewer than three such sessions it is unknown, and the launch is judged by the forecast alone.
++With a known time an account also needs room for the session to its end:
++each window is forecast to the earlier of that end and its reset, with the session's rate added to the burn,
++and the five-hour window may reach at most `claude.pacing.five_hour_target`, the seven-day window at most its limit.
++An account that admits by the forecast but lacks that room is passed over for one that has it,
++and with no such account the launch waits as a refused launch does.
++So at 50 % used with four hours to the five-hour reset, 8 points an hour per session and one session running,
++a session expected to run four hours forecasts 114 % and waits, though the one-hour forecast admits it at 66 %.
++The history is a cache under the hub's board-level `.lym`, so a fresh machine starts without it.
+ A waiting launch shows in the account block of `lym batten overview` and `lym beam status`
+ as `launch <worktree> <kind>: waits on account room on <account>`, with the forecast and how long it has waited;
+ it leaves the block within three minutes of its last ask.
+####### 002-internal-battencli.diff
+diff --git a/internal/battencli/drive.go b/internal/battencli/drive.go
+index a9556b59c..ce9f18cd2 100644
+--- a/internal/battencli/drive.go
++++ b/internal/battencli/drive.go
+@@ -579,7 +579,8 @@ func (c *battenCLI) primeShuttle(dirs configengine.Dirs) (sheddriver.AgentShuttl
+ 		var taskLocation *lymcwd.Location
+ 		taskLocation, err = taskWorktreeLocation(location, c.slug)
+ 		if err == nil {
+-			runner.SetSessionEnd(shedadapters.UsageRecorder(taskLocation, shuttleengines.RecordReaders(dirs)))
++			runner.SetSessionEnd(shedadapters.UsageRecorder(taskLocation, hubgeom.UsageHistoryPath(taskLocation), shuttleengines.RecordReaders(dirs)))
++			runner.SetLaunchEstimate(shedadapters.LaunchEstimator(taskLocation, hubgeom.UsageHistoryPath(taskLocation)))
+ 		}
+ 	}
+ 	if err != nil {
+diff --git a/internal/battencli/wire.go b/internal/battencli/wire.go
+index 84b975f76..738b1fd48 100644
+--- a/internal/battencli/wire.go
++++ b/internal/battencli/wire.go
+@@ -1388,7 +1388,8 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
+ 					return err
+ 				}
+ 				runner.SetPause(pauseGeom)
+-				runner.SetSessionEnd(shedadapters.UsageRecorder(taskLocation, shuttleengines.RecordReaders(fabricengine.ConfigDirs(taskLocation))))
++				runner.SetSessionEnd(shedadapters.UsageRecorder(taskLocation, hubgeom.UsageHistoryPath(taskLocation), shuttleengines.RecordReaders(fabricengine.ConfigDirs(taskLocation))))
++				runner.SetLaunchEstimate(shedadapters.LaunchEstimator(taskLocation, hubgeom.UsageHistoryPath(taskLocation)))
+ 				if err := stopDeadArbiterStrands(rows, runner.StopStrand); err != nil {
+ 					logger.Warn("battencli: stopping the task worktree's dead arbiter strands failed", "slug", slug, "error", err)
+ 					return err
+####### 003-internal-gatecli.diff
+diff --git a/internal/gatecli/cardfixer.go b/internal/gatecli/cardfixer.go
+index 4a1bd5a2e..016f35502 100644
+--- a/internal/gatecli/cardfixer.go
++++ b/internal/gatecli/cardfixer.go
+@@ -142,7 +142,8 @@ func newStrandRig(location *lymcwd.Location) (strandRig, error) {
+ 	reed := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
+ 	runner := shuttleengine.NewRunner(reed, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
+ 	runner.SetPause(pauseGeom)
+-	runner.SetSessionEnd(shedadapters.UsageRecorder(location, shuttleengines.RecordReaders(dirs)))
++	runner.SetSessionEnd(shedadapters.UsageRecorder(location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(dirs)))
++	runner.SetLaunchEstimate(shedadapters.LaunchEstimator(location, hubgeom.UsageHistoryPath(location)))
+ 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, cardFixerProgram))
+ 	return strandRig{runner: runner, reed: reed, engines: engines, shuttleCfg: shuttleCfg, anchorRoot: reedGeom.AnchorPath}, nil
+ }
+####### 004-internal-hubgeom.diff
+diff --git a/internal/hubgeom/doc.go b/internal/hubgeom/doc.go
+index 8c6453be1..c0a92d6c8 100644
+--- a/internal/hubgeom/doc.go
++++ b/internal/hubgeom/doc.go
+@@ -7,6 +7,7 @@
+ //
+ // Each teller converts a Location, or a hub path or worktree name, into one engine's geometry:
+ // reed, burler, webster, weaver, hub reconcile, pause, dobby and slack.
++// UsageHistoryPath names the hub's session history, the spans a launch's expected session time is read from.
+ // ReconcileGeometry reports false for a repository with no hub-level board lym dir, which never reconciles.
+ // GateSlots is the one constructor of a hub's gate-slot pool, over the Bolt checkout's slot directory.
+ // Its limits are read from the Bolt checkout's gate.yaml and this machine's override at each acquire.
+diff --git a/internal/hubgeom/usagegeom.go b/internal/hubgeom/usagegeom.go
+new file mode 100644
+index 000000000..84ce3f4b3
+--- /dev/null
++++ b/internal/hubgeom/usagegeom.go
+@@ -0,0 +1,18 @@
++// usagegeom.go names the hub's session history, which every worktree of the hub reaches by path.
++
++package hubgeom
++
++import (
++	"path/filepath"
++
++	"github.com/Knatte18/loomyard/internal/fabriclayout"
++	"github.com/Knatte18/loomyard/internal/lymcwd"
++	"github.com/Knatte18/loomyard/internal/lymdirs"
++	"github.com/Knatte18/loomyard/internal/shedrun"
++)
++
++// UsageHistoryPath returns the path of the session history of l's hub, in the usage directory under the board-level .lym.
++// The history is a cache a fresh machine starts without, so every hub on a machine keeps its own.
++func UsageHistoryPath(l *lymcwd.Location) string {
++	return filepath.Join(fabriclayout.HubScratchDir(l.HubPath), lymdirs.UsageDirName, shedrun.UsageHistoryFileName)
++}
+####### 005-internal-loomcli.diff
+diff --git a/internal/loomcli/looparm.go b/internal/loomcli/looparm.go
+index 0d2ff80a1..db1baf45e 100644
+--- a/internal/loomcli/looparm.go
++++ b/internal/loomcli/looparm.go
+@@ -204,7 +204,8 @@ func (c *loomCLI) stepStopRunner() (*shuttleengine.Runner, error) {
+ 		return nil, err
+ 	}
+ 	runner := shuttleengine.NewRunner(reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()), engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
+-	runner.SetSessionEnd(shedadapters.UsageRecorder(c.location, shuttleengines.RecordReaders(configDirs)))
++	runner.SetSessionEnd(shedadapters.UsageRecorder(c.location, hubgeom.UsageHistoryPath(c.location), shuttleengines.RecordReaders(configDirs)))
++	runner.SetLaunchEstimate(shedadapters.LaunchEstimator(c.location, hubgeom.UsageHistoryPath(c.location)))
+ 	return runner, nil
+ }
+ 
+diff --git a/internal/loomcli/wiring.go b/internal/loomcli/wiring.go
+index 342707777..bc074cd00 100644
+--- a/internal/loomcli/wiring.go
++++ b/internal/loomcli/wiring.go
+@@ -754,7 +754,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
+ 		return err
+ 	})
+ 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, loomProgram))
+-	runner.SetSessionEnd(shedadapters.UsageRecorder(location, shuttleengines.RecordReaders(fabricengine.ConfigDirs(location))))
++	runner.SetSessionEnd(shedadapters.UsageRecorder(location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location))))
++	runner.SetLaunchEstimate(shedadapters.LaunchEstimator(location, hubgeom.UsageHistoryPath(location)))
+ 
+ 	websterGeom := hubgeom.WebsterGeometry(location)
+ 	websterGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), websterGeom.GateSlots, websterGeom.GateWaitDir, nil)
+####### 006-internal-lymdirs.diff
+diff --git a/internal/lymdirs/dirs.go b/internal/lymdirs/dirs.go
+index 2185bc797..d80ca6502 100644
+--- a/internal/lymdirs/dirs.go
++++ b/internal/lymdirs/dirs.go
+@@ -189,6 +189,7 @@ const ReviewSnapshotDirName = "review-snapshot"
+ 
+ // UsageDirName is the directory under a worktree's `_lym` that holds a run's usage records.
+ // It holds one file per agent session, plus the run's identity and its landed diff size.
++// It also sits under the hub's board-level `.lym`, holding the hub's never-tracked session history.
+ const UsageDirName = "usage"
+ 
+ // KeptDirName is the directory under a worktree's `_lym` that holds the run's kept records:
+####### 007-internal-shedadapters.diff
+diff --git a/internal/shedadapters/sessionusage.go b/internal/shedadapters/sessionusage.go
+index 0ebe42609..029bc0ef4 100644
+--- a/internal/shedadapters/sessionusage.go
++++ b/internal/shedadapters/sessionusage.go
+@@ -1,6 +1,7 @@
+ // sessionusage.go writes a session's usage record under a run's usage directory when the session ends:
+ // its tokens split by kind and model, priced from its transcripts when the engine reads them.
+-// It also builds the session-end hook that records each session of a run's worktree under the run's current row.
++// It also builds the session-end hook that records each session of a run's worktree under the run's current row,
++// and the launch estimate that reads the hub's session history that hook adds to.
+ 
+ package shedadapters
+ 
+@@ -62,9 +63,70 @@ func RecordSessionUsage(dir, row string, end shuttleengine.SessionEnd, reads shu
+ // and it is empty when the status is absent or unreadable.
+ // A session's transcripts are read with the capabilities readers holds for its engine;
+ // an engine with no entry is recorded from the counts shuttle read, its cost unknown.
+-func UsageRecorder(l *lymcwd.Location, readers map[string]shuttleengine.RecordReads) func(shuttleengine.SessionEnd) {
++// A session that ended done also adds its span to the hub's session history at historyPath.
++func UsageRecorder(l *lymcwd.Location, historyPath string, readers map[string]shuttleengine.RecordReads) func(shuttleengine.SessionEnd) {
+ 	return func(end shuttleengine.SessionEnd) {
+-		RecordSessionUsage(shedrun.UsageDir(l), currentRunRow(l), end, readers[end.Engine])
++		row := currentRunRow(l)
++		RecordSessionUsage(shedrun.UsageDir(l), row, end, readers[end.Engine])
++		recordSessionSpan(l, historyPath, row, end)
++	}
++}
++
++// recordSessionSpan adds the span of the session end describes to the session history at historyPath.
++// The span is keyed by the recipe and profile of the run in l's worktree, the row and the session's role.
++// Only a session that ended done adds a span.
++// A session stopped or ended early tells nothing of how long its work runs.
++// A session with no row, no start or no end after its start adds none, nor does one in a worktree with no run record.
++// A failed read or write is logged at Warn.
++func recordSessionSpan(l *lymcwd.Location, historyPath, row string, end shuttleengine.SessionEnd) {
++	if end.Outcome != shuttleengine.OutcomeDone || row == "" || end.StartedAt.IsZero() || !end.EndedAt.After(end.StartedAt) {
++		return
++	}
++	run, found, err := shedrun.ReadRunUsageRecord(shedrun.UsageDir(l))
++	if err != nil {
++		logger.Warn("shedadapters: read the run record for the session history failed; adding no span", "sessionID", end.SessionID, "error", err)
++		return
++	}
++	if !found {
++		return
++	}
++	span := shedrun.SessionSpan{Recipe: run.Recipe, Profile: run.Profile, Row: row, Role: end.Role, Started: end.StartedAt.UTC(), Ended: end.EndedAt.UTC()}
++	if err := shedrun.AppendSessionSpan(historyPath, span); err != nil {
++		logger.Warn("shedadapters: add the session span to the session history failed (non-fatal)", "sessionID", end.SessionID, "error", err)
++	}
++}
++
++// LaunchEstimator returns the launch estimate of the run in l's worktree:
++// how long the session a fresh launch of a spec is expected to run.
++// It is the median span of the finished sessions of the spec's role in the run's current row.
++// Those sessions are the ones of the run's recipe and profile that the hub's session history at historyPath holds.
++// It is zero, unknown, for a spec no row spawns, a worktree with no run record or no current row,
++// and a key the history holds too few spans of.
++// A failed read is logged at Warn and reads as unknown.
++func LaunchEstimator(l *lymcwd.Location, historyPath string) func(shuttleengine.Spec) time.Duration {
++	return func(spec shuttleengine.Spec) time.Duration {
++		row := currentRunRow(l)
++		if spec.RowName == "" || row == "" {
++			return 0
++		}
++		run, found, err := shedrun.ReadRunUsageRecord(shedrun.UsageDir(l))
++		if err != nil {
++			logger.Warn("shedadapters: read the run record for the launch estimate failed; the estimate is unknown", "error", err)
++			return 0
++		}
++		if !found {
++			return 0
++		}
++		key := shedrun.SessionKey{Recipe: run.Recipe, Profile: run.Profile, Row: row, Role: spec.Role}
++		expected, known, err := shedrun.ExpectedSessionTime(historyPath, key)
++		if err != nil {
++			logger.Warn("shedadapters: read the session history for the launch estimate failed; the estimate is unknown", "error", err)
++			return 0
++		}
++		if !known {
++			return 0
++		}
++		return expected
+ 	}
+ }
+ 
+diff --git a/internal/shedadapters/sessionusage_test.go b/internal/shedadapters/sessionusage_test.go
+index 753a67d78..78e28ba8b 100644
+--- a/internal/shedadapters/sessionusage_test.go
++++ b/internal/shedadapters/sessionusage_test.go
+@@ -206,7 +206,7 @@ func TestUsageRecorder(t *testing.T) {
+ 				Usage: shuttleengine.SessionUsage{Known: true, SplitKnown: true, Input: 10, CacheRead: 100, Output: 5},
+ 			}
+ 
+-			UsageRecorder(location, readers)(end)
++			UsageRecorder(location, filepath.Join(location.HubPath, "session-history.json"), readers)(end)
+ 
+ 			content, err := os.ReadFile(filepath.Join(shedrun.UsageDir(location), "session-sess-1.json"))
+ 			if err != nil {
+@@ -227,5 +227,47 @@ func TestUsageRecorder(t *testing.T) {
+ 	}
+ }
+ 
++// TestLaunchEstimator pins the launch estimate a run's sessions build up in the hub's session history.
++// Each session that ended done adds its span under the run's recipe and profile, the current row and its role.
++// A stopped session adds none.
++// The estimate is the median span once three are held, and unknown before, for another role and for a spec no row spawns.
++func TestLaunchEstimator(t *testing.T) {
++	tiergate.Require(t, 0)
++	t.Parallel()
++
++	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
++	history := filepath.Join(location.HubPath, "session-history.json")
++	if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), shedengine.Status{CurrentProducer: "Darn-Write"}); err != nil {
++		t.Fatalf("seed the status file: %v", err)
++	}
++	if err := shedrun.WriteRunUsage(shedrun.UsageDir(location), shedrun.RunUsageRecord{Recipe: "darn", Profile: "solid"}); err != nil {
++		t.Fatalf("seed the run record: %v", err)
++	}
++	recorder, estimate := UsageRecorder(location, history, nil), LaunchEstimator(location, history)
++	writer := shuttleengine.Spec{RowName: "Darn-Write", Role: "writer"}
++	started := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
++	// end ends the session id of role, which ran length, with outcome.
++	end := func(id, role string, length time.Duration, outcome shuttleengine.Outcome) {
++		recorder(shuttleengine.SessionEnd{SessionID: id, Engine: "claude", Role: role, StartedAt: started, EndedAt: started.Add(length), Outcome: outcome})
++	}
++
++	end("s1", "writer", 10*time.Minute, shuttleengine.OutcomeDone)
++	end("s2", "writer", 30*time.Minute, shuttleengine.OutcomeDone)
++	end("s3", "writer", 5*time.Hour, shuttleengine.Outcome("stopped"))
++	if got := estimate(writer); got != 0 {
++		t.Errorf("estimate after two done sessions and a stopped one = %v; want 0, unknown", got)
++	}
++	end("s4", "writer", 20*time.Minute, shuttleengine.OutcomeDone)
++	if got := estimate(writer); got != 20*time.Minute {
++		t.Errorf("estimate after three done sessions = %v; want their median, 20m", got)
++	}
++	if got := estimate(shuttleengine.Spec{RowName: "Darn-Write", Role: "fixer"}); got != 0 {
++		t.Errorf("estimate of a role with no finished session = %v; want 0", got)
++	}
++	if got := estimate(shuttleengine.Spec{Role: "writer"}); got != 0 {
++		t.Errorf("estimate of a spec no row spawns = %v; want 0", got)
++	}
++}
++
+ // floatPointer returns a pointer to f.
+ func floatPointer(f float64) *float64 { return &f }
+####### 008-internal-shedrun.diff
+diff --git a/internal/shedrun/doc.go b/internal/shedrun/doc.go
+index 084153c7d..8671d3417 100644
+--- a/internal/shedrun/doc.go
++++ b/internal/shedrun/doc.go
+@@ -21,6 +21,9 @@
+ // These cover the loop's files, the arbiter, the Go driver and its tackler, the settle records and the stop record.
+ // The stop record gives each stop the driver steps an identity, which every settle record of that stop carries.
+ // They also cover the batten-watched marker, the stencil pins, the wake and row-notice records and the usage directory.
++// The hub's session history is covered too: the span of each finished agent session, by recipe, profile, row and role,
++// and the median of those spans as the time a new session of the same key is expected to run.
++// Its path is told, since it lies outside every worktree.
+ // The kept directory is covered too, with the landing record and the index row a landed run keeps in it.
+ // Each has its own doc comment.
+ // Every record is written through internal/state and read tolerantly, so an unknown key is kept and never refused.
+diff --git a/internal/shedrun/usagehistory.go b/internal/shedrun/usagehistory.go
+new file mode 100644
+index 000000000..4184dd1dd
+--- /dev/null
++++ b/internal/shedrun/usagehistory.go
+@@ -0,0 +1,100 @@
++// usagehistory.go declares a hub's session history: the span of each agent session its runs finished.
++// Each span is keyed by the run's recipe and profile and the session's row and role.
++// It holds the history's writer and the one reader, which tells how long such a session is expected to run.
++
++package shedrun
++
++import (
++	"cmp"
++	"fmt"
++	"slices"
++	"time"
++
++	"github.com/Knatte18/loomyard/internal/state"
++)
++
++// UsageHistoryFileName is the name of a hub's session history file.
++const UsageHistoryFileName = "session-history.json"
++
++// usageHistoryLockSuffix ends the name of the history's lock, which sits beside the never-tracked history.
++const usageHistoryLockSuffix = ".lock"
++
++// usageHistoryPerKey is how many of the newest spans the history keeps for one recipe, profile, row and role.
++const usageHistoryPerKey = 10
++
++// usageHistoryMinimum is the fewest spans of one recipe, profile, row and role that give an expected session time.
++const usageHistoryMinimum = 3
++
++// SessionSpan is one finished agent session of a run:
++// the run's recipe and profile, the row that spawned the session, the session's role, and its start and end.
++type SessionSpan struct {
++	Recipe  string    `json:"recipe"`
++	Profile string    `json:"profile"`
++	Row     string    `json:"row"`
++	Role    string    `json:"role"`
++	Started time.Time `json:"started"`
++	Ended   time.Time `json:"ended"`
++}
++
++// SessionKey names the sessions whose spans tell one another's expected time: one recipe, profile, row and role.
++type SessionKey struct {
++	Recipe  string
++	Profile string
++	Row     string
++	Role    string
++}
++
++// key returns the span's SessionKey.
++func (s SessionSpan) key() SessionKey {
++	return SessionKey{Recipe: s.Recipe, Profile: s.Profile, Row: s.Row, Role: s.Role}
++}
++
++// usageHistory is the session history file.
++type usageHistory struct {
++	Sessions []SessionSpan `json:"sessions"`
++}
++
++// AppendSessionSpan adds span to the session history at path, under the history's lock.
++// The history keeps only the usageHistoryPerKey newest spans of each key, by end, newest first.
++func AppendSessionSpan(path string, span SessionSpan) error {
++	err := state.UpdateJSON(path, path+usageHistoryLockSuffix, func(history usageHistory, _ bool) (usageHistory, error) {
++		history.Sessions = append(history.Sessions, span)
++		slices.SortStableFunc(history.Sessions, func(a, b SessionSpan) int { return cmp.Compare(b.Ended.UnixNano(), a.Ended.UnixNano()) })
++		kept := map[SessionKey]int{}
++		history.Sessions = slices.DeleteFunc(history.Sessions, func(held SessionSpan) bool {
++			kept[held.key()]++
++			return kept[held.key()] > usageHistoryPerKey
++		})
++		return history, nil
++	})
++	if err != nil {
++		return fmt.Errorf("shedrun: add a session span to the session history %s: %w", path, err)
++	}
++	return nil
++}
++
++// ExpectedSessionTime returns how long a session of key is expected to run.
++// That is the median span of key's sessions in the history at path.
++// It reports false while the history holds fewer than usageHistoryMinimum spans of key; an absent history holds none.
++// A history that does not decode is an error naming it.
++func ExpectedSessionTime(path string, key SessionKey) (time.Duration, bool, error) {
++	history, _, err := state.ReadJSON[usageHistory](path, path+usageHistoryLockSuffix)
++	if err != nil {
++		return 0, false, fmt.Errorf("shedrun: read the session history %s: %w", path, err)
++	}
++	var spans []time.Duration
++	for _, held := range history.Sessions {
++		if held.key() == key {
++			spans = append(spans, held.Ended.Sub(held.Started))
++		}
++	}
++	if len(spans) < usageHistoryMinimum {
++		return 0, false, nil
++	}
++	slices.Sort(spans)
++	middle := len(spans) / 2
++	if len(spans)%2 == 1 {
++		return spans[middle], true, nil
++	}
++	return (spans[middle-1] + spans[middle]) / 2, true, nil
++}
+diff --git a/internal/shedrun/usagehistory_test.go b/internal/shedrun/usagehistory_test.go
+new file mode 100644
+index 000000000..6899e0089
+--- /dev/null
++++ b/internal/shedrun/usagehistory_test.go
+@@ -0,0 +1,107 @@
++// usagehistory_test.go pins the session history: what it keeps per key and the expected session time it gives.
++
++package shedrun
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
++)
++
++// TestExpectedSessionTime pins the expected session time read from spans added to the history.
++// It is the median of the key's spans, given only from usageHistoryMinimum spans on.
++// Spans of another recipe, profile, row or role never count, and only the newest spans of a key are kept.
++func TestExpectedSessionTime(t *testing.T) {
++	tiergate.Require(t, 0)
++	t.Parallel()
++
++	start := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
++	key := SessionKey{Recipe: "darn", Profile: "solid", Row: "Darn-Write", Role: "writer"}
++	// span returns a span of key that started after past start and ran length.
++	span := func(key SessionKey, after, length time.Duration) SessionSpan {
++		started := start.Add(after)
++		return SessionSpan{Recipe: key.Recipe, Profile: key.Profile, Row: key.Row, Role: key.Role, Started: started, Ended: started.Add(length)}
++	}
++	otherRole, otherProfile := key, key
++	otherRole.Role, otherProfile.Profile = "fixer", "fast"
++	tests := []struct {
++		name  string
++		spans []SessionSpan
++		// wantTime is the expected time of key; wantKnown is false when the history gives none.
++		wantTime  time.Duration
++		wantKnown bool
++	}{
++		{name: "AnAbsentHistoryGivesNone"},
++		{
++			name:  "TwoSpansAreTooFew",
++			spans: []SessionSpan{span(key, 0, 10*time.Minute), span(key, time.Hour, 20*time.Minute)},
++		},
++		{
++			name:      "ThreeSpansGiveTheirMedian",
++			spans:     []SessionSpan{span(key, 0, 10*time.Minute), span(key, time.Hour, 50*time.Minute), span(key, 2*time.Hour, 20*time.Minute)},
++			wantTime:  20 * time.Minute,
++			wantKnown: true,
++		},
++		{
++			name: "FourSpansGiveTheMeanOfTheMiddleTwo",
++			spans: []SessionSpan{
++				span(key, 0, 10*time.Minute), span(key, time.Hour, 50*time.Minute), span(key, 2*time.Hour, 20*time.Minute), span(key, 3*time.Hour, 30*time.Minute),
++			},
++			wantTime: 25 * time.Minute, wantKnown: true,
++		},
++		{
++			name: "SpansOfAnotherRoleOrProfileNeverCount",
++			spans: []SessionSpan{
++				span(key, 0, 10*time.Minute), span(key, time.Hour, 20*time.Minute), span(otherRole, 2*time.Hour, time.Hour), span(otherProfile, 3*time.Hour, time.Hour),
++			},
++		},
++		{
++			// Eleven older spans of two hours would make the median two hours, were they kept beside the ten newer ones.
++			name: "OnlyTheTenNewestSpansOfAKeyAreKept",
++			spans: func() []SessionSpan {
++				var spans []SessionSpan
++				for i := range 11 {
++					spans = append(spans, span(key, time.Duration(i)*time.Minute, 2*time.Hour))
++				}
++				for i := range 10 {
++					spans = append(spans, span(key, time.Duration(5+i)*time.Hour, 15*time.Minute))
++				}
++				return spans
++			}(),
++			wantTime: 15 * time.Minute, wantKnown: true,
++		},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			t.Parallel()
++
++			path := filepath.Join(t.TempDir(), UsageHistoryFileName)
++			for _, held := range tt.spans {
++				if err := AppendSessionSpan(path, held); err != nil {
++					t.Fatalf("AppendSessionSpan() error: %v", err)
++				}
++			}
++
++			got, known, err := ExpectedSessionTime(path, key)
++			if err != nil || got != tt.wantTime || known != tt.wantKnown {
++				t.Errorf("ExpectedSessionTime() = %v, %v, %v; want %v, %v, nil", got, known, err, tt.wantTime, tt.wantKnown)
++			}
++		})
++	}
++
++	t.Run("AHistoryThatDoesNotDecodeIsNamed", func(t *testing.T) {
++		t.Parallel()
++
++		path := filepath.Join(t.TempDir(), UsageHistoryFileName)
++		if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
++			t.Fatalf("write %s: %v", path, err)
++		}
++		if _, _, err := ExpectedSessionTime(path, key); err == nil || !strings.Contains(err.Error(), path) {
++			t.Errorf("ExpectedSessionTime() error = %v; want one naming %s", err, path)
++		}
++	})
++}
+####### 009-internal-shuttleengine.diff
+diff --git a/internal/shuttleengine/accountroom.go b/internal/shuttleengine/accountroom.go
+index 99763c5b8..067e9fee4 100644
+--- a/internal/shuttleengine/accountroom.go
++++ b/internal/shuttleengine/accountroom.go
+@@ -26,12 +26,21 @@ const (
+ // LaunchRoomKeeper is the optional capability of an engine whose fresh launches may wait for account room.
+ type LaunchRoomKeeper interface {
+ 	// ReserveLaunchRoom asks whether an account has room for the session a fresh launch of spec starts now.
++	// expected is how long that session is expected to run, zero when unknown.
++	// A known time admits the launch only on an account whose usage windows have room for the session to its end.
+ 	// An admitted answer lets the launch go, and the engine holds the room for the launch's Prepare to take.
+ 	// A refusal names the account the engine would take first and why it refuses,
+ 	// and the engine keeps the wait for an account overview until a later ask is admitted or the asks stop.
+ 	// A launch the engine never holds, such as one held to a fixed account, is admitted at once.
+ 	// A non-nil error refuses the launch, naming why the engine cannot judge it and the way forward.
+-	ReserveLaunchRoom(spec Spec) (LaunchRoom, error)
++	ReserveLaunchRoom(spec Spec, expected time.Duration) (LaunchRoom, error)
++}
++
++// SetLaunchEstimate sets the function that tells how long the session a fresh launch of a spec is expected to run.
++// The wait for account room asks it once per launch attempt and hands its answer to every ask; zero means unknown.
++// A nil fn, the default, leaves every launch's time unknown.
++func (r *Runner) SetLaunchEstimate(fn func(Spec) time.Duration) {
++	r.launchEstimate = fn
+ }
+ 
+ // LaunchRoom is the answer to one ask for a fresh launch's account room.
+@@ -88,16 +97,21 @@ func (r *Runner) waitWhileCoveredReporting(slug string) (bool, error) {
+ // waitForAccountRoom holds a fresh launch of spec until engine admits it.
+ // The wait between two asks starts at accountRoomWaitBase and doubles to accountRoomWaitCeiling.
+ // It returns at once for a resume, whose session keeps its account, and for an engine without the capability.
++// Every ask carries the session's expected time, which the launch estimate tells once before the first.
+ // The first refusal is told on stderr and logged, and so is the admission that ends a wait.
+ func (r *Runner) waitForAccountRoom(engine Engine, spec Spec) error {
+ 	keeper, keeps := engine.(LaunchRoomKeeper)
+ 	if !keeps || spec.ResumeSessionID != "" {
+ 		return nil
+ 	}
++	var expected time.Duration
++	if r.launchEstimate != nil {
++		expected = r.launchEstimate(spec)
++	}
+ 	wait := accountRoomWaitBase
+ 	var since time.Time
+ 	for {
+-		room, err := keeper.ReserveLaunchRoom(spec)
++		room, err := keeper.ReserveLaunchRoom(spec, expected)
+ 		if err != nil {
+ 			return fmt.Errorf("shuttle: ask for account room: %w", err)
+ 		}
+@@ -111,7 +125,7 @@ func (r *Runner) waitForAccountRoom(engine Engine, spec Spec) error {
+ 			since = r.clock.Now()
+ 			account := fmt.Sprintf("%s [%d]", room.Account.Letter, room.Account.Number)
+ 			fmt.Fprintf(os.Stderr, "lym: launch held until an account has room; %s, forecast %s: %s\n", account, room.Forecast, room.Reason)
+-			logger.Info("shuttle: launch waits for account room", "account", account, "forecast", room.Forecast, "reason", room.Reason)
++			logger.Info("shuttle: launch waits for account room", "account", account, "forecast", room.Forecast, "reason", room.Reason, "expected", expected)
+ 		}
+ 		r.clock.Sleep(wait)
+ 		wait = min(wait*2, accountRoomWaitCeiling)
+diff --git a/internal/shuttleengine/accountroom_test.go b/internal/shuttleengine/accountroom_test.go
+index e34c45693..bb0d57802 100644
+--- a/internal/shuttleengine/accountroom_test.go
++++ b/internal/shuttleengine/accountroom_test.go
+@@ -13,7 +13,7 @@ import (
+ )
+ 
+ // roomEngine is a fakeEngine that implements LaunchRoomKeeper with scripted answers, the last sticking.
+-// It records how many strands reed held at each ask, and the time of each ask.
++// It records how many strands reed held at each ask, and the time and expected session time of each ask.
+ type roomEngine struct {
+ 	*fakeEngine
+ 
+@@ -22,14 +22,16 @@ type roomEngine struct {
+ 	reed    *fakeReed
+ 	clock   Clock
+ 	// strandsAtAsk is the count of AddStrand calls reed had seen at each ask.
+-	strandsAtAsk []int
+-	askedAt      []time.Time
++	strandsAtAsk  []int
++	askedAt       []time.Time
++	expectedAtAsk []time.Duration
+ }
+ 
+ // ReserveLaunchRoom records the ask and answers the next scripted answer.
+-func (e *roomEngine) ReserveLaunchRoom(Spec) (LaunchRoom, error) {
++func (e *roomEngine) ReserveLaunchRoom(_ Spec, expected time.Duration) (LaunchRoom, error) {
+ 	e.strandsAtAsk = append(e.strandsAtAsk, len(e.reed.AddStrandCalls))
+ 	e.askedAt = append(e.askedAt, e.clock.Now())
++	e.expectedAtAsk = append(e.expectedAtAsk, expected)
+ 	if e.err != nil {
+ 		return LaunchRoom{}, e.err
+ 	}
+@@ -38,7 +40,7 @@ func (e *roomEngine) ReserveLaunchRoom(Spec) (LaunchRoom, error) {
+ }
+ 
+ // TestRunner_Start_WaitsForAccountRoom pins that a fresh start registers no strand and prepares nothing before admission.
+-// It asks its engine again on a doubling wait.
++// It asks its engine again on a doubling wait, each ask carrying the launch estimate's expected session time.
+ // An error from the ask refuses the start before anything is prepared.
+ func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
+ 	tiergate.Require(t, 0)
+@@ -49,13 +51,16 @@ func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
+ 		name    string
+ 		answers []LaunchRoom
+ 		err     error
++		// estimate is the expected session time the runner's launch estimate tells; zero sets no estimate.
++		estimate time.Duration
+ 		// wantGaps is the wait before each ask after the first.
+ 		wantGaps []time.Duration
+ 		wantErr  bool
+ 	}{
+ 		{
+-			name:     "ALaunchRefusedThriceStartsAtTheFourthAsk",
++			name:     "ALaunchRefusedThriceStartsAtTheFourthAskEachCarryingTheEstimate",
+ 			answers:  []LaunchRoom{refused, refused, refused, {Admitted: true}},
++			estimate: 90 * time.Minute,
+ 			wantGaps: []time.Duration{15 * time.Second, 30 * time.Second, time.Minute},
+ 		},
+ 		{name: "AnAdmittedLaunchStartsAtOnce", answers: []LaunchRoom{{Admitted: true}}},
+@@ -70,6 +75,9 @@ func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
+ 			engine := &roomEngine{fakeEngine: &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd", SessionID: "session-1"}}, answers: tt.answers, err: tt.err, reed: reed, clock: clock}
+ 			readyStart(reed, engine.fakeEngine)
+ 			fx := newFixture(t, reed, engine, withConfig(fastConfig), withClock(clock))
++			if tt.estimate > 0 {
++				fx.Runner.SetLaunchEstimate(func(Spec) time.Duration { return tt.estimate })
++			}
+ 
+ 			_, err := fx.Runner.Start(Spec{Prompt: "do the thing", OutputFiles: []string{"out.md"}})
+ 
+@@ -93,6 +101,12 @@ func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
+ 			if !slices.Equal(gaps, tt.wantGaps) {
+ 				t.Errorf("waits between asks = %v; want %v", gaps, tt.wantGaps)
+ 			}
++			for _, expected := range engine.expectedAtAsk {
++				if expected != tt.estimate {
++					t.Errorf("expected session times at the asks = %v; want %v at each", engine.expectedAtAsk, tt.estimate)
++					break
++				}
++			}
+ 			if len(engine.PrepareCalls) != 1 || len(reed.AddStrandCalls) != 1 {
+ 				t.Errorf("Prepare calls %d, AddStrand calls %d; want one of each once admitted", len(engine.PrepareCalls), len(reed.AddStrandCalls))
+ 			}
+diff --git a/internal/shuttleengine/doc.go b/internal/shuttleengine/doc.go
+index b1bf51ce7..7974937df 100644
+--- a/internal/shuttleengine/doc.go
++++ b/internal/shuttleengine/doc.go
+@@ -108,6 +108,8 @@
+ // An engine with the LaunchRoomKeeper capability holds a fresh start until an account has room for its session.
+ // The start asks before its run directory exists, again after 15 seconds, the wait doubling to a minute,
+ // and the engine holds the room that admits it for the launch's Prepare to take.
++// A launch estimate set on the runner tells each ask how long the session is expected to run,
++// so the engine can admit it only where the account's windows hold it to its end.
+ // A resume never waits.
+ //
+ // # Relaunch under another account
+diff --git a/internal/shuttleengine/run.go b/internal/shuttleengine/run.go
+index 616e9cd15..7af0b009c 100644
+--- a/internal/shuttleengine/run.go
++++ b/internal/shuttleengine/run.go
+@@ -57,6 +57,8 @@ type Runner struct {
+ 	notifier func(line string) error
+ 	// sessionEnd receives the report of each ended session; nil, the default, calls nothing.
+ 	sessionEnd func(SessionEnd)
++	// launchEstimate tells how long a fresh launch's session is expected to run; nil, the default, tells nothing.
++	launchEstimate func(Spec) time.Duration
+ 	// replyProbe reports whether a strand awaits the reply to a question it asked; nil, the default, holds no turn end.
+ 	replyProbe func(strand string) (bool, error)
+ 	// pause is the pause geometry the runner was told, the zero value when it was told none and reads no record.
+####### 010-internal-shuttleengine-claudeengine.diff
+diff --git a/internal/shuttleengine/claudeengine/accountreserve.go b/internal/shuttleengine/claudeengine/accountreserve.go
+index d68cee247..afff7a2fe 100644
+--- a/internal/shuttleengine/claudeengine/accountreserve.go
++++ b/internal/shuttleengine/claudeengine/accountreserve.go
+@@ -9,6 +9,7 @@ import (
+ 	"runtime"
+ 	"slices"
+ 	"strings"
++	"time"
+ 
+ 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+ )
+@@ -50,7 +51,7 @@ func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReserv
+ 	var outcome shuttleengine.AccountReservation
+ 	err = updateCacheRecord(ledgerPath(dir), func(ledger sessionLedger) (sessionLedger, error) {
+ 		// The worktree's earlier untaken reservation is replaced, so it does not count in its successor's forecast.
+-		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session,
++		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session, 0,
+ 			func() error { return c.noLoginRefusal(accounts, letters) })
+ 		outcome = reserved
+ 		if err != nil || !reserved.Admitted {
+@@ -65,18 +66,23 @@ func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReserv
+ }
+ 
+ // admitAndReserve orders candidates for session over ledger, and the first that holds a login decides.
++// A non-zero expected is how long the session is expected to run,
++// and an account admits it only when its windows also have room for the session to that time's end.
+ // When it admits, the session is reserved on it for the told worktree and the pick is recorded;
+ // the returned ledger holds both, with the records past their age pruned.
+ // The outcome names that account with its forecast, and the reason when it refuses; the ledger is then returned as it is.
+ // With no candidate holding a login it returns the refusal noLogin gives.
+ // ledger holds its own reservation map, which is never nil.
+-func (c *Claude) admitAndReserve(ledger sessionLedger, candidates []numberedAccount, letterOf map[int]string, session activeLaunch, noLogin func() error) (sessionLedger, shuttleengine.AccountReservation, error) {
++func (c *Claude) admitAndReserve(ledger sessionLedger, candidates []numberedAccount, letterOf map[int]string, session activeLaunch, expected time.Duration, noLogin func() error) (sessionLedger, shuttleengine.AccountReservation, error) {
+ 	forecasts, pacing, err := c.judgeAccountsOver(candidates, ledger)
+ 	if err != nil {
+ 		return ledger, shuttleengine.AccountReservation{}, err
+ 	}
+ 	now := c.now()
+ 	order := orderCandidates(forecasts, session, pacing, now)
++	if expected > 0 {
++		order = fitOrder(order, forecasts, session, expected, pacing)
++	}
+ 	// An account that admits ranks before every one that refuses, so the first with a login is the one to reserve on.
+ 	first := slices.IndexFunc(order, func(candidate pickCandidate) bool { return loggedIn(runtime.GOOS, candidate.account) })
+ 	if first < 0 {
+diff --git a/internal/shuttleengine/claudeengine/doc.go b/internal/shuttleengine/claudeengine/doc.go
+index 6679ea83f..bccb24b9d 100644
+--- a/internal/shuttleengine/claudeengine/doc.go
++++ b/internal/shuttleengine/claudeengine/doc.go
+@@ -162,6 +162,10 @@
+ // and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.
+ // AdmitAccount and AccountOrder give the same judgment outside the engine.
+ // ReserveLaunchRoom holds a fresh launch in a task worktree on `auto` until an account admits its session.
++// When the launch's expected session time is known, an account also needs room for the session to its end:
++// each window is forecast to the earlier of that end and its reset, with the session's rate added,
++// and the five-hour window may reach at most the five-hour target, the seven-day window at most its limit.
++// An account that admits by its forecast but has no such room ranks among the refusing ones.
+ // The admitting account is then reserved for the launch to take.
+ // A worktree holding a reservation no launch took, such as the one made for its run's start, is admitted at once.
+ // While no account admits, the session ledger keeps the launch's wait.
+diff --git a/internal/shuttleengine/claudeengine/forecast.go b/internal/shuttleengine/claudeengine/forecast.go
+index b485af774..19d5e9f79 100644
+--- a/internal/shuttleengine/claudeengine/forecast.go
++++ b/internal/shuttleengine/claudeengine/forecast.go
+@@ -2,6 +2,7 @@
+ // The rates come from the account's sample log, and the burn from the launches active on it and its open reservations.
+ // An account admits one more session while its five-hour forecast with that session is at most the five-hour target,
+ // and its seven-day window is below its limit.
++// A session whose expected time is known also needs room in each window to the end of that time.
+ 
+ package claudeengine
+ 
+@@ -14,6 +15,8 @@ import (
+ 	"strconv"
+ 	"strings"
+ 	"time"
++
++	"github.com/Knatte18/loomyard/internal/durfmt"
+ )
+ 
+ // The usage windows a status line reports, by name.
+@@ -22,6 +25,9 @@ const (
+ 	sevenDayWindow = "seven_day"
+ )
+ 
++// usageLimitPercentage is the used percentage at which a window's usage limit stops the account's sessions.
++const usageLimitPercentage = 100.0
++
+ // reservationLapse is how long a reservation stays open after it was written or last renewed.
+ const reservationLapse = 10 * time.Minute
+ 
+@@ -141,7 +147,13 @@ type windowForecast struct {
+ 
+ // forecast returns the percentage the window reaches at its horizon with extra points an hour burned besides its burn.
+ func (w windowForecast) forecast(extra float64) float64 {
+-	return w.used + (w.burn+extra)*w.horizon.Hours()
++	return w.forecastOver(extra, w.horizon)
++}
++
++// forecastOver returns the percentage the window reaches reach from now.
++// extra points an hour burn besides its burn.
++func (w windowForecast) forecastOver(extra float64, reach time.Duration) float64 {
++	return w.used + (w.burn+extra)*reach.Hours()
+ }
+ 
+ // accountForecast is one account's usage windows, its sessions and its measured rates, judged at one time.
+@@ -210,7 +222,34 @@ func (f accountForecast) blocked(now time.Time) bool {
+ // weekSpent reports whether the account's plan has a seven-day window and that window is at its limit.
+ func (f accountForecast) weekSpent() bool {
+ 	week := f.window(sevenDayWindow)
+-	return !week.lacking && week.used >= 100
++	return !week.lacking && week.used >= usageLimitPercentage
++}
++
++// fitRefusal returns why the account has no room for session to run for expected from now; empty when it has room.
++// Each window the account's plan holds is forecast to the session's expected end, or to its reset when that comes first.
++// The session's rate is added to the burn of the account's active launches and open reservations.
++// The five-hour window may reach at most the five-hour target, and the seven-day window at most its limit,
++// so a session admitted late in a window does not meet the usage limit partway through its work.
++// With pacing off every account has room.
++func (f accountForecast) fitRefusal(session activeLaunch, expected time.Duration, pacing pacingSettings) string {
++	if !pacing.enabled {
++		return ""
++	}
++	for _, window := range f.windows {
++		if window.lacking {
++			continue
++		}
++		bound, boundName := usageLimitPercentage, "limit"
++		if window.window == fiveHourWindow {
++			bound, boundName = pacing.fiveHourTarget, "target"
++		}
++		rate, _ := window.rates.rateOf(session, pacing.minimumActiveTime)
++		if forecast := window.forecastOver(rate, min(expected, window.resetsIn)); forecast > bound {
++			return fmt.Sprintf("%s forecasts %s%% by the end of the session's expected %s, over the %s of %s%%",
++				window.window, percentText(forecast), durfmt.FormatMinutes(expected), boundName, percentText(bound))
++		}
++	}
++	return ""
+ }
+ 
+ // refusal returns why the account admits no more session of the kind and model session names at now.
+diff --git a/internal/shuttleengine/claudeengine/forecast_test.go b/internal/shuttleengine/claudeengine/forecast_test.go
+index 499f92cca..edd77540b 100644
+--- a/internal/shuttleengine/claudeengine/forecast_test.go
++++ b/internal/shuttleengine/claudeengine/forecast_test.go
+@@ -251,3 +251,83 @@ func TestAccountForecast_Refusal(t *testing.T) {
+ 		})
+ 	}
+ }
++
++// TestAccountForecast_FitRefusal pins the room an account has for a session expected to run for a known time.
++// Each window is forecast to the session's expected end, or to its reset when that comes first.
++// The session's rate is added to the burn.
++// The five-hour window may reach at most the five-hour target and the seven-day window at most its limit.
++func TestAccountForecast_FitRefusal(t *testing.T) {
++	tiergate.Require(t, 0)
++	t.Parallel()
++
++	fiveReset, weekReset := forecastNow.Add(4*time.Hour), forecastNow.Add(120*time.Hour)
++	// eightAnHour rates buildOpus at 8 points an hour in the five-hour window.
++	eightAnHour := []usageSample{
++		sampleAt(time.Hour, fiveReset, map[string]float64{fiveHourWindow: 10}, buildOpus, buildOpus),
++		sampleAt(0, fiveReset, map[string]float64{fiveHourWindow: 26}, buildOpus, buildOpus),
++	}
++	// weekFourAnHour rates buildOpus at 4 points an hour in the seven-day window.
++	weekFourAnHour := []usageSample{
++		sampleAt(time.Hour, weekReset, map[string]float64{sevenDayWindow: 10}, buildOpus),
++		sampleAt(0, weekReset, map[string]float64{sevenDayWindow: 14}, buildOpus),
++	}
++	tests := []struct {
++		name     string
++		usage    usageRecord
++		samples  []usageSample
++		expected time.Duration
++		// active is how many launches of buildOpus are active on the account.
++		active    int
++		pacingOff bool
++		// wantRefusal is the refusal; empty means the account has room for the session.
++		wantRefusal string
++	}{
++		{
++			name:  "ASessionOfOneHourFitsAtFiftyEight",
++			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: time.Hour,
++		},
++		{
++			name:  "ASessionOfFourHoursForecastsEightyTwoAndFits",
++			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: 4 * time.Hour,
++		},
++		{
++			name:  "ASessionOfFourHoursBesideAnotherForecastsOneHundredFourteenAndHasNoRoom",
++			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: 4 * time.Hour, active: 1,
++			wantRefusal: "five_hour forecasts 114% by the end of the session's expected 4h00m, over the target of 95%",
++		},
++		{
++			name:  "AWindowThatResetsBeforeTheSessionEndsIsForecastOnlyToItsReset",
++			usage: windowsRecord(forecastNow.Add(time.Hour), map[string]float64{fiveHourWindow: 80}), samples: eightAnHour, expected: 4 * time.Hour,
++		},
++		{
++			name:  "ASevenDayWindowMayReachItsLimit",
++			usage: windowsRecord(weekReset, map[string]float64{sevenDayWindow: 84}), samples: weekFourAnHour, expected: 4 * time.Hour,
++		},
++		{
++			name:  "ASevenDayWindowPastItsLimitAtTheSessionsEndHasNoRoom",
++			usage: windowsRecord(weekReset, map[string]float64{sevenDayWindow: 85}), samples: weekFourAnHour, expected: 4 * time.Hour,
++			wantRefusal: "seven_day forecasts 101% by the end of the session's expected 4h00m, over the limit of 100%",
++		},
++		{
++			name:  "PacingOffHasRoomForEverySession",
++			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: 4 * time.Hour, active: 1, pacingOff: true,
++		},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			t.Parallel()
++
++			pacing := templatePacing(t)
++			pacing.enabled = !tt.pacingOff
++			ledger := sessionLedger{Launches: map[string]ledgerEntry{}}
++			for i := range tt.active {
++				ledger.Launches[string(rune('a'+i))] = ledgerEntry{Account: "1", Kind: buildOpus.Kind, Model: buildOpus.Model, LastActivity: forecastNow.Add(-time.Minute)}
++			}
++			forecast := forecastAccount(numberedAccount{number: 1}, tt.usage, tt.samples, ledger, pacing, forecastNow)
++
++			if got := forecast.fitRefusal(buildOpus, tt.expected, pacing); got != tt.wantRefusal {
++				t.Errorf("fitRefusal(%v) = %q; want %q", tt.expected, got, tt.wantRefusal)
++			}
++		})
++	}
++}
+diff --git a/internal/shuttleengine/claudeengine/launchroom.go b/internal/shuttleengine/claudeengine/launchroom.go
+index 9f339a87d..094fc31e3 100644
+--- a/internal/shuttleengine/claudeengine/launchroom.go
++++ b/internal/shuttleengine/claudeengine/launchroom.go
+@@ -55,12 +55,13 @@ func (w launchWait) lapsed(now time.Time) bool {
+ // A worktree holding an open reservation that no launch took is admitted at once, since that reservation is its room.
+ // Otherwise the accounts the hub's letters map to are ordered for the session spec starts,
+ // and the first that holds a login decides, under one hold of the session ledger's lock.
++// With a known expected session time an account admits only when its windows have room for the session to its end.
+ // When it admits, the session is reserved on it for the worktree.
+ // The pick is then recorded and the worktree's wait is dropped.
+ // When it refuses, the ledger keeps the worktree's wait, started at its first refused ask,
+ // and the answer names the account with its forecast and the reason.
+ // A setting that resolves to no account, and `auto` with no logged-in candidate, are refused, naming the way forward.
+-func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec) (shuttleengine.LaunchRoom, error) {
++func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec, expected time.Duration) (shuttleengine.LaunchRoom, error) {
+ 	admitted := shuttleengine.LaunchRoom{Admitted: true}
+ 	hub, name := c.worktree.AccountDir, c.worktree.Name
+ 	if c.worktree.Kind != shuttleengine.WorktreeTask || name == "" || hub == "" || spec.ConfigRole == agentconfig.RoleAgent {
+@@ -93,7 +94,7 @@ func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec) (shuttleengine.Launc
+ 			ledger.LaunchWaits = withoutLaunchWait(ledger.LaunchWaits, hub, name)
+ 			return ledger, nil
+ 		}
+-		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session,
++		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session, expected,
+ 			func() error { return c.noLoginRefusal(accounts, letters) })
+ 		if err != nil {
+ 			return ledger, err
+diff --git a/internal/shuttleengine/claudeengine/launchroom_test.go b/internal/shuttleengine/claudeengine/launchroom_test.go
+index c42b0bb55..a3a59e1be 100644
+--- a/internal/shuttleengine/claudeengine/launchroom_test.go
++++ b/internal/shuttleengine/claudeengine/launchroom_test.go
+@@ -25,16 +25,21 @@ func TestClaude_ReserveLaunchRoom(t *testing.T) {
+ 	}
+ 	spec := shuttleengine.Spec{RowName: "Darn-Write", ModelChoice: shuttleengine.ModelChoice{Model: "opus"}}
+ 
+-	// ask asks engine for room at at.
+-	ask := func(t *testing.T, engine *Claude, at time.Time) shuttleengine.LaunchRoom {
++	// askExpecting asks engine for room at at for a session expected to run for expected.
++	askExpecting := func(t *testing.T, engine *Claude, at time.Time, expected time.Duration) shuttleengine.LaunchRoom {
+ 		t.Helper()
+ 		engine.now = func() time.Time { return at }
+-		room, err := engine.ReserveLaunchRoom(spec)
++		room, err := engine.ReserveLaunchRoom(spec, expected)
+ 		if err != nil {
+ 			t.Fatalf("ReserveLaunchRoom() at %v error: %v", at, err)
+ 		}
+ 		return room
+ 	}
++	// ask asks engine for room at at for a session whose time is unknown.
++	ask := func(t *testing.T, engine *Claude, at time.Time) shuttleengine.LaunchRoom {
++		t.Helper()
++		return askExpecting(t, engine, at, 0)
++	}
+ 	// waits returns the waits engine's overview lists at at.
+ 	waits := func(t *testing.T, engine *Claude, at time.Time) []shuttleengine.LaunchWait {
+ 		t.Helper()
+@@ -87,6 +92,56 @@ func TestClaude_ReserveLaunchRoom(t *testing.T) {
+ 		}
+ 	})
+ 
++	t.Run("ASessionExpectedToOutrunTheFirstAccountsWindowIsReservedOnOneWithRoom", func(t *testing.T) {
++		t.Parallel()
++
++		// Account 1 is at 60% and rates a Darn-Write session at 10 points an hour; account 2 is at 80% with no rate.
++		// By the forecast to the one-hour horizon account 1 ranks first, at 70% against 80%.
++		// Over a four-hour session account 1 reaches 100%, past the target, while account 2 stays at 80%.
++		session := activeLaunch{Kind: "Darn-Write", Model: "opus"}
++		samples := []usageSample{
++			sampleAt(time.Hour, reset, map[string]float64{fiveHourWindow: 50}, session),
++			sampleAt(0, reset, map[string]float64{fiveHourWindow: 60}, session),
++		}
++		tests := []struct {
++			name        string
++			expected    time.Duration
++			wantAccount string
++		}{
++			{name: "AnUnknownTimeTakesTheFirstByTheForecast", wantAccount: "1"},
++			{name: "AFourHourSessionTakesTheAccountWithRoom", expected: 4 * time.Hour, wantAccount: "2"},
++		}
++		for _, tt := range tests {
++			t.Run(tt.name, func(t *testing.T) {
++				t.Parallel()
++
++				engine := reservingEngine(t, "", "t")
++				seedUsage(t, engine, map[string]usageRecord{
++					"1": windowsRecord(reset, map[string]float64{fiveHourWindow: 60}),
++					"2": windowsRecord(reset, map[string]float64{fiveHourWindow: 80}),
++				})
++				for _, sample := range samples {
++					if err := appendSample(samplePath(machineDirOf(t, engine), "1"), sample); err != nil {
++						t.Fatalf("seed a sample of account 1: %v", err)
++					}
++				}
++
++				if room := askExpecting(t, engine, forecastNow, tt.expected); !room.Admitted {
++					t.Fatalf("ReserveLaunchRoom(%v) = %+v; want admitted", tt.expected, room)
++				}
++				ledger := readLedger(t, engine)
++				for _, held := range ledger.Reservations {
++					if held.Account != tt.wantAccount {
++						t.Errorf("reservation on account %s; want %s", held.Account, tt.wantAccount)
++					}
++				}
++				if len(ledger.Reservations) != 1 {
++					t.Errorf("ledger reservations = %+v; want one", ledger.Reservations)
++				}
++			})
++		}
++	})
++
+ 	t.Run("AReservationNoLaunchTookIsTheLaunchsRoom", func(t *testing.T) {
+ 		t.Parallel()
+ 
+@@ -113,7 +168,7 @@ func TestClaude_ReserveLaunchRoom(t *testing.T) {
+ 
+ 		agentSpec := spec
+ 		agentSpec.ConfigRole = agentconfig.RoleAgent
+-		room, err := engine.ReserveLaunchRoom(agentSpec)
++		room, err := engine.ReserveLaunchRoom(agentSpec, 0)
+ 		if err != nil || room != (shuttleengine.LaunchRoom{Admitted: true}) {
+ 			t.Errorf("ReserveLaunchRoom() = %+v, %v; want admitted at once", room, err)
+ 		}
+diff --git a/internal/shuttleengine/claudeengine/pickorder.go b/internal/shuttleengine/claudeengine/pickorder.go
+index 36d33708e..4980553d5 100644
+--- a/internal/shuttleengine/claudeengine/pickorder.go
++++ b/internal/shuttleengine/claudeengine/pickorder.go
+@@ -176,6 +176,19 @@ func orderCandidates(forecasts []accountForecast, session activeLaunch, pacing p
+ 	return candidates
+ }
+ 
++// fitOrder returns order with each admitting candidate refused whose account has no room for session to run for expected,
++// and the admitting candidates again ahead of the refusing ones, each group keeping its order.
++// forecasts holds the forecast of every candidate's account.
++func fitOrder(order []pickCandidate, forecasts []accountForecast, session activeLaunch, expected time.Duration, pacing pacingSettings) []pickCandidate {
++	for i, candidate := range order {
++		if candidate.refusal == "" {
++			order[i].refusal = forecastsOf(forecasts, []numberedAccount{candidate.account})[0].fitRefusal(session, expected, pacing)
++		}
++	}
++	slices.SortStableFunc(order, func(a, b pickCandidate) int { return falseFirst(a.refusal != "", b.refusal != "") })
++	return order
++}
++
+ // falseFirst orders false before true.
+ func falseFirst(a, b bool) int {
+ 	switch {
+####### 011-pattern.diff
+diff --git a/pattern/PATTERN-lym-files.md b/pattern/PATTERN-lym-files.md
+index 92230cf9d..ceb4e1815 100644
+--- a/pattern/PATTERN-lym-files.md
++++ b/pattern/PATTERN-lym-files.md
+@@ -25,7 +25,7 @@ Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_ly
+   shuttle run directories, reed state, loom scratch, gate and verify records, the parent lock, the run process registry,
+   the creel journal, adopt check views, failed-push records, the hibernate request, the pause record,
+   the push ledger, the Go driver's network wait record, the merge-in base file,
+-  the landing queue's entries and move mark, and the detach marker.
++  the landing queue's entries and move mark, the detach marker, and the hub's session history of finished agent sessions.
+ - An absent cache reads as empty and refuses nothing.
+   A lost sent-notice memory can repeat a notice or a revive once.
+ - A tracked value that holds only on the machine that wrote it, such as a Claude session id or an absolute path,
+====SUMMARY
+# A fresh auto launch waits for an account with room for its whole session
+
+Account admission judged a fresh launch by the account's forecast burn over `claude.pacing.horizon`, one hour by default.
+An agent admitted late in a five-hour or weekly window could therefore meet the usage limit partway through its work and stop mid-row.
+A fresh launch in a task worktree on `auto` is now also judged by how long its own session is expected to run.
+
+## Behaviour
+
+- Each session of a run that ends done adds its span, start to end, to the hub's session history.
+  A span is keyed by the run's recipe and profile, the row the run was at and the session's role.
+  The history keeps the ten newest spans per key.
+- Before a fresh launch asks for account room, the runner's launch estimate reads the median span of the launch's key.
+  With fewer than three spans the time is unknown and admission is unchanged.
+- With a known time, `ReserveLaunchRoom` forecasts each window of an account to the session's expected end, or to the window's reset when that comes first.
+  The session's rate is added to the burn of the active launches and open reservations.
+  The five-hour window may reach at most `claude.pacing.five_hour_target`, and the seven-day window at most its limit of 100 %.
+- An account that admits by the horizon forecast but lacks that room is refused with a reason such as
+  `five_hour forecasts 114% by the end of the session's expected 4h00m, over the target of 95%`.
+  It ranks among the refusing accounts, so the pick takes another account with room.
+  With none, the launch waits for room as a refused launch already does, and the wait shows in the account overview with that reason.
+
+At 50 % used, four hours to the five-hour reset, 8 points an hour per session and one session running,
+the one-hour forecast admits a new session at 66 %.
+A session expected to run four hours forecasts 114 % and now waits.
+
+## Design decisions
+
+- The estimate is a time, not a percentage.
+  The usage records hold tokens and cost, which do not convert to window points;
+  the account's sample log already measures points an hour per kind and model.
+  Expected time multiplied by that rate gives the session's points in the account's own measure.
+- The spans are wall-clock time, including idle waits such as a session waiting for a reply.
+  That overstates a session's burn, so the check errs towards waiting rather than towards a stop at the limit.
+- The fit check is added to the horizon forecast, never put in its place.
+  A session shorter than the horizon is judged as today, so the change never admits a launch today's forecast refuses.
+- The key adds the session's role to the row, recipe and profile, because a row's producer and its fixers run for different lengths.
+  The row is the run's current row as the run's status names it, the same value the session usage record stores.
+- Only sessions that ended done add a span: a stopped, timed-out or died session tells nothing of how long its work takes.
+- The history lives under the hub's board-level `.lym`, at `usage/session-history.json`, as a cache a fresh machine starts without.
+  It is per hub, since one project's rows run for other lengths than another's.
+  It is written at session end, so judging a launch reads one small file and no archived records.
+- `shuttleengine` gains `Runner.SetLaunchEstimate`, and `LaunchRoomKeeper.ReserveLaunchRoom` takes the expected time.
+  Every runner that records session usage also sets the estimate, from `shedadapters.LaunchEstimator`.
+- The run's first launch still takes the reservation made when its run started, unjudged by its expected time, as before.
+  A launch under a letter, a resume, and orch or operator sessions still never wait.
+
+## To check by hand
+
+- `fitOrder` in `internal/shuttleengine/claudeengine/pickorder.go` moves accounts refused by the fit check behind the admitting ones with a stable sort.
+  Check that blocked accounts stay last and that the pick record lists the fit refusal as the candidate's reason.
+
+## Merge danger
+
+**Door:** two-way
+**Blast radius:** shuttle

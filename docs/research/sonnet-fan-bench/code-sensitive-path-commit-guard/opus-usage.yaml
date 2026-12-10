@@ -1,0 +1,60 @@
+round: 1
+fan: review-code
+fix_fan: fix-code
+fans_recorded: true
+lenses:
+    - code-correctness
+    - code-affected-set
+    - code-tests
+    - code-scope
+fix_lenses:
+    - fix-code-correctness
+    - fix-consistency
+    - fix-proposal
+    - fix-affected-set
+fix_forks: 4
+review:
+    engine: claude
+    model: opus
+    effort: medium
+    start: 2026-11-17T11:23:08Z
+    end: 2026-11-17T12:29:25.973617073+01:00
+    wall_seconds: 377.973617073
+    tokens_known: true
+    fresh_tokens: 267292
+    cache_read_tokens: 4089091
+    forks: 4
+    fork_fresh_tokens: 46725
+    fork_cache_read_tokens: 1321988
+    fork_fresh_share: 0.1748088233093396
+fix:
+    engine: claude
+    model: sonnet
+    effort: medium
+    start: 2026-11-17T11:29:29Z
+    end: 2026-11-17T12:43:27.371875688+01:00
+    wall_seconds: 838.371875688
+    tokens_known: true
+    fresh_tokens: 297195
+    cache_read_tokens: 8469786
+seed:
+    - engine: claude
+      model: sonnet
+      effort: medium
+      start: 2026-11-17T11:22:45Z
+      end: 2026-11-17T12:23:01.067353048+01:00
+      wall_seconds: 16.067353048
+      tokens_known: true
+      fresh_tokens: 18129
+      cache_read_tokens: 82905
+judge:
+    - engine: claude
+      model: sonnet
+      effort: medium
+      start: 2026-11-17T11:43:44Z
+      end: 2026-11-17T12:44:08.157239562+01:00
+      wall_seconds: 24.157239562
+      tokens_known: true
+      fresh_tokens: 36657
+      cache_read_tokens: 125663
+attempt: "1"

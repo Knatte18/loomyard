@@ -1,0 +1,60 @@
+round: 1
+fan: review-discussion
+fix_fan: fix-discussion
+fans_recorded: true
+lenses:
+    - interactions
+    - existing-paths
+    - bound-breaker
+    - walkthrough
+fix_lenses:
+    - fix-consistency
+    - fix-claims
+    - fix-proposal
+    - fix-way-forward
+fix_forks: 4
+review:
+    engine: claude
+    model: opus
+    effort: medium
+    start: 2026-11-27T12:54:48Z
+    end: 2026-11-27T14:03:39.210679234+01:00
+    wall_seconds: 531.210679234
+    tokens_known: true
+    fresh_tokens: 526536
+    cache_read_tokens: 6574428
+    forks: 4
+    fork_fresh_tokens: 243703
+    fork_cache_read_tokens: 2542090
+    fork_fresh_share: 0.46284204688758224
+fix:
+    engine: claude
+    model: opus
+    effort: medium
+    start: 2026-11-27T13:03:41Z
+    end: 2026-11-27T14:12:09.87330514+01:00
+    wall_seconds: 508.87330514
+    tokens_known: true
+    fresh_tokens: 313095
+    cache_read_tokens: 3443557
+seed:
+    - engine: claude
+      model: sonnet
+      effort: medium
+      start: 2026-11-27T12:54:13Z
+      end: 2026-11-27T13:54:46.355129324+01:00
+      wall_seconds: 33.355129324
+      tokens_known: true
+      fresh_tokens: 44101
+      cache_read_tokens: 125251
+judge:
+    - engine: claude
+      model: sonnet
+      effort: medium
+      start: 2026-11-27T13:12:11Z
+      end: 2026-11-27T14:12:52.894427827+01:00
+      wall_seconds: 41.894427827
+      tokens_known: true
+      fresh_tokens: 47450
+      cache_read_tokens: 131151
+attempt: "1"
