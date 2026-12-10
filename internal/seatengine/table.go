@@ -168,6 +168,18 @@ func (s Seat) endsStep() bool {
 	return s.Required || s.Writer
 }
 
+// ParentForm picks the parent directive a table's lead carries when its run has a parent.
+type ParentForm int
+
+const (
+	// ParentRunParent is the parent variant with its run-parent block, for a lead that may parent a run of its own.
+	ParentRunParent ParentForm = iota
+	// ParentAsk is the parent variant without the run-parent block, for a lead that asks its parent but parents no run.
+	ParentAsk
+	// ParentHandBack is the hand-back variant, for a lead whose output file is its only channel.
+	ParentHandBack
+)
+
 // Table is the ordered set of seats one step runs, with the settings they share.
 type Table struct {
 	// RolePrefix is the leading part of every seat's strand role, formed with SeatRole.
@@ -188,6 +200,9 @@ type Table struct {
 	DeadlineNotice shuttleengine.DeadlineNotice
 	// Interactive makes the chair's session interactive; advisors never are.
 	Interactive bool
+	// ParentForm picks the lead's parent directive; the zero value is ParentRunParent.
+	// ParentAsk and ParentHandBack ignore Interactive, so they serve a non-interactive lead.
+	ParentForm ParentForm
 	// Values are stencil marker values every seat shares; a name may not be reserved and a value may not be blank.
 	Values map[string]string
 	// Optional names the table values that may be empty; such a value renders as nothing wherever its marker stands.

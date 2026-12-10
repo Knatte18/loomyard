@@ -134,7 +134,8 @@ producers:
       # names the answer key instead: the decision record. The rubric names the diff as the subject.
       artifact_paths:
         - _lym/discussion/decision-record.md
-      rubric_stencil: loom-rubric-code-review
+      # The seed and the judge read the rubric's brief form; the review row reads the whole rubric.
+      rubric_stencil: loom-rubric-code-review-brief
       # No commit_seam: Code-Burler-Fix runs fix-scope: source and commits each fix itself.
       # carry_over names this row's own segment: the Bouncer files the round's still-open findings
       # under it in the decision record's Open risks section, and a test pins it equal to segment.

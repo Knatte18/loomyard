@@ -1,7 +1,8 @@
 <!-- This is the Code-Review rubric.
-     The Bouncer row and the review row of the Code-Review perch read it, in the tapestry, darn and sampler recipes alike.
-     The Code-Bouncer row interpolates it as the rubric marker value of bouncer-template-seed.md and bouncer-template-judge.md,
-     and the Code-Burler-Review row interpolates it the same way into internal/burlerengine's review prompt.
+     The review row of the Code-Review perch reads it, in every recipe with one.
+     The Code-Burler-Review row interpolates it as the rubric marker value of internal/burlerengine's review prompt.
+     The Code-Bouncer row's seed and judge read loom-rubric-code-review-brief instead, which keeps this rubric's dimension names,
+     the heads of its Do not flag list and its finding classes: a change to any of those changes the brief form with it.
      Each recipe sets the perch's answer key through the rows' artifact_paths and fasit, never through this rubric.
      It is a marker VALUE, never a template: it carries no top-level stencil markers,
      and internal/stencil's StripLeadingComment removes this comment before either consumer sees it. -->

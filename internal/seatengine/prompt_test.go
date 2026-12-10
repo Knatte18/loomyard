@@ -117,6 +117,29 @@ func TestSeatPrompts_ValuesPromptsAndSpecs(t *testing.T) {
 	if !strings.Contains(advisorValues["parent_directive"], "`ly:task:multi`") || !strings.Contains(advisorValues["parent_directive"], "never the way forward") {
 		t.Errorf("advisor parent_directive = %q, want the chair as parent and the operator ban", advisorValues["parent_directive"])
 	}
+	const runParentLine = "When you are the parent of a run yourself"
+	const askLine = "lym creel post --parent --expect-reply"
+	forms := []struct {
+		name         string
+		form         ParentForm
+		want, unwant string
+	}{
+		{"RunParent", ParentRunParent, runParentLine, ""},
+		{"Ask", ParentAsk, askLine, runParentLine},
+		{"HandBack", ParentHandBack, "the run hands the stop back", askLine},
+	}
+	for _, tt := range forms {
+		formTable := promptTable()
+		formTable.ParentForm = tt.form
+		values, err := seatValues(geom, formTable, formTable.Seats[0], names)
+		if err != nil {
+			t.Fatalf("seatValues(chair, %s) = %v", tt.name, err)
+		}
+		got := values["parent_directive"]
+		if !strings.Contains(got, "`ly:orch`") || !strings.Contains(got, tt.want) || (tt.unwant != "" && strings.Contains(got, tt.unwant)) {
+			t.Errorf("chair parent_directive under %s = %q, want the run's parent, %q and not %q", tt.name, got, tt.want, tt.unwant)
+		}
+	}
 
 	chairPrompt, err := composeSeatPrompt(geom, table, table.Seats[0], chairValues)
 	if err != nil {

@@ -4,7 +4,7 @@
 // Package pattern answers one question for every code-touching lym agent:
 // is PATTERN active in this worktree, and what should the agent be told?
 // It returns the role-appropriate directive text for that agent's prompt.
-// The text is read from a stencil file and carries the PATTERN overview.
+// The text is read from a stencil file and, for every role but the judge and the fixer, carries the PATTERN overview.
 //
 // # The active check
 //
@@ -26,13 +26,20 @@
 // because an implementer-worded instruction would ask webster's Master to do what its prompt says it never does.
 // RoleJudge is worded for weighing findings the review already made,
 // because the Bouncer judge never opens the artifacts and must not downgrade a finding that cites an entry.
+// RoleFixer is worded for a cold gate fixer, which fixes the failures a gate reports.
 //
 // # Why the overview is inlined and the background files are not
 //
-// Each directive stencil carries one required `{{.pattern_overview}}` marker, which Directive fills with the overview.
-// It also carries one optional `{{.pattern_changes}}` marker, which Directive fills with the task's declared changes.
+// A role that edits, reviews, forks or designs has a directive stencil with one required `{{.pattern_overview}}` marker.
+// Directive fills that marker with the overview.
+// The judge's and the fixer's stencils carry none and point at `PATTERN.md` instead.
+// The judge reads that file only to weigh an entry a finding cites;
+// a fixer reads it only when a fix goes beyond the lines a failure names.
+// Every directive stencil carries one optional `{{.pattern_changes}}` marker.
+// Directive fills it with the task's declared changes.
 // A listed entry is followed and judged by its listed new text, never by the overview's current text.
-// Inlining the overview guarantees every agent sees the rules and keeps the prompt prefix cache-stable.
+// Inlining the overview guarantees every agent that acts on the code sees the rules.
+// It also keeps the prompt prefix cache-stable.
 // The background files stay a fixed relative `pattern/` pointer in the stencil's own body.
 // An interpolated absolute path would vary per worktree and defeat equality checks across worktrees.
 //

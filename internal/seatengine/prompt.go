@@ -46,7 +46,7 @@ func joinLines(items []string) string {
 // seatValues returns the value map seat's stencil is filled from.
 // The map takes the table's values, then the seat's own, then every reserved marker.
 // names maps each seat name to its full strand name.
-// A chair's parent directive names the run's parent.
+// A chair's parent directive names the run's parent, in the table's ParentForm.
 // An advisor's names the chair and is never interactive.
 // An assistant's is the no-parent variant, since it sends no message.
 // Every seat's edit directive is its engine's own copy, in that engine's tool wording.
@@ -55,15 +55,17 @@ func seatValues(geom Geometry, table Table, seat Seat, names map[string]string) 
 	maps.Copy(values, table.Values)
 	maps.Copy(values, seat.Values)
 
-	parentName, interactive := names[leadName], false
+	var parent string
+	var err error
 	switch {
 	case seat.Name == leadName:
-		parentName, interactive = geom.ParentName, table.Interactive
+		parent, err = leadParentDirective(geom.StencilsDir, geom.ParentName, table)
 	case seat.Assistant:
-		parentName = ""
+		parent, err = parentdirective.Directive(geom.StencilsDir, "", false)
+	default:
+		parent, err = parentdirective.Directive(geom.StencilsDir, names[leadName], false)
 	}
 	label := table.seatLabel(seat)
-	parent, err := parentdirective.Directive(geom.StencilsDir, parentName, interactive)
 	if err != nil {
 		return nil, fmt.Errorf("seatengine: seat %q: %w", label, err)
 	}
@@ -98,6 +100,17 @@ func seatValues(geom Geometry, table Table, seat Seat, names map[string]string) 
 		}
 	}
 	return values, nil
+}
+
+// leadParentDirective returns the parent directive of table's lead in table's ParentForm, naming parentName.
+func leadParentDirective(stencilsDir, parentName string, table Table) (string, error) {
+	switch table.ParentForm {
+	case ParentAsk:
+		return parentdirective.Ask(stencilsDir, parentName)
+	case ParentHandBack:
+		return parentdirective.HandBack(stencilsDir, parentName)
+	}
+	return parentdirective.Directive(stencilsDir, parentName, table.Interactive)
 }
 
 // Prompts returns the prompt every seat of table reads at a fresh start, keyed by seat name, and starts nothing.

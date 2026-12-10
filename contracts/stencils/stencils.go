@@ -79,6 +79,18 @@ var DarnFragmentMakeChangeGated []byte
 //go:embed darn/darn-fragment-report.md
 var DarnFragmentReport []byte
 
+// DarnFragmentSealedExpectation is the darn writer prompt's passage on the sealed drift expectation.
+// It is rendered only for a run that sealed one before the writer starts.
+//
+//go:embed darn/darn-fragment-sealed-expectation.md
+var DarnFragmentSealedExpectation []byte
+
+// DarnFragmentBugEntry is the darn writer prompt's passage on a bug entry: the red-first rule and the Root-Cause trailer.
+// It is rendered only for a task whose board entry carries the `bug` label.
+//
+//go:embed darn/darn-fragment-bug-entry.md
+var DarnFragmentBugEntry []byte
+
 // OperatoragentTemplateStart is the shipped-default opening prompt of the agent a status-bar agent button starts.
 // It tells the interactive session what it is, which hub and worktree it sits in, and what the worktree serves.
 //
@@ -265,10 +277,16 @@ var LoomRubricDiscussionReview []byte
 var LoomRubricPlanReview []byte
 
 // LoomRubricCodeReview is the Code-Review rubric.
-// Every row of the Code-Review perch reads it, in whichever recipes hold one.
+// The review row of the Code-Review perch reads it, in whichever recipes hold one.
 //
 //go:embed loom/loom-rubric-code-review.md
 var LoomRubricCodeReview []byte
+
+// LoomRubricCodeReviewBrief is the Code-Review rubric's brief form, read by the Code-Bouncer row's seed and judge:
+// its dimension names, the heads of its Do not flag list and its finding classes.
+//
+//go:embed loom/loom-rubric-code-review-brief.md
+var LoomRubricCodeReviewBrief []byte
 
 // HardenRubricReview is the Hardener rubric, read by the Harden-Bouncer judge and the Harden-Burler-Review row alike.
 //
@@ -564,6 +582,11 @@ var PatternDirectiveDesigner []byte
 //go:embed pattern/pattern-directive-judge.md
 var PatternDirectiveJudge []byte
 
+// PatternDirectiveFixer is the shipped-default PATTERN directive for the cold gate fixer role.
+//
+//go:embed pattern/pattern-directive-fixer.md
+var PatternDirectiveFixer []byte
+
 // PatternFragmentChanges is the shipped-default fragment a PATTERN directive appends:
 // it lists the task's declared PATTERN changes.
 //
@@ -634,6 +657,12 @@ var ParentDirectiveParent []byte
 //
 //go:embed parent/parent-directive-operator-ban.md
 var ParentDirectiveOperatorBan []byte
+
+// ParentDirectiveRunParent is the shipped-default run-parent block:
+// the parent variant carries it for a role that may parent a run of its own.
+//
+//go:embed parent/parent-directive-run-parent.md
+var ParentDirectiveRunParent []byte
 
 // ParentDirectiveNone is the shared parent directive's shipped-default no-parent variant.
 //
@@ -1139,6 +1168,8 @@ var entries = []registryEntry{
 	{"darn-fragment-make-change", &DarnFragmentMakeChange},
 	{"darn-fragment-make-change-gated", &DarnFragmentMakeChangeGated},
 	{"darn-fragment-report", &DarnFragmentReport},
+	{"darn-fragment-sealed-expectation", &DarnFragmentSealedExpectation},
+	{"darn-fragment-bug-entry", &DarnFragmentBugEntry},
 	{"operatoragent-template-start", &OperatoragentTemplateStart},
 	{"sampler-template-agent", &SamplerTemplateAgent},
 	{"raddle-template-agent", &RaddleTemplateAgent},
@@ -1173,6 +1204,7 @@ var entries = []registryEntry{
 	{"loom-rubric-discussion-review", &LoomRubricDiscussionReview},
 	{"loom-rubric-plan-review", &LoomRubricPlanReview},
 	{"loom-rubric-code-review", &LoomRubricCodeReview},
+	{"loom-rubric-code-review-brief", &LoomRubricCodeReviewBrief},
 	{"harden-rubric-review", &HardenRubricReview},
 	{"harden-template-seed", &HardenTemplateSeed},
 	{"loom-template-prior-plan", &LoomTemplatePriorPlan},
@@ -1230,6 +1262,7 @@ var entries = []registryEntry{
 	{"pattern-directive-orchestrator", &PatternDirectiveOrchestrator},
 	{"pattern-directive-designer", &PatternDirectiveDesigner},
 	{"pattern-directive-judge", &PatternDirectiveJudge},
+	{"pattern-directive-fixer", &PatternDirectiveFixer},
 	{"pattern-fragment-changes", &PatternFragmentChanges},
 	{"friction-directive-implementer", &FrictionDirectiveImplementer},
 	{"friction-directive-review-fix", &FrictionDirectiveReviewFix},
@@ -1243,6 +1276,7 @@ var entries = []registryEntry{
 	{"shed-template-tackler", &ShedTemplateTackler},
 	{"parent-directive-parent", &ParentDirectiveParent},
 	{"parent-directive-operator-ban", &ParentDirectiveOperatorBan},
+	{"parent-directive-run-parent", &ParentDirectiveRunParent},
 	{"parent-directive-none", &ParentDirectiveNone},
 	{"parent-directive-handback", &ParentDirectiveHandBack},
 	{"twill-directive", &TwillDirective},

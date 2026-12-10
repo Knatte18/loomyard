@@ -35,6 +35,19 @@ const (
 // reportStencil is the passage that has the writer commit the task's report under the configured directory.
 const reportStencil = "darn-fragment-report"
 
+// sealedExpectationStencil and bugEntryStencil are the passages the writer's prompt carries only where they apply:
+// the rules on a sealed drift expectation, and the red-first rules of an entry labelled bug.
+const (
+	sealedExpectationStencil = "darn-fragment-sealed-expectation"
+	bugEntryStencil          = "darn-fragment-bug-entry"
+)
+
+// ConditionalPassageStencils returns the names of the stencils the writer's prompt reads only where they apply.
+// A check that every stencil the prompt can read exists reads these too, since a table build reads only those that apply.
+func ConditionalPassageStencils() []string {
+	return []string{sealedExpectationStencil, bugEntryStencil}
+}
+
 // reportIndexName is the file name of the index in the report directory.
 // An index that defines a report preamble has every report open with it.
 const reportIndexName = "README.md"
@@ -84,6 +97,11 @@ type DarnInputs struct {
 	// Empty means the hub declares no test tier.
 	// That list then tells the writer no test run exists and has it name each unconfirmed value in the change description.
 	MeasureCall string
+	// ExpectationSealed reports that the run sealed a drift expectation before the writer starts,
+	// so the prompt carries the passage on it.
+	ExpectationSealed bool
+	// BugEntry reports that the task's board entry carries the bug label, so the prompt carries the red-first passage.
+	BugEntry bool
 }
 
 // DarnTable builds the seatengine.Table of one darn writer spawn: one lead that writes the change description.
@@ -107,6 +125,8 @@ type DarnInputs struct {
 // Either way the writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
 // With cfg.ReportDir set, a passage after the step has the writer commit the task's report under that directory.
 // When the directory's index defines a report preamble, the report opens with it, with an open status.
+// The passage on a sealed drift expectation renders only with in.ExpectationSealed.
+// The red-first passage of a bug entry renders only with in.BugEntry.
 // A friction directive that fails to render is logged and left empty, because the note is optional bookkeeping.
 func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	required := []struct{ field, value string }{
@@ -153,6 +173,14 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: report passage: %w", err)
 	}
+	sealedExpectation, err := conditionalPassage(in.StencilsDir, sealedExpectationStencil, in.ExpectationSealed)
+	if err != nil {
+		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: sealed expectation passage: %w", err)
+	}
+	bugEntry, err := conditionalPassage(in.StencilsDir, bugEntryStencil, in.BugEntry)
+	if err != nil {
+		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: bug entry passage: %w", err)
+	}
 
 	return seatengine.Table{
 		RolePrefix: darnRole,
@@ -172,10 +200,12 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 			"prior_work":                 orNone(in.PriorWork),
 			"make_change":                makeChange,
 			"report_directive":           reportDirective,
+			"sealed_expectation":         sealedExpectation,
+			"bug_entry":                  bugEntry,
 			"pattern_directive":          patternDirective,
 			friction.MarkerName:          frictionDirective,
 		},
-		Optional: []string{"pattern_directive", "project_directive", "report_directive", friction.MarkerName},
+		Optional: []string{"pattern_directive", "project_directive", "report_directive", "sealed_expectation", "bug_entry", friction.MarkerName},
 		Seats: []seatengine.Seat{{
 			Stencil:     darnStencilName,
 			ModelChoice: shuttleengine.NewModelChoice(resolved),
@@ -228,6 +258,20 @@ func reportPassage(stencilsDir, engine, reportDir, slug string) (string, error) 
 		return "", fmt.Errorf("fill stencil %s: %w", reportStencil, err)
 	}
 	return "\n\n" + strings.TrimSpace(string(filled)), nil
+}
+
+// conditionalPassage returns the marker-free passage stencilsDir holds under name, led by a blank line, when on is set.
+// It returns "" when on is unset, and reads nothing then.
+// The leading blank line lets the passage follow the paragraph whose last line its marker ends.
+func conditionalPassage(stencilsDir, name string, on bool) (string, error) {
+	if !on {
+		return "", nil
+	}
+	content, err := stencilstore.Read(stencilsDir, name)
+	if err != nil {
+		return "", err
+	}
+	return "\n\n" + strings.TrimSpace(stencil.StripLeadingComment(string(content))), nil
 }
 
 // orNone returns value, or noneToken when value is empty.

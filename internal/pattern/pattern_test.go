@@ -34,12 +34,16 @@ func newTestStencilsDir(t *testing.T) string {
 	return stencilkit.Seed(t)
 }
 
-// TestDirective_PerRole covers all five roles against an active PATTERN.md whose overview is deliberately malformed, since format violations are the checker's job, not Directive's.
-// Each role's directive is non-empty, carries the overview verbatim, begins with its own "##" heading (so an inactive render leaves no orphan heading behind), and holds no leftover banner:
+// TestDirective_PerRole covers every role against an active PATTERN.md whose overview is deliberately malformed.
+// Format violations are the checker's job, not Directive's.
+// Each role's directive is non-empty and carries the overview verbatim;
+// the judge's and the fixer's point at PATTERN.md instead.
+// It begins with its own "##" heading, so an inactive render leaves no orphan heading behind.
+// It holds no leftover banner:
 // stencilstore.Read does not strip a leading banner and the value never passes through stencil.Fill's banner strip, so Directive itself must strip it, and the seeded fixture's real banner makes that check bite.
 // The directive points at the literal relative background directory and equals the embedded default with its banner stripped and its overview marker filled.
 // That last check is a cheap tripwire against a stencil file drifting from the embedded default, not proof a relocation was faithful.
-// The five directives are pairwise distinct.
+// The directives are pairwise distinct.
 // Against a stencils directory that carries none of the pattern stencils, each role fails loud with a non-nil error naming its missing stencil.
 // The role subtests run serially so the parent can compare their texts.
 func TestDirective_PerRole(t *testing.T) {
@@ -56,12 +60,15 @@ func TestDirective_PerRole(t *testing.T) {
 		role            Role
 		embeddedDefault []byte
 		stencil         string
+		// inlines is whether the directive carries the overview; one that does not points at PATTERN.md instead.
+		inlines bool
 	}{
-		{"Implementer", RoleImplementer, stencils.PatternDirectiveImplementer, implementerDirectiveStencil},
-		{"ReviewFix", RoleReviewFix, stencils.PatternDirectiveReviewFix, reviewFixDirectiveStencil},
-		{"Orchestrator", RoleOrchestrator, stencils.PatternDirectiveOrchestrator, orchestratorDirectiveStencil},
-		{"Designer", RoleDesigner, stencils.PatternDirectiveDesigner, designerDirectiveStencil},
-		{"Judge", RoleJudge, stencils.PatternDirectiveJudge, judgeDirectiveStencil},
+		{"Implementer", RoleImplementer, stencils.PatternDirectiveImplementer, implementerDirectiveStencil, true},
+		{"ReviewFix", RoleReviewFix, stencils.PatternDirectiveReviewFix, reviewFixDirectiveStencil, true},
+		{"Orchestrator", RoleOrchestrator, stencils.PatternDirectiveOrchestrator, orchestratorDirectiveStencil, true},
+		{"Designer", RoleDesigner, stencils.PatternDirectiveDesigner, designerDirectiveStencil, true},
+		{"Judge", RoleJudge, stencils.PatternDirectiveJudge, judgeDirectiveStencil, false},
+		{"Fixer", RoleFixer, stencils.PatternDirectiveFixer, fixerDirectiveStencil, false},
 	}
 	texts := make(map[string]string, len(tests))
 	for _, tt := range tests {
@@ -71,8 +78,11 @@ func TestDirective_PerRole(t *testing.T) {
 				t.Fatalf("Directive(active, %v) = _, %v; want nil error", tt.role, err)
 			}
 			texts[tt.name] = got
-			if !strings.Contains(got, overview) {
-				t.Errorf("Directive(%v) = %q; want it to contain the overview verbatim %q", tt.role, got, overview)
+			if strings.Contains(got, overview) != tt.inlines {
+				t.Errorf("Directive(%v) = %q; want it to carry the overview verbatim = %v", tt.role, got, tt.inlines)
+			}
+			if !tt.inlines && !strings.Contains(got, patternFileName) {
+				t.Errorf("Directive(%v) = %q; want it to point at %s in place of the overview", tt.role, got, patternFileName)
 			}
 			if !strings.HasPrefix(got, "## ") {
 				t.Errorf("Directive(%v) = %q; want it to begin with its own \"##\" heading, not a leading banner", tt.role, got)
@@ -96,10 +106,13 @@ func TestDirective_PerRole(t *testing.T) {
 				t.Fatalf("Directive(active, %v, declared) = _, %v; want nil error", tt.role, err)
 			}
 			overviewAt := strings.Index(withChanges, overview)
+			if !tt.inlines {
+				overviewAt = strings.Index(withChanges, patternFileName)
+			}
 			headingAt := strings.Index(withChanges, "### Declared PATTERN changes")
 			bulletAt := strings.Index(withChanges, declaredBullet)
 			if overviewAt < 0 || headingAt < overviewAt || bulletAt < headingAt {
-				t.Errorf("Directive(%v, declared) = %q; want the overview, then the fragment heading, then the declared bullet", tt.role, withChanges)
+				t.Errorf("Directive(%v, declared) = %q; want the overview or its pointer, then the fragment heading, then the declared bullet", tt.role, withChanges)
 			}
 
 			got, err = Directive(root, emptyStencilsDir, tt.role, nil)

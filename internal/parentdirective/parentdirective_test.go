@@ -1,4 +1,4 @@
-// parentdirective_test.go covers Directive's three renderings and its missing-stencil error.
+// parentdirective_test.go covers the renderings of Directive, Ask and HandBack and their missing-stencil errors.
 // Every test here reads a seeded temporary stencils directory and spawns nothing.
 
 package parentdirective
@@ -62,6 +62,38 @@ func TestDirective_InteractiveOmitsOnlyBan(t *testing.T) {
 	}
 }
 
+// TestAsk_LeavesOutOnlyTheRunParentBlock covers Ask's parent variant.
+// It names the parent and the operator ban and leaves out Directive's run-parent block.
+// It also covers Ask's no-parent variant for an empty name.
+func TestAsk_LeavesOutOnlyTheRunParentBlock(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	dir := stencilkit.Seed(t)
+	const runParentLine = "When you are the parent of a run yourself"
+
+	full, err := Directive(dir, "ab:cd:darn", false)
+	if err != nil {
+		t.Fatalf("Directive = _, %v; want nil error", err)
+	}
+	asked, err := Ask(dir, "ab:cd:darn")
+	if err != nil {
+		t.Fatalf("Ask = _, %v; want nil error", err)
+	}
+	if !strings.Contains(full, runParentLine) {
+		t.Errorf("Directive = %q; want the run-parent block", full)
+	}
+	if strings.Contains(asked, runParentLine) || strings.Contains(asked, "{{") {
+		t.Errorf("Ask = %q; want no run-parent block and no unfilled marker", asked)
+	}
+	if !strings.Contains(asked, "`ab:cd:darn`") || !strings.Contains(asked, banLine) {
+		t.Errorf("Ask = %q; want the parent named and the operator-ban line", asked)
+	}
+	none, err := Ask(dir, "")
+	if err != nil || !strings.Contains(none, "No parent is recorded for this run.") {
+		t.Errorf("Ask(no parent) = %q, %v; want the no-parent variant", none, err)
+	}
+}
+
 // TestDirective_EmptyNameRendersNoParentVariant covers the no-parent variant: no parent sentence, and the same text whether or not the role is interactive.
 func TestDirective_EmptyNameRendersNoParentVariant(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -119,6 +151,7 @@ func TestDirective_MissingStencilNamesIt(t *testing.T) {
 		{"None", directive("", false), noneStencil},
 		{"Parent", directive("ab:cd:webster", true), parentStencil},
 		{"OperatorBan", directive("ab:cd:webster", false), operatorBanStencil},
+		{"RunParent", directive("ab:cd:webster", true), runParentStencil},
 		{"HandBack", func(dir string) (string, error) { return HandBack(dir, "ab:orch") }, handBackStencil},
 	}
 	for _, tt := range tests {

@@ -158,6 +158,7 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 		modelSpec:   cfg.Describe,
 		timeoutMin:  cfg.DescribeTimeoutMin,
 		output:      in.DescriptionPath,
+		parentForm:  seatengine.ParentAsk,
 		values: map[string]string{
 			"drift_verdict":        verdict,
 			"slug":                 in.Slug,

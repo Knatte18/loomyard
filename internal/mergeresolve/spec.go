@@ -100,7 +100,7 @@ func RenderConflictPrompt(deps Deps, paths []string, reportPath, engine string) 
 	if err != nil {
 		return "", err
 	}
-	directive, err := parentdirective.Directive(deps.StencilsDir, deps.ParentName, false)
+	directive, err := parentdirective.HandBack(deps.StencilsDir, deps.ParentName)
 	if err != nil {
 		return "", err
 	}

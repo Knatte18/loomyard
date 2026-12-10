@@ -121,6 +121,7 @@ func fixReviewTable(in fixReviewInputs, cfg Config, reg modelspec.Registry) (sea
 		timeoutMin:  cfg.FixerTimeoutMin,
 		output:      in.ReportPath,
 		skills:      in.LanguageSkills,
+		parentForm:  seatengine.ParentHandBack,
 		values: map[string]string{
 			"slug":                 in.Slug,
 			"decision_record_path": in.DecisionRecordPath,

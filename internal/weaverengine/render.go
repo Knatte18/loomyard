@@ -124,7 +124,7 @@ func RenderBatchPrompt(in BatchPromptInputs) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("weaver: batch prompt PATTERN directive: %w", err)
 	}
-	parentDirective, err := parentdirective.Directive(in.StencilsDir, in.ParentName, false)
+	parentDirective, err := parentdirective.Ask(in.StencilsDir, in.ParentName)
 	if err != nil {
 		return nil, fmt.Errorf("weaver: batch prompt parent directive: %w", err)
 	}

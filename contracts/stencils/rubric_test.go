@@ -52,6 +52,7 @@ func TestLoomRubrics(t *testing.T) {
 		{"loom-rubric-discussion-review", LoomRubricDiscussionReview, "loom-template-discussion", true},
 		{"loom-rubric-plan-review", LoomRubricPlanReview, "loom-template-plan", true},
 		{"loom-rubric-code-review", LoomRubricCodeReview, "", true},
+		{"loom-rubric-code-review-brief", LoomRubricCodeReviewBrief, "", false},
 	}
 
 	for _, tt := range tests {
@@ -100,8 +101,8 @@ func TestLoomRubrics(t *testing.T) {
 			if carriesInput := strings.Contains(got, reviewInput); carriesInput != (tt.name == "loom-rubric-code-review") {
 				t.Errorf("rendered %s carries the review input note = %v; only the Code-Review rubric carries the marker", tt.name, carriesInput)
 			}
-			if carriesBase := strings.Contains(got, "git diff "+reviewBase+"..HEAD"); carriesBase != (tt.name == "loom-rubric-code-review") {
-				t.Errorf("rendered %s carries the review range over the review base = %v; only the Code-Review rubric carries the marker", tt.name, carriesBase)
+			if carriesBase := strings.Contains(got, "git diff "+reviewBase+"..HEAD"); carriesBase != (tt.name == "loom-rubric-code-review" || tt.name == "loom-rubric-code-review-brief") {
+				t.Errorf("rendered %s carries the review range over the review base = %v; only the Code-Review rubrics carry the marker", tt.name, carriesBase)
 			}
 			if carriesSpecs := strings.Contains(got, "/abs/specs/dir"); carriesSpecs != tt.namesSpecs {
 				t.Errorf("rendered %s carries the specs directory = %v; want %v", tt.name, carriesSpecs, tt.namesSpecs)

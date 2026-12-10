@@ -996,7 +996,10 @@ func TestRenderPrompts(t *testing.T) {
 		{"cold fixer prompt carries a declared PATTERN change when PATTERN is active", func(t *testing.T) promptCheck {
 			root, stencilsDir := patternActiveLayout(t)
 			text, err := renderColdFixer("/reports/verify-gate.yaml", root, root, stencilsDir, "", "", []string{"- `PATTERN-x` adds: a rule"})
-			return promptCheck{text: text, err: err, contains: []string{"some constraints"}, inOrder: []string{"### Declared PATTERN changes", "- `PATTERN-x` adds: a rule"}}
+			return promptCheck{text: text, err: err,
+				contains:    []string{"## Constraints — check a fix that goes beyond a failure against these"},
+				notContains: []string{"some constraints"},
+				inOrder:     []string{"### Declared PATTERN changes", "- `PATTERN-x` adds: a rule"}}
 		}},
 		{"cold fixer prompt refuses an empty reply path", func(t *testing.T) promptCheck {
 			root, stencilsDir := testLayout(t)

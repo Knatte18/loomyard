@@ -77,6 +77,7 @@ func (p *Profile) reviewTable(opts RunOpts, values map[string]string, skills []s
 		Round:      opts.Round,
 		RowName:    opts.RowName,
 		Timeout:    opts.Timeout,
+		ParentForm: seatengine.ParentAsk,
 		Seats: []seatengine.Seat{
 			{
 				Stencil:       "burler-template-reviewer",

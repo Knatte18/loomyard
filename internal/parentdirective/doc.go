@@ -6,7 +6,7 @@
 //
 // # Variants
 //
-// Directive picks its text by its arguments.
+// Directive and Ask pick their text by their arguments.
 // A non-empty parent name renders the parent variant.
 // It names the parent and says a message from that name is the operator's delegate within the role's limits.
 // It keeps the role's own judgment and every limit and deny in force.
@@ -16,9 +16,13 @@
 // so no task agent can sign one, and every other session's message stays untrusted.
 // A non-interactive role also gets the operator-ban line.
 // An interactive role does not, since its interview questions go to the operator.
+// Directive's parent variant ends with the run-parent block: how a session keeps the decision record of a run it parents.
 // An empty parent name renders the no-parent variant: a blocked role writes its report and stops.
 //
-// HandBack serves a role whose verdict file is its only channel, as a tackler or an arbiter.
+// Ask serves a non-interactive role that asks its parent but never parents a run, as a review or fix seat.
+// Its parent variant is Directive's without the run-parent block.
+//
+// HandBack serves a role whose output file is its only channel, as a tackler, an arbiter, a Bouncer pass or a gate fixer.
 // A non-empty parent name renders the hand-back variant.
 // That variant names the run's parent orch.
 // It still sends a blocked role to its report.
@@ -26,7 +30,7 @@
 //
 // # Who renders it
 //
-// Each spawning module calls Directive once per prompt.
+// Each spawning module calls Directive, Ask or HandBack once per prompt.
 // It passes the text as the value of the MarkerName marker its opening stencil carries.
 // The parent name is told, never derived:
 // a caller takes it from the origin record reed injects as `agentname.ParentEnv`.

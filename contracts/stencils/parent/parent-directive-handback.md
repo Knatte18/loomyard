@@ -1,4 +1,4 @@
-<!-- This is the hand-back variant of the parent directive, for a role whose verdict file is its only channel.
+<!-- This is the hand-back variant of the parent directive, for a role whose output file is its only channel.
      internal/parentdirective.HandBack renders it when it is told a non-empty parent name;
      an empty one renders parent-directive-none instead.
      Its one marker is the parent name: the orch that parents the run. -->

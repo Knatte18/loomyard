@@ -257,7 +257,7 @@ func (b *Bouncer) RenderVerifyPrompt(engine string, round int, keys []string, fi
 	if err != nil {
 		return "", fmt.Errorf("read the verify template: %w", err)
 	}
-	parentDirective, err := parentdirective.Directive(b.cfg.StencilsDir, b.cfg.ParentName, false)
+	parentDirective, err := parentdirective.HandBack(b.cfg.StencilsDir, b.cfg.ParentName)
 	if err != nil {
 		return "", fmt.Errorf("read the parent directive: %w", err)
 	}

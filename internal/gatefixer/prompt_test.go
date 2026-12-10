@@ -93,9 +93,9 @@ func TestRenderPrompt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parentdirective.Directive(no parent) = %v", err)
 		}
-		named, err := parentdirective.Directive(in.StencilsDir, "ly:orch", false)
+		named, err := parentdirective.HandBack(in.StencilsDir, "ly:orch")
 		if err != nil {
-			t.Fatalf("parentdirective.Directive(named) = %v", err)
+			t.Fatalf("parentdirective.HandBack(named) = %v", err)
 		}
 
 		text, err := RenderPrompt(in)

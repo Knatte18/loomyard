@@ -15,6 +15,8 @@
 // Validate leaves that out because a resumed seat keeps the prompt it started with.
 // ForkSubagents authorizes a seat's session to spawn fork subagents; the engine audits no fork, so the caller owns it.
 // A Required advisor has an Accept hook that judges its terminal result, and a step depends on that result.
+// A table's ParentForm picks the lead's parent directive:
+// the parent variant with or without its run-parent block, or the hand-back variant.
 //
 // # Told geometry
 //

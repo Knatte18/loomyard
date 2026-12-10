@@ -94,6 +94,12 @@ const (
 	measureNoParentWayForward = "as the way forward `lym loom decision add` with an entry naming the calls it allows and their limits"
 )
 
+// The headings of the passages a writer's prompt carries only where they apply.
+const (
+	sealedExpectationHeading = "## The sealed expectation"
+	bugEntryHeading          = "## A bug entry"
+)
+
 // The values the report passage fills for a darn.report_dir of reportDir,
 // and the heading of the step the passage follows.
 const (
@@ -131,9 +137,21 @@ func TestDarnSpec(t *testing.T) {
 			wantInPrompt: func(in DarnInputs) []string {
 				return []string{"fix-the-thing", in.DescriptionPath, filepath.ToSlash(in.SpecsDir), in.DecisionRecordPath, in.StopMarkerPath, in.ConditionStopMarkerPath, `model: "haiku"`, ungatedTestStep, ungatedSubagentGate, measureNoSubagent, measureNoParentWayForward}
 			},
-			wantNotInPrompt: []string{gatedNoGateStep, reportPath, measureCall},
+			wantNotInPrompt: []string{gatedNoGateStep, reportPath, measureCall, sealedExpectationHeading, bugEntryHeading},
 			wantNone:        1,
 			wantNoParent:    true,
+		},
+		{
+			name: "a sealed drift expectation and a bug entry each bring their passage",
+			configure: func(in *DarnInputs) {
+				in.ExpectationSealed = true
+				in.BugEntry = true
+			},
+			wantInPrompt: func(in DarnInputs) []string {
+				return []string{"body.\n\n" + sealedExpectationHeading, "on demand.\n\n" + bugEntryHeading, "Root-Cause:"}
+			},
+			wantNone:     1,
+			wantNoParent: true,
 		},
 		{
 			name:           "a report directory has the writer commit the report there, named for the slug by default, with the index's preamble",

@@ -20,7 +20,8 @@ const patternFileName = "PATTERN.md"
 // The directive stencils spell the directory as the fixed literal "pattern/" rather than using this constant.
 const patternDirName = "pattern"
 
-// overviewMarker is the marker every directive stencil carries, filled with the PATTERN overview.
+// overviewMarker is the marker a directive stencil that inlines the PATTERN overview carries, filled with that overview.
+// The judge's and the fixer's stencils carry none and point at PATTERN.md instead.
 const overviewMarker = "pattern_overview"
 
 // changesMarker is the optional marker every directive stencil carries, filled with the rendered declared changes.
@@ -53,6 +54,8 @@ const (
 	RoleDesigner
 	// RoleJudge selects the variant for the Bouncer judge, which weighs findings and never opens the artifacts.
 	RoleJudge
+	// RoleFixer selects the variant for a cold gate fixer, which fixes the failures a gate reports.
+	RoleFixer
 )
 
 // The background pointer "pattern/" stays a fixed literal in the directive stencil files;
@@ -66,6 +69,7 @@ const (
 	orchestratorDirectiveStencil = "pattern-directive-orchestrator"
 	designerDirectiveStencil     = "pattern-directive-designer"
 	judgeDirectiveStencil        = "pattern-directive-judge"
+	fixerDirectiveStencil        = "pattern-directive-fixer"
 )
 
 // statFile and readFile are the stat and read calls the overview read makes.
@@ -78,7 +82,9 @@ var (
 )
 
 // Directive returns the role's directive text to inject into the agent's prompt.
-// It is read from stencilsDir, stripped of its leading banner, and carries the PATTERN overview inlined at its marker.
+// It is read from stencilsDir and stripped of its leading banner.
+// It carries the PATTERN overview inlined at its marker;
+// the text of RoleJudge and RoleFixer carries no overview and points at PATTERN.md.
 // declared is the task's declared PATTERN changes as rendered bullet lines;
 // a non-empty declared adds the declared-changes fragment after the overview, and nil or empty adds nothing.
 // It returns ("", nil) with no read attempted for an empty worktreeRoot, and for an inactive PATTERN:
@@ -104,6 +110,8 @@ func Directive(worktreeRoot, stencilsDir string, role Role, declared []string) (
 		name = designerDirectiveStencil
 	case RoleJudge:
 		name = judgeDirectiveStencil
+	case RoleFixer:
+		name = fixerDirectiveStencil
 	default:
 		// An unknown or zero Role renders no directive and attempts no read.
 		return "", nil

@@ -116,6 +116,7 @@ func FixerTable(in FixerInputs, cfg Config, reg modelspec.Registry) (seatengine.
 		timeoutMin:  cfg.FixerTimeoutMin,
 		output:      in.ReportPath,
 		skills:      in.LanguageSkills,
+		parentForm:  seatengine.ParentAsk,
 		values: map[string]string{
 			"slug":                 in.Slug,
 			"mode":                 string(in.Mode),
@@ -157,6 +158,8 @@ type soloSession struct {
 	skills   []string
 	values   map[string]string
 	optional []string
+	// parentForm picks the lead's parent directive; the zero value keeps the run-parent block.
+	parentForm seatengine.ParentForm
 }
 
 // table builds the seatengine.Table of s.
@@ -175,6 +178,7 @@ func (s soloSession) table(reg modelspec.Registry) (seatengine.Table, error) {
 		Timeout:    time.Duration(s.timeoutMin) * time.Minute,
 		Values:     s.values,
 		Optional:   s.optional,
+		ParentForm: s.parentForm,
 		Seats: []seatengine.Seat{{
 			Stencil:     s.stencil,
 			ModelChoice: choice,

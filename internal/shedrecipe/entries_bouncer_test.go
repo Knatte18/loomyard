@@ -1224,8 +1224,7 @@ func TestBouncerEntry_ParentNamePassesToJudgePrompt(t *testing.T) {
 			writeStencil(t, env.StencilsDir, "bouncer-template-judge", "{{.parent_directive}}\n")
 			cfg := minimalBouncerConfig(t, env)
 			writeStencil(t, env.StencilsDir, "parent-directive-none", "no parent here\n")
-			writeStencil(t, env.StencilsDir, "parent-directive-parent", "told parent {{.parent_name}}{{.operator_ban}}\n")
-			writeStencil(t, env.StencilsDir, "parent-directive-operator-ban", "ban\n")
+			writeStencil(t, env.StencilsDir, "parent-directive-handback", "told parent {{.parent_name}}\n")
 			layoutBouncerRound1Report(t, env)
 
 			producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)

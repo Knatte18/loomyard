@@ -218,6 +218,7 @@ func writeJudgePattern(t *testing.T) string {
 
 // TestBouncer_JudgeCall_PatternDirective asserts the judge prompt carries the RoleJudge directive ahead of the rubric.
 // It is present when PATTERN.md exists at the configured worktree root and omitted when it or the root is absent.
+// It never inlines the overview: the judge reads PATTERN.md only for an entry a finding cites.
 func TestBouncer_JudgeCall_PatternDirective(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -246,16 +247,16 @@ func TestBouncer_JudgeCall_PatternDirective(t *testing.T) {
 			shedfake.CallOK(t, b)
 
 			prompt := shuttle.GotSpec.Prompt
-			if tt.bullet != "" && strings.Index(prompt, tt.bullet) < strings.Index(prompt, patternMarkerLine) {
-				t.Errorf("judge prompt lacks the declared bullet %q after the overview", tt.bullet)
+			if tt.bullet != "" && strings.Index(prompt, tt.bullet) < strings.Index(prompt, "## Constraints") {
+				t.Errorf("judge prompt lacks the declared bullet %q after the directive heading", tt.bullet)
 			}
-			if got := strings.Contains(prompt, patternMarkerLine); got != tt.want {
-				t.Errorf("judge prompt contains the PATTERN overview = %v; want %v", got, tt.want)
+			if strings.Contains(prompt, patternMarkerLine) {
+				t.Error("judge prompt inlines the PATTERN overview; want the directive to point at PATTERN.md instead")
 			}
 			if got := strings.Contains(prompt, "## Constraints"); got != tt.want {
 				t.Errorf("judge prompt contains the directive heading = %v; want %v", got, tt.want)
 			}
-			if tt.want && strings.Index(prompt, patternMarkerLine) > strings.Index(prompt, "## Rubric") {
+			if tt.want && strings.Index(prompt, "## Constraints") > strings.Index(prompt, "## Rubric") {
 				t.Error("judge prompt carries the directive after the rubric; want it before the judge's first work instruction")
 			}
 			if strings.Contains(prompt, "{{.") {

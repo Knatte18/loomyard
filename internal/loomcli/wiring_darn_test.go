@@ -267,6 +267,7 @@ func TestWire_DarnRecipe(t *testing.T) {
 			wantConfigClause bool
 		}{
 			{name: "a stencil a newer build wrote keeps its own way forward alone", err: fmt.Errorf("darn: DarnTable: Step 4 list: %w", newer)},
+			{name: "a failed read of the entry's labels keeps its own way forward alone", err: entryLabelsError{errors.New("the entry's labels: read failed; way forward: check the board, then re-step")}},
 			{name: "any other build error gains the config or model-spec way forward", err: errors.New("darn: DarnTable: writer model-spec: unknown alias"), wantConfigClause: true},
 		}
 		for _, tt := range tests {
@@ -287,6 +288,20 @@ func TestWire_DarnRecipe(t *testing.T) {
 					t.Errorf("c.env.PreflightStencils() = %q names %d ways forward; want 1", got.Error(), n)
 				}
 			})
+		}
+	})
+
+	t.Run("the wired stencils check refuses a conditional fragment that is missing though no run reads it yet", func(t *testing.T) {
+		t.Parallel()
+		c := wireDarnHub(t)
+		path := stencilstore.Path(c.runDeps.Geom.StencilsDir, "darn-fragment-bug-entry")
+		if err := os.Remove(path); err != nil {
+			t.Fatalf("Remove(%q) = %v; want nil", path, err)
+		}
+
+		err := c.env.PreflightStencils()
+		if err == nil || !strings.Contains(err.Error(), "darn-fragment-bug-entry") {
+			t.Errorf("c.env.PreflightStencils() = %v; want a refusal naming darn-fragment-bug-entry", err)
 		}
 	})
 

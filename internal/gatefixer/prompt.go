@@ -40,7 +40,7 @@ type PromptInputs struct {
 	// RepoRoot and PatternChanges render the PATTERN directive.
 	RepoRoot       string
 	PatternChanges []string
-	// ParentName renders the parent directive; an empty one renders its no-parent variant.
+	// ParentName renders the hand-back parent directive; an empty one renders its no-parent variant.
 	ParentName string
 	// NotePath is the friction note path, empty when friction capture is off.
 	NotePath string
@@ -76,11 +76,11 @@ func RenderPrompt(in PromptInputs) ([]byte, error) {
 	}
 	template := []byte(stencil.StripLeadingComment(string(frame)) + "\n\n" + stencil.StripLeadingComment(string(body)))
 
-	patternDirective, err := pattern.Directive(in.RepoRoot, in.StencilsDir, pattern.RoleImplementer, in.PatternChanges)
+	patternDirective, err := pattern.Directive(in.RepoRoot, in.StencilsDir, pattern.RoleFixer, in.PatternChanges)
 	if err != nil {
 		return nil, fmt.Errorf("gatefixer: the %s prompt's PATTERN directive: %w", in.BodyStencil, err)
 	}
-	parentDirective, err := parentdirective.Directive(in.StencilsDir, in.ParentName, false)
+	parentDirective, err := parentdirective.HandBack(in.StencilsDir, in.ParentName)
 	if err != nil {
 		return nil, fmt.Errorf("gatefixer: the %s prompt's parent directive: %w", in.BodyStencil, err)
 	}

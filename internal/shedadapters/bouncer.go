@@ -152,7 +152,7 @@ type BouncerConfig struct {
 	// Empty means no slug argument, and the escalation brief, which names the task by it, degrades.
 	Slug string
 	// ParentName is the name of the session this Bouncer's spawned roles escalate to.
-	// The judge and seed prompts render it through parentdirective.Directive; empty renders its no-parent variant.
+	// The seed, judge and verify prompts render it through parentdirective.HandBack; empty renders its no-parent variant.
 	ParentName string
 	// Parent is the segment's parent seat.
 	// A seat that asks before the judge has each round's judge call ask the run's parent orch to review the round.
@@ -2131,7 +2131,7 @@ func (b *Bouncer) RenderSeedPrompt(engine, focusPath string) (string, error) {
 		return "", &promptRenderError{"shedadapters: bouncer rubric unreadable", err}
 	}
 
-	parentDirective, err := parentdirective.Directive(b.cfg.StencilsDir, b.cfg.ParentName, false)
+	parentDirective, err := parentdirective.HandBack(b.cfg.StencilsDir, b.cfg.ParentName)
 	if err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer parent directive unreadable", err}
 	}
@@ -2226,7 +2226,7 @@ func (b *Bouncer) RenderJudgePrompt(engine string, round int) (string, error) {
 		return "", &promptRenderError{"shedadapters: bouncer pattern directive unreadable", err}
 	}
 
-	parentDirective, err := parentdirective.Directive(b.cfg.StencilsDir, b.cfg.ParentName, false)
+	parentDirective, err := parentdirective.HandBack(b.cfg.StencilsDir, b.cfg.ParentName)
 	if err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer parent directive unreadable", err}
 	}

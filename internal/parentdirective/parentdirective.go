@@ -1,5 +1,5 @@
-// parentdirective.go implements Directive.
-// It turns a parent name into the parent directive an opening stencil carries.
+// parentdirective.go implements Directive, Ask and HandBack.
+// Each turns a parent name into the parent directive an opening stencil carries.
 
 package parentdirective
 
@@ -17,11 +17,18 @@ const MarkerName = "parent_directive"
 const (
 	parentStencil      = "parent-directive-parent"
 	operatorBanStencil = "parent-directive-operator-ban"
+	runParentStencil   = "parent-directive-run-parent"
 	noneStencil        = "parent-directive-none"
 	handBackStencil    = "parent-directive-handback"
 )
 
-// HandBack returns the parent directive of a role whose verdict file is its only channel, read from stencilsDir.
+// The parent variant's markers that a caller's choice may leave empty.
+const (
+	operatorBanMarker = "operator_ban"
+	runParentMarker   = "run_parent"
+)
+
+// HandBack returns the parent directive of a role whose output file is its only channel, read from stencilsDir.
 // A non-empty parentName renders the hand-back variant, which names the run's parent orch;
 // an empty one renders the no-parent variant.
 // It returns ("", err) when a stencil read or fill fails; the error names the stencil.
@@ -40,17 +47,30 @@ func HandBack(stencilsDir, parentName string) (string, error) {
 	return trimTrailingNewlines(string(filled)), nil
 }
 
-// Directive returns the parent directive text read from stencilsDir.
+// Directive returns the parent directive text read from stencilsDir, for a role that may parent a run of its own.
 // An empty parentName renders the no-parent variant.
 // A non-empty one renders the parent variant, with the operator-ban line filled in unless interactive is true.
+// That variant ends with the run-parent block, which tells a session how to keep the decision record of a run it parents.
 // It returns ("", err) when a stencil read or fill fails; the error names the stencil.
 func Directive(stencilsDir, parentName string, interactive bool) (string, error) {
+	return render(stencilsDir, parentName, interactive, true)
+}
+
+// Ask returns the parent directive read from stencilsDir for a non-interactive role.
+// Such a role asks its parent but never parents a run.
+// An empty parentName renders the no-parent variant.
+// A non-empty one renders the parent variant with the operator-ban line and without the run-parent block.
+// It returns ("", err) when a stencil read or fill fails; the error names the stencil.
+func Ask(stencilsDir, parentName string) (string, error) {
+	return render(stencilsDir, parentName, false, false)
+}
+
+// render returns the no-parent variant for an empty parentName, and otherwise the parent variant.
+// The parent variant carries the operator-ban line unless interactive is true.
+// It carries the run-parent block when runParent is true.
+func render(stencilsDir, parentName string, interactive, runParent bool) (string, error) {
 	if parentName == "" {
-		none, err := readStripped(stencilsDir, noneStencil)
-		if err != nil {
-			return "", err
-		}
-		return none, nil
+		return readStripped(stencilsDir, noneStencil)
 	}
 
 	operatorBan := ""
@@ -61,15 +81,24 @@ func Directive(stencilsDir, parentName string, interactive bool) (string, error)
 		}
 		operatorBan = ban
 	}
+	block := ""
+	if runParent {
+		text, err := readStripped(stencilsDir, runParentStencil)
+		if err != nil {
+			return "", err
+		}
+		block = "\n\n" + text
+	}
 
 	template, err := stencilstore.Read(stencilsDir, parentStencil)
 	if err != nil {
 		return "", fmt.Errorf("parentdirective: %w", err)
 	}
 	filled, err := stencil.FillOptional(template, map[string]string{
-		"parent_name":  parentName,
-		"operator_ban": operatorBan,
-	}, []string{"operator_ban"})
+		"parent_name":     parentName,
+		operatorBanMarker: operatorBan,
+		runParentMarker:   block,
+	}, []string{operatorBanMarker, runParentMarker})
 	if err != nil {
 		return "", fmt.Errorf("parentdirective: fill stencil %q: %w", parentStencil, err)
 	}

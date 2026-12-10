@@ -26,7 +26,7 @@ Your time budget is {{.time_budget}}, counted from your start: a fixer still wor
 ## Orient yourself before you touch anything
 
 1. Read the report at `{{.report_path}}` in full.
-2. Read the `pattern/` background files the constraints section above points at, when that section is present, choosing those that touch what you will change.
+2. When the constraints section above is present, check a fix against it as it says.
 3. Read the code behind each failure before you edit it.
 
 ## Comment line findings

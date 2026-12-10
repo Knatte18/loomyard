@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -81,7 +82,8 @@ func seedLandingConfig(t *testing.T, baseDir, deploy string) {
 
 // hubLocation returns a *lymcwd.Location standing in for a real hub location.
 // Its anchor path is seeded on disk with loom.yaml, motif.yaml, arras.yaml and a pair landing.yaml that blanks deploy.
-// Its hub is seeded with the loom, motif and arras repo defaults and the hub-wide landing.yaml in the board directory.
+// Its hub is seeded with the loom, motif and arras repo defaults and the board config.
+// The hub also holds the hub-wide landing.yaml in the board directory.
 // The hub also holds both loom stencils.
 func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location {
 	t.Helper()
@@ -93,6 +95,11 @@ func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location 
 	}
 	seedLoomConfig(t, loc.AnchorPath())
 	seedLoomConfig(t, fabriclayout.BoardDir(hub))
+	// The darn writer's table reads the run's entry labels through the hub's board, which needs its config.
+	boardConfigPath := configengine.ConfigFile(fabriclayout.BoardDir(hub), "board")
+	if err := os.WriteFile(boardConfigPath, []byte(boardengine.ConfigTemplate()), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q) = %v; want nil", boardConfigPath, err)
+	}
 	seedArrasConfig(t, loc.AnchorPath())
 	seedArrasConfig(t, fabriclayout.BoardDir(hub))
 	seedLandingConfig(t, fabriclayout.BoardDir(hub), hubDeploy)

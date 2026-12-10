@@ -414,12 +414,12 @@ producers:
       # the question is only which one gives the judge the most useful reading -- the decision
       # record and the plan directory are the answer key the diff is measured against, and
       # Plan-Bouncer already proves a bare directory entry works here (NewBouncer stats nothing).
-      # The rubric is where the diff itself is named as the subject, which reaches the judge and the
-      # fixer round alike because both rows read it.
+      # The rubric is where the diff itself is named as the subject. The seed and the judge read its
+      # brief form, which names the diff too; the review row reads the whole rubric.
       artifact_paths:
         - _lym/discussion/decision-record.md
         - _lym/plan
-      rubric_stencil: loom-rubric-code-review
+      rubric_stencil: loom-rubric-code-review-brief
       # No commit_seam key, deliberately unlike both Discussion-Bouncer and Plan-Bouncer:
       # Code-Burler-Fix runs fix-scope: source and commits each fix itself, so there is no artifact
       # left for a loop-owner seam to commit. bouncerEntry documents the resulting nil Commit as a

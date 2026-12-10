@@ -4,9 +4,15 @@
 date: 2026-12-09
 commit: 65a5c6b00
 by: setup-context-cut-study, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  ranks 2, 4, 6 to 8, 10 and 12 were made (setup-context-cuts): the Code-Bouncer reads a brief
+  rubric, the judge and the gate fixer point at PATTERN.md, the Bouncer passes preload no
+  skill, review and hand-back roles get shorter parent passages, and the writer's bug and drift
+  passages render only where they apply. Ranks 1 and 5 were left out to keep one tool set, and
+  rank 13 is scribe's own. Ranks 3 and 9 wait on a launch showing that a denied agent type
+  leaves the listing and that includeGitInstructions false drops the git status block; rank 11
+  was left out, since the nicknames entry is hub config that a board session also reads.
 ```
 
 A run session's setup context is what it holds when its own work starts:

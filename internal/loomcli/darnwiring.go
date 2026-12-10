@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
@@ -347,6 +349,14 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 				return seatengine.Table{}, err
 			}
 		}
+		labels, err := entryLabels(location)()
+		if err != nil {
+			return seatengine.Table{}, entryLabelsError{fmt.Errorf("the darn writer's prompt needs the entry's labels: %w; way forward: check that `lym board get <slug>` reads the run's entry, then re-step", err)}
+		}
+		sealed, err := expectationSealed(location)
+		if err != nil {
+			return seatengine.Table{}, err
+		}
 		table, err := darnengine.DarnTable(darnengine.DarnInputs{
 			StencilsDir:        stencilsDir,
 			SpecsDir:           specsDir,
@@ -361,6 +371,8 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 			SubagentModel:      subagentModel,
 			GateFixed:          gateFixed,
 			MeasureCall:        measureCall,
+			ExpectationSealed:  sealed,
+			BugEntry:           slices.Contains(labels, gateslot.BugLabel),
 
 			ConditionStopMarkerPath: shedrun.ConditionStopMarker(location, c.runID),
 		}, cfg, registry)
@@ -375,18 +387,50 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 		if err != nil {
 			return preflightTableError(err)
 		}
-		return table.CheckMarkers(stencilsDir, c.shuttleCfg.Engine)
+		if err := table.CheckMarkers(stencilsDir, c.shuttleCfg.Engine); err != nil {
+			return err
+		}
+		// The table build above reads only the conditional passages that apply to the run now,
+		// so each is read here for the run it may later apply to.
+		for _, name := range darnengine.ConditionalPassageStencils() {
+			if _, err := stencilstore.Read(stencilsDir, name); err != nil {
+				return fmt.Errorf("read the darn writer's conditional stencil: %w", err)
+			}
+		}
+		return nil
 	}
 
 	return nil
 }
 
+// expectationSealed reports whether the run at location holds the drift expectation its writer reads.
+// Drift-Expect seals that file before Darn-Write starts, so a run with drift switched off holds none.
+func expectationSealed(location *lymcwd.Location) (bool, error) {
+	path := driftengine.NewPaths(location.AnchorPath()).Expected
+	_, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the sealed drift expectation %s: %w", path, err)
+	}
+	return true, nil
+}
+
+// entryLabelsError is a failed read of the run's entry labels whose message already ends in its own way forward.
+type entryLabelsError struct{ error }
+
+// Unwrap returns the read error the way forward was appended to.
+func (e entryLabelsError) Unwrap() error { return e.error }
+
 // preflightTableError wraps a failed build of the darn writer's table for the Preflight stencils check.
 // A refusal of a stencil that a newer lym build wrote keeps its own way forward alone, since no config is at fault.
+// So does a failed read of the entry's labels.
 // Any other build error gains the way forward that fixes the config or model spec it names.
 func preflightTableError(err error) error {
 	var newer *stencilstore.NewerBoardCopyError
-	if errors.As(err, &newer) {
+	var labels entryLabelsError
+	if errors.As(err, &newer) || errors.As(err, &labels) {
 		return fmt.Errorf("build the darn writer table: %w", err)
 	}
 	return fmt.Errorf("build the darn writer table: %w; way forward: fix the config or model spec it names, then re-step", err)
