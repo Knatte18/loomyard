@@ -514,6 +514,8 @@ and leaves the rest of the report as it was.
   Outcome: the role's main file moved its rare-event sections to on-demand files and cut its repeats of the board skills (`orch-role-trim`).
 - [cache-ttl-2026-12-10](tokens/cache-ttl-2026-12-10/report.md) — which sessions and forks asked for a one-hour or switched prompt-cache lifetime in one week, what each cost, and the change that removes it: the user settings hold the orch at five minutes, where one hour would save money.
   Outcome: each launch's settings file sets the role's lifetime for the main conversation and subagents in its env block, over the user settings, so the orch and webster run on one hour and every other role stays on five minutes (`role-cache-ttl-at-launch`).
+- [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — Code-Review cost per run and role after the fork cache fix, the setup cut and the one-round cap, from a thin two-run sample against the week before; the bouncer's setup and a single bouncer session; a fixer session's context, findings and forks, with two ways to split it; and the next cuts ranked.
+  Outcome: open; nothing has yet acted on the study.
 
 ### model-downgrade — cheaper models per role
 
