@@ -1,7 +1,5 @@
-// peers_integration_test.go drives the real hubPeersDeps closures over a hub forged by hubforge.
-// It copies the hub with the caller's pair and adds the other pairs through hubforge.AddPair.
-// This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
-// so this file adds no TestMain.
+// readsfamily_peers_test.go holds the peers step of the reads family's pair hub test.
+// It drives the real hubPeersDeps closures over the hub.
 
 package loomcli
 
@@ -14,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -23,32 +20,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHubPeersDeps_OverRealHub asserts the behaviors of the real closures.
+// readsPeersStep asserts the behaviors of the real peers closures over h, which holds the pairs peer and no-origin.
 // A peer's rows are those of its own recipe:
 // its worktree's seed when it is on this machine, else the recipe the board entry seeds.
 // A peer's line lists the paths it committed against its merge base with its parent and flags its decision record.
 // The caller's parent commits are the parent's two new commits, newest first.
 // A board task with no pair directory lists the pair as unreadable.
 // A peer whose origin record is gone lists its branch as unreadable and is kept.
-func TestHubPeersDeps_OverRealHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, pairHubShape)
+// The substeps share the hub in order.
+func readsPeersStep(t *testing.T, h *hubforge.Hub) {
 	const caller = hubforge.TemplatePairSlug
-	for _, slug := range []string{"peer", "no-origin"} {
-		hubforge.AddPair(t, h, slug)
-	}
 
-	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
-	if err != nil {
-		t.Fatalf("load board config: %v", err)
-	}
-	boardConfig.Path = h.BoardDir()
-	board := boardengine.New(boardConfig)
+	board := readsBoard(t, h)
 	for _, slug := range []string{caller, "peer", "no-origin", "ghost"} {
 		// The recipe is named, since an entry with none runs board.default_recipe.
 		// In the template that recipe is darn, which has no Plan-Write row.
@@ -104,7 +89,7 @@ func TestHubPeersDeps_OverRealHub(t *testing.T) {
 	}
 	deps := hubPeersDeps(callerLocation)
 
-	t.Run("a peer lists exactly its committed paths and its decision record", func(t *testing.T) {
+	t.Run("APeerListsExactlyItsCommittedPathsAndItsDecisionRecord", func(t *testing.T) {
 		line := deps.readPeer("peer")
 		if want := []string{"a/first.txt", "z/last.txt"}; !slices.Equal(line.ChangedPaths, want) {
 			t.Errorf("changed paths = %v; want %v", line.ChangedPaths, want)
@@ -117,7 +102,7 @@ func TestHubPeersDeps_OverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("the caller's parent commits are the parent's new commits newest first", func(t *testing.T) {
+	t.Run("TheCallersParentCommitsAreTheParentsNewCommitsNewestFirst", func(t *testing.T) {
 		commits, err := deps.parentCommits()
 		if err != nil {
 			t.Fatalf("parentCommits() error = %v; want nil", err)
@@ -127,21 +112,21 @@ func TestHubPeersDeps_OverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("a task whose pair directory was never created lists the pair as unreadable", func(t *testing.T) {
+	t.Run("ATaskWhosePairDirectoryWasNeverCreatedListsThePairAsUnreadable", func(t *testing.T) {
 		line := deps.readPeer("ghost")
 		if len(line.Unreadable) != 1 || !strings.HasPrefix(line.Unreadable[0], "pair: ") {
 			t.Errorf("unreadable = %v; want one entry naming the pair", line.Unreadable)
 		}
 	})
 
-	t.Run("a peer whose origin record is removed lists its branch as unreadable and keeps its line", func(t *testing.T) {
+	t.Run("APeerWhoseOriginRecordIsRemovedListsItsBranchAsUnreadableAndKeepsItsLine", func(t *testing.T) {
 		line := deps.readPeer("no-origin")
 		if len(line.Unreadable) != 1 || !strings.HasPrefix(line.Unreadable[0], "branch: ") {
 			t.Errorf("unreadable = %v; want one entry naming the branch", line.Unreadable)
 		}
 	})
 
-	t.Run("peers reports the embedded tapestry recipe's row for each peer and the caller", func(t *testing.T) {
+	t.Run("PeersReportsTheEmbeddedTapestryRecipesRowForEachPeerAndTheCaller", func(t *testing.T) {
 		rows, err := loomrecipe.RowNames(shedrun.RecipeTapestry)
 		if err != nil {
 			t.Fatalf("loomrecipe.RowNames(loom) error = %v; want nil", err)
@@ -168,17 +153,17 @@ func TestHubPeersDeps_OverRealHub(t *testing.T) {
 
 	// The choice among a seed, a project entry and the board's recipe is a table of internal/loomcore.
 	// These rows pin the seed read from a real worktree, and the entry's recipe where the worktree is not on this machine.
-	t.Run("rows read each peer against its own recipe", func(t *testing.T) {
+	t.Run("RowsReadEachPeerAgainstItsOwnRecipe", func(t *testing.T) {
 		tests := []struct {
 			name       string
 			task       boardengine.Task
 			wantRecipe string
 		}{
-			{"a seed recording darn", boardengine.Task{Slug: "no-origin"}, shedrun.RecipeDarn},
+			{"ASeedRecordingDarn", boardengine.Task{Slug: "no-origin"}, shedrun.RecipeDarn},
 			// The seed wins over the board entry's recipe field,
 			// and an empty seed recipe reads as tapestry.
-			{"a seed recording no recipe", boardengine.Task{Slug: "peer", Recipe: shedrun.RecipeDarn}, shedrun.RecipeTapestry},
-			{"no worktree on this machine", boardengine.Task{Slug: "ghost", Recipe: shedrun.RecipeDarn}, shedrun.RecipeDarn},
+			{"ASeedRecordingNoRecipe", boardengine.Task{Slug: "peer", Recipe: shedrun.RecipeDarn}, shedrun.RecipeTapestry},
+			{"NoWorktreeOnThisMachine", boardengine.Task{Slug: "ghost", Recipe: shedrun.RecipeDarn}, shedrun.RecipeDarn},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -193,7 +178,7 @@ func TestHubPeersDeps_OverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("the board lists the seeded tasks", func(t *testing.T) {
+	t.Run("TheBoardListsTheSeededTasks", func(t *testing.T) {
 		tasks, hasBoard, err := deps.board()
 		if err != nil || !hasBoard || len(tasks) != 4 {
 			t.Errorf("board() = %d tasks, hasBoard %v, err %v; want the four seeded tasks", len(tasks), hasBoard, err)

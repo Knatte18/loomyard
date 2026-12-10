@@ -1,5 +1,5 @@
-// landinggather_integration_test.go drives the reader of the in-flight runs over a real hub:
-// its board, its pairs' origin records and their run status files.
+// readsfamily_gather_test.go holds the in-flight runs step of the reads family's pair hub test.
+// It drives the reader of the runs over the hub's board, its pairs' origin records and their run status files.
 
 package loomcli
 
@@ -20,18 +20,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGatherRuns pins what the reader makes of each run the board holds.
+// readsGatherRunsStep pins what the reader makes of each run the board of h holds.
 // A run's slug, parent branch, rows, current row, running state and history come from its pair's records.
 // Its last review row comes from its recipe.
 // A run with no worktree, origin record or status file on this machine is left out.
-func TestGatherRuns(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	hub := hubforge.CopyHub(t, pairHubShape)
+// It replaces the hub's board entries.
+func readsGatherRunsStep(t *testing.T, hub *hubforge.Hub) {
 	const running = hubforge.TemplatePairSlug
 	prime, err := lymcwd.ResolveWorktree(hub.PrimeWorktree())
 	if err != nil {
@@ -41,16 +37,11 @@ func TestGatherRuns(t *testing.T) {
 		{Producer: "Preflight", Outcome: shedengine.Done, StartedAt: "2026-11-30T12:00:00Z", At: "2026-11-30T12:01:00Z"},
 		{Producer: "Darn", Outcome: shedengine.Done, StartedAt: "2026-11-30T12:01:00Z", At: "2026-11-30T12:09:00Z"},
 	}
-	pairs := map[string]*lymcwd.Location{}
 	for _, slug := range []string{running, "paused", "nostatus", "noorigin"} {
-		if slug != running {
-			hubforge.AddPair(t, hub, slug)
-		}
 		pair, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
 		if err != nil {
 			t.Fatalf("ResolveWorktree(%s) error = %v; want nil", slug, err)
 		}
-		pairs[slug] = pair
 		if err := fabricengine.WriteOrigin(fabricengine.NewMutations(""), prime, slug, fabriclayout.Origin{ParentBranch: "release"}); err != nil {
 			t.Fatalf("WriteOrigin(%s) = %v; want nil", slug, err)
 		}

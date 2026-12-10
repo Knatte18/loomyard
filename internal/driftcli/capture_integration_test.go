@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 const (
@@ -152,6 +153,7 @@ func TestCapture_AfterTheParentMerge(t *testing.T) {
 
 	bin := lymbin.Build(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{pairSlug}})
+	tmuxkit.KillPushersOnCleanup(t, h.Path)
 	gitkit.Git(t, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
 	parent := gitkit.CurrentBranch(t, h.PrimeWorktree())
 	pair := h.PairCodeWorktree(pairSlug)
@@ -197,6 +199,7 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 
 	bin := lymbin.Build(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{pairSlug}})
+	tmuxkit.KillPushersOnCleanup(t, h.Path)
 	pair := h.PairCodeWorktree(pairSlug)
 	loc, err := lymcwd.Resolve(pair)
 	if err != nil {

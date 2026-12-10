@@ -50,6 +50,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 const (
@@ -158,7 +159,9 @@ func newShortHub(t *testing.T) *hubforge.Hub {
 			t.Errorf("remove the hub directory: %v", err)
 		}
 	})
-	return hubforge.CopyHub(shortDirTB{TB: t, dir: dir}, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyHub(shortDirTB{TB: t, dir: dir}, hubforge.Shape{Anchor: "."})
+	tmuxkit.KillPushersOnCleanup(t, h.Path)
+	return h
 }
 
 // newFarmRig builds the binaries and a hub whose gate config declares tier0 over ./pkg.

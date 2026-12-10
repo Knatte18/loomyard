@@ -1,0 +1,108 @@
+// wiringfamily_serial_test.go holds the wiring family's serial test over one pair hub copy.
+// Its steps touch process-global state, so they cannot run inside the family's parallel tests.
+
+package loomcli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/spf13/cobra"
+)
+
+// TestWiring_SerialSeamsOverAPairHub proves a stale stamp reconciles before a circling verb loads,
+// and that the entry labels closure reads the board at each call.
+// Its hub shape is the one-pair hub.
+// It is serial because the first step sets cobra.EnableTraverseRunHooks as cmd/lym does,
+// and the second sets the board skip variable; both are process-global.
+// The steps share the copy and run in order: the board entry the second writes stays out of the first.
+func TestWiring_SerialSeamsOverAPairHub(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	hub, pair := wiringPairHub(t)
+	const slug = hubforge.TemplatePairSlug
+
+	t.Run("StaleStampReconcilesBeforeACirclingVerbLoads", func(t *testing.T) {
+		traverse := cobra.EnableTraverseRunHooks
+		cobra.EnableTraverseRunHooks = true
+		t.Cleanup(func() { cobra.EnableTraverseRunHooks = traverse })
+
+		const oldKeys = "code_max_bounces: 2\n"
+		gitkit.CommitFile(t, hub.BoardDir(), configengine.ConfigFileRel("loom"), oldKeys, "fixture: old loom key")
+		localPath := configengine.LocalFile(pair.AnchorPath(), "loom")
+		if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+			t.Fatalf("create the local config directory: %v", err)
+		}
+		if err := os.WriteFile(localPath, []byte(oldKeys), 0o644); err != nil {
+			t.Fatalf("write the local loom config: %v", err)
+		}
+		statusLock := shedrun.StatusLock(pair, shedrun.SelfRunID)
+		if err := os.MkdirAll(filepath.Dir(statusLock), 0o755); err != nil {
+			t.Fatalf("create the status lock directory: %v", err)
+		}
+		awaiting := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: loomshed.NameCodeBouncer}
+		if err := state.WriteJSON(shedrun.StatusFile(pair, shedrun.SelfRunID), statusLock, awaiting); err != nil {
+			t.Fatalf("seed the run status: %v", err)
+		}
+		// The verb stats the Code-Bouncer's run directory before it loads the hard cap.
+		if err := os.MkdirAll(filepath.Join(loomengine.LoomReviewsDir(pair), "code"), 0o755); err != nil {
+			t.Fatalf("create the review run directory: %v", err)
+		}
+
+		var outside bytes.Buffer
+		if code := clihelp.ExecuteIn(Command(), t.TempDir(), &outside, []string{"circling", "continue"}); code != 1 || !strings.Contains(outside.String(), "not a git repository") {
+			t.Errorf("circling continue outside a repository = %d, %s; want 1 and the not-a-git-repository refusal", code, outside.String())
+		}
+
+		code, out := wiringRunCLI(t, pair.WorktreePath(), "circling", "continue")
+		// No round is escalated, so the verb refuses at the record step, past the strict load the hard cap needs.
+		if code != 1 || !strings.Contains(out, "is not escalated") {
+			t.Errorf("circling continue = %d, %s; want 1 and the not-escalated refusal", code, out)
+		}
+		cfg, err := loomengine.LoadConfig(fabricengine.ConfigDirs(pair), "loom")
+		if err != nil {
+			t.Fatalf("LoadConfig after the verb = %v; want nil", err)
+		}
+		if got := cfg.Caps(loomengine.PerchCode).Soft; got != 2 {
+			t.Errorf("code soft cap = %d; want 2", got)
+		}
+	})
+
+	t.Run("EntryLabelsReadTheRunsBoardEntryAtEachCall", func(t *testing.T) {
+		t.Setenv("BOARD_SKIP_GIT", "1")
+		board, err := boardengine.OpenHub(pair.HubPath)
+		if err != nil {
+			t.Fatalf("OpenHub() error = %v; want nil", err)
+		}
+		labels := entryLabels(pair)
+
+		got, err := labels()
+		if err != nil || got != nil {
+			t.Fatalf("entryLabels()() with no board entry = %v, %v; want nil labels and no error", got, err)
+		}
+
+		want := []string{"bug"}
+		if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Fix it", "kind": "task", "labels": want}); err != nil {
+			t.Fatalf("UpsertTask(%v) error = %v; want nil", want, err)
+		}
+		if got, err := labels(); err != nil || !slices.Equal(got, want) {
+			t.Errorf("entryLabels()() = %v, %v; want %v and no error, read from the board at this call", got, err, want)
+		}
+	})
+}

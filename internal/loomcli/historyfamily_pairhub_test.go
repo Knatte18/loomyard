@@ -1,5 +1,5 @@
-// subjects_integration_test.go drives codeSubject, taskMergeBase and darnDeps' branch reads against a real fabric pair.
-// Each reads the task's diff against the merge base that the pair's real git history leaves.
+// historyfamily_pairhub_test.go holds the git history reads family's test over a hub holding one pair.
+// It reads the records commits that mark a config reconcile, and the task's code subject, merge base and branch commits.
 
 package loomcli
 
@@ -7,13 +7,16 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -22,27 +25,60 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSubjects_FollowTheTaskAcrossAMergedParentTip pins what the task's code subject, merge base and commits follow.
-// The pair merges a parent tip that the local parent branch has not reached, and the steps then run in order over it.
-// The code subject step comes first, while no merge record exists.
-// Commits of the run records, the run's scratch directory and the harness's own file leave the code subject unchanged.
-// An untracked task file changes it, and a location with no recorded parent branch answers not found.
-// The merge record, once it names the merged tip, takes the tip out of the code subject's diff.
-// The merge base step then starts from the absent record.
-// While the local parent branch lags the tip the record names, the base is the merge base with that tip.
-// When the record is absent or undecodable, the base is the merge base with the local parent branch.
-// The branch commits step lists the commits beyond the task's merge base and no other, so the merged tip is left out.
-// Its scratch directory is the anchor's `.scratch`.
-func TestSubjects_FollowTheTaskAcrossAMergedParentTip(t *testing.T) {
+// TestHistoryFamily_OverAPairHub drives the history reads that need one pair, in order, over one copy of the pair hub.
+// The records commit read comes first, since the subjects steps commit to the records side too.
+// The subjects steps follow the task across a merged parent tip, and the parent branch is rewound in that step.
+// The steps share the hub in order, so none runs in parallel.
+func TestHistoryFamily_OverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	hub := hubforge.CopyHub(t, pairHubShape)
-	const slug = hubforge.TemplatePairSlug
-	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
+	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
-		t.Fatalf("ResolveWorktree error = %v; want nil", err)
+		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
 	}
+
+	t.Run("RecordsCommitsSinceMarksOnlyAReconcileCommitOfConfigFiles", func(t *testing.T) { historyDriftStep(t, location) })
+	t.Run("SubjectsFollowTheTaskAcrossAMergedParentTip", func(t *testing.T) { historySubjectsStep(t, hub, location) })
+}
+
+// historyDriftStep pins which records commits of location's pair read as the config reconcile's.
+// A commit under the reconcile's subject that changes only config files does.
+// One under that subject that changes another path does not, and neither does a config edit under another subject.
+func historyDriftStep(t *testing.T, location *lymcwd.Location) {
+	records := fabricengine.RecordsWorktree(location)
+	since := gitkit.RevParse(t, records, "HEAD")
+	reconcileSubject := hubreconcile.WorktreeCommitSubjectPrefix + "rev"
+	gitkit.CommitFile(t, records, "_lym/config/beam.yaml", "reconciled\n", reconcileSubject)
+	gitkit.CommitFile(t, records, "_lym/decision-record.md", "hand edit\n", reconcileSubject)
+	gitkit.CommitFile(t, records, "_lym/config/drift.yaml", "edited\n", "edit the drift config")
+
+	commits, err := recordsCommitsSince(location)(since)
+
+	want := []driftengine.RecordsCommit{
+		{Paths: []string{"_lym/config/drift.yaml"}},
+		{Paths: []string{"_lym/decision-record.md"}},
+		{Paths: []string{"_lym/config/beam.yaml"}, ConfigReconcile: true},
+	}
+	if err != nil || !reflect.DeepEqual(commits, want) {
+		t.Errorf("recordsCommitsSince(%s) = %+v, %v; want %+v", since, commits, err, want)
+	}
+}
+
+// historySubjectsStep pins what the task's code subject, merge base and commits follow, over hub's template pair.
+// The pair merges a parent tip that the local parent branch has not reached, and the substeps then run in order over it.
+// The code subject substep comes first, while no merge record exists.
+// Commits of the run records, the run's scratch directory and the harness's own file leave the code subject unchanged.
+// An untracked task file changes it, and a location with no recorded parent branch answers not found.
+// The merge record, once it names the merged tip, takes the tip out of the code subject's diff.
+// The merge base substep then starts from the absent record.
+// While the local parent branch lags the tip the record names, the base is the merge base with that tip.
+// When the record is absent or undecodable, the base is the merge base with the local parent branch.
+// The branch commits substep lists the commits beyond the task's merge base and no other, so the merged tip is left out.
+// Its scratch directory is the anchor's `.scratch`.
+func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
+	const slug = hubforge.TemplatePairSlug
 	forkPoint, mergedTip, parentFile := mergeUnreachedParentTip(t, hub, slug)
 	recordPath := landingshed.MergeRecordPath(loomengine.LoomScratchDir(location))
 
@@ -107,7 +143,7 @@ func TestSubjects_FollowTheTaskAcrossAMergedParentTip(t *testing.T) {
 	})
 
 	t.Run("TaskMergeBase", func(t *testing.T) {
-		// The code subject step left a merge record; the rows begin with none.
+		// The code subject substep left a merge record; the rows begin with none.
 		if err := os.Remove(recordPath); err != nil {
 			t.Fatalf("remove the merge record the code subject step wrote: %v", err)
 		}
@@ -139,7 +175,7 @@ func TestSubjects_FollowTheTaskAcrossAMergedParentTip(t *testing.T) {
 	})
 
 	t.Run("DarnDepsBranchWork", func(t *testing.T) {
-		// The merge base step left the record naming the merged tip; it is written again so this step does not rely on that.
+		// The merge base substep left the record naming the merged tip; it is written again so this one does not rely on that.
 		writeMergeRecordNaming(t, location, mergedTip)
 		sha := gitkit.CommitFile(t, hub.PairCodeWorktree(slug), "solver.txt", "branch table\n", "solver: add the branch table")
 

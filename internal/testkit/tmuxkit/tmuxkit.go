@@ -65,6 +65,7 @@
 // All are read-only: `Pids`, `ProcArgv`, `ProcCwd`, `ProcExe`, `ProcPPID`, `ProcState`, `ProcComm` and `IsWatchdog`.
 // BindStaleSocket leaves a socket file that refuses every stream connection.
 // It is for tests of the code that removes dead sockets.
+// KillPushersOnCleanup kills the detached lym pushers that a test's lym commands leave in a directory the test owns.
 //
 // It is the second kit exempt from the Testkit Invariant's `os/exec` ban, after lymbin.
 // The exemption is bounded to running `tmux` against sockets under the kit's own directory or its own fixture keys.

@@ -1,11 +1,13 @@
 // aheadawait_integration_test.go drives the Ahead-Await and Dependency-Await rows on a hub with a bare origin.
-// The rows are built by their registry entry over the real wiring, and the hub is forged by hubforge.
+// The rows are built by their registry entry over the real wiring, and the hub is a copy of a registered template.
 // It covers the park mark in the records checkout and the board's pending dependencies and plan-ahead mark.
 // It covers the parent merge with its merge record, and the branch point a drift capture is admitted on.
 // It also drives the goto guard that refuses Ahead-Check once the code branch holds a commit of its own.
 // It drives Dependency-Await's drift re-capture after the merge, as far as Drift-Await counting it.
-// It drives the goto of a parked run and the start of a --resume-parked pass, driven by the dobby or not.
-// Each test shares one hub over its steps, which run in order and so are not parallel.
+// It drives the start of a --resume-parked pass, driven by the dobby or not.
+// It also holds the await hub fixture and the goto cases of a parked run, which the parked-run tests drive.
+// Each test runs its steps in order over one hub,
+// and a step that needs a pending dependency or a fresh merge record takes a hub copy of its own.
 // This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
 // so this file adds no TestMain.
 
@@ -55,14 +57,27 @@ import (
 // awaitDependency is the slug of the board entry the run depends on.
 const awaitDependency = "dependency"
 
+// awaitHubRegistration is the template of a hub holding the template pair, whose prime branch is on origin.
+var awaitHubRegistration = &hubforge.Registration{
+	Key:  "loomcli-await-hub",
+	Base: pairHubShape,
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		gitkit.Git(tb, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
+	},
+}
+
 // awaitHub is a hub whose prime branch is on origin, with the template pair as the run that depends on awaitDependency.
+// landings counts the commits landDependency made on the parent's upstream.
+// dependencyDone is set once landDependency marked the dependency done.
 type awaitHub struct {
-	t            *testing.T
-	h            *hubforge.Hub
-	location     *lymcwd.Location
-	board        *boardengine.Board
-	parentBranch string
-	taskBranch   string
+	t              *testing.T
+	h              *hubforge.Hub
+	location       *lymcwd.Location
+	board          *boardengine.Board
+	parentBranch   string
+	taskBranch     string
+	landings       int
+	dependencyDone bool
 }
 
 // newAwaitHub forges the hub, pushes the prime branch to origin and seeds the run's and the dependency's board entries.
@@ -70,8 +85,7 @@ type awaitHub struct {
 // The dependency's run is past its plan's approval, and the run's entry carries it as its plan-ahead mark.
 func newAwaitHub(t *testing.T) *awaitHub {
 	t.Helper()
-	h := hubforge.CopyHub(t, pairHubShape)
-	gitkit.Git(t, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
+	h := hubforge.CopyRegistered(t, awaitHubRegistration)
 	location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree() error = %v", err)
@@ -245,15 +259,19 @@ func (a *awaitHub) returnCodeBranchesTo(rev string) {
 	gitkit.Git(a.t, a.h.PrimeWorktree(), "reset", "-q", "--hard", rev)
 }
 
-// TestAheadAwait_OverRealHub drives the rows on the DependencyAwait engine from a wait verdict to a settled record.
+// TestAwait_AheadAwaitParksMergesAndSettlesOverARealHub drives the DependencyAwait rows over a copy of the await hub.
+// The flow runs from a wait verdict to a settled record.
 // A wait verdict parks with its mark committed once.
 // Once the dependency lands, a merge of the task's own work is refused for each kind of work, leaving the hub untouched.
 // The goto guard reads the code branch while it holds a commit of its own.
 // The row then merges the parent's upstream tip, with the local parent branch behind origin.
 // The capture's branch point is then the merged tip, which Drift-Baseline's capture check admits.
 // A later Dependency-Await on the settled record merges nothing again.
-// The start of a --resume-parked pass ends the flow.
-func TestAheadAwait_OverRealHub(t *testing.T) {
+// The start of a --resume-parked pass follows.
+// The drift re-capture after the merge ends the flow, over a hub copy of its own.
+// It writes the merge record and the drift config the steps before it leave unset.
+// The test is parallel and shares no process-global state; its steps run in order.
+func TestAwait_AheadAwaitParksMergesAndSettlesOverARealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -266,7 +284,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 	}
 	guard := guardCLI.settledGuard()
 
-	step("no record, then an ahead verdict, is Done at once with nothing committed", func(t *testing.T) {
+	step("NoRecordThenAnAheadVerdictIsDoneAtOnceWithNothingCommitted", func(t *testing.T) {
 		before := a.recordsHead()
 		if outcome, _ := a.call(aheadAwait); outcome != shedengine.Done {
 			t.Errorf("Call() with no record = %v; want Done", outcome)
@@ -282,7 +300,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 
 	a.seedRecord(loomshed.AheadVerdictWait)
 	var parkCommit string
-	step("a wait verdict parks with its mark committed once", func(t *testing.T) {
+	step("AWaitVerdictParksWithItsMarkCommittedOnce", func(t *testing.T) {
 		if refusal, err := guard(loomshed.NameAheadCheck); refusal != "" || err != nil {
 			t.Errorf("guard(Ahead-Check) with no own commit = %q, %v; want admitted", refusal, err)
 		}
@@ -317,7 +335,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 		want    []string
 	}{
 		{
-			name: "an uncommitted file in the task worktree",
+			name: "AnUncommittedFileInTheTaskWorktree",
 			arrange: func() []string {
 				path := filepath.Join(a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "dirt.txt")
 				if err := os.WriteFile(path, []byte("dirt\n"), 0o644); err != nil {
@@ -328,7 +346,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 			want: []string{"uncommitted changes before the merge-in", "dirt.txt", "remove them from the task worktree", "lym loom resume"},
 		},
 		{
-			name: "a commit of the task branch, which the goto guard reads as well",
+			name: "ACommitOfTheTaskBranchWhichTheGotoGuardReadsAsWell",
 			arrange: func() []string {
 				gitkit.CommitFile(a.t, a.h.PairCodeWorktree(hubforge.TemplatePairSlug), "own.txt", "own\n", "the task's own work")
 				refusal, err := guard(loomshed.NameAheadCheck)
@@ -343,7 +361,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 			want: []string{"which parent branch", "move them off the task branch", "lym loom resume"},
 		},
 		{
-			name: "a hand commit of the local parent",
+			name: "AHandCommitOfTheLocalParent",
 			arrange: func() []string {
 				a.forkFromUnpushedParentCommit()
 				return nil
@@ -351,7 +369,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 			want: []string{"which its upstream lacks", "push those commits of parent branch", "lym loom resume"},
 		},
 		{
-			name: "an owed landing with a failed push record",
+			name: "AnOwedLandingWithAFailedPushRecord",
 			arrange: func() []string {
 				tip := a.forkFromUnpushedParentCommit()
 				now := time.Now()
@@ -369,7 +387,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 		},
 	}
 	for _, tt := range refusals {
-		step("a merge is refused over "+tt.name, func(t *testing.T) {
+		step("MergeIsRefusedOver"+tt.name, func(t *testing.T) {
 			arranged := tt.arrange()
 			head := a.taskHead()
 
@@ -393,7 +411,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 		})
 	}
 
-	step("once the dependency lands it merges the upstream tip and settles", func(t *testing.T) {
+	step("OnceTheDependencyLandsItMergesTheUpstreamTipAndSettles", func(t *testing.T) {
 		if outcome, pointer := a.call(aheadAwait); outcome != shedengine.Done {
 			t.Fatalf("Call() = %v (%s); want Done", outcome, pointer.Reason)
 		}
@@ -431,7 +449,7 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 		}
 	})
 
-	step("the branch point is the merged tip, which the capture check admits", func(t *testing.T) {
+	step("TheBranchPointIsTheMergedTipWhichTheCaptureCheckAdmits", func(t *testing.T) {
 		base, err := pairMergeBase(a.location)()
 		if err != nil || base != landed {
 			t.Fatalf("pairMergeBase() = %s, %v; want the merged tip %s", base, err, landed)
@@ -442,14 +460,14 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 		}
 	})
 
-	step("the goto guard admits Ahead-Check over the merged upstream commits", func(t *testing.T) {
+	step("TheGotoGuardAdmitsAheadCheckOverTheMergedUpstreamCommits", func(t *testing.T) {
 		refusal, err := aheadCheckGotoGuard(codeBranchHoldsOwnCommit(a.location))(loomshed.NameAheadCheck)
 		if refusal != "" || err != nil {
 			t.Errorf("guard(Ahead-Check) after the merge = %q, %v; want admitted", refusal, err)
 		}
 	})
 
-	step("a later Dependency-Await on the settled record merges nothing again", func(t *testing.T) {
+	step("ALaterDependencyAwaitOnTheSettledRecordMergesNothingAgain", func(t *testing.T) {
 		before, _, err := landingshed.ReadMergeRecord(a.mergeRecordPath())
 		if err != nil {
 			t.Fatalf("ReadMergeRecord() error = %v", err)
@@ -475,18 +493,18 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 		wantResumeParked bool
 	}{
 		{
-			name:    "a run the dobby does not drive is refused",
+			name:    "ARunTheDobbyDoesNotDriveIsRefused",
 			wantErr: []string{"--resume-parked is the dobby's own flag", "way forward: wait for the owner machine's dobby to resume it"},
 		},
 		{
-			name:             "a run the dobby drives sets the park aside",
+			name:             "ARunTheDobbyDrivesSetsTheParkAside",
 			driven:           true,
 			wantErr:          []string{`owned by machine "elsewhere"`},
 			wantResumeParked: true,
 		},
 	}
 	for _, tt := range resumeParked {
-		step("a start with --resume-parked: "+tt.name, func(t *testing.T) {
+		step("StartWithResumeParked"+tt.name, func(t *testing.T) {
 			if tt.driven {
 				prime := a.prime()
 				geometry, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
@@ -535,18 +553,17 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("DriftRecaptureAfterTheMerge", awaitRecaptureSteps)
 }
 
-// TestRecapture_OverRealHub drives the drift re-capture over the loom wiring.
-// It runs on the tree Dependency-Await's merge left, with the local parent branch behind origin.
+// awaitRecaptureSteps drives the drift re-capture over the loom wiring, over an await hub copy of its own.
+// It runs on the tree Dependency-Await's merge leaves, with the local parent branch behind origin.
 // The capture passes both through the detached child and in this process.
 // Drift-Await then counts it, since its head is HEAD.
 // The first merge runs over a merge record that holds an aligned tip, which the merge keeps beside its merged tip.
-// The steps share one hub in order, so they are not parallel.
-func TestRecapture_OverRealHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+// The steps share the hub in order.
+func awaitRecaptureSteps(t *testing.T) {
 	a := newAwaitHub(t)
 	step := a.steps(t)
 	driftFile := configengine.ConfigFile(a.h.BoardDir(), "drift")
@@ -581,8 +598,8 @@ func TestRecapture_OverRealHub(t *testing.T) {
 		name     string
 		detached bool
 	}{
-		{name: "through the detached child", detached: true},
-		{name: "in this process, once a detached start is refused breakaway"},
+		{name: "ThroughTheDetachedChild", detached: true},
+		{name: "InThisProcessOnceADetachedStartIsRefusedBreakaway"},
 	} {
 		step(tt.name, func(t *testing.T) {
 			standAt(t, loomshed.NameDependencyAwait)
@@ -723,7 +740,7 @@ func (a *awaitHub) committedRecord() loomshed.PlanAheadRecord {
 	return record
 }
 
-// TestParkedGoto_OverRealHub drives `lym loom goto` over the spec the loom receiver arms, against a run parked on a hub.
+// awaitParkedGotoCases drives `lym loom goto` over the spec the loom receiver arms, against a run parked on a's hub.
 // A running run whose committed plan-ahead record holds a park mark, with its driver lock free, is moved and left paused.
 // The move clears the park mark and commits the clear.
 // It does so for a clear left uncommitted and for a run whose working record is gone.
@@ -733,11 +750,13 @@ func (a *awaitHub) committedRecord() loomshed.PlanAheadRecord {
 // A running run with no park mark, and a parked one whose driver lock or batten run lock is held, are refused as running.
 // A clear that fails on a plan-ahead record that does not decode fails the goto with the move already written.
 // Its way forward names the record's path and a goto to Ahead-Check after the record's removal, never the same goto.
-// The cases run in order over one hub, each starting from a committed record with no park mark and no merged tip;
+// The cases run in order as subtests of t over a's hub.
+// Each starts from a committed record with no park mark and no merged tip;
 // the case that corrupts the working record is last.
-func TestParkedGoto_OverRealHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+// The hub's dependency must still be pending when it is called.
+func awaitParkedGotoCases(t *testing.T, a *awaitHub) {
+	t.Helper()
+	parent := a.t
 
 	tests := []struct {
 		name string
@@ -763,14 +782,14 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 		wantBattenHeld bool
 	}{
 		{
-			name:      "a parked run moves to its own row and is unparked",
+			name:      "AParkedRunMovesToItsOwnRowAndIsUnparked",
 			row:       loomshed.NameAheadAwait,
 			target:    loomshed.NameAheadAwait,
 			arrange:   func(a *awaitHub) { a.parkAtAheadAwait() },
 			wantState: shedengine.StatePaused,
 		},
 		{
-			name:        "a goto to Plan-Write settles a merged record that is not settled",
+			name:        "AGotoToPlanWriteSettlesAMergedRecordThatIsNotSettled",
 			row:         loomshed.NameDependencyAwait,
 			target:      loomshed.NamePlanWrite,
 			arrange:     func(a *awaitHub) { a.commitParkedRecord(loomshed.NameDependencyAwait, "merged-tip") },
@@ -780,7 +799,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantJudged:  runfsm.Paused,
 		},
 		{
-			name:        "a goto to Plan-Write of a halted run settles a merged record with no park mark",
+			name:        "AGotoToPlanWriteOfAHaltedRunSettlesAMergedRecordWithNoParkMark",
 			row:         loomshed.NameDependencyAwait,
 			from:        shedengine.StatePaused,
 			target:      loomshed.NamePlanWrite,
@@ -790,7 +809,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantSettled: true,
 		},
 		{
-			name:   "a settle left uncommitted is committed",
+			name:   "ASettleLeftUncommittedIsCommitted",
 			row:    loomshed.NameDependencyAwait,
 			from:   shedengine.StatePaused,
 			target: loomshed.NamePlanWrite,
@@ -810,7 +829,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantSettled: true,
 		},
 		{
-			name:   "a clear left uncommitted is committed",
+			name:   "AClearLeftUncommittedIsCommitted",
 			row:    loomshed.NameAheadAwait,
 			target: loomshed.NameAheadAwait,
 			arrange: func(a *awaitHub) {
@@ -827,7 +846,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantState: shedengine.StatePaused,
 		},
 		{
-			name:   "a parked run whose working record is gone is unparked",
+			name:   "AParkedRunWhoseWorkingRecordIsGoneIsUnparked",
 			row:    loomshed.NameAheadAwait,
 			target: loomshed.NameAheadAwait,
 			arrange: func(a *awaitHub) {
@@ -850,7 +869,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantKept:  "undeclared_key",
 		},
 		{
-			name:      "a running run with no park mark is refused as running",
+			name:      "ARunningRunWithNoParkMarkIsRefusedAsRunning",
 			row:       loomshed.NameAheadAwait,
 			target:    loomshed.NameAheadAwait,
 			arrange:   func(a *awaitHub) {},
@@ -858,7 +877,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantState: shedengine.StateRunning,
 		},
 		{
-			name:   "a parked run whose driver lock is held is refused as running",
+			name:   "AParkedRunWhoseDriverLockIsHeldIsRefusedAsRunning",
 			row:    loomshed.NameAheadAwait,
 			target: loomshed.NameAheadAwait,
 			arrange: func(a *awaitHub) {
@@ -871,7 +890,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantDriverHeld: true,
 		},
 		{
-			name:   "a parked run whose batten run lock is held is refused as running",
+			name:   "AParkedRunWhoseBattenRunLockIsHeldIsRefusedAsRunning",
 			row:    loomshed.NameAheadAwait,
 			target: loomshed.NameAheadAwait,
 			arrange: func(a *awaitHub) {
@@ -884,7 +903,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantBattenHeld: true,
 		},
 		{
-			name:   "an undecodable record fails the goto with the move written, naming its removal",
+			name:   "AnUndecodableRecordFailsTheGotoWithTheMoveWrittenNamingItsRemoval",
 			row:    loomshed.NameAheadAwait,
 			target: loomshed.NameAheadAwait,
 			arrange: func(a *awaitHub) {
@@ -903,11 +922,10 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantParked: loomshed.NameAheadAwait,
 		},
 	}
-	a := newAwaitHub(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a.t = t
-			defer func() { a.t = nil }()
+			defer func() { a.t = parent }()
 			a.commitParkedRecord("", "")
 			c := a.gotoCLI()
 			from := tt.from

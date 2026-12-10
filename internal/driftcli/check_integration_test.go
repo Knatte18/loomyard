@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // checkDriftYAML is a hub drift.yaml whose capture command writes one changed value into the directory it is told.
@@ -75,6 +76,7 @@ func TestCheck_PrintsTheFindings(t *testing.T) {
 
 	bin := lymbin.Build(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{pairSlug}})
+	tmuxkit.KillPushersOnCleanup(t, h.Path)
 	pair := h.PairCodeWorktree(pairSlug)
 	loc, err := lymcwd.Resolve(pair)
 	if err != nil {

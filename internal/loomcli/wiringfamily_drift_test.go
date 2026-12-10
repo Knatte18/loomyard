@@ -1,8 +1,8 @@
-// driftwiring_integration_test.go checks that the Drift seams loomcli builds run each step where its dir resolves.
+// wiringfamily_drift_test.go checks that the Drift seams loomcli builds run each step where its dir resolves.
 // In a hub anchored at a subdirectory, a step with no dir runs in the anchored directory,
 // and a step whose relative dir is joined onto the worktree root runs in the worktree root joined with that dir.
 
-package loomcli_test
+package loomcli
 
 import (
 	"context"
@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/loomcli"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -23,16 +22,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDriftDeps_RunWhereTheStepsDirResolves covers the capture and compare seams in a hub anchored at a subdirectory.
+// wiringBackendPairShape describes a hub anchored at the backend subdirectory, holding one pair.
+var wiringBackendPairShape = hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}}
+
+// TestWiring_DriftDepsRunWhereTheStepsDirResolves covers the capture and compare seams.
+// The hub is anchored at a subdirectory.
+// Its hub shape is wiringBackendPairShape.
 // Each declared command records its working directory, which must be the anchored directory for a step with no dir.
 // For a step with dir `backend`, it must be the worktree root joined with that dir.
 // A relative dir joined onto the anchored directory instead names a directory that does not exist, so the run is refused.
-// The rows run in order over one hub, each rewriting the drift config, so they are not parallel.
-func TestDriftDeps_RunWhereTheStepsDirResolves(t *testing.T) {
+// The steps run in order over one copy, each rewriting the drift config, so none is parallel.
+func TestWiring_DriftDepsRunWhereTheStepsDirResolves(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
+	h := hubforge.CopyHub(t, wiringBackendPairShape)
 	anchor := filepath.Join(h.PairCodeWorktree(hubforge.TemplatePairSlug), "backend")
 	loc, err := lymcwd.Resolve(anchor)
 	if err != nil {
@@ -91,7 +95,7 @@ compare:
 				t.Fatal(err)
 			}
 
-			deps := loomcli.DriftDepsAt(loc, statusPath, statusLockPath)
+			deps := driftDeps(loc, statusPath, statusLockPath, driftTables{})
 			record, err := deps.RunCapture(context.Background())
 			if err != nil || record.State != driftengine.CapturePassed {
 				t.Fatalf("RunCapture() = %+v, %v; want a passed capture", record, err)

@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // TestDrift_RunsInTheAnchoredDirectory covers the main capture's child and the check's current capture.
@@ -35,6 +36,7 @@ func TestDrift_RunsInTheAnchoredDirectory(t *testing.T) {
 
 	bin := lymbin.Build(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{pairSlug}})
+	tmuxkit.KillPushersOnCleanup(t, h.Path)
 	pair := h.PairCodeWorktree(pairSlug)
 	anchor := filepath.Join(pair, "backend")
 	loc, err := lymcwd.Resolve(anchor)

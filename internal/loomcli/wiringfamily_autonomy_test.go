@@ -1,4 +1,4 @@
-// autonomy_integration_test.go drives the run's autonomy over one real hub with a beam pair and a task pair:
+// wiringfamily_autonomy_test.go drives the run's autonomy over one real hub with a beam pair and a task pair:
 // the keys it forces in loom's and drift's resolved config and in the run's setting lookup, and the raddle run's mode.
 
 package loomcli
@@ -16,9 +16,31 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+const (
+	// wiringBeamPair is the slug of the beam's pair in the autonomy hub.
+	wiringBeamPair = "ra-beam"
+	// wiringTaskPair is the slug of the task's pair, added from the beam's pair.
+	wiringTaskPair = "ra-task"
+)
+
+// wiringBeamRegistration is the hub of a beam pair and, added from it, a task pair.
+var wiringBeamRegistration = &hubforge.Registration{
+	Key:  "loomcli-wiring-beam-and-task",
+	Base: hubforge.Shape{Anchor: "."},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		hubforge.AddPair(tb, h, wiringBeamPair)
+		beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(h.Location, wiringBeamPair))
+		if err != nil {
+			tb.Fatalf("lymcwd.Resolve(beam pair): %v", err)
+		}
+		fromBeam := *h
+		fromBeam.Location = beamLocation
+		hubforge.AddPair(tb, &fromBeam, wiringTaskPair)
+	},
+}
 
 // writeConfigFile writes content to path, creating its directory.
 func writeConfigFile(t *testing.T, path, content string) {
@@ -31,34 +53,24 @@ func writeConfigFile(t *testing.T, path, content string) {
 	}
 }
 
-// TestRunAutonomy_ForcesTheRunsKeysOverARealHub reads the run's autonomy from the task's beam.
+// TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub reads the run's autonomy from the task's beam.
+// Its hub is a copy of wiringBeamRegistration: a beam pair and a task pair added from it.
 // The task sets nothing itself.
 // The layers hold the values autonomy forces away from.
 // With beam.autonomy halts or full for the beam, every reader of a forced key reads the forced value,
 // and a raddle run's mode is parent, whatever loom.raddle.auto_approve holds.
 // With it off, every reader reads its layered value, and the mode follows that key.
-// The rows rewrite the one hub's beam file, so they run serially.
-func TestRunAutonomy_ForcesTheRunsKeysOverARealHub(t *testing.T) {
+// The steps rewrite the one hub's beam file, so they run in order and none is parallel.
+func TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, wiringBeamRegistration)
 	l := h.Location
-	const (
-		beamPair = "ra-beam"
-		task     = "ra-task"
-	)
-	hubforge.AddPairWith(t, h, beamPair, fabricengine.AddOptions{SkipPush: true})
-	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beamPair))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-	}
-	if _, err := h.Topology.Add(beamLocation, task, fabricengine.AddOptions{SkipPush: true}); err != nil {
-		t.Fatalf("Add(%q) from the beam pair: %v", task, err)
-	}
+	task := wiringTaskPair
 	board := `{"version":1,"entries":[` +
-		`{"id":0,"slug":"` + beamPair + `","title":"Beam","kind":"project","labels":["bug"],"beam":true},` +
-		`{"id":1,"slug":"` + task + `","title":"Task","kind":"task","labels":["bug"],"project":"` + beamPair + `"}]}`
+		`{"id":0,"slug":"` + wiringBeamPair + `","title":"Beam","kind":"project","labels":["bug"],"beam":true},` +
+		`{"id":1,"slug":"` + task + `","title":"Task","kind":"task","labels":["bug"],"project":"` + wiringBeamPair + `"}]}`
 	writeConfigFile(t, filepath.Join(h.BoardDir(), "board.json"), board)
 
 	taskAnchor := fabricengine.WorktreePath(l, task)
@@ -76,13 +88,13 @@ func TestRunAutonomy_ForcesTheRunsKeysOverARealHub(t *testing.T) {
 		// forced says each key reads its forced value; unset, each reads its layered value.
 		forced bool
 	}{
-		{name: "the beam's autonomy halts forces the task's keys", beamFile: "autonomy: halts\n", forced: true},
-		{name: "the beam's autonomy full forces the task's keys", beamFile: "autonomy: full\n", forced: true},
-		{name: "the beam's autonomy off reads the layered values", beamFile: "autonomy: off\n"},
+		{name: "TheBeamsAutonomyHaltsForcesTheTasksKeys", beamFile: "autonomy: halts\n", forced: true},
+		{name: "TheBeamsAutonomyFullForcesTheTasksKeys", beamFile: "autonomy: full\n", forced: true},
+		{name: "TheBeamsAutonomyOffReadsTheLayeredValues", beamFile: "autonomy: off\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			writeConfigFile(t, configengine.ConfigFile(fabricengine.WorktreePath(l, beamPair), "beam"), tt.beamFile)
+			writeConfigFile(t, configengine.ConfigFile(fabricengine.WorktreePath(l, wiringBeamPair), "beam"), tt.beamFile)
 
 			drift, err := driftDeps(taskLocation, "", "", driftTables{}).Config()
 			if err != nil || drift.JudgeAskParent != tt.forced || drift.JudgeInteractive == tt.forced || drift.Autonomous != tt.forced {
@@ -93,7 +105,7 @@ func TestRunAutonomy_ForcesTheRunsKeysOverARealHub(t *testing.T) {
 			if err := c.wire(taskLocation, taskLocation.AnchorPath()); err != nil {
 				t.Fatalf("wire() = %v; want nil", err)
 			}
-			stencilkit.SeedInto(t, c.runDeps.Geom.StencilsDir)
+			seedStencilCopies(t, c.runDeps.Geom.StencilsDir)
 			table, err := c.env.DiscussionTable()
 			if err != nil {
 				t.Fatalf("DiscussionTable() = %v; want nil", err)

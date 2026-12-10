@@ -34,11 +34,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
+
+// verbsDriverBootstrapSlug is the pair the driver bootstrap template holds.
+const verbsDriverBootstrapSlug = "loom-integration-driver-task"
+
+// verbsDriverBootstrapRegistration is the template of a hub whose shuttle config probes startup on every poll.
+// It holds the pair verbsDriverBootstrapSlug.
+var verbsDriverBootstrapRegistration = verbsStubProviderRegistration("loomcli-verbs-driver-bootstrap", verbsDriverBootstrapSlug,
+	func(testing.TB) map[string]string {
+		return map[string]string{"shuttle": integrationDriverShuttleConfig()}
+	})
 
 // integrationWriteStubDriverScript writes a POSIX shell script standing in for the claude binary.
 // The driver spec names no skill, so the claude engine's launch line passes the prompt pointer as an argument.
@@ -125,16 +133,10 @@ func TestIntegrationDriverBootstrap_ReturnsWithoutWaitingOnTheDriver(t *testing.
 	releasePath := filepath.Join(t.TempDir(), "release-driver")
 	stubPath := integrationWriteStubDriverScript(t, releasePath)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.SeedConfig(t, h, map[string]string{
-		"claude":  claudeConfigWithBinary(stubPath),
-		"reed":    reedengine.ConfigTemplate(),
-		"shuttle": integrationDriverShuttleConfig(),
-		"webster": websterengine.ConfigTemplate(),
-	})
-	const slug = "loom-integration-driver-task"
-	hubforge.AddPair(t, h, slug)
-	worktree := h.PairCodeWorktree(slug)
+	t.Setenv(verbsStubClaudeEnv, stubPath)
+
+	h := hubforge.CopyRegistered(t, verbsDriverBootstrapRegistration)
+	worktree := h.PairCodeWorktree(verbsDriverBootstrapSlug)
 	tmuxkit.KillOnCleanup(t, tmuxBinaryPath(t), reedengine.ServerName(h.Path))
 
 	loc, err := lymcwd.Resolve(worktree)
@@ -154,7 +156,7 @@ func TestIntegrationDriverBootstrap_ReturnsWithoutWaitingOnTheDriver(t *testing.
 		t.Fatalf("wire: %v", err)
 	}
 	// The driver prompt is rendered from the shipped stencils, which a fixture hub does not seed.
-	stencilkit.SeedInto(t, c.runDeps.Geom.StencilsDir)
+	seedStencilCopies(t, c.runDeps.Geom.StencilsDir)
 	t.Cleanup(func() { _, _ = c.reed.Down() })
 	if _, err := c.reed.Up(); err != nil {
 		t.Fatalf("reed.Up: %v", err)

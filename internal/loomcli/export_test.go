@@ -1,4 +1,4 @@
-// export_test.go re-exports unexported seams and the one-pair hub shape for the loomcli_test files over a forged hub.
+// export_test.go re-exports unexported seams for the loomcli_test files over a forged hub.
 
 package loomcli
 
@@ -25,12 +25,3 @@ var CaptureSpawnRequest = captureSpawnRequest
 
 // StrandRoleStopper re-exports the seam that ends the chairs of told roles.
 var StrandRoleStopper = strandRoleStopper
-
-// OwnerVerdict is the verdict type that judges whether another machine owns a run.
-type OwnerVerdict = ownerVerdict
-
-// RunOwnerVerdict judges whether another machine owns the run of a slug.
-var RunOwnerVerdict = runOwnerVerdict
-
-// PairHubShape describes a hub holding one pair, slug hubforge.TemplatePairSlug.
-var PairHubShape = pairHubShape

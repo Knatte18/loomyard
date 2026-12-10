@@ -1,6 +1,6 @@
-// projectrecord_integration_test.go drives the beam-side decision seams and the project record commit over a forged hub.
-// This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
-// so this file adds no TestMain.
+// readsfamily_beamhub_test.go holds the reads family's test over the beam hub.
+// It covers the decision seams and the project record commit.
+// It also declares the beam hub's registration, shared with other tests of the package.
 
 package loomcli
 
@@ -67,69 +67,99 @@ func beamHub(t *testing.T) (hub *hubforge.Hub, location func(name string) *lymcw
 	return hub, location
 }
 
-// TestBeamHub_DecisionSeamsAndTheProjectRecordCommit drives the decision seams and the project record commit.
-// It runs them in order over one copy of the beam hub.
+// TestReadsFamily_OverTheBeamHub drives the decision seams and the project record commit over one copy of the beam hub.
+// The orch chain of a record follows the origin records:
+// a project record keeps the beam's own orch, and a task record leaves out the pair's own.
 // The member pairs are the beam's local pairs, the member with a pair and the forked one, and not the member with none.
 // A project record reaches the beam and every member pair, and a discussion record only the target's own runs.
 // The beam's own live orch is the parent of a project record.
 // A project record commit stages the project directory and leaves the discussion directory unstaged.
 // The hub's shortname is removed last, so the parent read is refused naming the way forward.
-func TestBeamHub_DecisionSeamsAndTheProjectRecordCommit(t *testing.T) {
+// The steps share the hub in order, so they are not parallel.
+func TestReadsFamily_OverTheBeamHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	hub, location := beamHub(t)
 	beam := location(testBeam)
 
-	pairs, err := memberPairs(beam, testBeam)
-	if err != nil {
-		t.Fatalf("memberPairs(%s) error = %v; want nil", testBeam, err)
-	}
-	var got []string
-	for _, pair := range pairs {
-		got = append(got, pair.WorktreeName)
-	}
-	slices.Sort(got)
-	if want := []string{"forked-child", "member-with-pair"}; !slices.Equal(got, want) {
-		t.Errorf("memberPairs(%s) = %v; want %v, the member with a pair and the forked pair, and not the member with no pair", testBeam, got, want)
-	}
+	t.Run("DecisionOrchChain", func(t *testing.T) {
+		beamOrch, rootOrch := testShort+":"+testBeam+":orch", testShort+":orch"
+		for _, tt := range []struct {
+			name   string
+			slug   string
+			record runRecord
+			want   []string
+		}{
+			{"ABeamsProjectRecordKeepsTheBeamsOwnOrch", testBeam, runRecord{project: true}, []string{beamOrch, rootOrch}},
+			{"ATaskRecordLeavesOutThePairsOwnOrch", "member-with-pair", runRecord{}, []string{beamOrch, rootOrch}},
+			{"ABeamsTaskRecordIsItsParentsAlone", testBeam, runRecord{}, []string{rootOrch}},
+		} {
+			chain, err := decisionOrchChain(location(tt.slug), tt.record)
+			if err != nil {
+				t.Fatalf("%s: decisionOrchChain(%s) = _, %v; want nil error", tt.name, tt.slug, err)
+			}
+			var got []string
+			for _, orch := range chain {
+				got = append(got, orch.Name)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("%s: decisionOrchChain(%s) = %q; want %q", tt.name, tt.slug, got, tt.want)
+			}
+		}
+	})
 
-	strandsOf := func(worktree *lymcwd.Location) ([]string, error) {
-		return []string{"strand-of-" + worktree.WorktreeName}, nil
-	}
-	for _, tt := range []struct {
-		record runRecord
-		want   []string
-	}{
-		{runRecord{project: true}, []string{"strand-of-forked-child", "strand-of-member-with-pair", "strand-of-" + testBeam}},
-		{runRecord{}, []string{"strand-of-" + testBeam}},
-	} {
-		got, err := decisionReceivers(beam, tt.record, strandsOf)
+	t.Run("DecisionSeamsAndTheProjectRecordCommit", func(t *testing.T) {
+		pairs, err := memberPairs(beam, testBeam)
 		if err != nil {
-			t.Fatalf("decisionReceivers(project %v) error = %v; want nil", tt.record.project, err)
+			t.Fatalf("memberPairs(%s) error = %v; want nil", testBeam, err)
+		}
+		var got []string
+		for _, pair := range pairs {
+			got = append(got, pair.WorktreeName)
 		}
 		slices.Sort(got)
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("decisionReceivers(project %v) = %v; want %v", tt.record.project, got, tt.want)
+		if want := []string{"forked-child", "member-with-pair"}; !slices.Equal(got, want) {
+			t.Errorf("memberPairs(%s) = %v; want %v, the member with a pair and the forked pair, and not the member with no pair", testBeam, got, want)
 		}
-	}
 
-	live := func(*lymcwd.Location) (bool, error) { return true, nil }
-	beamOrch, err := agentname.Format(testShort, testBeam, agentname.RoleOrch)
-	if err != nil {
-		t.Fatalf("Format() error = %v; want nil", err)
-	}
-	if parent, err := decisionParent(beam, runRecord{project: true}, live); err != nil || parent.Name != beamOrch {
-		t.Errorf("decisionParent() = %q, %v; want the beam's own orch %q", parent.Name, err, beamOrch)
-	}
+		strandsOf := func(worktree *lymcwd.Location) ([]string, error) {
+			return []string{"strand-of-" + worktree.WorktreeName}, nil
+		}
+		for _, tt := range []struct {
+			record runRecord
+			want   []string
+		}{
+			{runRecord{project: true}, []string{"strand-of-forked-child", "strand-of-member-with-pair", "strand-of-" + testBeam}},
+			{runRecord{}, []string{"strand-of-" + testBeam}},
+		} {
+			got, err := decisionReceivers(beam, tt.record, strandsOf)
+			if err != nil {
+				t.Fatalf("decisionReceivers(project %v) error = %v; want nil", tt.record.project, err)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("decisionReceivers(project %v) = %v; want %v", tt.record.project, got, tt.want)
+			}
+		}
 
-	requireProjectRecordCommitted(t, beam)
+		live := func(*lymcwd.Location) (bool, error) { return true, nil }
+		beamOrch, err := agentname.Format(testShort, testBeam, agentname.RoleOrch)
+		if err != nil {
+			t.Fatalf("Format() error = %v; want nil", err)
+		}
+		if parent, err := decisionParent(beam, runRecord{project: true}, live); err != nil || parent.Name != beamOrch {
+			t.Errorf("decisionParent() = %q, %v; want the beam's own orch %q", parent.Name, err, beamOrch)
+		}
 
-	if err := os.Remove(filepath.Join(hub.BoardDir(), fabriclayout.ShortnameFileName)); err != nil {
-		t.Fatalf("remove the shortname record: %v", err)
-	}
-	if _, err := decisionParent(beam, runRecord{project: true}, live); err == nil || !strings.Contains(err.Error(), "lym fabric shortname") {
-		t.Errorf("decisionParent() with no shortname error = %v; want a refusal naming `lym fabric shortname`", err)
-	}
+		requireProjectRecordCommitted(t, beam)
+
+		if err := os.Remove(filepath.Join(hub.BoardDir(), fabriclayout.ShortnameFileName)); err != nil {
+			t.Fatalf("remove the shortname record: %v", err)
+		}
+		if _, err := decisionParent(beam, runRecord{project: true}, live); err == nil || !strings.Contains(err.Error(), "lym fabric shortname") {
+			t.Errorf("decisionParent() with no shortname error = %v; want a refusal naming `lym fabric shortname`", err)
+		}
+	})
 }
 
 // requireProjectRecordCommitted commits the project record of the beam and fails unless it reads back from HEAD.

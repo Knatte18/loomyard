@@ -28,7 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/prkit"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -150,7 +149,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		pair := f.atFinalize("four")
 		head := gitkit.RevParse(t, pair.WorktreePath(), "HEAD")
 		gitkit.Git(t, pair.WorktreePath(), "checkout", "-q", "--detach")
-		stencilkit.SeedInto(t, fabriclayout.StencilsDir(pair.HubPath))
+		seedStencilCopies(t, fabriclayout.StencilsDir(pair.HubPath))
 		stray := filepath.Join(pair.WorktreePath(), "stray.txt")
 		shedAt := func(row string) *shedengine.Shed {
 			t.Helper()

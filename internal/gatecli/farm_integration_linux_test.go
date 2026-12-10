@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -229,6 +230,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	lym := lymbin.Build(t)
 	built := lymbin.BuildFarm(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	tmuxkit.KillPushersOnCleanup(t, h.Path)
 	prime := h.PrimeWorktree()
 
 	requireRefusal(t, lym, t.TempDir(), "listen", "from a directory inside the hub's worktrees")

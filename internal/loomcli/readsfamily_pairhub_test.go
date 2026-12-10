@@ -1,6 +1,5 @@
-// raddlecontext_integration_test.go builds the raddle board context over a hub forged by hubforge.
-// The package's testmain_test.go arms the hermetic git test environment for the whole binary,
-// so this file adds no TestMain.
+// readsfamily_pairhub_test.go holds the decision, peer and project reads family's test over a hub of pairs.
+// It also holds the raddle board context step, the registration of that hub and the board helper its steps share.
 
 package loomcli
 
@@ -17,14 +16,68 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestRaddleBoardContext(t *testing.T) {
+// readsPairHubRegistration is the template of a hub holding the template pair and six more pairs.
+// The pairs are the peers, the dependency and the in-flight runs the steps of the family test read.
+// No board entry, commit or record exists beyond the pairs' own.
+var readsPairHubRegistration = &hubforge.Registration{
+	Key:  "loomcli-reads-pair-hub",
+	Base: pairHubShape,
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		for _, slug := range []string{"peer", "no-origin", "dependency", "paused", "nostatus", "noorigin"} {
+			hubforge.AddPair(tb, h, slug)
+		}
+	},
+}
+
+// TestReadsFamily_OverAPairHub drives the reads that need a hub of several pairs, in order, over one copy of the hub.
+// The landing seams of a pair, the peers verb's closures and the Ahead-Check closures run in turn.
+// Each reads and writes the hub.
+// The re-align recording runs over a hub of its own, since it commits through the decision verb.
+// The in-flight runs reader and the raddle board context come last, since both replace the board's entries.
+// A hub with no readable prime ends the steps, with a fixture of its own.
+// The steps share the hub in order, so none runs in parallel.
+func TestReadsFamily_OverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	hub := hubforge.CopyHub(t, pairHubShape)
+	h := hubforge.CopyRegistered(t, readsPairHubRegistration)
+
+	t.Run("LandingDepsSeams", func(t *testing.T) { readsLandingSeamsStep(t, h) })
+	t.Run("PeersDeps", func(t *testing.T) { readsPeersStep(t, h) })
+	t.Run("AheadCheckDeps", func(t *testing.T) { readsAheadCheckStep(t, h) })
+	t.Run("RecordAheadAlignEntries", readsAheadAlignStep)
+	t.Run("GatherRuns", func(t *testing.T) { readsGatherRunsStep(t, h) })
+	t.Run("RaddleBoardContext", func(t *testing.T) { readsRaddleContextStep(t, h) })
+	t.Run("RemoveFollowUpIsEmptyWhenThePrimeIsUnreadable", func(t *testing.T) {
+		l := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "task", AnchorRel: "."}
+		deps := seamDeps(l, shedrun.RecipeTapestry, "task", "main")
+
+		if got := deps.RemoveFollowUp(); got != "" {
+			t.Errorf("RemoveFollowUp() = %q over a hub with no readable prime; want empty", got)
+		}
+	})
+}
+
+// readsBoard returns the board of h's hub, opened over its board directory.
+func readsBoard(t *testing.T, h *hubforge.Hub) *boardengine.Board {
+	t.Helper()
+	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	boardConfig.Path = h.BoardDir()
+	return boardengine.New(boardConfig)
+}
+
+// readsRaddleContextStep builds the raddle board context of the template pair's run over h.
+// It pins the run's own entry, the live patterns, the module labels, and each entry's openness and stored paths.
+// It also pins the stored sketches, the label vocabulary, the recipe profiles and the slugs a part may take.
+// It replaces the hub's board entries and its board config.
+func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 	const sketch = hubforge.TemplatePairSlug
 	// "docs" is no structural reservation, so only the hub's configured junction names refuse it.
 	hubforge.SeedFabricConfig(t, hub, "pathspec: docs\n")
@@ -133,23 +186,6 @@ func TestRaddleBoardContext(t *testing.T) {
 			t.Errorf("ValidateSlug(%q) = %v; want refused %v", tt.slug, err, tt.wantRefused)
 		}
 	}
-}
-
-// forgeRaddleRun forges a hub with a pair worktree for the slug hubforge.TemplatePairSlug.
-// It writes board as the hub's board.json.
-// It returns the pair's location.
-func forgeRaddleRun(t *testing.T, board string) *lymcwd.Location {
-	t.Helper()
-	const slug = hubforge.TemplatePairSlug
-	hub := hubforge.CopyHub(t, pairHubShape)
-	if err := os.WriteFile(filepath.Join(hub.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
-		t.Fatalf("write board.json: %v", err)
-	}
-	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
-	if err != nil {
-		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
-	}
-	return location
 }
 
 // equalOpenness reports whether two slug-to-open maps hold the same pairs.

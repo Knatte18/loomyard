@@ -109,6 +109,33 @@ func providerlessPairsRegistration(key string, reedConfig func(testing.TB) strin
 	}
 }
 
+// verbsStubClaudeEnv names the variable a stub-provider hub's claude config reads its binary path from.
+// A test sets it to its own stub script, so the template holds no test's path.
+const verbsStubClaudeEnv = "LYM_SHUTTLE_CLAUDE"
+
+// verbsStubProviderRegistration returns the template of a real fabric hub that holds the pair slug.
+// The hub carries reed's and webster's shipped config, a claude config whose binary comes from verbsStubClaudeEnv,
+// and the modules extraConfig returns, which may replace the first two.
+// A test that launches the stub provider sets verbsStubClaudeEnv to its script.
+func verbsStubProviderRegistration(key, slug string, extraConfig func(testing.TB) map[string]string) *hubforge.Registration {
+	return &hubforge.Registration{
+		Key:  key,
+		Base: hubforge.Shape{Anchor: "."},
+		Build: func(tb testing.TB, h *hubforge.Hub) {
+			configs := map[string]string{
+				"claude":  claudeConfigWithBinary("${env:" + verbsStubClaudeEnv + ":-}"),
+				"reed":    reedengine.ConfigTemplate(),
+				"webster": websterengine.ConfigTemplate(),
+			}
+			for module, content := range extraConfig(tb) {
+				configs[module] = content
+			}
+			hubforge.SeedConfig(tb, h, configs)
+			hubforge.AddPair(tb, h, slug)
+		},
+	}
+}
+
 // recordsPathspecStatus returns dir's `git status --porcelain` output scoped to relPath.
 // It is empty when relPath is fully committed and unchanged.
 func recordsPathspecStatus(t *testing.T, dir, relPath string) string {
@@ -166,7 +193,7 @@ const providerlessBinary = "/nonexistent/lym-smoke-has-no-provider"
 // The account_letters line is left out: the fixture seeds a worktree's own file, which may not set the hub's letters.
 // It panics when the template no longer holds a line it rewrites, so drift fails loudly.
 func claudeConfigWithBinary(binary string) string {
-	const binaryValue = "binary: ${env:LYM_SHUTTLE_CLAUDE:-}"
+	const binaryValue = "binary: ${env:" + verbsStubClaudeEnv + ":-}"
 	template := claudeengine.ConfigTemplate()
 	if !strings.Contains(template, binaryValue) {
 		panic("claude config template drift: " + binaryValue + " not found")

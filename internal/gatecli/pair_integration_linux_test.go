@@ -39,6 +39,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // runInstallProgram pipes the install program of pairing into bash with a carriage return on every line.
@@ -535,6 +536,7 @@ func TestFarmPair(t *testing.T) {
 	lymAlone := installLym(t.TempDir())
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	tmuxkit.KillPushersOnCleanup(t, h.Path)
 	prime := h.PrimeWorktree()
 	tokenPath := farmTokenPath(h.Location)
 	t.Cleanup(func() {

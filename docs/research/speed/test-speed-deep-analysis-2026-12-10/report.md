@@ -27,7 +27,17 @@ outcome: >-
   a traced tier1 call started 15,587 git processes, down from the 16,063 measured at `314b09edf`,
   whose Go code the change's base shares.
   The four flows read 2.4 to 4.6 s and the local landing flow 5.2 s in one tier1 call of 10.6 s at a load of 8.5 on 12 cores.
-  `internal/gatecli`'s task-gate tier1 then read 10.9 and 10.7 s at a load of 10 to 12, under its 20 s target
+  The package's other tier1 tests became one broad test per family and hub shape over registered templates,
+  with a cap of 324 builder call sites on its test files (rank 3 and rank 5, `ts-loomcli-families`):
+  three tier1 calls took 11.35, 12.06 and 11.59 s, a median of 11.59 s, at loads of 9.0 to 9.5 on 12 cores,
+  and three tier2 calls 21.60, 23.94 and 22.24 s, a median of 22.24 s.
+  The serial tests summed 2.76 to 2.84 s, none above 0.63 s.
+  The one test above 6 s in a call, the batch flow, ran 3.33 s alone.
+  A traced tier1 call started 16,334 git processes, against the 15,587 measured at `3e7486a84`:
+  a hub copy starts two git processes, so sharing copies saved few,
+  and the count rose by 747 because the pairs the tests added moved into template builds,
+  which started 6,133 of them.
+  `internal/gatecli`'s task-gate tier1 read 10.9 and 10.7 s at a load of 10 to 12, under its 20 s target
   ([gatecli-task-gate-remeasure-2026-12-10](../gatecli-task-gate-remeasure-2026-12-10.md)).
   The rest of rank 4 and rank 6 are open.
 ```

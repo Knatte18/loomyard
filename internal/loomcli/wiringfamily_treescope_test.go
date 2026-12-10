@@ -1,4 +1,4 @@
-// darntreescope_integration_test.go drives darnTreeScope against a real fabric pair and real git.
+// wiringfamily_treescope_test.go drives darnTreeScope against a hub holding several pairs and real git.
 // Its answer depends on the merge base the pair's history leaves and on git's rename detection.
 
 package loomcli
@@ -24,14 +24,33 @@ import (
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
-// TestDarnTreeScope_ClassifiesAtEachCall steps one pair through the diffs a task branch can hold.
+// wiringTreeScopeRegistration is the hub the tree-scope steps copy.
+// The prime holds the file internal/x.go before any pair is added, so each pair's base holds it.
+// The pairs are scoped, renamed, and the two chain members chainone and chaintwo.
+// Each chain member holds its own work commit: docs/one.md for chainone and tools/two.go for chaintwo.
+var wiringTreeScopeRegistration = &hubforge.Registration{
+	Key:  "loomcli-wiring-treescope-pairs",
+	Base: hubforge.Shape{Anchor: "."},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		gitkit.CommitFile(tb, h.PrimeWorktree(), "internal/x.go", "package internal\n", "parent file to move")
+		for _, slug := range []string{"scoped", "renamed", "chainone", "chaintwo"} {
+			hubforge.AddPair(tb, h, slug)
+		}
+		gitkit.CommitFile(tb, h.PairCodeWorktree("chainone"), "docs/one.md", "package tools\n", "member work")
+		gitkit.CommitFile(tb, h.PairCodeWorktree("chaintwo"), "tools/two.go", "package tools\n", "member work")
+	},
+}
+
+// TestWiring_DarnTreeScopeClassifiesAtEachCall steps the pairs of wiringTreeScopeRegistration.
+// They run through the diffs a task branch can hold.
 // It pins the seam's answer after each step, reading the hub-wide darn.yaml afresh at every call.
-// The steps run in order over one pair, so each builds on the history the steps before left.
-func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
+// The steps run in order over one hub copy, so each builds on the history the steps before left.
+// A step that fails ends the test, since the later steps build on its history.
+func TestWiring_DarnTreeScopeClassifiesAtEachCall(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hub := hubforge.CopyRegistered(t, wiringTreeScopeRegistration)
 	seed := func(t *testing.T, treeScope string) {
 		t.Helper()
 		seedDarnHubConfig(t, hub.Path, "3", "tree_scope: {}", treeScope)
@@ -129,12 +148,11 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 	}
 
 	const slug = "scoped"
-	hubforge.AddPair(t, hub, slug)
 	worktree := hub.PairCodeWorktree(slug)
 	seam := locate(t, slug)
 	deps := landing(t, slug)
 
-	if !t.Run("a docs-only diff under a tree with an empty target is tree-scoped and runs nothing", func(t *testing.T) {
+	if !t.Run("ADocsOnlyDiffUnderATreeWithAnEmptyTargetRunsNothing", func(t *testing.T) {
 		gitkit.CommitFile(t, worktree, "docs/ä.md", "docs\n", "docs change")
 		assertAnswer(t, seam, "", true)
 		assertLanding(t, deps, "")
@@ -145,7 +163,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a diff wholly under the trees is tree-scoped over the touched trees' targets, each row key's call", func(t *testing.T) {
+	if !t.Run("ADiffWhollyUnderTheTreesIsScopedOverTheTouchedTargets", func(t *testing.T) {
 		gitkit.CommitFile(t, worktree, "tools/a.go", "package tools\n", "tools change")
 		for _, gateKey := range []string{"darn-write", "code-burler-fix", "finalize"} {
 			command, scoped, err := seam(gateKey)
@@ -169,7 +187,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a merge that brings in only the parent's production change keeps the diff tree-scoped", func(t *testing.T) {
+	if !t.Run("AMergeBringingInOnlyTheParentsProductionChangeKeepsTheDiffScoped", func(t *testing.T) {
 		gitkit.CommitFile(t, prime, "internal/p.go", "package internal\n", "parent production change")
 		gitkit.Git(t, worktree, "merge", "--no-edit", gitkit.CurrentBranch(t, prime))
 		assertAnswer(t, seam, "./tools/...", true)
@@ -178,7 +196,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a merge resolution that adds a production file makes the diff not tree-scoped", func(t *testing.T) {
+	if !t.Run("AMergeResolutionAddingAProductionFileMakesTheDiffNotScoped", func(t *testing.T) {
 		gitkit.CommitFile(t, prime, "internal/q.go", "package internal\n", "parent second production change")
 		gitkit.Git(t, worktree, "merge", "--no-commit", "--no-ff", gitkit.CurrentBranch(t, prime))
 		if err := os.WriteFile(filepath.Join(worktree, "internal", "r.go"), []byte("package internal\n"), 0o644); err != nil {
@@ -192,37 +210,27 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a rename out of production counts the old path and makes the diff not tree-scoped", func(t *testing.T) {
-		gitkit.CommitFile(t, prime, "internal/x.go", "package internal\n", "parent file to move")
-		const freshSlug = "renamed"
-		hubforge.AddPair(t, hub, freshSlug)
-		freshWorktree := hub.PairCodeWorktree(freshSlug)
-		if err := os.MkdirAll(filepath.Join(freshWorktree, "tools"), 0o755); err != nil {
+	if !t.Run("ARenameOutOfProductionCountsTheOldPathAndMakesTheDiffNotScoped", func(t *testing.T) {
+		const renamedSlug = "renamed"
+		renamedWorktree := hub.PairCodeWorktree(renamedSlug)
+		if err := os.MkdirAll(filepath.Join(renamedWorktree, "tools"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		gitkit.Git(t, freshWorktree, "mv", "internal/x.go", "tools/x.go")
-		gitkit.Git(t, freshWorktree, "commit", "-m", "move the file into tools")
-		assertAnswer(t, locate(t, freshSlug), "", false)
-		assertLanding(t, landing(t, freshSlug), landingCall)
+		gitkit.Git(t, renamedWorktree, "mv", "internal/x.go", "tools/x.go")
+		gitkit.Git(t, renamedWorktree, "commit", "-m", "move the file into tools")
+		assertAnswer(t, locate(t, renamedSlug), "", false)
+		assertLanding(t, landing(t, renamedSlug), landingCall)
 	}) {
 		return
 	}
 
-	if !t.Run("a pair detached at a chain commit of two runs scopes to both runs' trees", func(t *testing.T) {
+	if !t.Run("APairDetachedAtAChainCommitOfTwoRunsScopesToBothRunsTrees", func(t *testing.T) {
 		var links []fabricengine.ChainLink
-		var leader string
-		for _, member := range []struct{ slug, file string }{{"chainone", "docs/one.md"}, {"chaintwo", "tools/two.go"}} {
-			hubforge.AddPair(t, hub, member.slug)
-			dir := hub.PairCodeWorktree(member.slug)
-			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(member.file)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			head := gitkit.CommitFile(t, dir, member.file, "package tools\n", "member work")
-			links = append(links, fabricengine.ChainLink{Slug: member.slug, TaskHead: head, Message: "land " + member.slug})
-			if leader == "" {
-				leader = member.slug
-			}
+		for _, member := range []string{"chainone", "chaintwo"} {
+			head := gitkit.RevParse(t, hub.PairCodeWorktree(member), "HEAD")
+			links = append(links, fabricengine.ChainLink{Slug: member, TaskHead: head, Message: "land " + member})
 		}
+		const leader = "chainone"
 		handle, err := fabricengine.Open(resolve(t, leader))
 		if err != nil {
 			t.Fatalf("fabricengine.Open: %v", err)
@@ -242,7 +250,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a tree key with a leading dot is refused with the editor way forward", func(t *testing.T) {
+	if !t.Run("ATreeKeyWithALeadingDotIsRefusedWithTheEditorWayForward", func(t *testing.T) {
 		seed(t, `tree_scope: {"./tools": ""}`)
 		assertRefusal(t, seam, "./tools", "lym config darn's editor")
 		wantRefusal := []string{"./tools", "lym config darn's editor", "then re-run the lym command that refused"}
@@ -260,7 +268,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a darn.yaml that does not unmarshal is refused with the hub config way forward", func(t *testing.T) {
+	if !t.Run("ADarnYamlThatDoesNotUnmarshalIsRefusedWithTheHubConfigWayForward", func(t *testing.T) {
 		seed(t, trees)
 		path := filepath.Join(fabriclayout.BoardDir(hub.Path), "_lym", "config", "darn.yaml")
 		if err := os.WriteFile(path, []byte("writer: [\n"), 0o644); err != nil {
@@ -271,7 +279,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 		return
 	}
 
-	t.Run("an emptied tree_scope turns tree scope off", func(t *testing.T) {
+	t.Run("AnEmptiedTreeScopeTurnsTreeScopeOff", func(t *testing.T) {
 		seed(t, `tree_scope: {}`)
 		assertAnswer(t, seam, "", false)
 		assertLanding(t, deps, landingCall)

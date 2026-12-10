@@ -6,6 +6,7 @@
 // It matches findings against allowlists that report their own stale entries.
 // It guards a scan against running vacuously and checks a package's imports.
 // ImportGraph and TestFileImports read the module's own import edges, and Closure follows them.
+// RequireFixtureBuilderCap caps a package's test-file call sites into the repository fixture builders.
 // It imports the standard library only.
 package scankit
 

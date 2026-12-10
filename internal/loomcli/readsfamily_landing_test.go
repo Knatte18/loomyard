@@ -1,9 +1,7 @@
-// landingdeps_integration_test.go drives landingDeps' seams over real hubs.
+// readsfamily_landing_test.go holds the landing deps' seam steps of the reads family and the beam hub test they run in.
 // ConfigChanges reads a pair's committed config files through real branches.
 // Notify posts creel mail to the prime's orch.
 // The PullRequest seams read the run's beam.pull_request through the per-task lookup and the task branch's commits.
-// This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
-// so this file adds no TestMain.
 
 package loomcli
 
@@ -36,19 +34,15 @@ func seamDeps(location *lymcwd.Location, recipe, branch, parentBranch string) la
 		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
 }
 
-// TestLandingDeps_SeamsOverAPairHub asserts the seams a pair's landing deps read over one hub holding one pair.
+// readsLandingSeamsStep asserts the seams the template pair's landing deps read over h.
 // ConfigChanges reports a per-worktree module's changed config file, never a hub-wide module's.
 // Notify posts nothing without a recorded orch strand, and fails with the notice line once one is recorded.
 // CommitParentRecords commits the parent's run records alone, and nothing while it holds none.
 // TaskHasCommits reads the task head against its parent.
 // RecordLanding writes where the dobby reads, and CommitRecord commits the run's pull-request record on the records side.
-// The steps share the hub and one prime orch state in order.
-// The queueing step relies on the no-strand step having queued nothing, so none runs in parallel.
-func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, pairHubShape)
+// The substeps share the hub and one prime orch state in order.
+// The queueing substep relies on the no-strand substep having queued nothing.
+func readsLandingSeamsStep(t *testing.T, h *hubforge.Hub) {
 	const slug = hubforge.TemplatePairSlug
 	taskRecords := h.PairRecordsSibling(slug)
 	gitkit.CommitFile(t, taskRecords, configengine.ConfigFileRel("loom"), "task_setting: changed\n", "task: change loom config")
@@ -60,7 +54,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 	}
 	deps := seamDeps(taskLocation, shedrun.RecipeTapestry, slug, "main")
 
-	t.Run("ConfigChanges reports the per-worktree file and not the hub-wide one", func(t *testing.T) {
+	t.Run("ConfigChangesReportsThePerWorktreeFileAndNotTheHubWideOne", func(t *testing.T) {
 		changes, err := deps.ConfigChanges()
 		if err != nil {
 			t.Fatalf("ConfigChanges() error = %v; want nil", err)
@@ -73,7 +67,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 
 	paths := orchcli.PrimePaths(h.Location)
 
-	if !t.Run("Notify with no orch strand recorded returns nil", func(t *testing.T) {
+	if !t.Run("NotifyWithNoOrchStrandRecordedReturnsNil", func(t *testing.T) {
 		if err := deps.Notify("loom: a notice"); err != nil {
 			t.Fatalf("Notify() error = %v; want nil", err)
 		}
@@ -81,7 +75,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 		return
 	}
 
-	t.Run("Notify with an orch strand recorded returns an error holding the notice line", func(t *testing.T) {
+	t.Run("NotifyWithAnOrchStrandRecordedReturnsAnErrorHoldingTheNoticeLine", func(t *testing.T) {
 		if err := orchengine.SaveState(paths, orchengine.State{Strand: "orch-strand-guid"}); err != nil {
 			t.Fatalf("SaveState() error = %v; want nil", err)
 		}
@@ -94,7 +88,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 
 	primeRecords := h.PrimeRecords()
 	headBefore := gitkit.Git(t, primeRecords, "rev-parse", "HEAD")
-	if !t.Run("CommitParentRecords commits nothing while the parent holds no run record", func(t *testing.T) {
+	if !t.Run("CommitParentRecordsCommitsNothingWhileTheParentHoldsNoRunRecord", func(t *testing.T) {
 		if err := deps.CommitParentRecords(); err != nil {
 			t.Fatalf("CommitParentRecords() error = %v; want nil", err)
 		}
@@ -105,7 +99,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 		return
 	}
 
-	t.Run("CommitParentRecords commits the parent's run records and leaves a dirty path elsewhere alone", func(t *testing.T) {
+	t.Run("CommitParentRecordsCommitsTheParentsRunRecordsAndLeavesADirtyPathElsewhereAlone", func(t *testing.T) {
 		record := filepath.Join(primeRecords, shedrun.RunsRootRel(), "sibling", "status.json")
 		if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
 			t.Fatal(err)
@@ -137,7 +131,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 	taskHasCommits := func(parentBranch string) (bool, error) {
 		return seamDeps(taskLocation, shedrun.RecipeTapestry, slug, parentBranch).PullRequest.TaskHasCommits()
 	}
-	if !t.Run("TaskHasCommits is false level with the parent", func(t *testing.T) {
+	if !t.Run("TaskHasCommitsIsFalseLevelWithTheParent", func(t *testing.T) {
 		got, err := taskHasCommits("main")
 		if err != nil || got {
 			t.Errorf("TaskHasCommits() = %v, %v; want false, nil for a task branch level with its parent", got, err)
@@ -146,7 +140,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 		return
 	}
 
-	t.Run("TaskHasCommits is true one commit beyond the parent", func(t *testing.T) {
+	t.Run("TaskHasCommitsIsTrueOneCommitBeyondTheParent", func(t *testing.T) {
 		gitkit.CommitFile(t, taskWorktree, "task.txt", "work\n", "task: add work")
 		got, err := taskHasCommits("main")
 		if err != nil || !got {
@@ -154,7 +148,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 		}
 	})
 
-	t.Run("TaskHasCommits is an error for a parent branch that does not resolve", func(t *testing.T) {
+	t.Run("TaskHasCommitsIsAnErrorForAParentBranchThatDoesNotResolve", func(t *testing.T) {
 		got, err := taskHasCommits("no-such-branch")
 		if err == nil || !strings.Contains(err.Error(), "no-such-branch") || got {
 			t.Errorf("TaskHasCommits() = %v, %v; want false and an error naming the parent branch", got, err)
@@ -163,7 +157,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 
 	// RecordLanding writes the commit and its empty-diff flag into the prime's scratch of the run named for the pair.
 	// shedrun.ReadLandedCommit reads them there.
-	t.Run("RecordLanding writes where the dobby reads", func(t *testing.T) {
+	t.Run("RecordLandingWritesWhereTheDobbyReads", func(t *testing.T) {
 		if err := deps.RecordLanding("abc123", true); err != nil {
 			t.Fatalf("RecordLanding() error = %v; want nil", err)
 		}
@@ -176,7 +170,7 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 
 	// A record written through the deps' paths is committed, and so is its removal; a clean call commits nothing.
 	// Each commit is pushed synchronously, so origin's records branch holds it once the committer returns.
-	t.Run("CommitRecord commits the run's record and pushes each commit", func(t *testing.T) {
+	t.Run("CommitRecordCommitsTheRunsRecordAndPushesEachCommit", func(t *testing.T) {
 		recordsBranch := gitkit.Git(t, taskRecords, "rev-parse", "--abbrev-ref", "HEAD")
 		requireOriginAtHead := func(when string) {
 			t.Helper()
@@ -227,7 +221,35 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 	})
 }
 
-// TestLandingDeps_SeamsOverABeamHub asserts the seams of beams and their members over one hub that starts with no pair.
+// readsBeamLandingRegistration is the template of a hub holding a beam b with a member m forked from it.
+// It also holds a task pair, a beam named beam with a member forked from it, and a second beam named plainbeam.
+// The board's beam.yaml exists before the last four pairs are added.
+var readsBeamLandingRegistration = &hubforge.Registration{
+	Key:  "loomcli-reads-beam-landing-hub",
+	Base: hubforge.Shape{Anchor: "."},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		add := func(slug string, opts fabricengine.AddOptions) {
+			hubforge.AddPairWith(tb, h, slug, opts)
+		}
+		add("b", fabricengine.AddOptions{Beam: true})
+		add("m", fabricengine.AddOptions{Parent: "b"})
+
+		boardLayer := configengine.ConfigFile(h.BoardDir(), "beam")
+		if err := os.MkdirAll(filepath.Dir(boardLayer), 0o755); err != nil {
+			tb.Fatalf("create the board's beam config directory: %v", err)
+		}
+		if err := os.WriteFile(boardLayer, []byte(dobbyengine.ConfigTemplate()), 0o644); err != nil {
+			tb.Fatalf("write the board's beam.yaml: %v", err)
+		}
+		add("task", fabricengine.AddOptions{})
+		add("beam", fabricengine.AddOptions{Beam: true})
+		add("member", fabricengine.AddOptions{Parent: "beam"})
+		add("plainbeam", fabricengine.AddOptions{Beam: true})
+	},
+}
+
+// TestReadsFamily_LandingSeamsOverABeamHub asserts the seams of beams and their members.
+// It runs over a copy of the beam landing hub.
 // The committer commits a run-records file left in the recorded parent beam's records and leaves the prime's untouched.
 // CommitsMissing of a pawl run lists the beam commits past a merged head.
 // It leaves out a merge that only brought the parent in.
@@ -235,13 +257,11 @@ func TestLandingDeps_SeamsOverAPairHub(t *testing.T) {
 // Mode reads beam.pull_request per task.
 // The run's own worktree's value applies first, else the nearest parent's up to the prime.
 // The steps share the hub in order, so they are not parallel.
-func TestLandingDeps_SeamsOverABeamHub(t *testing.T) {
+func TestReadsFamily_LandingSeamsOverABeamHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
-	hubforge.AddPairWith(t, h, "m", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
+	h := hubforge.CopyRegistered(t, readsBeamLandingRegistration)
 	locate := func(t *testing.T, codeWorktree string) *lymcwd.Location {
 		t.Helper()
 		location, err := lymcwd.ResolveWorktree(codeWorktree)
@@ -252,7 +272,7 @@ func TestLandingDeps_SeamsOverABeamHub(t *testing.T) {
 	}
 
 	// Member m is forked from beam b, whose orch is stopped.
-	t.Run("ParentRecordsCommitter commits the recorded parent's run records", func(t *testing.T) {
+	t.Run("ParentRecordsCommitterCommitsTheRecordedParentsRunRecords", func(t *testing.T) {
 		member := locate(t, h.PairCodeWorktree("m"))
 		beamRecords, primeRecords := h.PairRecordsSibling("b"), h.PrimeRecords()
 		record := filepath.Join(beamRecords, shedrun.RunsRootRel(), "sibling", "status.json")
@@ -280,7 +300,7 @@ func TestLandingDeps_SeamsOverABeamHub(t *testing.T) {
 		}
 	})
 
-	t.Run("CommitsMissing leaves out a merge of the parent", func(t *testing.T) {
+	t.Run("CommitsMissingLeavesOutAMergeOfTheParent", func(t *testing.T) {
 		worktree := h.PairCodeWorktree("b")
 		deps := seamDeps(locate(t, worktree), shedrun.RecipePawl, "b", "main")
 
@@ -301,18 +321,7 @@ func TestLandingDeps_SeamsOverABeamHub(t *testing.T) {
 		}
 	})
 
-	t.Run("Mode reads the per-task lookup of beam.pull_request", func(t *testing.T) {
-		boardLayer := configengine.ConfigFile(h.BoardDir(), "beam")
-		if err := os.MkdirAll(filepath.Dir(boardLayer), 0o755); err != nil {
-			t.Fatalf("create the board's beam config directory: %v", err)
-		}
-		if err := os.WriteFile(boardLayer, []byte(dobbyengine.ConfigTemplate()), 0o644); err != nil {
-			t.Fatalf("write the board's beam.yaml: %v", err)
-		}
-		hubforge.AddPair(t, h, "task")
-		hubforge.AddPairWith(t, h, "beam", fabricengine.AddOptions{Beam: true})
-		hubforge.AddPairWith(t, h, "member", fabricengine.AddOptions{Parent: "beam"})
-		hubforge.AddPairWith(t, h, "plainbeam", fabricengine.AddOptions{Beam: true})
+	t.Run("ModeReadsThePerTaskLookupOfBeamPullRequest", func(t *testing.T) {
 		setMode := func(location *lymcwd.Location, mode string) {
 			t.Helper()
 			layer := configengine.ConfigFile(location.AnchorPath(), "beam")
@@ -345,18 +354,4 @@ func TestLandingDeps_SeamsOverABeamHub(t *testing.T) {
 			}
 		}
 	})
-}
-
-// TestLandingDeps_RemoveFollowUpIsEmptyWhenThePrimeIsUnreadable asserts the RemoveFollowUp seam returns no step.
-// It does so when the hub holds no readable prime.
-func TestLandingDeps_RemoveFollowUpIsEmptyWhenThePrimeIsUnreadable(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	l := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "task", AnchorRel: "."}
-	deps := seamDeps(l, shedrun.RecipeTapestry, "task", "main")
-
-	if got := deps.RemoveFollowUp(); got != "" {
-		t.Errorf("RemoveFollowUp() = %q over a hub with no readable prime; want empty", got)
-	}
 }

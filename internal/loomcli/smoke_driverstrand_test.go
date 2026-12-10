@@ -52,7 +52,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 // stubRecordSessionStart is the shell a stubbed claude runs on its own arguments before it draws its first box.
@@ -103,15 +102,26 @@ sleep 3600
 // The refusal lands inside the per-invocation timeout runLoomCLINoFatal enforces, so that timeout does not mask it.
 // The substring is asserted present before it is replaced,
 // so a template drift fails here rather than silently keeping the 90-second window.
-func driverShuttleConfig(t *testing.T) string {
-	t.Helper()
+func driverShuttleConfig(tb testing.TB) string {
+	tb.Helper()
 	cfg := shuttleengine.ConfigTemplate()
 	const timeoutKey = "startup_timeout_s: 90"
 	if !strings.Contains(cfg, timeoutKey) {
-		t.Fatalf("shuttle config template drift: %q not found", timeoutKey)
+		tb.Fatalf("shuttle config template drift: %q not found", timeoutKey)
 	}
 	return strings.Replace(cfg, timeoutKey, "startup_timeout_s: 10", 1)
 }
+
+// verbsDriverStrandSlug is the pair the driver strand template holds.
+const verbsDriverStrandSlug = "loom-smoke-driver-task"
+
+// verbsDriverStrandRegistration is the template of a hub with a fast discussion deadline.
+// It also has a short shuttle startup window.
+// It holds the pair verbsDriverStrandSlug.
+var verbsDriverStrandRegistration = verbsStubProviderRegistration("loomcli-verbs-driver-strand", verbsDriverStrandSlug,
+	func(tb testing.TB) map[string]string {
+		return map[string]string{"motif": fastDeadlineMotifConfig(), "shuttle": driverShuttleConfig(tb)}
+	})
 
 // driverStrand returns the tracked driver strand from eng's Status(), and whether one was found.
 // It fails the test if Status errors, and it delegates the lookup to findDriverStrand.
@@ -177,23 +187,14 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 
 	stubPath := writeStubDriverScript(t)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.SeedConfig(t, h, map[string]string{
-		"claude":  claudeConfigWithBinary(stubPath),
-		"motif":   fastDeadlineMotifConfig(),
-		"reed":    reedengine.ConfigTemplate(),
-		"shuttle": driverShuttleConfig(t),
-		"webster": websterengine.ConfigTemplate(),
-	})
-	const slug = "loom-smoke-driver-task"
-	hubforge.AddPair(t, h, slug)
-	worktree := h.PairCodeWorktree(slug)
+	h := hubforge.CopyRegistered(t, verbsDriverStrandRegistration)
+	worktree := h.PairCodeWorktree(verbsDriverStrandSlug)
 
 	loc, err := lymcwd.Resolve(worktree)
 	if err != nil {
 		t.Fatalf("lymcwd.Resolve(%s): %v", worktree, err)
 	}
-	startEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
+	startEnv := append(append([]string{verbsStubClaudeEnv + "=" + stubPath}, skipWalkPush...), loggedInAccountEnv(t)...)
 	registerBootstrapTeardown(t, loc, worktree)
 	seedLLMDriver(t, loc)
 

@@ -1,8 +1,6 @@
-// aheadwiring_integration_test.go drives the real Ahead-Check deps over a hub forged by hubforge:
-// the dependencies the board gives, a dependency's snapshot read from its records branch and the board's plan-ahead mark.
-// It also drives the real recording of Dependency-Await's re-align entries.
-// This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
-// so this file adds no TestMain.
+// readsfamily_ahead_test.go holds the Ahead-Check and re-align steps of the reads family's pair hub test.
+// They drive the real Ahead-Check deps and the board's plan-ahead mark.
+// They also drive the recording of Dependency-Await's re-align entries.
 
 package loomcli
 
@@ -16,8 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -29,17 +25,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordAheadAlignEntries_OverRealHub drives the re-align recording through the decision verb.
+// readsAheadAlignStep drives the re-align recording through the decision verb, over a hub of its own.
 // A plan that is not approved gets the verb's refusal text back and commits nothing.
 // An approved one commits the entries, the plan amendment record and the plan-ahead record's realigned mark together.
-// The subtests share the one hub in order, so they are not parallel.
-func TestRecordAheadAlignEntries_OverRealHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+// The substeps share the one hub in order.
+func readsAheadAlignStep(t *testing.T) {
 	a := newAwaitHub(t)
 	l := a.location
 	if err := shedrun.WriteSeed(l, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverGo}); err != nil {
@@ -74,7 +66,7 @@ func TestRecordAheadAlignEntries_OverRealHub(t *testing.T) {
 		{Title: "Keep the cache", Decision: "Keep it per run.", Rationale: "A shared cache races."},
 	}
 
-	t.Run("a plan that is not approved returns the refusal and commits nothing", func(t *testing.T) {
+	t.Run("APlanThatIsNotApprovedReturnsTheRefusalAndCommitsNothing", func(t *testing.T) {
 		writePlan(false)
 		before := a.recordsHead()
 
@@ -88,7 +80,7 @@ func TestRecordAheadAlignEntries_OverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("an approved plan commits the entries with the realigned mark", func(t *testing.T) {
+	t.Run("AnApprovedPlanCommitsTheEntriesWithTheRealignedMark", func(t *testing.T) {
 		writePlan(true)
 
 		refusal, err := recordAheadAlignEntries(l, entries)
@@ -119,7 +111,7 @@ func TestRecordAheadAlignEntries_OverRealHub(t *testing.T) {
 	})
 }
 
-// TestAheadCheckDeps_OverRealHub asserts the behaviors of the real Ahead-Check closures.
+// readsAheadCheckStep asserts the behaviors of the real Ahead-Check closures over h, which holds the pair dependency.
 // A done dependency has landed, and one past its plan's approval counts as planned;
 // back at Plan-Write, or while it carries ahead_of itself, it no longer does.
 // An entry with no recipe field is judged by the board's default recipe.
@@ -127,22 +119,12 @@ func TestRecordAheadAlignEntries_OverRealHub(t *testing.T) {
 // and a slug with no records branch is unreadable.
 // The mark lands on the run's own board entry in one commit, and setting it again commits nothing.
 // Clearing the mark of a run with no board entry is no error.
-// The subtests share the one hub's board in order, so they are not parallel.
-func TestAheadCheckDeps_OverRealHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, pairHubShape)
+// The substeps share the hub's board in order.
+func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
 	const caller = hubforge.TemplatePairSlug
 	const dependency = "dependency"
-	hubforge.AddPair(t, h, dependency)
 
-	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
-	if err != nil {
-		t.Fatalf("load board config: %v", err)
-	}
-	boardConfig.Path = h.BoardDir()
-	board := boardengine.New(boardConfig)
+	board := readsBoard(t, h)
 	const landed = "landed"
 	// bare names no recipe, so it runs the board's default, darn, whose Finalize follows no plan approval.
 	const bare = "bare"
@@ -155,6 +137,14 @@ func TestAheadCheckDeps_OverRealHub(t *testing.T) {
 		{bare, "running · Finalize", "", nil},
 		{caller, "running · Ahead-Check", shedrun.RecipeTapestry, []string{dependency, landed, bare}},
 	} {
+		// An earlier step of the shared hub may have left the entry held by a run, which takes no scope edits.
+		if task, found, err := board.GetTask(entry.slug); err != nil {
+			t.Fatalf("read board task %q: %v", entry.slug, err)
+		} else if found && task.Status != nil {
+			if err := board.SetStatus(entry.slug, nil); err != nil {
+				t.Fatalf("clear the status of %q: %v", entry.slug, err)
+			}
+		}
 		payload := map[string]any{"slug": entry.slug, "title": "Title of " + entry.slug, "kind": "task", "labels": []string{"bug"}}
 		if entry.recipe != "" {
 			payload["recipe"] = entry.recipe
@@ -199,7 +189,7 @@ func TestAheadCheckDeps_OverRealHub(t *testing.T) {
 	}
 	deps := aheadCheckDeps(callerLocation)
 
-	t.Run("the board gives a landed dependency and a planned one, which Plan-Write unplans", func(t *testing.T) {
+	t.Run("TheBoardGivesALandedDependencyAndAPlannedOneWhichPlanWriteUnplans", func(t *testing.T) {
 		got, err := deps.Dependencies()
 		want := []loomshed.AheadDependency{{Slug: dependency, Planned: true}, {Slug: landed, Landed: true}, {Slug: bare}}
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -230,7 +220,7 @@ func TestAheadCheckDeps_OverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("a snapshot holds the committed record and plan, and a slug with no records branch is unreadable", func(t *testing.T) {
+	t.Run("ASnapshotHoldsTheCommittedRecordAndPlanAndASlugWithNoRecordsBranchIsUnreadable", func(t *testing.T) {
 		snapshot, err := deps.Snapshot(dependency)
 		if err != nil {
 			t.Fatalf("Snapshot() error = %v", err)
@@ -247,7 +237,7 @@ func TestAheadCheckDeps_OverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("the mark lands on the run's own entry", func(t *testing.T) {
+	t.Run("TheMarkLandsOnTheRunsOwnEntry", func(t *testing.T) {
 		if err := deps.SetAheadOf([]string{dependency}); err != nil {
 			t.Fatalf("SetAheadOf() error = %v", err)
 		}

@@ -1,4 +1,6 @@
-// discussionrecord_integration_test.go drives the Discussion approve seam and the Motif block's seed seam against a real hub pair and its hub board.
+// recordsfamily_serial_test.go drives the records seams that run with the board's git step skipped.
+// The Discussion approve seam, the Motif block's seed seam and the finished-run board entry share one serial test.
+// Each sets the process-global board skip variable and runs over a real hub pair and its board.
 
 package loomcli
 
@@ -6,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,43 +23,64 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// TestRecordsFamily_BoardSkipSeamsStoreSeedAndFinishTheRecords runs the approve, seed and finished-run steps.
+// They share one hub copy.
+// It is serial because it sets the board skip variable, which is process-global.
+// Every step starts from a reset of the board entry and the discussion files the steps before it left.
+// The approve step commits nothing, and the seed step comes before the finished-run step.
+// No step reads another's history.
+func TestRecordsFamily_BoardSkipSeamsStoreSeedAndFinishTheRecords(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Setenv("BOARD_SKIP_GIT", "1")
+
+	hub := hubforge.CopyHub(t, pairHubShape)
+	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
+	if err != nil {
+		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
+	}
+	board, err := boardengine.OpenHub(location.HubPath)
+	if err != nil {
+		t.Fatalf("OpenHub() error = %v; want nil", err)
+	}
+
+	t.Run("ApproveDiscussion", func(t *testing.T) { recordsApproveDiscussionSteps(t, location, board) })
+	t.Run("SeedDiscussedRecord", func(t *testing.T) { recordsSeedDiscussedRecordSteps(t, location, board) })
+	t.Run("FinishedRunEntry", func(t *testing.T) { recordsFinishedRunEntrySteps(t, location, board) })
+}
+
 // resetDiscussionState returns the pair at location to the state a fresh hub copy has for the entry slug.
-// It removes the board entry and the decision record file stored beside the board.
-// It removes the discussion directory's decision record and support log, and any file or directory planted there.
-// A discussion directory replaced by a plain file is removed too.
-// It leaves every committed state alone, so a commit a row made stays in the records history.
+// It clears the board entry's status, since the board refuses to remove an entry a run holds.
+// It then removes the entry and the decision record file stored beside the board.
+// It removes the discussion directory with everything in it, or the plain file planted in its place.
+// It leaves every commit alone, so a commit a step made stays in the records history.
 func resetDiscussionState(t *testing.T, location *lymcwd.Location, board *boardengine.Board, slug string) {
 	t.Helper()
-	if _, found, err := board.GetTask(slug); err != nil {
+	if task, found, err := board.GetTask(slug); err != nil {
 		t.Fatalf("GetTask() error = %v; want nil", err)
 	} else if found {
+		if task.Status != nil {
+			if err := board.SetStatus(slug, nil); err != nil {
+				t.Fatalf("SetStatus(nil) error = %v; want nil", err)
+			}
+		}
 		if err := board.RemoveTask(slug); err != nil {
 			t.Fatalf("RemoveTask() error = %v; want nil", err)
 		}
 	}
 	record := runRecordOf(location, shedrun.RecipeTapestry)
-	if info, err := os.Lstat(record.dir); err == nil && !info.IsDir() {
-		if err := os.Remove(record.dir); err != nil {
-			t.Fatalf("Remove(blocking file) error = %v; want nil", err)
-		}
-	}
 	storedFile := filepath.Join(fabriclayout.BoardDir(location.HubPath), boardengine.DecisionFileName(slug))
-	for _, path := range []string{storedFile, record.path, record.supportLog} {
+	for _, path := range []string{storedFile, record.dir} {
 		if err := os.RemoveAll(path); err != nil {
 			t.Fatalf("RemoveAll(%s) error = %v; want nil", path, err)
 		}
 	}
 }
 
-// TestApproveDiscussion_Real drives approveDiscussion over one real pair, with one board entry per row.
+// recordsApproveDiscussionSteps drives approveDiscussion over the pair at location, with one board entry per row.
 // It asserts what the seam stores and when it fails.
-// It is serial because it sets the board skip variable, which is process-global.
-// Its rows run in order over a single hub copy, and each starts from a reset of the state the rows before it left.
-// The seam commits nothing, so no row depends on another's history.
-func TestApproveDiscussion_Real(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Setenv("BOARD_SKIP_GIT", "1")
-
+// The rows run in order, and each starts from a reset of the state the rows before it left.
+func recordsApproveDiscussionSteps(t *testing.T, location *lymcwd.Location, board *boardengine.Board) {
+	t.Helper()
 	const slug = hubforge.TemplatePairSlug
 	const record = "# Decision record\n\nThe approved decisions.\n"
 	tests := []struct {
@@ -72,15 +96,6 @@ func TestApproveDiscussion_Real(t *testing.T) {
 		{"DoneEntryPassesWithoutStoring", true, true, true, "", false, false},
 		{"AbsentEntryFailsTheSettle", false, false, true, "lym board upsert", false, false},
 		{"MissingWorkingCopyFailsTheSettle", true, false, false, "read the decision record", false, false},
-	}
-	hub := hubforge.CopyHub(t, pairHubShape)
-	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
-	if err != nil {
-		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
-	}
-	board, err := boardengine.OpenHub(location.HubPath)
-	if err != nil {
-		t.Fatalf("OpenHub() error = %v; want nil", err)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,17 +144,14 @@ func TestApproveDiscussion_Real(t *testing.T) {
 	}
 }
 
-// TestSeedDiscussedRecord_Real drives seedDiscussedRecord over one real pair, with one board entry per row.
+// recordsSeedDiscussedRecordSteps drives seedDiscussedRecord over the pair at location, with one board entry per row.
 // It asserts what the seam seeds into the run and commits.
-// It is serial because it sets the board skip variable, which is process-global.
-// Its rows run in order over a single hub copy, and each starts from a reset of the state the rows before it left.
+// The rows run in order, and each starts from a reset of the state the rows before it left.
 // The rows that commit come last, and the later one stores a record of its own,
 // so a commit asserted at HEAD is the row's own and never one an earlier row left.
 // A row that must fail its commit runs before any row has committed, so the commit has something to fail on.
-func TestSeedDiscussedRecord_Real(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Setenv("BOARD_SKIP_GIT", "1")
-
+func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, board *boardengine.Board) {
+	t.Helper()
 	const slug = hubforge.TemplatePairSlug
 	const defaultGoal = "The approved goal."
 	const existingLog = "# Support log\n\nWritten by the run.\n"
@@ -177,15 +189,6 @@ func TestSeedDiscussedRecord_Real(t *testing.T) {
 		{name: "LockedIndexFailsTheCommit", withEntry: true, discussed: true, lockIndex: true, errContains: "commit the stored decision record"},
 		{name: "DiscussedEntrySeedsAndCommitsItsRecord", withEntry: true, discussed: true, wantSeeded: true},
 		{name: "ExistingRecordIsOverwrittenAndExistingSupportLogKept", withEntry: true, discussed: true, goal: "A later approved goal.", existingRecord: "# Old record\n", existingLog: existingLog, wantSeeded: true},
-	}
-	hub := hubforge.CopyHub(t, pairHubShape)
-	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
-	if err != nil {
-		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
-	}
-	board, err := boardengine.OpenHub(location.HubPath)
-	if err != nil {
-		t.Fatalf("OpenHub() error = %v; want nil", err)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -297,5 +300,90 @@ func TestSeedDiscussedRecord_Real(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// recordsFinishedRunEntrySteps drives the commit-status seam that wireLightweight and wire each install.
+// It runs over the pair at location.
+// Each row takes a run through its last transition and asserts the board entry that transition leaves.
+// A recipe with no Finalize row leaves the run-held task a Sketch with no status.
+// It does so whether or not another entry depends on it.
+// A recipe with a Finalize row leaves the task with the status of the last running transition.
+// The rows run in order, and each starts from a reset of the entries the rows before it left.
+func recordsFinishedRunEntrySteps(t *testing.T, location *lymcwd.Location, board *boardengine.Board) {
+	t.Helper()
+	const slug = hubforge.TemplatePairSlug
+	running := boardengine.RunStatus("running", "Discussion-Bouncer")
+	wirings := []struct {
+		name string
+		wire func(c *loomCLI, location *lymcwd.Location) error
+	}{
+		{"WireLightweight", func(c *loomCLI, location *lymcwd.Location) error {
+			return c.wireLightweight(location, location.AnchorPath())
+		}},
+		{"Wire", func(c *loomCLI, location *lymcwd.Location) error {
+			return c.wire(location, location.AnchorPath())
+		}},
+	}
+	tests := []struct {
+		name   string
+		recipe string
+		// wantKind and wantLabels are the entry's kind and labels after the finish, and wantStatus its status, "" for none.
+		wantKind   string
+		wantLabels []string
+		wantStatus string
+		// dependedOn makes another entry depend on the run's entry.
+		dependedOn bool
+	}{
+		{"FinalizeLessRunMakesTheEntryASketch", shedrun.RecipeMotif, boardengine.KindNote, []string{boardengine.SketchType}, "", false},
+		{"FinalizingRunLeavesTheLastRunningStatus", shedrun.RecipeTapestry, boardengine.KindTask, []string{"bug"}, running, false},
+		{"DependedOnEntryStillBecomesASketch", shedrun.RecipeMotif, boardengine.KindNote, []string{boardengine.SketchType}, "", true},
+	}
+	for _, w := range wirings {
+		for _, tt := range tests {
+			t.Run(w.name+"_"+tt.name, func(t *testing.T) {
+				resetDiscussionState(t, location, board, slug)
+				if _, found, err := board.GetTask(slug + "-after"); err != nil {
+					t.Fatalf("GetTask() error = %v; want nil", err)
+				} else if found {
+					if err := board.RemoveTask(slug + "-after"); err != nil {
+						t.Fatalf("RemoveTask() error = %v; want nil", err)
+					}
+				}
+				if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Finish", "kind": "task", "labels": []string{"bug"}}); err != nil {
+					t.Fatalf("UpsertTask() error = %v; want nil", err)
+				}
+				if tt.dependedOn {
+					if _, err := board.UpsertTask(map[string]any{"slug": slug + "-after", "title": "After", "kind": "task", "labels": []string{"bug"}, "depends_on": []string{slug}}); err != nil {
+						t.Fatalf("UpsertTask() error = %v; want nil", err)
+					}
+				}
+				if err := board.SetRunStatus(slug, running); err != nil {
+					t.Fatalf("SetRunStatus() error = %v; want nil", err)
+				}
+
+				c := &loomCLI{recipe: tt.recipe, runID: shedrun.SelfRunID}
+				if err := w.wire(c, location); err != nil {
+					t.Fatalf("%s() error = %v; want nil", w.name, err)
+				}
+				// The board write precedes the seam's commit, so the commit's own outcome does not bear on what this test asserts.
+				_ = c.shedPaths.CommitStatus("Discussion-Bouncer", "done")
+
+				task, found, err := board.GetTask(slug)
+				if err != nil || !found {
+					t.Fatalf("GetTask(%q) = %v, %v; want the entry", slug, found, err)
+				}
+				if task.Kind != tt.wantKind || !slices.Equal(task.Labels, tt.wantLabels) {
+					t.Errorf("board entry kind, labels = %q, %v; want %q, %v", task.Kind, task.Labels, tt.wantKind, tt.wantLabels)
+				}
+				status := ""
+				if task.Status != nil {
+					status = *task.Status
+				}
+				if status != tt.wantStatus {
+					t.Errorf("board status = %q; want %q", status, tt.wantStatus)
+				}
+			})
+		}
 	}
 }

@@ -52,6 +52,13 @@ var allowedSpawners = []scankit.Entry{
 // allowedTmuxkitOutsideTmuxTier lists tier1 test files that reference a tmuxkit export.
 // Each entry gives a reason the file starts no server.
 var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{
+	{Key: "internal/driftcli/amend_integration_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
+	{Key: "internal/driftcli/anchor_integration_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
+	{Key: "internal/driftcli/capture_integration_test.go", Why: "kills the hub copies' board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
+	{Key: "internal/driftcli/check_integration_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
+	{Key: "internal/gatecli/farm_integration_linux_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
+	{Key: "internal/gatecli/farmrun_integration_linux_test.go", Why: "kills the hub copies' board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
+	{Key: "internal/gatecli/pair_integration_linux_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
 	{Key: "internal/gatecli/test_integration_test.go", Why: "reads a process's state through the kit's spawn-free ProcState probe; starts no server"},
 	{Key: "internal/machinecli/start_integration_test.go", Why: "waits for the placement child to exit through the kit's spawn-free Pids and ProcCwd probes; starts no server"},
 }
