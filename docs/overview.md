@@ -408,6 +408,7 @@ github.com/Knatte18/loomyard/
 ├── internal/configengine/        shared config resolution
 ├── internal/gitexec/             shared git operations
 ├── internal/toolfloor/           the git and tmux version floor and its version-line parser, a stdlib-only leaf
+├── internal/gocmdenv/            the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module, a stdlib-only leaf
 ├── internal/gitrepo/             typed Repo over one local git checkout: go-git for local reads, gitexec for remote-auth/mutation
 ├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, and the token's own login — no other per-operation wrappers
 ├── internal/lock/                shared file locking

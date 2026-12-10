@@ -722,6 +722,9 @@
 // Neither the process cap nor that kill then sees its processes;
 // tenter ends its PID namespace when the shell ends.
 //
+// The `go list` that expands a tier's package pattern sets `GOTOOLCHAIN=local` and appends `-mod=readonly` to GOFLAGS,
+// so the worktree's go.mod picks no other Go release and the listing rewrites neither go.mod nor go.sum.
+//
 // A tier's or the build's shell runs at a low CPU priority.
 // So do the `go build` of a prebuilt `lym` and the `go list` that expands a tier's package pattern.
 // On Unix the verb sets the nice value of each one's process group to 10 once it runs,

@@ -60,6 +60,8 @@ their mechanics are documented there per the [doc-lifecycle convention](../overv
 - `internal/dotgit` — the one `.git` parser: git dir, common dir, the repository test and the walk-up to a worktree root;
   a stdlib-only leaf
 - `internal/toolfloor` — the git and tmux version floor and its version-line parser, a stdlib-only leaf
+- `internal/gocmdenv` — the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module,
+  a stdlib-only leaf
 - `internal/standalonestate` — pure derivation from an absolute target path to a `hash8` and its per-OS state directory;
   it creates nothing on disk
 - `internal/fswatch` — the one file-change event source over fsnotify:

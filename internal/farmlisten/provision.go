@@ -57,7 +57,8 @@ func (p Provision) extraToolchains() []farmwire.Toolchain {
 // language is a farm language of languages.
 // It also returns the root of the toolchain's distribution.
 // An empty dir is the directory of this process.
-// The go-env toolchain is the one `go env GOVERSION GOROOT` names.
+// The go-env toolchain is the one `go env GOVERSION GOROOT` names under `GOTOOLCHAIN=local`:
+// the go on PATH, whatever release a go.mod in dir names.
 // The dotnet-sdk toolchain is the SDK `dotnet --version` names, which honours the global.json of dir.
 // Its root is the directory that holds the sdk directory `dotnet --list-sdks` lists.
 // The uv-python toolchain is a uv-managed CPython install below the directory `uv python dir` prints.
@@ -105,14 +106,15 @@ func ProbeContext(ctx context.Context) context.Context {
 
 // runToolchain runs the toolchain program with args in the directory dir and returns its standard output.
 // An empty dir is the directory of this process.
-func runToolchain(ctx context.Context, dir, program string, args ...string) (string, error) {
+// env is the program's environment; nil means this process's.
+func runToolchain(ctx context.Context, dir string, env []string, program string, args ...string) (string, error) {
 	logProgram := logger.Info
 	if ctx.Value(probeContextKey{}) != nil {
 		logProgram = logger.Debug
 	}
 	logProgram("farmlisten: spawn toolchain program", "program", program, "args", strings.Join(args, " "))
 	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Dir = dir
+	cmd.Dir, cmd.Env = dir, env
 	out, err := cmd.Output()
 	logProgram("farmlisten: toolchain program ended", "program", program, "err", err)
 	if err != nil {

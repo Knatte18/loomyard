@@ -68,3 +68,22 @@ func TestModuleMainPackages(t *testing.T) {
 		}
 	})
 }
+
+// Not parallel: it sets GOTOOLCHAIN to auto, so an inherited GOTOOLCHAIN=local cannot pass it.
+// It also sets GOPROXY to off, so a switch to the go.mod's release fails at once instead of reaching the network.
+func TestModuleMainPackagesRunsTheStartedGoWhateverTheToolchainLine(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Setenv("GOTOOLCHAIN", "auto")
+	t.Setenv("GOPROXY", "off")
+	moduleDir := t.TempDir()
+	writeRepoFile(t, moduleDir, "go.mod", "module example.com/m\n\ngo 1.26\n\ntoolchain go1.999.0\n")
+	writeRepoFile(t, moduleDir, "main.go", "package main\n\nfunc main() {}\n")
+
+	got, err := ModuleMainPackages(context.Background(), moduleDir)
+	if err != nil {
+		t.Fatalf("ModuleMainPackages() error = %v; want nil", err)
+	}
+	if want := []string{"."}; !slices.Equal(got, want) {
+		t.Errorf("ModuleMainPackages() = %q; want %q", got, want)
+	}
+}

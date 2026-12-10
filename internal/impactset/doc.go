@@ -30,6 +30,8 @@
 // A diff touching only Markdown files yields no module and no package.
 // The context is checked before each git read, and cancelling it kills a stalled `go list`;
 // a local git read already in flight runs to its end.
+// Every `go list` sets `GOTOOLCHAIN=local` and appends `-mod=readonly` to GOFLAGS,
+// so the module's go.mod picks no other Go release and no listing rewrites go.mod or go.sum.
 //
 // DeriveChangedTargets derives the same Targets with the set kept to the packages the diff changes.
 // No package that reaches one of them joins, and a `cmd/lym` change adds no package that builds the binary.

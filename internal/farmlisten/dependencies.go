@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/gocmdenv"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -395,7 +396,9 @@ func (s DependencySource) Archive(ctx context.Context, missing []farmwire.Depend
 }
 
 // moduleArchive returns the stream of the module cache files of missing.
+// Its go runs set `GOTOOLCHAIN=local`, so a go.mod in the worktree makes go start no other release.
 func (s DependencySource) moduleArchive(ctx context.Context, missing []farmwire.Dependency) (*DependencyArchive, error) {
+	s.Env = gocmdenv.Local(s.Env)
 	cache, err := s.run(ctx, "env", "GOMODCACHE")
 	if err != nil {
 		return nil, err

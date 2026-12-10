@@ -6,6 +6,8 @@
 // # Prebuilt lym
 //
 // PrebuildLym builds `cmd/lym` from the worktree root it is told, at low CPU priority.
+// Its go runs set `GOTOOLCHAIN=local` and append `-mod=readonly` to GOFLAGS,
+// so the worktree's go.mod picks no other Go release and no run rewrites go.mod or go.sum.
 // With a store directory it keeps the binary there under a name from its content hash.
 // Two builds of an unchanged tree then give one path, so go test keeps a re-run cached.
 // Told the VCS stamp the build carries, the store also indexes the binary by a key of the build's source.

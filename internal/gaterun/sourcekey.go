@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/Knatte18/loomyard/internal/gocmdenv"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
@@ -147,7 +148,7 @@ func hashFile(sum hash.Hash, path string) error {
 func goOutput(ctx context.Context, build LymBuild, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, build.GoBinary, args...)
 	cmd.Dir = build.Root
-	cmd.Env = build.Env
+	cmd.Env = gocmdenv.LocalReadOnly(build.Env)
 	cmd.WaitDelay = build.PipeWait
 	proc.ConfigureGroupKill(cmd, func(pid int, groupErr error) {
 		logger.Info("gate test: killed the process group of a go run keying lym's source", "pid", pid, "error", groupErr)

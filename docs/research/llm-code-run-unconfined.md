@@ -6,9 +6,12 @@ commit: c8d19684a
 by: llm-code-run-unconfined, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; path 15 is closed as far as VS Code allows: lym launches task worktrees with no trust flag and records no trust,
+  open; proposed changes 2 and 8 are made:
+  `GOTOOLCHAIN=local` and `-mod=readonly` on the gate's prebuild, source key and package expansion
+  and on `impactset`'s `go list` calls, and `GOTOOLCHAIN=local` on the farm's hub-side Go calls;
+  path 15 is closed as far as VS Code allows: lym launches task worktrees with no trust flag and records no trust,
   a test pins that, and the operator declines trust for them, since VS Code cannot force restricted mode;
-  the other paths are not yet acted on.
+  the other proposed changes are not made.
 ```
 
 The operator's question: lym itself counts as safe, and a tented LLM is not enough

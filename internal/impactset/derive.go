@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gocmdenv"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -58,7 +59,7 @@ func listPackages(ctx context.Context, worktree string) ([]pkg, error) {
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, "go", "list", "-tags", "tier0,tier1,tier2,tier3", "-f", goListFormat, "./...")
-	cmd.Dir = worktree
+	cmd.Dir, cmd.Env = worktree, gocmdenv.LocalReadOnly(nil)
 	logger.Info("impactset: spawning go list", "dir", worktree)
 	output, err := cmd.Output()
 	logger.Info("impactset: go list exited", "dir", worktree, "err", err)

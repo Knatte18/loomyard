@@ -21,6 +21,8 @@
 // The Provision names this machine's toolchain of the hub's language and the hub's packages.
 // CallerToolchain reads that toolchain.
 // Go's comes from `go env GOVERSION GOROOT`.
+// Every go run of the hub side sets `GOTOOLCHAIN=local`, so a go.mod's `go` or `toolchain` line starts no other release,
+// and the toolchain read names the go on PATH.
 // .NET's comes from `dotnet --version` and the directory `dotnet --list-sdks` names for that SDK.
 // It resolves in a directory the caller names, so a worktree's global.json decides the SDK it reports.
 // Python's is a uv-managed CPython install, below the directory `uv python dir` prints.

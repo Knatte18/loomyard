@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/gocmdenv"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -30,7 +31,7 @@ func ModuleMainPackages(ctx context.Context, moduleDir string) ([]string, error)
 		return nil, fmt.Errorf("impactset: resolve %s: %w", moduleDir, err)
 	}
 	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-f", mainPackagesFormat, "./...")
-	cmd.Dir = moduleDir
+	cmd.Dir, cmd.Env = moduleDir, gocmdenv.LocalReadOnly(nil)
 	logger.Info("impactset: spawning go list for the main packages", "dir", moduleDir)
 	output, err := cmd.Output()
 	logger.Info("impactset: go list for the main packages exited", "dir", moduleDir, "err", err)

@@ -58,7 +58,7 @@ func (nodeDistToolchain) callerToolchain(ctx context.Context, language farmwire.
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
-	version, err := runToolchain(ctx, dir, resolved, "--version")
+	version, err := runToolchain(ctx, dir, nil, resolved, "--version")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}

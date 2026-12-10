@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gocmdenv"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -46,6 +47,7 @@ type LymBuild struct {
 	// PipeWait bounds how long the build's output is still read once the build ended or was killed.
 	PipeWait time.Duration
 	// Env is the build's whole environment; nil leaves it the process's.
+	// Every go run of the build sets `GOTOOLCHAIN=local` over it and appends `-mod=readonly` to its GOFLAGS.
 	Env []string
 	// Flags are further flags of `go build`, put after `-trimpath`.
 	Flags []string
@@ -97,7 +99,7 @@ func prebuildLym(ctx context.Context, build LymBuild, spawnTier string) (bin str
 		logger.Info("gate test: killed the process group of the go build of lym", "pid", pid, "error", groupErr)
 	})
 	cmd.WaitDelay = build.PipeWait
-	cmd.Env = build.Env
+	cmd.Env = gocmdenv.LocalReadOnly(build.Env)
 	if spawnTier != "" {
 		logger.Info("gate test: spawning go build of lym", "tier", spawnTier)
 	} else {

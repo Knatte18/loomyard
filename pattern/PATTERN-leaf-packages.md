@@ -150,6 +150,12 @@ A `lymcwd` import of `gitrepo` would therefore close a cycle.
 Imports only the standard library.
 It holds the git and tmux version floor and the version-line parser, and spawns, caches and logs nothing.
 
+## `internal/gocmdenv`
+
+Imports only the standard library.
+It holds the environment pins of a go command run on a worktree's module, and spawns and logs nothing,
+so every package that runs such a command can import it.
+
 ## `internal/pauserecord`
 
 Imports only the standard library and `internal/state`, and `gofrs/flock` through it.

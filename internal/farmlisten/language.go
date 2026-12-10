@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/gocmdenv"
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
@@ -119,9 +120,10 @@ func (l hubLanguage) callerToolchain(ctx context.Context, dir string) (farmwire.
 // goEnvToolchain is the Go toolchain `go env` describes.
 type goEnvToolchain struct{}
 
-// callerToolchain implements hubToolchain: the toolchain `go env GOVERSION GOROOT` names.
+// callerToolchain implements hubToolchain: the toolchain `go env GOVERSION GOROOT` names under `GOTOOLCHAIN=local`.
+// A go.mod in dir therefore makes go neither download nor report another release.
 func (goEnvToolchain) callerToolchain(ctx context.Context, language farmwire.Language, programs []string, dir string) (farmwire.Toolchain, string, error) {
-	out, err := runToolchain(ctx, dir, programs[0], "env", "GOVERSION", "GOROOT")
+	out, err := runToolchain(ctx, dir, gocmdenv.Local(nil), programs[0], "env", "GOVERSION", "GOROOT")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -163,12 +165,12 @@ type dotnetSDKToolchain struct{}
 // callerToolchain implements hubToolchain: the SDK `dotnet --version` names in dir.
 // Its root is the directory that holds the sdk directory `dotnet --list-sdks` lists.
 func (dotnetSDKToolchain) callerToolchain(ctx context.Context, language farmwire.Language, programs []string, dir string) (farmwire.Toolchain, string, error) {
-	version, err := runToolchain(ctx, dir, programs[0], "--version")
+	version, err := runToolchain(ctx, dir, nil, programs[0], "--version")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
 	version = strings.TrimSpace(version)
-	sdks, err := runToolchain(ctx, dir, programs[0], "--list-sdks")
+	sdks, err := runToolchain(ctx, dir, nil, programs[0], "--list-sdks")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -219,11 +221,11 @@ type uvPythonToolchain struct{}
 // An interpreter outside that directory, such as a system Python, is no toolchain a farm can be sent.
 func (uvPythonToolchain) callerToolchain(ctx context.Context, language farmwire.Language, programs []string, dir string) (farmwire.Toolchain, string, error) {
 	uv := programs[1]
-	found, err := runToolchain(ctx, dir, uv, "python", "find")
+	found, err := runToolchain(ctx, dir, nil, uv, "python", "find")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
-	installs, err := runToolchain(ctx, dir, uv, "python", "dir")
+	installs, err := runToolchain(ctx, dir, nil, uv, "python", "dir")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -231,11 +233,11 @@ func (uvPythonToolchain) callerToolchain(ctx context.Context, language farmwire.
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
-	pythonVersion, err := runToolchain(ctx, dir, interpreter, "--version")
+	pythonVersion, err := runToolchain(ctx, dir, nil, interpreter, "--version")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
-	uvVersion, err := runToolchain(ctx, dir, uv, "--version")
+	uvVersion, err := runToolchain(ctx, dir, nil, uv, "--version")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
