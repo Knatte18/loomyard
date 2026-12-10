@@ -4,9 +4,11 @@
 date: 2026-12-10
 commit: 549548d92
 by: test-speed-deep-analysis, darn writer on claude-fable-5-2
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  `internal/gatecli`'s four farm-rig tests run at landing only,
+  and its detached-run join waits a cap computed from the lease (rank 1, and rank 4 in part, `ts-gatecli-task-gate`);
+  the rest of rank 4 and the other ranked redesigns are open.
 ```
 
 Where the test time of `internal/gatecli`, `internal/loomcli` and `cmd/lym` goes, why the earlier cuts gained little,

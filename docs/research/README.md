@@ -470,7 +470,7 @@ and leaves the rest of the report as it was.
 - [loomcli-tier1-remeasure-2026-12-07](speed/loomcli-tier1-remeasure-2026-12-07/report.md) — `internal/loomcli`'s tier1 before and after its waits were cut and its longest flows split, interleaved under the load the machine had: package time, summed test time and the slowest tests.
   Outcome: open; nothing has yet cut the fixture work of `internal/loomcli`'s tier1 flows.
 - [test-speed-deep-analysis-2026-12-10](speed/test-speed-deep-analysis-2026-12-10/report.md) — where the test time of `internal/gatecli`, `internal/loomcli` and `cmd/lym` goes as a task's gate runs them, why the earlier cuts gained little, and the redesigns ranked by time saved per task gate.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: `internal/gatecli`'s four farm-rig tests run at landing only, and its detached-run join waits a cap computed from the lease (rank 1, and rank 4 in part, `ts-gatecli-task-gate`); the rest of rank 4 and the other ranked redesigns are open.
 
 ## survey — ideas from outside projects
 

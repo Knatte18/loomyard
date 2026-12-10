@@ -260,7 +260,9 @@ func TestRunBuild(t *testing.T) {
 		t.Skip("the build command is a POSIX shell command")
 	}
 
-	const unit = 200 * time.Millisecond
+	// A row that must time out takes a unit it outlives at once;
+	// every other row takes one no loaded machine reaches.
+	const timeoutUnit, unit = 200 * time.Millisecond, time.Minute
 	// countRun appends a line to the file runs in the build's dir, so the test counts the build's runs.
 	const countRun = "echo run >> runs; "
 	abort := 128 + int(syscall.SIGABRT)
@@ -289,6 +291,10 @@ func TestRunBuild(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			unit := unit
+			if tt.wantTimedOut {
+				unit = timeoutUnit
+			}
 			dir := t.TempDir()
 			var stderr bytes.Buffer
 			e := &execution{

@@ -62,8 +62,6 @@ var pollEnv = []string{
 const (
 	// shortCap is the cap of a call whose run is held, so the call answers that its run goes on.
 	shortCap = "200ms"
-	// joinCap is the cap of a call that joins a run and outlasts the first call's deadline plus its grace.
-	joinCap = "4s"
 	// leaseCap is the cap of a call whose run a passed lease abandons.
 	leaseCap = "300ms"
 	// longCap is the cap of a call that waits for its run to end; no run of a flow outlasts it.
@@ -80,6 +78,10 @@ const (
 	// keptGrace is the grace of a call whose run must outlive the whole flow.
 	keptGrace = "10m"
 )
+
+// joinMargin is how long a joining call outlasts the lease of the call that started the run:
+// several of the runner's lease reads, so a runner the join did not renew would have ended by the time the call ends.
+const joinMargin = 10 * testLeaseReadPeriod
 
 // graceEnv is the entry that sets the grace of a call's front.
 func graceEnv(grace string) string {
@@ -506,8 +508,13 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		if len(holders) != 1 || holders[0].Marker != "LYM_GATE_TEST_PID="+strconv.Itoa(holders[0].PID) {
 			t.Errorf("Holders() = %+v; want the one tier holder, marked with its own pid", holders)
 		}
-		first, _ := readRunFile[leaseRecord](run.path(leaseFile))
-		requireGoing(t, rig.call(joinCap, []string{graceEnv(keptGrace)}, "./pkg"), "running tier0")
+		first, ok := readRunFile[leaseRecord](run.path(leaseFile))
+		if !ok {
+			t.Fatal("the run holds no lease after the first call")
+		}
+		// The joining call's cap ends past the first call's lease, so the run outlives that lease only through the join.
+		joinCap := (time.Until(first.Deadline) + joinMargin).Round(time.Millisecond)
+		requireGoing(t, rig.call(joinCap.String(), []string{graceEnv(keptGrace)}, "./pkg"), "running tier0")
 		if joined := rig.currentRun("./pkg"); joined.dir != run.dir {
 			t.Fatalf("second call ran %s; want it to join %s", joined.dir, run.dir)
 		}

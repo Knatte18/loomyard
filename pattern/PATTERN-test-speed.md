@@ -160,7 +160,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   so such a violation can reach the parent.
   What the hub lists as non-production in `darn.tree_scope` bounds that.
 
-## Slow whole-repository checks carry `//lym:only`
+## Slow checks carry `//lym:only`
 
 - A test carrying `//lym:only <key>...` runs only in a `--gate` call whose key the marker names.
   Every other key's call skips it in its listed runs and leaves it out of its guard step.
@@ -171,6 +171,10 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   It runs once at landing over the whole tree or, at a landing `--diff` or `--tier0-base` narrows, through the guard step,
   which runs a watched one only on a change it watches.
   Naming both landing keys lets Finalize carry Parent-Align's pass over an unchanged tree.
+- A test of `internal/gatecli` that runs over a live farm rig names `parent-align finalize` too.
+  Each rig holds a large share of the package's bound on heavy process trees,
+  so in a task gate the light tests would queue behind the rigs.
+  A break of the farm path still stops at landing, and the light farm tests stay at the task gates.
 - A landing guard whose rule holds file by file can also run as a gate key's lint step over the files a change touches.
   The step runs in-process and builds no test binary, so the `card` key catches a card's own break before its commit;
   the landing guard stays the backstop over the whole tree.
