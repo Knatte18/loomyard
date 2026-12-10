@@ -32,7 +32,7 @@
 // An entry aimed at `claude-settings` holds one JSON object and names no text target beside it.
 // An entry aimed at `board-policy-skill` adds a hub rule to the `board-policy` skill, after lym's own policy.
 // On the repository's store or the overrides, both take the Bolt write lock and load the file.
-// They apply the change, save it, render `HEDDLE.md` and `ORCH.md` and release the lock.
+// They apply the change, save it, render `HEDDLE.md` and the files it indexes and release the lock.
 // They then render every file target into every live worktree of the hub: the prime, beams and task pairs.
 // So an agent in a running worktree takes the change at its next compaction instead of waiting for a hand render.
 // A worktree git marks prunable, or one still being made in a worktree staging directory, is skipped.

@@ -56,8 +56,12 @@ const (
 	// agentsFileTarget is the shared file target for an instruction every agent family reads.
 	// It renders into the files of claudeFileTarget and codexFileTarget.
 	agentsFileTarget = "agents-file"
+	// claudePromptTarget is the prompt target whose passages reach every Claude session.
+	claudePromptTarget = "claude-prompt"
+	// codexPromptTarget is the prompt target whose passages reach every Codex session.
+	codexPromptTarget = "codex-prompt"
 	// agentsPromptTarget is the shared prompt target for a passage every Claude and Codex session's prompt carries.
-	// It renders into the passages of the claude-prompt and codex-prompt targets.
+	// It renders into the passages of claudePromptTarget and codexPromptTarget.
 	agentsPromptTarget = "agents-prompt"
 	// claudeSettingsTarget is the JSON-object file target merged into ClaudeSettingsFile.
 	claudeSettingsTarget = "claude-settings"
@@ -98,10 +102,10 @@ var targetTable = []Target{
 	{Name: agentsFileTarget, Delivery: DeliveryFile, RendersInto: []string{claudeFileTarget, codexFileTarget}},
 	{Name: claudeSettingsTarget, Delivery: DeliveryFile, File: ClaudeSettingsFile, JSONObject: true},
 	{Name: boardPolicySkillTarget, Delivery: DeliveryFile, File: BoardPolicySkillFile, Skill: agentconfig.BoardPolicySkill, SkillDescription: boardPolicySkillDescription},
-	{Name: "claude-prompt", Delivery: DeliveryPrompt, Engine: claudeEngine},
-	{Name: "codex-prompt", Delivery: DeliveryPrompt, Engine: codexEngine},
+	{Name: claudePromptTarget, Delivery: DeliveryPrompt, Engine: claudeEngine},
+	{Name: codexPromptTarget, Delivery: DeliveryPrompt, Engine: codexEngine},
 	{Name: OrchPromptTarget, Delivery: DeliveryPrompt, Role: agentname.RoleOrch},
-	{Name: agentsPromptTarget, Delivery: DeliveryPrompt, RendersInto: []string{"claude-prompt", "codex-prompt"}},
+	{Name: agentsPromptTarget, Delivery: DeliveryPrompt, RendersInto: []string{claudePromptTarget, codexPromptTarget}},
 }
 
 // LookupTarget returns the target named name, and false when the table holds none.

@@ -58,7 +58,7 @@ func storeTexts(t *testing.T, dir string) map[string]string {
 	return texts
 }
 
-// originStoreCommit commits a store of texts and the overview rendered from it on origin's board branch.
+// originStoreCommit commits a store of texts and the Bolt files rendered from it on origin's board branch.
 // It works from a clone of its own, as a heddle write on another machine does.
 // It returns the new tip.
 func originStoreCommit(t *testing.T, hub *hubforge.Hub, texts map[string]string) string {
@@ -69,8 +69,10 @@ func originStoreCommit(t *testing.T, hub *hubforge.Hub, texts map[string]string)
 	if err := heddleengine.Save(clone, storeOf(texts)); err != nil {
 		t.Fatalf("save heddle.json: %v", err)
 	}
-	if _, err := heddleengine.RenderOverview(clone); err != nil {
-		t.Fatalf("render %s: %v", heddleengine.OverviewFileName, err)
+	for _, file := range heddleengine.BoltFiles() {
+		if _, err := file.Render(clone); err != nil {
+			t.Fatalf("render %s: %v", file.Name, err)
+		}
 	}
 	gitkit.Git(t, clone, "add", "--all")
 	gitkit.Git(t, clone, "commit", "--message", "heddle write on origin")

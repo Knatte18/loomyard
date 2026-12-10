@@ -15,7 +15,7 @@ Heddle's instruction text is stored once per layer and rendered from those store
   `glossary.md` beside it is the one copy of the full glossary, which `lym heddle glossary` prints on demand.
 - The operator layer is `heddle.json` in the per-user lym config directory, outside every repository.
   Every hub on the machine reads it, and it renders after the shipped layer and before the repository layer.
-  The `lym heddle` verbs alone write it, under a lock beside it; `HEDDLE.md` leaves it out and no sync commits it.
+  The `lym heddle` verbs alone write it, under a lock beside it; the files `heddleengine.BoltFiles` lists leave it out and no sync commits it.
 - The repository layer is `heddle.json` at the Bolt checkout's root.
 - An entry of any layer may carry a condition: it renders only where the repository tracks a file matching a glob.
   A render, a show and a session's passages check it at the worktree's anchor, through fabric's tracked-file query.
@@ -44,12 +44,15 @@ Heddle's instruction text is stored once per layer and rendered from those store
 - A skill target renders a project skill's `SKILL.md` under the anchor's `.claude/skills`, its frontmatter first.
   The `board-policy` skill is one: lym's board policy is its shipped entry, and a hub adds or tunes board rules there,
   never in a plugin skill, which changes only with a release and holds for every hub.
-- `HEDDLE.md` at the Bolt checkout's root shows every entry the shipped and repository layers hold.
-  Only `heddleengine.RenderOverview` writes it: the `lym heddle` write path after each save, heddle's Bolt replayer after each replay,
+- Heddle shows its shipped and repository layers in files at the Bolt checkout's root, one per thing a reader looks for.
+  `heddleengine.BoltFiles` lists them, and only their render functions write them:
+  the `lym heddle` write path after each save, heddle's Bolt replayer after each replay,
   and the hub config reconcile's board write once per lym build.
-- `ORCH.md` beside it shows what an orch session reads at its launch: the `orch-prompt` entries, the orch role and its side files.
-  Only `heddleengine.RenderOrchPrompt` writes it, at the same three points;
-  the role reaches it through the reader the `lym` program installs, since `heddleengine` does not import the orch module.
+  A new file is a new row of that list, which every writer renders and the replayer claims.
+- `HEDDLE.md` indexes the others, listing each entry that feeds each file by order, source and slug.
+  Each other file shows what one kind of target receives, such as `AGENT-FILES.md` for the agent instruction files.
+- `ORCH.md` shows what an orch session reads at its launch: the `orch-prompt` entries, the orch role and its side files.
+  The role reaches it through the reader the `lym` program installs, since `heddleengine` does not import the orch module.
 
 ## Lym instructions in code
 

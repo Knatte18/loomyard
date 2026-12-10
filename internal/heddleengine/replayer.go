@@ -1,5 +1,5 @@
 // replayer.go holds heddle's Bolt replayer: the by-entry merge of a local heddle.json commit onto origin's store.
-// It then renders the overview and the orch prompt file afresh.
+// It then renders every file heddle shows at the Bolt checkout's root afresh.
 
 package heddleengine
 
@@ -14,7 +14,7 @@ import (
 )
 
 // Replayer is heddle's Bolt replayer, named heddle.
-// It holds no state, claims the store file, the overview and the orch prompt file, and is no run ledger.
+// It holds no state, claims the store file and every file BoltFiles lists, and is no run ledger.
 type Replayer struct{}
 
 var _ fabricengine.BoltReplayer = Replayer{}
@@ -22,10 +22,10 @@ var _ fabricengine.BoltReplayer = Replayer{}
 // Name returns the replayer's registry name.
 func (Replayer) Name() string { return "heddle" }
 
-// Claims reports whether path, a Bolt-root-relative slash path, is the store file, the overview or the orch prompt file.
+// Claims reports whether path, a Bolt-root-relative slash path, is the store file or a file BoltFiles lists.
 // The lym override file is left unclaimed, since its entries carry no order or targets for the by-entry merge.
 func (Replayer) Claims(path string) bool {
-	return path == FileName || path == OverviewFileName || path == OrchPromptFileName
+	return path == FileName || slices.ContainsFunc(BoltFiles(), func(file BoltFile) bool { return file.Name == path })
 }
 
 // entryFields is the merge's table over Entry, keyed by slug.
@@ -62,8 +62,8 @@ type replayRun struct {
 // A change to an entry origin no longer holds is reported lost.
 // An entry that fails ValidateEntry is reported refused and the rest of the commit still lands.
 // It saves through Save, so every unknown key stays as origin holds it, and writes no store when no change survived.
-// It then renders the overview and the orch prompt file from what origin now holds.
-// So the commit's own copies never land, and a replay that changed none of the three files is empty.
+// It then renders every file BoltFiles lists from what origin now holds.
+// So the commit's own copies never land, and a replay that changed neither the store nor any of those files is empty.
 // It takes no lock, since its caller holds the Bolt write and push locks.
 func (Replayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
 	var baseBytes, parentBytes, commitBytes []byte
@@ -109,15 +109,15 @@ func (Replayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult
 			return fabriclayout.ReplayResult{}, fmt.Errorf("save %s: %w", FileName, err)
 		}
 	}
-	rendered, err := RenderOverview(req.Dir)
-	if err != nil {
-		return fabriclayout.ReplayResult{}, fmt.Errorf("render %s: %w", OverviewFileName, err)
+	rendered := false
+	for _, file := range BoltFiles() {
+		changed, err := file.Render(req.Dir)
+		if err != nil {
+			return fabriclayout.ReplayResult{}, fmt.Errorf("render %s: %w", file.Name, err)
+		}
+		rendered = rendered || changed
 	}
-	orchRendered, err := RenderOrchPrompt(req.Dir)
-	if err != nil {
-		return fabriclayout.ReplayResult{}, fmt.Errorf("render %s: %w", OrchPromptFileName, err)
-	}
-	run.result.Empty = !run.applied && !rendered && !orchRendered
+	run.result.Empty = !run.applied && !rendered
 	return run.result, nil
 }
 

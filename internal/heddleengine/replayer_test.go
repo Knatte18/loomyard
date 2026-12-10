@@ -40,15 +40,13 @@ func replayEntry(slug, text string, order int) Entry {
 	return entryFor(slug, text, order, "claude-file")
 }
 
-// seedOrigin saves origin and its overview into a fresh directory.
-// A replay that changes neither then finds the overview standing.
+// seedOrigin saves origin and the Bolt files rendered from it into a fresh directory.
+// A replay that changes neither then finds those files standing.
 func seedOrigin(t *testing.T, origin Store) string {
 	t.Helper()
 	dir := t.TempDir()
 	saveStore(t, dir, origin)
-	if _, err := RenderOverview(dir); err != nil {
-		t.Fatalf("RenderOverview() = %v", err)
-	}
+	renderBoltFiles(t, dir, true)
 	return dir
 }
 
@@ -76,10 +74,14 @@ func TestReplayer(t *testing.T) {
 	t.Run("NameAndClaims", func(t *testing.T) {
 		t.Parallel()
 		r := Replayer{}
-		if r.Name() != "heddle" || !r.Claims("heddle.json") || !r.Claims("HEDDLE.md") || !r.Claims(OrchPromptFileName) ||
-			r.Claims("board.json") || r.Claims("sub/heddle.json") || r.Claims("sub/HEDDLE.md") || r.Claims("sub/"+OrchPromptFileName) ||
-			r.Claims(OverrideFileName) {
-			t.Error("Replayer must be named heddle and claim exactly heddle.json, HEDDLE.md and ORCH.md at the root, leaving the override file unclaimed")
+		if r.Name() != "heddle" || !r.Claims("heddle.json") ||
+			r.Claims("board.json") || r.Claims("sub/heddle.json") || r.Claims(OverrideFileName) {
+			t.Error("Replayer must be named heddle and claim heddle.json at the root, leaving the override file unclaimed")
+		}
+		for _, name := range []string{"HEDDLE.md", "AGENT-FILES.md", "SESSION-PROMPTS.md", "ORCH.md", "BOARD-POLICY.md", "CLAUDE-SETTINGS.md"} {
+			if !r.Claims(name) || r.Claims("sub/"+name) {
+				t.Errorf("Replayer claims %s = %v and sub/%s = %v; want it to claim the file at the root alone", name, r.Claims(name), name, r.Claims("sub/"+name))
+			}
 		}
 		if _, isLedger := any(r).(fabricengine.RunLedger); isLedger {
 			t.Error("Replayer is a run ledger")
@@ -188,7 +190,7 @@ func TestReplayer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(data), "| `c` |") {
+		if !strings.Contains(string(data), "| **repo** | `c` |") {
 			t.Errorf("%s = %q; want it to name the entry the commit added", OverviewFileName, data)
 		}
 	})

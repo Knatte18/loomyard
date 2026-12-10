@@ -49,13 +49,18 @@
 // The shipped `lym-board-policy` entry, embedded from board-policy.md, holds lym's board policy.
 // A repository entry aimed at the target adds a rule of the hub's own.
 //
-// RenderOverview writes HEDDLE.md at the Bolt checkout's root, beside heddle.json.
-// It shows each entry once: an entry that reaches several files or prompts has one row and one section naming them all.
-// It leaves the operator layer out, since the file is shared and that layer is one machine's.
-// It holds no state of its own: every `lym heddle` write, Bolt replay and hub config reconcile renders it afresh.
-// RenderOrchPrompt writes ORCH.md beside it at the same three points:
-// what an orch session reads at its launch, the `orch-prompt` entries, then the orch role and a table of its side files.
-// The role ships with the orch module, so the program installs its reader through InstallOrchRoleReader;
+// Heddle renders files at the Bolt checkout's root, beside heddle.json, one per thing a reader looks for;
+// BoltFiles lists them.
+// AGENT-FILES.md shows what a worktree's CLAUDE.local.md and AGENTS.override.md receive.
+// SESSION-PROMPTS.md shows what every Claude and Codex session's prompt carries.
+// BOARD-POLICY.md shows the board-policy skill as a worktree receives it, and CLAUDE-SETTINGS.md the Claude settings.
+// ORCH.md shows what an orch session reads at its launch:
+// the `orch-prompt` entries, then the orch role and its side files.
+// HEDDLE.md indexes them: a section per file, listing each entry that feeds it by order, source and slug.
+// The files leave the operator layer out, since they are shared and that layer is one machine's.
+// They hold no state of their own:
+// every `lym heddle` write, Bolt replay and hub config reconcile renders them all afresh.
+// The orch role ships with the orch module, so the program installs its reader through InstallOrchRoleReader;
 // with none installed ORCH.md is not written.
 //
 // A prompt target is read as passages appended to a session's system prompt, the shipped ones first.

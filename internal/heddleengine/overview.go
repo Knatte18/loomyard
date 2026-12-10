@@ -1,5 +1,5 @@
-// overview.go renders HEDDLE.md at the Bolt checkout's root for a reader.
-// It shows every entry heddle holds once, under the places it lands in.
+// overview.go renders HEDDLE.md at the Bolt checkout's root for a reader: an index of the files heddle renders beside it.
+// It also holds the rendering of entries by the places they land in, which those files share.
 
 package heddleengine
 
@@ -19,12 +19,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
-// OverviewFileName is the file at the Bolt checkout's root that shows every entry heddle holds.
+// OverviewFileName is the file at the Bolt checkout's root that indexes the files heddle renders beside it.
 const OverviewFileName = "HEDDLE.md"
 
 // overviewIntro opens the overview under its title and names the sources the overview labels entries with.
-const overviewIntro = "What heddle delivers to every worktree and session in this hub.\n" +
-	"lym rewrites this file whole at every heddle write; change an entry with `lym heddle set`, never this file.\n" +
+const overviewIntro = "What heddle delivers to every worktree and session in this hub, and the file beside this one that shows each part.\n" +
+	"lym rewrites these files whole at every heddle write; change an entry with `lym heddle set`, never a file.\n" +
+	"Each section names one file and lists the entries that feed it in render order, each with its order within its source.\n" +
 	"Two targets are shared: `agents-file` lands in both agent files, and `agents-prompt` in the prompt of every Claude and Codex session.\n" +
 	"\n" +
 	"Sources:\n" +
@@ -74,20 +75,29 @@ func (place overviewPlace) object() bool {
 
 // RenderOverview rewrites OverviewFileName in the Bolt checkout boltDir from what heddle holds there now.
 // It reports whether the file changed.
-// It shows the shipped entries with any override in force.
-// It also shows the entries derived from the hub's agents.yaml and heddle.json's entries.
-// The derived entries come from the agents.yaml in the Bolt checkout alone, so a machine-layer agents.yaml is not read.
+// It lists the shipped entries with any override in force.
+// It also lists the entries derived from the hub's agents.yaml and heddle.json's entries.
 // When agents.yaml does not load, the overview says the effort defaults are left out and why.
-// It leaves the operator layer out, since the file is shared through the Bolt checkout and that layer is one machine's.
-// It shows each entry whatever its condition, marked with the condition's glob.
+// It lists each entry whatever its condition, marked with the condition's glob.
 // It takes no lock; the caller holds the Bolt write lock.
 func RenderOverview(boltDir string) (bool, error) {
-	layers, err := ReadLayers(boltDir, "")
+	layers, err := readBoltLayers(boltDir)
 	if err != nil {
 		return false, err
 	}
-	layers.addDerived(configengine.Dirs{Board: boltDir})
 	return writeChanged(boltDir, OverviewFileName, overviewText(layers))
+}
+
+// readBoltLayers reads heddle's layers in the Bolt checkout boltDir for a file rendered there for a reader.
+// It reads no operator layer, since such a file is shared through the Bolt checkout and that layer is one machine's.
+// The derived entries come from the agents.yaml in the Bolt checkout alone, so a machine-layer agents.yaml is not read.
+func readBoltLayers(boltDir string) (Layers, error) {
+	layers, err := ReadLayers(boltDir, "")
+	if err != nil {
+		return Layers{}, err
+	}
+	layers.addDerived(configengine.Dirs{Board: boltDir})
+	return layers, nil
 }
 
 // writeChanged writes text to the file name in dir unless the file already holds it, and reports whether it wrote.
@@ -106,57 +116,63 @@ func writeChanged(dir, name, text string) (bool, error) {
 	return true, nil
 }
 
-// overviewText renders the overview of layers.
-// A table of every entry by the places it lands in comes first, then a section per place set in table order.
-// Each entry shows once, in one row and one section, however many files or prompts it reaches.
-// A text or prompt place shows its entries by source group;
-// a JSON-object place shows the object its entries fold to, each key marked with the entries that set it.
-// A place no entry reaches is left out, and the layers' warnings show as notes under the intro.
+// overviewText renders the overview of layers: a section per file of targetViews, in their order.
+// Each section says what its file shows and lists, in render order, every entry that reaches a target the file shows.
+// A row names the entry's order, source and slug, where it lands among the file's targets, and what it does.
+// An entry that reaches the targets of several files has a row in each of their sections.
+// The layers' warnings show as notes under the intro.
 func overviewText(layers Layers) string {
 	var out strings.Builder
 	out.WriteString("# Heddle\n\n" + overviewIntro)
-	for _, warning := range []string{layers.OverrideWarning, layers.DerivedWarning} {
-		if warning != "" {
-			fmt.Fprintf(&out, "\nNote: %s\n", warning)
+	out.WriteString(warningNotes(layers.OverrideWarning, layers.DerivedWarning))
+	entries := layers.Ordered()
+	for _, view := range targetViews {
+		fmt.Fprintf(&out, "\n## `%s`\n\n%s\n", view.name, view.about)
+		var rows strings.Builder
+		for _, entry := range entries {
+			targets := tableTargets(reachedTableRows(entry.Targets, view.targets))
+			if len(targets) == 0 {
+				continue
+			}
+			object := overviewPlace{targets: targets}.object()
+			fmt.Fprintf(&rows, "| %d | %s | `%s` | %s | %s |\n", entry.Order, entrySource(entry), entry.Slug, placeTitle(targets),
+				tableCell(entrySummary(object, entry)+conditionNote(entry)))
 		}
-	}
-	places := overviewPlaces(layers.Ordered())
-	out.WriteString("\n## At a glance\n\n| Lands in | Source | Entry | What it does |\n|---|---|---|---|\n")
-	for _, place := range places {
-		for _, entry := range place.entries {
-			fmt.Fprintf(&out, "| %s | %s | `%s` | %s |\n", placeTitle(place.targets), entrySource(entry), entry.Slug, tableCell(entrySummary(place.object(), entry)+conditionNote(entry)))
-		}
-	}
-	for _, place := range places {
-		fmt.Fprintf(&out, "\n## %s\n\n%s\n", placeTitle(place.targets), placeReach(place.targets, place.object()))
-		if place.object() {
-			out.WriteString(objectPlaceText(place))
+		if rows.Len() == 0 {
+			out.WriteString("\nNo entry reaches it.\n")
 			continue
 		}
-		out.WriteString(textPlaceText(place))
+		out.WriteString("\n| Order | Source | Entry | Lands in | What it does |\n|---|---|---|---|---|\n" + rows.String())
 	}
 	return out.String()
 }
 
-// overviewPlaces groups entries by the set of file and prompt targets each reaches.
+// warningNotes renders each warning that is not empty as a note, each after a blank line.
+func warningNotes(warnings ...string) string {
+	var out strings.Builder
+	for _, warning := range warnings {
+		if warning != "" {
+			fmt.Fprintf(&out, "\nNote: %s\n", warning)
+		}
+	}
+	return out.String()
+}
+
+// overviewPlaces groups entries by the set of the targets named in shown that each reaches.
 // A shared target counts as the targets it renders into.
 // The groups come in table order of their targets, a group whose targets begin another's sorting first,
 // so a file's own entries come just before the entries it shares with a later file.
-// An entry that reaches no such target is left out.
-func overviewPlaces(entries []LayeredEntry) []overviewPlace {
+// An entry that reaches none of those targets is left out.
+func overviewPlaces(entries []LayeredEntry, shown []string) []overviewPlace {
 	var places []overviewPlace
 	for _, entry := range entries {
-		rows := reachedTableRows(entry.Targets)
+		rows := reachedTableRows(entry.Targets, shown)
 		if len(rows) == 0 {
 			continue
 		}
 		index := slices.IndexFunc(places, func(place overviewPlace) bool { return slices.Equal(place.tableRows, rows) })
 		if index < 0 {
-			place := overviewPlace{tableRows: rows}
-			for _, row := range rows {
-				place.targets = append(place.targets, targetTable[row])
-			}
-			places = append(places, place)
+			places = append(places, overviewPlace{tableRows: rows, targets: tableTargets(rows)})
 			index = len(places) - 1
 		}
 		places[index].entries = append(places[index].entries, entry)
@@ -166,15 +182,25 @@ func overviewPlaces(entries []LayeredEntry) []overviewPlace {
 }
 
 // reachedTableRows returns the target table's rows, in order, that an entry aimed at targets renders into.
+// It returns only the rows of the targets named in shown.
 // A shared target's row is never among them: its entries reach the rows it renders into.
-func reachedTableRows(targets []string) []int {
+func reachedTableRows(targets, shown []string) []int {
 	var rows []int
 	for row, target := range targetTable {
-		if len(target.RendersInto) == 0 && reachesFileTarget(target.Name, targets) {
+		if len(target.RendersInto) == 0 && slices.Contains(shown, target.Name) && reachesFileTarget(target.Name, targets) {
 			rows = append(rows, row)
 		}
 	}
 	return rows
+}
+
+// tableTargets returns the targets of the target table's rows, in the rows' order.
+func tableTargets(rows []int) []Target {
+	targets := make([]Target, 0, len(rows))
+	for _, row := range rows {
+		targets = append(targets, targetTable[row])
+	}
+	return targets
 }
 
 // placeTitle names where entries aimed at targets land: their files, then the sessions whose system prompt they reach.

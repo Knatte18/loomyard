@@ -249,13 +249,19 @@ func TestHeddleCLI(t *testing.T) {
 		requireOK(t, runVerb(c, cwd, "", "set", "rules", "--text-file", textFile, "--order", "20", "--targets", "claude-file"))
 		requireOK(t, runVerb(c, cwd, "text from stdin", "set", "intro", "--text-file", "-", "--order", "10", "--targets", "claude-prompt,claude-file"))
 
-		overview, err := os.ReadFile(filepath.Join(fabriclayout.BoltDir(h.Path), heddleengine.OverviewFileName))
-		if err != nil {
-			t.Fatalf("read %s: %v; want a set to render it beside heddle.json", heddleengine.OverviewFileName, err)
-		}
-		for _, want := range []string{"| `rules` |", "| `intro` |", "rules from a file"} {
-			if !strings.Contains(string(overview), want) {
-				t.Errorf("%s after two sets lacks %q", heddleengine.OverviewFileName, want)
+		for name, wants := range map[string][]string{
+			heddleengine.OverviewFileName:       {"| `rules` |", "| `intro` |"},
+			heddleengine.AgentFilesFileName:     {"rules from a file", "text from stdin"},
+			heddleengine.SessionPromptsFileName: {"text from stdin"},
+		} {
+			text, err := os.ReadFile(filepath.Join(fabriclayout.BoltDir(h.Path), name))
+			if err != nil {
+				t.Fatalf("read %s: %v; want a set to render it beside heddle.json", name, err)
+			}
+			for _, want := range wants {
+				if !strings.Contains(string(text), want) {
+					t.Errorf("%s after two sets lacks %q", name, want)
+				}
 			}
 		}
 
@@ -625,8 +631,9 @@ func TestHeddleCLI(t *testing.T) {
 		if head := git(t, boltDir, "rev-parse", "HEAD"); head != headBefore {
 			t.Errorf("Bolt HEAD = %s; want %s, no foreground commit", head, headBefore)
 		}
-		// The save renders the committed overview beside the store and leaves it for the board sync to commit.
-		wantBoltStatus := boltStatusBefore + " M " + heddleengine.OverviewFileName + "\n"
+		// The save renders the committed overview and agent files file beside the store.
+		// It leaves them for the board sync to commit.
+		wantBoltStatus := boltStatusBefore + " M " + heddleengine.AgentFilesFileName + "\n M " + heddleengine.OverviewFileName + "\n"
 		if status := git(t, boltDir, "status", "--porcelain", "--untracked-files=no"); status != wantBoltStatus {
 			t.Errorf("Bolt tracked status = %q; want %q", status, wantBoltStatus)
 		}

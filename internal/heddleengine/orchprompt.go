@@ -21,7 +21,7 @@ const orchPromptIntro = "What an orch session of this hub reads at its launch, i
 	"- **Orch role** — the procedure the session's first message sends it to read. It ships with lym: change it through a task on lym.\n" +
 	"- **Side files** — the files beside the role, each read on the event the role names. They ship with the role.\n" +
 	"\n" +
-	"The system prompt also carries the entries `" + OverviewFileName + "` shows for every session of the orch's engine, and lym's own launch text.\n" +
+	"The system prompt also carries the entries `" + SessionPromptsFileName + "` shows for every session of the orch's engine, and lym's own launch text.\n" +
 	"Each operator's own entries, kept outside every repository, are left out here; `lym heddle list` shows them.\n" +
 	"The role points to every request mail's side file here; one orch's own copy points to one only while that mail can reach it.\n"
 
@@ -87,9 +87,7 @@ func renderOrchPrompt(boltDir string, role OrchRole) (bool, error) {
 func orchPromptText(layers Layers, role OrchRole) string {
 	var out strings.Builder
 	out.WriteString("# Orch prompt\n\n" + orchPromptIntro)
-	if layers.OverrideWarning != "" {
-		fmt.Fprintf(&out, "\nNote: %s\n", layers.OverrideWarning)
-	}
+	out.WriteString(warningNotes(layers.OverrideWarning))
 	out.WriteString("\n## System prompt\n\nThe heddle entries aimed at `" + OrchPromptTarget + "`, in the order they are appended.\n")
 	for _, entry := range layers.Ordered() {
 		if !reachesFileTarget(OrchPromptTarget, entry.Targets) {

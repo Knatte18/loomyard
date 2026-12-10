@@ -909,8 +909,10 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	if !slices.Contains(gitkit.LsFiles(t, board), heddleengine.OverviewFileName) {
 		t.Errorf("the board does not track %s after the walks", heddleengine.OverviewFileName)
 	}
-	if changed, err := heddleengine.RenderOverview(board); err != nil || changed {
-		t.Errorf("RenderOverview after the walks = (%v, %v); want (false, nil), the walk having rendered what heddle holds", changed, err)
+	for _, file := range heddleengine.BoltFiles() {
+		if changed, err := file.Render(board); err != nil || changed {
+			t.Errorf("render %s after the walks = (%v, %v); want (false, nil), the walk having rendered what heddle holds", file.Name, changed, err)
+		}
 	}
 	assertConfigDirClean(t, board)
 	assertStamped(t, geom, true, "after the carry")
