@@ -27,6 +27,8 @@ outcome: >-
   a traced tier1 call started 15,587 git processes, down from the 16,063 measured at `314b09edf`,
   whose Go code the change's base shares.
   The four flows read 2.4 to 4.6 s and the local landing flow 5.2 s in one tier1 call of 10.6 s at a load of 8.5 on 12 cores.
+  `internal/gatecli`'s task-gate tier1 then read 10.9 and 10.7 s at a load of 10 to 12, under its 20 s target
+  ([gatecli-task-gate-remeasure-2026-12-10](../gatecli-task-gate-remeasure-2026-12-10.md)).
   The rest of rank 4 and rank 6 are open.
 ```
 
