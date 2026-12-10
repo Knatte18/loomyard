@@ -253,6 +253,7 @@ func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 // An unreachable origin is ErrOwnerOriginUnreachable wrapped with the push's error,
 // and any other failed push is returned wrapped with its way forward.
 // For a claim, a push rejected over a moved ref also wraps ErrClaimPushRefused.
+// A push that leaves the board level with origin removes the board's entry from the hub's push ledger.
 func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
 	for attempt := 1; ; attempt++ {
 		if err := bolt.PushRecorded(opts, rec); err != nil {
@@ -264,6 +265,9 @@ func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine
 		AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 		if err != nil {
 			return fmt.Errorf("board: read whether the owner commit was pushed: %w", err)
+		}
+		if !ahead {
+			SettleOwedPush(boardDir)
 		}
 		retry, startPusher, err := afterOwnerPush(attempt, ahead, claim)
 		if startPusher {

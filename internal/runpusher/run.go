@@ -523,7 +523,7 @@ func awaitDue(ctx context.Context, t Target, deps Deps) (time.Time, error) {
 		if err != nil {
 			return time.Time{}, err
 		}
-		due, marks := nextDue(entry, milestone, deps)
+		due, marks := nextDue(entry, milestone, now, deps)
 		if now.Before(due) {
 			if err := deps.Wait(ctx, due.Sub(now), nil); err != nil {
 				return time.Time{}, err
@@ -539,14 +539,15 @@ func awaitDue(ctx context.Context, t Target, deps Deps) (time.Time, error) {
 	}
 }
 
-// nextDue returns when the entry's next attempt falls due, and whether that attempt marks a milestone of the hub.
+// nextDue returns when the entry's next attempt falls due as read at now, and whether it marks a milestone of the hub.
+// An attempt due at once falls due at now itself, never at a later read of the clock, so the caller finds it due.
 // No attempt falls due before the last one plus the interval in force, and a retry of a failed attempt falls due then.
 // So does an attempt of the board or the landing target, which other machines need at once, and it marks a milestone.
 // A records target's attempt falls due at a milestone marked since it became owed and since its last attempt.
 // With none, it falls due once its work reaches the max age, counted from when it became owed or from its last attempt,
 // and it marks a milestone.
-func nextDue(entry pushledger.Entry, milestone time.Time, deps Deps) (due time.Time, marks bool) {
-	due = deps.Now()
+func nextDue(entry pushledger.Entry, milestone, now time.Time, deps Deps) (due time.Time, marks bool) {
+	due = now
 	if !entry.LastAttempt.IsZero() {
 		interval := baseInterval(deps)
 		if entry.IntervalS > 0 {

@@ -1,16 +1,19 @@
 // sync_integration_test.go covers Sync.
 // Sync pushes through Bolt.Push, whose absorbing-lock coalescing loop lives in fabricengine.
 // A dirty board still commits and pushes.
+// A sync that leaves the board level removes the board's owed push from the hub's push ledger.
 // .gitignore ignores the render manifest.
 // The absorbing push lock lives in the board checkout's lock directory.
 // No lock file is left beside the board's files.
 // skipPush still commits locally without advancing the remote.
+// The background pusher's sync waits on a held push lock or board write lock only for a bounded time.
 // The board and bare-origin fixture is built inline with gitkit.MustRun.
 // Test helpers in another package cannot be imported, so the fixture is local.
 
 package boardengine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -100,6 +104,8 @@ func TestSync_Scenario(t *testing.T) {
 		{"DirtyBoard_CommitsAndPushes", stepSyncDirtyBoardCommitsAndPushes},
 		{"GitignoreIgnoresManifest", stepSyncGitignoreIgnoresManifest},
 		{"ConcurrentCallSerializesOnBoardPushLock", stepSyncConcurrentCallSerializesOnBoardPushLock},
+		{"PusherSyncLeavesThePushOwedWhileThePushLockStaysHeld", stepPusherSyncLeavesThePushOwedWhileThePushLockStaysHeld},
+		{"PusherSyncLeavesThePushOwedWhileTheWriteLockStaysHeld", stepPusherSyncLeavesThePushOwedWhileTheWriteLockStaysHeld},
 		{"BoardWrite_CommitsBoardJSONWithNoLockFile", stepSyncBoardWriteCommitsBoardJSONWithNoLockFile},
 	}
 	for _, step := range steps {
@@ -158,7 +164,17 @@ func stepSyncSkipPushCommitsLocallyButDoesNotPush(t *testing.T, f *syncFixture) 
 }
 
 // stepSyncDirtyBoardCommitsAndPushes asserts a dirty board commits and pushes.
+// The push leaves the board level, so it also removes the board's entry from the hub's push ledger.
+// The entry stands as a pusher that never pushed leaves it.
 func stepSyncDirtyBoardCommitsAndPushes(t *testing.T, f *syncFixture) {
+	hubPath := filepath.Dir(f.boardPath)
+	owedSince := time.Date(2026, 12, 9, 9, 13, 0, 0, time.UTC)
+	err := pushledger.Update(hubPath, pushledger.BoardKey, owedSince, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+		return pushledger.Entry{FirstOwed: owedSince, IntervalS: 60}, true, nil
+	})
+	if err != nil {
+		t.Fatalf("seed the board's ledger entry: %v", err)
+	}
 	writeBoardFile(t, f.boardPath, "tasks.json", `{"tasks":["dirty"]}`)
 
 	if err := Sync(f.boardPath, false, false); err != nil {
@@ -167,6 +183,9 @@ func stepSyncDirtyBoardCommitsAndPushes(t *testing.T, f *syncFixture) {
 
 	if got := bareRemoteHead(t, f.bareRemote); got == "" {
 		t.Fatal("bare remote main after Sync() = \"\"; want the dirty commit pushed")
+	}
+	if entry, found, err := pushledger.Read(hubPath, pushledger.BoardKey); err != nil || found {
+		t.Errorf("board ledger entry after Sync() = %+v, %v, %v; want none", entry, found, err)
 	}
 }
 
@@ -218,6 +237,56 @@ func stepSyncConcurrentCallSerializesOnBoardPushLock(t *testing.T, f *syncFixtur
 
 	if err := <-done; err != nil {
 		t.Fatalf("Sync() error = %v; want nil once the external hold releases", err)
+	}
+}
+
+// stepPusherSyncLeavesThePushOwedWhileThePushLockStaysHeld asserts the background pusher's sync waits on a held lock.
+// It waits only for its bounded wait, then returns an owed failure with nothing pushed.
+func stepPusherSyncLeavesThePushOwedWhileThePushLockStaysHeld(t *testing.T, f *syncFixture) {
+	pushLockPath, err := fabricengine.BoltLockPath(f.boardPath, fabriclayout.BoardPushLockFile)
+	if err != nil {
+		t.Fatalf("BoltLockPath() error = %v", err)
+	}
+	held, err := lock.AcquireWriteLock(pushLockPath)
+	if err != nil {
+		t.Fatalf("AcquireWriteLock() error = %v", err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+	writeBoardFile(t, f.boardPath, "tasks.json", `{"tasks":["held"]}`)
+	remoteBefore := bareRemoteHead(t, f.bareRemote)
+
+	err = New(Config{Path: f.boardPath, PushLockWait: 50 * time.Millisecond}).PusherSync()
+
+	if !errors.Is(err, fabricengine.ErrPushLockBusy) || !fabricengine.IsPushOwed(err) {
+		t.Errorf("PusherSync() with the push lock held = %v; want an owed failure wrapping ErrPushLockBusy", err)
+	}
+	if got := bareRemoteHead(t, f.bareRemote); got != remoteBefore {
+		t.Errorf("bare remote main after PusherSync() = %q; want it unchanged at %q", got, remoteBefore)
+	}
+}
+
+// stepPusherSyncLeavesThePushOwedWhileTheWriteLockStaysHeld asserts the pusher's sync waits on a held board write lock.
+// It waits only for its bounded wait, then returns an owed failure with nothing pushed.
+func stepPusherSyncLeavesThePushOwedWhileTheWriteLockStaysHeld(t *testing.T, f *syncFixture) {
+	writeLockPath, err := fabricengine.BoltLockPath(f.boardPath, writeLockFile)
+	if err != nil {
+		t.Fatalf("BoltLockPath() error = %v", err)
+	}
+	held, err := lock.AcquireWriteLock(writeLockPath)
+	if err != nil {
+		t.Fatalf("AcquireWriteLock() error = %v", err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+	writeBoardFile(t, f.boardPath, "tasks.json", `{"tasks":["write lock held"]}`)
+	remoteBefore := bareRemoteHead(t, f.bareRemote)
+
+	err = New(Config{Path: f.boardPath, PushLockWait: 50 * time.Millisecond}).PusherSync()
+
+	if !errors.Is(err, fabricengine.ErrPushLockBusy) || !fabricengine.IsPushOwed(err) {
+		t.Errorf("PusherSync() with the board write lock held = %v; want an owed failure wrapping ErrPushLockBusy", err)
+	}
+	if got := bareRemoteHead(t, f.bareRemote); got != remoteBefore {
+		t.Errorf("bare remote main after PusherSync() = %q; want it unchanged at %q", got, remoteBefore)
 	}
 }
 

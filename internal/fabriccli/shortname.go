@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -55,5 +56,6 @@ func runShortname(ctx context.Context, out io.Writer, args []string) int {
 	if err := fabricengine.NewBolt(boltDir).PushRecorded(fabricengine.SyncOptions{}, rec); err != nil {
 		return errWithRecord(out, rec.Snapshot(), err)
 	}
+	boardengine.SettleOwedPush(boltDir)
 	return okWithRecord(out, rec.Snapshot(), map[string]any{"shortname": shortname})
 }

@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
@@ -173,8 +174,11 @@ func newHubCommit(boardDir string) hubCommitFunc {
 		if err != nil {
 			return err
 		}
-		_, err = bolt.Push(opts)
-		return err
+		if _, err := bolt.Push(opts); err != nil {
+			return err
+		}
+		boardengine.SettleOwedPush(boardDir)
+		return nil
 	}
 }
 
@@ -256,6 +260,7 @@ func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard 
 		if _, pushErr := bolt.Push(syncOpts); pushErr != nil {
 			return output.Err(out, fmt.Sprintf("reconciled %s in %s and committed them in %s but did not push: %v; the next board push carries them", strings.Join(written, ", "), board, fabriclayout.BoltDirName, pushErr))
 		}
+		boardengine.SettleOwedPush(board)
 	}
 	refreshBoardAfterReconcile(l, results)
 	return output.Ok(out, reconcileEnvelope(true, results))

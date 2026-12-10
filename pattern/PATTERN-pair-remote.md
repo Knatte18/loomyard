@@ -44,7 +44,8 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   one git push per remote carries every branch queued for it, and each push gets its own ref's outcome.
   A ref the remote refused in a push of several is pushed again alone, so it holds back no other.
   A push made outside the pushers, as a landing's or a teardown's, joins the round open on its repository or starts one.
-- An owed push, on an unreachable origin or a held teardown lock, is retried in the pusher with no record and no notice.
+- An owed push is retried in the pusher with no record and no notice:
+  one on an unreachable origin, a held teardown lock or a push lock still held after its bounded wait.
   A refused push leaves its record and notice and stops the pusher until the record's way forward clears it.
 - Nothing stops a run's commits from reaching origin.
   A pair's pusher never forces the run's branch and never pauses the run for what origin did to it.

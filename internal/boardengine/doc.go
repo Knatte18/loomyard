@@ -492,8 +492,13 @@
 //
 // The push path talks to git through fabricengine.Bolt, never hand-rolled gitexec calls.
 // The write starts `lym loom pusher --board`, whose Board.PusherSync commits and pushes once per interval in force.
+// It waits for the board's push lock only for a bounded time,
+// and a lock still held leaves the push owed for its next attempt.
 // Its network gate is held under the hub scope, and under a pause it yields, leaving the change for the next start.
 // `lym board sync` is the operator's verb for a synchronous backup.
+// The board's owed push ends once the board is level with origin after a push of its checkout.
+// Such a push is one by that verb, a pushed write, a hub-wide config commit or the shortname record.
+// It removes the board's entry from the hub's push ledger, so the hub's sync age counts only what is still unpushed.
 //
 // # Event record
 //

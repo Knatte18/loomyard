@@ -67,6 +67,8 @@ type runFake struct {
 	wokenEarly bool
 	// pushTakes is how long each push advances the clock.
 	pushTakes time.Duration
+	// tick is how far the clock moves at each read, as a real clock moves between two reads.
+	tick time.Duration
 
 	hub        string
 	now        time.Time
@@ -143,7 +145,10 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 		NetworkFailure: func(err error) bool { return errors.Is(err, errNetwork) },
 		HubPath:        f.hub,
 		Key:            f.targetKey(),
-		Now:            func() time.Time { return f.now },
+		Now: func() time.Time {
+			f.now = f.now.Add(f.tick)
+			return f.now
+		},
 		Wait: func(ctx context.Context, d time.Duration, _ <-chan struct{}) error {
 			f.waits = append(f.waits, d)
 			if f.onWait != nil {
@@ -396,6 +401,21 @@ func TestRun(t *testing.T) {
 				f.ahead = aheadTimes(1)
 				f.now = f.now.Add(13 * time.Second)
 				f.waitOvershoot = time.Millisecond
+				f.onWait = func() {
+					if len(f.waits) > 3 {
+						cancel()
+					}
+				}
+			},
+		},
+		{
+			// The clock moves at each read, so a due time taken from a second read lies past the first and is waited on;
+			// the wait cancels the context after a few rounds, so such a defect pushes nothing.
+			name: "TheBoardPushesAtOnceWhileTheClockMovesBetweenReads", wantPushes: 1, wantLocks: 1,
+			setup: func(_ *testing.T, f *runFake, cancel context.CancelFunc) {
+				f.key = pushledger.BoardKey
+				f.ahead = aheadTimes(1)
+				f.tick = time.Millisecond
 				f.onWait = func() {
 					if len(f.waits) > 3 {
 						cancel()

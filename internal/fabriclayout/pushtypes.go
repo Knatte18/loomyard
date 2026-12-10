@@ -131,7 +131,7 @@ type PushNotice struct {
 }
 
 // StatusPushLockWait is the wait for the push lock and for the pair's teardown lock.
-// A worktree's pusher and Worktree-Teardown pass it.
+// A worktree's pusher, the board's pusher and Worktree-Teardown pass it.
 // It is also the default for a pair's teardown lock.
 // It is long enough to ride out a detached push child, and short enough that a stuck holder never stalls a run.
 const StatusPushLockWait = 30 * time.Second

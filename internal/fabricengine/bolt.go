@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -154,12 +155,14 @@ func (b *Bolt) PushRecorded(opts SyncOptions, rec *Mutations) error {
 }
 
 // Sync drives step to completion under an absorbing push lock, looping while step reports progress.
-func (b *Bolt) Sync(step func() (progressed bool, err error)) error {
+// It waits at most lockWait for the lock, and fabriclayout.LockWaitUnbounded waits until the lock is free.
+// A lock still held once the wait runs out returns an error wrapping ErrPushLockBusy, with step never run.
+func (b *Bolt) Sync(lockWait time.Duration, step func() (progressed bool, err error)) error {
 	lockPath, err := BoltLockPath(b.path, fabriclayout.BoardPushLockFile)
 	if err != nil {
 		return err
 	}
-	return coalescePush(lockPath, step)
+	return coalescePush(lockPath, lockWait, step)
 }
 
 // HasUnpushed reports whether the Bolt's current branch is ahead of its upstream as last fetched.

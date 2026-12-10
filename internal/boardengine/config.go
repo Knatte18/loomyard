@@ -50,6 +50,10 @@ type Config struct {
 	// BackoffSleep sleeps one delay of the push backoff between the retries of a write's push to origin;
 	// nil sleeps for real.
 	BackoffSleep func(time.Duration) `yaml:"-"`
+	// PushLockWait bounds the board's background pusher's wait for the board's push lock and for its write lock.
+	// A lock still held after it leaves the push owed;
+	// zero waits fabriclayout.StatusPushLockWait.
+	PushLockWait time.Duration `yaml:"-"`
 	// ParentOf names the slug of an entry's parent pair, "" for the prime.
 	// Reads and writes both resolve an effective owner from it;
 	// nil reads every parent as the prime.

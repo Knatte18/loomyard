@@ -29,6 +29,8 @@ type Board struct {
 	now       func() time.Time
 	// backoffSleep sleeps one delay of the push backoff of a pushed write; nil sleeps for real.
 	backoffSleep func(time.Duration)
+	// pushLockWait bounds the background pusher's wait for the board's push lock; zero is the default wait.
+	pushLockWait time.Duration
 	parentOf     func(slug string) (string, error)
 	// pairExists is copied onto every store the board builds.
 	pairExists func(slug string) bool
@@ -64,6 +66,7 @@ func New(cfg Config) *Board {
 		skipPush:      cfg.SkipPush,
 		now:           now,
 		backoffSleep:  cfg.BackoffSleep,
+		pushLockWait:  cfg.PushLockWait,
 		parentOf:      cfg.ParentOf,
 		pairExists:    cfg.PairExists,
 		validateSlug:  cfg.ValidateSlug,

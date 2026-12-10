@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -22,14 +23,19 @@ import (
 const pushLockGateOp = "push-lock"
 
 // coalescePush runs step under one absorbing lock, looping while step reports progressed=true.
+// It waits at most lockWait for the lock, and fabriclayout.LockWaitUnbounded waits until the lock is free.
+// A lock still held once the wait runs out returns an error wrapping ErrPushLockBusy, with step never run.
 // It returns on the first false or error from step and releases the lock.
 // It stays admitted through the process's pause gate until the release.
-func coalescePush(lockPath string, step func() (progressed bool, err error)) error {
+func coalescePush(lockPath string, lockWait time.Duration, step func() (progressed bool, err error)) error {
 	leaveGate := pauserecord.Admit(pushLockGateOp)
 	defer leaveGate()
-	l, err := lock.AcquireWriteLock(lockPath)
+	l, acquired, err := acquirePushLock(lockWait)(lockPath)
 	if err != nil {
-		return fmt.Errorf("fabricengine: acquire push lock: %w", err)
+		return err
+	}
+	if !acquired {
+		return fmt.Errorf("%w: %s is still held after %s", ErrPushLockBusy, lockPath, lockWait)
 	}
 	defer func() { _ = l.Release() }()
 

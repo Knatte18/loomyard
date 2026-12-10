@@ -23,7 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/pushledger"
 )
 
-// ErrPushLockBusy is wrapped by the error a bounded push returns when the push lock is still held once its wait ran out.
+// ErrPushLockBusy is wrapped by the error a bounded push returns when a lock it waits for is still held after the wait.
+// That lock is the push lock or one its push step takes.
 // Nothing was pushed.
 var ErrPushLockBusy = errors.New("fabricengine: push lock busy")
 

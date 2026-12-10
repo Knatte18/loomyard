@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configsync"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -588,10 +589,7 @@ func runCheckout(ctx context.Context, out io.Writer, args []string) int {
 	if len(args) >= 1 {
 		branch = args[0]
 	} else {
-		branchOut, runErr := gitexec.Run(
-			[]string{"branch", "--show-current"},
-			l.WorktreePath(),
-		)
+		branchOut, runErr := gitexec.Run([]string{"branch", "--show-current"}, l.WorktreePath())
 		if runErr != nil {
 			// A *GitError means git ran and rejected the command, so it is recovered as "no current branch to infer".
 			// An exec-level failure is a distinct case and keeps its own diagnostic below.
@@ -724,6 +722,9 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 		heal.skipDetail = healed.SkipDetail
 	} else if commitErr == nil {
 		heal.pushErr = hubConfigBolt.PushRecorded(fabricengine.SyncOptions{}, rec)
+		if heal.pushErr == nil {
+			boardengine.SettleOwedPush(boltDir)
+		}
 	}
 
 	// A failure past the heal still reports why the heal did not run:
@@ -901,10 +902,7 @@ func runCleanupWithFlags(ctx context.Context, out io.Writer, apply, force, remot
 // Such a skip fails toward keeping every task branch, and the returned entries are an empty array, never nil.
 func sweepRemoteTaskBranches(ctx context.Context, top *fabricengine.Topology, l *lymcwd.Location, apply bool) (fabriclayout.RemoteWarpCleanupResult, error) {
 	skipped := func(reason string) fabriclayout.RemoteWarpCleanupResult {
-		return fabriclayout.RemoteWarpCleanupResult{
-			Entries:       []fabriclayout.RemoteWarpBranchEntry{},
-			SkippedReason: reason,
-		}
+		return fabriclayout.RemoteWarpCleanupResult{Entries: []fabriclayout.RemoteWarpBranchEntry{}, SkippedReason: reason}
 	}
 
 	remoteURL, err := gitrepo.New(l.WorktreePath()).RemoteURL("origin")
