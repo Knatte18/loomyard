@@ -71,6 +71,36 @@ func TestParentBeam(t *testing.T) {
 		})
 	}
 
+	t.Run("DrivingBeamPassesRootDrivenBeams", func(t *testing.T) {
+		t.Parallel()
+		beam := func(slug, project string, rootDriven bool, status *string) boardengine.Task {
+			return boardengine.Task{Slug: slug, Kind: boardengine.KindProject, Project: project, Beam: true, RootDriven: rootDriven, Status: status}
+		}
+		task := func(slug, project string) boardengine.Task {
+			return boardengine.Task{Slug: slug, Kind: boardengine.KindTask, Project: project}
+		}
+		tasks := []boardengine.Task{
+			beam("selfdriven", "", false, nil),
+			beam("rooted", "", true, nil),
+			beam("nested", "selfdriven", true, nil),
+			beam("deep", "rooted", true, nil),
+			beam("landed", "", true, &done),
+			task("underself", "selfdriven"),
+			task("underroot", "rooted"),
+			task("undernested", "nested"),
+			task("underdeep", "deep"),
+			task("underlanded", "landed"),
+		}
+		for slug, want := range map[string]string{
+			"underself": "selfdriven", "underroot": "", "undernested": "selfdriven", "underdeep": "", "underlanded": "",
+			"rooted": "", "nested": "selfdriven",
+		} {
+			if got := boardengine.DrivingBeam(tasks, slug); got != want {
+				t.Errorf("DrivingBeam(%q) = %q; want %q", slug, got, want)
+			}
+		}
+	})
+
 	t.Run("BoardCarriesTheParentBeamTheSeamAnswers", func(t *testing.T) {
 		t.Parallel()
 		answers := map[string]string{"a": "beam"}

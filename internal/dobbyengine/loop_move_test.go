@@ -38,6 +38,7 @@ func TestRun_NoPassWhileAMoveStands(t *testing.T) {
 	describeShuttle := &tidyShuttleFake{}
 	h.deps.PullRequestRecorded = func() (bool, error) { return true, nil }
 	h.deps.BeamDescribe = fakeBeamDescribeDeps(describeShuttle)
+	h.deps.RunParent = func(string) (string, error) { return h.geom.Slug, nil }
 	landingReads := 0
 	h.deps.Runs = func() ([]RunView, error) { return []RunView{runningRun("due")}, nil }
 	h.deps.SpawnPass = func(slug string, continuePass, _ bool) (<-chan PassExit, error) {

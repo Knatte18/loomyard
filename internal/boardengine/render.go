@@ -234,10 +234,10 @@ const laneLabel = "Lane"
 // beamMarker ends a beam project's heading and its Done row, so a reader tells a beam from a plain project.
 const beamMarker = " · BEAM"
 
-// beamSuffix is the marker that ends a beam's heading and Done row, and empty for any other entry.
+// beamSuffix ends a beam's heading and Done row: the beam marker and how it is driven, empty for any other entry.
 func beamSuffix(t Task) string {
 	if t.Beam {
-		return beamMarker
+		return beamMarker + " · " + DrivenText(t)
 	}
 	return ""
 }

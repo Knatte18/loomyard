@@ -11,7 +11,8 @@
 // It runs the whole adopt in the caller's process, over tracked state, and prints one envelope at its end.
 // Nothing is detached, and a re-run goes on from what Bolt and the run records on origin hold.
 //
-// The subjects are beam projects and `root`, which names the prime; `--all` names `root` and every beam not done.
+// The subjects are beam projects and `root`, which names the prime.
+// `--all` names `root` and every self-driven beam not done; a root-driven beam moves with root.
 // An adopt moves the named subjects alone: each one's owner, its pair, and the runs whose parent is its worktree.
 // `lym adopt root` also moves the tasks of the grouping projects below root, and never a beam's members.
 // A refusal names the verb that does the job instead.

@@ -52,7 +52,8 @@ type NoteView struct {
 	Title  string
 	// Created is when the note was added to the board.
 	Created time.Time
-	// ParentBeam is the slug of the beam the note belongs to, empty for the prime.
+	// ParentBeam is the slug of the self-driven beam whose dobby triages the note, empty for the prime.
+	// A root-driven beam the note belongs to is passed for the beam that drives it.
 	ParentBeam string
 	// Labels are all of the note's labels, its type label and its module labels.
 	Labels []string

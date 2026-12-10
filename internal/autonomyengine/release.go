@@ -52,8 +52,8 @@ type offerUnit struct {
 	Waits map[string][]string
 }
 
-// planOffers returns the releases of the draft tasks of tasks under beam that the orch is offered, in store order.
-// The empty beam is the prime.
+// planOffers returns the releases of the draft tasks of tasks that beam drives that the orch is offered, in store order.
+// The empty beam is the prime, and a beam drives the tasks under it and under each root-driven beam it drives.
 // A draft task qualifies when it stands under no park and offered answers true for it.
 // A task in no project, in a done project, in a beam project or in a project the reading lacks is offered on its own.
 // So is a task in the project bundledFixes names.
@@ -74,7 +74,7 @@ func planOffers(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bun
 		return parkedBy == ""
 	}
 	qualifies := func(task boardengine.Task) bool {
-		return boardengine.ParentBeam(tasks, task.Slug) == beam && unparked(task.Slug) && offered(task.Slug)
+		return boardengine.DrivingBeam(tasks, task.Slug) == beam && unparked(task.Slug) && offered(task.Slug)
 	}
 
 	var units []offerUnit

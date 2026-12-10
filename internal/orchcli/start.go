@@ -544,7 +544,7 @@ func (c *orchCLI) beamUp(opts BeamUpOptions) (report BeamUpReport, err error) {
 		if opts.Here != "" {
 			here = opts.Here
 		}
-		if err := beamUpRefusal(facts.slug, here, facts.owner, facts.elsewhere, facts.moveWayForward, facts.held, facts.ownLanding, facts.status); err != nil {
+		if err := beamUpRefusal(facts.slug, here, facts.owner, facts.elsewhere, facts.moveWayForward, facts.held, facts.ownLanding, facts.status, facts.rootDriven); err != nil {
 			return report, archiveBeforeOwnerRefusal(err, facts.owner, facts.elsewhere, opts.ArchiveOwned)
 		}
 		if facts.held && facts.ownLanding {

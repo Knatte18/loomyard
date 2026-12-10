@@ -647,20 +647,13 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			deps.Intake = intake
 		}
 	}
+	deps.CanLand, deps.Land, deps.DrivenBeams = hubLandSeams(prime, geom)
 	if geom.Slug != "" {
 		// The removed worktree's config is gone by the time this stops a strand, so the runner is built over the prime.
 		deps.PrimeTidyShuttle = &runnerAgentShuttle{worktree: prime}
-		deps.CanLand = func() (dobbyengine.LandReading, error) { return beamLandReading(prime, geom.Slug) }
-		deps.Land = func() error {
-			// The dobby asks for the landing only once the review is over, so no agent strand judges the call.
-			_, err := land(hubLandDeps(prime), "", geom.Slug)
-			return err
-		}
 		deps.BeamReady = func() (bool, error) { return hubLandDeps(prime).Ready(geom.Slug) }
-		deps.PullRequestRecorded = func() (bool, error) {
-			record, found, err := pawlengine.ReadLanding(loomengine.BeamLandingPath(worktree), loomengine.BeamLandingLockPath(worktree), geom.Slug)
-			return found && record.PullRequest != nil, err
-		}
+		deps.PullRequestRecorded = func() (bool, error) { return beamPullRequestRecorded(worktree, geom.Slug) }
+		deps.RunParent = parents.Of
 		if describe, err := beamDescribeDeps(prime, worktree, geom.Slug, dirs); err != nil {
 			logger.Warn("beamcli: the describer agent's model or timeout does not resolve; the beam's description rewrite is off", "beam", geom.Slug, "error", err)
 		} else {

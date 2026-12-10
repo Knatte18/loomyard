@@ -26,7 +26,7 @@ import (
 // The owner of a beam is the effective owner of its slug, resolved up the parent chain of its prime.
 // The prime's owner is the board's prime owner.
 // A standing anchor change is read from the prime's move in progress for the worktree's name.
-// Only a beam's entry is held by a run.
+// Only a beam's entry is held by a run, and only a beam's is marked root-driven.
 func readBeamFacts(location *lymcwd.Location, beam bool) (beamFacts, error) {
 	prime, err := resolvePrime(location)
 	if err != nil {
@@ -53,6 +53,7 @@ func readBeamFacts(location *lymcwd.Location, beam bool) (beamFacts, error) {
 		if err != nil {
 			return beamFacts{}, err
 		}
+		facts.rootDriven = boardengine.RootDrivenBeams(tasks)[slug]
 		for _, task := range tasks {
 			if task.Slug != slug {
 				continue

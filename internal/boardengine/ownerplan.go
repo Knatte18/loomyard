@@ -70,6 +70,9 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 		}
 		entry := &store.tasks[index]
 		if req.Beam && entry.Kind == KindProject {
+			if !entry.Beam {
+				entry.RootDriven = req.RootDriven
+			}
 			entry.Beam = true
 			entry.Recipe = ProjectRecipe
 			if entry.BeamColor == "" && req.BeamColor != nil {
@@ -85,8 +88,11 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 			}
 			claim := req.Claim
 			entry.Status = &claim
+		// A root-driven beam records no owner of its own, so it reads the owner of the worktree above it.
+		case isBeam && entry.RootDriven && !req.Takeover:
 		case isBeam:
 			entry.OwnerMachine = req.Machine
+			entry.RootDriven = false
 		default:
 			continue
 		}
@@ -161,24 +167,31 @@ func ownerWriteMessage(req OwnerRequest) string {
 
 // settleOwnerWrite judges each name an owner write wrote against owners, the board re-read after its push.
 // A name whose owner reads as req.Machine is recorded, and any other is added to lost with the owner that stands.
-// A claim records no owner, so it stands while the entry's effective owner is no other machine.
+// A claim records no owner, and neither does a root-driven beam,
+// so each stands while the entry's effective owner reads, through the registry, as no other machine.
 // lost must not be nil; it is returned as nil when it stays empty.
 func settleOwnerWrite(owners Owners, req OwnerRequest, written []string, lost map[string]string) (OwnerWrite, error) {
+	here := req.Identity
+	if here.Name == "" {
+		here = machinename.Identity{Name: req.Machine}
+	}
 	var recorded []string
 	for _, slug := range written {
 		standing := owners.Entries[slug].Owner
 		switch {
 		case slug == OwnerWritePrime:
 			standing = owners.Prime
-		case req.Claim != "":
+		case req.Claim != "" || owners.Entries[slug].RootDriven:
 			effective, err := owners.Effective(slug, parentOfOrPrime(req.ParentOf))
 			if err != nil {
 				return OwnerWrite{}, fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
 			}
-			standing = effective
-			if standing == "" {
-				standing = req.Machine
+			if OwnedElsewhere(effective, owners.Registry, here) {
+				lost[slug] = effective
+			} else {
+				recorded = append(recorded, slug)
 			}
+			continue
 		}
 		if standing == req.Machine {
 			recorded = append(recorded, slug)

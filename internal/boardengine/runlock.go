@@ -141,7 +141,7 @@ type ProjectRecordLockedError struct {
 // Error names the entry, its status and the verb that records a change of the project's scope.
 func (e *ProjectRecordLockedError) Error() string {
 	return fmt.Sprintf("beam project %q has a project record (status %q), so its body takes no edit: "+
-		"record the scope change with `lym loom decision add %s` from the beam's own orch, "+
+		"record the scope change with `lym loom decision add %s` from the orch that drives the beam, "+
 		"which appends it to the project record and tells the live agents of every member run under the beam",
 		e.Slug, e.Status, e.Slug)
 }

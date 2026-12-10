@@ -821,12 +821,12 @@ func markBattenWatched(prime, taskLocation *lymcwd.Location, scratchDir, produce
 	return syncWatchedMarker(shedrun.BattenWatchedMarker(taskLocation, shedrun.SelfRunID), watched, shedrun.BattenWatchedContent(pid, scratchDir, producer))
 }
 
-// dobbyReading reads the state record of the dobby of the run's parent worktree: its pid and the machine sleeps it recorded.
+// dobbyReading reads the state record of the dobby that drives the run: its pid and the machine sleeps it recorded.
+// That dobby is the parent worktree's, or for a run under a root-driven beam the dobby of the worktree above that beam.
 // A dead dobby, a missing record and a worktree absent here read as this process's pid and no sleeps,
 // so a hand pass with no live dobby marks itself and leaves the child's driver to notice for itself.
-// Any other read error is returned.
 func dobbyReading(prime *lymcwd.Location, slug string) (pid int, sleeps []pauserecord.Interval, err error) {
-	parent, err := hubgeom.ParentOf(prime, slug)
+	parent, err := hubgeom.DriverOf(prime, slug)
 	if err != nil {
 		return 0, nil, err
 	}

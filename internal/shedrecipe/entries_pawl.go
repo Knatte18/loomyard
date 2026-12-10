@@ -37,6 +37,7 @@ func requirePawl(entry string, deps pawlengine.Deps, fields ...string) error {
 		"StopDobby":             deps.StopDobby,
 		"StartDobby":            deps.StartDobby,
 		"DobbyLive":             deps.DobbyLive,
+		"StartCommand":          deps.StartCommand,
 		"Recheck":               deps.Recheck,
 		"ReadyStands":           deps.ReadyStands,
 		"StampWake":             deps.StampWake,
@@ -90,7 +91,7 @@ func beamAwaitEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 	}
 	fields := append(append([]string{}, pawlPathFields...),
 		"Slug", "RunID", "SetStatus", "EntryProducer", "OwnedElsewhere", "StopDobby", "StartDobby",
-		"DobbyLive", "Recheck", "ReadyStands", "StampWake", "Notify", "Autonomous", "HoldsCommits", "WorkRemains", "Paths.DrainMarker", "Now", "Sleep")
+		"DobbyLive", "StartCommand", "Recheck", "ReadyStands", "StampWake", "Notify", "Autonomous", "HoldsCommits", "WorkRemains", "Paths.DrainMarker", "Now", "Sleep")
 	if err := requirePawl("BeamAwait", env.Pawl, fields...); err != nil {
 		return nil, err
 	}

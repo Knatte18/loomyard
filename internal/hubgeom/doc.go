@@ -58,7 +58,9 @@
 // It reads as the prime when the record names the prime's checked-out branch or the prime's worktree.
 // It is never derived by matching the recorded branch against the pairs present here.
 // So a member whose beam pair is absent on this machine still reads the beam as its parent.
-// ParentOrchName names the orch of that parent, for a run driven from the prime, whose own worktree tells no parent.
+// DriverOf answers the pair whose dobby and orch drive the entry.
+// It walks up from that parent past each beam the local board marks root-driven, since such a beam runs neither.
+// ParentOrchName names the orch of that driver, for a run driven from the prime, whose own worktree tells no parent.
 // ResolveParent answers the parent pair's orch name for a reader that needs the pair itself:
 // the parent names the driver's prompts carry.
 //

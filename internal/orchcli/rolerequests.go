@@ -1,5 +1,5 @@
 // rolerequests.go reads which request mails can reach the orch:
-// from the orch worktree's config, and from the run settings of each released task the orch's worktree parents.
+// from the orch worktree's config, and from the run settings of each released task the orch's worktree drives.
 // The role render reads the answer to point only to the on-demand files of those mails.
 
 package orchcli
@@ -46,7 +46,7 @@ type runSettings struct {
 
 // roleRequests reports, per request mail, whether it can reach the orch of the worktree at location.
 // A mail can when its key is on in the worktree's resolved config.
-// It can too when the run settings of a released task whose parent beam is this worktree turn it on.
+// It can too when the run settings of a released task this worktree's orch drives turn it on.
 // A key that does not read counts as on, and so does every key when the board or the run profiles do not read,
 // so a failed read never drops a pointer the orch may need.
 func roleRequests(location *lymcwd.Location) map[orchengine.RoleRequest]bool {
@@ -65,7 +65,7 @@ func roleRequests(location *lymcwd.Location) map[orchengine.RoleRequest]bool {
 	return requests
 }
 
-// releasedRunSettingsAt returns the run settings of each released task whose parent beam is the worktree at location.
+// releasedRunSettingsAt returns the run settings of each released task the orch of the worktree at location drives.
 // It reads them from the board and the hub's run profiles.
 // A recipe-less task takes the recipe board.default_recipe names, read through lookup.
 func releasedRunSettingsAt(location *lymcwd.Location, lookup func(module, key string) (any, error)) ([]runSettings, error) {
@@ -90,34 +90,35 @@ func releasedRunSettingsAt(location *lymcwd.Location, lookup func(module, key st
 		return nil, err
 	}
 	defaultRecipe, _ := value.(string)
-	parentOf := func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }
-	return releasedRunSettings(tasks, beam, defaultRecipe, profiles, parentOf)
+	driverOf := func(slug string) (string, error) { return hubgeom.DriverOf(prime, slug) }
+	return releasedRunSettings(tasks, beam, defaultRecipe, profiles, driverOf)
 }
 
-// releasedRunSettings returns the run settings of each task in tasks that is released and whose parent beam is beam.
+// releasedRunSettings returns the run settings of each task in tasks that is released and whose orch is beam's.
+// A task's orch is that of the beam or prime that drives it, past each root-driven beam above it.
 // The empty beam names the prime.
 // A released task is one past draft that is neither done nor abandoned, so its run may still send mail.
 // Its profile is the one it names, else the one profiles name as the default of its recipe.
 // A recipe-less task runs defaultRecipe.
 // The old key names of both settings are moved to their current names.
-// A task's parent beam is parentOf's answer, "" for the prime, for a task with a status, since its run has a pair.
-// A task with no status has no pair yet, so the board's project links give its parent beam.
+// A task's driver is driverOf's answer, "" for the prime, for a task with a status, since its run has a pair.
+// A task with no status has no pair yet, so the board's project links give its driver.
 // A profile that does not resolve, settings whose names do not move,
-// or a parent that does not read is an error naming the task.
-func releasedRunSettings(tasks []boardengine.Task, beam, defaultRecipe string, profiles runprofile.Profiles, parentOf func(slug string) (string, error)) ([]runSettings, error) {
+// or a driver that does not read is an error naming the task.
+func releasedRunSettings(tasks []boardengine.Task, beam, defaultRecipe string, profiles runprofile.Profiles, driverOf func(slug string) (string, error)) ([]runSettings, error) {
 	var released []runSettings
 	for _, task := range tasks {
 		if !mayStillSendMail(task) {
 			continue
 		}
-		parent := boardengine.ParentBeam(tasks, task.Slug)
+		driver := boardengine.DrivingBeam(tasks, task.Slug)
 		if task.Status != nil {
 			var err error
-			if parent, err = parentOf(task.Slug); err != nil {
+			if driver, err = driverOf(task.Slug); err != nil {
 				return nil, fmt.Errorf("task %q: %w", task.Slug, err)
 			}
 		}
-		if parent != beam {
+		if driver != beam {
 			continue
 		}
 		own, _, err := configreg.MoveRunSettings(task.RunSettings)

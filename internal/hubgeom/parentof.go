@@ -1,4 +1,5 @@
 // parentof.go implements ParentOf, the one resolver of the parent every owner reader is handed.
+// It also implements DriverOf, the pair whose dobby and orch drive an entry.
 
 package hubgeom
 
@@ -15,21 +16,54 @@ import (
 )
 
 // ParentOrchName returns the agent name of the orch that parents the entry slug:
-// the orch of the pair ParentOf answers, or the prime's orch when it answers the prime.
+// the orch of the pair DriverOf answers, or the prime's orch when it answers the prime.
 // It serves a run driven from the prime, whose own worktree tells no parent.
 // A hub with no recorded shortname yields "" and a warning, since no name can be formed.
-// A read error from ParentOf is returned.
+// A read error from DriverOf is returned.
 func ParentOrchName(prime *lymcwd.Location, slug string) (string, error) {
 	shortname, found := fabricengine.ReadShortname(fabriclayout.BoltDir(prime.HubPath))
 	if !found {
 		logger.Warn("hubgeom: hub has no recorded shortname; the run's prompts name no parent", "slug", slug)
 		return "", nil
 	}
-	parent, err := ParentOf(prime, slug)
+	driver, err := DriverOf(prime, slug)
 	if err != nil {
 		return "", err
 	}
-	return agentname.Format(shortname, parent, agentname.RoleOrch)
+	return agentname.Format(shortname, driver, agentname.RoleOrch)
+}
+
+// DriverOf returns the slug of the pair whose dobby and orch drive the entry slug, "" meaning the prime.
+// It is the parent ParentOf answers, unless the local board marks that parent a root-driven beam:
+// such a beam runs neither, so the answer is the parent above it, walked up the same way.
+// A read error from ParentOf or the board is returned.
+func DriverOf(prime *lymcwd.Location, slug string) (string, error) {
+	driver, err := ParentOf(prime, slug)
+	if err != nil || driver == "" {
+		return driver, err
+	}
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(prime.HubPath))
+	if err != nil {
+		return "", fmt.Errorf("hubgeom: read the board for the driver of %q: %w", slug, err)
+	}
+	rootDriven := boardengine.RootDrivenBeams(tasks)
+	visited := map[string]bool{slug: true}
+	for driver != "" && rootDriven[driver] && !visited[driver] {
+		visited[driver] = true
+		if driver, err = ParentOf(prime, driver); err != nil {
+			return "", err
+		}
+	}
+	return driver, nil
+}
+
+// RootDriven reports whether the local board marks the beam slug root-driven, open and not landed.
+func RootDriven(prime *lymcwd.Location, slug string) (bool, error) {
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(prime.HubPath))
+	if err != nil {
+		return false, fmt.Errorf("hubgeom: read the board for whether %q is root-driven: %w", slug, err)
+	}
+	return boardengine.RootDrivenBeams(tasks)[slug], nil
 }
 
 // ParentOf returns the slug of the pair that is the parent of the entry slug, "" meaning the prime.

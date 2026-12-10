@@ -34,6 +34,10 @@ type describeHarness struct {
 	// logged holds the dobby log lines written, without their timestamps.
 	logged []string
 	landed []string
+	// parents maps a landed run to the beam it landed into, and a run it lacks landed into the dobby's own beam b.
+	// parentErr is what the RunParent seam fails with.
+	parents   map[string]string
+	parentErr error
 	// pullRequest and pullRequestErr are what the PullRequestRecorded seam answers.
 	pullRequest    bool
 	pullRequestErr error
@@ -108,8 +112,14 @@ func newDescribeHarness(t *testing.T) *describeHarness {
 		deps: Deps{
 			Landings:            func() ([]string, error) { return slices.Clone(h.landed), nil },
 			PullRequestRecorded: func() (bool, error) { return h.pullRequest, h.pullRequestErr },
-			StencilsDir:         stencils,
-			NearestOrch:         func() (string, error) { return "ly:orch", nil },
+			RunParent: func(slug string) (string, error) {
+				if parent, ok := h.parents[slug]; ok {
+					return parent, h.parentErr
+				}
+				return "b", h.parentErr
+			},
+			StencilsDir: stencils,
+			NearestOrch: func() (string, error) { return "ly:orch", nil },
 			Log: func(_, line string, _ bool) {
 				_, text, _ := strings.Cut(line, " ")
 				h.logged = append(h.logged, text)
@@ -360,6 +370,35 @@ func TestDescribeStep(t *testing.T) {
 		}
 	})
 
+	t.Run("a landing into another beam, or whose run's parent does not read, counts for the tidy and is not described", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name      string
+			parents   map[string]string
+			parentErr error
+			want      []string
+		}{
+			{name: "IntoDrivenBeam", parents: map[string]string{"r1": "r"}, want: []string{"m1"}},
+			{name: "ParentUnreadable", parentErr: errors.New("no origin record")},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newDescribeHarness(t)
+				h.step()
+				h.parents, h.parentErr = tt.parents, tt.parentErr
+				h.landed = []string{"m1", "r1"}
+				if err := h.d.countLandings(h.now); err != nil {
+					t.Fatalf("countLandings() = %v; want nil", err)
+				}
+				got := h.state()
+				if !slices.Equal(got.LandedSinceTidy, []string{"m1", "r1"}) || !slices.Equal(got.LandedSinceDescribe, tt.want) {
+					t.Errorf("landings since the tidy, to describe = %v, %v; want [m1 r1], %v", got.LandedSinceTidy, got.LandedSinceDescribe, tt.want)
+				}
+			})
+		}
+	})
+
 	t.Run("a passing draft is recorded once and ends the agent, and a landing meanwhile gets a rewrite of its own", func(t *testing.T) {
 		t.Parallel()
 		h := newDescribeHarness(t)
@@ -603,6 +642,7 @@ func TestRun_DescribeFailureLeavesTheTidyRunning(t *testing.T) {
 	h.deps.NearestOrch = func() (string, error) { return "ly:orch", nil }
 	h.deps.PullRequestRecorded = func() (bool, error) { return true, nil }
 	h.deps.BeamDescribe = fakeBeamDescribeDeps(&tidyShuttleFake{})
+	h.deps.RunParent = func(string) (string, error) { return h.geom.Slug, nil }
 	h.deps.BeamDescribe.Findings = func(string) ([]string, error) { return nil, errors.New("the draft is unreadable") }
 
 	// Tick 2 starts both agents; the draft and the report written after it make tick 3 settle both.

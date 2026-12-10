@@ -756,11 +756,11 @@ func TestHubDobbyDeps_LandingSeamsOverOneRig(t *testing.T) {
 	t.Run("LandsOnlyAFlaggedBeam", func(t *testing.T) {
 		requestPath := hubgeom.PawlPaths(beam).LandRequest
 
-		reading, err := deps.CanLand()
+		reading, err := deps.CanLand("b")
 		if err != nil || reading.Passes {
 			t.Fatalf("CanLand() = %+v, %v for an unflagged beam; want a reading that does not pass", reading, err)
 		}
-		err = deps.Land()
+		err = deps.Land("b")
 		if err == nil || !strings.Contains(err.Error(), "lym beam ready b") {
 			t.Fatalf("Land() = %v for an unflagged beam; want a refusal naming `lym beam ready b`", err)
 		}
@@ -772,11 +772,11 @@ func TestHubDobbyDeps_LandingSeamsOverOneRig(t *testing.T) {
 		if _, err := hubLandDeps(h.Location).MarkReady("b", pawlengine.ReadyRecord{Slug: "b", SetAt: time.Now().UTC()}); err != nil {
 			t.Fatalf("MarkReady(b) = %v; want nil", err)
 		}
-		reading, err = deps.CanLand()
+		reading, err = deps.CanLand("b")
 		if err != nil || !reading.Passes || reading.ParentOwner != "" {
 			t.Fatalf("CanLand() = %+v, %v for a flagged beam; want a passing reading with no foreign parent owner", reading, err)
 		}
-		if err := deps.Land(); err != nil {
+		if err := deps.Land("b"); err != nil {
 			t.Fatalf("Land() = %v for a flagged beam; want nil", err)
 		}
 		if _, statErr := os.Stat(requestPath); statErr != nil {

@@ -27,6 +27,8 @@ type BriefTask struct {
 	Project string `json:"project,omitempty"`
 	// Lane is a project's lane, empty for every other entry and for a project in no lane.
 	Lane string `json:"lane,omitempty"`
+	// Driven is RootDrivenText or SelfDrivenText for a beam project, and empty for every other entry.
+	Driven string `json:"driven,omitempty"`
 	// Queue is a released task's 1-based place in its parent's release queue, the order its parent starts tasks in;
 	// zero, stored as no key, for every other entry.
 	Queue int `json:"queue,omitempty"`

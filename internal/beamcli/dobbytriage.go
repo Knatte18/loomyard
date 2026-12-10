@@ -76,7 +76,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, chainReads *logger.Epi
 			Handle:       task.Handle,
 			Title:        task.Title,
 			Created:      task.Created,
-			ParentBeam:   boardengine.ParentBeam(tasks, task.Slug),
+			ParentBeam:   boardengine.DrivingBeam(tasks, task.Slug),
 			Labels:       slices.Clone(task.Labels),
 			Sketch:       boardengine.IsSketch(task.Kind, task.Labels),
 			OutsiderText: task.OutsiderText,

@@ -71,6 +71,13 @@ type Task struct {
 	// BeamColor is the #rrggbb colour a beam project's VS Code windows show, recorded once by the owner setter;
 	// only a beam project carries it.
 	BeamColor string `json:"beam_color,omitempty"`
+	// RootDriven marks a beam project whose tasks are driven from above it.
+	// The dobby and orch of the nearest self-driven worktree above it drive them, the prime's at the top.
+	// False marks a self-driven beam, which runs a dobby and an orch of its own.
+	// A root-driven beam records no owner, so it reads the owner of the worktree above it and moves with it.
+	// Only the owner setter writes it: `lym beam create` sets it on a new beam, and `lym adopt` of the beam clears it.
+	// Only a beam project carries it.
+	RootDriven bool `json:"root_driven,omitempty"`
 	// Lane names the lane a project's tasks start in, LaneFast or empty for the plain release queue;
 	// only a project carries it.
 	Lane string `json:"lane,omitempty"`
@@ -105,6 +112,9 @@ type Task struct {
 
 // onLandKey is the board.json key of Task.OnLand.
 const onLandKey = "on_land"
+
+// rootDrivenKey is the board.json key of Task.RootDriven.
+const rootDrivenKey = "root_driven"
 
 // TriageSkipKey is the board.json and upsert payload key of Task.TriageSkip.
 const TriageSkipKey = "triage_skip"
@@ -375,6 +385,7 @@ func normalizeTask(t *Task) error {
 	if t.Kind != KindProject || !t.Beam {
 		t.OwnerMachine = ""
 		t.BeamColor = ""
+		t.RootDriven = false
 	}
 	t.Created = entryTime(t.Created)
 	t.Revised = entryTime(t.Revised)

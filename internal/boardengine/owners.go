@@ -64,6 +64,8 @@ type OwnerEntry struct {
 	Beam bool
 	// BeamColor is the colour a beam project records, empty when none is recorded and for every other entry.
 	BeamColor string
+	// RootDriven reports whether the entry is a beam project marked root-driven, which records no owner of its own.
+	RootDriven bool
 	// Done reports whether the entry is marked done.
 	Done bool
 	// RunHeld reports whether a run status stands on the entry; it does not change whose owner the entry reads.
@@ -126,6 +128,7 @@ func ownersOf(primeOwner string, tasks []Task) Owners {
 		if entry.isBeamProject() {
 			entry.Owner = task.OwnerMachine
 			entry.BeamColor = task.BeamColor
+			entry.RootDriven = task.RootDriven
 		}
 		owners.Entries[task.Slug] = entry
 	}
@@ -195,12 +198,14 @@ func (o Owners) Effective(slug string, parentOf func(slug string) (string, error
 }
 
 // AdoptSubject returns what `lym adopt` takes to move the ownership of the entry slug:
-// the slug itself for a beam project, else the nearest beam project above it, else RootSubject.
+// the slug itself for a self-driven beam project, else the nearest self-driven beam project above it, else RootSubject.
+// An open root-driven beam records no owner and moves with the worktree above it.
+// So it and every entry under it take the subject above it.
 // A slug the board does not hold is its own subject.
 // parentOf names the entry's parent slug, or "" for the root, and an error from it is returned.
 func (o Owners) AdoptSubject(slug string, parentOf func(slug string) (string, error)) (string, error) {
 	entry, held := o.Entries[slug]
-	if !held || entry.isBeamProject() {
+	if !held || (entry.isBeamProject() && !(entry.RootDriven && !entry.Done)) {
 		return slug, nil
 	}
 	parent, err := parentOf(slug)

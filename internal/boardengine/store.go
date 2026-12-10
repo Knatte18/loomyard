@@ -570,8 +570,8 @@ type MergeStatusUpdate struct {
 // "owner_machine" is accepted only as the entry's effective owner, a no-op, and "beam" only as the entry's stored flag.
 // "front" and "on_land" are accepted only as the entry's stored values, as "beam" is.
 // "discussed" is accepted only as the entry's stored value too.
-// "beam_color" is output only: a beam carries it in what is read back, the owner setter records it,
-// and an upsert naming it is refused as an unknown field.
+// "beam_color" and "root_driven" are output only: a beam carries them, and only the owner setter records them.
+// An upsert naming either is refused as an unknown field.
 // "record_body_sha256" is output only in the same way: a write that stores the entry's decision record stamps it.
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
@@ -922,7 +922,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			ParentBeam:   parentBeam,
 		}
 		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
-		brief.TriageSkip = t.TriageSkip
+		brief.TriageSkip, brief.Driven = t.TriageSkip, DrivenText(t)
 		result = append(result, brief)
 	}
 	return result

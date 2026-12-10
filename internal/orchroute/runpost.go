@@ -71,7 +71,7 @@ func moduleOfRun(location *lymcwd.Location, run string, now time.Time) (module s
 		return "", false, nil
 	}
 
-	parentSlug, err := hubgeom.ParentOf(prime, run)
+	parentSlug, err := hubgeom.DriverOf(prime, run)
 	if err != nil {
 		return "", false, err
 	}

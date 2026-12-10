@@ -63,7 +63,7 @@ func TestOwnersEffective(t *testing.T) {
 	t.Parallel()
 
 	errParent := errors.New("parent unreadable")
-	parents := map[string]string{"child": "", "pair": "", "running": "", "member": "beam", "group": "beam", "grand": "group", "beam": ""}
+	parents := map[string]string{"child": "", "pair": "", "running": "", "member": "beam", "group": "beam", "grand": "group", "beam": "", "rooted": "", "rootedmember": "rooted"}
 	parentOf := func(slug string) (string, error) { return parents[slug], nil }
 	failingParentOf := func(string) (string, error) { return "", errParent }
 
@@ -74,7 +74,9 @@ func TestOwnersEffective(t *testing.T) {
 		`{"id":3,"slug":"member","title":"m","kind":"task","labels":["bug"],"project":"beam"},` +
 		`{"id":4,"slug":"group","title":"g","kind":"project","labels":["bug"],"project":"beam"},` +
 		`{"id":5,"slug":"grand","title":"gr","kind":"task","labels":["bug"],"project":"group"},` +
-		`{"id":6,"slug":"running","title":"r","kind":"task","labels":["bug"],"status":"` + RunStatus("running", "Implementer") + `"}]`
+		`{"id":6,"slug":"running","title":"r","kind":"task","labels":["bug"],"status":"` + RunStatus("running", "Implementer") + `"},` +
+		`{"id":7,"slug":"rooted","title":"rd","kind":"project","labels":["bug"],"beam":true,"root_driven":true},` +
+		`{"id":8,"slug":"rootedmember","title":"rm","kind":"task","labels":["bug"],"project":"rooted"}]`
 	board := func(prime string) []byte {
 		if prime == "" {
 			return []byte(`{"version":1,` + entries + `}`)
@@ -143,6 +145,8 @@ func TestOwnersEffective(t *testing.T) {
 			{"BeamIsItsOwnSubject", "beam", parentOf, "beam", nil},
 			{"MemberThroughAGroupingProjectTakesItsBeam", "grand", parentOf, "beam", nil},
 			{"RootTaskTakesRoot", "child", parentOf, RootSubject, nil},
+			{"RootDrivenBeamUnderThePrimeTakesRoot", "rooted", parentOf, RootSubject, nil},
+			{"TaskUnderARootDrivenBeamTakesRoot", "rootedmember", parentOf, RootSubject, nil},
 			{"AbsentSlugIsItsOwnSubject", "ghost", parentOf, "ghost", nil},
 			{"ParentErrorIsReturned", "child", failingParentOf, "", errParent},
 		}

@@ -17,7 +17,7 @@
 // The daemon's engine is `internal/dobbyengine`, and this package wires its seams over the hub.
 // Every dobby is wired with the triage seams.
 // They read the board's open notes, each with its board chain's autonomy level and its four triage settings.
-// They also read the beam each note belongs to, its labels and the dobby's own level.
+// They also read the self-driven beam whose dobby each note falls to, its labels and the dobby's own level.
 // A post sends one line to the dobby's own worktree's orch alone.
 // A covered note is one whose type label `beam.triage_types` names and whose `beam.triage_cadence` is not `off`.
 // At `full`, a bug, enhancement or feature note is covered whatever the key names.
@@ -46,6 +46,13 @@
 //
 // The steps skip what is already there, so a re-run finishes a stopped create:
 // the root claim, the beam's owner record, then the beam's batten run as a detached first pass that records the anchor.
+// A new beam is root-driven: the owner record marks it so and records no owner,
+// so it reads the owner of the worktree above it and moves with that worktree.
+// The dobby and orch of the nearest self-driven worktree above it drive its tasks and ask its landing.
+// That is the prime's at the top, and the beam runs no dobby or orch of its own.
+// A project that is a beam already keeps its mark, so a beam made before the mark existed stays self-driven.
+// `lym adopt <slug>` records an owner for a root-driven beam and makes it self-driven.
+// `lym beam start` and `lym beam status` leave a root-driven beam out, and `lym beam start <slug>` refuses one.
 // A run in flight is reported live and starts nothing.
 // Before it starts the run, it resolves the beam's Claude account afresh, dropping any row the slug's worktree left:
 // a setting that resolves to no account this machine can run on refuses the create before the orch's first launch.
@@ -206,7 +213,7 @@
 // A slug and `--all` together are refused.
 //
 // `hubreconcile.Ensure` runs once over the first target.
-// `--all` names the prime and every local beam this machine owns.
+// `--all` names the prime and every local self-driven beam this machine owns.
 // A beam that fails to come up records its error on its entry, the others still start, and the verb exits non-zero.
 // Every `BeamUp` refusal applies to the beam it acts on.
 // Among them are an owner of another machine and a hold of a run other than the beam's own landing.

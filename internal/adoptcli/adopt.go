@@ -222,14 +222,14 @@ func validateRequest(deps adoptDeps, req request) (slugs []string, root bool, er
 
 // namedEntries resolves the request to the beam project slugs it adopts and whether it adopts root.
 // validateRequest calls it over the owners it reads.
-// --all names root and every beam project that is not done.
+// --all names root and every self-driven beam project that is not done; a root-driven beam moves with root.
 // It refuses a slug the board does not hold, a note, or a done entry.
 // It refuses a task and names the beam or `root` that moves its run.
 // It refuses a grouping project and names the adopt that moves its tasks, and `lym beam create`, which makes it a beam.
 func namedEntries(deps adoptDeps, owners boardengine.Owners, req request) (slugs []string, root bool, err error) {
 	if req.All {
 		for slug, entry := range owners.Entries {
-			if !entry.Done && entry.IsProject && entry.Beam {
+			if !entry.Done && entry.IsProject && entry.Beam && !entry.RootDriven {
 				slugs = append(slugs, slug)
 			}
 		}
@@ -270,7 +270,7 @@ type openRun struct {
 
 // movedRuns lists, sorted by slug, the open runs under the beams adopted, and under root when rootAdopted.
 // A run is open when its entry is an open task or beam project and the record read returns for it is not done:
-// its parent is an adopted beam, or root when root is adopted;
+// it moves with an adopted beam, or with root when root is adopted, as movingParent judges;
 // the pawl run of each adopted beam is listed with it.
 // A beam that is a member of an adopted beam, or of root, is listed too, though it keeps its own owner.
 // read returns a slug's run record given its parent, reporting false when none exists.
@@ -284,7 +284,11 @@ func movedRuns(deps adoptDeps, owners boardengine.Owners, adopted []string, root
 		if err != nil {
 			return nil, fmt.Errorf("read the parent of %s: %w", slug, err)
 		}
-		if !slices.Contains(adopted, slug) && !slices.Contains(adopted, parent) && !(parent == "" && rootAdopted) {
+		mover, err := movingParent(deps, owners, slug)
+		if err != nil {
+			return nil, fmt.Errorf("read the parent of %s: %w", slug, err)
+		}
+		if !slices.Contains(adopted, slug) && !slices.Contains(adopted, mover) && !(mover == "" && rootAdopted) {
 			continue
 		}
 		status, found, err := read(slug, parent)
@@ -310,12 +314,12 @@ func openRunSlugs(runs []openRun) []string {
 }
 
 // projectOf returns the adopted project that moves slug:
-// slug itself when it is an adopted beam, else its parent beam, else `root` for a child of the prime.
-func projectOf(deps adoptDeps, adopted []string, slug string) (string, error) {
+// slug itself when it is an adopted beam, else the beam movingParent answers, else `root` for one moving with the prime.
+func projectOf(deps adoptDeps, owners boardengine.Owners, adopted []string, slug string) (string, error) {
 	if slices.Contains(adopted, slug) {
 		return slug, nil
 	}
-	parent, err := deps.ParentOf(slug)
+	parent, err := movingParent(deps, owners, slug)
 	if err != nil {
 		return "", err
 	}
@@ -323,6 +327,23 @@ func projectOf(deps adoptDeps, adopted []string, slug string) (string, error) {
 		return boardengine.RootSubject, nil
 	}
 	return parent, nil
+}
+
+// movingParent returns the slug of the parent that slug moves with, "" for the prime.
+// It is the parent deps.ParentOf answers, walked up past each open beam owners marks root-driven:
+// such a beam records no owner, so it and everything under it move with the worktree above it.
+func movingParent(deps adoptDeps, owners boardengine.Owners, slug string) (string, error) {
+	parent, err := deps.ParentOf(slug)
+	visited := map[string]bool{slug: true}
+	for err == nil && parent != "" && !visited[parent] {
+		entry := owners.Entries[parent]
+		if !entry.RootDriven || entry.Done {
+			break
+		}
+		visited[parent] = true
+		parent, err = deps.ParentOf(parent)
+	}
+	return parent, err
 }
 
 // addError words a refused pair add of slug, whose hold the command rerun adopts again.

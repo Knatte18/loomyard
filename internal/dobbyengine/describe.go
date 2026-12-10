@@ -139,7 +139,7 @@ func BeamDescribeSpec(prompt, draftPath, engine string, model shuttleengine.Mode
 
 // describes reports whether this dobby rewrites its beam's description: a beam's dobby whose rewrite seams are set.
 func (d *daemon) describes() bool {
-	return d.geom.Slug != "" && d.deps.BeamDescribe.Record != nil && d.deps.PullRequestRecorded != nil
+	return d.geom.Slug != "" && d.deps.BeamDescribe.Record != nil && d.deps.PullRequestRecorded != nil && d.deps.RunParent != nil
 }
 
 // describeStep spawns the describer agent over the member landings not yet described, unless one is in flight.

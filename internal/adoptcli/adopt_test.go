@@ -453,14 +453,30 @@ func TestAdopt(t *testing.T) {
 				t.Errorf("addpair:beta ran %d times; want once", count)
 			}
 		}},
-		{name: "AllNamesRootAndEveryOpenBeamProjectAndNoTaskOrGroupingProject", req: request{All: true}, setup: func(w *world) {
+		{name: "AllNamesRootAndEveryOpenSelfDrivenBeamProjectAndNoTaskOrGroupingProject", req: request{All: true}, setup: func(w *world) {
 			w.owners.Entries["base"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: there}
 			w.owners.Entries["ownerless"] = boardengine.OwnerEntry{IsProject: true, Beam: true}
+			w.owners.Entries["rooted"] = boardengine.OwnerEntry{IsProject: true, Beam: true, RootDriven: true}
 			w.owners.Entries["landed"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: there, Done: true}
 			w.owners.Entries["grp"] = boardengine.OwnerEntry{IsProject: true}
 		}, check: func(t *testing.T, w *world, _ outcome, _ error) {
 			if !slices.Equal(w.writeReq.Slugs, []string{"alpha", "base", "beta", "ownerless"}) || !w.writeReq.Prime {
-				t.Errorf("adopt request = %+v, want root and the open beams alpha, base, beta, ownerless, passing over the idle and done tasks, the done beam and the grouping project", w.writeReq)
+				t.Errorf("adopt request = %+v, want root and the open self-driven beams alpha, base, beta, ownerless, passing over the idle and done tasks, the root-driven and done beams and the grouping project", w.writeReq)
+			}
+		}},
+		{name: "RootMovesTheRunsOfARootDrivenBeamAndItsTasks", req: request{Root: true}, setup: func(w *world) {
+			withoutAlphaAndBeta(w)
+			w.owners.Prime = there
+			w.owners.Entries["rooted"] = boardengine.OwnerEntry{IsProject: true, Beam: true, RootDriven: true, RunHeld: true}
+			w.owners.Entries["kid2"] = boardengine.OwnerEntry{IsTask: true, RunHeld: true}
+			w.parents["kid2"] = "rooted"
+			for _, slug := range []string{"rooted", "kid2"} {
+				w.local[slug], w.origin[slug] = running, running
+				w.pairs[slug] = true
+			}
+		}, check: func(t *testing.T, w *world, _ outcome, _ error) {
+			if w.takenFor["rooted"] != boardengine.RootSubject || w.takenFor["kid2"] != boardengine.RootSubject {
+				t.Errorf("taken for = %v; want the root-driven beam and its task moved with root", w.takenFor)
 			}
 		}},
 		{name: "BeamMovesItsMembersRunAndRecordsItsOwnOwnerAlone", req: request{Slugs: []string{"payments"}}, setup: withBeam, check: func(t *testing.T, w *world, got outcome, _ error) {

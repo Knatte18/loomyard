@@ -56,6 +56,7 @@ var intentionallyNil = map[string]string{
 	"Pawl.RegenerateWorkspace":            "loom-only seam, batten runs no pawl row",
 	"Pawl.StopDobby":                      "loom-only seam, batten runs no pawl row",
 	"Pawl.StartDobby":                     "loom-only seam, batten runs no pawl row",
+	"Pawl.StartCommand":                   "loom-only seam, batten runs no pawl row",
 	"Pawl.DobbyLive":                      "loom-only seam, batten runs no pawl row",
 	"Pawl.Recheck":                        "loom-only seam, batten runs no pawl row",
 	"Pawl.HandOff":                        "loom-only seam, batten runs no pawl row",

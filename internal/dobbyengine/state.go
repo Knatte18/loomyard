@@ -54,6 +54,9 @@ type State struct {
 	// It is nil when none was taken or the beam can no longer land.
 	// It stays open to a retry when it holds only a posted refusal of Land.
 	Land *LandState `json:"land,omitempty"`
+	// DrivenLands is the landing step taken in the current episode of each root-driven beam this dobby lands, keyed by slug.
+	// Each entry is kept and cleared as Land is for the dobby's own beam.
+	DrivenLands map[string]LandState `json:"driven_lands,omitempty"`
 	// ReadyHold is the episode in which the beam is flagged ready and the dobby starts no task, nil when the beam is not flagged ready.
 	ReadyHold *ReadyHoldState `json:"ready_hold,omitempty"`
 	// CatchUp is the catch-up from origin the dobby waits on, nil while none is owed or the last one succeeded.

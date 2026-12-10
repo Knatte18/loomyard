@@ -195,11 +195,11 @@ func runAnAdoptHold(t *testing.T, ownerAfterLift string, stopAt int) adoptHoldRu
 	h.deps.TidyModel = shuttleengine.ModelChoice{Engine: "b", Model: "sonnet"}
 	h.deps.StencilsDir = stencils
 	h.deps.NearestOrch = func() (string, error) { return "ly:orch", nil }
-	h.deps.CanLand = func() (LandReading, error) {
+	h.deps.CanLand = func(string) (LandReading, error) {
 		landReads++
 		return LandReading{}, nil
 	}
-	h.deps.Land = func() error {
+	h.deps.Land = func(string) error {
 		landings++
 		return nil
 	}

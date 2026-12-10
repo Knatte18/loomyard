@@ -1,5 +1,5 @@
 // create.go holds the `lym beam create` sequence.
-// It judges the named board entry, then claims the root and records the owner and the beam flag.
+// It judges the named board entry, then claims the root and records the beam flag, root-driven for a new beam.
 // It starts the beam's pawl run as a detached first pass, and it skips each step whose result already stands.
 
 package beamcli
@@ -49,6 +49,8 @@ type createResult struct {
 	Worktree      string `json:"worktree"`
 	RootClaimed   bool   `json:"root_claimed,omitempty"`
 	OwnerRecorded bool   `json:"owner_recorded,omitempty"`
+	// RootDriven reports that the beam is root-driven: the dobby and orch above it drive its tasks.
+	RootDriven bool `json:"root_driven,omitempty"`
 	// MotifRunCleared reports that the slug's done motif run was removed before the pawl run started.
 	MotifRunCleared bool           `json:"motif_run_cleared,omitempty"`
 	RunStarted      bool           `json:"run_started,omitempty"`
@@ -162,9 +164,11 @@ func judgeParentOwner(deps createDeps, owners boardengine.Owners, here, slug str
 // createSteps runs the three steps in order, each skipped when its result stands, and records what it did on result.
 // The root is claimed when the board records no root owner;
 // a claim another machine wins is judged again, so a parent that now reads as theirs refuses.
-// The owner step records this machine as the beam's owner, with the beam flag and the project recipe, in one write;
-// the write also picks a colour for the beam's VS Code windows when it has none.
-// A beam recorded here with no colour runs the step again to get one.
+// The owner step writes the beam flag and the project recipe in one write,
+// and the write also picks a colour for the beam's VS Code windows when it has none.
+// A new beam is marked root-driven and records no owner, so it reads the owner of the worktree above it.
+// A project that is a beam already keeps its mark, and a self-driven one records this machine as its owner.
+// A beam recorded with no colour, or a self-driven one recorded for no owner here, runs the step again.
 // The run is the last step, so a beam's pair is made by the run's own Worktree-Create and marked by its Beam-Up.
 // A done run whose pair is gone is first offered to the motif-run clearing step:
 // a motif run that wrote the project's decision record leaves a done record under the same slug.
@@ -196,8 +200,10 @@ func createSteps(deps createDeps, owners boardengine.Owners, here, slug, anchor 
 		return fmt.Errorf("lym beam create: read this machine's identity: %w", err)
 	}
 	entry := owners.Entries[slug]
-	if !entry.Beam || !owners.Registry.ReadsAsHere(entry.Owner, identity) || entry.BeamColor == "" {
-		write, err := deps.SetOwners(boardengine.OwnerRequest{Machine: here, Slugs: []string{slug}, Beam: true, BeamColor: vscode.PickBeamColor, ParentOf: deps.ParentOf})
+	result.RootDriven = entry.RootDriven || !entry.Beam
+	recorded := entry.Beam && entry.BeamColor != "" && (entry.RootDriven || owners.Registry.ReadsAsHere(entry.Owner, identity))
+	if !recorded {
+		write, err := deps.SetOwners(boardengine.OwnerRequest{Machine: here, Slugs: []string{slug}, Beam: true, RootDriven: true, BeamColor: vscode.PickBeamColor, ParentOf: deps.ParentOf})
 		if err != nil {
 			return fmt.Errorf("lym beam create: record this machine as the owner of %s with the beam flag: %w; way forward: fix the cause it names, then %s", slug, err, rerun)
 		}

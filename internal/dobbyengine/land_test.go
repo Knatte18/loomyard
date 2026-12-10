@@ -7,6 +7,7 @@ package dobbyengine
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,8 @@ type landHarness struct {
 	*passHarness
 	// reads counts the CanLand calls and lands the Land calls.
 	reads, lands int
+	// landed lists the beam of each Land call.
+	landed []string
 	// refusal is what the fake Land seam returns.
 	refusal error
 }
@@ -34,13 +37,14 @@ func newLandHarness(t *testing.T, script ...landStep) *landHarness {
 	t.Helper()
 	h := &landHarness{passHarness: newPassHarness(t)}
 	h.d.geom.Slug = "b"
-	h.d.deps.CanLand = func() (LandReading, error) {
+	h.d.deps.CanLand = func(string) (LandReading, error) {
 		step := script[min(h.reads, len(script)-1)]
 		h.reads++
 		return step.reading, step.err
 	}
-	h.d.deps.Land = func() error {
+	h.d.deps.Land = func(slug string) error {
 		h.lands++
+		h.landed = append(h.landed, slug)
 		return h.refusal
 	}
 	return h
@@ -194,6 +198,27 @@ func TestLandBeam(t *testing.T) {
 		h.tick(false)
 		if h.reads != 0 || h.lands != 0 || len(h.fake.notices) != 0 {
 			t.Errorf("reads, lands, notices = %d, %d, %q; want none of any", h.reads, h.lands, h.fake.notices)
+		}
+	})
+
+	t.Run("the prime's dobby lands each root-driven beam it drives and drops the record of one it no longer drives", func(t *testing.T) {
+		t.Parallel()
+		h := newLandHarness(t, passing)
+		h.d.geom.Slug = ""
+		driven := []string{"r1", "r2"}
+		h.d.deps.DrivenBeams = func() ([]string, error) { return driven, nil }
+		h.tick(false)
+		h.tick(false)
+		if !slices.Equal(h.landed, []string{"r1", "r2"}) || len(h.fake.notices) != 0 {
+			t.Fatalf("landed, notices = %q, %q; want r1 and r2 landed once each and no notice", h.landed, h.fake.notices)
+		}
+		if record := h.stateRecord(); record.Land != nil || len(record.DrivenLands) != 2 {
+			t.Fatalf("state Land, DrivenLands = %+v, %+v; want no own step and one step for each driven beam", record.Land, record.DrivenLands)
+		}
+		driven = []string{"r1"}
+		h.tick(false)
+		if record := h.stateRecord(); len(record.DrivenLands) != 1 || record.DrivenLands["r1"].At.IsZero() {
+			t.Errorf("state DrivenLands = %+v; want the step of r1 alone", record.DrivenLands)
 		}
 	})
 

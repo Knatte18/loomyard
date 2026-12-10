@@ -42,10 +42,11 @@ type TaskView struct {
 	// its beam.plan_ahead must also be on, and each pending dependency must count as planned.
 	// It is read for released tasks with a dependency pending.
 	PlanAhead bool
-	// Parent names the parent worktree, the prime's name for the prime; read for released tasks.
+	// Parent names the worktree whose dobby drives the task, the prime's name for the prime; read for released tasks.
+	// It is the task's parent worktree, or the worktree that drives the parent when the parent is a root-driven beam.
 	Parent string
-	// BoardParent is the worktree of the entry's nearest open parent beam on the board; read for every entry.
-	// With no such beam it is the prime's name.
+	// BoardParent is the worktree of the entry's nearest open self-driven beam on the board; read for every entry.
+	// A root-driven beam is passed for the one above it, and with no such beam it is the prime's name.
 	BoardParent string
 	// OwnedElsewhere reports whether another machine owns the entry; read for released tasks.
 	OwnedElsewhere bool

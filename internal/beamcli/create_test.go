@@ -97,7 +97,13 @@ func (w *createWorld) deps() createDeps {
 				return boardengine.OwnerWrite{}, errors.New("the beam owner write carries no colour picker")
 			}
 			entry := w.owners.Entries[slug]
-			entry.Owner, entry.Beam = req.Machine, req.Beam
+			if !entry.Beam {
+				entry.RootDriven = req.RootDriven
+			}
+			entry.Beam = req.Beam
+			if !entry.RootDriven {
+				entry.Owner = req.Machine
+			}
 			if entry.BeamColor == "" {
 				entry.BeamColor = req.BeamColor(nil)
 			}
@@ -145,6 +151,8 @@ func TestCreate(t *testing.T) {
 		wantAnchors []string
 		// check judges the envelope of a create that finishes.
 		check func(t *testing.T, got createResult)
+		// wantEntry, when set, is the owner facts the slug holds after the create.
+		wantEntry *boardengine.OwnerEntry
 	}{
 		{
 			name:    "CreateFromAnotherWorktreeRefusedNamingTheParentsPath",
@@ -210,10 +218,20 @@ func TestCreate(t *testing.T) {
 			// The owner step carries the beam flag and the pawl recipe in the one write.
 			wantAnchors: []string{"y"},
 			check: func(t *testing.T, got createResult) {
-				if !got.RootClaimed || !got.OwnerRecorded || !got.RunStarted || got.RunLive || got.FirstPass["pid"] != float64(4242) {
-					t.Errorf("create envelope = %+v; want the root claimed, the owner recorded and the run started with its first pass", got)
+				if !got.RootClaimed || !got.OwnerRecorded || !got.RootDriven || !got.RunStarted || got.RunLive || got.FirstPass["pid"] != float64(4242) {
+					t.Errorf("create envelope = %+v; want the root claimed, the beam recorded root-driven and the run started with its first pass", got)
 				}
 			},
+			wantEntry: &boardengine.OwnerEntry{IsProject: true, Beam: true, RootDriven: true},
+		},
+		{
+			name: "RerunOverARootDrivenBeamSkipsTheOwnerStep",
+			slug: "group",
+			setup: func(w *createWorld) {
+				w.owners.Entries["group"] = boardengine.OwnerEntry{IsProject: true, Beam: true, RootDriven: true, BeamColor: "#7d2d6b"}
+			},
+			wantCalls:   []string{"account", "start"},
+			wantAnchors: []string{""},
 		},
 		{
 			name:        "RootAlreadyClaimedSkipsTheClaim",
@@ -298,8 +316,8 @@ func TestCreate(t *testing.T) {
 			wantCalls:   []string{"account", "start"},
 			wantAnchors: []string{"y"},
 			check: func(t *testing.T, got createResult) {
-				if got.OwnerRecorded || !got.RunStarted || !strings.Contains(got.WayForward, "lym batten status group") {
-					t.Errorf("create envelope = %+v; want no owner write, the run started and `lym batten status group` named", got)
+				if got.OwnerRecorded || got.RootDriven || !got.RunStarted || !strings.Contains(got.WayForward, "lym batten status group") {
+					t.Errorf("create envelope = %+v; want no owner write, the beam left self-driven, the run started and `lym batten status group` named", got)
 				}
 			},
 		},
@@ -398,6 +416,14 @@ func TestCreate(t *testing.T) {
 			}
 			if tt.check != nil {
 				tt.check(t, got)
+			}
+			if tt.wantEntry != nil {
+				entry := w.owners.Entries[tt.slug]
+				colored := entry.BeamColor != ""
+				entry.BeamColor = ""
+				if !colored || entry != *tt.wantEntry {
+					t.Errorf("create(%q) left the entry %+v; want %+v with a colour", tt.slug, w.owners.Entries[tt.slug], *tt.wantEntry)
+				}
 			}
 		})
 	}

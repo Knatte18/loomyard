@@ -133,6 +133,7 @@ var intentionallyNil = map[string]string{
 	"Pawl.RegenerateWorkspace":            "pawl-only seam, filled by wire for a pawl seed",
 	"Pawl.StopDobby":                      "pawl-only seam, filled by wire for a pawl seed",
 	"Pawl.StartDobby":                     "pawl-only seam, filled by wire for a pawl seed",
+	"Pawl.StartCommand":                   "pawl-only seam, filled by wire for a pawl seed",
 	"Pawl.DobbyLive":                      "pawl-only seam, filled by wire for a pawl seed",
 	"Pawl.Recheck":                        "pawl-only seam, filled by wire for a pawl seed",
 	"Pawl.HandOff":                        "pawl-only seam, filled by wire for a pawl seed",

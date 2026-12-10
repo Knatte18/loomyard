@@ -26,7 +26,7 @@ func Command() *cobra.Command {
 carries on the runs under it here. A beam is a project entry whose beam flag is set: it
 moves with its pair and the runs whose parent is its worktree; a nested beam keeps its owner. root moves the prime and the runs whose parent is the prime. A task
 is never named: it moves with its beam or with root. --all names root and every open
-beam. It runs from the prime and from any beam.
+self-driven beam. It runs from the prime and from any beam.
 
 It runs every step in this process and prints each as it ends: one pushed Bolt commit writes
 the hold, the owners and this machine's registry entry; each beam's pair is added from origin and
@@ -83,7 +83,7 @@ Example:
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&req.All, "all", false, "adopt root and every open beam project")
+	cmd.Flags().BoolVar(&req.All, "all", false, "adopt root and every open self-driven beam project")
 	cmd.Flags().BoolVar(&req.TakeHold, "take-hold", false, "move another machine's hold over the same subjects here; the operator's alone")
 	cmd.Flags().BoolVar(&req.NoOrch, "no-orch", false, "start each dobby and leave its orch down")
 	cmd.Flags().BoolVar(&flags.Here, "here", false, "adopt the subject of the worktree this runs in when another machine owns it")

@@ -482,7 +482,7 @@ func handedOverIsDone(err error) error {
 	return err
 }
 
-// DobbyPairSlugs lists the slugs of the runs whose parent is the dobby's worktree and whose pair stands here.
+// DobbyPairSlugs lists the slugs of the runs the dobby's worktree drives and whose pair stands here.
 // A pair stands when its worktree path exists, as RunView.PairPresent reads it.
 // The prime's dobby also lists every local pair whose parent beam reads owned elsewhere.
 // No dobby starts for such a beam, so each local pair is caught up by some dobby.
@@ -583,7 +583,7 @@ func pairsUnderForeignBeams(prime *lymcwd.Location, geom dobbyengine.Geometry, p
 		if parent == "" {
 			continue
 		}
-		_, elsewhere, err := readTaskPlacement(prime, parents, owners, here, parent)
+		_, elsewhere, err := readTaskPlacement(prime, parents, nil, owners, here, parent)
 		if err != nil {
 			logger.Warn("battencli: the owner of a local pair's parent beam is unreadable, so the pair is left out of the catch-up scope", "slug", slug, "error", err)
 			continue

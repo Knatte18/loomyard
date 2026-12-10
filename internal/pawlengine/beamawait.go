@@ -47,6 +47,7 @@ func NewBeamAwait(name string, deps Deps) (*BeamAwait, error) {
 		seam{"StopDobby", deps.StopDobby != nil},
 		seam{"StartDobby", deps.StartDobby != nil},
 		seam{"DobbyLive", deps.DobbyLive != nil},
+		seam{"StartCommand", deps.StartCommand != nil},
 		seam{"Recheck", deps.Recheck != nil},
 		seam{"ReadyStands", deps.ReadyStands != nil},
 		seam{"StampWake", deps.StampWake != nil},
@@ -222,7 +223,7 @@ func (r *awaitRun) enter() bool {
 		}
 		line := fmt.Sprintf("the beam's landing was interrupted: its hold is lifted and its dobby restarted; run `lym beam ready %s` to land once you are satisfied", r.deps.Slug)
 		if err := r.deps.StartDobby(); err != nil {
-			line = fmt.Sprintf("the beam's landing was interrupted and its hold is lifted, but its dobby could not be restarted (%v); run `lym beam start %s`, then `lym beam ready %s` to land once you are satisfied", err, r.deps.Slug, r.deps.Slug)
+			line = fmt.Sprintf("the beam's landing was interrupted and its hold is lifted, but its dobby could not be restarted (%v); run `%s`, then `lym beam ready %s` to land once you are satisfied", err, r.deps.StartCommand(), r.deps.Slug)
 		}
 		r.notify(line)
 	}
@@ -263,7 +264,7 @@ func (r *awaitRun) noticeDownDobby() {
 	if recorded {
 		return
 	}
-	if !r.notify(fmt.Sprintf("the beam's dobby is down; run `lym beam start %s` to start it, then `lym beam land %s` to land", r.deps.Slug, r.deps.Slug)) {
+	if !r.notify(fmt.Sprintf("the beam's dobby is down; run `%s` to start it, then `lym beam land %s` to land", r.deps.StartCommand(), r.deps.Slug)) {
 		return
 	}
 	if err := recordDownNotice(r.deps.Paths.AwaitMarker, r.deps.Now()); err != nil {
@@ -483,7 +484,7 @@ func (r *awaitRun) refuse(blockers []string) awaitWake {
 
 	line := fmt.Sprintf("the beam cannot land yet: %s; fix them, then run `lym beam land %s` to ask again", strings.Join(blockers, "; "), r.deps.Slug)
 	if restartErr != nil {
-		line = fmt.Sprintf("%s; the beam's dobby could not be restarted (%v), so run `lym beam start %s`", line, restartErr, r.deps.Slug)
+		line = fmt.Sprintf("%s; the beam's dobby could not be restarted (%v), so run `%s`", line, restartErr, r.deps.StartCommand())
 	}
 	r.notify(line)
 	return awaitWake{acted: true}

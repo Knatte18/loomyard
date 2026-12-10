@@ -23,8 +23,8 @@ re-copies the committed record onto the run's board entry.
 The verb takes an optional slug naming the task worktree. A task worktree
 addresses itself; from the prime the slug is required. On a beam,
 "decision add <beam-slug>" or "decision replace <beam-slug>" records a change
-of the project's scope in the beam's project record; the beam's own orch runs
-it, and its notice reaches
+of the project's scope in the beam's project record; the orch that drives the
+beam runs it, and its notice reaches
 the live agents of every member run under the beam. It refuses a task
 session's label: a named caller that is no orch on the run's beam chain is
 refused, and the operator's own unnamed shell always passes.

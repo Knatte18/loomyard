@@ -115,7 +115,9 @@ func TestOwnerWritePlan(t *testing.T) {
 		wantLost     map[string]string
 		// wantOwners maps a slug to the owner recorded for it afterwards.
 		wantOwners map[string]string
-		wantPrime  string
+		// wantRootDriven maps a slug to its root-driven mark afterwards.
+		wantRootDriven map[string]bool
+		wantPrime      string
 		// wantStatus maps a slug to its status afterwards, "" meaning none.
 		wantStatus   map[string]string
 		wantRegistry Registry
@@ -210,6 +212,28 @@ func TestOwnerWritePlan(t *testing.T) {
 			wantErr:  []string{"machine registration refused", `"neve"`},
 		},
 		{
+			name: "ARootDrivenBeamFlagRecordsNoOwnerAndStandsOnThePrimesOwner", primeOwner: "neve",
+			req:          OwnerRequest{Machine: "neve", Slugs: []string{"grouping"}, Beam: true, RootDriven: true},
+			wantRecorded: []string{"grouping"}, wantOwners: map[string]string{"grouping": ""}, wantPrime: "neve",
+			wantRootDriven: map[string]bool{"grouping": true},
+		},
+		{
+			name: "TheRootDrivenFlagLeavesABeamThatIsOneAlreadySelfDriven", primeOwner: "neve",
+			req:          OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, Beam: true, RootDriven: true},
+			wantRecorded: []string{"beamer"}, wantOwners: map[string]string{"beamer": "neve"}, wantPrime: "neve",
+			wantRootDriven: map[string]bool{"beamer": false},
+		},
+		{
+			name: "ATakeoverOfARootDrivenBeamRecordsItsOwnerAndMakesItSelfDriven", primeOwner: "box",
+			extra: func(t *testing.T, store *Store) {
+				addBeam(t, store, "rooted", "", false)
+				store.tasks[len(store.tasks)-1].RootDriven = true
+			},
+			req:          OwnerRequest{Machine: "neve", Slugs: []string{"rooted"}, Takeover: true},
+			wantRecorded: []string{"rooted"}, wantOwners: map[string]string{"rooted": "neve"}, wantPrime: "box",
+			wantRootDriven: map[string]bool{"rooted": false},
+		},
+		{
 			name: "TheBeamFlagOverAProjectHoldingAnAccountIsRefused", primeOwner: "neve",
 			req:     OwnerRequest{Machine: "neve", Slugs: []string{"accounted"}, Beam: true},
 			wantErr: []string{`"accounted"`, "account", "lym board upsert", "beam.yaml"},
@@ -262,6 +286,11 @@ func TestOwnerWritePlan(t *testing.T) {
 			for slug, want := range tt.wantOwners {
 				if owner := entryOfStore(t, store, slug).OwnerMachine; owner != want {
 					t.Errorf("owner of %s = %q; want %q", slug, owner, want)
+				}
+			}
+			for slug, want := range tt.wantRootDriven {
+				if rootDriven := entryOfStore(t, store, slug).RootDriven; rootDriven != want {
+					t.Errorf("root-driven mark of %s = %v; want %v", slug, rootDriven, want)
 				}
 			}
 			if store.primeOwner != tt.wantPrime {

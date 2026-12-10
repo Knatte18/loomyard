@@ -42,10 +42,13 @@ type Deps struct {
 	Steps []Step
 	// StopDobby stops the beam's dobby so it starts no new member.
 	StopDobby func() error
-	// StartDobby starts the beam's dobby again, with its orch.
+	// StartDobby starts the dobby that lands the beam again, with its orch.
 	StartDobby func() error
-	// DobbyLive reports whether the beam's dobby runs.
+	// DobbyLive reports whether the dobby that lands the beam runs.
 	DobbyLive func() (bool, error)
+	// StartCommand returns the command that starts the dobby DobbyLive reads.
+	// A notice names it when that dobby is down or did not restart.
+	StartCommand func() string
 	// Recheck returns the blockers the landing re-check finds, empty when it passes.
 	Recheck func() ([]string, error)
 	// HandOff returns the line that hands the beam's Sketch and proposal to its orch, with found false when the beam has none.

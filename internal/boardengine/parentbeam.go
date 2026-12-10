@@ -1,4 +1,6 @@
-// parentbeam.go resolves the beam an entry belongs to, read from the project links of the board's entries.
+// parentbeam.go resolves the beam an entry belongs to and the beam whose dobby drives it.
+// Both are read from the project links of the board's entries.
+// It also names how a beam is driven in the board's views.
 
 package boardengine
 
@@ -35,6 +37,47 @@ func ParentBeam(tasks []Task, slug string) string {
 		current = project
 	}
 	return nearest
+}
+
+// DrivingBeam returns the slug of the beam whose dobby and orch drive the entry slug, the empty slug meaning the prime.
+// It is the nearest open beam above the entry that is self-driven, so a root-driven beam is passed for the one above it.
+// It returns the empty slug wherever ParentBeam does.
+func DrivingBeam(tasks []Task, slug string) string {
+	rootDriven := RootDrivenBeams(tasks)
+	beam := ParentBeam(tasks, slug)
+	for beam != "" && rootDriven[beam] {
+		beam = ParentBeam(tasks, beam)
+	}
+	return beam
+}
+
+// RootDrivenBeams returns the set of the open beam projects among tasks that are root-driven.
+func RootDrivenBeams(tasks []Task) map[string]bool {
+	beams := map[string]bool{}
+	for _, task := range tasks {
+		if task.Kind == KindProject && task.Beam && task.RootDriven && !isDone(task) {
+			beams[task.Slug] = true
+		}
+	}
+	return beams
+}
+
+const (
+	// RootDrivenText names a root-driven beam in the board's views.
+	RootDrivenText = "root-driven"
+	// SelfDrivenText names a self-driven beam in the board's views.
+	SelfDrivenText = "self-driven"
+)
+
+// DrivenText returns RootDrivenText or SelfDrivenText for the beam project t, and "" for any other entry.
+func DrivenText(t Task) string {
+	switch {
+	case t.Kind != KindProject || !t.Beam:
+		return ""
+	case t.RootDriven:
+		return RootDrivenText
+	}
+	return SelfDrivenText
 }
 
 // ReadTasks returns the entries the local board.json under boardDir holds, for callers that hold no open board.

@@ -701,7 +701,7 @@ func spawnDetachedPass(dir string, args []string) (int, error) {
 	return cmd.Process.Pid, nil
 }
 
-// parentWorktree returns the name of the worktree whose dobby drives slug's run:
+// parentWorktree returns the name of the worktree slug's run is the child of:
 // the beam slug's pair was forked from, or the prime's name for a run with none.
 func parentWorktree(prime *lymcwd.Location, slug string) (string, error) {
 	parent, err := hubgeom.ParentOf(prime, slug)
@@ -714,37 +714,53 @@ func parentWorktree(prime *lymcwd.Location, slug string) (string, error) {
 	return parent, nil
 }
 
-// ensureParentDobby makes sure the dobby of slug's parent worktree is running,
+// driverWorktree returns the name of the worktree whose dobby drives slug's run, the prime's name for the prime.
+// It is the parent worktree, or for a run under a root-driven beam the worktree above that beam.
+func driverWorktree(prime *lymcwd.Location, slug string) (string, error) {
+	driver, err := hubgeom.DriverOf(prime, slug)
+	if err != nil {
+		return "", err
+	}
+	if driver == "" {
+		return prime.WorktreeName, nil
+	}
+	return driver, nil
+}
+
+// ensureParentDobby makes sure the dobby that drives slug's run is running,
 // so a run started by hand or in a first pass is driven on.
+// That dobby is the parent worktree's, or for a run under a root-driven beam the dobby of the worktree above that beam.
 // A dobby that is down is brought up with its orch, never alone, so its notices have a reader.
 // When another machine owns the parent worktree on the board's owners, nothing is spawned.
-// The error names `lym adopt <parent>`, or `lym adopt root` for the prime.
+// The error names `lym adopt <driver>`, or `lym adopt root` for the prime.
 // Starting that dobby here would exit at once on its owner read and leave the run undriven.
 // When the parent beam's landing hold stands, nothing is spawned.
 // The error names `lym batten status <parent>`.
-// Otherwise live reports whether the dobby runs.
-// When it does not, start brings the parent worktree up, its dobby with its orch.
-// A failed geometry, read or start is returned naming `lym beam start <parent>`.
+// Otherwise live reports whether the driving dobby runs.
+// When it does not, start brings the driving worktree up, its dobby with its orch.
+// A failed geometry, read or start is returned naming `lym beam start <driver>`.
 // For the prime it names `lym beam start root`.
-func ensureParentDobby(prime *lymcwd.Location, slug string, ownerElsewhere func(parent string) (string, error), landingHeld func(parent string) (bool, error), live func(dobbyengine.Geometry) (bool, error), start func(parent string) error) error {
+func ensureParentDobby(prime *lymcwd.Location, slug string, ownerElsewhere func(parent string) (string, error), landingHeld func(parent string) (bool, error), live func(dobbyengine.Geometry) (bool, error), start func(driver string) error) error {
 	parent, err := parentWorktree(prime, slug)
 	if err != nil {
 		return fmt.Errorf("battencli: resolve the parent worktree of %q: %w; way forward: fix the cause, then run `lym batten run %s` again", slug, err, slug)
 	}
-	startWay := "run `lym beam start " + parent + "` to start it"
-	if parent == prime.WorktreeName {
+	driver, err := driverWorktree(prime, slug)
+	if err != nil {
+		return fmt.Errorf("battencli: resolve the worktree whose dobby drives %q: %w; way forward: fix the cause, then run `lym batten run %s` again", slug, err, slug)
+	}
+	startWay := "run `lym beam start " + driver + "` to start it"
+	adopt := "lym adopt " + driver
+	if driver == prime.WorktreeName {
 		startWay = "run `lym beam start root` to start it"
+		adopt = "lym adopt root"
 	}
 	owner, err := ownerElsewhere(parent)
 	if err != nil {
 		return fmt.Errorf("battencli: read the owner of the worktree %q: %w; way forward: %s", parent, err, startWay)
 	}
 	if owner != "" {
-		adopt := "lym adopt " + parent
-		if parent == prime.WorktreeName {
-			adopt = "lym adopt root"
-		}
-		return fmt.Errorf("battencli: machine %q owns the worktree %q whose dobby drives %q, so no dobby is started here and the run stays undriven; way forward: run `%s` from this machine's prime", owner, parent, slug, adopt)
+		return fmt.Errorf("battencli: machine %q owns the worktree %q whose dobby drives %q, so no dobby is started here and the run stays undriven; way forward: run `%s` from this machine's prime", owner, driver, slug, adopt)
 	}
 	held, err := landingHeld(parent)
 	if err != nil {
@@ -753,24 +769,24 @@ func ensureParentDobby(prime *lymcwd.Location, slug string, ownerElsewhere func(
 	if held {
 		return fmt.Errorf("battencli: the landing hold of %q stands, so no dobby is started and the run stays undriven; way forward: read the landing with `lym batten status %s`", parent, parent)
 	}
-	geometry, err := hubgeom.DobbyGeometry(prime, parent)
+	geometry, err := hubgeom.DobbyGeometry(prime, driver)
 	if err != nil {
 		return fmt.Errorf("battencli: %w; way forward: %s", err, startWay)
 	}
 	running, err := live(geometry)
 	if err != nil {
-		return fmt.Errorf("battencli: read whether the dobby of %q is live: %w; way forward: %s", parent, err, startWay)
+		return fmt.Errorf("battencli: read whether the dobby of %q is live: %w; way forward: %s", driver, err, startWay)
 	}
 	if running {
 		return nil
 	}
-	if err := start(parent); err != nil {
-		return fmt.Errorf("battencli: start the dobby and orch of %q: %w; way forward: %s", parent, err, startWay)
+	if err := start(driver); err != nil {
+		return fmt.Errorf("battencli: start the dobby and orch of %q: %w; way forward: %s", driver, err, startWay)
 	}
 	return nil
 }
 
-// ensureDobby makes sure the dobby of the slug's parent worktree is running.
+// ensureDobby makes sure the dobby that drives the slug's run is running.
 // Its owner, landing hold, liveness and bring-up come from the receiver's seams,
 // and each nil seam falls back to the real read or bring-up.
 func (c *battenCLI) ensureDobby() error {
@@ -788,7 +804,7 @@ func (c *battenCLI) ensureDobby() error {
 	}
 	start := c.pairStart
 	if start == nil {
-		start = func(parent string) error { return orchcli.BeamUpWorktree(c.location, parent) }
+		start = func(driver string) error { return orchcli.BeamUpWorktree(c.location, driver) }
 	}
 	return ensureParentDobby(c.location, c.slug, ownerElsewhere, landingHeld, live, start)
 }

@@ -187,7 +187,8 @@ func (w *world) deps() pawlengine.Deps {
 			w.record(fmt.Sprintf("stop marker=%t", exists(w.paths.DobbyStopMarker)))
 			return w.stopErr
 		},
-		StartDobby: func() error { w.record("start"); return w.startErr },
+		StartDobby:   func() error { w.record("start"); return w.startErr },
+		StartCommand: func() string { return "lym beam start " + testSlug },
 		DobbyLive: func() (bool, error) {
 			w.mu.Lock()
 			defer w.mu.Unlock()

@@ -264,6 +264,7 @@ func localBeams(prime *lymcwd.Location, boardDir string) ([]dobbyengine.BeamPair
 }
 
 // beamPair returns the pair of the beam slug with the owner it effectively reads as through parentOf.
+// The pair also carries whether the board marks the beam root-driven.
 // Elsewhere is set when the board's registry reads that owner as a machine other than here,
 // so an owner recorded under a former name of here's registry entry reads as here.
 func beamPair(slug string, owners boardengine.Owners, here machinename.Identity, parentOf func(slug string) (string, error)) (dobbyengine.BeamPair, error) {
@@ -271,5 +272,10 @@ func beamPair(slug string, owners boardengine.Owners, here machinename.Identity,
 	if err != nil {
 		return dobbyengine.BeamPair{}, fmt.Errorf("hubgeom: resolve the owner of %q: %w", slug, err)
 	}
-	return dobbyengine.BeamPair{Slug: slug, Owner: owner, Elsewhere: boardengine.OwnedElsewhere(owner, owners.Registry, here)}, nil
+	return dobbyengine.BeamPair{
+		Slug:       slug,
+		Owner:      owner,
+		Elsewhere:  boardengine.OwnedElsewhere(owner, owners.Registry, here),
+		RootDriven: owners.Entries[slug].RootDriven,
+	}, nil
 }

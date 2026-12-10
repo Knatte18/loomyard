@@ -4,7 +4,7 @@ package boardengine
 
 // EndBeam clears the beam flag of the project slug names, under the write lock.
 // It ends the life of a beam whose pair is gone with no landing, which would otherwise keep a flag no write can clear.
-// The pawl recipe, the owner machine and the colour that only a beam carries go with the flag.
+// The pawl recipe, the owner machine, the colour and the root-driven mark that only a beam carries go with the flag.
 // The project keeps its status, its order and its members, whose project field is untouched.
 // It reports whether it cleared a flag, and it writes nothing for an absent entry or one that is no beam.
 func (b *Board) EndBeam(slug string) (bool, error) {
@@ -18,6 +18,7 @@ func (b *Board) EndBeam(slug string) (bool, error) {
 		entry.Recipe = ""
 		entry.OwnerMachine = ""
 		entry.BeamColor = ""
+		entry.RootDriven = false
 		return true, nil
 	}, nil)
 	if err != nil {

@@ -46,6 +46,11 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **triage cadence**: when a beam's notes reach its orch for triage, at once or in batches, set by beam.triage_cadence. Never: triage interval.
 - **strand**: one agent's pane, holding one session. Never: tab, window.
 - **beam**: a long-lived branch that groups board work; its tasks fork from it and land back into it.
+  A **root-driven** beam has no orch or dobby of its own.
+  The orch and dobby of the nearest self-driven worktree above it, the prime's at the top, drive its tasks.
+  It moves with that worktree's owner machine, and `lym beam create` makes one.
+  A **self-driven** beam runs its own orch and dobby on its owner machine.
+  `lym adopt <beam>` makes a root-driven beam self-driven.
 - **pair**: a task's code worktree together with its records worktree.
 - **farm**: a machine outside the hub that runs the hub's gate tier runs, through a farm server paired with the hub. Never: worker, build server.
 - **pusher**: the background process that brings one worktree's run commits to origin in order.

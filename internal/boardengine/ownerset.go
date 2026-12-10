@@ -87,6 +87,11 @@ type OwnerRequest struct {
 	Claim string
 	// Beam sets the beam flag and the project recipe on each project the write records, in the same commit as the owner.
 	Beam bool
+	// RootDriven, with Beam, marks each project the write makes a beam as root-driven, and records no owner on it.
+	// A project that is a beam already keeps its mark.
+	// Without Takeover, a root-driven beam the request names keeps no owner;
+	// with it, the write records the owner and makes the beam self-driven, as `lym adopt` of the beam does.
+	RootDriven bool
 	// BeamColor picks the colour of a beam without one, given the colours the other open beams hold; nil records none.
 	BeamColor func(held []string) string
 	// ParentOf gives an entry's parent slug, "" for the prime, as a read judges it; nil reads every parent as the prime.

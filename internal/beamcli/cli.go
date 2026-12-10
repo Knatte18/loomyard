@@ -342,7 +342,7 @@ func startCmd() *cobra.Command {
 drives their batten runs, and its orch, the session that works the beam with the
 operator. With no slug it acts on the worktree it runs in, the prime or a beam; the slug
 "root" names the prime, and any other slug names that beam from anywhere in the hub.
-With --all it acts on the prime and on every local beam this machine owns.
+With --all it acts on the prime and on every local self-driven beam this machine owns.
 
 The orch resumes the session it recorded, else starts from the last handoff note, else
 from a fresh prompt. A dobby that is live already is left alone, and so is a live orch
@@ -392,7 +392,7 @@ Example:
 			return finishVerb(cmd, result, err)
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "start the prime and every local beam this machine owns")
+	cmd.Flags().BoolVar(&all, "all", false, "start the prime and every local self-driven beam this machine owns")
 	cmd.Flags().BoolVar(&noPrimeClaim, NoPrimeClaimFlag, false, "leave a prime with no recorded owner unclaimed")
 	_ = cmd.Flags().MarkHidden(NoPrimeClaimFlag)
 	return cmd

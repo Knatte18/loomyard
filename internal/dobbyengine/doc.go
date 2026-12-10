@@ -214,9 +214,12 @@
 //
 // The landing step:
 //
-//   - Each tick of a beam's dobby reads Deps.CanLand: the beam is flagged ready with nothing working under it.
-//     The prime's dobby and a nil CanLand take no step.
-//   - A passing reading with no closed episode in State.Land asks for the landing through Deps.Land,
+//   - Each tick reads Deps.CanLand for the dobby's own beam, none for the prime,
+//     and for each root-driven beam whose tasks it drives, which Deps.DrivenBeams lists:
+//     the beam is flagged ready with nothing working under it.
+//     A nil CanLand takes no step.
+//   - A passing reading with no closed episode asks for the landing through Deps.Land,
+//     the own beam's episode kept in State.Land and each driven beam's in State.DrivenLands.
 //     which writes the land request the beam's pawl run consumes.
 //     A refusal leaves the episode open and Land is asked again each tick.
 //     A reading that does not pass clears the episode.
@@ -604,7 +607,9 @@
 //
 // The description rewrite:
 //
-//   - A beam's dobby whose Deps.BeamDescribe.Record is set records each landing it counts as one to describe.
+//   - A beam's dobby whose Deps.BeamDescribe.Record is set records each landing into its own beam as one to describe.
+//     Deps.RunParent names the beam a run landed into.
+//     A landing into a root-driven beam it drives is not described, so no dobby rewrites such a beam's description.
 //     A landing that waits on a board-tidy agent in flight is described once the tidy settles.
 //   - While Deps.PullRequestRecorded reads a pull request recorded for the beam,
 //     dobby spawns the describer agent over the landings to describe, unless one is in flight.

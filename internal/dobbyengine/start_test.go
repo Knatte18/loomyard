@@ -306,6 +306,11 @@ func TestOwnedWorktrees(t *testing.T) {
 			want: []string{"hub-prime", "b1", "b2"},
 		},
 		{
+			name: "ARootDrivenBeamIsLeftOut",
+			fake: fakeStart{beams: []BeamPair{{Slug: "b1", RootDriven: true}, {Slug: "b2", Owner: "here"}}},
+			want: []string{"hub-prime", "b2"},
+		},
+		{
 			name: "APrimeAndABeamOwnedElsewhereAreLeftOut",
 			fake: fakeStart{primeOwner: "there", primeElsewhere: true, beams: []BeamPair{{Slug: "b1", Owner: "there", Elsewhere: true}, {Slug: "b2", Owner: "here"}}},
 			want: []string{"b2"},

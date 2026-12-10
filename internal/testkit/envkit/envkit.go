@@ -564,6 +564,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			HandOff:             func() (string, bool, error) { return "", false, nil },
 			StopDobby:           func() error { return nil },
 			StartDobby:          func() error { return nil },
+			StartCommand:        func() string { return "lym beam start" },
 			DobbyLive:           func() (bool, error) { return false, nil },
 			Recheck:             func() ([]string, error) { return nil, nil },
 			ReadyStands:         func() (bool, error) { return false, nil },

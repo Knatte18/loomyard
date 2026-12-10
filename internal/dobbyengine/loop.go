@@ -217,13 +217,17 @@ type Deps struct {
 	// Piecer are the seams of the piecer, which takes a run notice or a chase in place of the orch where the table lets it.
 	// A nil Piecer.Shuttle starts none.
 	Piecer PiecerDeps
-	// CanLand reads whether the beam of this dobby is flagged ready with nothing working under it, and who owns its parent.
+	// CanLand reads whether the beam slug is flagged ready with nothing working under it, and who owns its parent.
 	// It also reads whether the landing waits at the beam's pull request for the operator's review.
-	// A nil CanLand takes no landing step; the prime's dobby takes none whatever it returns.
-	CanLand func() (LandReading, error)
-	// Land asks the beam's pawl run to land the beam by writing its land request.
+	// It is asked for the dobby's own beam, none for the prime, and for each beam DrivenBeams lists.
+	// A nil CanLand takes no landing step.
+	CanLand func(slug string) (LandReading, error)
+	// Land asks the pawl run of the beam slug to land the beam by writing its land request.
 	// It returns the refusal that kept it from writing one; it is set whenever CanLand is.
-	Land func() error
+	Land func(slug string) error
+	// DrivenBeams lists the open root-driven beams whose tasks this dobby drives, each landed as the own beam is.
+	// A nil DrivenBeams lists none.
+	DrivenBeams func() ([]string, error)
 	// BeamReady reads whether the beam of this dobby is flagged ready to land, from the beam's ready record.
 	// While it reports true the dobby starts no task and notices each open member once; an error changes nothing.
 	// A nil BeamReady, as on the prime, holds nothing.
@@ -234,6 +238,9 @@ type Deps struct {
 	PullRequestRecorded func() (bool, error)
 	// BeamDescribe are the seams of the beam's description rewrite after a member landing; a nil Record rewrites nothing.
 	BeamDescribe BeamDescribeDeps
+	// RunParent returns the slug of the worktree the run slug was forked from and lands into, "" for the prime.
+	// The description rewrite describes only the landings into the dobby's own beam; a nil RunParent rewrites nothing.
+	RunParent func(slug string) (string, error)
 	// LandNotice reports whether beam.land_notice is on for the run slug.
 	// It reads through the per-task lookup up the board's project chain from the run's entry.
 	// A nil LandNotice reads every run as off.
@@ -460,8 +467,11 @@ type daemon struct {
 	// frontFailures is the failure episode of the front settle step; frontNoticed reports whether its notice went out.
 	frontFailures logger.Episode
 	frontNoticed  bool
-	landRead      logger.Episode
-	landPost      logger.Episode
+	// landRead and landPost are the failure episodes of each beam's landing reading and landing notice, keyed by beam.
+	landRead logger.EpisodeSet
+	landPost logger.EpisodeSet
+	// drivenRead is the failure episode of the list of the root-driven beams this dobby lands.
+	drivenRead logger.Episode
 	// readyRead and readyPost are the failure episodes of the ready record's read and of the member notices a beam owes.
 	readyRead logger.Episode
 	readyPost logger.Episode
@@ -908,7 +918,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	}
 	defer d.runTriage(ctx, now)
 	if !d.adoptHolds && !catchingUp {
-		if err := d.landBeam(ctx); err != nil {
+		if err := d.landBeams(ctx); err != nil {
 			return err
 		}
 	}

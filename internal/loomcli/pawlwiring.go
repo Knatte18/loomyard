@@ -116,9 +116,17 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			_, err = fabricengine.RegenerateHubWorkspace(fabricengine.NewMutations(""), hub)
 			return err
 		},
+		// A root-driven beam runs no dobby or orch of its own: the dobby that drives its tasks asks its landing.
+		// StopDobby leaves that dobby running, since it drives the work of the worktree above the beam as well.
+		// The beam's ready flag keeps a member from starting in the beam during the landing re-check.
+		// StartDobby and DobbyLive act on the driving dobby.
+		// StartDobby brings it up only while it is down, so an orch the operator left down above the beam stays down.
 		Steps: []pawlengine.Step{{
 			Name: "bring up the beam's dobby and orch",
 			Run: func() error {
+				if rootDriven, err := rootDrivenBeam(prime, slug); err != nil || rootDriven {
+					return err
+				}
 				return runBeamUpStep(func() (orchcli.BeamUpReport, error) {
 					return orchcli.BeamUp(location, orchcli.BeamUpOptions{Prepare: false})
 				}, notify, slug)
@@ -129,6 +137,9 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			if err != nil {
 				return err
 			}
+			if rootDriven, err := hubgeom.RootDriven(hub, slug); err != nil || rootDriven {
+				return err
+			}
 			return stopBeamDobby(hub, slug)
 		},
 		StartDobby: func() error {
@@ -136,14 +147,39 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			if err != nil {
 				return err
 			}
-			return orchcli.BeamUpWorktree(hub, slug)
+			worktree, err := landingDobbyWorktree(hub, slug)
+			if err != nil {
+				return err
+			}
+			if worktree != slug {
+				geometry, err := hubgeom.DobbyGeometry(hub, worktree)
+				if err != nil {
+					return err
+				}
+				if live, err := dobbyengine.Live(geometry); err != nil || live {
+					return err
+				}
+			}
+			return orchcli.BeamUpWorktree(hub, worktree)
+		},
+		StartCommand: func() string {
+			hub, err := prime()
+			if err != nil {
+				logger.Warn("loom: the prime did not resolve, so a notice names the beam's own start", "slug", slug, "error", err)
+				return "lym beam start " + slug
+			}
+			return landingDobbyStartCommand(hub, slug)
 		},
 		DobbyLive: func() (bool, error) {
 			hub, err := prime()
 			if err != nil {
 				return false, err
 			}
-			geometry, err := hubgeom.DobbyGeometry(hub, slug)
+			worktree, err := landingDobbyWorktree(hub, slug)
+			if err != nil {
+				return false, err
+			}
+			geometry, err := hubgeom.DobbyGeometry(hub, worktree)
 			if err != nil {
 				return false, err
 			}
@@ -197,6 +233,44 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 		Now:   time.Now,
 		Sleep: sleepContext,
 	}, nil
+}
+
+// rootDrivenBeam reports whether the local board of the hub prime resolves marks the beam slug root-driven.
+func rootDrivenBeam(prime func() (*lymcwd.Location, error), slug string) (bool, error) {
+	hub, err := prime()
+	if err != nil {
+		return false, err
+	}
+	return hubgeom.RootDriven(hub, slug)
+}
+
+// landingDobbyWorktree names the worktree whose dobby asks the landing of the beam slug in the hub of prime:
+// the beam's own, or for a root-driven beam the worktree that drives its tasks.
+func landingDobbyWorktree(prime *lymcwd.Location, slug string) (string, error) {
+	rootDriven, err := hubgeom.RootDriven(prime, slug)
+	if err != nil || !rootDriven {
+		return slug, err
+	}
+	driver, err := hubgeom.DriverOf(prime, slug)
+	if err != nil || driver != "" {
+		return driver, err
+	}
+	return prime.WorktreeName, nil
+}
+
+// landingDobbyStartCommand returns the command that starts the dobby landingDobbyWorktree names for the beam slug:
+// `lym beam start root` for the prime's, else `lym beam start <worktree>`.
+// A worktree that does not resolve is logged, and the command names the beam itself.
+func landingDobbyStartCommand(prime *lymcwd.Location, slug string) string {
+	worktree, err := landingDobbyWorktree(prime, slug)
+	switch {
+	case err != nil:
+		logger.Warn("loom: the worktree whose dobby lands the beam did not resolve, so a notice names the beam's own start", "slug", slug, "error", err)
+		return "lym beam start " + slug
+	case worktree == prime.WorktreeName:
+		return "lym beam start root"
+	}
+	return "lym beam start " + worktree
 }
 
 // dropForkedAccounts removes beam.account and beam.task_account from a new beam's worktree beam.yaml.
@@ -357,7 +431,7 @@ func pawlRecheck(location *lymcwd.Location, slug string) ([]string, error) {
 		return nil, err
 	}
 	refusal := battencli.BeamLandRefusal(prime, slug)
-	beamOwner, _, err := ownerOfSubject(location, slug)
+	beamOwner, beamSubject, err := ownerOfSubject(location, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -373,15 +447,16 @@ func pawlRecheck(location *lymcwd.Location, slug string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pawlRecheckLines(slug, ready, blockers, refusal, registry, here, beamOwner, parentOwner, parentSubject), nil
+	return pawlRecheckLines(slug, ready, blockers, refusal, registry, here, beamOwner, beamSubject, parentOwner, parentSubject), nil
 }
 
 // pawlRecheckLines words the failed landing re-check of the beam slug as lines, empty when every check passes.
 // Each way forward in a refusal is a line of its own; without a refusal, remaining work under the beam is one line.
-// A beam this machine does not own names `lym adopt <slug>`.
+// A beam this machine does not own names `lym adopt <beamSubject>`.
+// That subject is the beam itself, or what a root-driven beam moves with.
 // A parent another machine owns names `lym adopt <parentSubject>`, where the subject is `root` for the prime.
 // A beam not flagged ready names `lym beam ready <slug>`.
-func pawlRecheckLines(slug string, ready bool, blockers battencli.BeamLandBlockers, refusal error, registry boardengine.Registry, here machinename.Identity, beamOwner, parentOwner, parentSubject string) []string {
+func pawlRecheckLines(slug string, ready bool, blockers battencli.BeamLandBlockers, refusal error, registry boardengine.Registry, here machinename.Identity, beamOwner, beamSubject, parentOwner, parentSubject string) []string {
 	var lines []string
 	switch {
 	case refusal != nil:
@@ -390,7 +465,7 @@ func pawlRecheckLines(slug string, ready bool, blockers battencli.BeamLandBlocke
 		lines = append(lines, fmt.Sprintf("work remains under the beam %s; run `lym beam land %s` again once it is gone", slug, slug))
 	}
 	if boardengine.OwnedElsewhere(beamOwner, registry, here) {
-		lines = append(lines, fmt.Sprintf("the beam %s is owned by %s, not this machine (%s): run `lym adopt %s` to take it", slug, beamOwner, here.Name, slug))
+		lines = append(lines, fmt.Sprintf("the beam %s is owned by %s, not this machine (%s): run `lym adopt %s` to take it", slug, beamOwner, here.Name, beamSubject))
 	}
 	if boardengine.OwnedElsewhere(parentOwner, registry, here) {
 		lines = append(lines, fmt.Sprintf("the beam's parent is owned by %s, not this machine (%s): run `lym adopt %s` to take it", parentOwner, here.Name, parentSubject))

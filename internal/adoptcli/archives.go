@@ -117,8 +117,10 @@ func checkArchiveSubject(deps archiveDeps, owners boardengine.Owners, subject st
 	return fmt.Errorf("lym adopt: %q is not a beam project, so its archives are listed with the subject that moves it: run `lym adopt --archives %s`", subject, mover)
 }
 
-// archiveSubject returns the subject an archived slug moves with:
-// the slug itself for `root` and a beam project, else the nearest beam project above it, else `root`.
+// archiveSubject returns the subject an archived slug moves with.
+// That is the slug itself for `root` and a self-driven beam project.
+// Otherwise it is the nearest self-driven beam project above it, else `root`.
+// An open root-driven beam moves with the subject above it.
 // A slug the board no longer holds moves with the subject of its parent.
 func archiveSubject(deps archiveDeps, owners boardengine.Owners, slug string) (string, error) {
 	if slug == boardengine.RootSubject {

@@ -1,5 +1,6 @@
 // dobbyreads.go reads over the hub what the dobby of a worktree drives and may start:
-// the batten runs whose parent is that worktree, their landings, and the board's tasks.
+// the batten runs that worktree drives, their landings, and the board's tasks.
+// A worktree drives the runs whose parent it is, and those whose parent is a root-driven beam it drives.
 // It also builds the dobbyengine.View of that dobby, as a reader outside its process sees it.
 
 package battencli
@@ -40,29 +41,34 @@ import (
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
-// dobbyRun is one batten run whose parent worktree is the dobby's own, with its status as last written.
+// dobbyRun is one batten run the dobby's own worktree drives, with its status as last written.
 type dobbyRun struct {
 	slug   string
 	status shedengine.Status
 }
 
-// dobbyParentRuns lists the batten runs of the prime whose parent worktree is geom's, whatever each run's state.
+// dobbyParentRuns lists the batten runs of the prime that geom's worktree drives, whatever each run's state.
+// The root-driven beams are read from the local board at geom.BoardDir.
 func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) ([]dobbyRun, error) {
 	slugs, err := shedrun.List(prime)
 	if err != nil {
 		return nil, err
 	}
-	return battenRunsWhere(prime, parents, slugs, func(parent string) bool { return parent == geom.Slug })
+	tasks, err := boardengine.ReadTasks(geom.BoardDir)
+	if err != nil {
+		return nil, fmt.Errorf("read the board: %w", err)
+	}
+	return battenRunsWhere(prime, parents, boardengine.RootDrivenBeams(tasks), slugs, func(driver string) bool { return driver == geom.Slug })
 }
 
-// battenRunsWhere lists the batten runs of the prime among slugs whose parent worktree's slug keep accepts.
-// The prime's own slug is "".
+// battenRunsWhere lists the batten runs of the prime among slugs whose driving worktree's slug keep accepts.
+// The driving worktree is the one DobbyParents.DriverOf answers over rootDriven, and the prime's slug is "".
 // It reads them from the prime's local status files, whatever each run's state.
 // A slug with no batten run in the prime is left out.
 // A run whose seed or parent cannot be read is left out with one Warn, so one broken run never stops the rest.
 // An invalid anchor marker in a run's pair is not skipped like a read failure:
 // the call returns an error naming the pair and wrapping lymcwd.ErrInvalidAnchor.
-func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, slugs []string, keep func(parent string) bool) ([]dobbyRun, error) {
+func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, rootDriven map[string]bool, slugs []string, keep func(driver string) bool) ([]dobbyRun, error) {
 	var runs []dobbyRun
 	for _, slug := range slugs {
 		seed, found, err := shedrun.ReadSeed(prime, slug)
@@ -73,7 +79,7 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, slugs []stri
 		if !found || seed.Recipe != shedrun.RecipeBatten {
 			continue
 		}
-		parent, err := parents.Of(slug)
+		driver, err := parents.DriverOf(slug, rootDriven)
 		if errors.Is(err, lymcwd.ErrInvalidAnchor) {
 			return nil, err
 		}
@@ -81,7 +87,7 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, slugs []stri
 			logger.Warn("battencli: a run's parent is unreadable and the run is left out", "slug", slug, "error", err)
 			continue
 		}
-		if !keep(parent) {
+		if !keep(driver) {
 			continue
 		}
 		status, found, err := readDobbyRunStatus(shedrun.StatusFile(prime, slug))
@@ -98,7 +104,7 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, slugs []stri
 
 // HubSlots reads beam.hub_max_runs through the prime's config stack.
 // It also counts the runs the hub's other dobbies drive here.
-// A counted run is a batten run of the prime whose parent worktree is not geom's and that takes a slot:
+// A counted run is a batten run of the prime that geom's worktree does not drive and that takes a slot:
 // its entry on the local board at geom.BoardDir is neither done nor gone, it is no pawl run without its landing hold,
 // and the board reads no other machine as its owner.
 // A run in state done takes a slot only while its driver lock is held, and one in state cancelled takes none.
@@ -116,13 +122,13 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	if err != nil {
 		return dobbyengine.HubSlots{}, err
 	}
-	runs, err := battenRunsWhere(prime, parents, slugs, func(parent string) bool { return parent != geom.Slug })
-	if err != nil {
-		return dobbyengine.HubSlots{}, err
-	}
 	entries, err := boardengine.ReadTasks(geom.BoardDir)
 	if err != nil {
 		return dobbyengine.HubSlots{}, fmt.Errorf("read the board: %w", err)
+	}
+	runs, err := battenRunsWhere(prime, parents, boardengine.RootDrivenBeams(entries), slugs, func(driver string) bool { return driver != geom.Slug })
+	if err != nil {
+		return dobbyengine.HubSlots{}, err
 	}
 	entryOf := make(map[string]boardengine.Task, len(entries))
 	for _, entry := range entries {
@@ -274,7 +280,7 @@ func readDriverWait(view *dobbyengine.RunView, l *lymcwd.Location, runID string)
 	return nil
 }
 
-// DobbyRuns builds the RunView of every batten run whose parent worktree is geom's.
+// DobbyRuns builds the RunView of every batten run geom's worktree drives.
 // The runs are listed from the prime's run directories and each is read as a run named to DobbyRunsOf is.
 func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, startPusher func(runpusher.Target) (bool, error)) ([]dobbyengine.RunView, error) {
 	slugs, err := shedrun.List(prime)
@@ -284,7 +290,7 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 	return DobbyRunsOf(prime, geom, parents, pauseRecord, startPusher, slugs)
 }
 
-// readDobbyRuns builds the RunView of every batten run whose parent worktree is geom's, as DobbyRuns reads it.
+// readDobbyRuns builds the RunView of every batten run geom's worktree drives, as DobbyRuns reads it.
 // It starts no pusher and settles no code tip, so it acts on no run.
 func readDobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string) ([]dobbyengine.RunView, error) {
 	slugs, err := shedrun.List(prime)
@@ -301,7 +307,7 @@ type runActs struct {
 	codeTip     codeTipDeps
 }
 
-// DobbyRunsOf builds the RunView of each batten run among slugs whose parent worktree is geom's.
+// DobbyRunsOf builds the RunView of each batten run among slugs that geom's worktree drives.
 // A slug that names no such run is left out.
 // The pause coverage is read from the record at pauseRecord.
 // Each run also carries its FSM state and the act rule's verdict, judged with nothing set aside.
@@ -336,20 +342,20 @@ func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dob
 	return dobbyRunViews(prime, geom, parents, pauseRecord, &runActs{startPusher: startPusher, codeTip: hubCodeTipDeps(prime)}, slugs)
 }
 
-// dobbyRunViews builds the RunView of each batten run among slugs whose parent worktree is geom's, as DobbyRunsOf does.
+// dobbyRunViews builds the RunView of each batten run among slugs that geom's worktree drives, as DobbyRunsOf does.
 // A nil acts starts no pusher and settles no code tip, and leaves in every run whose records read.
 func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, acts *runActs, slugs []string) ([]dobbyengine.RunView, error) {
-	runs, err := battenRunsWhere(prime, parents, slugs, func(parent string) bool { return parent == geom.Slug })
+	entries, err := boardengine.ReadTasks(geom.BoardDir)
+	if err != nil {
+		return nil, fmt.Errorf("read the board: %w", err)
+	}
+	runs, err := battenRunsWhere(prime, parents, boardengine.RootDrivenBeams(entries), slugs, func(driver string) bool { return driver == geom.Slug })
 	if err != nil {
 		return nil, err
 	}
 	record, err := pauserecord.Read(pauseRecord)
 	if err != nil {
 		return nil, err
-	}
-	entries, err := boardengine.ReadTasks(geom.BoardDir)
-	if err != nil {
-		return nil, fmt.Errorf("read the board: %w", err)
 	}
 	entryOf := make(map[string]boardengine.Task, len(entries))
 	for _, entry := range entries {
@@ -558,7 +564,7 @@ func lockHeld(path string) (bool, error) {
 	return false, held.Release()
 }
 
-// DobbyLandings lists the slugs of the runs whose parent worktree is geom's.
+// DobbyLandings lists the slugs of the runs geom's worktree drives.
 // A run is listed when its batten history holds a Land that finished under one of machines.
 // machines holds this machine's current and former names, none of them empty.
 // A landing finished just before a rename therefore still reads as this machine's.
@@ -579,7 +585,7 @@ func MachineLandings(prime *lymcwd.Location, parents *DobbyParents, machines []s
 	if err != nil {
 		return nil, err
 	}
-	runs, err := battenRunsWhere(prime, parents, slugs, func(string) bool { return true })
+	runs, err := battenRunsWhere(prime, parents, nil, slugs, func(string) bool { return true })
 	if err != nil {
 		return nil, err
 	}
@@ -603,37 +609,39 @@ func landedSlugs(runs []dobbyRun, machines []string) []string {
 // It keeps one episode per slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableDoneRunStart logger.EpisodeSet
 
-// readTaskPlacement reads the parent worktree of slug and whether another machine owns it.
-// The parent is the prime's own worktree name when slug has no parent.
-func readTaskPlacement(prime *lymcwd.Location, parents *DobbyParents, owners boardengine.Owners, here machinename.Identity, slug string) (parent string, ownedElsewhere bool, err error) {
-	parent, err = parents.Of(slug)
+// readTaskPlacement reads the worktree whose dobby drives slug, over rootDriven, and whether another machine owns slug.
+// The driver is the prime's own worktree name when DobbyParents.DriverOf answers the prime.
+func readTaskPlacement(prime *lymcwd.Location, parents *DobbyParents, rootDriven map[string]bool, owners boardengine.Owners, here machinename.Identity, slug string) (driver string, ownedElsewhere bool, err error) {
+	driver, err = parents.DriverOf(slug, rootDriven)
 	if err != nil {
 		return "", false, fmt.Errorf("read the parent of %s: %w", slug, err)
 	}
-	if parent == "" {
-		parent = prime.WorktreeName
+	if driver == "" {
+		driver = prime.WorktreeName
 	}
 	owner, err := owners.Effective(slug, parents.Of)
 	if err != nil {
 		return "", false, fmt.Errorf("read the owner of %s: %w", slug, err)
 	}
-	return parent, boardengine.OwnedElsewhere(owner, owners.Registry, here), nil
+	return driver, boardengine.OwnedElsewhere(owner, owners.Registry, here), nil
 }
 
 // laneBeam returns the slug of the beam whose dobby starts project's member tasks, empty for the prime:
-// project itself while it is an open beam, and otherwise the beam above it.
+// project itself while it is an open self-driven beam, and otherwise the beam that drives it.
 func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
-	if project.Beam && !boardengine.IsDoneStatus(project.Status) {
+	if project.Beam && !project.RootDriven && !boardengine.IsDoneStatus(project.Status) {
 		return project.Slug
 	}
-	return boardengine.ParentBeam(tasks, project.Slug)
+	return boardengine.DrivingBeam(tasks, project.Slug)
 }
 
 // DobbyTasks reads the local board under boardDir as TaskViews.
 // A released task is a task with an empty status.
-// Released tasks get their parent worktree and owner read.
+// Released tasks get the worktree whose dobby drives them and their owner read.
+// That worktree is their parent's, or the one driving their parent when the board marks the parent root-driven.
 // The other entries carry neither.
-// Every entry carries its board parent: the nearest open beam above it, and the prime's worktree when there is none.
+// Every entry carries its board parent: the nearest open self-driven beam above it, passing root-driven ones,
+// and the prime's worktree when there is none.
 // A released task also carries the machine of the adopt hold that holds it, none for the fix task of an adopt-fix hold.
 // It carries the reason of the park it stands under too, its own or its project's.
 // A parent or owner that does not read fails the whole read.
@@ -664,6 +672,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	}
 	dependencies := boardengine.NewDependencies(tasks)
 	parks := boardengine.NewParks(tasks)
+	rootDriven := boardengine.RootDrivenBeams(tasks)
 	ahead := &planAheadReader{prime: prime, tasks: tasks, entryOf: make(map[string]boardengine.Task, len(tasks))}
 	for _, task := range tasks {
 		ahead.entryOf[task.Slug] = task
@@ -671,7 +680,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	views := make([]dobbyengine.TaskView, 0, len(tasks))
 	for _, task := range boardengine.QueueOrder(tasks) {
 		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Project: task.Project}
-		view.BoardParent = boardengine.ParentBeam(tasks, task.Slug)
+		view.BoardParent = boardengine.DrivingBeam(tasks, task.Slug)
 		if view.BoardParent == "" {
 			view.BoardParent = prime.WorktreeName
 		}
@@ -681,7 +690,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 		view.PendingDependencies = dependencies.Pending(task)
 		released := task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status)
 		if released {
-			parent, ownedElsewhere, err := readTaskPlacement(prime, parents, owners, here, task.Slug)
+			parent, ownedElsewhere, err := readTaskPlacement(prime, parents, rootDriven, owners, here, task.Slug)
 			if err != nil {
 				return nil, err
 			}

@@ -91,7 +91,8 @@ Example:
 	return cmd
 }
 
-// dobbyStatus reads the dobby and orch views of the prime and of every local beam at the given time.
+// dobbyStatus reads the dobby and orch views of the prime and of every local self-driven beam at the given time.
+// A root-driven beam runs neither, so it has no entry.
 // With buildListing every dobby's runs are listed from the run files, a live dobby's saved listing record ignored.
 // A view that does not read is reported in its entry and joins the returned error, and the others still read.
 // The refusal of a machine whose identity does not resolve is read first, so it shows while no dobby runs.
@@ -111,7 +112,9 @@ func dobbyStatus(prime *lymcwd.Location, now time.Time, buildListing bool) (stat
 	cells := battencli.NewDobbyRunCells(prime, pause.RecordPath)
 	worktrees := []string{prime.WorktreeName}
 	for _, beam := range beams {
-		worktrees = append(worktrees, beam.Slug)
+		if !beam.RootDriven {
+			worktrees = append(worktrees, beam.Slug)
+		}
 	}
 	result := statusResult{Dobbies: make([]statusEntry, 0, len(worktrees)), MachineRefused: machineRefused}
 	var failures []error

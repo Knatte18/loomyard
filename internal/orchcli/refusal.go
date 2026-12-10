@@ -33,6 +33,8 @@ type beamFacts struct {
 	status string
 	// ownLanding is whether a held entry's hold is the beam's own pawl run's landing.
 	ownLanding bool
+	// rootDriven is whether the board marks the beam root-driven, so it runs no dobby or orch of its own.
+	rootDriven bool
 }
 
 // ownLandingHold reports whether a held beam's hold is its own pawl run's:
@@ -48,14 +50,18 @@ func ownLandingHold(boardStatus *string, run shedengine.Status, runFound bool) b
 // owner is the machine the worktree reads as owned by, empty for none.
 // elsewhere says owner is another machine than here.
 // moveWayForward is the way forward of a standing anchor change, empty for none.
-// A worktree another machine owns is refused naming the owner and the takeover;
+// A root-driven beam, rootDriven, is refused naming where its tasks are driven and the adopt that makes it self-driven;
+// a worktree another machine owns is refused naming the owner and the takeover;
 // a standing anchor change is refused naming its way forward;
 // and a beam whose entry a run other than its own landing holds is refused naming that run's status verb.
 // A beam held by its own landing, ownLanding, is no refusal.
-func beamUpRefusal(slug, here, owner string, elsewhere bool, moveWayForward string, held, ownLanding bool, status string) error {
+func beamUpRefusal(slug, here, owner string, elsewhere bool, moveWayForward string, held, ownLanding bool, status string, rootDriven bool) error {
 	subject, adopted := fmt.Sprintf("beam %q", slug), slug
 	if slug == "" {
 		subject, adopted = "the prime", "root"
+	}
+	if rootDriven {
+		return fmt.Errorf("orch: %s is root-driven: the dobby and orch of the worktree above it drive its tasks, so it runs neither of its own; way forward: run `lym beam start` in the prime or in the beam above it, or run `lym adopt %s` to make the beam self-driven with a dobby and orch of its own", subject, adopted)
 	}
 	if elsewhere {
 		return fmt.Errorf("orch: %s is owned by machine %q, not this machine (%q); way forward: run `lym adopt %s` from this machine's prime to take it over, then run `lym beam start` again", subject, owner, here, adopted)

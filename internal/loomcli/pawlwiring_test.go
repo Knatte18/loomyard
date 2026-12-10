@@ -129,6 +129,7 @@ func TestPawlRecheckLines(t *testing.T) {
 		blockers      battencli.BeamLandBlockers
 		refusal       error
 		beamOwner     string
+		beamSubject   string
 		parentOwner   string
 		parentSubject string
 		// unflagged says the beam's ready record does not flag it.
@@ -149,9 +150,18 @@ func TestPawlRecheckLines(t *testing.T) {
 		{
 			name:          "ABeamAnotherMachineOwnsNamesAdoptOfTheBeam",
 			beamOwner:     "other",
+			beamSubject:   "b",
 			parentOwner:   "here",
 			parentSubject: "root",
 			want:          []string{"the beam b is owned by other, not this machine (here): run `lym adopt b` to take it"},
+		},
+		{
+			name:          "ARootDrivenBeamAnotherMachineOwnsNamesAdoptOfWhatItMovesWith",
+			beamOwner:     "other",
+			beamSubject:   "root",
+			parentOwner:   "here",
+			parentSubject: "root",
+			want:          []string{"the beam b is owned by other, not this machine (here): run `lym adopt root` to take it"},
 		},
 		{
 			name:          "AParentAnotherMachineOwnsNamesAdoptOfItsSubject",
@@ -180,6 +190,7 @@ func TestPawlRecheckLines(t *testing.T) {
 			blockers:      member,
 			refusal:       errors.New("battencli: the beam b cannot land while work remains under it; way forward: end m"),
 			beamOwner:     "other",
+			beamSubject:   "b",
 			parentOwner:   "third",
 			parentSubject: "root",
 			unflagged:     true,
@@ -194,7 +205,7 @@ func TestPawlRecheckLines(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := pawlRecheckLines("b", !tt.unflagged, tt.blockers, tt.refusal, nil, machinename.Identity{Name: "here"}, tt.beamOwner, tt.parentOwner, tt.parentSubject)
+			got := pawlRecheckLines("b", !tt.unflagged, tt.blockers, tt.refusal, nil, machinename.Identity{Name: "here"}, tt.beamOwner, tt.beamSubject, tt.parentOwner, tt.parentSubject)
 			if strings.Join(got, "\n") != strings.Join(tt.want, "\n") {
 				t.Errorf("pawlRecheckLines() = %q; want %q", got, tt.want)
 			}

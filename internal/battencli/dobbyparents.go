@@ -63,6 +63,18 @@ func (c *DobbyParents) Of(slug string) (string, error) {
 	return parent, nil
 }
 
+// DriverOf returns the worktree whose dobby drives the run or entry slug, "" for the prime.
+// It is the parent Of answers, walked up past each beam rootDriven holds, since such a beam runs no dobby.
+func (c *DobbyParents) DriverOf(slug string, rootDriven map[string]bool) (string, error) {
+	driver, err := c.Of(slug)
+	visited := map[string]bool{slug: true}
+	for err == nil && driver != "" && rootDriven[driver] && !visited[driver] {
+		visited[driver] = true
+		driver, err = c.Of(driver)
+	}
+	return driver, err
+}
+
 // ForgetBoardAnswers drops every parent the local board decided, so the next Of of such a slug reads it again.
 // A long-lived reader calls it once per pass over the hub, so a task moved under a beam leaves the prime's runs.
 func (c *DobbyParents) ForgetBoardAnswers() {

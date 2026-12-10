@@ -47,7 +47,7 @@ func startBeams(targets []beamTarget, up func(target beamTarget, prepare bool) (
 	return result, errors.Join(failures...)
 }
 
-// ownedTargets lists the targets `--all` starts: the prime and each local beam this machine owns.
+// ownedTargets lists the targets `--all` starts: the prime and each local self-driven beam this machine owns.
 // The prime is first when it is owned.
 func ownedTargets(prime *lymcwd.Location, owned []string) ([]beamTarget, error) {
 	targets := make([]beamTarget, 0, len(owned))

@@ -169,7 +169,9 @@ func TidySpec(prompt, reportPath, engine string, model shuttleengine.ModelChoice
 // So run records left from before the dobby, or a record rewritten fresh, trigger no tidy.
 // While a board-tidy agent is in flight nothing is counted,
 // so the record's slugs since the last tidy are exactly the agent's.
-// A dobby that rewrites its beam's description also records each landing it counts as one to describe.
+// A dobby that rewrites its beam's description also records each landing into its own beam as one to describe.
+// A landing into a root-driven beam it drives counts for the tidy alone.
+// So does a landing whose run's parent does not read, which is logged.
 // Deps.MachineLandings also marks a landing into any beam on this machine as one since the last build cache trim started.
 // A baselined record not yet marked machine-only has its landed-since-tidy list emptied once, ahead of the count.
 // The list may hold other machines' landings.
@@ -215,12 +217,23 @@ func (d *daemon) countLandings(now time.Time) error {
 		for _, slug := range fresh {
 			s.CountedLandings[slug] = true
 			s.LandedSinceTidy = append(s.LandedSinceTidy, slug)
-			if d.describes() {
+			if d.describes() && d.landedIntoOwnBeam(slug) {
 				s.LandedSinceDescribe = append(s.LandedSinceDescribe, slug)
 			}
 		}
 		return nil
 	})
+}
+
+// landedIntoOwnBeam reports whether the run slug landed into this dobby's own beam.
+// A parent that does not read is logged and reads as another beam, so the landing is not described.
+func (d *daemon) landedIntoOwnBeam(slug string) bool {
+	parent, err := d.deps.RunParent(slug)
+	if err != nil {
+		logger.Warn("dobbyengine: a landed run's parent is unreadable; its landing is not described", "worktree", d.geom.WorktreeName, "slug", slug, "error", err)
+		return false
+	}
+	return parent == d.geom.Slug
 }
 
 // tidyStep spawns the board-tidy agent at every beam.board_tidy_every landings unless one is in flight.

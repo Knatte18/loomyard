@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -75,7 +76,16 @@ func runForeground(deps adoptDeps, req request, steps io.Writer) (outcome, error
 	if err != nil {
 		return result, fmt.Errorf("lym adopt: read the board's owners: %w", err)
 	}
-	local, err := movedRuns(deps, owners, slugs, rootNamed, localRunRead(deps))
+	// The write makes each named root-driven beam self-driven, so its member runs are judged as moving with it.
+	adopting := owners
+	adopting.Entries = maps.Clone(owners.Entries)
+	for _, slug := range slugs {
+		if entry, held := adopting.Entries[slug]; held {
+			entry.RootDriven = false
+			adopting.Entries[slug] = entry
+		}
+	}
+	local, err := movedRuns(deps, adopting, slugs, rootNamed, localRunRead(deps))
 	if err != nil {
 		return result, stopWith(reentry, "lym adopt: read the runs under the adopted projects, so nothing ran: %w", err)
 	}
@@ -321,7 +331,7 @@ func takeOverRuns(deps adoptDeps, hold boardengine.Hold, owners boardengine.Owne
 			out.Run, out.OwnedBy = ownedElsewhereRun, entry.Owner
 			continue
 		}
-		subject, err := projectOf(deps, adopted, run.Slug)
+		subject, err := projectOf(deps, owners, adopted, run.Slug)
 		if err != nil {
 			return stopWith("re-run `"+rerun+"`", "lym adopt: read the parent of %s, so no run moved: %w", run.Slug, err)
 		}

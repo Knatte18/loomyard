@@ -86,6 +86,7 @@ func validPawlDeps(dir string) pawlengine.Deps {
 		HandOff:             func() (string, bool, error) { return "", false, nil },
 		StopDobby:           noop,
 		StartDobby:          noop,
+		StartCommand:        func() string { return "lym beam start" },
 		DobbyLive:           func() (bool, error) { return false, nil },
 		Recheck:             func() ([]string, error) { return nil, nil },
 		ReadyStands:         func() (bool, error) { return false, nil },

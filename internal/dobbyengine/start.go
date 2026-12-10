@@ -46,6 +46,8 @@ type BeamPair struct {
 	Owner string
 	// Elsewhere reports whether Owner reads as a machine other than this one, which the hub wiring judges.
 	Elsewhere bool
+	// RootDriven reports whether the beam is root-driven, so the dobby above it drives its tasks and it runs none.
+	RootDriven bool
 }
 
 // StartDeps holds every seam a start reads and writes through.
@@ -93,7 +95,7 @@ type StartReport struct {
 
 // OwnedWorktrees lists the worktrees this machine may start a dobby for.
 // The prime's name leads when its owner does not read elsewhere or none is recorded.
-// Every local beam pair whose owner does not read elsewhere follows.
+// Every local beam pair whose owner does not read elsewhere follows, but a root-driven one, which runs no dobby.
 func OwnedWorktrees(deps StartDeps) ([]string, error) {
 	primeOwner, primeElsewhere, err := deps.PrimeOwner()
 	if err != nil {
@@ -108,7 +110,7 @@ func OwnedWorktrees(deps StartDeps) ([]string, error) {
 		worktrees = append(worktrees, deps.PrimeName)
 	}
 	for _, beam := range beams {
-		if !beam.Elsewhere {
+		if !beam.Elsewhere && !beam.RootDriven {
 			worktrees = append(worktrees, beam.Slug)
 		}
 	}
