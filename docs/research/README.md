@@ -510,6 +510,8 @@ and leaves the rest of the report as it was.
   Outcome: forks now ask for their role's own prompt-cache lifetime, and a role under one hour keeps its gate calls out of its subagents and forks.
 - [orch-role-section-use-2026-12-10](tokens/orch-role-section-use-2026-12-10/report.md) — which sections of the orch role's main file the orch acted on in one week, and which serve only a rare event.
   Outcome: the role's main file moved its rare-event sections to on-demand files and cut its repeats of the board skills (`orch-role-trim`).
+- [cache-ttl-2026-12-10](tokens/cache-ttl-2026-12-10/report.md) — which sessions and forks asked for a one-hour or switched prompt-cache lifetime in one week, what each cost, and the change that removes it: the user settings hold the orch at five minutes, where one hour would save money.
+  Outcome: open; nothing has yet acted on the study.
 
 ### model-downgrade — cheaper models per role
 
