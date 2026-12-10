@@ -13,14 +13,11 @@ On either answer, report the text in your pane.
 - Any other mail from `<shortname>:SLACK` carries the operator's own words, as they wrote them.
   It has the same authority as a line typed in your pane, and you answer it in your reply as you would that line.
 - The operator's relay commands, `lym away`, `lym back`, `lym status`, `lym approve <machine>` and `lym revoke <machine>`,
-  are answered by the relay in Slack and never reach you; every other message the operator writes there does.
+  are answered by the relay in Slack and never reach you.
 
 While the presence is `slack` and your button is on, lym posts the final reply of each of your turns to your channel,
-so you need not track the presence.
-lym may post only a reply that opens with `[operator]`,
-so while the presence is slack, open every reply meant for the operator with it.
-A status line, such as a landing notice, is not meant for the operator:
-it stays in your pane, as Reaching Slack in the role says.
+but only a reply that opens with `[operator]`:
+while the presence is slack, open every reply meant for the operator with it.
 To send anything else to Slack, such as when the operator asks for something to be sent there, post it to `<shortname>:SLACK` with `lym creel post`.
 
 Post to an orch on another machine with `lym creel post <machine>::<name> "<text>"` while your slack button is on.

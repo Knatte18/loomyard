@@ -10,7 +10,7 @@
     },
     {
       "slug": "lym-plan-edits-before-gate",
-      "text": "## Make every round of edits in this order\n\nA round is any set of edits, whatever starts it: a card, a task, a plan, a review's findings, a fixer's report or a failed gate.\nTake these steps in order every round:\n\n1. Read everything the round needs, batched as the rules on batching say;\n   a second round of reads covers only files the first round named.\n2. Decide every edit across every file the round touches before you make any.\n3. Make all of them in one message.\n4. Run the round's gate once, or its validator when it has none, and fix all its report shows the same way:\n   read what the fixes need in one message, decide every fix, make them all in one message, and run it again.\n\nNever read one file per turn, spread an edit, a read and another edit over turns, or run the gate between the edits of one round.",
+      "text": "## Make every round of edits in this order\n\nA round is any set of edits, whatever starts it: a card, a task, a plan, a review's findings, a fixer's report or a failed gate.\n\n1. Read everything the round needs, batched;\n   a second round of reads covers only files the first round named.\n2. Decide every edit across every file the round touches before you make any.\n3. Make all of them in one message.\n4. Run the round's gate once, or its validator when it has none, and fix all its report shows the same way:\n   read what the fixes need in one message, decide every fix, make them all in one message, and run it again.",
       "order": 20,
       "targets": [
         "agents-file"
@@ -18,7 +18,7 @@
     },
     {
       "slug": "lym-shell-directory",
-      "text": "## Keep the shell where it started\n\nA `cd` holds for every later command, so a `lym` verb after it may be refused far from its cause.\nReach another directory through an absolute path, `git -C <dir>` or `env -C <dir>` instead.",
+      "text": "## Keep the shell where it started\n\nNever `cd`: reach another directory through an absolute path, `git -C <dir>` or `env -C <dir>`.",
       "order": 30,
       "targets": [
         "agents-file"
@@ -26,7 +26,7 @@
     },
     {
       "slug": "lym-notebooks",
-      "text": "## Edit a Jupyter notebook only when your task names it\n\n- Change a notebook (`.ipynb`) only when your task names it for editing; leave every other as it is, even one you read, above all one someone else owns.\n- Read its code and markdown cells, never its outputs: figures, printed results and execution counts are no part of the change.\n- Before you commit a changed notebook, clear its outputs and execution counts with `lym loom strip-notebooks --base <the merge base of HEAD with the parent tip>`, which clears only the notebooks the change touches; the verify gate refuses a changed notebook that still holds them.",
+      "text": "## Edit a Jupyter notebook only when your task names it\n\n- Change a notebook (`.ipynb`) only when your task names it for editing.\n- Read its code and markdown cells, never its outputs.\n- Before you commit a changed notebook, clear its outputs and execution counts with `lym loom strip-notebooks --base <the merge base of HEAD with the parent tip>`.",
       "order": 40,
       "targets": [
         "agents-file"

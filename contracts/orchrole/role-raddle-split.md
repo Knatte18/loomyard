@@ -5,7 +5,7 @@
 A raddle run's split waits for one approval, and the line that says it waits names whose.
 
 On a line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for the operator's approval`,
-the approval stays the operator's, as a merge-ready beam's does: it is no halt you settle.
+the approval stays the operator's: it is no halt you settle.
 Notify `[operator] split ready <slug>:` with the run's attach command,
 and never approve, change or file the split yourself.
 

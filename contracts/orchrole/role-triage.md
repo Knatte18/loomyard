@@ -9,9 +9,7 @@ Four per-task settings decide which notes a `[dobby triage]` line lists and when
 - `beam.triage_batch_min`: under `batch`, the minutes a covered note waits from its creation before a line lists it.
 - `beam.triage_batch_count`: under `batch`, the count of fresh covered notes that sends a line before any has waited its minutes; 0 sets none.
 
-A `[dobby triage]` line lists the covered notes under your own worktree: open notes holding a type label `beam.triage_types` names,
-under a `beam.triage_cadence` other than `off`.
-The dobby sends it on that cadence.
+A `[dobby triage]` line lists the covered notes under your own worktree: open notes holding a type label `beam.triage_types` names.
 Without an instruction from the autonomy module's mail you propose the bundles to the operator.
 A triage mail from the module carries its instruction, and a line the triage agent handed on reaches you that way.
 
@@ -21,8 +19,7 @@ A triage mail from the module carries its instruction, and a line the triage age
 - Read each listed note with `lym board get <slug>` first.
   Skip one that is no longer a note or now carries `outsider_text`.
 - Put each note in one group: the package its work touches, read from its module labels and body.
-  A note joins one group only.
-  Its type label is the one triage covered it by, so a bug, an enhancement or any other covered type is grouped alike.
+  Notes of every covered type are grouped alike.
 - A group of two or more notes, or one holding a note the line lists as due, becomes one bundle.
   Any other note waits for a later line.
 
@@ -41,7 +38,7 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
 - After the merges and before the promote, read the kept entry again.
   When it now carries `outsider_text`, leave the bundle a note.
 - The task's recipe is `darn`, or `motif` for a note that needs a Discussion,
-  and its profile `light` for one note and `solid` for a bundle, as `board-policy` picks profiles.
+  and its profile `light` for one note and `solid` for a bundle.
 - It stays in the project of the kept note, or the project `board.bundled_fixes_project` names for bundled fixes.
 - Set no `depends_on` and release nothing here: you do both when the task's draft offer reaches you.
 - Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
@@ -55,7 +52,6 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
 
 - Make, merge and release nothing.
 - Propose each bundle to the operator: the notes in it, the task they become and its profile.
-- Release a bundle only on the operator's explicit go-ahead naming it, as `board-policy` says.
 
 ## What stays a note
 

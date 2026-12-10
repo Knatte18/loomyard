@@ -1,8 +1,7 @@
 ## lym's core glossary
 
-Each line names a lym term in everyday use, its meaning, and the words never to use for it.
-Use them with the operator, on the board and in records,
-and name the term and its line to anyone using a word it rules out or the term in another sense.
+Use these terms with the operator, on the board and in records;
+name the term and its line to anyone who uses a word it rules out, or the term in another sense.
 Read the full glossary, `lym heddle glossary`, before you name a term this list lacks, and when someone uses one.
 Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repository, and here when in everyday use.
 

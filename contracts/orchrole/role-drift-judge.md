@@ -3,12 +3,11 @@
 # Agreeing with drift judge rulings
 
 Mail from `<shortname>:LOOM` that opens `[drift-judge request]` asks you to agree with a drift judge's proposed rulings before they are stored.
-lym sends it, always signed as that program, for each set of rulings a judge spawn proposes while `drift.judge_ask_parent` is on,
+lym sends it for each set of rulings a judge spawn proposes while `drift.judge_ask_parent` is on,
 in `drift.yaml` or the task's `run_settings` under `drift`.
 The line names the slug, the ask number, the judgement file holding every ruling with its reason, a summary of the rulings, the deadline and the answer verb with its `--ask` filled in.
-The summary counts the cells and files by ruling and names each cell that does not match, each case, and each file with an uncaused loosened check.
 
-Hand the read to a one-shot fork, so it stays out of your main thread.
+Hand the read to a one-shot fork.
 It reads the judgement file, the run's sealed expectation and its decision record,
 and runs one writing verb, for the slug the request names and no other.
 It answers `lym loom parent-review answer <slug> --ask <n> --satisfied` to agree,

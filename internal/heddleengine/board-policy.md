@@ -1,21 +1,19 @@
 ## What it covers
 
 What a session keeping the board for the operator writes, and when; the `ly:board` skill holds the board commands.
-What the orch may do at each autonomy level without the operator, its autonomy mail gives it.
 A rule under "This repository's instructions" at the end of this skill is this hub's own and wins over one above it.
 
 ## Notes
 
 - File a proposal as a note at once.
-- One finding per note, as what was seen plus the idea, never appended to a note about something else.
-- A finding that repeats an existing note, or corrects its subject, goes into that note;
+- One finding per note, as what was seen plus the idea.
+  A finding that repeats an existing note, or corrects its subject, goes into that note;
   any other is its own note, even when its work overlaps another entry.
 - A note waiting for another entry, such as a running task, names it in `depends_on`.
 - Never file a note whose work is to record a case from a live session or to replace a rebuilt stand-in with a recording.
   A rebuilt stand-in stays, marked as rebuilt with its source, until its kind's contract test records it again.
 - A body holds only the current design, and must work without the hub's config.
-  When something newer replaces part of it, rewrite the body in one write, dropping what was replaced,
-  never keeping it under a "this replaces everything above" line; Bolt's git history keeps it.
+  When something newer replaces part of it, rewrite the body in one write, dropping what was replaced.
 - Write an operator decision made in chat on an entry no run holds into its body in the same turn.
 - Set a priority only when the operator names one.
 - Keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,
@@ -30,8 +28,7 @@ A rule under "This repository's instructions" at the end of this skill is this h
   notes about different packages stay apart, whatever theme they share.
 - A rename is a task of its own, mechanical and by script, with nothing else in it and no other run in flight:
   it depends on every task released before it, and every task made before it lands depends on it.
-- A full body is no reason to lower a task's Discussion rounds:
-  Discussion explores the code, bounds the scope and weighs the impact.
+- A full body is no reason to lower a task's Discussion rounds.
 
 ## Recipes
 
@@ -44,7 +41,7 @@ A rule under "This repository's instructions" at the end of this skill is this h
 
 Read the change's size in the code before choosing a profile, and set it before the task's run starts.
 A part that looks large raises the task's profile and stays in it.
-`lym board profiles` lists the profiles and what each sets:
+`lym board profiles` lists what each profile sets:
 
 - `speed`: a trivial change.
 - `light`: an ordinary change.
@@ -63,17 +60,14 @@ Hand-write `run_settings` review bounds only when no profile fits.
 - An approved bench, spike, trial or other exploration is a `research` or `driver` task in its own worktree,
   its report landing as a commit.
   Its body states an exact cap on runs, inputs, models, efforts and repeats by number,
-  one or two inputs unless the operator names more, never an open word such as "many".
+  one or two inputs unless the operator names more.
   It states who runs each trial program from which directory, the writer from its pane or the operator from a host shell;
   each standing rule of the writer's it lifts for them, such as where scratch files go or no processes from the shell,
   the writer keeping every other rule and shell guard; and any program run with `TMUX` removed from its environment.
 - An entry that measures a `lym` verb its own change alters, such as the cost of a `lym gate test` call,
-  plans only its before figures in its run:
-  the installed `lym` runs the old code until the change lands and is installed,
-  and a branch build run against the live hub would become the hub's config writer.
+  plans only its before figures in its run.
 - Put a regression scope the operator decides in discussion in the entry's `run_settings` before its run starts:
   `{"drift": {"scope": "full"}}`, `{"drift": {"scope": "off"}}` or `{"drift": {"scope": "partial", "skip": ["<test>", ...]}}`.
-  Drift-Baseline then records it instead of spawning an agent to decide it.
 
 ## Entries a run holds
 
@@ -91,6 +85,6 @@ A session from the prime's `board` status-bar button serves one or a few cases; 
   Split another entry on the operator's approval: each part a task with its own body and `depends_on`,
   no two parallel parts changing the same package.
   A discussed entry's part carries in its body the part of the decision record it builds (`lym board get --record`);
-  each part still runs its own Discussion, as only lym flags an entry discussed.
+  each part still runs its own Discussion.
 - Send a case that belongs to the orch (Entries a run holds) back to the operator, naming the orch.
 - When the cases are written, say so in one line; the operator closes the session, with nothing to hand off.
