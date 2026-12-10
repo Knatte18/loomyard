@@ -568,15 +568,9 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		fz.guard.release(finalizeName)
 	}()
 
-	// Step 1b2a: finish the records of a move whose mover did not, and then drop the entries of dead runs.
-	// The order matters, since the backstop gives an outcome to the entries a dead mover had landed.
-	if fz.deps.Queue != nil {
-		if _, err := fz.deps.Queue.Backstop(fz.deps.Backstop); err != nil {
-			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: finish an earlier landing's records: %w", finalizeName, err))
-		}
-		if _, err := fz.deps.Queue.Prune(); err != nil {
-			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: prune the landing queue: %w", finalizeName, err))
-		}
+	// Step 1b2a: make the queue upkeep writes before any entry is acted on.
+	if err := fz.runQueueUpkeep(); err != nil {
+		return fail(ctx, finalizeName, err)
 	}
 
 	// Step 1b2b: under the lock, decide how the landing relates to the run's pull request.
@@ -1094,12 +1088,11 @@ func (fz *Finalize) keepParentHead(parentHandle parentMerger) {
 // so no failed push fails a landing.
 // It first reads whether another machine owns the run now, and one that does takes the run over and halts.
 // It records landed as the landing's tip through `Deps.LandLocally`.
-// landed is the parent's head right after the parent-side merge.
-// On a pass whose merge commits, that head is the run's own landing commit.
+// landed is the parent's head after the parent-side merge, the run's landing commit on a pass whose merge commits.
 // A non-nil headErr is the failed read of landed, which fails the call only when that seam is reached.
 // It writes no board `done`, since that write is made once origin holds the landing.
-// With a nil `Deps.LandLocally` it records no landing and commits the run's records.
-// Under `Deps.PushSkipped` it records no landing, commits the run's records and writes the board `done` itself.
+// With no `Deps.LandLocally` or under `Deps.PushSkipped` it records no landing and commits the run's records;
+// the latter also writes `done`.
 // The hand-off is the same whether the landing went through a pull request merged on GitHub or not.
 // On its Done return only, the run's queue entry is removed and a non-empty notice is queued through `Deps.Notify`;
 // a failure of either is a logged warning that never changes the verdict.
@@ -1111,11 +1104,12 @@ func (fz *Finalize) pushParent(ctx context.Context, landed string, headErr error
 	if err := fz.writeIndexRow(); err != nil {
 		return fz.keptRecordFailure(ctx, "write the index row", err)
 	}
-	if fz.deps.PushSkipped || fz.deps.LandLocally == nil {
+	handOff := decideHandOff(fz.deps.PushSkipped, fz.deps.LandLocally != nil)
+	if !handOff.ledger {
 		if end := fz.pushRecords(); end != nil {
 			return end
 		}
-		if fz.deps.PushSkipped {
+		if handOff.writesDone {
 			if err := fz.markTaskDone(); err != nil {
 				return &ending{err: err}
 			}

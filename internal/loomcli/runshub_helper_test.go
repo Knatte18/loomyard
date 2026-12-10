@@ -20,7 +20,7 @@ type runsHubKey struct {
 	worked bool
 }
 
-// runsHubStartStates lists every start state a landing test copies; add a new one here.
+// runsHubStartStates lists every start state newRunsFixture copies; add a new one here.
 var runsHubStartStates = []struct {
 	slugs  []string
 	worked bool
@@ -69,8 +69,16 @@ func runsHubRegistration(tb testing.TB, slugs []string, worked bool) *hubforge.R
 // With worked, each run's work is committed as parentFixture.work commits it.
 func newRunsFixture(t *testing.T, worked bool, slugs ...string) *parentFixture {
 	t.Helper()
+	return newRegisteredRunsFixture(t, runsHubRegistration(t, slugs, worked), slugs...)
+}
+
+// newRegisteredRunsFixture returns a parent fixture over a copy of registration.
+// The registration's build adds a pair per slug under the prime.
+// Each run gets the pushed board entry parentFixture.addRun gives it.
+func newRegisteredRunsFixture(t *testing.T, registration *hubforge.Registration, slugs ...string) *parentFixture {
+	t.Helper()
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyRegistered(t, runsHubRegistration(t, slugs, worked))
+	h := hubforge.CopyRegistered(t, registration)
 	f := &parentFixture{t: t, h: h, branch: gitkit.CurrentBranch(t, h.PrimeWorktree()), branches: map[string]string{}}
 	board := f.board()
 	for _, slug := range slugs {

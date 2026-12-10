@@ -378,6 +378,13 @@ func stepAfterBisection(givenUp, ended, lockFreed bool) batchStep {
 	return batchStepRebuild
 }
 
+// mayBuildChain reports whether a leader may build its batch's chain again after builds earlier builds.
+// The first build is followed by at most batchSize rebuilds, each for a run left out or a parent that moved,
+// so a parent that moves at every gate gives the batch up and the leader lands alone.
+func mayBuildChain(builds, batchSize int) bool {
+	return builds <= batchSize
+}
+
 // markRecords returns the records commit a batch's move mark holds for a run:
 // the one read for the landing, or the one the run's queue entry names when that read failed.
 func markRecords(read string, readFailed bool, entryRecords string) string {
@@ -422,7 +429,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 		return true, fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w", finalizeName, what, err))
 	}
 	leader := members[0].entry.Slug
-	for builds := 0; builds <= fz.deps.Config.BatchSize(); builds++ {
+	for builds := 0; mayBuildChain(builds, fz.deps.Config.BatchSize()); builds++ {
 		members = slices.DeleteFunc(members, func(m batchMember) bool { return m.leftOut })
 		if len(members) < 2 || members[0].entry.Slug != leader {
 			return false, nil
@@ -935,8 +942,9 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	}
 
 	// A hub with pushes skipped records no landing: each run's own call commits its records and marks its task done.
+	ledger := decideHandOff(fz.deps.PushSkipped, true).ledger
 	for _, member := range mark.Members {
-		if !fz.deps.PushSkipped {
+		if ledger {
 			if err := fz.deps.WriteLedgerLanding(member.Slug, member.Commit, member.Records); err != nil {
 				return failed("write the landing of "+member.Slug, err)
 			}

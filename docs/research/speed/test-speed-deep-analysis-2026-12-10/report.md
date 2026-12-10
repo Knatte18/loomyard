@@ -14,7 +14,13 @@ outcome: >-
   scankit shares one read and parse of each module file, and cmd/lym's guards run in parallel (rank 7, `ts-cmdlym-one-parse`):
   cmd/lym's package time under a finalize call fell from 19.4 and 21.5 s to 7.7 and 9.0 s.
   The two before runs ran beside other test runs and the two after runs ran alone, so part of the fall is load.
-  The rest of rank 4 and ranks 3 and 6 are open.
+  `internal/loomcli`'s fourteen queued-Finalize and index-row tests became four flows over registered templates,
+  and the batch rebuild give-up and the landing hand-off became pure functions with tier0 rows in `internal/landingshed`
+  (rank 3, `ts-loomcli-queue-flows`):
+  a traced tier1 call started 16,063 git processes, down from 32,424; the queue tests' share fell from 21,546 to 3,543,
+  and their four templates add about 1,940 to the builds outside any test.
+  Each flow ran 2.3 to 3.4 s alone, and the package took 14.7 s at tier1 in one call at a load of 11.4.
+  The rest of rank 4 and rank 6 are open.
 ```
 
 Where the test time of `internal/gatecli`, `internal/loomcli` and `cmd/lym` goes, why the earlier cuts gained little,

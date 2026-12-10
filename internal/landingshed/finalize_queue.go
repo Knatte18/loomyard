@@ -1,5 +1,6 @@
 // finalize_queue.go implements Finalize's part in the landing queue of the parent branch:
-// it joins the queue, acts on the run's entry under the parent lock and lands a run whose work the parent already holds.
+// it joins the queue and acts on the run's entry under the parent lock, after the queue upkeep a lock holder makes.
+// It also lands a run whose work the parent already holds.
 
 package landingshed
 
@@ -12,6 +13,44 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
+
+// queueUpkeep is a write to the whole landing queue that a parent lock holder makes before it acts on its own entry.
+type queueUpkeep int
+
+const (
+	// upkeepBackstop finishes the records of a move whose mover did not.
+	upkeepBackstop queueUpkeep = iota
+	// upkeepPrune drops the entries of dead runs that hold no outcome.
+	upkeepPrune
+)
+
+// queueUpkeepOrder returns the queue upkeep a parent lock holder makes, in the order it makes it.
+// The backstop comes first: it gives the runs a dead mover had landed their landed outcome,
+// and the prune drops a dead run's entry only when it holds no outcome.
+func queueUpkeepOrder() []queueUpkeep {
+	return []queueUpkeep{upkeepBackstop, upkeepPrune}
+}
+
+// runQueueUpkeep makes the queue upkeep writes in their order, and makes none when the run has no landing queue.
+// It is called under the parent lock.
+func (fz *Finalize) runQueueUpkeep() error {
+	if fz.deps.Queue == nil {
+		return nil
+	}
+	for _, step := range queueUpkeepOrder() {
+		switch step {
+		case upkeepBackstop:
+			if _, err := fz.deps.Queue.Backstop(fz.deps.Backstop); err != nil {
+				return fmt.Errorf("landingshed: %s: finish an earlier landing's records: %w", finalizeName, err)
+			}
+		case upkeepPrune:
+			if _, err := fz.deps.Queue.Prune(); err != nil {
+				return fmt.Errorf("landingshed: %s: prune the landing queue: %w", finalizeName, err)
+			}
+		}
+	}
+	return nil
+}
 
 // queueAction is what the run does under the parent lock with its landing queue entry.
 type queueAction int
