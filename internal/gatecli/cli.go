@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // SlotBusyExit is the exit code of a capped `lym gate test` call whose run goes on past the caller's keep-warm cap.
@@ -257,6 +258,10 @@ type testRequest struct {
 
 	// hubEnv is the hub's env.yaml variables, which the call's children run with.
 	hubEnv envconfig.Config
+	// confinement is the tenter the call's local tier commands and build step run inside.
+	// confinementResolved is set once it is resolved, so a call resolves it, and warns of a missing tenter, once.
+	confinement         tenting.Confinement
+	confinementResolved bool
 	// sessionEnv is the environment of the session that started the call, against which each tier's env is compared.
 	sessionEnv []string
 	// root is the worktree root the tiers' dirs and a prebuild are relative to.

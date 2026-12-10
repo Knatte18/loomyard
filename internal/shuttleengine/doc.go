@@ -43,6 +43,16 @@
 // Construction validates the pair, and every public method refuses on an unusable one,
 // so a swapped or relative pair fails loudly instead of succeeding against the wrong tree.
 //
+// # Confinement
+//
+// While `shuttle.tenting` is on, every session a Runner launches, started, relaunched or opened, runs inside tenter.
+// tenter is looked up on PATH at each launch, on Linux alone.
+// The session's launch and resume lines run as `tenter run -- sh -c '<line>'` from the pane's working directory.
+// tenter takes the worktree that directory lies in as its start root and reads its policy from there.
+// A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
+// With the switch on and no `tenter` found, the launch logs a warning and the session starts without tenter.
+// With the switch off, every session starts unconfined, whether or not tenter is installed.
+//
 // # Structure
 //
 // The pure, hermetic half derives nothing and spawns nothing:

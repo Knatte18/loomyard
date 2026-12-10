@@ -22,7 +22,8 @@ import (
 // TestSpawnSync_RegistersUnderTheHubOwner covers what SpawnSync, the call of every board sync caller, starts:
 // the board pusher's command line with no push-now mark, registered under the hub owner with role sync.
 // A record directory that cannot be written logs a warning and still spawns the child.
-// It is not parallel: it replaces package variables and captures the process-wide logger.
+// With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set it spawns no child and registers none.
+// It is not parallel: it replaces package variables, sets the environment and captures the process-wide logger.
 func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 	tiergate.Require(t, 0)
 	truePath, err := exec.LookPath("true")
@@ -37,9 +38,13 @@ func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 	tests := []struct {
 		name    string
 		blocked bool
+		// skipEnv, when set, names the variable set to "1" for the call.
+		skipEnv string
 	}{
 		{name: "RegistersUnderTheHubOwner"},
 		{name: "UnwritableRecordDirStillSpawns", blocked: true},
+		{name: "SkipGitSpawnsNone", skipEnv: "FABRIC_SKIP_GIT"},
+		{name: "SkipPushSpawnsNone", skipEnv: "FABRIC_SKIP_PUSH"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,6 +54,17 @@ func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 			buf := logcapture.Capture(t)
+
+			if tt.skipEnv != "" {
+				t.Setenv(tt.skipEnv, "1")
+				if err := SpawnSync(board); err != nil {
+					t.Fatalf("SpawnSync() = %v; want nil", err)
+				}
+				if _, err := os.Stat(fabriclayout.RunProcDir(hub)); !os.IsNotExist(err) {
+					t.Errorf("os.Stat(%s) = %v; want no record directory, since no child was spawned", fabriclayout.RunProcDir(hub), err)
+				}
+				return
+			}
 
 			if tt.blocked {
 				if err := os.MkdirAll(fabriclayout.HubScratchDir(hub), 0o755); err != nil {

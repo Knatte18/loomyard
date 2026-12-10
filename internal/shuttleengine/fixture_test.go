@@ -53,6 +53,7 @@ type fixtureSettings struct {
 	guid           string
 	separateRunDir bool
 	engines        *EngineSet
+	tenter         string
 }
 
 type fixtureOpt func(*fixtureSettings)
@@ -77,6 +78,11 @@ func withClock(clk Clock) fixtureOpt {
 // That lets FindRun resolve guid for Runner.Inject and ReadEvents, which have no Run handle to draw StrandGUID from.
 func withStrand(guid string) fixtureOpt {
 	return func(s *fixtureSettings) { s.guid = guid }
+}
+
+// withTenter makes the Runner find tenter at path, where it finds none otherwise, whatever the host's PATH holds.
+func withTenter(path string) fixtureOpt {
+	return func(s *fixtureSettings) { s.tenter = path }
 }
 
 // withSeparateRunDir points the run-dir root at its own temp directory through Config.RunDir,
@@ -105,6 +111,7 @@ func newFixture(t *testing.T, reed ReedOps, engine Engine, opts ...fixtureOpt) *
 	}
 	fx.Runner = NewRunner(reed, engines, fx.Anchor, fx.Worktree, s.cfg)
 	fx.Runner.SetClock(s.clk)
+	fx.Runner.findTenter = func() string { return s.tenter }
 	fx.DotLym = filepath.Join(fx.Anchor, lymdirs.DotLymDirName)
 	fx.RunRoot = runDirRoot(s.cfg, fx.Anchor)
 	if s.guid != "" {

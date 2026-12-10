@@ -12,7 +12,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
+// TestMain sets FABRIC_SKIP_PUSH before any test runs,
+// so a lym command a test runs commits to its hub's Bolt checkout without starting a detached pusher,
+// which would outlive the test's hub.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
+	os.Setenv("FABRIC_SKIP_PUSH", "1")
 	os.Exit(tmuxkit.Main(m))
 }

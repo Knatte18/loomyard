@@ -12,6 +12,8 @@ import (
 	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -26,14 +28,15 @@ const childNiceness = 10
 // A shell's ulimit counts in blocks of 512 bytes, so only this process can set that limit.
 const coreDumpAbortLimit = 1
 
-// NewShellChild returns the command that runs command through the platform shell under ctx.
+// NewShellChild returns the command that runs command through the platform shell under ctx, inside confinement.
+// The zero confinement runs command outside tenter.
 // It first lowers this process's soft core file size limit to coreDumpAbortLimit, which the shell inherits.
 // Every process the shell starts inherits it too,
 // so a test that ends a child with a core-dumping signal on purpose leaves no core dump and wakes no crash handler.
-func NewShellChild(ctx context.Context, command string) *exec.Cmd {
+func NewShellChild(ctx context.Context, command string, confinement tenting.Confinement) *exec.Cmd {
 	limitCoreDumps()
 	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
-	return exec.CommandContext(ctx, shellName, shellFlag, command)
+	return exec.CommandContext(ctx, shellName, shellFlag, confinement.Line(shell.Posix(), command))
 }
 
 // limitCoreDumps sets this process's soft core file size limit to coreDumpAbortLimit, or to its hard limit when lower.

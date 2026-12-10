@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // Command is one rendered shell command of a tier, with where it runs and what bounds it.
@@ -33,6 +34,8 @@ type Command struct {
 	SessionCapKey string
 	// TierOnlyLog makes the spawn line name the tier alone, with no directory or command line.
 	TierOnlyLog bool
+	// Confinement is the tenter the shell line runs inside; the zero value runs it outside tenter.
+	Confinement tenting.Confinement
 }
 
 // Guards are the bounds a command runs under.
@@ -95,7 +98,7 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 		}
 	}
 
-	cmd := NewShellChild(ctx, command.Line)
+	cmd := NewShellChild(ctx, command.Line, command.Confinement)
 	cmd.Dir = command.Dir
 	cmd.Env = command.Env
 	cmd.Stdout = command.Output

@@ -18,6 +18,10 @@ const DotLymDirName = ".lym"
 // BoltDirName is the name of the Bolt checkout inside a hub.
 const BoltDirName = "_bolt"
 
+// TenterGateConfigDirName is the directory in the hub's Bolt checkout that holds the policy a gate's tenter reads.
+// The operator writes it; lym never does.
+const TenterGateConfigDirName = "_tenter-gate"
+
 // OldLayoutBoardDirName is the board directory a hub of an earlier layout holds beside its pairs, with no Bolt checkout.
 // No lym reads such a hub; the name serves to tell one apart and name its way forward.
 const OldLayoutBoardDirName = "_board"

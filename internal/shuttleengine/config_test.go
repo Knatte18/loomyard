@@ -95,6 +95,9 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 	if !cfg.DenyPython {
 		t.Error("DenyPython = false, want true")
 	}
+	if cfg.Tenting {
+		t.Error("Tenting = true, want false")
+	}
 	for _, line := range strings.Split(shuttleengine.ConfigTemplate(), "\n") {
 		if strings.HasPrefix(line, "claude") {
 			t.Errorf("template holds a top-level key starting with claude: %q", line)

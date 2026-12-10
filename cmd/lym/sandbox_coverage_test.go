@@ -88,10 +88,6 @@ var excludedModules = []scankit.Entry{
 		Why: "start boots a supervisor and its scopes on the host and init writes the hub's area file, which no sandbox scenario may do; exercised by internal/areacli's own tests instead",
 	},
 	{
-		Key: "tenter",
-		Why: "the tenter module's own command, mounted with no behaviour of lym's; its run confines a program in namespaces of its own on the host and is exercised by the tenter module's own tests, and the mount by cmd/lym's tentermount_test.go",
-	},
-	{
 		Key: "slack",
 		Why: "its relay calls the live Slack Web API with the machine's bot token, which no sandbox scenario may reach; exercised by internal/slackcli's and internal/slackengine's own tests instead",
 	},

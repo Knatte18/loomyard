@@ -38,6 +38,10 @@
 // It takes that terminal itself as its standard output, never the readable summary's writer.
 // Claude takes an output that is no terminal for its print mode.
 // login starts an account with no login; run refuses one, and passes the words after `--` to claude.
+// While `shuttle.tenting` is on for the working directory's worktree, the session starts under `tenter run`;
+// with no tenter to run it starts without tenter after a warning.
+// Under tenter, Claude is looked up on the operator's PATH,
+// and its account's variables are set through `env`, which the policy must let the session run.
 // Given no account, either verb lists the registered accounts and their hub letters on standard error.
 // It then reads a letter or a number from standard input.
 // It refuses a standard input that is no terminal, naming the forms that pass an account.

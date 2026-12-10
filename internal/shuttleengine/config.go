@@ -59,6 +59,10 @@ type Config struct {
 	// Leave it off for a hub whose work needs Python.
 	DenyPython bool `yaml:"deny_python"`
 
+	// Tenting switches starting every session inside tenter, the standalone confinement program, on.
+	// It is off by default, and a single worktree's local layer may turn it on for that worktree alone.
+	Tenting bool `yaml:"tenting"`
+
 	// EditLoopEdits is how many repeat edits of one file by one agent within EditLoopWindowS make an edit loop.
 	// A repeat is an edit that leaves the file with content an earlier edit of it in the window left.
 	// An agent that makes progress leaves new content with each edit, however often it edits the file.
@@ -110,6 +114,7 @@ func ConfigSpec() configengine.Spec {
 			"submit_redraw_settle_ms":   configengine.CategoryNone,
 			"engine":                    configengine.CategoryNone,
 			"deny_python":               configengine.CategoryGuard,
+			"tenting":                   configengine.CategoryNone,
 			"edit_loop_edits":           configengine.CategoryNone,
 			"edit_loop_window_s":        configengine.CategoryNone,
 		},

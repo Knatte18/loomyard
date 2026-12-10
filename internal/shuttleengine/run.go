@@ -59,6 +59,8 @@ type Runner struct {
 	launchEstimate func(Spec) time.Duration
 	// replyProbe reports whether a strand awaits the reply to a question it asked; nil, the default, holds no turn end.
 	replyProbe func(strand string) (bool, error)
+	// findTenter answers the path of tenter to start agents in, "" for none; nil, the default, looks it up on PATH.
+	findTenter func() string
 	// pause is the pause geometry the runner was told, the zero value when it was told none and reads no record.
 	pause pauserecord.Geometry
 	// gateWaits reads the spans in which a run's session waited on a gate call of its own; nil, the default, reads none.
@@ -722,7 +724,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		_ = os.RemoveAll(runDir)
 		return nil, Result{}, fmt.Errorf("shuttle: prepare run: %w", err)
 	}
-	launch = withSessionEnd(spec, runDir, launch)
+	launch = withSessionEnd(spec, runDir, r.launchWithTenter(launch))
 
 	if err := recordEngineRun(root, engineName); err != nil {
 		_ = os.RemoveAll(runDir)
@@ -1336,17 +1338,6 @@ func (run *Run) Send(text string) error {
 // StrandName returns the name reed formed for the run's strand.
 func (run *Run) StrandName() string {
 	return run.state.StrandName
-}
-
-// validateSendText rejects multiline, empty, or whitespace-only text, which cannot be delivered as a single agent turn.
-func validateSendText(text string) error {
-	if strings.ContainsAny(text, "\n\r") {
-		return fmt.Errorf("shuttle: Send: text must be a single line; multiline updates ride the file contract (write a file, Send a one-line pointer to it)")
-	}
-	if strings.TrimSpace(text) == "" {
-		return fmt.Errorf("shuttle: Send: text must not be empty or whitespace-only; there is nothing to deliver as the agent's next turn")
-	}
-	return nil
 }
 
 // Interrupt stops the in-progress turn of the run identified by guid.

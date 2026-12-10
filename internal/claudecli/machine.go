@@ -19,11 +19,15 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // The launcher actions register and unregister report.
@@ -224,6 +228,7 @@ func runOperatorSession(cmd *cobra.Command, verb string, given, claudeArgs []str
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
+		launch = operatorLaunchInTenter(launch, workingLocation(), cmd.ErrOrStderr())
 		code, err := startOperatorSession(launch, number, cmd.InOrStdin(), clihelp.TerminalWriter(cmd.OutOrStdout()), cmd.ErrOrStderr())
 		if err != nil {
 			return output.Err(out, err.Error())
@@ -301,6 +306,46 @@ func chosenAccount(cmd *cobra.Command, verb string, given []string, keeper shutt
 func stdinIsTerminal(in io.Reader) bool {
 	file, ok := in.(*os.File)
 	return ok && term.IsTerminal(int(file.Fd()))
+}
+
+// operatorLaunchInTenter returns launch run inside tenter while the tenting switch is on at location.
+// The switch is read through the worktree's config layers.
+// A nil location has no layers to turn the switch on, so it keeps its default, off, and launch is returned unchanged.
+// Inside tenter the launch's variables are set again, since tenter passes on only the variables its policy keeps.
+// With the switch on and no tenter to run, or a switch that cannot be read, it prints a warning to stderr.
+// It then returns launch unchanged, so the session starts without tenter.
+func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcwd.Location, stderr io.Writer) shuttleengine.OperatorLaunch {
+	if location == nil {
+		return launch
+	}
+	switchName := configengine.KeyName(shuttleengine.ConfigSpec().Name, shuttleengine.TentingKey)
+	cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(location), shuttleengine.ConfigSpec().Name)
+	if err != nil {
+		warnOperatorUnconfined(stderr, fmt.Sprintf("%s could not be read (%v)", switchName, err))
+		return launch
+	}
+	if !cfg.Tenting {
+		return launch
+	}
+	tenterPath := tenting.Look()
+	if tenterPath == "" {
+		warnOperatorUnconfined(stderr, fmt.Sprintf("%s is on but %s", switchName, tenting.Absence()))
+		return launch
+	}
+	binary := launch.Binary
+	// Inside tenter a bare name is looked up on the PATH the policy keeps, so it is resolved on this process's PATH first.
+	if resolved, err := exec.LookPath(binary); err == nil {
+		binary = resolved
+	}
+	launch.Binary, launch.Args = tenting.Confinement{Tenter: tenterPath}.Argv(binary, launch.Args, launch.Env)
+	return launch
+}
+
+// warnOperatorUnconfined prints and logs the warning that the operator's session starts outside tenter because of cause.
+func warnOperatorUnconfined(stderr io.Writer, cause string) {
+	line := "lym claude: " + cause + ", so the session starts without tenter"
+	logger.Warn(line)
+	fmt.Fprintln(stderr, line)
 }
 
 // startOperatorSession runs launch in the foreground on in, out and errOut, and waits for it.

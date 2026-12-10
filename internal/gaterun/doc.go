@@ -34,6 +34,11 @@
 // so a command the shell forks rather than replaces outlives a hard kill of the caller;
 // a tier command that must die with it starts with `exec`.
 //
+// A command given a tenter confinement runs its line through `tenter run` inside that shell.
+// tenter passes on only the environment names its policy keeps,
+// so the per-child tag the process cap and the leftover sweep look for does not reach the processes inside it.
+// tenter ends every process in its PID namespace once the line ends.
+//
 // A tier's or the build's shell that exits ends its run with its own exit code.
 // This holds even while a leftover process holds its output pipe.
 // One example is an MSBuild worker node a crashed `dotnet` left.

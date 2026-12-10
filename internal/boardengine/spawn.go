@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -21,8 +22,12 @@ const DeferrableSyncFlag = "deferrable"
 
 // SpawnSync starts the board's background pusher for the board at boardPath, the one every board write starts.
 // A pusher already running takes the change at its next pass, and the started one exits.
+// With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set it returns nil without spawning, since the pusher would push.
 // In a test binary it returns nil without spawning, since forking the running binary would re-run the suite.
 func SpawnSync(boardPath string) error {
+	if options := fabricengine.EnvSyncOptions(); options.SkipGit || options.SkipPush {
+		return nil
+	}
 	if testing.Testing() && !spawnUnderTest {
 		return nil
 	}

@@ -123,6 +123,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.busyQuit = cfg.Limits().BusyQuit
 	request.memoryQuit = cfg.MemoryQuit()
 	request.hubEnv = hubEnv
+	request.resolveConfinement("gate test", location, inHub)
 	request.sessionEnv = os.Environ()
 	request.tierTestsUnread = !scopeKindOf(cfg).readsTierTests
 

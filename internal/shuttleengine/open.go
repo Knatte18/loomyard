@@ -101,7 +101,8 @@ func (r *Runner) RefuseCovered(wayForward string) error {
 // Open opens a named interactive session with no prompt in its own window and returns without waiting.
 // The strand takes its name from spec.Role, numbered by reed when the role is held.
 // It carries the launch's CreelHooks mark.
-// Its pane line runs the provider, writes the exit marker and asks reed to remove the strand, then exits the shell.
+// Its pane line runs the provider, inside tenter while the tenting switch is on.
+// It then writes the exit marker and asks reed to remove the strand, then exits the shell.
 // Ending the session therefore closes its window.
 // When the self-removal fails, the strand stays as a dead pane until `lym reed remove`;
 // a resume drops it through the marker instead of relaunching it.
@@ -144,6 +145,7 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	if err != nil {
 		return OpenResult{}, err
 	}
+	launch = r.launchWithTenter(launch)
 
 	marker := openMarkerPath(r.anchorPath, token)
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {

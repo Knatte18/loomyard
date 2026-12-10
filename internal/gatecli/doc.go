@@ -8,6 +8,18 @@
 // The module is not standalone-capable and does not go through internal/cliwire.
 // It has no target directory, state, plan or stencils to wire, and it resolves hub membership itself.
 //
+// # Confinement
+//
+// While `shuttle.tenting` is on, each tier command and build step a call runs on this machine runs inside tenter.
+// `test` and `red-first` alike resolve the confinement once per call.
+// tenter reads the gate's own policy from `_tenter-gate/` in the hub's Bolt checkout, which the operator writes,
+// so the policy that confines an agent's code lies outside every worktree.
+// Its `grants.yaml` must allow no network access, `network.access: none`, so a gate's test run has no network;
+// lym does not check the policy.
+// With the switch on and no tenter to run or no such directory, the call prints one warning and runs without tenter.
+// Off Linux no tenter runs.
+// A farm run is never wrapped: the farm runs it in a namespace of its own.
+//
 // # Verb
 //
 // The form is `lym gate test [-C <dir>] [--gate <key> [--diff | --tier0-base <rev>]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [--restart] [<targets>...] [-- <args>]`.
@@ -706,6 +718,9 @@
 // A leftover in a session of its own, such as a test host, therefore dies too.
 // Bound: a process that cleared its environment, or runs where no environment is readable by pid, escapes that kill;
 // on Windows the shell's kill-on-close job ends its tree instead.
+// A shell run inside tenter passes the entry on to nothing it starts.
+// Neither the process cap nor that kill then sees its processes;
+// tenter ends its PID namespace when the shell ends.
 //
 // A tier's or the build's shell runs at a low CPU priority.
 // So do the `go build` of a prebuilt `lym` and the `go list` that expands a tier's package pattern.

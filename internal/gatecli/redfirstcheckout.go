@@ -311,7 +311,7 @@ func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Wri
 	timeout := time.Duration(step.TimeoutMin) * c.request.run.timeoutUnit
 	buildCtx, cancel := withTimeoutMin(ctx, timeout, elapsedSinceNow(), time.After)
 	defer cancel()
-	cmd := gaterun.NewShellChild(buildCtx, step.Command)
+	cmd := gaterun.NewShellChild(buildCtx, step.Command, c.request.run.confinement)
 	cmd.Dir = dir
 	cmd.Env = gateslot.HolderEnv(slices.Concat(gateEnv(os.Environ(), c.hubEnv), renderBuildEnv(step)), lease, tier0Parallel)
 	cmd.Stdout = stderr

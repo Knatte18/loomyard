@@ -422,6 +422,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs and the area registry in the hub directory under the per-user state directory, which map a hub's shortname to its path, creel socket and repository, over `internal/state`, the Bolt shortname record and `internal/areaengine`
+├── internal/tenting/             finding tenter on PATH and rendering the shell line or argument list that runs a program under `tenter run`
 ├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the grant list file beside the area file, the rules it hands tenter, the inside test over `/proc`, the start's write checks, and the supervisor, its launcher and its client
 ├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys
@@ -477,8 +478,6 @@ A tree walk in `cmd/lym/clitree_test.go` pins the form of `Use`, `Short` and `Lo
 `main` and the tests share `run(args, stdout, stderr)`.
 It builds a fresh root, runs it through `clihelp.RunRoot` and returns the exit code;
 a test passes one buffer as both writers, so it neither spawns a binary nor traps `os.Exit`.
-An invocation that reaches the mounted `lym tenter` subtree runs outside `RunRoot`, with no JSON envelope and no exit sweep,
-and exits with the status tenter's `cli.ExitStatus` answers.
 A test drives one module without the cobra root through `clihelp.Execute(<module>.Command(), out, args)`,
 or through `clihelp.ExecuteIn(<module>.Command(), cwd, out, args)` at an explicit working directory.
 `ExecuteIn` seeds `cwd` into the execution context.
@@ -488,7 +487,7 @@ They seed an explicit cwd or propagate an existing context instead of relying on
 A handler reads the cwd back via `lymcwd.CwdFrom(cmd.Context())`.
 `cmd/lym/main.go` uses `RunRoot`.
 
-All commands but `lym tenter` print JSON: `{"ok":true, ...}` on success, `{"ok":false,"error":"..."}` on failure (exit code 1).
+All commands print JSON: `{"ok":true, ...}` on success, `{"ok":false,"error":"..."}` on failure (exit code 1).
 On a terminal, an `operator` command prints each envelope line as a short summary, rendered by `output.Summary`.
 The summary gives the outcome, the fields, and each error, warning and way forward on one line each.
 Long lists collapse to a count.
@@ -746,6 +745,12 @@ User-facing modules each get one `lym <module>` namespace:
   `--list-models` prints the model registry's aliases with their engine, model and default effort,
   and the output names the engine, model and effort the session got.
   Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
+  While `shuttle.tenting` is on, off by default, every such session, the orch's included, starts inside `tenter run` on Linux.
+  The worktree its pane runs in is tenter's start root.
+  With the switch on and no `tenter` on PATH, the session starts without tenter and the launch logs a warning;
+  with it off, every session starts as before.
+  A worktree's local layer may turn it on for that worktree alone.
+  The same switch starts the operator's own session from `lym claude run` and `lym claude login` under `tenter run`.
   `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model, an alias such as `opus` or a full model id;
   no lym config key sets an advisor, and the codex engine refuses one.
   A launch spec's context cap bounds the session's context in tokens:
@@ -1150,6 +1155,9 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented. See the `internal/areaengine` and `internal/areacli` package documentation.
 - **gate** — the tier runner:
   `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its counter, of a counter kind `internal/langtable` declares, and logged with a summary line and a run record under the board;
+  while `shuttle.tenting` is on, each tier command and build step that runs on this machine runs inside tenter, reading the gate's policy from `_tenter-gate/` in the Bolt checkout,
+  whose `grants.yaml` must allow no network access, `network.access: none`, which lym does not check;
+  with no tenter to run, off Linux or with none on PATH, or no such directory, the call warns once and runs without tenter, and a farm run is never wrapped;
   a `--card` scope under the `go` scoper takes the cards' packages and every package whose build or tests reach one of them,
   and it also vets those packages under each other tier tag that adds a file to one of them,
   so a tag-set compile break fails at the card;
@@ -1246,10 +1254,6 @@ User-facing modules each get one `lym <module>` namespace:
   and `name` in an agent's hands is a glyph-spelling machine, the one thing the copied-verbatim rule exists to prevent.
   `quarrycli` is a named CLI/Cobra Invariant package-naming deviation:
   it imports `internal/planglyph`, not a `quarryengine`.
-  ✅ Implemented.
-- **tenter** — the tenter module's own command, mounted as `lym tenter` from `cmd/lym/tentermount.go`,
-  with tenter's verbs, its plain output lines and its exit statuses, 125 for a usage error.
-  lym's root persistent flags reach its visible commands, so `--json` there prints cobra's plain help and exits 0.
   ✅ Implemented.
 - **discussionparser** (`internal/discussionparser`) — the sole reader of `_lym/discussion/`'s on-disk format;
   it reads the decision record's required sections, the support log's existence and the relevant list's format.
