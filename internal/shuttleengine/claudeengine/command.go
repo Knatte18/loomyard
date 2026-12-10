@@ -5,6 +5,7 @@
 package claudeengine
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -94,8 +95,8 @@ func claudeBinary(claude Config) string {
 const forkSubagentEnvKey = "CLAUDE_CODE_FORK_SUBAGENT"
 
 // promptCacheTTLEnvKey is the variable Claude Code reads as the TTL of the main conversation's prompt cache.
-// It rides the pane line because the reed server env is scrubbed of CLAUDE_CODE_* at boot,
-// and it outranks every Claude Code control for that TTL but FORCE_PROMPT_CACHING_5M.
+// It rides the pane line because the reed server env is scrubbed of CLAUDE_CODE_* at boot.
+// A settings file's env block outranks the pane line's value.
 const promptCacheTTLEnvKey = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 
 // subagentPromptCacheTTLEnvKey is the variable Claude Code reads as the TTL of requests outside the main conversation.
@@ -106,6 +107,14 @@ const promptCacheTTLEnvKey = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 // a request that asks for one hour does not read a cache entry written at five minutes,
 // so a fork on a longer TTL than its parent would write the parent's whole context again.
 const subagentPromptCacheTTLEnvKey = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"
+
+// promptCacheTTLEnv returns the settings environment that sets the main and the subagent prompt-cache TTL to ttl.
+// Claude Code applies a settings file's env block over the process environment,
+// and it ranks the file a launch passes with --settings above the user settings.
+// A launch's own settings file is so the one place where the role's TTL wins over a TTL the user settings set.
+func promptCacheTTLEnv(ttl string) map[string]string {
+	return map[string]string{promptCacheTTLEnvKey: ttl, subagentPromptCacheTTLEnvKey: ttl}
+}
 
 // bashMaxTimeoutEnvKey is the variable Claude Code reads as the ceiling on the Bash tool's timeout parameter.
 // It rides the pane line because the reed server env is scrubbed of CLAUDE_CODE_* at boot.
@@ -432,12 +441,14 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // so the resume line and its fresh fallback both run under it, in either shell dialect.
 // A second statement exports the same TTL as CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL.
 // A fork then reads the cache its parent wrote.
+// The settings file both lines name sets the two TTLs in its env block as well,
+// so a user settings file that sets either does not override them.
 // A statement that exports or unsets CLAUDE_CONFIG_DIR for the worktree's resolved account follows that export.
 // The account is resolved as a fresh launch resolves it, so an auto setting picks anew;
 // an open takes no reservation, and the status line's launch id is the session id.
 // It runs ahead of both lines.
 // With a hub board directory, it creates dir and writes two files into it:
-// settings.json holds creel's hook delivery and the session's scope for spec.Skills alone.
+// settings.json holds creel's hook delivery, the session's scope for spec.Skills and the TTL environment alone.
 // The append-system-prompt file holds the creel trust sentence.
 // The Cmd and ResumeCmd lines both name these files, and the launch is marked CreelHooks,
 // so the session gets its mail through its hooks, as a run session does.
@@ -445,9 +456,9 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // The settings run lym's account status line, whatever account the session runs under.
 // It names the session's kind from spec.Role, its model key and the session id as its launch, and no activity stamp,
 // so the status line reads the session's activity from its transcripts.
-// Without a hub board directory, it creates dir and writes a settings.json into it.
-// That file holds the status line alone, both lines name it, and nothing is marked.
-// When the running lym binary does not resolve, it writes nothing and the session runs without the status line.
+// Without a hub board directory, it creates dir and writes a settings.json into it, which both lines name.
+// That file holds the TTL environment and the status line, and nothing is marked.
+// When the running lym binary does not resolve, the file leaves the status line out.
 // A failure after dir is created removes it.
 // Bypass is the default, and spec.PermissionMode "prompt" opts out per call.
 // "prompt" adds nothing, so it cannot override a default mode the settings set.
@@ -524,15 +535,15 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 			kind: sessionKind("", spec.Role, ""), model: modelKey(spec.Model), id: sessionID,
 		})
 	}
+	ttlEnv := promptCacheTTLEnv(promptCacheTTL)
 	settingsPath, appendPromptPath := "", ""
 	if creelFlagDirForHook == "" {
-		if statusLine != "" {
-			if settingsPath, err = writeStatusLineSettings(dir, statusLine); err != nil {
-				return shuttleengine.Launch{}, err
-			}
+		if settingsPath, err = writeStandaloneOpenSettings(dir, statusLine, ttlEnv); err != nil {
+			return shuttleengine.Launch{}, err
 		}
 	} else {
 		scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
+		scope.Env = ttlEnv
 		settingsPath, appendPromptPath, err = writeOpenFiles(dir, creelFlagDirForHook, scope, statusLine, promptCacheTTL)
 		if err != nil {
 			return shuttleengine.Launch{}, err
@@ -602,11 +613,11 @@ func writeOpenFiles(dir, creelFlagDirPosix string, scope sessionScope, statusLin
 	return settingsPath, appendPromptPath, nil
 }
 
-// writeStatusLineSettings creates dir and writes a settings.json into it.
-// The file holds the status line command statusLine alone.
+// writeStandaloneOpenSettings creates dir and writes into it the settings.json of a session opened outside a hub.
+// The file holds env as its env block and, when statusLine is non-empty, that command as the session's status line.
 // It returns the file's absolute path.
 // A failure after the directory is created removes it, so a failed launch leaves nothing behind.
-func writeStatusLineSettings(dir, statusLine string) (settingsPath string, err error) {
+func writeStandaloneOpenSettings(dir, statusLine string, env map[string]string) (settingsPath string, err error) {
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", fmt.Errorf("resolve the open session directory: %w", err)
@@ -619,9 +630,16 @@ func writeStatusLineSettings(dir, statusLine string) (settingsPath string, err e
 			_ = os.RemoveAll(absDir)
 		}
 	}()
-	settingsJSON, err := addStatusLine([]byte("{}"), statusLine)
+	settingsJSON, err := json.Marshal(struct {
+		Env map[string]string `json:"env"`
+	}{Env: env})
 	if err != nil {
-		return "", fmt.Errorf("build the status line settings of the open session: %w", err)
+		return "", fmt.Errorf("marshal the settings of the open session: %w", err)
+	}
+	if statusLine != "" {
+		if settingsJSON, err = addStatusLine(settingsJSON, statusLine); err != nil {
+			return "", fmt.Errorf("add the status line to the settings of the open session: %w", err)
+		}
 	}
 	settingsPath = filepath.Join(absDir, settingsFileName)
 	if err := os.WriteFile(settingsPath, settingsJSON, 0o644); err != nil {

@@ -322,6 +322,10 @@
 // A role missing there takes `claude.prompt_cache_ttl`.
 // They refuse a configured value that is not `5m` or `1h` before any artifact is written.
 // The value is fixed for the session's life, since a resume line is never rebuilt.
+// The `env` block of the settings file each launch writes sets both TTL variables to the same TTL.
+// Claude Code applies a settings file's `env` over the process environment.
+// It ranks the file passed with `--settings` above the user settings,
+// so a user settings file that sets either variable does not override the role's TTL.
 // `claude.keep_warm_cap` and `claude.keep_warm_cap_roles` set the longest single wait an agent of a role blocks on.
 // Both lines also carry `BASH_MAX_TIMEOUT_MS` at one hour, so no Bash call stays in the foreground past that ceiling.
 // The launch, resume and open lines carry `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` at the main conversation's TTL.
@@ -533,7 +537,8 @@
 // Settings render at spawn, so a running session keeps the list it started with.
 //
 // The open launch (Claude.OpenLaunch) starts a named interactive session with no prompt.
-// An engine told no board directory writes a settings.json holding the status line alone.
+// An engine told no board directory writes a settings.json holding the prompt-cache TTL env.
+// When the lym binary resolves, the file also holds the status line.
 // Every other setting stays the worktree's.
 // An engine told one writes a settings.json holding creel's hook delivery, the web hook and the session scope.
 // It also writes an append-system-prompt file holding the creel trust sentence alone.
@@ -557,7 +562,8 @@
 // so its Agent tool lists none of them.
 // The Agent tool itself stays in every session, so every agent keeps the same tool set.
 // A config directory or plugins file the engine cannot read is logged and names no plugin.
-// An opened session outside a hub gets no scope; its settings hold the status line alone.
+// An opened session outside a hub gets no scope.
+// Its settings hold the prompt-cache TTL env and, when the lym binary resolves, the status line.
 //
 // A replay corpus of real turn ends lives under testdata/corpus, one directory per case:
 // transcript.jsonl, events.jsonl and case.yaml.

@@ -1,10 +1,12 @@
 // subagents_test.go verifies that Prepare takes a missing effort from agents.yaml.
-// It also verifies that Prepare sets the subagent fallback effort in the settings.
+// It also verifies that Prepare sets the prompt-cache TTLs and the subagent fallback effort in the settings env.
 // It also verifies that Prepare tells the session what its subagents get.
 
 package claudeengine
 
 import (
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,22 +71,27 @@ func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 		skills      []string
 		wantPassage []string
 		wantAbsent  []string
+		// wantTTL is the prompt-cache TTL the settings env sets for the main conversation and for subagents.
+		wantTTL string
 	}{
 		{
 			name:        "WithSkills",
 			skills:      []string{"scribe:prose", "scribe:golang-comments"},
 			wantPassage: []string{"`high` on fable, `medium` on any other model", "Your skills are scribe:prose, scribe:golang-comments.", gateRule},
+			wantTTL:     "5m",
 		},
 		{
 			name:        "WithoutSkills",
 			wantPassage: []string{"`high` on fable, `medium` on any other model", gateRule},
 			wantAbsent:  []string{"Your skills are"},
+			wantTTL:     "5m",
 		},
 		{
 			name:        "OneHourRole_NoGateRule",
 			role:        "webster",
 			wantPassage: []string{"`high` on fable, `medium` on any other model"},
 			wantAbsent:  []string{gateRule},
+			wantTTL:     "1h",
 		},
 	}
 	for _, tt := range tests {
@@ -113,8 +120,19 @@ func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read the settings: %v", err)
 			}
-			if want := `"env":{"CLAUDE_CODE_SUBAGENT_EFFORT":"medium"}`; !strings.Contains(string(settings), want) {
-				t.Errorf("settings = %s; want them to contain %s", settings, want)
+			var doc struct {
+				Env map[string]string `json:"env"`
+			}
+			if err := json.Unmarshal(settings, &doc); err != nil {
+				t.Fatalf("parse the settings %s: %v", settings, err)
+			}
+			want := map[string]string{
+				"CLAUDE_CODE_PROMPT_CACHE_TTL":          tt.wantTTL,
+				"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": tt.wantTTL,
+				"CLAUDE_CODE_SUBAGENT_EFFORT":           "medium",
+			}
+			if !maps.Equal(doc.Env, want) {
+				t.Errorf("settings env = %v; want %v", doc.Env, want)
 			}
 		})
 	}

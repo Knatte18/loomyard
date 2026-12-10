@@ -30,7 +30,7 @@ const modelPinConstantName = "smokeClaudeModel"
 // wantSpawnSiteCount is how many sites in the smoke suite start a real `claude`.
 // The scan fails loudly when its count differs, so a recogniser that stops matching cannot pass vacuously.
 // Raise it in the same commit as a new smoke test, never ahead of one.
-const wantSpawnSiteCount = 15
+const wantSpawnSiteCount = 16
 
 // spawnSiteOpeners recognises the two shapes a real-`claude` spawn takes in this package's smoke suite.
 // Each shape is paired with the bracket that closes its argument list.

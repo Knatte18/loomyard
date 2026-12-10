@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"crypto/rand"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -176,6 +177,8 @@ func validateSessionID(id string) error {
 // It validates the prompt-cache TTL config, the keep-warm caps and the batching nudge before then too.
 // With the batching nudge on it also seeds the nudge's state file beside the settings.
 // The settings carry the session's scope, resolved from claude.session_scope, spec.Skills and spec.Role.
+// The settings' env block sets the role's prompt-cache TTL for the main conversation and for subagents.
+// There it wins over a TTL the user settings set.
 // A spec with no effort takes the one cfg.Agents gives spec.ConfigRole on spec.Model.
 // The settings set the effort a subagent of the role falls back to,
 // and the appended system prompt tells the session the effort and skills to give each subagent it spawns.
@@ -317,7 +320,8 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	}
 
 	scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
-	scope.Env = subagentEffortEnv(cfg.Agents, spec.ConfigRole)
+	scope.Env = promptCacheTTLEnv(promptCacheTTL)
+	maps.Copy(scope.Env, subagentEffortEnv(cfg.Agents, spec.ConfigRole))
 	settingsJSON, err := buildSettings(eventsPathForHook, spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish, spec.ReadOnly, spec.AllowRawTmux, spec.ContextAfterCompaction, spec.TurnHookCommand, creelFlagDirForHook, spec.Advisor, spec.ContextCap, lymPath, scope)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("build settings: %w", err)

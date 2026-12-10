@@ -513,7 +513,7 @@ and leaves the rest of the report as it was.
 - [orch-role-section-use-2026-12-10](tokens/orch-role-section-use-2026-12-10/report.md) — which sections of the orch role's main file the orch acted on in one week, and which serve only a rare event.
   Outcome: the role's main file moved its rare-event sections to on-demand files and cut its repeats of the board skills (`orch-role-trim`).
 - [cache-ttl-2026-12-10](tokens/cache-ttl-2026-12-10/report.md) — which sessions and forks asked for a one-hour or switched prompt-cache lifetime in one week, what each cost, and the change that removes it: the user settings hold the orch at five minutes, where one hour would save money.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: each launch's settings file sets the role's lifetime for the main conversation and subagents in its env block, over the user settings, so the orch and webster run on one hour and every other role stays on five minutes (`role-cache-ttl-at-launch`).
 
 ### model-downgrade — cheaper models per role
 

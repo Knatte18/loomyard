@@ -4,9 +4,11 @@
 date: 2026-12-10
 commit: 0db4cff39
 by: cache-ttl-audit, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  each launch's settings file sets the role's lifetime for the main conversation and subagents in its env block,
+  over the user settings, so the orch and webster run on one hour and every other role stays on five minutes
+  (`role-cache-ttl-at-launch`).
 ```
 
 A one-hour cache write costs 1.6 times a five-minute one,

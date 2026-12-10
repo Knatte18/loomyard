@@ -7,6 +7,7 @@ package claudeengine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -398,6 +399,7 @@ func openLines(t *testing.T, sh shell.Shell, launch shuttleengine.Launch, ttl, a
 // TestOpenLaunch pins the open launch: the fresh line with the name reference and optional model flags;
 // the resume line that falls back to the fresh one;
 // the exports of the role's prompt-cache TTL, as the main and the subagent TTL, ahead of both;
+// the same two TTLs in the settings env, with a board or without;
 // and the refusals made before a session id is minted.
 func TestOpenLaunch(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -679,6 +681,19 @@ func TestOpenLaunch(t *testing.T) {
 				wantStatement = sh.Chain(sh.ExportEnv(claudeConfigDirEnv, filepath.Join(areaRoot, "claude-2")), sh.ExportEnv("CLAUDE_CODE_TMPDIR", root.Path()))
 			}
 			fresh, resume := openLines(t, sh, launch, wantTTL, wantStatement)
+			envData, err := os.ReadFile(filepath.Join(dir, settingsFileName))
+			if err != nil {
+				t.Fatalf("read the open settings: %v", err)
+			}
+			var envDoc struct {
+				Env map[string]string `json:"env"`
+			}
+			if err := json.Unmarshal(envData, &envDoc); err != nil {
+				t.Fatalf("parse the open settings %s: %v", envData, err)
+			}
+			if want := map[string]string{"CLAUDE_CODE_PROMPT_CACHE_TTL": wantTTL, "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": wantTTL}; !maps.Equal(envDoc.Env, want) {
+				t.Errorf("settings env = %v; want %v", envDoc.Env, want)
+			}
 			if tt.inArea {
 				prefix := envAssignment("XDG_STATE_HOME", filepath.Join(areaRoot, "claude-state"))
 				if want := prefix + sh.Invoke("claude"); !strings.HasPrefix(fresh, want) {
@@ -728,8 +743,8 @@ func TestOpenLaunch(t *testing.T) {
 			if readErr != nil || json.Unmarshal(settingsData, &settingsDoc) != nil || json.Unmarshal(settingsData, &settingsKeys) != nil {
 				t.Fatalf("read the status line settings %s = %q, %v; want a JSON document", settingsPath, settingsData, readErr)
 			}
-			if wantEnd := " --launch '" + launch.SessionID + "'; fi"; len(settingsKeys) != 1 || !strings.Contains(settingsDoc.StatusLine.Command, "claude statusline") || !strings.HasSuffix(settingsDoc.StatusLine.Command, wantEnd) {
-				t.Errorf("settings = %s; want the status line alone, a command running claude statusline and ending %q", settingsData, wantEnd)
+			if wantEnd := " --launch '" + launch.SessionID + "'; fi"; len(settingsKeys) != 2 || !strings.Contains(settingsDoc.StatusLine.Command, "claude statusline") || !strings.HasSuffix(settingsDoc.StatusLine.Command, wantEnd) {
+				t.Errorf("settings = %s; want the env and the status line alone, a command running claude statusline and ending %q", settingsData, wantEnd)
 			}
 			if _, statErr := os.Stat(filepath.Join(dir, appendPromptFileName)); !os.IsNotExist(statErr) {
 				t.Errorf("Stat(append prompt) error = %v; want no append-system-prompt file without a board", statErr)
