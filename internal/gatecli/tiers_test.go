@@ -621,7 +621,17 @@ func TestPlanTierRuns(t *testing.T) {
 			name:    "explicit targets that no listed tier's command takes",
 			mutate:  wholeTier0,
 			request: testRequest{targets: []string{"./a", "./b"}},
-			exact:   `gate test: no command of tier0 holds {targets} or {test_targets}, so its targets, ./a ./b, reach no tier this call runs; way forward: drop the targets to run tier0 whole, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run "lym config gate" from the prime` + roleClause,
+			exact:   `gate test: no command of tier0 holds {targets} or {test_targets}, so its targets, ./a ./b, reach no tier this call runs; way forward: drop the targets to run tier0 whole, or select tests by a filter after "--" in their place, which fills each command's {args}, as in lym gate test --tier 0 -- <a filter selecting the tests>, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run "lym config gate" from the prime` + roleClause,
+		},
+		{
+			name: "explicit targets that no listed tier's command takes, and no {args} to filter by",
+			mutate: func(cfg *gateslot.Config) {
+				t0 := cfg.Tiers["tier0"]
+				t0.Command = "make test"
+				cfg.Tiers["tier0"] = t0
+			},
+			request: testRequest{targets: []string{"./a"}},
+			exact:   `gate test: no command of tier0 holds {targets} or {test_targets}, so its targets, ./a, reach no tier this call runs; way forward: drop the targets to run tier0 whole, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run "lym config gate" from the prime` + roleClause,
 		},
 		{name: "an undeclared tier", request: testRequest{tiers: []int{5}}, want: "declares no tier5"},
 		{

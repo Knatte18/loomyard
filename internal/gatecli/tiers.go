@@ -90,9 +90,26 @@ func (run tierRun) greenArgs() []string {
 	return run.unheldArgs
 }
 
+// tierNamePrefix is the word before a tier's number in its gate.yaml key and label.
+const tierNamePrefix = "tier"
+
 // tierName returns the gate.yaml key and the label of tier number.
 func tierName(number int) string {
-	return "tier" + strconv.Itoa(number)
+	return tierNamePrefix + strconv.Itoa(number)
+}
+
+// filterInPlaceOfTargets is the way-forward clause that selects tests by a filter after `--` instead of by targets.
+// It names the call form over the tiers numbered numbers.
+// It is empty when a command of theirs holds no {args}, since such a command takes no words after `--`.
+func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
+	flags := make([]string, len(numbers))
+	for i, number := range numbers {
+		if !strings.Contains(tiers[number].Command, "{args}") {
+			return ""
+		}
+		flags[i] = "--tier " + strconv.Itoa(number)
+	}
+	return fmt.Sprintf(", or select tests by a filter after \"--\" in their place, which fills each command's {args}, as in lym gate test %s -- <a filter selecting the tests>", strings.Join(flags, " "))
 }
 
 // planTierRuns builds the run list of request over cfg and the scope sc without touching the disk.
@@ -216,7 +233,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 	}
 	if sc.form == scopeTargets && len(wholeTiers) == len(kept) {
 		names := tierNames(kept)
-		return nil, fmt.Errorf("gate test: no command of %s holds {targets} or {test_targets}, so its targets, %s, reach no tier this call runs; way forward: drop the targets to run %s whole, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run \"lym config gate\" from the prime%s", names, renderTargetList(request.targets, " ", "targets"), names, roleClause)
+		return nil, fmt.Errorf("gate test: no command of %s holds {targets} or {test_targets}, so its targets, %s, reach no tier this call runs; way forward: drop the targets to run %s whole%s, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run \"lym config gate\" from the prime%s", names, renderTargetList(request.targets, " ", "targets"), names, filterInPlaceOfTargets(kept, tiers), roleClause)
 	}
 
 	if sc.form == scopeCard && scopeKindOf(cfg).vetsCardTagTiers {

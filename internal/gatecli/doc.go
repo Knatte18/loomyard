@@ -179,13 +179,15 @@
 // `--all` sets `{targets}` to the tier's `all_targets`.
 // A command holding neither `{targets}` nor `{test_targets}` runs once, whole, under any scope, and says so on stderr.
 // Explicit targets that no listed tier's command takes are refused before any slot.
+// When every such command holds `{args}`, the refusal also names a filter after `--` as the way to select tests.
 // Beside a `--gate` key of scope `marked`, explicit targets instead narrow its guard step, as Held tests below says.
 // A stderr line or slot label that names a list of targets or packages names a short list whole.
 // A longer one reads as its count and, per directory below the list's common directory, how many lie there,
 // so an agent reading the line over a wide scope pays for a few words, not every target.
 // The budget re-run line keeps every package in the run log, and the tiers' command lines still carry every target.
 // Flag-shape refusals need no config and run before hub resolution:
-// `--tags`; a negative `--upto`; `-C` without explicit targets; `--gate` beside `--tier`, `--upto`, `--all` or `--base`;
+// `--tags`; a `--tier` word that is no number, whose refusal names the number form; a negative `--upto`;
+// `-C` without explicit targets; `--gate` beside `--tier`, `--upto`, `--all` or `--base`;
 // more than one scope form; and `--main-packages` without `--card`.
 // A run agent is a call whose environment names a strand through `agentname.StrandNameEnv`.
 // Under the `go` scoper, once the config is loaded, its call is refused in one case:

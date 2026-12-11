@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -142,7 +144,7 @@ Examples:
 	testCmd.Flags().StringVarP(&dir, "dir", "C", "", "directory the tiers run in, with explicit targets only; defaults to each tier's own dir")
 	testCmd.Flags().StringVar(&tags, "tags", "", "refused: name the tier that compiles the tags with --tier")
 	testCmd.Flags().StringVar(&gate, "gate", "", "key of "+keyName(gatesKey)+" whose tiers and scope the call runs; goes with none of --tier, --upto, --all and --base")
-	testCmd.Flags().IntSliceVar(&tiers, "tier", nil, "tier number to run; repeatable, default 0")
+	testCmd.Flags().Var(&tierFlagValue{numbers: &tiers}, "tier", "tier number to run, such as 3 for tier3; repeatable, default 0")
 	testCmd.Flags().IntVar(&upto, "upto", 0, "run every declared tier numbered 0 through N but the manual ones")
 	testCmd.Flags().StringArrayVar(&cards, "card", nil, "plan card id whose packages, and the packages that depend on them, are the scope; under --gate card every tier runs the cards' packages alone, and the guard step only the guard tests of the tiers the key lists or they cover; under --gate batch a tier above tier0 that does not cover tier0 runs the cards' packages alone; repeatable")
 	testCmd.Flags().BoolVar(&mainPackages, gateslot.MainPackagesFlag, false, "with --card under the go scoper, add every package main of tier0's module to the scope")
@@ -168,6 +170,53 @@ Examples:
 	}, seams))
 
 	return cmd
+}
+
+// tierFlagValue is the value of the repeatable --tier flag: the tier numbers in the order typed.
+// Each comma-separated word must be a number;
+// any other word, such as a tier's name, is refused with the number form as its way forward,
+// so a caller who typed the name succeeds on the next try.
+type tierFlagValue struct {
+	numbers *[]int
+}
+
+// Set implements pflag.Value by appending the numbers of one --tier value.
+func (v *tierFlagValue) Set(value string) error {
+	words := strings.Split(value, ",")
+	parsed := make([]int, 0, len(words))
+	for _, word := range words {
+		number, err := strconv.Atoi(strings.TrimSpace(word))
+		if err != nil {
+			return errors.New(tierNumberRefusal(strings.TrimSpace(word)))
+		}
+		parsed = append(parsed, number)
+	}
+	*v.numbers = append(*v.numbers, parsed...)
+	return nil
+}
+
+// String implements pflag.Value.
+func (v *tierFlagValue) String() string {
+	words := make([]string, len(*v.numbers))
+	for i, number := range *v.numbers {
+		words[i] = strconv.Itoa(number)
+	}
+	return "[" + strings.Join(words, ",") + "]"
+}
+
+// Type implements pflag.Value.
+func (v *tierFlagValue) Type() string {
+	return "intSlice"
+}
+
+// tierNumberRefusal is the refusal for a --tier word that is no number.
+// A word that is a tier's name gets that tier's number in its example, and any other word tier0's.
+func tierNumberRefusal(word string) string {
+	example := 0
+	if number, err := strconv.Atoi(strings.TrimPrefix(word, tierNamePrefix)); err == nil {
+		example = number
+	}
+	return fmt.Sprintf("--tier takes a tier number, and %q is none; way forward: pass the number alone, as in --tier %d for %s, then re-run the same command", word, example, tierName(example))
 }
 
 // testRequest is one `lym gate test` invocation after flag parsing.

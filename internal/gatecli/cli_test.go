@@ -127,6 +127,7 @@ func TestGateTest_RefusesBeforeResolvingTheHub(t *testing.T) {
 		{name: "--gate with --upto names --upto", args: []string{"test", "--gate", "card", "--upto", "1"}, wantError: "drop --upto"},
 		{name: "--gate with --all names --all", args: []string{"test", "--gate", "card", "--all"}, wantError: "drop --all"},
 		{name: "--gate with --base names --base", args: []string{"test", "--gate", "card", "--base", "main"}, wantError: "drop --base"},
+		{name: "a tier name for --tier names its number", args: []string{"test", "--tier", "tier3", "./pkg"}, wantError: `--tier takes a tier number, and "tier3" is none; way forward: pass the number alone, as in --tier 3 for tier3`},
 		{name: "a negative --upto names no tier", args: []string{"test", "--upto", "-1"}, wantError: "--upto -1 names no tier"},
 		{name: "--main-packages without --card names --card", args: []string{"test", "--main-packages"}, wantError: "--card <id>"},
 		{name: "-C directory does not exist", args: []string{"test", "-C", missingDir, "./pkg"}, wantError: "does not exist"},
