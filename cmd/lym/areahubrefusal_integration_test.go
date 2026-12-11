@@ -40,9 +40,11 @@ func TestAreaHubRefusal(t *testing.T) {
 	for _, dir := range []string{configHome, stateHome, temp, outside, filepath.Join(base, "home")} {
 		makeDir(t, dir)
 	}
+	// A verb that writes a board starts a detached pusher, which would still write into the hub as the test removes it.
 	env := []string{
 		"HOME=" + filepath.Join(base, "home"), "XDG_CONFIG_HOME=" + configHome, "XDG_STATE_HOME=" + stateHome,
 		"XDG_DATA_HOME=" + filepath.Join(base, "data"), "TMPDIR=" + temp, agentname.StrandNameEnv + "=",
+		"FABRIC_SKIP_PUSH=1",
 	}
 	areaFile := areaengine.AreaFilePath(filepath.Join(configHome, "lym"), areaengine.HubKey(area.Path))
 	makeDir(t, filepath.Dir(areaFile))

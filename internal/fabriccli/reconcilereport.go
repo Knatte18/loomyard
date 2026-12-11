@@ -1,5 +1,6 @@
 // reconcilereport.go turns a reconcile's pair walk and hub-wide config heal into the verb's envelope fields
 // and the error that fails the verb, with the way forward a failed board commit or push names.
+// It also holds the write the heal commits.
 
 package fabriccli
 
@@ -11,7 +12,27 @@ import (
 	"github.com/Knatte18/loomyard/internal/configsync"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubreconcile"
 )
+
+// writeHubWideConfig seeds the absent hub-wide config files of boardDir, from primeBaseDir where it holds them.
+// A board with no config first gets every reinterpretation's marker.
+// A clone that stopped before its config write leaves such a board.
+// It returns one result per hub-wide module and the board-relative paths it wrote.
+func writeHubWideConfig(boardDir, primeBaseDir string) (results []configsync.Result, written []string, err error) {
+	written, err = hubreconcile.MarkReinterpretationsOnFirstWrite(boardDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	results, err = configsync.ReconcileHubWideAt(boardDir, primeBaseDir, configsync.HubWideOptions{Apply: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, result := range results {
+		written = append(written, result.ChangedFilesRel()...)
+	}
+	return results, written, nil
+}
 
 // hubConfigHeal is what the hub-wide config heal of one reconcile came to.
 // At most one of commitErr, skipDetail and pushErr is set.

@@ -696,16 +696,12 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 	healed, commitErr := hubConfigBolt.PullThenCommitWritten([]fabricengine.BoltWrite{{
 		Message: "fabric reconcile: hub-wide config",
 		Write: func() ([]string, error) {
-			results, err := configsync.ReconcileHubWideAt(boltDir, primeBaseDir, configsync.HubWideOptions{Apply: true})
+			results, written, err := writeHubWideConfig(boltDir, primeBaseDir)
 			if err != nil {
 				reconcileErr = err
 				return nil, err
 			}
 			hubWideResults = results
-			var written []string
-			for _, result := range results {
-				written = append(written, result.ChangedFilesRel()...)
-			}
 			return written, nil
 		},
 	}}, rec)

@@ -79,6 +79,11 @@
 //
 // A binary that changes what a base-file value means registers a configreg.Reinterpretation.
 // The walk applies each once per hub, guarded by the board marker `_lym/config/reinterpreted-<id>`.
+// A new hub holds no earlier value whose meaning changed.
+// `lym fabric clone` therefore calls MarkReinterpretationsOnFirstWrite before it writes any config:
+// on a board that holds no module's config file it writes every marker, so no change is applied and nothing is mailed.
+// The walk and `lym fabric reconcile` do the same for such a board.
+// A clone that stopped before its config write leaves one.
 // Once the commit landed, a `[reconcile notice]` line goes to the hub's orch through the InstallNotifier notifier.
 // A reinterpretation rewrites no machine-local override file, since its marker is shared by every machine of the hub.
 //

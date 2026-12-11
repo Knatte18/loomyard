@@ -46,6 +46,7 @@ func CloneAndWireFromLocalOrigin(container, origin, shortname string) (hubPath, 
 
 // CloneAndWire clones a hub and wires it, so that a successful clone needs no reconcile.
 // It materializes the hub-wide config, then commits it on weft:main and pushes it through `fabricengine.PushCloneBoard`.
+// On a new hub it first marks every config reinterpretation, so none is applied to the values it lays down.
 // That verb pushes a two-repository clone's and a join's board as any board is pushed.
 // It seeds a `--single-repo` clone's.
 // A failure before that push returns through `fabricengine.AbandonSeededClone`, which removes a seeded hub.
@@ -70,6 +71,14 @@ func CloneAndWire(cwd string, opts fabriclayout.CloneOptions) (res fabricengine.
 	defer func() { res.Mutations = rec.Snapshot() }()
 
 	// The whole-repo commit below carries every file this call wrote.
+	// The markers come first, since a new hub is told apart by a board that holds no config yet.
+	markers, err := hubreconcile.MarkReinterpretationsOnFirstWrite(res.BoardDir)
+	if err != nil {
+		return fabricengine.CloneResult{}, fabricengine.AbandonSeededClone(res, rec, err)
+	}
+	for _, marker := range markers {
+		rec.Append(fabriclayout.KindFileWritten, filepath.Join(res.BoardDir, marker), "")
+	}
 	hubWideResults, err := configsync.ReconcileHubWideAt(res.BoardDir, res.WeftBase, configsync.HubWideOptions{Apply: true})
 	if err != nil {
 		return fabricengine.CloneResult{}, fabricengine.AbandonSeededClone(res, rec, err)

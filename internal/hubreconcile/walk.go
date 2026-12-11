@@ -237,6 +237,8 @@ var spawnBoardSync = boardengine.SpawnSync
 // A seed-only module's template base that the pass wrote joins the commit beside its file.
 // A registered reinterpretation whose board marker is absent is judged against the hub's worktrees and applied.
 // Its marker joins the commit.
+// A board may hold no module's config file once the prime's are folded.
+// It then gets every reinterpretation's marker ahead of the reconcile, so none is applied to it or mailed.
 // Before the reconcile, each config file in the prime's own tracked layer is folded into the board's file and removed.
 // The prime's value wins on a key both set, and the board's file joins the commit.
 // Once the board's commit lands, the prime commits the removal.
@@ -282,11 +284,15 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			if fold, err = foldPrimeConfig(boardDir, prime); err != nil {
 				return nil, err
 			}
+			marked, err := MarkReinterpretationsOnFirstWrite(boardDir)
+			if err != nil {
+				return nil, err
+			}
 			results, err := configsync.ReconcileHubWideAt(boardDir, prime.Anchor, configsync.HubWideOptions{Apply: true, SeedDefaults: true})
 			if err != nil {
 				return nil, err
 			}
-			written := append([]string(nil), fold.boardFiles...)
+			written := append(append([]string(nil), fold.boardFiles...), marked...)
 			followed, movedKeys = nil, nil
 			for _, result := range results {
 				followed = append(followed, followedLines(result)...)

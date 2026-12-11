@@ -6,6 +6,7 @@
 // More cover a failed board write and the fold of the prime's config files into the board's.
 // They also cover an unpushed hub-wide commit, a failed pair commit beside another process's write,
 // and a walk with no notifier, no working worktree seam and a board remote it cannot reach.
+// One more covers a board with no config yet, where the walk marks every reinterpretation and mails nothing.
 // The test that swaps the process's notifier and worktree seam runs alone; every other test runs in parallel.
 
 package hubreconcile_test
@@ -1302,6 +1303,46 @@ func TestEnsure_UnpushedHubWideCommit(t *testing.T) {
 		}
 		assertStamped(t, u.geom, false, "although the hub-wide commit is still unpushed")
 	})
+}
+
+// TestEnsure_FirstConfigWriteMarksEveryReinterpretationAndMailsNothing walks a board that holds no config.
+// A clone that stopped before its config write leaves such a board.
+// The hub holds no earlier value whose meaning a build changed,
+// so the walk commits every reinterpretation's marker and mails the orch nothing.
+func TestEnsure_FirstConfigWriteMarksEveryReinterpretationAndMailsNothing(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newPrimeOnlyHub(t)
+	geom := geometryOf(h)
+	board := h.BoardDir()
+	configRel, err := filepath.Rel(board, configengine.ConfigDir(board))
+	if err != nil {
+		t.Fatalf("filepath.Rel(%q, config dir) = %v; want nil", board, err)
+	}
+	gitkit.Git(t, board, "rm", "-r", "-q", "--", filepath.ToSlash(configRel))
+	gitkit.Git(t, board, "commit", "-q", "-m", "fixture: a board with no config written yet")
+	removeStamp(t, geom)
+
+	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
+		t.Fatalf("Ensure() error = %v; want nil", err)
+	}
+
+	if mailed := orchMail.lines(board); len(mailed) != 0 {
+		t.Errorf("orch mail = %q; want none on a hub's first config write", mailed)
+	}
+	tracked := gitkit.LsFiles(t, board)
+	wantMarkers := []string{fakeMarkerRel()}
+	for _, module := range configreg.Modules() {
+		for _, change := range module.Reinterpretations {
+			wantMarkers = append(wantMarkers, filepath.ToSlash(configengine.ReinterpretedMarkerRel(change.ID)))
+		}
+	}
+	for _, marker := range wantMarkers {
+		if !slices.Contains(tracked, marker) {
+			t.Errorf("the board does not track %s after the first config write", marker)
+		}
+	}
 }
 
 // refusingSeam is a worktree seam whose render of a made worktree always fails.

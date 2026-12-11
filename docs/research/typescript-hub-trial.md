@@ -6,7 +6,7 @@ commit: 54b780b015
 by: typescript-hub-trial, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the `fresh-hub-reconcile-notice` gap is acted on, since a new hub's clone now marks every config reinterpretation without applying it; the other gaps are open.
 ```
 
 One darn task with profile `light` ran on a new hub over a small TypeScript project and landed with no halt.

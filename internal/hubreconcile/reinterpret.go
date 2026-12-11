@@ -81,13 +81,49 @@ func applyReinterpretations(modules []configreg.Module, boardDir string, worktre
 					lines = append(lines, module.Name+".yaml "+line)
 				}
 			}
-			if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
-				return nil, nil, fmt.Errorf("write reinterpretation marker %s: %w", marker, err)
+			markerRel, err := writeReinterpretedMarker(boardDir, change.ID)
+			if err != nil {
+				return nil, nil, err
 			}
-			written = append(written, configengine.ReinterpretedMarkerRel(change.ID))
+			written = append(written, markerRel)
 		}
 	}
 	return written, lines, nil
+}
+
+// MarkReinterpretationsOnFirstWrite marks every registered reinterpretation on a board that has no config yet.
+// That is a board at boardDir holding no registered module's config file.
+// Such a hub holds no earlier value whose meaning changed, so no change is to be applied to what is written there next.
+// It must therefore run before the board's first config write.
+// It returns the board-relative paths of the markers it wrote, and none for a board that holds a module's config file.
+func MarkReinterpretationsOnFirstWrite(boardDir string) (written []string, err error) {
+	for _, module := range configreg.Modules() {
+		if fileExists(configengine.ConfigFile(boardDir, module.Name)) {
+			return nil, nil
+		}
+	}
+	for _, module := range reinterpretationModules() {
+		for _, change := range module.Reinterpretations {
+			if fileExists(configengine.ReinterpretedMarker(boardDir, change.ID)) {
+				continue
+			}
+			markerRel, err := writeReinterpretedMarker(boardDir, change.ID)
+			if err != nil {
+				return nil, err
+			}
+			written = append(written, markerRel)
+		}
+	}
+	return written, nil
+}
+
+// writeReinterpretedMarker writes the board marker of the reinterpretation named id and returns its board-relative path.
+func writeReinterpretedMarker(boardDir, id string) (string, error) {
+	marker := configengine.ReinterpretedMarker(boardDir, id)
+	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
+		return "", fmt.Errorf("write reinterpretation marker %s: %w", marker, err)
+	}
+	return configengine.ReinterpretedMarkerRel(id), nil
 }
 
 // notifyReinterpretations logs what the walk's reinterpretations rewrote or flagged.
