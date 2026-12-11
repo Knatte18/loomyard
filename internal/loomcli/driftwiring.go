@@ -486,6 +486,27 @@ func captureSpawnRequest(location *lymcwd.Location, paths driftengine.Paths, exe
 	}
 }
 
+// weaverDriftAmendments returns the seam that reads the parent's drift amendments from the scope record at location.
+// Each amendment renders as one text: its kind, who made it and when, then its entries or accepted paths fenced.
+// No scope record reads as no amendment.
+func weaverDriftAmendments(location *lymcwd.Location) func() ([]string, error) {
+	return func() ([]string, error) {
+		scope, found, err := driftengine.ReadScope(driftengine.NewPaths(location.AnchorPath()))
+		if err != nil || !found {
+			return nil, err
+		}
+		texts := make([]string, 0, len(scope.Amendments))
+		for _, amendment := range scope.Amendments {
+			text := fmt.Sprintf("- a `%s` amendment by %s at %s", amendment.Kind, amendment.By, amendment.At)
+			if body := strings.TrimSpace(amendment.Entries + amendment.Accepted); body != "" {
+				text += "\n\n```\n" + body + "\n```"
+			}
+			texts = append(texts, text)
+		}
+		return texts, nil
+	}
+}
+
 // sleepContext waits d, or returns the context's error once ctx ends first.
 func sleepContext(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)

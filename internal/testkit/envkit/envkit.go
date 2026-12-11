@@ -131,6 +131,7 @@ var nilLegal = map[string]bool{
 	"WeaverDeps.Batcher":                  true,
 	"WeaverDeps.Verify":                   true,
 	"WeaverDeps.DropPass":                 true,
+	"WeaverDeps.DriftAmendments":          true,
 	"WeaverDeps.Clock":                    true,
 	"WeaverDeps.ParentBranch":             true,
 	"WeaverDeps.Rename.Run":               true,

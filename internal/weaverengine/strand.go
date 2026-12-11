@@ -27,6 +27,9 @@ const batchGateAttempts = 3
 // batchGateSite labels the batch attempt gates' verify runs in the running marker.
 const batchGateSite = "weaver batch gate"
 
+// driftAmendStep is the parent's step a NEEDS_PARENT report's need names to hand an intended drift over.
+const driftAmendStep = "lym drift amend"
+
 // batchGateWayForward opens the findings of a failed batch gate entry.
 const batchGateWayForward = "Fix every failure below, commit your fixes, and end your turn."
 
@@ -118,15 +121,51 @@ func batchGateCall(geom Geometry, cards []planparser.Card) (string, error) {
 }
 
 // batchGateSpec returns the must-pass gates of one batch attempt's strand, so the agent fixes its own gate failures.
-// The batch's gate call comes first, then rowGates unchanged.
+// The batch's gate call comes first, then rowGates.
 // The batch's entry runs its call through verifytree.Verify under the geometry's pause hold, with a budget of re-prompts.
-func batchGateSpec(geom Geometry, cards []planparser.Card, rowGates shuttleengine.GateSpec) (shuttleengine.GateSpec, error) {
+// The attempt's report at reportPath may ask the parent for a drift amendment.
+// The row entry named driftGate then hands its failure to the parent.
+// Every other row entry is unchanged, and so is a pass_on_cap drift entry, which may not fail terminally.
+func batchGateSpec(geom Geometry, cards []planparser.Card, rowGates shuttleengine.GateSpec, driftGate, reportPath string) (shuttleengine.GateSpec, error) {
 	call, err := batchGateCall(geom, cards)
 	if err != nil {
 		return nil, err
 	}
 	spec := shuttleengine.GateSpec{{Name: batchGateName, Gate: batchGateClosure(geom, batchGateName, call), Attempts: batchGateAttempts}}
-	return append(spec, rowGates...), nil
+	for _, entry := range rowGates {
+		if driftGate != "" && entry.Name == driftGate && entry.Gate != nil && !entry.PassOnCap {
+			entry.Gate = driftGateHandedToParent(entry.Gate, reportPath)
+		}
+		spec = append(spec, entry)
+	}
+	return spec, nil
+}
+
+// asksForDriftAmend reports whether report is a NEEDS_PARENT report whose need names the drift amendment.
+func asksForDriftAmend(report *runplan.Report) bool {
+	return report.Status == runplan.ReportStatusNeedsParent && strings.Contains(report.Need, driftAmendStep)
+}
+
+// driftGateHandedToParent returns gate with one change to its failures.
+// A failure is terminal once the report at reportPath asks the parent for a drift amendment.
+// A drift the batch intends is accepted only by the parent's drift amendment, which no re-prompt of the attempt can make,
+// so the attempt ends at once and its NEEDS_PARENT stops the row for the parent.
+// A NEEDS_PARENT report for another step leaves the failure to the entry's re-prompts.
+// The gate still runs first, so a drift the code has cleared passes whatever the report says.
+func driftGateHandedToParent(gate shuttleengine.Gate, reportPath string) shuttleengine.Gate {
+	return func() (shuttleengine.GateResult, error) {
+		result, err := gate()
+		if err != nil || result.Passed || result.Pending || result.Terminal {
+			return result, err
+		}
+		report, parseErr := runplan.ParseReport(reportPath)
+		if parseErr != nil || !asksForDriftAmend(report) {
+			return result, nil
+		}
+		result.Terminal = true
+		result.Findings = fmt.Sprintf("The attempt reported NEEDS_PARENT (%s), so the drift below goes to the parent's lym drift amend.\n\n%s", report.Need, result.Findings)
+		return result, nil
+	}
 }
 
 // batchGateClosure returns the gate that runs call through verifytree.Verify at each arrival.
@@ -209,6 +248,9 @@ type attemptVerdict struct {
 	Cause string
 	// Need is the step only the parent can take, set for a needs-parent verdict.
 	Need string
+	// DriftGateFailed reports that the drift gate entry still failed when the attempt asked for a drift amendment.
+	// Only the parent's drift amendment then settles the stop; it is set for a needs-parent verdict alone.
+	DriftGateFailed bool
 	// Report is the attempt's parsed report, nil when none parsed.
 	Report *runplan.Report
 }
@@ -217,7 +259,8 @@ type attemptVerdict struct {
 // A wait error from reed, a dead strand and a provider API error are machinery losses.
 // A timeout, a missing or unparseable report, a FAILED report and a gate that failed after its re-prompts are failures.
 // A NEEDS_PARENT report stops for its need, and an OK report with every gate passed is recordable.
-func classifyAttempt(result shuttleengine.Result, waitErr error, reportPath string) attemptVerdict {
+// A needs-parent verdict records whether it asks for a drift amendment while the gate entry named driftGate fails.
+func classifyAttempt(result shuttleengine.Result, waitErr error, reportPath, driftGate string) attemptVerdict {
 	if waitErr != nil {
 		return attemptVerdict{Kind: verdictLost, Cause: fmt.Sprintf("waiting on the strand failed: %v", waitErr)}
 	}
@@ -242,7 +285,7 @@ func classifyAttempt(result shuttleengine.Result, waitErr error, reportPath stri
 	}
 	switch report.Status {
 	case runplan.ReportStatusNeedsParent:
-		return attemptVerdict{Kind: verdictNeedsParent, Need: report.Need, Report: report}
+		return attemptVerdict{Kind: verdictNeedsParent, Need: report.Need, DriftGateFailed: asksForDriftAmend(report) && entryFailed(result.Gate, driftGate), Report: report}
 	case runplan.ReportStatusFailed:
 		return attemptVerdict{Kind: verdictFailed, Cause: "the attempt reported status FAILED", Report: report}
 	}
@@ -250,6 +293,19 @@ func classifyAttempt(result shuttleengine.Result, waitErr error, reportPath stri
 		return attemptVerdict{Kind: verdictFailed, Cause: gateFailureCause(result.Gate), Report: report}
 	}
 	return attemptVerdict{Kind: verdictRecordable, Report: report}
+}
+
+// entryFailed reports whether gate holds a failed entry named name; a nil gate and an empty name hold none.
+func entryFailed(gate *shuttleengine.GateOutcome, name string) bool {
+	if gate == nil || name == "" {
+		return false
+	}
+	for _, entry := range gate.Entries {
+		if entry.Name == name && entry.State == shuttleengine.GateEntryFailed {
+			return true
+		}
+	}
+	return false
 }
 
 // gateFailureCause words the gate failure of an attempt that ended with a failing gate.

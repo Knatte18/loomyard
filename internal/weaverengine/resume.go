@@ -159,7 +159,7 @@ func resumeAttempt(deps RunDeps, st *State, plan *planparser.Plan, attempt *Atte
 	_, slug := runplan.BatchIdentity(batch)
 	label := fmt.Sprintf("%02d-%s", attempt.Batch, slug)
 
-	gateSpec, err := batchGateSpec(geom, batch.Cards, deps.Gate)
+	gateSpec, err := batchGateSpec(geom, batch.Cards, deps.Gate, deps.DriftGate, attempt.ReportPath)
 	if err != nil {
 		return "", err
 	}
@@ -185,7 +185,7 @@ func resumeAttempt(deps RunDeps, st *State, plan *planparser.Plan, attempt *Atte
 			return "", err
 		}
 		result, waitErr := run.Wait()
-		verdict = classifyAttempt(result, waitErr, attempt.ReportPath)
+		verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate)
 	}
 
 	_, stopErr, err := settleAttempt(settleInputs{Deps: deps, State: st, Plan: plan, Batch: batch, Label: label, Record: record, Attempt: attempt, Verdict: verdict})
@@ -329,11 +329,17 @@ func judgeOpenBatch(deps RunDeps, st *State) (resumeResult, error) {
 		return resumeResult{Batch: number, Rung: rung}, nil
 	}
 	st.Stop = &StopRecord{Kind: kind, Batch: number, Rung: last.Rung}
+	cause := last.Cause
+	if kind == stopKindNeedsParent {
+		if err := markNeedsParentStop(deps, st.Stop, last); err != nil {
+			cause += "; " + err.Error()
+		}
+	}
 	if err := saveRunState(deps.Geom, st, false); err != nil {
 		return resumeResult{}, err
 	}
 	label := fmt.Sprintf("batch %02d-%s (cards %s)", number, record.Slug, strings.Join(record.Cards, ", "))
-	return resumeResult{Stuck: stopReason(deps, st, label, last.Cause)}, nil
+	return resumeResult{Stuck: stopReason(deps, st, label, cause)}, nil
 }
 
 // openBatch returns the number and record of the lowest-numbered batch with no terminal record.
@@ -352,8 +358,35 @@ func openBatch(st *State) (int, *runplan.BatchState) {
 	return number, open
 }
 
+// checkDriftAmended refuses a stop that awaits a drift amendment until the parent has recorded one since the stop.
+// A stop whose amendment count is unread takes the count read now, saves it and refuses.
+// Every other stop passes.
+func checkDriftAmended(deps RunDeps, st *State) error {
+	stop := st.Stop
+	if stop.Kind != stopKindNeedsParent || !stop.AwaitsDriftAmend {
+		return nil
+	}
+	amendments, err := deps.driftAmendments()
+	if err != nil {
+		return fmt.Errorf("weaver: read the drift amendments for the re-entry: %w", err)
+	}
+	if stop.DriftAmendmentsUnread {
+		stop.DriftAmendments, stop.DriftAmendmentsUnread = len(amendments), false
+		if err := saveRunState(deps.Geom, st, false); err != nil {
+			return err
+		}
+	}
+	if len(amendments) <= stop.DriftAmendments {
+		return fmt.Errorf("weaver: batch %02d stopped on a drift its attempt reported as intended, and no drift amendment has been recorded since; way forward: accept the drift with `lym drift amend`, then %s",
+			stop.Batch, stepOrDefault(deps.ReentryStep))
+	}
+	return nil
+}
+
 // reenter decides where a call that finds a recorded stop starts again.
-// It maps the recorded partition onto the plan and restamps the plan baseline,
+// A needs-parent stop that awaits a drift amendment is refused until the parent has recorded one since the stop.
+// The refusal starts nothing and leaves the plan baseline as it was.
+// It then maps the recorded partition onto the plan and restamps the plan baseline,
 // so an edit to a card's text, the stopped batch's included, carries into the next attempt.
 // A plan that lost a recorded card or gained an unrecorded one is refused with reentryWayForward.
 // A verify stop returns the verify as next, and a needs-parent stop returns the asking batch and rung.
@@ -363,6 +396,9 @@ func openBatch(st *State) (int, *runplan.BatchState) {
 // Any other stopped batch gets one attempt on the last rung.
 func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	geom := deps.Geom
+	if err := checkDriftAmended(deps, st); err != nil {
+		return reentry{}, err
+	}
 	batches, err := runplan.MapPartition(plan, st.Partition, reentryWayForward)
 	if err != nil {
 		return reentry{}, err

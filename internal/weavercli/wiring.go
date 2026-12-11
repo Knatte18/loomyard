@@ -1,5 +1,6 @@
 // wiring.go builds the seams Reset is told from a hub's task worktree location:
 // the geometry, the shuttle runner and reed engine, and fabric's reset, history, read and commit calls.
+// The reset's records commit marks the run's transition, so the run's last transition names the start commit.
 
 package weavercli
 
@@ -16,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -98,6 +100,8 @@ func resetDepsFor(loc *lymcwd.Location) (weaverengine.ResetDeps, error) {
 			}
 			return false, nil
 		},
+		// Commit's transition trailer matters because a resume checks origin for the code tip the run's last transition names;
+		// a tip the reset dropped would never land there, and the resume would wait on it for good.
 		Commit: func(msg string) error {
 			var present []string
 			for _, rel := range recordRels {
@@ -112,7 +116,8 @@ func resetDepsFor(loc *lymcwd.Location) (weaverengine.ResetDeps, error) {
 			if len(present) == 0 {
 				return nil
 			}
-			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), loc, present, msg, fabricengine.EnvSyncOptions())
+			transition := []fabriclayout.Trailer{{Key: fabriclayout.TransitionTrailerKey, Value: shedrun.ResolveRunID(loc, shedrun.SelfRunID)}}
+			_, _, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(""), loc, present, msg, transition, fabricengine.EnvSyncOptions())
 			return err
 		},
 		DirtyTracked: func() ([]string, error) {

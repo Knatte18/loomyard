@@ -62,7 +62,8 @@ The code your cards need you read per card, as the steps below say, not as an up
 
 {{.failure_digest}}
 
-If the text above is not `none`, an earlier attempt of this batch ended without being recorded, and the text lists why.
+If the text above is not `none`, an earlier attempt of this batch ended without being recorded.
+The text says why, or which step only your parent could take and what your parent has recorded since.
 Treat the committed tree as your starting point and check it against the cards before you build on it.
 
 ## What the worktree holds
@@ -151,9 +152,14 @@ Never write, create or delete anything under `_lym/weaver` except your own repor
 Never push, and never run a mutating `lym fabric` verb.
 When the work needs a step only your parent can take, stop with every finished card committed and report `NEEDS_PARENT`.
 
+A gate's findings may reach you after you end your turn, and a drift finding names a captured value that changed from its baseline.
+When that change is the intended result of your cards, restoring the value would undo them, and only your parent's `lym drift amend` accepts it:
+rewrite the report at `{{.report_path}}` with status `NEEDS_PARENT` and a `need` naming `lym drift amend` and each such cell, then end your turn.
+That rewrite is how you leave the change to your parent, also where the finding says only to leave it.
+
 ## Your final action: the report
 
-Your last action, after every card is committed, is writing the report to `{{.report_path}}`, exactly once:
+Your last action, after every card is committed, is writing the report to `{{.report_path}}`, exactly once, or once more when a drift finding goes to your parent as said above:
 
 ```yaml
 status: OK | FAILED | NEEDS_PARENT

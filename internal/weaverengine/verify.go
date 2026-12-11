@@ -58,6 +58,14 @@ type RunDeps struct {
 	Batcher batcher.Batcher
 	// Gate is the row's own gate entries, which every batch attempt's gate spec ends with.
 	Gate shuttleengine.GateSpec
+	// DriftGate names the entry of Gate that checks the code's drift, empty when the row carries none.
+	// An attempt may report NEEDS_PARENT with a need naming `lym drift amend` while that entry fails.
+	// It then ends with no further re-prompt, and its stop waits for the parent's drift amendment.
+	// A pass_on_cap entry never ends an attempt this way.
+	DriftGate string
+	// DriftAmendments returns one text per amendment the run's parent recorded to the drift expectation, oldest first.
+	// nil reads none.
+	DriftAmendments func() ([]string, error)
 	// Runner starts, probes and stops the batch strands.
 	Runner StrandRunner
 	// Fixer spawns, waits on and stops the plan-level verify fixers.
@@ -111,6 +119,14 @@ func (d RunDeps) dropPass() func(command string) error {
 	}
 	paths := verifytree.NewPaths(d.Geom.PaneCwd, d.Geom.VerifyDir)
 	return func(command string) error { return verifytree.RemovePass(paths, command) }
+}
+
+// driftAmendments returns what the told amendments seam reads, and none when no seam was told.
+func (d RunDeps) driftAmendments() ([]string, error) {
+	if d.DriftAmendments == nil {
+		return nil, nil
+	}
+	return d.DriftAmendments()
 }
 
 // attemptTimeout returns the bound of one batch attempt's strand, from `weaver.attempt_timeout_min`.

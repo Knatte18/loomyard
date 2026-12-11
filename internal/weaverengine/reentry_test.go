@@ -1,6 +1,7 @@
 // reentry_test.go pins how a call of Run re-enters a stop:
 // the stopped batch recorded done with no spawn, and the attempt or fixer on the last rung.
-// It also pins the needs-parent step, the verify and a plan that no longer matches the recorded partition.
+// It also pins the needs-parent step and the drift a batch hands to the parent.
+// It pins the verify and a plan that no longer matches the recorded partition.
 
 package weaverengine_test
 
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -157,7 +159,12 @@ func TestRun_Reentry(t *testing.T) {
 	t.Run("NeedsParentStartsOnTheAskingRungAndNeverRecordsDoneWithNoSpawn", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
-		fx.runner.scripts = []attemptScript{{report: runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "run lym fabric merge"}}, {commit: true}}
+		// The drift entry fails too, yet a need naming another step awaits no amendment.
+		fx.deps.DriftGate = "drift"
+		fx.deps.Gate = shuttleengine.GateSpec{{Name: "drift", Attempts: 1, Gate: func() (shuttleengine.GateResult, error) {
+			return shuttleengine.GateResult{Passed: true}, nil
+		}}}
+		fx.runner.scripts = []attemptScript{{report: runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "run lym fabric merge"}, failGate: "drift"}, {commit: true}}
 		requireStuck(t, mustRun(t, fx), "run lym fabric merge")
 
 		requireDone(t, mustRun(t, fx), 1)
@@ -167,6 +174,71 @@ func TestRun_Reentry(t *testing.T) {
 		}
 		if !fx.loadState().Attempts[1].Reentry || len(fx.verify.calls) != 1 {
 			t.Errorf("verify calls = %d; want the plan-level verify alone, with no re-entry gate run", len(fx.verify.calls))
+		}
+	})
+
+	t.Run("NeedsParentOverAFailingDriftGateRefusesTheReStepUntilTheParentAmendsThenTellsTheAttempt", func(t *testing.T) {
+		t.Parallel()
+		fx := newRunFixture(t, 1, "one")
+		var amendments []string
+		fx.deps.DriftGate = "drift"
+		fx.deps.DriftAmendments = func() ([]string, error) { return amendments, nil }
+		fx.deps.Gate = shuttleengine.GateSpec{{Name: "drift", Attempts: 3, Gate: func() (shuttleengine.GateResult, error) {
+			return shuttleengine.GateResult{Passed: true}, nil
+		}}}
+		asked := runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "lym drift amend: coverage changed as the card intends"}
+		fx.runner.scripts = []attemptScript{{report: asked, failGate: "drift", commit: true}, {commit: true}}
+		requireStuck(t, mustRun(t, fx), "coverage changed as the card intends")
+
+		requireStuck(t, mustRun(t, fx), "no drift amendment has been recorded since", "lym drift amend")
+
+		if got := len(fx.runner.specs); got != 1 {
+			t.Fatalf("strands started = %d; want no attempt before the parent amends", got)
+		}
+		amendments = []string{"- a `entries` amendment by parent at 2026-12-11T10:00:00Z"}
+
+		requireDone(t, mustRun(t, fx), 1)
+
+		if got := len(fx.runner.specs); got != 2 {
+			t.Fatalf("strands started = %d; want one attempt once the parent amended", got)
+		}
+		prompt := fx.runner.specs[1].Prompt
+		for _, want := range []string{asked.Need, amendments[0]} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("re-entry prompt lacks %q", want)
+			}
+		}
+	})
+
+	t.Run("DriftGateFailureEndsTheAttemptWithNoRepromptOnceTheReportAsksTheParent", func(t *testing.T) {
+		t.Parallel()
+		fx := newRunFixture(t, 1, "one")
+		fx.deps.DriftGate = "drift"
+		fx.deps.Gate = shuttleengine.GateSpec{{Name: "drift", Attempts: 3, Gate: func() (shuttleengine.GateResult, error) {
+			return shuttleengine.GateResult{Findings: "unexpected cell: coverage changed"}, nil
+		}}}
+		fx.runner.scripts = []attemptScript{{commit: true}}
+		requireDone(t, mustRun(t, fx), 1)
+		drift := fx.runner.gates[0][1]
+		reportPath := fx.runner.specs[0].OutputFiles[0]
+
+		if got, err := drift.Gate(); err != nil || got.Passed || got.Terminal {
+			t.Errorf("drift gate under an OK report = %+v, %v; want a failure the attempt is re-prompted with", got, err)
+		}
+		other := runplan.Report{Status: runplan.ReportStatusNeedsParent, HeadSHA: "abc123", Need: "amend the plan"}
+		if err := runplan.WriteReport(reportPath, &other); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := drift.Gate(); err != nil || got.Passed || got.Terminal {
+			t.Errorf("drift gate under a NEEDS_PARENT report for another step = %+v, %v; want a failure the attempt is re-prompted with", got, err)
+		}
+		asked := runplan.Report{Status: runplan.ReportStatusNeedsParent, HeadSHA: "abc123", Need: "lym drift amend: coverage is intended"}
+		if err := runplan.WriteReport(reportPath, &asked); err != nil {
+			t.Fatal(err)
+		}
+		got, err := drift.Gate()
+		if err != nil || !got.Terminal || !strings.Contains(got.Findings, asked.Need) || !strings.Contains(got.Findings, "unexpected cell: coverage changed") {
+			t.Errorf("drift gate under a NEEDS_PARENT report = %+v, %v; want a terminal failure naming the need and the drift", got, err)
 		}
 	})
 

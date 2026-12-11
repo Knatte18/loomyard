@@ -74,6 +74,8 @@ type AttemptState struct {
 	// Reentry is set on the first attempt a re-entry after a stop starts.
 	// The batch's same-rung retry allowance starts counting again from it.
 	Reentry bool `json:"reentry,omitempty"`
+	// DriftGateFailed reports that the attempt asked for a drift amendment while the row's drift gate still failed.
+	DriftGateFailed bool `json:"driftGateFailed,omitempty"`
 }
 
 // FixerState is one plan-level verify fixer's record.
@@ -110,6 +112,16 @@ type StopRecord struct {
 	// Reentered is set by the save that records the first attempt or fixer the stop's re-entry starts.
 	// A re-entry a crash interrupts therefore marks no second Reentry.
 	Reentered bool `json:"reentered,omitempty"`
+	// DriftAmendments counts the parent's drift amendments when a needs-parent stop was recorded,
+	// so its re-entry names the ones recorded since.
+	// A stop whose read failed then takes the count its first re-entry reads, when it awaits an amendment.
+	DriftAmendments int `json:"driftAmendments,omitempty"`
+	// DriftAmendmentsUnread marks a needs-parent stop whose amendments could not be read.
+	// DriftAmendments then counts nothing.
+	DriftAmendmentsUnread bool `json:"driftAmendmentsUnread,omitempty"`
+	// AwaitsDriftAmend marks a needs-parent stop whose attempt asked for a drift amendment over a failing drift gate.
+	// Its re-entry refuses until the parent records another drift amendment.
+	AwaitsDriftAmend bool `json:"awaitsDriftAmend,omitempty"`
 }
 
 // StateRel returns the state file's anchor-relative path, `_lym/weaver/state.json`, always with forward slashes.

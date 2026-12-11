@@ -895,9 +895,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			}
 			return records.Head, nil
 		},
-		ParentBranch: func() (string, error) {
-			return readRecordedParentBranch(location)
-		},
+		ParentBranch:    func() (string, error) { return readRecordedParentBranch(location) },
+		DriftAmendments: weaverDriftAmendments(location),
 		// Deliver sends a Weaver strand the decision entries recorded since it began.
 		Deliver:        weaverDeliver(location),
 		LanguageSkills: languageSkills,

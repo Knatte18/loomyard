@@ -16,6 +16,7 @@ const weaverConfigWayForward = "way forward: fix weaver.yaml with `lym config we
 
 // weaverEntry is the Constructor of the weaver implementer.
 // It resolves the row's "gates" Config key through resolveGateSpec onto the gate field of Env.WeaverDeps.
+// It names the drift entry, whose failure goes to the run's parent under a report asking for a drift amendment.
 // It validates Env.ConfigDirs.Anchor and Env.WeaverRun.
 // It also validates the Runner, Fixer, Reed, CommitRecords and RecordsHead seams of Env.WeaverDeps.
 // It loads weaver.yaml under Env.ConfigDirs and resolves its ladder against Env.Models.
@@ -66,6 +67,7 @@ func weaverEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer,
 
 	deps := env.WeaverDeps
 	deps.Gate = gate
+	deps.DriftGate = gateDrift
 	deps.Config = weaverCfg
 	deps.Ladder = ladder
 	return loomshed.NewWeaverProducer(row.Name, env.ConfigDirs, env.WeaverRun, deps, env.ImplementerSeam), nil

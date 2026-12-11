@@ -42,6 +42,10 @@
 // A FAILED report, a gate that still fails, a timeout and a missing or unparseable report are failures.
 // A dead strand, a provider API error and a wait error from reed are machinery losses.
 // A NEEDS_PARENT report stops the run for its need.
+// A NEEDS_PARENT report may name `lym drift amend` in its need.
+// The row's drift gate entry, failing under such a report, ends the attempt with no further re-prompt.
+// A pass_on_cap drift entry never does.
+// Only the parent's drift amendment accepts a drift the batch intends.
 //
 // Every attempt that ends, whatever its verdict, is recorded the same way:
 // its outcome and cause, the batch's end commit and the report's journal entry are saved and committed.
@@ -76,6 +80,11 @@
 // The recorded partition is mapped onto the plan, which refuses a plan that lost or gained a card,
 // and the plan baseline is restamped, so an edit to a card carries into the next attempt.
 // A needs-parent stop starts again on the rung that asked, and a verify stop runs the verify again.
+// An attempt may ask for a drift amendment over a failing drift gate.
+// The needs-parent stop it leaves refuses until the parent records one.
+// The refusal comes before the restamp and starts nothing.
+// The attempt that re-enters a needs-parent stop is told the need, the drift amendments recorded since the stop,
+// and that the gates judge the tree before it asks the parent again.
 // A stopped batch whose checks and batch gates pass at HEAD is recorded done with no spawn.
 // A row with gate entries of its own never takes that path.
 // Any other stopped batch, or a verify that fails again, gets one attempt or fixer on the last rung.

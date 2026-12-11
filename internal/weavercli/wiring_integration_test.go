@@ -12,7 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -119,7 +121,13 @@ func TestResetDepsFor_SeamsResetATaskPairThroughTheHub(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(geom.RunDir, "state.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("stat state.json = %v; want it archived", err)
 	}
-	if subject := gitkit.Git(t, h.PairRecordsSibling(slug), "log", "-1", "--format=%s"); strings.TrimSpace(subject) != "weaver: reset" {
+	message := gitkit.Git(t, h.PairRecordsSibling(slug), "log", "-1", "--format=%B")
+	if subject, _, _ := strings.Cut(message, "\n"); subject != "weaver: reset" {
 		t.Errorf("records head subject = %q; want the reset's commit", subject)
+	}
+	run, marked := fabriccore.TrailerValue(message, fabriclayout.TransitionTrailerKey)
+	recordedStart, _ := fabriccore.TrailerValue(message, hubforge.CodeTipTrailerKey)
+	if !marked || run != loc.WorktreeName || recordedStart != start {
+		t.Errorf("reset commit trailers = run %q (marked %v), start SHA %q; want the transition of run %q at the start %q", run, marked, recordedStart, loc.WorktreeName, start)
 	}
 }

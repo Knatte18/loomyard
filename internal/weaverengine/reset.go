@@ -52,6 +52,7 @@ type ResetDeps struct {
 	// RecordPending reports whether the run directory or the plan directory holds uncommitted changes.
 	RecordPending func() (bool, error)
 	// Commit commits the run directory and the plan directory with msg.
+	// The commit marks the run's transition at the task branch's tip.
 	Commit func(msg string) error
 	// DirtyTracked returns the tracked paths of the task worktree that hold uncommitted changes.
 	DirtyTracked func() ([]string, error)

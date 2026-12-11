@@ -96,6 +96,7 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 	case verdictNeedsParent:
 		out = recordOutcome{Outcome: outcomeNeedsParent, Cause: in.Verdict.Need}
 		in.Record.Status = runplan.DigestStatusWaiting
+		in.Attempt.DriftGateFailed = in.Verdict.DriftGateFailed
 	default:
 		return recordOutcome{}, fmt.Errorf("weaver: attempt %d of batch %s ended with unknown verdict %q", in.Attempt.Number, in.Label, in.Verdict.Kind)
 	}
