@@ -388,9 +388,10 @@ func TestLaunchStrandLocked_LaunchScript(t *testing.T) {
 // TestLaunchStrandLocked_WriteFailureSendsTheFullLine pins the degrade path.
 // A regular file where the launch directory's parent belongs makes the send-keys payload the full composed line.
 // The warning names the strand GUID.
+// A composed line holding a control character, from the command or the strand's record, types nothing instead.
 // It captures the process-global logger, so it does not run in parallel.
 //
-//testtiming:keep pins the degrade path: when the launch script cannot be written the send-keys payload is the full composed line and the warning names the strand guid; its covering tests run this code without asserting it
+//testtiming:keep pins the degrade path: when the launch script cannot be written the send-keys payload is the full composed line and the warning names the strand guid, and a line holding a control character is refused untyped; its covering tests run this code without asserting it
 func TestLaunchStrandLocked_WriteFailureSendsTheFullLine(t *testing.T) {
 	tiergate.Require(t, 0)
 	e := newTestEngine(t)
@@ -417,6 +418,25 @@ func TestLaunchStrandLocked_WriteFailureSendsTheFullLine(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "guid-w") {
 		t.Errorf("log %q does not name the strand GUID", buf.String())
+	}
+
+	unsafe := []struct {
+		strand Strand
+		cmd    string
+	}{
+		{Strand{GUID: "guid-c"}, "\x15evil #"},
+		{Strand{GUID: "guid-n", Name: "\x15evil #"}, launchCmd},
+	}
+	for _, u := range unsafe {
+		typed := fake.Count("send-keys")
+		st := &ReedState{SelvagePaneID: "%selvage", Strands: []Strand{u.strand}}
+		err := e.launchStrandLocked(st, &st.Strands[0], u.cmd)
+		if err == nil || !strings.Contains(err.Error(), "way forward:") {
+			t.Errorf("launchStrandLocked(%+v, %q) = %v; want an error naming the way forward", u.strand, u.cmd, err)
+		}
+		if got := fake.Count("send-keys"); got != typed {
+			t.Errorf("launchStrandLocked(%+v, %q) sent keys: %v; want none", u.strand, u.cmd, fake.ArgvFor("send-keys")[typed:])
+		}
 	}
 }
 

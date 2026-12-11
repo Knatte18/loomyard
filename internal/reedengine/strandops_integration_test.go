@@ -11,6 +11,7 @@ package reedengine
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
@@ -192,9 +193,14 @@ func TestStrandOps_RealTmux(t *testing.T) {
 			}
 		}
 
+		e.SetRevival(func(string) (string, error) { return ": revived", nil })
+		t.Cleanup(func() { e.SetRevival(nil) })
 		result, err := e.Resume()
 		if err != nil {
 			t.Fatalf("Resume = %v, want nil", err)
+		}
+		if script := readLaunchScript(t, e, unfinished.GUID); !strings.Contains(script, ": revived") {
+			t.Errorf("launch script after Resume = %q, want the line the revival rewrite answers", script)
 		}
 		if result.Dropped != 1 || result.Resumed != 1 {
 			t.Errorf("Resume result = %+v, want Dropped 1 and Resumed 1", result)

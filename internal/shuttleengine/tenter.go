@@ -43,11 +43,21 @@ const codeRunRefused = "lym runs no code of the worktree under it"
 // Without tenter's namespaces layer, tenter starts the program in a process group of its own,
 // so a timeout or cancel that kills the caller's shell leaves that group running.
 func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot string) (tenting.Confinement, error) {
-	cfg, err := LoadConfig(dirs, ConfigSpec().Name)
+	cfg, err := loadTentingConfig(dirs)
 	if err != nil {
-		return tenting.Confinement{}, TentingUnreadable(err)
+		return tenting.Confinement{}, err
 	}
 	return codeRunConfinement(cfg.Tenting, cfg.BoltDir, worktreeRoot, tenterSeams{})
+}
+
+// loadTentingConfig loads the shuttle config under dirs for a read of the tenting switch.
+// A config that does not load is an error with the way forward.
+func loadTentingConfig(dirs configengine.Dirs) (Config, error) {
+	cfg, err := LoadConfig(dirs, ConfigSpec().Name)
+	if err != nil {
+		return Config{}, TentingUnreadable(err)
+	}
+	return cfg, nil
 }
 
 // TentingUnreadable returns the error saying the tenting switch cannot be read, wrapping err, the config load's failure.
@@ -69,10 +79,7 @@ func codeRunConfinement(on bool, boltDir, worktreeRoot string, seams tenterSeams
 	if !on {
 		return tenting.Confinement{}, nil
 	}
-	tenterPath := tenting.Look()
-	if seams.find != nil {
-		tenterPath = seams.find()
-	}
+	tenterPath := seams.look()
 	if tenterPath == "" {
 		return tenting.Confinement{}, fmt.Errorf("shuttle: %s is on but %s, so lym runs no code of the worktree; way forward: install %s on PATH on Linux, or turn %s off", keyName(TentingKey), tenting.Absence(), tenting.Program, keyName(TentingKey))
 	}
@@ -120,6 +127,68 @@ type tenterSeams struct {
 	lymBinary func() (string, error)
 }
 
+// look answers the path of tenter through find, or on PATH while find is nil; "" for none.
+func (s tenterSeams) look() string {
+	if s.find != nil {
+		return s.find()
+	}
+	return tenting.Look()
+}
+
+// RevivalWrap returns the rewrite of a stored pane line that a resume or relaunch replays.
+// The line is of the worktree at worktreeRoot, whose panes start from paneDir.
+// A stored line lies where the session it starts can edit it, so a tenter wrap read from it is never trusted:
+// a wrap it opens with is removed, and the line is wrapped again from the tenting switch and the hub's policy.
+// filter drops from the line, once its wrap is removed, what the caller's current configuration no longer allows;
+// a nil filter keeps the line.
+// An empty line, or one that only exits the pane's shell, starts nothing and is replayed with no check start.
+// The switch and the Bolt checkout holding the policy are read through the config layers under dirs at each call.
+// While the switch is on, the whole line runs inside tenter, any steps after the session included;
+// only a trailing exit of the pane's shell stays outside.
+// A check start of tenter from paneDir comes first, and a start tenter lets go on without some layers is logged at Warn.
+// With the switch off, or on with no tenter found, the line runs without tenter, as a fresh launch's does.
+// A config that does not load, or a start tenter refuses, is an error with the way forward, and nothing is replayed.
+func RevivalWrap(dirs configengine.Dirs, worktreeRoot, paneDir string, filter func(line string) string) func(line string) (string, error) {
+	return func(line string) (string, error) {
+		cfg, err := loadTentingConfig(dirs)
+		if err != nil {
+			return "", err
+		}
+		return revivalLine(shell.ForGOOS(), cfg.Tenting, cfg.BoltDir, worktreeRoot, paneDir, line, filter, tenterSeams{})
+	}
+}
+
+// revivalLine answers RevivalWrap's rewrite of line in sh's dialect.
+// on is the switch's value, and boltDir the Bolt checkout that holds the policy.
+// seams replace how tenter is found and a start checked; a nil field keeps the real one.
+func revivalLine(sh shell.Shell, on bool, boltDir, worktreeRoot, paneDir, line string, filter func(string) string, seams tenterSeams) (string, error) {
+	unwrapped, _ := tenting.Unwrap(line)
+	// The filter reads the unwrapped line: inside a wrap the line is quoted, and an edit there can break the quoting.
+	if filter != nil {
+		unwrapped = filter(unwrapped)
+	}
+	if !on || unwrapped == "" || unwrapped == sh.Exit() {
+		return unwrapped, nil
+	}
+	tenterPath := seams.look()
+	if tenterPath == "" {
+		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the revived session starts without tenter", "key", TentingKey, "program", tenting.Program)
+		return unwrapped, nil
+	}
+	confinement, err := tenting.ForAgent(tenterPath, boltDir, worktreeRoot)
+	if err != nil {
+		return "", fmt.Errorf("shuttle: resolve the tenter a revived session starts in: %w", err)
+	}
+	report, err := checkStart(confinement, paneDir, nil, seams.check, sessionStartRefused)
+	if err != nil {
+		return "", err
+	}
+	if report.NotEnforced != "" {
+		logger.Warn("shuttle: a revived session starts under "+tenting.Program+", which does not enforce: "+report.NotEnforced, "worktree", worktreeRoot, "layers", report.NotEnforced)
+	}
+	return lineInTenter(sh, confinement, unwrapped), nil
+}
+
 // prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while the tenting switch is on.
 // Where spec asks for it, the launch's lines mark the session's end.
 func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch, error) {
@@ -158,7 +227,7 @@ func (r *Runner) launchWithTenter(role string, launch Launch) (Launch, error) {
 	if !on {
 		return launch, nil
 	}
-	tenterPath := r.findTenter()
+	tenterPath := r.tenter.look()
 	if tenterPath == "" {
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the session starts without tenter", "key", TentingKey, "program", tenting.Program)
 		return launch, nil
@@ -263,14 +332,6 @@ func (r *Runner) checkTenterStart(tenterPath string, guarded []string) (tenting.
 		return tenting.Confinement{}, tenting.Check{}, err
 	}
 	return confinement, report, nil
-}
-
-// findTenter answers the path of tenter to start sessions in, "" for none.
-func (r *Runner) findTenter() string {
-	if r.tenter.find != nil {
-		return r.tenter.find()
-	}
-	return tenting.Look()
 }
 
 // noticeNotEnforced logs that role's session starts with layers tenter does not enforce, and notices it to the parent.

@@ -17,6 +17,46 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// TestRevivalCmd pins the line a resume or relaunch replays: the stored line, rewritten.
+// It reaches the rewrite through the package, since a replay through a public verb needs a real tmux server.
+func TestRevivalCmd(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	wrap := func(line string) (string, error) { return "wrap[" + line + "]", nil }
+	refuse := func(string) (string, error) { return "", errors.New("start refused") }
+	tests := []struct {
+		name    string
+		strand  Strand
+		rewrite func(string) (string, error)
+		want    string
+		wantErr string
+	}{
+		{name: "ResumeCommandAsStored", strand: Strand{Cmd: "c", ResumeCmd: "r"}, want: "r"},
+		{name: "CommandWithNoResumeCommand", strand: Strand{Cmd: "c"}, want: "c"},
+		{name: "Rewritten", strand: Strand{Cmd: "c", ResumeCmd: "r"}, rewrite: wrap, want: "wrap[r]"},
+		{name: "ARewriteErrorReplaysNothing", strand: Strand{GUID: "g1", Cmd: "c"}, rewrite: refuse, wantErr: "rebuild the replayed line of strand g1: start refused"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := &Engine{}
+			e.SetRevival(tt.rewrite)
+
+			got, err := e.revivalCmd(tt.strand)
+
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr || got != "" {
+					t.Errorf("revivalCmd(%+v) = %q, %v; want no line and the error %q", tt.strand, got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Errorf("revivalCmd(%+v) = %q, %v; want %q", tt.strand, got, err, tt.want)
+			}
+		})
+	}
+}
+
 //testtiming:keep pins the lock file living under the anchor path's .lym, not the worktree root's, for a subpath-anchored fixture, and a second acquisition succeeding after release; its covering tests run this code without asserting it
 func TestWithOpLock_PathIsUnderDotLym(t *testing.T) {
 	tiergate.Require(t, 0)

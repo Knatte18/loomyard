@@ -167,6 +167,7 @@ func TestAddStrand_IfAbsent_NoOps(t *testing.T) {
 // The strand is name-matched and own-window, and its pane runs only its start shell past the launch grace.
 // Such a strand is not alive.
 // The pane's age is a stub: the real grace is far longer than a test may wait.
+// The relaunch runs the line the revival rewrite answers.
 func TestAddStrand_IfAbsent_RelaunchesAShellOnlyPane(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -178,9 +179,13 @@ func TestAddStrand_IfAbsent_RelaunchesAShellOnlyPane(t *testing.T) {
 		t.Fatalf("SaveState: %v", err)
 	}
 
+	e.SetRevival(func(string) (string, error) { return ": revived", nil })
 	got, err := e.AddStrand(AddSpec{IfAbsent: true, NameOverride: "claude", Cmd: "sleep 600", Display: render.Display{Anchor: render.AnchorOwnWindow}})
 	if err != nil {
 		t.Fatalf("AddStrand(--if-absent): %v", err)
+	}
+	if script := readLaunchScript(t, e, got.GUID); !strings.Contains(script, ": revived") {
+		t.Errorf("launch script after the relaunch = %q, want the line the revival rewrite answers", script)
 	}
 
 	if got.GUID != persisted.GUID {

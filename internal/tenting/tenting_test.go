@@ -66,6 +66,48 @@ func TestConfinement_Line(t *testing.T) {
 	}
 }
 
+func TestUnwrap(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		line        string
+		want        string
+		wantWrapped bool
+	}{
+		{"ALineWithNoStartIsUnchanged", "claude --resume 's1'", "claude --resume 's1'", false},
+		{"ReadsTheQuotedLine", `'/opt/bin/tenter' run -- 'sh' -c 'A=1 claude '\''go'\'''`, "A=1 claude 'go'", true},
+		{
+			"SkipsTheConfigDirAndThePlaceholders",
+			`TENTER_CONFIG_DIR='/srv/policy' '/opt/bin/tenter' run --set 'bolt=/h' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
+			"claude",
+			true,
+		},
+		{
+			"KeepsWhatRunsAfterTenter",
+			`'/opt/bin/tenter' run -- 'sh' -c 'claude'; : > '/r/m'; 'lym' reed remove --name "$LYM_STRAND_NAME" --detach; exit`,
+			`claude; : > '/r/m'; 'lym' reed remove --name "$LYM_STRAND_NAME" --detach; exit`,
+			true,
+		},
+		{"AnUnclosedQuoteIsNoStart", `'/opt/bin/tenter' run -- 'sh' -c 'claude`, `'/opt/bin/tenter' run -- 'sh' -c 'claude`, false},
+		{
+			"AStartAfterAnotherCommandIsNoStart",
+			`touch x; '/opt/bin/tenter' run -- 'sh' -c 'claude'`,
+			`touch x; '/opt/bin/tenter' run -- 'sh' -c 'claude'`,
+			false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, wrapped := tenting.Unwrap(tt.line)
+			if got != tt.want || wrapped != tt.wantWrapped {
+				t.Errorf("Unwrap(%q) = %q, %v; want %q, %v", tt.line, got, wrapped, tt.want, tt.wantWrapped)
+			}
+		})
+	}
+}
+
 func TestConfinement_Argv(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

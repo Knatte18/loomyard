@@ -86,6 +86,15 @@
 // A session opened with no run record is not compared.
 // A session whose record names no session, or whose engine resumes none, is never restarted.
 //
+// RevivalWrap is the rewrite of a stored pane line that a resume or relaunch outside a Runner replays.
+// The stored line lies where the session can edit it, so a tenter wrap read from it is never trusted:
+// a wrap it opens with is removed, and the line is wrapped again under the switch and the policy read at that moment.
+// The caller's filter edits the line between the two, where no wrap's quoting holds it.
+// An empty line, or one that only exits the pane's shell, is replayed with no check start and no wrap.
+// While the switch is on, the whole replayed line runs inside tenter.
+// That includes the lines that end an opened session's strand; only a trailing exit of the pane's shell stays outside.
+// A shuttle config that does not load, or a check start tenter refuses, replays nothing.
+//
 // CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
 // That code is an LLM's even when a program outside every tent starts it.
 // The code reads the same `_tenter/` policy with the same placeholder values, after a check start from the worktree root.

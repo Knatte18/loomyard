@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
@@ -268,7 +269,8 @@ func bootSession(worktree string) error {
 		return err
 	}
 	engine := reedengine.New(cfg, geom, shuttleengines.EnvScrub())
-	engine.SetRevivalFilter(orchengine.RevivalFilter(fabricengine.ConfigDirs(location)))
+	dirs := fabricengine.ConfigDirs(location)
+	engine.SetRevival(shuttleengine.RevivalWrap(dirs, geom.WorktreeRoot, geom.AnchorPath, orchengine.RevivalFilter(dirs)))
 	if _, err := engine.EnsureSession(); err != nil {
 		return err
 	}

@@ -1373,7 +1373,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					return err
 				}
 				reedEngine := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
-				reedEngine.SetRevivalFilter(orchengine.RevivalFilter(fabricengine.ConfigDirs(taskLocation)))
+				reedEngine.SetRevival(shuttleengine.RevivalWrap(fabricengine.ConfigDirs(taskLocation), reedGeom.WorktreeRoot, reedGeom.AnchorPath, orchengine.RevivalFilter(fabricengine.ConfigDirs(taskLocation))))
 				rows, err := reedEngine.Directory()
 				if err != nil {
 					return err

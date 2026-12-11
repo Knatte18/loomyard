@@ -624,7 +624,7 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 				strand := &st.Strands[idx]
 				// Launch with the stored ResumeCmd, falling back to Cmd: the same line a resume replays.
 				// A relaunch matched by name therefore does what resuming that strand does.
-				if err := e.launchStrandLocked(st, strand, e.revivalCmd(*strand)); err != nil {
+				if err := e.launchRevivedLocked(st, strand); err != nil {
 					return fmt.Errorf("launch strand: %w", err)
 				}
 				// Persist after the launch succeeds and before the layout apply.

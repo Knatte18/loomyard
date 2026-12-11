@@ -111,6 +111,13 @@
 // Revival is for the booter's own recorded session only, never a first boot, and it starts no strand.
 // An entry whose Revive fails is logged and skipped.
 //
+// A resume or an absent-pane relaunch replays a strand's stored resume command, else its command.
+// The caller's revival rewrite, installed by SetRevival, rewrites that line first, and its error launches nothing.
+// The stored line lies in a file the strand's own session can edit,
+// so a caller that confines its sessions rebuilds the confinement in the rewrite instead of replaying it.
+// A launch whose script cannot be written types the composed line into the pane.
+// A line that holds a control character fails the launch instead.
+//
 // # Placement and windows
 //
 // Every placed strand gets a window of its own, a group window or the overview.

@@ -1,5 +1,6 @@
 // Package tenting starts a program inside tenter, the standalone confinement program.
 // It finds tenter on PATH and renders the shell line or the argument list that runs a program under `tenter run`.
+// It reads such a shell line back to the line it runs, so a stored line can be wrapped again.
 // It resolves the config directory and placeholder values an agent of a hub starts with.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write.
@@ -329,6 +330,71 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 		return wrapped
 	}
 	return sh.WithEnv(ConfigDirEnv, c.ConfigDir, wrapped)
+}
+
+// Unwrap answers the line that line, a POSIX pane line, runs inside tenter, followed by what line runs after tenter.
+// It also reports whether line opens with a tenter start.
+// It reads the start in the shape Line writes in the POSIX dialect.
+// Any tenter path, config directory and placeholders are read past.
+// A line that does not open with that shape comes back unchanged, with false.
+// The answer starts no tenter: a caller that must keep it confined wraps it again.
+func Unwrap(line string) (string, bool) {
+	rest, ok := line, true
+	if after, found := strings.CutPrefix(rest, ConfigDirEnv+"="); found {
+		rest, ok = skipQuoted(after, " ")
+	}
+	if ok {
+		rest, ok = skipQuoted(rest, " run")
+	}
+	setWord := " " + setFlag + " "
+	for ok && strings.HasPrefix(rest, setWord) {
+		rest, ok = skipQuoted(strings.TrimPrefix(rest, setWord), "")
+	}
+	if ok {
+		rest, ok = strings.CutPrefix(rest, " -- "+shell.Posix().Quote(innerShell)+" "+innerFlag+" ")
+	}
+	if !ok {
+		return line, false
+	}
+	inner, tail, ok := cutQuoted(rest)
+	if !ok {
+		return line, false
+	}
+	return inner + tail, true
+}
+
+// skipQuoted drops one POSIX-quoted word from the front of s, then next, and reports whether both were there.
+func skipQuoted(s, next string) (string, bool) {
+	_, rest, ok := cutQuoted(s)
+	if !ok {
+		return s, false
+	}
+	return strings.CutPrefix(rest, next)
+}
+
+// cutQuoted reads one word from the front of s in the form a POSIX quote writes:
+// single-quoted runs, joined by backslash-escaped quotes.
+// It answers the word's value, the rest of s, and whether s opened with such a word.
+func cutQuoted(s string) (string, string, bool) {
+	var word strings.Builder
+	read := false
+	for {
+		switch {
+		case strings.HasPrefix(s, `\'`):
+			word.WriteByte('\'')
+			s = s[2:]
+		case strings.HasPrefix(s, "'"):
+			end := strings.IndexByte(s[1:], '\'')
+			if end < 0 {
+				return "", "", false
+			}
+			word.WriteString(s[1 : 1+end])
+			s = s[2+end:]
+		default:
+			return word.String(), s, read
+		}
+		read = true
+	}
 }
 
 // runArgs returns `run` and a `--set <name>=<value>` pair for each of c's Values, in name order.

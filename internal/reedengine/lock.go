@@ -71,27 +71,46 @@ type Engine struct {
 	// executablePath resolves the running lym binary's path.
 	// Under go test it refuses the test binary, so a test that wants a pinned line stubs it.
 	executablePath func() (string, error)
-	// reviveFilter rewrites a stored command line before a resume or a relaunch replays it; nil replays it as stored.
-	reviveFilter func(line string) string
+	// reviveRewrite rewrites a stored command line before a resume or a relaunch replays it; nil keeps the line.
+	reviveRewrite func(line string) (string, error)
 }
 
-// SetRevivalFilter installs filter, which rewrites each stored command line a resume or an absent-pane relaunch replays.
-// A caller uses it to drop from a stored line what its current configuration no longer allows.
-// The filter runs on the line chosen for replay, the resume command or its fallback command, and never on a fresh launch.
-func (e *Engine) SetRevivalFilter(filter func(line string) string) {
-	e.reviveFilter = filter
+// SetRevival installs the rewrite of each stored command line a resume or an absent-pane relaunch replays.
+// An error from rewrite launches nothing.
+// The state file that stores the line lies within reach of the sessions it starts.
+// A caller therefore uses rewrite to rebuild around the line what the stored line cannot be trusted to hold.
+// The rewrite also drops from the line what the current configuration no longer allows.
+// A nil rewrite replays the line as stored.
+// It runs on the line chosen for replay, the resume command or its fallback command, and never on a fresh launch.
+func (e *Engine) SetRevival(rewrite func(line string) (string, error)) {
+	e.reviveRewrite = rewrite
 }
 
-// revivalCmd returns the line a resume or relaunch of strand replays: its resume command, else its command, filtered.
-func (e *Engine) revivalCmd(strand Strand) string {
+// revivalCmd returns the line a resume or relaunch of strand replays:
+// its resume command, else its command, rewritten.
+func (e *Engine) revivalCmd(strand Strand) (string, error) {
 	line := strand.ResumeCmd
 	if line == "" {
 		line = strand.Cmd
 	}
-	if e.reviveFilter != nil {
-		line = e.reviveFilter(line)
+	if e.reviveRewrite == nil {
+		return line, nil
 	}
-	return line
+	rewritten, err := e.reviveRewrite(line)
+	if err != nil {
+		return "", fmt.Errorf("rebuild the replayed line of strand %s: %w", strand.GUID, err)
+	}
+	return rewritten, nil
+}
+
+// launchRevivedLocked launches a pane for strand in st running the line revivalCmd answers for it.
+// A line that cannot be rebuilt launches nothing.
+func (e *Engine) launchRevivedLocked(st *ReedState, strand *Strand) error {
+	line, err := e.revivalCmd(*strand)
+	if err != nil {
+		return err
+	}
+	return e.launchStrandLocked(st, strand, line)
 }
 
 // Outside holds what an Engine reaches outside the repository, and the source of the guids it mints.

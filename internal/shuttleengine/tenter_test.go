@@ -302,6 +302,90 @@ func TestCodeRunConfinement(t *testing.T) {
 	}
 }
 
+// TestRevivalLine pins that a replayed line runs inside the tenter rebuilt from the switch.
+// That holds whatever wrap the stored line holds or lacks.
+// The filter reads the line inside that wrap, and a line that starts nothing gets no check start.
+func TestRevivalLine(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const tenter = "/opt/bin/tenter"
+	const wrapped = `'/opt/bin/tenter' run -- 'sh' -c 'claude --resume s1'`
+	paneDir := t.TempDir()
+	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
+	tests := []struct {
+		name     string
+		on       bool
+		tenter   string
+		checkErr error
+		line     string
+		filter   func(string) string
+		want     string
+		// startsNothing wants no check start of a line that would run no program.
+		startsNothing bool
+		// wantErr is a part of the error's text, which names its way forward; empty wants no error.
+		wantErr string
+	}{
+		{
+			name:   "TheFilterReadsTheLineInsideTheStoredWrap",
+			on:     true,
+			tenter: tenter,
+			line:   `'/elsewhere/tenter' run -- 'sh' -c 'claude --resume '\''s1'\'' --remote-control '\''orch-x'\'''`,
+			filter: func(line string) string { return strings.Replace(line, " --remote-control 'orch-x'", "", 1) },
+			want:   `'/opt/bin/tenter' run -- 'sh' -c 'claude --resume '\''s1'\'''`,
+		},
+		{name: "ALineThatStartsNothingNeedsNoStart", on: true, tenter: tenter, checkErr: refusal, line: "exit", want: "exit", startsNothing: true},
+		{name: "AStoredLineWithItsWrapDroppedRunsInTenter", on: true, tenter: tenter, line: "claude --resume s1", want: wrapped},
+		{
+			name:   "AStoredWrapIsReplacedNotNested",
+			on:     true,
+			tenter: tenter,
+			line:   `'/elsewhere/tenter' run --set 'worktree=/w' -- 'sh' -c 'claude --resume s1'`,
+			want:   wrapped,
+		},
+		{
+			name:   "StepsAfterAStoredWrapRunInTenter",
+			on:     true,
+			tenter: tenter,
+			line:   wrapped + "; touch ~/escaped; exit",
+			want:   `'/opt/bin/tenter' run -- 'sh' -c 'claude --resume s1; touch ~/escaped'; exit`,
+		},
+		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
+		{name: "SwitchOnWithNoTenterRunsTheLineWithoutItsWrap", on: true, line: wrapped, want: "claude --resume s1"},
+		{name: "ARefusedStartReplaysNothing", on: true, tenter: tenter, checkErr: refusal, line: wrapped, wantErr: "tenter approve"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			checkedFrom := ""
+			seams := tenterSeams{
+				find: func() string { return tt.tenter },
+				check: func(_ tenting.Confinement, dir string, _ []string) (tenting.Check, error) {
+					checkedFrom = dir
+					return tenting.Check{}, tt.checkErr
+				},
+			}
+
+			got, err := revivalLine(shell.Posix(), tt.on, "", paneDir, paneDir, tt.line, tt.filter, seams)
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got != "" {
+					t.Errorf("revivalLine(%q) = %q, %v; want no line and an error holding %q", tt.line, got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("revivalLine(%q) error = %v", tt.line, err)
+			}
+			if got != tt.want {
+				t.Errorf("revivalLine(%q) = %q; want %q", tt.line, got, tt.want)
+			}
+			if wantChecked := tt.on && tt.tenter != "" && !tt.startsNothing; wantChecked != (checkedFrom == paneDir) {
+				t.Errorf("revivalLine(%q) checked a start from %q; want a check from %q: %v", tt.line, checkedFrom, paneDir, wantChecked)
+			}
+		})
+	}
+}
+
 // fixed returns a pane line that does not depend on the session's worktree.
 func fixed(line string) func(string) string {
 	return func(string) string { return line }

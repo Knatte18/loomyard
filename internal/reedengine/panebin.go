@@ -353,7 +353,7 @@ func launchScriptPath(sh shell.Shell, stateDir, strandGUID string) string {
 // stageLaunchScript writes composedLine plus a trailing newline to the strand's launch script.
 // It returns sh's source statement for that script, the send-keys payload.
 // On any write error it logs a named logger.Warn and returns composedLine unchanged,
-// so a cosmetic feature never fails a strand launch.
+// so a launch can still type the line without the script.
 func stageLaunchScript(sh shell.Shell, stateDir, strandGUID, composedLine string) string {
 	path := launchScriptPath(sh, stateDir, strandGUID)
 	if err := writeLaunchScript(path, composedLine+"\n"); err != nil {

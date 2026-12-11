@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"unicode"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -77,6 +78,7 @@ func sendKeysLiteralArg(text string) string {
 // The send-keys line types the script's source statement into the pane.
 // The shell sources that statement in its own scope, rather than the pane's shell starting differently.
 // A script write failure degrades to typing the composed line itself.
+// A payload holding a control character is never typed, and fails the launch.
 // The script is written on every launch.
 // A relaunch with a different command or a different spawning executable therefore always regenerates it.
 func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) error {
@@ -128,6 +130,11 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 	composedLine, exe := composePaneLaunchLine(sh, e.executablePath, launchCmd, s.GUID, s.Name, e.geom.ParentName)
 	s.LymBin = exe
 	payload := stageLaunchScript(sh, e.stateDir(), s.GUID, composedLine)
+	// Typed text reaches the shell's line editor, where a control character such as C-u edits the line, quoted or not.
+	// The payload is built from the strand's record, which lies within reach of the session the strand ran.
+	if strings.IndexFunc(payload, unicode.IsControl) >= 0 {
+		return fmt.Errorf("strand %q has a launch line holding a control character, which is unsafe to type into a pane; way forward: make %s writable if it is not, or remove the strand with `lym reed remove` and start it again", s.GUID, launchScriptDir(e.stateDir()))
+	}
 	if key := sh.DiscardLineKey(); key != "" {
 		if err := e.tmux.run("send-keys", "-t", paneID, key); err != nil {
 			return fmt.Errorf("discard the pane's pending input: %w", err)

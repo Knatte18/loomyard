@@ -43,7 +43,7 @@ func (r *Runner) tentingTenter() (string, error) {
 	if err != nil || !on {
 		return "", err
 	}
-	return r.findTenter(), nil
+	return r.tenter.look(), nil
 }
 
 // TentingChanged reports whether the session of the strand guid runs inside tenter where a launch now would not.
