@@ -55,6 +55,7 @@ func (c *Claude) userStateDir() (string, error) {
 
 // machineDir returns the machine-wide Claude account directory under the per-user lym state directory.
 // It holds the account registry, the usage records, the session ledger, the sample logs and the cached status lines.
+// It also holds the login renewals' records.
 func (c *Claude) machineDir() (string, error) {
 	stateDir, err := c.userStateDir()
 	if err != nil {

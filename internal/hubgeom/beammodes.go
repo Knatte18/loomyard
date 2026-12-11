@@ -76,6 +76,7 @@ func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 		Hub:     readHubSettings(prime, primeDirs),
 	}
 	modes.Accounts = readEntryAccounts(prime, boardDir)
+	modes.Hub.Logins, modes.Hub.LoginsUnread = readAccountLogins(prime)
 	for _, slug := range beams {
 		mode, err := readBeamMode(prime, slug, desktop)
 		if errors.Is(err, errBeamWorktreeAbsent) {
@@ -361,6 +362,26 @@ func ReadAccountOverview(prime *lymcwd.Location) (overview shuttleengine.Account
 	}
 	overview, err = keeper.AccountOverview()
 	return overview, true, err
+}
+
+// readAccountLogins reads when the login of each of the hub's accounts on this machine runs out.
+// It reads them through ReadAccountOverview.
+// With no engine keeping accounts it reads none.
+// Accounts that do not read are marked unread, with a warning.
+func readAccountLogins(prime *lymcwd.Location) ([]boardengine.AccountLogin, bool) {
+	overview, kept, err := ReadAccountOverview(prime)
+	if err != nil {
+		logger.Warn("hubgeom: the hub's accounts did not read, the board files show their logins as not read", "error", err)
+		return nil, true
+	}
+	if !kept {
+		return nil, false
+	}
+	var logins []boardengine.AccountLogin
+	for _, account := range overview.Accounts {
+		logins = append(logins, boardengine.AccountLogin{Name: account.Name, EndsAt: account.LoginEndsAt})
+	}
+	return logins, false
 }
 
 // readMachineName returns this machine's name, or "" with a warning when it does not read.

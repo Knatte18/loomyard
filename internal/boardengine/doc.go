@@ -201,8 +201,10 @@
 // It has a row too for each recipe's default run profile.
 // The farm row says where tier runs go: off while gate.farm.enabled is false, else the root's beam.gate_host.
 // It shows the place that set the value, as the beams' table does.
-// The table holds no farm address and no account usage:
-// they describe one machine, and the README is pushed to the Bolt remote, which may be public.
+// A re-login row names each of the hub's accounts on the machine with the time left until its login runs out.
+// An account whose login end is not known reads as not known.
+// The README is pushed to the Bolt remote, which may be public,
+// so the table holds no farm address and no account usage, and the re-login row alone names the machine's accounts.
 // AccountUsageLines renders an account's usage as plain lines for a reader that stays on the machine.
 // In the beams' table, the hub's max runs is the same in every row, as a code span with no source.
 // A value that did not read costs its own cell, and an unread hub's max runs costs that cell in every row.

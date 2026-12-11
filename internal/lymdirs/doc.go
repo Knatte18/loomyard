@@ -11,6 +11,7 @@
 // HubsDirName and ClaudeRegistryDirName sit under the per-user lym state directory, outside every hub.
 // ClaudeRegistryDirName is the machine-wide Claude account directory:
 // the account registry, the usage records, the session ledger, the sample logs and the cached status lines.
+// It also holds the login renewals' records.
 // Every hub of the machine shares it.
 // GitHooksDirName sits there too and is the hooks directory of every git lym starts.
 // ReedLaunchDirName sits there too and holds reed's launch scripts, one directory per anchor.

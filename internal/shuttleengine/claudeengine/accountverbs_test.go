@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -263,9 +264,10 @@ func TestClaude_AccountOverview(t *testing.T) {
 	absent := func(label string) shuttleengine.UsageWindow {
 		return shuttleengine.UsageWindow{Label: label, Absent: true}
 	}
+	loginEnds := now.Add(50 * time.Hour).UTC()
 	first := shuttleengine.AccountUsage{Name: "A [1]", Number: 1, Letters: []string{"A"}, Windows: []shuttleengine.UsageWindow{
 		{Label: "5h", Read: true, UsedPercentage: 40, ResetsAt: resets.UTC(), ReadAt: now.UTC(), Forecast: 40}, absent("7d"),
-	}}
+	}, LoginEndsAt: loginEnds, LoginStep: "`lym claude login A`"}
 	tests := []struct {
 		name    string
 		machine string
@@ -282,7 +284,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 					first,
 					{Name: "B [2]", Number: 2, Letters: []string{"B"}, Windows: []shuttleengine.UsageWindow{
 						absent("5h"), {Label: "7d", Read: true, Stale: true, UsedPercentage: 20, ResetsAt: weekResets.UTC(), ReadAt: weekRead.UTC(), Forecast: 20},
-					}},
+					}, LoginStep: "`lym claude login B`"},
 				},
 				Next:       "B [2]",
 				NextReason: "admits the session; total 135.4: weekly_spend 134.4 × 1, window_room 1 × 1",
@@ -327,6 +329,9 @@ func TestClaude_AccountOverview(t *testing.T) {
 
 			engine, _ := verbsEngine(t, tt.machine, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
 			loginAccounts(t, engine.home, 1, 2)
+			// Account 1's credentials name when its login runs out; account 2's lack the field, so its end is not known.
+			writeClaudeLayer(t, filepath.Join(numberedConfigDir(engine.home, 1), credentialsFileName),
+				fmt.Sprintf(`{"claudeAiOauth":{"refreshTokenExpiresAt":%d}}`, loginEnds.UnixMilli()))
 			if tt.list != "" {
 				listHubLetters(t, engine, tt.list)
 			}
@@ -368,6 +373,10 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		worktree.Account = toldAccountSetting("auto")
 		engine, _ := verbsEngine(t, "", worktree, now, registeredOneTwo...)
 		loginAccounts(t, engine.home, 1, 2)
+		// Account 2's login runs out in 50 hours; account 1's credentials lack the field.
+		loginEnds := now.Add(50 * time.Hour)
+		writeClaudeLayer(t, filepath.Join(numberedConfigDir(engine.home, 2), credentialsFileName),
+			fmt.Sprintf(`{"claudeAiOauth":{"refreshTokenExpiresAt":%d}}`, loginEnds.UnixMilli()))
 		if err := engine.SetAccount("1"); err != nil {
 			t.Fatalf("SetAccount: %v", err)
 		}
@@ -397,11 +406,13 @@ func TestClaude_ShowAccounts(t *testing.T) {
 				blockedFirst.UTC().Format(time.RFC3339) + ", blocked until " + blockedFirst.UTC().Format(time.RFC3339),
 			"  five_hour: 90% used, resets " + reset.UTC().Format(time.RFC3339) + ", forecast 90%",
 			"  seven_day: absent, the account's plan has no such window",
+			"  login: not known when it needs a new login",
 			"  active: none",
 			"B [2] (" + numberedConfigDir(engine.home, 2) + "): admits no session: a usage limit blocks it until " +
 				blocked.UTC().Format(time.RFC3339) + ", blocked until " + blocked.UTC().Format(time.RFC3339),
 			"  five_hour: not read, forecast 0%",
 			"  seven_day: not read, forecast 0%",
+			"  login: needs a new login in 2d 2h, at " + loginEnds.UTC().Format(time.RFC3339),
 			"  active: none",
 			"a fresh auto session gets A [1]: every account is blocked by a usage limit, and its block ends first",
 		}, "\n")
@@ -546,10 +557,12 @@ func TestClaude_ShowAccounts(t *testing.T) {
 					"A [1] (" + numberedConfigDir(home, 1) + "): admits a session, blocked until none",
 					"  five_hour: not read, forecast 0%",
 					"  seven_day: not read, forecast 0%",
+					"  login: not known when it needs a new login",
 					"  active: none",
 					"B [2] (" + numberedConfigDir(home, 2) + "): admits a session, blocked until none",
 					"  five_hour: not read, forecast 0%",
 					"  seven_day: not read, forecast 0%",
+					"  login: not known when it needs a new login",
 					"  active: none",
 					"a fresh auto session gets no account: no registered account holds a login",
 				}
@@ -564,10 +577,12 @@ func TestClaude_ShowAccounts(t *testing.T) {
 					"A [1] (" + numberedConfigDir(home, 1) + "): admits a session, blocked until none",
 					"  five_hour: not read, forecast 0%",
 					"  seven_day: not read, forecast 0%",
+					"  login: not known when it needs a new login",
 					"  active: none",
 					"[2] (" + numberedConfigDir(home, 2) + "): no letter of the hub maps to it, so no session of the hub runs on it, blocked until none",
 					"  five_hour: not read, forecast 0%",
 					"  seven_day: not read, forecast 0%",
+					"  login: not known when it needs a new login",
 					"  active: none",
 					"a fresh auto session gets no account: no registered account holds a login",
 				}

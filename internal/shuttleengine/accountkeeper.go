@@ -80,6 +80,7 @@ type AccountKeeper interface {
 	// A non-nil error refuses an account the engine knows by no name, and nothing is recorded.
 	RecordStatusLine(call StatusLineCall) (string, error)
 	// AccountOverview returns the hub's accounts on this machine, their latest usage and each window's forecast.
+	// It also returns when each one's login runs out.
 	// While the hub lists its own letters they are the registered accounts those letters map to;
 	// otherwise they are every registered account.
 	// It writes nothing but the registry's one-time seed on a machine that has no registry yet.
@@ -94,6 +95,17 @@ type AccountKeeper interface {
 	// ExplainPicks returns a readable report of the latest account picks on this machine, newest first.
 	// Each pick shows the accounts it weighed with the scores that decided it.
 	ExplainPicks() (string, error)
+}
+
+// LoginKeeper is the optional capability of an account keeper whose accounts hold provider logins with expiring tokens.
+// A session that cannot store a login it renews, such as one inside tenter, then needs a process outside to renew it.
+type LoginKeeper interface {
+	// RenewDueLogins renews the login of the hub's account whose access token expires first before due, one account per call.
+	// It leaves alone for a while an account whose renewals keep failing, so such an account does not hold up every call.
+	// It renews only from a process outside every tent, and refuses inside one.
+	// An account whose login ran out is left alone, since only the operator's new login renews it.
+	// A failure names its account.
+	RenewDueLogins(due time.Time) error
 }
 
 // AccountAdmission is whether an account admits one more session.
@@ -259,6 +271,11 @@ type AccountUsage struct {
 	Windows []UsageWindow
 	// Active maps each kind of session active on the account to how many are; nil when none is.
 	Active map[string]int
+	// LoginEndsAt is when the account's login runs out, so the operator must log it in again before then.
+	// It is the zero time when that is not known.
+	LoginEndsAt time.Time
+	// LoginStep is the operator's step that logs the account in again, such as a command in a code span.
+	LoginStep string
 }
 
 // UsageWindow is one usage window of an account.

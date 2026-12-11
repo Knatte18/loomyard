@@ -443,7 +443,7 @@ func (run *Run) Wait() (Result, error) {
 			}
 		}
 
-		if result, finished, terr := run.restartOnTentingChange(); finished {
+		if result, finished, terr := run.restartIdleSession(); finished {
 			return result, terr
 		}
 		run.advanceUsageLimitWait()

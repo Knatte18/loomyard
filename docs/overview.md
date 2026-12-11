@@ -304,7 +304,7 @@ github.com/Knatte18/loomyard/
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
-├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache, and tells the orch when the hub's tenter policy changes, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
+├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while `shuttle.tenting` is on and tells the orch of an account whose login runs out within two days, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
@@ -536,10 +536,14 @@ User-facing modules each get one `lym <module>` namespace:
   The README's Settings section shows, as read on the machine it names, the settings an operator acts on:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
   beside each the hub's max runs across the prime and every beam on that machine,
-  and under them a hub settings table with a row each for the gate slots, the farm, the intake and the default recipe and profiles.
-  The farm row reads `off` while `gate.farm.enabled` is false, else the root's `beam.gate_host`, each with the place that set it.
+  and under them a hub settings table.
+  It has a row each for the gate slots, the farm, the intake and the default recipe and profiles,
+  and a re-login row naming, per account of the hub on the rendering machine, the time left until it needs a new login.
+  The farm row reads `off` while `gate.farm.enabled` is false, else the root's `beam.gate_host`.
+  Either value shows the place that set it.
   The table holds no farm address and no account usage,
   since the README may be pushed to a public remote; account usage shows in a beam's window and `lym beam status`.
+  The re-login row alone names the rendering machine's accounts.
   A hub names its accounts by letter, and each machine maps the letters to its own account numbers.
   `beam.account` is a letter or `auto`, and `beam.task_account` sets it for a project's tasks.
   Under `auto`, each fresh session picks its account at launch by a forecast of the accounts' usage windows.
@@ -1006,6 +1010,11 @@ User-facing modules each get one `lym <module>` namespace:
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   While `shuttle.tenting` is on, the prime's dobby also reads the Bolt checkout's `_tenter/` policy at most once a minute,
   and it tells the orch the `lym tenter approve` line once for each change of its content it sees.
+  While `shuttle.tenting` is on, the prime's dobby also renews the hub's account logins from outside every tent:
+  at most once a minute, the one whose access token expires first within fifteen minutes.
+  An account whose renewal keeps failing is left alone for a delay that doubles from a minute up to an hour.
+  Whatever the switch, it tells the orch once per account whose login runs out within two days,
+  with a `[login]` line naming `lym claude login` for it.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
   at `full` the line asks for draft tasks, which reach the orch as the autonomy module's draft offers,
   and below it the orch proposes the bundles.

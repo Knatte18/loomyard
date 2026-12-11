@@ -341,6 +341,8 @@ so a beam never launches its first orch on an account that refuses it.
   the time its current refusal ends, each window's use, reset and forecast, and its active sessions per kind.
   That time is a usage limit's block's end or the reset of the window that refuses,
   and it is none when nothing refuses or no known reset ends the refusal.
+  A `login:` line shows when the account's login runs out:
+  the time left and the moment, that it ran out with its `lym claude login` step, or that it is not known.
   An account no hub letter maps to shows by its number alone, such as `[2]`.
   In place of its admission it says that no session of the hub runs on it.
   With pacing on, an account the hub's orchs run on names the orch reserve that keeps it for them.
@@ -366,7 +368,7 @@ so a beam never launches its first orch on an account that refuses it.
   lym takes the reading itself from Claude's account usage endpoint
   as it weighs the account for an admission, a pick or the account views.
   The request carries the access token in the account's `.credentials.json`.
-  The token is never renewed, so one near its expiry is skipped, and a darwin login, held in the keychain, gives none.
+  The usage reader renews no token, so it skips one near its expiry, and a darwin login, held in the keychain, gives none.
   A failed request is logged and the stored reading stands.
   Each account is tried at most once per ten minutes across the machine's hubs.
 

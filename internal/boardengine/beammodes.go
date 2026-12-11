@@ -86,6 +86,18 @@ type HubSettings struct {
 	// IntakeIntervalMin is beam.intake_interval_min and TriageWaitH is beam.triage_wait_h, as the prime resolves them.
 	IntakeIntervalMin SettingValue
 	TriageWaitH       SettingValue
+	// Logins holds each of the hub's accounts on this machine with when its login runs out, in the engine's order.
+	Logins []AccountLogin
+	// LoginsUnread reports that the hub's accounts did not read.
+	LoginsUnread bool
+}
+
+// AccountLogin is one of the hub's accounts and when its login runs out, so the operator must log it in again.
+type AccountLogin struct {
+	// Name is the account as views name it: its hub letters and its number.
+	Name string
+	// EndsAt is when the account's login runs out, the zero time when that is not known.
+	EndsAt time.Time
 }
 
 // HubAccount is one account, the usage its sessions last reported and the forecast of each window.
@@ -191,6 +203,7 @@ const (
 	defaultProfilesLabel = "Default profiles"
 	farmLabel            = "Farm"
 	intakeLabel          = "Intake"
+	loginLabel           = "Re-login"
 )
 
 // The texts of the intake row saying whether intake runs on its own.
@@ -240,6 +253,10 @@ const (
 	unnamedMachineText = "a machine whose name did not read"
 	// noProfilesText follows the default profiles label when the hub names none.
 	noProfilesText = "none"
+	// noAccountsText follows the re-login label when the hub has no account on this machine.
+	noAccountsText = "no account"
+	// unknownLoginText follows the name of an account whose login end is not known.
+	unknownLoginText = "not known"
 	// unreportedWindowText follows the label of a usage window the account has not reported.
 	unreportedWindowText = "not reported"
 	// absentWindowText follows the label of a usage window the account's plan lacks.
@@ -319,8 +336,9 @@ func (b boardView) settingCells(project Task) []string {
 // hubSettingsTable is the hub settings table under the beams' table, and the blank line after it.
 // Its rows are the gate slots, the farm, the intake, the default recipe and each recipe's default run profile.
 // The farm row shows its value with the place that set it, as the beams' table does.
-// It holds no farm address and no account usage:
-// they describe one machine, and the README is pushed to the Bolt remote, which may be public.
+// The last row, the re-login row, names when each of the hub's accounts on this machine needs a new login.
+// The README is pushed to the Bolt remote, which may be public,
+// so the table holds no farm address and no account usage, and the re-login row alone names this machine's accounts.
 func (b boardView) hubSettingsTable() []string {
 	hub := b.modes.Hub
 	slots := unreadText
@@ -333,6 +351,7 @@ func (b boardView) hubSettingsTable() []string {
 		{intakeLabel, b.intakeText()},
 		{defaultRecipeLabel, codeSpan(b.out.DefaultRecipe)},
 		{defaultProfilesLabel, b.defaultProfilesText()},
+		{loginLabel, b.loginsText()},
 	}
 	lines := []string{tableRow([]string{columnHubSetting, columnValue}), tableRow([]string{"---", "---"})}
 	for _, row := range rows {
@@ -378,6 +397,32 @@ func (b boardView) defaultProfilesText() string {
 		return noProfilesText
 	}
 	return strings.Join(named, ", ")
+}
+
+// loginsText names each of the hub's accounts with the moment its login runs out.
+// It leads that moment with the time left until then, as of the render.
+// A login whose end is not known reads as not known, never as run out.
+func (b boardView) loginsText() string {
+	hub := b.modes.Hub
+	if hub.LoginsUnread {
+		return unreadText
+	}
+	var named []string
+	for _, login := range hub.Logins {
+		text := unknownLoginText
+		switch {
+		case login.EndsAt.IsZero():
+		case !login.EndsAt.After(b.now):
+			text = "ran out at " + login.EndsAt.UTC().Format(resetTimeLayout)
+		default:
+			text = durfmt.FormatTwoUnits(login.EndsAt.Sub(b.now)) + " left, until " + login.EndsAt.UTC().Format(resetTimeLayout)
+		}
+		named = append(named, codeSpan(login.Name)+" "+text)
+	}
+	if len(named) == 0 {
+		return noAccountsText
+	}
+	return strings.Join(named, "; ")
 }
 
 // AccountUsageLines is account's usage at now as plain text lines, without the account's name:

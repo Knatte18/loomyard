@@ -1,6 +1,7 @@
-// loginrestart.go restarts a tented session whose provider login failed, once the login is renewed.
+// loginrestart.go restarts a tented session on a renewed provider login.
 // A tented session cannot store a login it renews, so its turns end on a failed login once the login it holds lapses.
 // The run renews the login through the engine, which renews only from a process outside every tent.
+// It renews once the session failed its login, and ahead of the expiry of the token an idle session holds.
 // It then resumes the session in its strand.
 
 package shuttleengine
@@ -24,10 +25,28 @@ type LoginRenewer interface {
 	// It returns nil once the login holds a token the session can resume on,
 	// and an error naming the operator's way forward when it does not.
 	RenewLogin(runDir string, again bool) error
+	// HeldLoginExpiry returns when the token the session of the run in runDir holds expires.
+	// It reads that from the record of the session's latest launch or renewal.
+	// known is false when no expiry is recorded.
+	HeldLoginExpiry(runDir string) (expiresAt time.Time, known bool)
+	// RenewLoginAhead renews the login of the account the run in runDir launched under before the session's token expires.
+	// It renews only from a process outside every tent;
+	// inside one it returns nil only for a login some other process renewed.
+	// It returns nil once the login holds a token other than the session's that stays valid past validPast.
+	RenewLoginAhead(runDir string, validPast time.Time) error
 }
+
+// loginRenewAhead is how long before the expiry of the token a tented session holds its login is renewed.
+// The session is then restarted on the renewed login, before it renews the token in memory itself.
+const loginRenewAhead = 15 * time.Minute
 
 // loginRestartLine is the first turn of a session restarted after its login was renewed.
 const loginRestartLine = "[lym] Your session was restarted after its login expired, " +
+	"since a session inside tenter cannot store a renewed login. Nothing else changed: " +
+	"carry on with your task where you stopped, and keep waiting for anything you were waiting for."
+
+// loginAheadLine is the first turn of a session restarted on a login renewed before the one it held expired.
+const loginAheadLine = "[lym] Your session was restarted on a renewed login before the one it held expired, " +
 	"since a session inside tenter cannot store a renewed login. Nothing else changed: " +
 	"carry on with your task where you stopped, and keep waiting for anything you were waiting for."
 
@@ -45,6 +64,10 @@ type loginWatch struct {
 	// failedAt is when the latest renewal failed or its restart did not begin.
 	// It is zero when none failed since the last restart.
 	failedAt time.Time
+	// nextAheadCheck is when the next check for a renewal ahead of the held token's expiry is due; zero before the first.
+	nextAheadCheck time.Time
+	// aheadFailures is the episode of renewals ahead of expiry that failed, logged once per episode.
+	aheadFailures logger.Episode
 }
 
 // renewalDue reports whether a renewal may run at now.
@@ -94,6 +117,73 @@ func (run *Run) restartAfterLoginFailure() (result Result, finished, handled boo
 		run.reseedAfterRelaunch()
 	}
 	return result, finished, true, err
+}
+
+// restartIdleSession restarts the run's idle session for a change of the tenting switch since its launch.
+// Without such a restart it renews the login of the run's idle tented session ahead of the held token's expiry.
+// It then restarts the session on the renewed login.
+// finished is true when a restart ended the run, and the Result and error are Wait's own.
+func (run *Run) restartIdleSession() (Result, bool, error) {
+	if result, finished, err := run.restartOnTentingChange(); finished {
+		return result, finished, err
+	}
+	return run.restartAheadOfLoginExpiry()
+}
+
+// restartAheadOfLoginExpiry renews the login of the run's idle tented session before the token it holds expires.
+// It then resumes the session in its strand on the renewed login.
+// A session that renews its token in memory may rotate away the refresh token the account's credentials file stores.
+// Only the operator's new login then recovers the account, so the restart comes before that.
+// It checks at most once per tentingCheckEvery, and acts only within loginRenewAhead of the held token's expiry.
+// It leaves alone a run a pause covers, one at a gated boundary and one whose failed login is pending.
+// It also leaves alone a session in a turn.
+// The engine must renew logins and resume sessions, and the record must read the session as tented and name its id.
+// A renewal that fails is logged once per episode and noticed to nobody, since the held token has not expired;
+// the next check tries it again.
+// finished is true when the restart ended the run, and the Result and error are Wait's own.
+func (run *Run) restartAheadOfLoginExpiry() (Result, bool, error) {
+	watch := &run.apiErrors.login
+	now := run.clock.Now()
+	if now.Before(watch.nextAheadCheck) || run.covered || run.gateAtBoundary || run.apiErrors.authFailed {
+		return Result{}, false, nil
+	}
+	renewer, renews := run.engine.(LoginRenewer)
+	_, resumes := run.engine.(SessionResumer)
+	run.recordMu.Lock()
+	tented, sessionID := run.state.Tented, run.state.SessionID
+	run.recordMu.Unlock()
+	if !renews || !resumes || !tented || sessionID == "" {
+		return Result{}, false, nil
+	}
+	watch.nextAheadCheck = now.Add(tentingCheckEvery)
+	expiresAt, known := renewer.HeldLoginExpiry(run.runDir)
+	if !known || now.Add(loginRenewAhead).Before(expiresAt) {
+		return Result{}, false, nil
+	}
+	probe, err := run.runner.SessionIdle(run.state.StrandGUID)
+	if err != nil || !probe.Idle {
+		logger.Debug("shuttle: the renewal ahead of the login's expiry waits for an idle session", "strandGUID", run.state.StrandGUID, "error", err)
+		return Result{}, false, nil
+	}
+	if err := renewer.RenewLoginAhead(run.runDir, now.Add(loginRenewAhead)); err != nil {
+		watch.aheadFailures.Fail("shuttle: the login of a tented session was not renewed ahead of its expiry; it is tried again later",
+			"strandGUID", run.state.StrandGUID, "expiresAt", expiresAt, "error", err)
+		return Result{}, false, nil
+	}
+	watch.aheadFailures.Recover("shuttle: the login of a tented session is renewed ahead of its expiry again", "strandGUID", run.state.StrandGUID)
+	logger.Info("shuttle: restarting a tented session on a login renewed ahead of its expiry", "strandGUID", run.state.StrandGUID, "sessionID", sessionID, "expiresAt", expiresAt)
+	result, finished, err := run.relaunchUnderAccount(relaunchLoginAhead, false)
+	if errors.Is(err, errRelaunchDeclined) {
+		logger.Warn("shuttle: the restart on a login renewed ahead of its expiry did not begin; it is tried again later", "strandGUID", run.state.StrandGUID, "error", err)
+		return Result{}, false, nil
+	}
+	if err == nil && !finished {
+		watch.restarted = true
+		watch.noticed, watch.failedAt = false, time.Time{}
+		run.recordLoginWatch()
+		run.reseedAfterRelaunch()
+	}
+	return result, finished, err
 }
 
 // noticeLoginNotRenewed logs that the login of the run's tented session was not renewed, for cause.

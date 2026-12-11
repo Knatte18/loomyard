@@ -154,7 +154,9 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 // `none` when nothing refuses or no known reset ends it.
 // An account no hub letter maps to says so in place of its admission, since no session of the hub runs on it.
 // Under each account come its windows, each with its use, reset, reading age and forecast,
-// or that the account's plan lacks it; then its active launches and open reservations per kind.
+// or that the account's plan lacks it.
+// Then come when its login runs out, and its active launches and open reservations per kind.
+// A login that ran out names the step that logs the account in again, and one whose end is not known says so.
 // With pacing on, an account the hub's orchs run on then names the reserve that keeps it for them.
 // The last fact is the account a fresh session that lets the engine pick would take now, and why;
 // in a task worktree that pick holds the orch reserve.
@@ -207,7 +209,7 @@ func (c *Claude) ShowAccounts() (string, error) {
 	}
 	lines = append(lines, letters.hubLettersText(accounts))
 	for _, forecast := range forecasts {
-		shown := accountUsageOf(forecast, letters.lettersOf(forecast.account.number, hub), now)
+		shown := c.withLoginStanding(accountUsageOf(forecast, letters.lettersOf(forecast.account.number, hub), now), forecast.account.configDir)
 		admits := "admits a session"
 		refusal, until := forecast.refusalUntil(activeLaunch{}, pacing, now)
 		if len(shown.Letters) == 0 {
@@ -223,6 +225,7 @@ func (c *Claude) ShowAccounts() (string, error) {
 		for i, window := range shown.Windows {
 			lines = append(lines, fmt.Sprintf("  %s: %s", accountWindows[i], windowFactText(window, now)))
 		}
+		lines = append(lines, "  login: "+loginStandingText(shown, now))
 		lines = append(lines, "  active: "+kindCountsText(shown.Active))
 		if len(forecast.reserved) > 0 {
 			lines = append(lines, "  reserved: "+kindCountsText(kindCounts(forecast.reserved)))
@@ -279,6 +282,8 @@ func (c *Claude) ExplainPicks() (string, error) {
 // a window with a reading carries its use, reset and reading time, whether the reading is older than the window,
 // and the forecast at its horizon; a window the account's plan lacks is marked absent.
 // An account also carries its active launches per kind and an active usage limit's block.
+// It carries when its login runs out, the zero time when that is not known,
+// and the step that logs it in again, named by its first hub letter or else its number.
 // Next is the account a fresh `auto` session would take now among those the hub's letters map to, with the reason;
 // with no account registered there is none.
 // Waits are the fresh launches in the hub's task worktrees that wait for account room.
@@ -306,7 +311,7 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 		if letters.listed != nil && len(accountLetters) == 0 {
 			continue
 		}
-		overview.Accounts = append(overview.Accounts, accountUsageOf(forecast, accountLetters, now))
+		overview.Accounts = append(overview.Accounts, c.withLoginStanding(accountUsageOf(forecast, accountLetters, now), forecast.account.configDir))
 	}
 	if len(accounts) == 0 {
 		overview.Warnings = append(overview.Warnings, fmt.Sprintf(

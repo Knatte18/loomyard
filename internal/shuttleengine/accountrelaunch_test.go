@@ -55,8 +55,13 @@ type switchFakeEngine struct {
 	renewErr error
 	// onRenew runs inside every RenewLogin call.
 	onRenew func()
+	// heldExpiry is when the session's held token expires, as HeldLoginExpiry answers it; zero answers none.
+	heldExpiry time.Time
+	// aheadErr is what RenewLoginAhead fails with once its call is recorded.
+	aheadErr error
 
 	mu             sync.Mutex
+	aheadRenewals  []time.Time
 	checks         int
 	prepared       []Spec
 	launches       []Launch
@@ -166,6 +171,17 @@ func (e *switchFakeEngine) RenewLogin(runDir string, again bool) error {
 		onRenew()
 	}
 	return e.renewErr
+}
+
+func (e *switchFakeEngine) HeldLoginExpiry(string) (time.Time, bool) {
+	return e.heldExpiry, !e.heldExpiry.IsZero()
+}
+
+func (e *switchFakeEngine) RenewLoginAhead(_ string, validPast time.Time) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.aheadRenewals = append(e.aheadRenewals, validPast)
+	return e.aheadErr
 }
 
 var (
@@ -640,6 +656,81 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				notices := slices.DeleteFunc(slices.Clone(h.notices), func(notice string) bool { return !strings.HasPrefix(notice, "[tenter]") })
 				if len(notices) != 1 || !strings.Contains(notices[0], "`lym claude login 2`") {
 					t.Errorf("tenter notices = %q; want one naming lym claude login 2", notices)
+				}
+			},
+		},
+		{
+			name: "AnIdleTentedSessionNearItsHeldLoginsExpiryIsRestartedOnALoginRenewedAhead", finishes: true,
+			events: "START\nSTOP:held\n",
+			setup: func(h *waitRelaunchHarness) {
+				h.reed.Screen = "IDLE"
+				h.run.state.Tented = true
+				// The tenting switch stays on, so no restart for a change of the switch comes first.
+				h.fx.Runner.cfg.Tenting = true
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+					return tenting.Check{}, nil
+				}
+				h.engine.heldExpiry = h.run.clock.Now().Add(10 * time.Minute)
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				h.checkRelaunched(t)
+				if len(h.engine.aheadRenewals) != 1 || !h.engine.aheadRenewals[0].After(h.engine.heldExpiry) {
+					t.Errorf("RenewLoginAhead calls = %v; want one asking for a token valid past the held one's expiry %v", h.engine.aheadRenewals, h.engine.heldExpiry)
+				}
+				if spec := h.engine.prepared[0]; spec.ResumeSessionID != "session-1" || spec.Prompt != loginAheadLine || !spec.SkipSkillLoadTurn {
+					t.Errorf("the restart's Prepare spec = %+v; want session-1 resumed with the renewed-ahead line and no skill-load turn", spec)
+				}
+				// The turn that ended held without its output files is noticed as held; no login notice may follow it.
+				if notices := slices.DeleteFunc(slices.Clone(h.notices), func(notice string) bool { return !strings.HasPrefix(notice, "[tenter]") }); len(notices) != 0 {
+					t.Errorf("tenter notices = %q; want none", notices)
+				}
+			},
+		},
+		{
+			name: "ATentedSessionWhoseLoginIsNotRenewedAheadKeepsRunningAndIsNoticedToNobody", timeout: 75 * time.Second,
+			events: "START\nSTOP:held\n",
+			setup: func(h *waitRelaunchHarness) {
+				h.reed.Screen = "IDLE"
+				h.run.state.Tented = true
+				h.fx.Runner.cfg.Tenting = true
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+					return tenting.Check{}, nil
+				}
+				h.engine.heldExpiry = h.run.clock.Now().Add(10 * time.Minute)
+				h.engine.aheadErr = errors.New("the login was not renewed ahead of its expiry")
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				// The first check, then one per tentingCheckEvery up to the 75 s timeout.
+				if got := len(h.engine.aheadRenewals); got != 3 {
+					t.Errorf("RenewLoginAhead calls = %d; want 3", got)
+				}
+				if got := callsOf(h.reed.CallLog, "EndStrandProcess") + callsOf(h.reed.CallLog, "RelaunchStrand"); got != 0 {
+					t.Errorf("reed calls = %v; want the session neither ended nor relaunched", h.reed.CallLog)
+				}
+				// The turn that ended held without its output files is noticed as held; the failed renewals are noticed to nobody.
+				if notices := slices.DeleteFunc(slices.Clone(h.notices), func(notice string) bool { return !strings.HasPrefix(notice, "[tenter]") }); len(notices) != 0 {
+					t.Errorf("tenter notices = %q; want none", notices)
+				}
+			},
+		},
+		{
+			name: "ATentedSessionWhoseHeldLoginOutlastsTheWindowRenewsNothingAhead", timeout: 2 * time.Minute,
+			events: "START\nSTOP:held\n",
+			setup: func(h *waitRelaunchHarness) {
+				h.reed.Screen = "IDLE"
+				h.run.state.Tented = true
+				h.fx.Runner.cfg.Tenting = true
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+					return tenting.Check{}, nil
+				}
+				h.engine.heldExpiry = h.run.clock.Now().Add(time.Hour)
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if len(h.engine.aheadRenewals) != 0 {
+					t.Errorf("RenewLoginAhead calls = %v; want none", h.engine.aheadRenewals)
 				}
 			},
 		},

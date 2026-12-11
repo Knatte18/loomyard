@@ -196,6 +196,8 @@ func validateSessionID(id string) error {
 // So does a resume with no record, and either picks as for a session of no known kind.
 // Both launch lines then export or unset CLAUDE_CONFIG_DIR for it.
 // account.json records the directory and account the run launched under.
+// The run directory also records the access token the credentials there hold as the session starts.
+// The record holds the token's digest and expiry.
 // The scope's installed plugins and the manifest's user setup are read from that directory.
 // The settings run lym's account status line, whatever account the session runs under.
 // It names the session's kind, from spec.Role else spec.ConfigRole.
@@ -402,6 +404,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err := writeLaunchedAccount(runDir, launched); err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("write the launched account: %w", err)
 	}
+	recordLaunchLogin(runDir, launched.ConfigDir)
 	err = c.writeLaunchManifest(runDir, launchArtifacts{
 		spec:             spec,
 		cfg:              cfg,

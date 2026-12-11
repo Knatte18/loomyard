@@ -106,6 +106,11 @@
 // The run's record keeps the restart and the notice, so a Wait that attaches anew repeats neither.
 // A tented session that fails its login during a start's load turn is noticed the same way and not renewed;
 // the start retries the turn as it does on any API error.
+// A waiting run also renews the login of its idle tented session ahead of the expiry of the token the session holds.
+// It checks at most once per tentingCheckEvery and acts within loginRenewAhead of that expiry.
+// It asks the engine for a token other than the session's that outlasts the window, and resumes the session on it.
+// A waiting process inside a tent takes up only a token another process stored, such as the prime's dobby.
+// A renewal ahead of expiry that fails is logged once per episode and noticed to nobody.
 //
 // RevivalWrap is the rewrite of a stored pane line that a resume or relaunch outside a Runner replays.
 // The stored line lies where the session can edit it, so a tenter wrap read from it is never trusted:

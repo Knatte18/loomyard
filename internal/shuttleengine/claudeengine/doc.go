@@ -170,7 +170,8 @@
 // A running session's status line reads its account each minute, so only an account with no session goes stale.
 // The reading comes from Claude's account usage endpoint, with the access token of the account's own login.
 // The token is read from the credentials file in the account's config directory, so a darwin keychain login gives none.
-// A token past its expiry is never renewed, since a renewal would rotate the login under the sessions that hold it.
+// The usage reading never renews a token past its expiry.
+// A renewal there would rotate the login under the sessions that hold it.
 // The endpoint is a Claude Code internal.
 // A refused request, an unreachable endpoint or an undecodable answer is logged.
 // The stored reading then stands.
@@ -240,11 +241,25 @@
 // one already unexpired counts without the command, unless the session failed its login again since its restart.
 // After such a repeat failure, an unexpired token other than the one the restart resumed on counts without the command.
 // The command's own output is never read.
+// Each launch records in the run directory the digest and expiry of the token the session takes up.
+// HeldLoginExpiry reads that expiry.
+// RenewLoginAhead counts a token other than that one, valid past the time it is given, as renewed without the command.
+// Otherwise it runs the same command, only outside every tent, and judges the credentials file it leaves the same way.
+// RenewDueLogins runs that command, outside every tent, on one account per call.
+// It picks the hub's account whose access token expires first before the time it is given.
+// An account whose renewal keeps failing is left alone for a back-off that doubles up to an hour.
+// Every renewal of one config directory holds that directory's lock and reads the credentials file again under it.
+// Two renewals so never spend one refresh token.
+// It leaves alone a login whose refreshTokenExpiresAt has passed, which only the operator's new login renews.
+// A tented session's waiting process inside a tent then finds the renewed token and resumes on it.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
 // AccountOverview gives a view outside the engine each of the hub's registered accounts by letters and number.
 // Those are every registered account, except while the hub sets `claude.account_letters`.
 // They are then only the accounts its letters map to.
 // Each shows its block, and each window's use, reset, reading time, staleness, absence and forecast.
+// Each also shows when its login runs out, read from `claudeAiOauth.refreshTokenExpiresAt` in its credentials file,
+// and the `lym claude login` step that logs it in again; ShowAccounts names the same.
+// A credentials file that does not read or lacks the field shows that end as not known, never as passed.
 // It also gives the account a fresh `auto` session would take, with the reason.
 // It warns of no registration and of a retired key.
 // It also warns of a `claude.account_letters` list that maps to no registered account.

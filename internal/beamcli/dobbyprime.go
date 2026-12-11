@@ -1,6 +1,6 @@
-// dobbyprime.go fills seams the hub wiring gives the prime's dobby alone:
-// its Tick, the upkeep checks' gate call and the build cache trim, which read the hub's gate config,
-// and the watch of the hub's tenter policy.
+// dobbyprime.go fills seams the hub wiring gives the prime's dobby alone.
+// They are its Tick, and the upkeep checks' gate call and the build cache trim, which read the hub's gate config.
+// They are also the watch of the hub's tenter policy and the keep of the hub's account logins.
 
 package beamcli
 
@@ -17,13 +17,47 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hibernateengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
+
+// hubLogins returns the keep of the logins of prime's hub, through the engine registry's account keeper.
+// It reads the accounts at each keep.
+// It renews logins only while the tenting switch is on, since a session outside tenter stores the logins it renews.
+// With no engine keeping accounts it keeps nothing, and with one that keeps no logins it renews nothing.
+func hubLogins(prime *lymcwd.Location) dobbyengine.LoginDeps {
+	dirs := fabricengine.ConfigDirs(prime)
+	if _, kept := shuttleengines.AccountKeeper(dirs, hubgeom.EngineWorktree(prime)); !kept {
+		return dobbyengine.LoginDeps{}
+	}
+	return dobbyengine.LoginDeps{
+		Accounts: func() ([]shuttleengine.AccountUsage, error) {
+			overview, _, err := hubgeom.ReadAccountOverview(prime)
+			return overview.Accounts, err
+		},
+		Renew: func(due time.Time) error {
+			cfg, err := shuttleengine.LoadConfig(dirs, shuttleengine.ConfigSpec().Name)
+			if err != nil {
+				return shuttleengine.TentingUnreadable(err)
+			}
+			if !cfg.Tenting {
+				return nil
+			}
+			keeper, _ := shuttleengines.AccountKeeper(dirs, hubgeom.EngineWorktree(prime))
+			renewer, renews := keeper.(shuttleengine.LoginKeeper)
+			if !renews {
+				return nil
+			}
+			return renewer.RenewDueLogins(due)
+		},
+	}
+}
 
 // hubTenterPolicy returns the watch of the tenter policy in the Bolt checkout of prime's hub.
 // It reads the tenting switch at each read and watches nothing while the switch is off.

@@ -316,6 +316,9 @@
 // It alone also trims the build cache of the scoper the hub's gate config names.
 // It alone watches the hub's tenter policy while the tenting switch is on.
 // Once the policy's content changed, it tells the orch the operator's approval.
+// It alone keeps the hub's account logins through the account keeper:
+// it renews one login a minute, the one that runs out first, while the tenting switch is on.
+// It also tells the orch of an account near its re-login.
 // Its `Tick` alone also starts a read of where the hub's terminal windows stand, at most every few minutes.
 // The read records a window moved by hand into a tile of another desktop as homed there.
 // Inside a closed area its relay starts and its presence reads go through the area's supervisor.

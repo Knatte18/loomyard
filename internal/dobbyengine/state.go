@@ -82,6 +82,8 @@ type State struct {
 	CacheTrim CacheTrimState `json:"cache_trim,omitzero"`
 	// TenterPolicy is the prime's dobby's memory of the hub's tenter policy it last saw.
 	TenterPolicy TenterPolicyState `json:"tenter_policy,omitzero"`
+	// Logins is the prime's dobby's memory of the login notices it posted.
+	Logins LoginsState `json:"logins,omitzero"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

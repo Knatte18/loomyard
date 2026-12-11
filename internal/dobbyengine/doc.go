@@ -621,6 +621,21 @@
 //     the line names the operator's approval.
 //     Without it the next launch or restart stops, unless this machine already approved that content.
 //
+// The login keep:
+//
+//   - Only the dobby wired with Deps.Logins.Accounts, the prime's, runs it, right after the tenter policy watch,
+//     at most once a minute.
+//   - Deps.Logins.Renew renews, from the dobby outside every tent, the login whose access token expires first.
+//     It renews one account per keep, and only one whose token expires within fifteen minutes.
+//     It renews nothing while sessions start outside tenter, and backs off an account whose renewal keeps failing.
+//     A waiting run inside a tent cannot renew its session's login, and resumes the session on the token the keep stored.
+//   - An account whose login runs out within two days, or ran out, posts one line to the orch through Deps.Notice,
+//     naming the step that logs it in again.
+//     State.Logins keeps the login end each notice named, so a restarted dobby posts no account twice;
+//     a new login moves the end, and the account is noticed anew once it nears that one.
+//     An account whose login end is not known posts nothing and keeps the notice it got.
+//     A failed post records nothing, so the next keep posts again.
+//
 // The description rewrite:
 //
 //   - A beam's dobby whose Deps.BeamDescribe.Record is set records each landing into its own beam as one to describe.

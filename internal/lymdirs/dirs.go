@@ -191,7 +191,7 @@ const ReedLaunchDirName = "reed-launch"
 // ClaudeRegistryDirName is the machine-wide Claude account directory under the per-user lym state directory.
 // It is a sibling of the hub directory.
 // It holds the registry of Claude account numbers, the usage records, the session ledger and the sample logs.
-// It also holds the cached status lines.
+// It also holds the cached status lines and the login renewals' records.
 // It holds their locks too.
 const ClaudeRegistryDirName = "claude-accounts"
 
@@ -209,6 +209,13 @@ const ClaudeSamplesDirName = "samples"
 // ClaudeStatusLineDirName is the directory that holds one cached status line per launch, named by the launch's id.
 // It sits under the machine-wide Claude account directory.
 const ClaudeStatusLineDirName = "statusline"
+
+// ClaudeLoginRenewalDirName is the directory that holds the login renewals' records, two per account config directory.
+// One is the lock every renewal of that directory's login holds while it runs Claude Code.
+// Two renewals so never spend one refresh token.
+// The other is the back-off of an account whose renewal keeps failing.
+// It sits under the machine-wide Claude account directory, which no tented session writes.
+const ClaudeLoginRenewalDirName = "login-renewal"
 
 // HostWaitDirName is the machine-wide directory of host waits under the per-user lym state directory.
 // It holds one wait record per remote host, which a network failure against the host starts.

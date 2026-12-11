@@ -29,6 +29,8 @@ const (
 	relaunchTenting
 	// relaunchLogin resumes the run's session, with the login restart line as its first turn.
 	relaunchLogin
+	// relaunchLoginAhead resumes the run's session, with the line of a restart ahead of its login's expiry as its first turn.
+	relaunchLoginAhead
 )
 
 // errRelaunchDeclined marks a relaunch that never began, so the caller handles the usage limit as it would without one.
@@ -337,7 +339,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 	spec := run.spec
 	switch launch {
-	case relaunchContinue, relaunchTenting, relaunchLogin:
+	case relaunchContinue, relaunchTenting, relaunchLogin, relaunchLoginAhead:
 		if run.state.SessionID == "" {
 			return Spec{}, false, errors.New("the run records no session to resume")
 		}
@@ -348,6 +350,8 @@ func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 			spec.Prompt = tentingRestartLine()
 		case relaunchLogin:
 			spec.Prompt = loginRestartLine
+		case relaunchLoginAhead:
+			spec.Prompt = loginAheadLine
 		default:
 			spec.Prompt = accountSwitchContinueLine
 		}
