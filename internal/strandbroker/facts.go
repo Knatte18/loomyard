@@ -49,6 +49,8 @@ type BrokeredRun struct {
 	Starter     string     `json:"starter,omitempty"`
 	RunnerLive  bool       `json:"runnerLive"`
 	Result      *RunResult `json:"result,omitempty"`
+	// Strand is the strand an ungated run started, zero until its startup passed.
+	Strand RunStrand `json:"strand"`
 }
 
 // Facts is everything the rules read besides the request and the caller.

@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
@@ -73,7 +74,7 @@ It exits 0 once the result is written, and 1 when the result itself cannot be wr
 			if err != nil {
 				result = failedRun("%v", err)
 			} else {
-				result = c.runBrokered(cmd.Context(), request, prompt)
+				result = c.runBrokered(cmd.Context(), dir, request, prompt)
 			}
 			if err := strandbroker.WriteRunResult(dir, result); err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))
@@ -86,10 +87,11 @@ It exits 0 once the result is written, and 1 when the result itself cannot be wr
 }
 
 // runBrokered runs the request's kind whole for its target worktree and answers how the run ended.
+// dir is the broker run directory, where an ungated start records its strand.
 // A failure of any step is the failed result and never an error, since the caller records the result either way.
 // It refuses, before the kind runs, when no tenter is found.
 // So no ungated start, account relaunch or replay launches a session outside tenter.
-func (c *loomCLI) runBrokered(ctx context.Context, request strandbroker.RunRequest, prompt string) strandbroker.RunResult {
+func (c *loomCLI) runBrokered(ctx context.Context, dir string, request strandbroker.RunRequest, prompt string) strandbroker.RunResult {
 	location, err := lymcwd.NamedWorktree(request.Hub, request.Worktree)
 	if err == nil {
 		// NamedWorktree builds the location without reading the worktree, so a worktree that is gone shows only here.
@@ -125,7 +127,7 @@ func (c *loomCLI) runBrokered(ctx context.Context, request strandbroker.RunReque
 	case request.Relaunch != "":
 		return failedRun("the relaunch kind %q is not one the runner knows; way forward: relaunch again with replay, account or loom-resume", request.Relaunch)
 	}
-	return c.runBrokeredUngatedStart(location, request, prompt)
+	return c.runBrokeredUngatedStart(location, dir, request, prompt)
 }
 
 // runBrokeredWebster runs webster's run of the target worktree and commits its records, as `lym webster run` does.
@@ -153,18 +155,12 @@ func websterRunResult(result websterengine.RunResult, answer []byte) strandbroke
 	switch {
 	case result.Gate == nil:
 	case result.Gate.Passed:
-		recorded.GateVerdict = gateVerdictPass
+		recorded.GateVerdict = strandbroker.GateVerdictPass
 	default:
-		recorded.GateVerdict = gateVerdictFail
+		recorded.GateVerdict = strandbroker.GateVerdictFail
 	}
 	return recorded
 }
-
-// The gate verdicts a brokered run's result records.
-const (
-	gateVerdictPass = "pass"
-	gateVerdictFail = "fail"
-)
 
 // armFor arms the CLI for the target worktree's self run with verb, as the pre-run arms the invoked verb.
 // An arm that fails is the failed result, which carries the arm's refusal.
@@ -385,7 +381,9 @@ func (c *loomCLI) runBrokeredAccount(location *lymcwd.Location, guid string) str
 }
 
 // runBrokeredUngatedStart starts the request's typed spec in the target worktree, or joins the live run that matches it.
-func (c *loomCLI) runBrokeredUngatedStart(location *lymcwd.Location, request strandbroker.RunRequest, prompt string) strandbroker.RunResult {
+// Once it holds the run it records the run's strand in the broker run directory dir,
+// so a list names the strand before the run ends.
+func (c *loomCLI) runBrokeredUngatedStart(location *lymcwd.Location, dir string, request strandbroker.RunRequest, prompt string) strandbroker.RunResult {
 	if request.Spec == nil {
 		return failedRun("the request names neither a gated kind, a relaunch nor a spec; way forward: start the run again with a spec or a kind")
 	}
@@ -393,10 +391,19 @@ func (c *loomCLI) runBrokeredUngatedStart(location *lymcwd.Location, request str
 		return refused
 	}
 	spec := shuttleSpecOf(*request.Spec, prompt, c.parentName)
-	result, attached, err := c.runner.Attach(spec)
+	handle, attached, err := c.runner.ProbeGated(spec, nil)
 	if err == nil && !attached {
-		result, err = c.runner.Run(spec)
+		handle, err = c.runner.StartGated(spec, nil)
 	}
+	if err != nil {
+		return failedRun("%v", err)
+	}
+	strand := strandbroker.RunStrand{GUID: handle.StrandGUID(), Name: handle.StrandName(), RunDir: handle.RunDir()}
+	if err := strandbroker.WriteRunStrand(dir, strand); err != nil {
+		// The run still ends and records its result; only the list loses the strand's name before then.
+		logger.Warn("loom: the brokered run's strand could not be recorded", "runDir", dir, "error", err)
+	}
+	result, err := handle.Wait()
 	if err != nil {
 		failure := failedRun("%v", err)
 		failure.ShuttleRunDir = result.RunDir

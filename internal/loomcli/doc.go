@@ -284,6 +284,7 @@
 // It holds one brokered strand start or relaunch.
 // It reads the request and prompt in the run directory and refuses, as a failed result, when no tenter is found.
 // It then runs the request's kind whole, as the same code runs in a fresh process, and always records the result there.
+// An ungated start also records the strand it holds in that directory as soon as the run has one, so a list names it.
 // It exits 0 once the result is written, and 1 when the result itself cannot be written.
 //
 // A step at a row waiting on the operator reads as active to the step watchdog and as a live wait to dobby.

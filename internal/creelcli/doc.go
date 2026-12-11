@@ -9,6 +9,8 @@
 // The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
 // A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
 // A Go caller with no request to send starts the daemon through `StartHubDaemon`.
+// A tented verb reaches the strand broker through the dial `BrokerDial` returns.
+// The dial's client claims nothing and starts no daemon.
 // Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //
 // `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.

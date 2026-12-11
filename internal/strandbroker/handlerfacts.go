@@ -149,9 +149,10 @@ func rootOfAnchor(anchor string, worktrees []Worktree) string {
 	return anchor
 }
 
-// brokeredRuns reads every run of this hub under the broker run directory, with its result and whether its runner lives.
+// brokeredRuns reads every run of this hub under the broker run directory.
+// Each comes with its result, its strand and whether its runner lives.
 // A directory written for another hub's daemon is left out.
-// So is one with no readable request, no readable result or no listable runner records.
+// So is one with no readable request, result or strand record, or no listable runner records.
 func (h *Handler) brokeredRuns() ([]BrokeredRun, error) {
 	root, err := RunDir("")
 	if err != nil {
@@ -187,6 +188,11 @@ func (h *Handler) brokeredRuns() ([]BrokeredRun, error) {
 		}
 		if found {
 			run.Result = &result
+		}
+		run.Strand, _, err = ReadRunStrand(dir)
+		if err != nil {
+			logger.Warn("strand broker: a run's strand could not be read, so the run is left out", "run", entry.Name(), "error", err)
+			continue
 		}
 		run.RunnerLive, err = h.runnerLive(request.Owner, dir)
 		if err != nil {

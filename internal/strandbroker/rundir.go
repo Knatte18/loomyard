@@ -1,4 +1,5 @@
-// rundir.go owns the broker run directory and its three files: the runner's request, the prompt and the recorded result.
+// rundir.go owns the broker run directory and its files.
+// The files are the runner's request, the prompt, the recorded strand and the recorded result.
 
 package strandbroker
 
@@ -20,7 +21,14 @@ const (
 	requestFileName = "request.json"
 	promptFileName  = "prompt.txt"
 	resultFileName  = "result.json"
+	strandFileName  = "strand.json"
 	lockSuffix      = ".lock"
+)
+
+// The gate verdicts a brokered run's result records in RunResult.GateVerdict.
+const (
+	GateVerdictPass = "pass"
+	GateVerdictFail = "fail"
 )
 
 // RunRequest is the request file of one brokered run, which the runner reads.
@@ -55,6 +63,15 @@ type RunResult struct {
 	ShuttleRunDir string `json:"shuttleRunDir,omitempty"`
 	// Error is the failure that ended the run, with its way forward.
 	Error string `json:"error,omitempty"`
+}
+
+// RunStrand is the strand an ungated brokered run started.
+type RunStrand struct {
+	GUID string `json:"guid"`
+	// Name is the strand's full name.
+	Name string `json:"name"`
+	// RunDir is the strand's shuttle run directory.
+	RunDir string `json:"runDir"`
 }
 
 // RunDir returns the directory of the brokered run id, under the per-user state directory.
@@ -92,6 +109,23 @@ func ReadRunRequest(dir string) (RunRequest, string, error) {
 		return RunRequest{}, "", fmt.Errorf("read the run prompt in %s: %w", dir, err)
 	}
 	return request, string(prompt), nil
+}
+
+// WriteRunStrand records the strand the run under dir started.
+func WriteRunStrand(dir string, strand RunStrand) error {
+	if err := state.WriteJSON(filepath.Join(dir, strandFileName), filepath.Join(dir, strandFileName+lockSuffix), strand); err != nil {
+		return fmt.Errorf("write the run strand in %s: %w", dir, err)
+	}
+	return nil
+}
+
+// ReadRunStrand reads the strand the run under dir started, and reports whether one is recorded.
+func ReadRunStrand(dir string) (RunStrand, bool, error) {
+	strand, found, err := state.ReadJSON[RunStrand](filepath.Join(dir, strandFileName), filepath.Join(dir, strandFileName+lockSuffix))
+	if err != nil {
+		return RunStrand{}, false, fmt.Errorf("read the run strand in %s: %w", dir, err)
+	}
+	return strand, found, nil
 }
 
 // WriteRunResult records the result of the run under dir.
