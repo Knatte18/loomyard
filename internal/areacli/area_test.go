@@ -89,6 +89,9 @@ func newAreaRig(t *testing.T) *areaRig {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	h := newAreaHub(t, base)
+	// A host-shell write that commits to the hub starts the board's background pusher, which outlives the verb.
+	// An area start refuses while that lym process runs outside the area.
+	h.env = append(h.env, "FABRIC_SKIP_PUSH=1")
 	writeFile(t, filepath.Join(h.home, ".gitconfig"), gitIdentity)
 	installed := filepath.Join(base, "bin", "lym")
 	copyBinary(t, h.lym, installed)
@@ -593,6 +596,7 @@ func TestArea(t *testing.T) {
 		}
 	})
 
+	booted := false
 	t.Run("StartBootsAServerInsideTheDomain", func(t *testing.T) {
 		withSecrets := *rig.areaHub
 		withSecrets.env = slices.Clone(rig.env)
@@ -630,6 +634,7 @@ func TestArea(t *testing.T) {
 		if err != nil || !answer.OK {
 			t.Fatalf("boot of the prime = %+v, %v", answer, err)
 		}
+		booted = true
 		creelSocket := rig.socketOf(t, hub)
 		for _, dir := range []string{filepath.Dir(filepath.Dir(creelSocket)), filepath.Dir(creelSocket)} {
 			if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
@@ -722,6 +727,11 @@ func TestArea(t *testing.T) {
 			}
 		}
 	})
+	// Every later step runs in the area this step starts and boots.
+	// After a start or boot that failed, each would only wait out its bound.
+	if !booted {
+		return
+	}
 
 	t.Run("APaneStartsFromTheAreasShellAndTakesTheGrantList", func(t *testing.T) {
 		primeSession := ""

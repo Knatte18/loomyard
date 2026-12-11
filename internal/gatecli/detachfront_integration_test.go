@@ -62,21 +62,20 @@ var pollEnv = []string{
 const (
 	// shortCap is the cap of a call whose run is held, so the call answers that its run goes on.
 	shortCap = "200ms"
-	// leaseCap is the cap of a call whose run a passed lease abandons.
-	leaseCap = "300ms"
 	// longCap is the cap of a call that waits for its run to end; no run of a flow outlasts it.
 	longCap = "1m"
 )
 
 // The graces of the runs a flow starts.
 const (
-	// abandonGrace is the grace of a run the test lets its lease abandon.
-	abandonGrace = "700ms"
 	// joinGrace is the grace of the call that first lets a run outlast the lease of the call that started it.
 	// It outlasts the runner's start on a loaded machine, since the run's stand-in records nothing before its release.
 	joinGrace = "3s"
 	// keptGrace is the grace of a call whose run must outlive the whole flow.
 	keptGrace = "10m"
+	// abandonGrace is the grace of the call whose lease the test passes by hand.
+	// It outlasts any start of the runner on a loaded machine.
+	abandonGrace = "1m"
 )
 
 // joinMargin is how long a joining call outlasts the lease of the call that started the run:
@@ -632,7 +631,12 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 	})
 
 	rig.step("a passed lease ends the tier, frees its slot and abandons the run, which no later call replays", func(t *testing.T) {
-		abandoned, held := rig.holdRun(leaseCap, []string{graceEnv(abandonGrace)}, "./pkg")
+		// The grace outlasts any start of the runner on a loaded machine, and the test passes the lease once the tier runs:
+		// a lease that passed first would abandon the run before its tier ever ran.
+		abandoned, held := rig.holdRun(shortCap, []string{graceEnv(abandonGrace)}, "./pkg")
+		if err := abandoned.expireLease(time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		if exit := waitExitOf(t, abandoned); exit != (detachExit{Code: 1, Abandoned: true}) {
 			t.Errorf("exit file = %+v; want code 1, abandoned", exit)
 		}

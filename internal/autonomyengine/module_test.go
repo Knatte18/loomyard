@@ -244,30 +244,28 @@ func lineOpening(t *testing.T, mail []creelengine.Message, prefix string) creele
 	return forwards[0]
 }
 
-// chaseUntilUnanswered steps the clock by each wait the chaser arms until message id is settled unanswered.
-// The chaser of a holder that has just read a message may arm its first wait after a step was taken,
+// isChaseWait reports whether d is a wait the chaser arms.
+func isChaseWait(d time.Duration) bool { return d >= time.Minute && d <= 8*time.Minute }
+
+// isSweepWait reports whether d is a wait the removed-holder sweep arms.
+func isSweepWait(d time.Duration) bool { return d > 8*time.Second && d <= 50*time.Second }
+
+// stepUntilUnanswered steps the clock by each wait keep accepts until message id is settled unanswered.
+// The loop that arms those waits may arm its next one after a step was taken,
 // so the number of steps is not fixed; stepping stops only once the event shows.
-func (w *moduleWorld) chaseUntilUnanswered(id int64) {
+func (w *moduleWorld) stepUntilUnanswered(id int64, keep func(time.Duration) bool) {
 	w.t.Helper()
 	stop := make(chan struct{})
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		w.clock.AdvanceByWaitsWhere(func(d time.Duration) bool { return d >= time.Minute && d <= 8*time.Minute }, stop)
+		w.clock.AdvanceByWaitsWhere(keep, stop)
+	}()
+	defer func() {
+		close(stop)
+		<-stopped
 	}()
 	w.awaitEvent(id, "unanswered")
-	close(stop)
-	<-stopped
-}
-
-// sweepStep advances the clock by the sweep's current wait and waits until the sweep has rearmed.
-func (w *moduleWorld) sweepStep(rearm bool) {
-	isSweepWait := func(d time.Duration) bool { return d > 8*time.Second && d <= 50*time.Second }
-	waits := w.clock.AwaitWaitsWhere(1, isSweepWait)
-	w.clock.Advance(waits[len(waits)-1])
-	if rearm {
-		w.clock.AwaitWaitsWhere(len(waits)+1, isSweepWait)
-	}
 }
 
 // isOpenQuestion reports whether question id still stands open.
@@ -401,7 +399,7 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	second := w.post("which index?", true)
 	w.tick(module)
 	secondForward := w.forwardOf("[autonomy] question p: ")
-	w.chaseUntilUnanswered(secondForward.ID)
+	w.stepUntilUnanswered(secondForward.ID, isChaseWait)
 	w.tick(module)
 	assertSettled(t, w, second)
 
@@ -410,9 +408,17 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	w.tick(module)
 	thirdForward := w.forwardOf("[autonomy] question p: ")
 	del.SetStrands(creelfake.HookStrand(askerStrand))
-	w.sweepStep(true)
-	w.sweepStep(false)
-	w.awaitEvent(thirdForward.ID, "unanswered")
+	w.stepUntilUnanswered(thirdForward.ID, isSweepWait)
+	// The chaser holds the forward too and logs the same event, so the reason tells which path settled it.
+	var reasons []string
+	for _, entry := range w.store.Log(creelengine.LogFilter{ID: thirdForward.ID}) {
+		if entry.Event == "unanswered" {
+			reasons = append(reasons, entry.Reason)
+		}
+	}
+	if want := []string{creelengine.UnansweredHolderGone}; !slices.Equal(reasons, want) {
+		t.Errorf("the unanswered reasons of forward #%d = %v; want %v", thirdForward.ID, reasons, want)
+	}
 	del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(askerStrand))
 	postedBefore := w.postedByModule()
 	chase := fmt.Sprintf("[dobby chase] p design-question: the question #%d has no answer", third)
