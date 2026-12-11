@@ -8,6 +8,9 @@ func EventsPathUnder(configDir, home string) (string, error) {
 	return eventsPath(configDir, func() (string, error) { return home, nil })
 }
 
+// GrantsFileName is the file name of tenter's policy in a config directory.
+const GrantsFileName = grantsFileName
+
 // CheckOf reads a check start's exit status and standard error.
 var CheckOf = checkOf
 

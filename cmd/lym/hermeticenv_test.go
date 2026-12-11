@@ -42,6 +42,7 @@ var allowedNonHermetic = []scankit.Entry{
 	{Key: "internal/shedadapters/circling_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},
 	{Key: "internal/shedarbiter/consume_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},
 	{Key: "internal/sheddriver/tacklerrecords_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},
+	{Key: "internal/tenting/agentpolicy_test.go", Why: "spawns go list via exec.Command to find the tenter module's directory in the module cache — a real non-git process, not a git spawn"},
 }
 
 // gitSpawnTokens are the raw substrings that mark a *_test.go file as git-spawning for the hermetic invariant.

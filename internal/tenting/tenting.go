@@ -11,6 +11,11 @@
 // It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
 // It reads the path of the events file the policy's proxy appends to.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
+//
+// Its agentpolicy directory holds lym's tenter policy for a task session.
+// An operator copies that grants file into a hub's `_tenter/`.
+// A test holds it to tenter's lym-agent test data at the tenter version go.mod requires.
+// tenter's escape tests then prove the policy lym ships.
 package tenting
 
 import (

@@ -2,7 +2,9 @@
 
 A tented program reaches the network through tenter's proxy alone.
 This page holds the network part of `_tenter/grants.yaml` for a hub whose repositories are on GitHub.
-Copy the block below into the hub's `_tenter/grants.yaml`, beside the filesystem grants you write yourself.
+Merge the block's `env` and `network` entries into the `env` and `network` sections of the shipped agent policy,
+`internal/tenting/agentpolicy/grants.yaml`, once it is copied into `_tenter/`, rather than adding them beside it as new top-level keys.
+Skip the block's `placeholders` key, since the shipped policy already declares `account_dir`.
 The block holds no filesystem grants.
 
 Every `<...>` in the block is filled by hand, since tenter takes no placeholder in an `allow` pattern or the events path:

@@ -769,6 +769,8 @@ User-facing modules each get one `lym <module>` namespace:
   The worktree its pane runs in is tenter's start root.
   In a hub every session reads the one policy in `_tenter/` in the Bolt checkout,
   which the operator edits, commits and approves with `lym tenter approve` from outside tenter, and no lym program writes;
+  lym ships the policy for a task session as `internal/tenting/agentpolicy/grants.yaml`,
+  which a test holds to tenter's lym-agent test data at the tenter version `go.mod` requires;
   this machine's paths fill the placeholders that policy declares:
   the worktree, its records worktree and the Bolt checkout, their git directories, the lym binary's directory,
   and lym's temp root with creel's socket root and the worktree's session directory under it, which the session takes as `TMPDIR`.
