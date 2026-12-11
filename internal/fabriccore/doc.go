@@ -233,6 +233,10 @@
 //
 // So are the rules of the board branch's squashed history.
 // They date each commit of its first-parent chain by its effective day, and read the trailer of a folded commit.
+// The fold rule plans which old days of the chain fold, and into which commits, and writes the chain that fold gives.
+// A check compares a rebuilt chain with the chain it was built from, before anything is pushed.
+// The squash verb's rule orders the owed push, the pull, the import, the leased push and the closing pull.
+// Its verdict says whether the attempt squashed, had nothing to fold, was refused or failed.
 // The realign verdict judges a board branch whose origin tip does not descend from the tip it last held.
 // It moves the branch onto origin's tip, replays its own commits from that tip, or keeps the ordinary replay.
 //
