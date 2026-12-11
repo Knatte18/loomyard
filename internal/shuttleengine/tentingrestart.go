@@ -59,7 +59,7 @@ func (r *Runner) TentingChanged(guid string) (bool, error) {
 	if r.toldErr != nil {
 		return false, r.toldErr
 	}
-	state, _, err := FindRun(r.cfg, r.anchorPath, guid)
+	state, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
 	if err != nil {
 		return false, fmt.Errorf("shuttle: %q is not a shuttle strand: %w", guid, err)
 	}
@@ -72,7 +72,11 @@ func (r *Runner) TentingChanged(guid string) (bool, error) {
 		return false, nil
 	}
 	if want {
-		if _, _, err := r.checkSessionStart(tenterPath, Launch{GuardedPaths: state.GuardedPaths}); err != nil {
+		engine, _, err := r.engineFor(state)
+		if err != nil {
+			return false, fmt.Errorf("shuttle: resolve the engine of strand %q for its tenter check: %w", guid, err)
+		}
+		if _, _, err := r.checkSessionStart(tenterPath, Launch{GuardedPaths: state.GuardedPaths}, engine, runDir); err != nil {
 			return false, err
 		}
 	}
@@ -158,7 +162,7 @@ func (run *Run) tenterAcceptsRestart(tenterPath string) bool {
 	run.recordMu.Lock()
 	guarded := run.state.GuardedPaths
 	run.recordMu.Unlock()
-	_, _, err := run.runner.checkSessionStart(tenterPath, Launch{GuardedPaths: guarded})
+	_, _, err := run.runner.checkSessionStart(tenterPath, Launch{GuardedPaths: guarded}, run.engine, run.runDir)
 	if err == nil {
 		watch.refusals.Recover("shuttle: tenter accepts the restart of the session again", "strandGUID", run.state.StrandGUID)
 		watch.refusalNoticed = false

@@ -164,7 +164,7 @@ func (c *Claude) resolveLaunchAccount(launch launchRequest) (accountEnv, launche
 		launch.session = activeLaunch{}
 	}
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
-		account, picked, err := c.unboundAccount(launch.session)
+		account, picked, err := c.unboundAccount(launch.session, true)
 		if err != nil {
 			return accountEnv{}, launchedAccount{}, "", err
 		}
@@ -231,13 +231,18 @@ func (c *Claude) recordedAccountLaunch(dir string) (accountEnv, launchedAccount,
 // unboundAccount returns the account a launch with no worktree row runs under, auto over every registered account.
 // It also returns the record of that pick for session, without writing it.
 // The pick judges the machine-wide usage records, sample logs and session ledger.
+// takeReadings first takes the stale usage readings of the accounts; without it the stored ones are judged.
 // With no registered account holding a login it refuses, naming the verbs that register and log in one.
-func (c *Claude) unboundAccount(session activeLaunch) (numberedAccount, pickRecord, error) {
+func (c *Claude) unboundAccount(session activeLaunch, takeReadings bool) (numberedAccount, pickRecord, error) {
 	accounts, err := c.registeredAccounts()
 	if err != nil {
 		return numberedAccount{}, pickRecord{}, err
 	}
-	forecasts, pacing, err := c.judgeAccounts(accounts)
+	judge := c.judgeStoredAccounts
+	if takeReadings {
+		judge = c.judgeAccounts
+	}
+	forecasts, pacing, err := judge(accounts)
 	if err != nil {
 		return numberedAccount{}, pickRecord{}, err
 	}
@@ -250,7 +255,7 @@ func (c *Claude) unboundAccount(session activeLaunch) (numberedAccount, pickReco
 		now:        now,
 	})
 	if !ok {
-		return numberedAccount{}, pickRecord{}, fmt.Errorf("claudeengine: a launch with no worktree account runs on %s over every registered account, but no account registered on this machine holds a login; %s; way forward: register one with `lym claude account register <n>` and log in to it with %s",
+		return numberedAccount{}, pickRecord{}, fmt.Errorf("claudeengine: a launch with no worktree account runs on %s over every registered account, but no account registered on this machine holds a login; %s; way forward: register one with `"+accountRegisterAnyCommand+"` and log in to it with %s",
 			beamsetting.AccountAuto, registeredNumbersText(accounts), c.loginStep("<n>"))
 	}
 	return chosen.account, newPickRecord(order, chosen.account.number, session, now), nil
@@ -415,15 +420,15 @@ func (c *Claude) rowConfigDir() (string, error) {
 
 // launchConfigDir returns the config directory the told worktree's next launch runs under.
 // It writes no account file.
-// It first takes the stale usage readings of the hub's accounts, which writes the usage records.
+// takeReadings first takes the stale usage readings of the hub's accounts, which sends requests and writes records.
 // It decides the row the launch would settle from the account file and the account setting.
 // An engine told no worktree decides the account a launch with no row would take.
 // A launch that would refuse reads as the row as it stands, since the launch refuses itself.
 // So does a registry or a config that does not read.
-// An auto pick may differ at the launch when the usage records change in between.
-func (c *Claude) launchConfigDir() (string, error) {
+// An auto pick may differ at the launch when the usage records change in between, or the launch takes a reading anew.
+func (c *Claude) launchConfigDir(takeReadings bool) (string, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
-		account, _, err := c.unboundAccount(activeLaunch{})
+		account, _, err := c.unboundAccount(activeLaunch{}, takeReadings)
 		if err != nil {
 			return c.rowConfigDir()
 		}
@@ -437,8 +442,10 @@ func (c *Claude) launchConfigDir() (string, error) {
 	if err != nil {
 		return c.rowConfigDir()
 	}
-	candidates, _ := letters.hubCandidates(accounts)
-	c.refreshStaleReadings(candidates)
+	if takeReadings {
+		candidates, _ := letters.hubCandidates(accounts)
+		c.refreshStaleReadings(candidates)
+	}
 	file, err := readAccountFile(c.worktree.AccountDir)
 	if err != nil {
 		return "", fmt.Errorf("read the Claude account file: %w", err)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -35,7 +36,12 @@ func confinedEnv(env, hubEnv, ownEnv []string) []string {
 }
 
 // codeRunConfinement returns the tenter code in the tree at root runs inside, read through location's config layers.
+// In a hub the code runs on the account the hub's engine reads for location; outside every hub it names none.
 // Its error names the way forward, and the code must not run.
 func codeRunConfinement(location *lymcwd.Location, inHub bool, root string) (tenting.Confinement, error) {
-	return shuttleengine.CodeRunConfinement(configDirs(location, inHub), root)
+	var accounts shuttleengine.TentAccountReader
+	if inHub {
+		accounts = hubgeom.TentAccounts(location)
+	}
+	return shuttleengine.CodeRunConfinement(configDirs(location, inHub), root, location.AnchorPath(), accounts)
 }

@@ -56,7 +56,8 @@
 // `git_dir` and `records_git_dir`, the git directories of the worktree and the records worktree;
 // `git_common_dir` and `bolt_git_common_dir`; `lym_bin_dir` and `tenter_bin_dir`, both the lym binary's directory;
 // `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
-// and `tmpdir`, the worktree's session directory under it, which the session takes as `TMPDIR`.
+// `tmpdir`, the worktree's session directory under it, which the session takes as `TMPDIR`;
+// and `account_dir`, the config directory of the account the start runs on.
 // Each directory under the temp root is created when absent.
 // So are Bolt's `.lym/config/`, the gate's prebuilt binaries and the farm listener's directory.
 // A policy names those read-only, and tenter refuses a start without them.
@@ -114,6 +115,18 @@
 // While the switch is on, the whole replayed line runs inside tenter.
 // That includes the lines that end an opened session's strand; only a trailing exit of the pane's shell stays outside.
 // A shuttle config that does not load, or a check start tenter refuses, replays nothing.
+//
+// A policy may declare the `account_dir` placeholder.
+// A start inside tenter then fills it with the config directory of the account it runs on.
+// An engine's TentAccountReader reads that account.
+// A launch runs on the account its own launch record names.
+// A revival runs on the account of the shuttle run its strand's guid finds.
+// A code run runs on the account of the run of the strand that its session's name finds in reed's state.
+// With no run, a revival or code run of an opened session runs on the account that session launched on.
+// An open records its strand's guid beside the session's launch files, which is how it is found.
+// A strand or code run shuttle neither ran nor opened runs on the account a fresh launch takes now.
+// A start that needs the account and names none, or names one the machine does not register, refuses.
+// The program inside tenter gets the variables the engine gives every start there, and the account's own.
 //
 // CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
 // That code is an LLM's even when a program outside every tent starts it.

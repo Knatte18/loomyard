@@ -270,7 +270,7 @@ func bootSession(worktree string) error {
 	}
 	engine := reedengine.New(cfg, geom, shuttleengines.EnvScrub())
 	dirs := fabricengine.ConfigDirs(location)
-	engine.SetRevival(shuttleengine.RevivalWrap(dirs, geom.WorktreeRoot, geom.AnchorPath, orchengine.RevivalFilter(dirs)))
+	engine.SetRevival(shuttleengine.RevivalWrap(dirs, geom.WorktreeRoot, geom.AnchorPath, orchengine.RevivalFilter(dirs), hubgeom.TentAccounts(location)))
 	if _, err := engine.EnsureSession(); err != nil {
 		return err
 	}

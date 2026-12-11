@@ -71,7 +71,7 @@ func (c *Claude) resumeConfigDir(runDir string) (string, error) {
 		}
 		return fresh.ConfigDir, nil
 	}
-	dir, err := c.launchConfigDir()
+	dir, err := c.launchConfigDir(true)
 	if err != nil {
 		return "", fmt.Errorf("claudeengine: resolve the account the resumed session runs under: %w", err)
 	}

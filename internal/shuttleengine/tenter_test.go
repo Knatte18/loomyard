@@ -253,6 +253,11 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		if !strings.HasPrefix(got.Cmd, wrappedCmd+"; ") || !strings.HasPrefix(got.ResumeCmd, wrappedResumeCmd+"; ") {
 			t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want them to open with %q and %q and end the strand after", got.Cmd, got.ResumeCmd, wrappedCmd, wrappedResumeCmd)
 		}
+		accounts := scriptedTentAccounts{launched: map[string]TentAccount{"": {Dir: "/h/opened"}}, next: TentAccount{Dir: "/h/next"}}
+		account, err := revivalTentAccount(accounts, runDirRoot(fx.Runner.cfg, fx.Anchor), fx.Anchor, "guid-1")()
+		if err != nil || account.Dir != "/h/opened" {
+			t.Errorf("revival account of the opened strand = %q, %v; want the one its session launched on", account.Dir, err)
+		}
 	})
 }
 
@@ -291,7 +296,7 @@ func TestCodeRunConfinement(t *testing.T) {
 				},
 			}
 
-			got, err := codeRunConfinement(Config{Tenting: tt.on, BoltDir: bolt, RecordsDir: records}, worktree, seams)
+			got, err := codeRunConfinement(Config{Tenting: tt.on, BoltDir: bolt, RecordsDir: records}, worktree, nil, nil, seams)
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got.Tenter != "" {
@@ -397,7 +402,7 @@ func TestRevivalLine(t *testing.T) {
 			if tt.inHub {
 				cfg.BoltDir, cfg.RecordsDir = bolt, records
 			}
-			got, err := revivalLine(shell.Posix(), cfg, paneDir, paneDir, tt.line, tt.filter, seams)
+			got, err := revivalLine(shell.Posix(), cfg, paneDir, paneDir, tt.line, tt.filter, nil, nil, seams)
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got != "" {
@@ -418,15 +423,314 @@ func TestRevivalLine(t *testing.T) {
 	}
 }
 
+// TestTentAccount pins the account a start inside tenter runs on, for a session's launch, a revival and a code run.
+// Under a policy that declares account_dir its config directory fills the placeholder,
+// and the program gets the account's variables and the engine's own inside tenter.
+func TestTentAccount(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("tenter runs on Linux alone, and the pane lines here are the POSIX dialect's")
+	}
+	const (
+		tenter   = "/opt/bin/lym"
+		declares = "placeholders:\n  account_dir: {kind: dir}\n"
+		session  = "session"
+		revival  = "revival"
+		codeRun  = "code run"
+	)
+	numbered := TentAccount{Dir: "/h/.claude-account2", Env: map[string]string{"ACCOUNT_HOME": "/h/.claude-account2"}}
+	onDefault := TentAccount{Dir: "/h/.claude", Env: map[string]string{"ACCOUNT_HOME": ""}}
+	notRegistered := errors.New("account 5 is not registered on this machine; way forward: register it with `lym claude account register 5`")
+	inner := map[string]string{session: "launch-cmd", revival: "claude --resume s1", codeRun: "go test ./x"}
+	tests := []struct {
+		name string
+		// start is the start under test: session, revival or code run.
+		start  string
+		grants string
+		off    bool
+		// accounts is the engine's account reader; nil gives the engine none.
+		accounts *scriptedTentAccounts
+		// runs are the run records under the run directory root, by directory name.
+		runs map[string]RunState
+		// damaged names a run directory whose record does not parse.
+		damaged string
+		// opened are the records of opened sessions, by session token.
+		opened map[string]openRecord
+		// strands are the live strands in reed's state under the anchor; nil writes no state.
+		strands []reedengine.Strand
+		// damagedReed writes a reed state that does not parse.
+		damagedReed bool
+		// strand is the guid a revival names, or the name of the session a code run starts from.
+		strand string
+		// wantSet is the value of account_dir; empty wants no --set.
+		wantSet string
+		// wantEnv is the words that set the program's environment inside tenter; empty wants the line itself.
+		wantEnv string
+		// wantErr lists the texts a refusal names; empty means the start goes on.
+		wantErr []string
+	}{
+		{
+			name: "ASessionOnANumberedAccountPassesItsDirectory", start: session, grants: declares,
+			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"": numbered}},
+			wantSet:  numbered.Dir, wantEnv: `'env' 'LYM_TENTED=1' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+		},
+		{
+			name: "ASessionOnTheDefaultAccountPassesItsDirectoryAndRemovesItsVariable", start: session, grants: declares,
+			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"": onDefault}},
+			wantSet:  onDefault.Dir, wantEnv: `'env' '-u' 'ACCOUNT_HOME' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
+		},
+		{
+			name: "AnUntentedSessionKeepsItsLine", start: session, grants: declares, off: true,
+			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"": numbered}},
+		},
+		{
+			name: "APolicyThatDeclaresNoAccountGetsNoSetAndResolvesNoAccount", start: session, grants: "grants: {}\n",
+			accounts: &scriptedTentAccounts{launchedErr: notRegistered},
+			wantEnv:  `'env' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
+		},
+		{name: "AnEngineThatKeepsNoAccountsRefusesNamingThePlaceholder", start: session, grants: declares, wantErr: []string{"account_dir", "way forward"}},
+		{
+			name: "AnAccountTheEngineRefusesStartsNothing", start: session, grants: declares,
+			accounts: &scriptedTentAccounts{launchedErr: notRegistered}, wantErr: []string{"lym claude account register 5"},
+		},
+		{
+			// A dead strand of the same name left a newer record at running.
+			name: "ACodeRunFromASessionRunsOnTheAccountOfItsLiveStrandsRunNotANewerStaleOne", start: codeRun, grants: declares,
+			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"run-a": onDefault, "run-b": numbered}, next: onDefault},
+			runs: map[string]RunState{
+				"run-a": {StrandGUID: "g-dead", StrandName: "ly:writer", Outcome: runOutcomeRunning, CreatedAt: "2026-01-02T00:00:00Z"},
+				"run-b": {StrandGUID: "g1", StrandName: "ly:writer", Outcome: runOutcomeRunning, CreatedAt: "2026-01-01T00:00:00Z"},
+			},
+			strands: []reedengine.Strand{{GUID: "g1", Name: "ly:writer"}},
+			strand:  "ly:writer",
+			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+		},
+		{
+			name: "ACodeRunWhoseStrandsCannotBeReadRefuses", start: codeRun, grants: declares,
+			accounts: &scriptedTentAccounts{next: onDefault}, damagedReed: true, strand: "ly:writer",
+			wantErr: []string{"reed state file", "lym reed down"},
+		},
+		{
+			name: "ACodeRunOutsideEverySessionOnTheDefaultAccountRemovesItsVariable", start: codeRun, grants: declares,
+			accounts: &scriptedTentAccounts{next: onDefault},
+			wantSet:  onDefault.Dir, wantEnv: `'env' '-u' 'ACCOUNT_HOME' 'ENGINE_QUIET=1'`,
+		},
+		{
+			name: "ARevivalRunsOnTheAccountOfTheRunItsStrandsGUIDFinds", start: revival, grants: declares,
+			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"run-a": numbered}, next: onDefault},
+			runs:     map[string]RunState{"run-a": {StrandGUID: "g1"}}, strand: "g1",
+			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+		},
+		{
+			name: "ARevivalOfAStrandNoRunStartedRunsOnTheAccountALaunchTakesNow", start: revival, grants: declares,
+			accounts: &scriptedTentAccounts{next: numbered}, runs: map[string]RunState{"run-a": {StrandGUID: "g1"}}, strand: "g2",
+			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+		},
+		{
+			name: "ARevivalWhoseLookupMeetsAnUnreadableRunRecordRefuses", start: revival, grants: declares,
+			accounts: &scriptedTentAccounts{next: numbered}, damaged: "run-b", strand: "g2", wantErr: []string{"could not be read"},
+		},
+		{
+			name: "ARevivalOfARunThatNamesNoAccountRefuses", start: revival, grants: declares,
+			accounts: &scriptedTentAccounts{next: numbered}, runs: map[string]RunState{"run-a": {StrandGUID: "g1"}}, strand: "g1",
+			wantErr: []string{"names no account"},
+		},
+		{
+			name: "ARevivalOfAnOpenedSessionRunsOnTheAccountItOpenedOn", start: revival, grants: declares,
+			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"tok": numbered}, next: onDefault},
+			opened:   map[string]openRecord{"tok": {StrandGUID: "g2"}}, strand: "g2",
+			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+		},
+		{
+			name: "ARevivalOfAnOpenedSessionThatRecordedNoAccountRunsOnTheAccountALaunchTakesNow", start: revival, grants: declares,
+			accounts: &scriptedTentAccounts{next: numbered},
+			opened:   map[string]openRecord{"tok": {StrandGUID: "g2"}}, strand: "g2",
+			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+		},
+		{
+			// Dead strands of the same name left a session record and a run record at running.
+			name: "ACodeRunFromAnOpenedSessionRunsOnTheAccountItsLiveStrandOpenedOn", start: codeRun, grants: declares,
+			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"run-a": onDefault, "tok-a": onDefault, "tok-b": numbered}, next: onDefault},
+			runs: map[string]RunState{
+				"run-a": {StrandGUID: "g-old", StrandName: "ly:explore", Outcome: runOutcomeRunning, CreatedAt: "2026-01-02T00:00:00Z"},
+			},
+			opened:  map[string]openRecord{"tok-a": {StrandGUID: "g-dead"}, "tok-b": {StrandGUID: "g2"}},
+			strands: []reedengine.Strand{{GUID: "g2", Name: "ly:explore"}},
+			strand:  "ly:explore",
+			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			bolt := boltWithPolicy(t, tt.grants)
+			cfg := Config{Tenting: !tt.off, BoltDir: bolt, RecordsDir: t.TempDir()}
+			root := t.TempDir()
+			for name, rs := range tt.runs {
+				runDir := filepath.Join(root, name)
+				if err := os.Mkdir(runDir, 0o755); err != nil {
+					t.Fatalf("create %s: %v", runDir, err)
+				}
+				if err := saveRunState(runDir, rs); err != nil {
+					t.Fatalf("save the run record in %s: %v", runDir, err)
+				}
+			}
+			if tt.damaged != "" {
+				if err := os.Mkdir(filepath.Join(root, tt.damaged), 0o755); err != nil {
+					t.Fatalf("create the damaged run directory: %v", err)
+				}
+				if err := os.WriteFile(filepath.Join(root, tt.damaged, runStateFileName), []byte("{"), 0o644); err != nil {
+					t.Fatalf("write the damaged run record: %v", err)
+				}
+			}
+			anchor := t.TempDir()
+			for token, record := range tt.opened {
+				if err := saveOpenRecord(openSessionDir(anchor, token), record); err != nil {
+					t.Fatalf("save the record of the opened session %s: %v", token, err)
+				}
+			}
+			dotLym := filepath.Join(anchor, lymdirs.DotLymDirName)
+			if tt.strands != nil {
+				if err := reedengine.SaveState(dotLym, &reedengine.ReedState{Strands: tt.strands}); err != nil {
+					t.Fatalf("save the reed state: %v", err)
+				}
+			}
+			if tt.damagedReed {
+				if err := os.MkdirAll(dotLym, 0o755); err != nil {
+					t.Fatalf("create %s: %v", dotLym, err)
+				}
+				if err := os.WriteFile(filepath.Join(dotLym, "reed.json"), []byte("{"), 0o644); err != nil {
+					t.Fatalf("write the damaged reed state: %v", err)
+				}
+			}
+			var reader TentAccountReader
+			if tt.accounts != nil {
+				reader = *tt.accounts
+			}
+			seams := tenterSeams{
+				find:  func() string { return tenter },
+				check: func(tenting.Confinement, string, []string) (tenting.Check, error) { return tenting.Check{}, nil },
+			}
+
+			var got string
+			var err error
+			switch tt.start {
+			case session:
+				got, err = startTentSession(t, cfg, tenter, tt.accounts)
+			case revival:
+				got, err = revivalLine(shell.Posix(), cfg, root, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
+			case codeRun:
+				var confinement tenting.Confinement
+				confinement, err = codeRunConfinement(cfg, root, reader, codeRunTentAccount(reader, root, anchor, tt.strand), seams)
+				got = confinement.Line(shell.Posix(), inner[codeRun])
+			}
+
+			if len(tt.wantErr) > 0 {
+				if err == nil {
+					t.Fatalf("%s start = %q; want a refusal naming %q", tt.start, got, tt.wantErr)
+				}
+				for _, want := range tt.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("%s start error = %q; want it to name %q", tt.start, err, want)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("%s start error = %v", tt.start, err)
+			}
+			want := inner[tt.start]
+			if tt.wantEnv != "" {
+				set := ""
+				if tt.wantSet != "" {
+					set = " --set 'account_dir=" + tt.wantSet + "'"
+				}
+				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " -- " + tt.wantEnv + " 'sh' -c '" + inner[tt.start] + "'"
+			}
+			if got != want {
+				t.Errorf("%s start line = %q; want %q", tt.start, got, want)
+			}
+		})
+	}
+}
+
+// startTentSession starts a session through a Runner under cfg and answers the pane line its strand runs.
+// The session's engine reads accounts through accounts, and reads none while accounts is nil.
+func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scriptedTentAccounts) (string, error) {
+	t.Helper()
+	runnerCfg := fastConfig
+	runnerCfg.Tenting, runnerCfg.BoltDir, runnerCfg.RecordsDir = cfg.Tenting, cfg.BoltDir, cfg.RecordsDir
+	reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
+	fake := &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1"}}
+	var engine Engine = fake
+	if accounts != nil {
+		engine = &tentAccountsEngine{fakeEngine: fake, scriptedTentAccounts: *accounts}
+	}
+	fx := newFixture(t, reed, engine, withConfig(runnerCfg), withTenter(tenter))
+	fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) { return tenting.Check{}, nil }
+	readyStart(reed, fake)
+	if _, err := fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}}); err != nil {
+		return "", err
+	}
+	if len(reed.AddStrandCalls) != 1 {
+		t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
+	}
+	return reed.AddStrandCalls[0].Cmd, nil
+}
+
+// tentAccountsEngine is a fakeEngine with the opt-in TentAccountReader capability.
+type tentAccountsEngine struct {
+	*fakeEngine
+	scriptedTentAccounts
+}
+
+// scriptedTentAccounts answers a TentAccountReader's calls from fixed accounts.
+// Every start of its engine inside tenter gets ENGINE_QUIET=1.
+type scriptedTentAccounts struct {
+	// launched maps a record directory's base name to the account its launch ran on; "" answers any other directory.
+	// A directory with neither names no account.
+	launched map[string]TentAccount
+	// launchedErr refuses every launched account.
+	launchedErr error
+	// next is the account a fresh launch takes.
+	next TentAccount
+}
+
+func (s scriptedTentAccounts) TentEnv() map[string]string {
+	return map[string]string{"ENGINE_QUIET": "1"}
+}
+
+func (s scriptedTentAccounts) LaunchedTentAccount(dir string) (TentAccount, bool, error) {
+	if s.launchedErr != nil {
+		return TentAccount{}, false, s.launchedErr
+	}
+	if account, found := s.launched[filepath.Base(dir)]; found {
+		return account, true, nil
+	}
+	account, found := s.launched[""]
+	return account, found, nil
+}
+
+func (s scriptedTentAccounts) NextTentAccount() (TentAccount, error) {
+	return s.next, nil
+}
+
 // boltDeclaringRecords returns a Bolt checkout whose policy declares the records placeholder alone.
 func boltDeclaringRecords(t *testing.T) string {
+	t.Helper()
+	return boltWithPolicy(t, "placeholders:\n  records: {kind: dir}\n")
+}
+
+// boltWithPolicy returns a Bolt checkout whose policy's grants file holds grants.
+func boltWithPolicy(t *testing.T, grants string) string {
 	t.Helper()
 	bolt := t.TempDir()
 	configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
 	if err := os.Mkdir(configDir, 0o755); err != nil {
 		t.Fatalf("create the config directory: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  records: {kind: dir}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte(grants), 0o644); err != nil {
 		t.Fatalf("write the grants file: %v", err)
 	}
 	return bolt

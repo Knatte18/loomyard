@@ -74,18 +74,19 @@ type Engine struct {
 	// executablePath resolves the running lym binary's path.
 	// Under go test it refuses the test binary, so a test that wants a pinned line stubs it.
 	executablePath func() (string, error)
-	// reviveRewrite rewrites a stored command line before a resume or a relaunch replays it; nil keeps the line.
-	reviveRewrite func(line string) (string, error)
+	// reviveRewrite rewrites a stored command line of a strand before a resume or a relaunch replays it; nil keeps the line.
+	reviveRewrite func(strandGUID, line string) (string, error)
 }
 
 // SetRevival installs the rewrite of each stored command line a resume or an absent-pane relaunch replays.
+// rewrite is told the guid of the strand the line revives, so it can read what that strand's own records name.
 // An error from rewrite launches nothing.
 // The state file that stores the line lies within reach of the sessions it starts.
 // A caller therefore uses rewrite to rebuild around the line what the stored line cannot be trusted to hold.
 // The rewrite also drops from the line what the current configuration no longer allows.
 // A nil rewrite replays the line as stored.
 // It runs on the line chosen for replay, the resume command or its fallback command, and never on a fresh launch.
-func (e *Engine) SetRevival(rewrite func(line string) (string, error)) {
+func (e *Engine) SetRevival(rewrite func(strandGUID, line string) (string, error)) {
 	e.reviveRewrite = rewrite
 }
 
@@ -99,7 +100,7 @@ func (e *Engine) revivalCmd(strand Strand) (string, error) {
 	if e.reviveRewrite == nil {
 		return line, nil
 	}
-	rewritten, err := e.reviveRewrite(line)
+	rewritten, err := e.reviveRewrite(strand.GUID, line)
 	if err != nil {
 		return "", fmt.Errorf("rebuild the replayed line of strand %s: %w", strand.GUID, err)
 	}

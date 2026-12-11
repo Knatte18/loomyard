@@ -143,6 +143,13 @@ func TestConfinement_Line(t *testing.T) {
 			[]string{"FEED_TOKEN=secret"},
 			`'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' FEED_TOKEN="$FEED_TOKEN" 'sh' -c 'claude'`,
 		},
+		{
+			"SetsItsOwnVariablesWithTheirValuesAndRemovesEmptyOnesFirst",
+			tenting.Confinement{Tenter: "/opt/bin/lym", Session: true, Env: map[string]string{"QUIET": "1", "HOME_DIR": ""}},
+			"claude",
+			[]string{"FEED_TOKEN=secret"},
+			`'/opt/bin/lym' tenter run -- 'env' '-u' 'HOME_DIR' 'LYM_TENTED=1' 'QUIET=1' FEED_TOKEN="$FEED_TOKEN" 'sh' -c 'claude'`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -181,6 +188,12 @@ func TestUnwrap(t *testing.T) {
 		{
 			"ReadsPastTheVariablesSetInside",
 			`'/opt/bin/lym' tenter run --set 'tmpdir=/t/s1' -- 'env' 'LYM_TENTED=1' 'TMPDIR=/t/s1' 'sh' -c 'claude'`,
+			"claude",
+			true,
+		},
+		{
+			"ReadsPastTheVariablesRemovedInside",
+			`'/opt/bin/lym' tenter run --set 'account_dir=/h/.claude' -- 'env' '-u' 'HOME_DIR' 'LYM_TENTED=1' 'QUIET=1' 'sh' -c 'claude'`,
 			"claude",
 			true,
 		},
@@ -255,6 +268,13 @@ func TestConfinement_Argv(t *testing.T) {
 			"/opt/bin/lym",
 			[]string{"tenter", "run", "--", "env", "TMPDIR=/t/s1", "/usr/bin/claude", "--continue"},
 		},
+		{
+			"SetsItsOwnVariablesUnderTheCallersEntries",
+			tenting.Confinement{Tenter: "/opt/bin/lym", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/a", "QUIET": "1"}},
+			map[string]string{"CLAUDE_CONFIG_DIR": ""},
+			"/opt/bin/lym",
+			[]string{"tenter", "run", "--", "env", "-u", "CLAUDE_CONFIG_DIR", "QUIET=1", "/usr/bin/claude", "--continue"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -300,6 +320,10 @@ func TestForAgent(t *testing.T) {
 		boltLinked bool
 		// noRecords starts an agent whose worktree has no records worktree.
 		noRecords bool
+		// account is the config directory of the account the start runs on; empty with no accountErr names no account.
+		account string
+		// accountErr is the error the account's resolution answers.
+		accountErr error
 		// wantValues maps each placeholder to its value.
 		// "bolt", "worktree", "records", "temp" and the paths under each stand for the start's paths;
 		// "temp/session" stands for the session directory, and any other value is the path itself.
@@ -334,6 +358,16 @@ func TestForAgent(t *testing.T) {
 			grants:     "placeholders:\n  lym_temp: {kind: dir}\n  creel_dir: {kind: dir}\n  tmpdir: {kind: dir}\n",
 			wantValues: map[string]string{"lym_temp": "temp", "creel_dir": "temp/creel", "tmpdir": "temp/session"},
 		},
+		{
+			name: "SetsTheAccountsConfigDir", grants: "placeholders:\n  account_dir: {kind: dir}\n", account: "/home/u/.claude-account2",
+			wantValues: map[string]string{"account_dir": "/home/u/.claude-account2"},
+		},
+		{
+			name: "AnUndeclaredAccountIsNeverResolved", grants: "placeholders:\n  worktree: {kind: dir}\n", accountErr: errors.New("account 5 is not registered"),
+			wantValues: map[string]string{"worktree": "worktree"},
+		},
+		{name: "ADeclaredAccountWithNoAccountToNameFails", grants: "placeholders:\n  account_dir: {kind: dir}\n", wantErr: true},
+		{name: "ADeclaredAccountThatDoesNotResolveFails", grants: "placeholders:\n  account_dir: {kind: dir}\n", accountErr: errors.New("account 5 is not registered"), wantErr: true},
 		{name: "ADeclaredRecordsWorktreeThatIsMissingFails", grants: "placeholders:\n  records: {kind: dir}\n", noRecords: true, wantErr: true},
 		{name: "AnUnparsableGrantsFileFails", grants: "placeholders: [\n", wantErr: true},
 	}
@@ -353,7 +387,11 @@ func TestForAgent(t *testing.T) {
 				recordsRoot = ""
 			}
 			tempRoot := t.TempDir()
-			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, tempRoot)
+			var accountDir func() (string, error)
+			if tt.account != "" || tt.accountErr != nil {
+				accountDir = func() (string, error) { return tt.account, tt.accountErr }
+			}
+			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, accountDir, tempRoot)
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("ForAgent() = %+v; want an error", got)

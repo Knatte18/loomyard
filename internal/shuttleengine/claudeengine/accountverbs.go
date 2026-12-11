@@ -118,7 +118,7 @@ func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error)
 	now := c.now()
 	chosen, _, ok := nextAutoPick(orderCandidates(forecasts, activeLaunch{}, pacing, now), now)
 	if !ok {
-		return shuttleengine.AccountPick{}, fmt.Errorf("claudeengine: %s resolves to no account, since no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with %s, or register one with `lym claude account register <n>`",
+		return shuttleengine.AccountPick{}, fmt.Errorf("claudeengine: %s resolves to no account, since no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with %s, or register one with `"+accountRegisterAnyCommand+"`",
 			beamsetting.AccountAuto, letters.hubLettersText(accounts), c.loginStep("<letter>"))
 	}
 	return shuttleengine.AccountPick{Letter: letterOf[chosen.account.number], Number: chosen.account.number}, nil
@@ -310,7 +310,7 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	}
 	if len(accounts) == 0 {
 		overview.Warnings = append(overview.Warnings, fmt.Sprintf(
-			"no account is registered on this machine, so a worktree on %s is refused; way forward: register one with `lym claude account register <n>`",
+			"no account is registered on this machine, so a worktree on %s is refused; way forward: register one with `"+accountRegisterAnyCommand+"`",
 			beamsetting.AccountAuto))
 	} else {
 		candidates, _ := letters.hubCandidates(accounts)
@@ -321,7 +321,7 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 		overview.NextReason = reason
 		if letters.listed != nil && len(overview.Accounts) == 0 {
 			overview.Warnings = append(overview.Warnings, fmt.Sprintf(
-				"no registered account is the hub's: %s; way forward: register a mapped number with `lym claude account register <n>`, or %s",
+				"no registered account is the hub's: %s; way forward: register a mapped number with `"+accountRegisterAnyCommand+"`, or %s",
 				letters.hubLettersText(accounts), mapWayForward(hub[0])))
 		}
 	}

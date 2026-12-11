@@ -7,6 +7,6 @@ package tenting
 var CheckOf = checkOf
 
 // ForAgentUnder answers ForAgent's Confinement with lym's per-user temp root at tempRoot.
-func ForAgentUnder(tenterPath, boltDir, worktreeRoot, recordsRoot, tempRoot string) (Confinement, error) {
-	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, func() (string, error) { return tempRoot, nil })
+func ForAgentUnder(tenterPath, boltDir, worktreeRoot, recordsRoot string, accountDir func() (string, error), tempRoot string) (Confinement, error) {
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, accountDir, func() (string, error) { return tempRoot, nil })
 }

@@ -193,7 +193,7 @@ func TestStrandOps_RealTmux(t *testing.T) {
 			}
 		}
 
-		e.SetRevival(func(string) (string, error) { return ": revived", nil })
+		e.SetRevival(func(string, string) (string, error) { return ": revived", nil })
 		t.Cleanup(func() { e.SetRevival(nil) })
 		result, err := e.Resume()
 		if err != nil {

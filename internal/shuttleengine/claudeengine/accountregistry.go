@@ -38,6 +38,9 @@ var sharedAccountEntries = []string{accountSettingsFileName, pluginsDirName, ins
 // accountRegisterCommand is the verb that registers an account number, with `%d` standing for the number.
 const accountRegisterCommand = "lym claude account register %d"
 
+// accountRegisterAnyCommand is the verb that registers an account number, for a refusal that names no number.
+const accountRegisterAnyCommand = "lym claude account register <n>"
+
 // userStateDir returns the per-user lym state directory.
 func (c *Claude) userStateDir() (string, error) {
 	if c.stateDir != "" {
@@ -289,6 +292,7 @@ func (c *Claude) RegisteredAccounts() ([]shuttleengine.RegisteredAccount, error)
 // OperatorLaunch implements shuttleengine.AccountKeeper.
 // It refuses a number this machine does not register, naming the verb that registers it.
 // The session exports the account's directory as CLAUDE_CONFIG_DIR.
+// The launch names that directory, and the variables the session gets inside tenter, as every start there does.
 // Its arguments open with the settings that run lym's status line as an `operator` session, ahead of args.
 // The executable is claude.binary when the engine is told a hub's directories, and `claude` on PATH otherwise.
 func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (shuttleengine.OperatorLaunch, error) {
@@ -310,7 +314,7 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}
-	env, _, err := c.accountLaunch(number)
+	env, launched, err := c.accountLaunch(number)
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}
@@ -322,5 +326,8 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}
-	return shuttleengine.OperatorLaunch{Binary: binary, Args: append(launchArgs, args...), Env: map[string]string{claudeConfigDirEnv: env.dir}}, nil
+	return shuttleengine.OperatorLaunch{
+		Binary: binary, Args: append(launchArgs, args...), Env: map[string]string{claudeConfigDirEnv: env.dir},
+		AccountDir: launched.ConfigDir, TentEnv: c.TentEnv(),
+	}, nil
 }

@@ -130,6 +130,11 @@
 // It also names `lym claude account register`, `lym claude login` and `claude.account_numbers`.
 // A number whose directory holds no login refuses the launch naming the directory, and `auto` with no candidate refuses;
 // no path falls back to `~/.claude` or to another number.
+// TentEnv, LaunchedTentAccount and NextTentAccount implement shuttleengine.TentAccountReader.
+// A start inside tenter runs with Claude Code's nonessential traffic off.
+// It runs on the account a launch record names, or the one a fresh launch takes now.
+// Asking for the latter judges the stored usage readings and takes none.
+// It refuses an account number the machine does not register.
 // CheckAccount, ReserveAccount, HeldAccount and DropAccount implement shuttleengine.AccountKeeper.
 // SwitchAccount implements shuttleengine.AccountSwitcher.
 // CheckAccount refuses a new or taken-over worktree whose setting resolves to no account this machine can run on.
@@ -159,7 +164,8 @@
 // The cap lifts once the account's five-hour reading has reset since it was taken.
 // That window then starts afresh at 0% used.
 // A window whose reading has reset reads fresh, and a window an account with readings never reported never binds.
-// Every judgment of the accounts first takes a usage reading itself of each account whose reading is stale.
+// A judgment of the accounts takes a usage reading itself of each account whose reading is stale.
+// The question of the account a start inside tenter would take takes none.
 // A reading is stale when none of its windows was read in the last ten minutes and no such reading was tried in them.
 // A running session's status line reads its account each minute, so only an account with no session goes stale.
 // The reading comes from Claude's account usage endpoint, with the access token of the account's own login.

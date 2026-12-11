@@ -224,6 +224,6 @@ func retiredAccountKeysText(held []string) string {
 		names = append(names, keyName(key))
 		command += " --unset " + key
 	}
-	return fmt.Sprintf("the retired keys %s, which read as absent; the accounts are registered with `lym claude account register <n>`; way forward: %s",
+	return fmt.Sprintf("the retired keys %s, which read as absent; the accounts are registered with `"+accountRegisterAnyCommand+"`; way forward: %s",
 		strings.Join(names, ", "), command)
 }

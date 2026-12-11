@@ -116,7 +116,8 @@
 // An entry whose Revive fails is logged and skipped.
 //
 // A resume or an absent-pane relaunch replays a strand's stored resume command, else its command.
-// The caller's revival rewrite, installed by SetRevival, rewrites that line first, and its error launches nothing.
+// The caller's revival rewrite, installed by SetRevival, rewrites that line first, told the strand's guid,
+// and its error launches nothing.
 // The stored line lies in a file the strand's own session can edit,
 // so a caller that confines its sessions rebuilds the confinement in the rewrite instead of replaying it.
 // A launch writes the composed line to a script and types a statement that sources it.

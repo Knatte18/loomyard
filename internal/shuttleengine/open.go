@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // openMarkerDirName is the directory under the anchor's ephemeral lym directory that holds the exit markers of opened sessions.
@@ -46,6 +47,56 @@ func openMarkerPath(anchorPath, token string) string {
 // It sits beside the exit marker and is named by the same token.
 func openSessionDir(anchorPath, token string) string {
 	return filepath.Join(anchorPath, lymdirs.DotLymDirName, openMarkerDirName, token)
+}
+
+// openRecordFileName is the record of an opened session's strand inside the session's directory.
+const openRecordFileName = "strand.json"
+
+// openRecord names the strand of an opened session, so a later start finds the session's directory by it.
+type openRecord struct {
+	StrandGUID string `json:"strandGuid"`
+}
+
+// saveOpenRecord writes record into sessionDir atomically, creating the directory when it is absent.
+func saveOpenRecord(sessionDir string, record openRecord) error {
+	path := filepath.Join(sessionDir, openRecordFileName)
+	return state.WriteJSON(path, path+".lock", record)
+}
+
+// findOpenSession returns the directory of the opened session under anchorPath whose record names the strand strandGUID.
+// A directory with no record is skipped.
+// It returns an error wrapping ErrNoRunRecord when no record names the strand.
+// When none does and a record could not be read, the error instead names how many, since the session may be among them.
+func findOpenSession(anchorPath, strandGUID string) (string, error) {
+	root := filepath.Join(anchorPath, lymdirs.DotLymDirName, openMarkerDirName)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", ErrNoRunRecord
+		}
+		return "", fmt.Errorf("read the opened sessions' directory: %w", err)
+	}
+	unreadable := 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		sessionDir := openSessionDir(anchorPath, entry.Name())
+		path := filepath.Join(sessionDir, openRecordFileName)
+		record, ok, err := state.ReadJSON[openRecord](path, path+".lock")
+		if err != nil {
+			unreadable++
+			continue
+		}
+		if ok && record.StrandGUID == strandGUID {
+			return sessionDir, nil
+		}
+	}
+	if unreadable > 0 {
+		return "", fmt.Errorf("shuttle: no opened session found, but %d session director%s under %s could not be read; way forward: inspect those directories, and repair or remove each damaged %s",
+			unreadable, pluralDirectorySuffix(unreadable), root, openRecordFileName)
+	}
+	return "", ErrNoRunRecord
 }
 
 // sessionExitMarkerPath returns the exit marker a run whose spec sets EndsWithSession touches when its provider ends.
@@ -108,6 +159,8 @@ func (r *Runner) RefuseCovered(wayForward string) error {
 // a resume drops it through the marker instead of relaunching it.
 // It writes no run directory, run record or output file;
 // the engine may write its launch files into the session's own directory beside the marker.
+// Once the strand is added, its guid and name are recorded in that directory;
+// a record that cannot be written is logged, and the session stays open.
 // spec.Engine names the engine; empty selects the set's default.
 // An open refuses before creating anything if the engine name is unregistered or the pause geometry is covered.
 // It also refuses an engine without SessionOpener, and a non-empty spec.Skills for an engine without SkillLoader.
@@ -145,7 +198,7 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	if err != nil {
 		return OpenResult{}, err
 	}
-	launch, err = r.launchWithTenter(spec.Role, launch)
+	launch, err = r.launchWithTenter(spec.Role, launch, engine, sessionDir)
 	if err != nil {
 		return OpenResult{}, err
 	}
@@ -170,6 +223,10 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	if err != nil {
 		_ = os.RemoveAll(sessionDir)
 		return OpenResult{}, fmt.Errorf("shuttle: open: add the strand: %w", err)
+	}
+	record := openRecord{StrandGUID: strand.GUID}
+	if err := saveOpenRecord(sessionDir, record); err != nil {
+		logger.Warn("shuttle: the opened session's strand was not recorded, so its revival and code runs take the account a fresh launch takes", "strandGUID", strand.GUID, "dir", sessionDir, "error", err)
 	}
 
 	logger.Info("shuttle: opened session", "strandGUID", strand.GUID, "strandName", strand.Name, "role", spec.Role, "sessionID", launch.SessionID, "marker", marker, "engine", engineName, "permissionMode", spec.PermissionMode, "skills", spec.Skills, "creelHooks", launch.CreelHooks)

@@ -13,6 +13,7 @@
 // Its limits are read from the Bolt checkout's gate.yaml and this machine's override at each acquire.
 // CodeRunConfiner tells an engine the reader of the tenter a worktree's code runs inside;
 // that reader starts tenter once for a check each time it is called.
+// TentAccounts tells a start inside tenter the reader of the account it runs on, through the engine that keeps accounts.
 //
 // ReedGeometry also tells reed the hub's spawn order (spawnorder.go), a lazy closure over the Location.
 // The closure skips prunable and unresolvable worktrees.

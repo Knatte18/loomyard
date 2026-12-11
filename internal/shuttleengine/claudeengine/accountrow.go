@@ -294,7 +294,7 @@ func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap, session 
 
 // noLoginRefusal refuses the told worktree's auto setting, since no account the hub's letters map to holds a login.
 func (c *Claude) noLoginRefusal(accounts []numberedAccount, letters letterMap) error {
-	return fmt.Errorf("claudeengine: worktree %q runs on %s, but no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with %s, or register one with `lym claude account register <n>`",
+	return fmt.Errorf("claudeengine: worktree %q runs on %s, but no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with %s, or register one with `"+accountRegisterAnyCommand+"`",
 		c.worktree.Name, beamsetting.AccountAuto, letters.hubLettersText(accounts), c.loginStep("<letter>"))
 }
 

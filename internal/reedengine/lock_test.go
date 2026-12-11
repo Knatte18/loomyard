@@ -22,18 +22,18 @@ import (
 func TestRevivalCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	wrap := func(line string) (string, error) { return "wrap[" + line + "]", nil }
-	refuse := func(string) (string, error) { return "", errors.New("start refused") }
+	wrap := func(strandGUID, line string) (string, error) { return "wrap[" + strandGUID + " " + line + "]", nil }
+	refuse := func(string, string) (string, error) { return "", errors.New("start refused") }
 	tests := []struct {
 		name    string
 		strand  Strand
-		rewrite func(string) (string, error)
+		rewrite func(string, string) (string, error)
 		want    string
 		wantErr string
 	}{
 		{name: "ResumeCommandAsStored", strand: Strand{Cmd: "c", ResumeCmd: "r"}, want: "r"},
 		{name: "CommandWithNoResumeCommand", strand: Strand{Cmd: "c"}, want: "c"},
-		{name: "Rewritten", strand: Strand{Cmd: "c", ResumeCmd: "r"}, rewrite: wrap, want: "wrap[r]"},
+		{name: "RewrittenToldTheStrandsGUID", strand: Strand{GUID: "g1", Cmd: "c", ResumeCmd: "r"}, rewrite: wrap, want: "wrap[g1 r]"},
 		{name: "ARewriteErrorReplaysNothing", strand: Strand{GUID: "g1", Cmd: "c"}, rewrite: refuse, wantErr: "rebuild the replayed line of strand g1: start refused"},
 	}
 	for _, tt := range tests {

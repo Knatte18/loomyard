@@ -208,6 +208,10 @@ type OperatorLaunch struct {
 	Args []string
 	// Env maps each environment variable the session needs to its value; an empty value unsets the variable.
 	Env map[string]string
+	// AccountDir is the config directory of the account the session runs on.
+	AccountDir string
+	// TentEnv maps each variable the session gets inside tenter, beside Env, to its value.
+	TentEnv map[string]string
 }
 
 // AccountOverview is the accounts an engine keeps for a hub on one machine, as a view outside the engine shows them.

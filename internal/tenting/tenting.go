@@ -2,6 +2,7 @@
 // It finds that binary and renders the shell line or the argument list that runs a program under `lym tenter run`.
 // It reads such a shell line back to the line it runs, so a stored line can be wrapped again.
 // It resolves the config directory and placeholder values an agent of a hub starts with.
+// Among those values is the config directory of the account the agent runs on.
 // It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write.
@@ -89,6 +90,8 @@ const (
 	PlaceholderCreelDir = "creel_dir"
 	// PlaceholderTmpdir is the agent's session directory under the temp root, which it takes as TMPDIR.
 	PlaceholderTmpdir = "tmpdir"
+	// PlaceholderAccountDir is the config directory of the account the agent's provider runs on.
+	PlaceholderAccountDir = "account_dir"
 )
 
 // tempDirEnv is the environment variable that names a program's temp directory.
@@ -99,6 +102,9 @@ const hostOS = "linux"
 
 // envProgram is the program that sets a started program's environment inside the confinement.
 const envProgram = "env"
+
+// unsetFlag is envProgram's option that removes the variable named after it.
+const unsetFlag = "-u"
 
 // innerShell and innerFlag are the POSIX shell tenter starts, and its flag, to run a shell line inside the confinement.
 const (
@@ -248,6 +254,9 @@ type Confinement struct {
 	// TempDir is the directory the program inside the confinement takes as TMPDIR;
 	// empty leaves TMPDIR as tenter's policy passes it on.
 	TempDir string
+	// Env holds the variables the program inside the confinement gets, by name, whatever tenter's policy passes on;
+	// an empty value removes its variable.
+	Env map[string]string
 }
 
 // Inside reports whether this process runs inside a tent an agent session was started in.
@@ -352,12 +361,16 @@ func PolicyFingerprint(configDir string) (string, error) {
 // The session directory is one per worktree root, shared by every start from that worktree,
 // and the program inside the confinement takes it as TMPDIR.
 // Each directory under the temp root is created when absent, so no grant names a missing path.
+// The account placeholder takes the config directory accountDir answers, called only when the policy declares it;
+// a nil accountDir names no account.
 // An empty boltDir, for a start outside a hub, leaves tenter to find its own config directory.
 // It fails when the grants file cannot be read or parsed, or when a declared git directory cannot be found.
 // It fails when a records placeholder is declared and recordsRoot is empty.
+// It fails when the account placeholder is declared and the start names no account, or names one that does not resolve.
+// tenter refuses a declared placeholder with no value.
 // It also fails when a declared directory under the temp root cannot be created or is not the user's private one.
-func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string) (Confinement, error) {
-	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, processTempRoot)
+func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, accountDir func() (string, error)) (Confinement, error) {
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, accountDir, processTempRoot)
 }
 
 // processTempRoot answers the path of lym's per-user temp root, creating it when absent.
@@ -370,7 +383,7 @@ func processTempRoot() (string, error) {
 }
 
 // forAgent answers ForAgent's Confinement, reading lym's per-user temp root through tempRoot.
-func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, tempRoot func() (string, error)) (Confinement, error) {
+func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, accountDir, tempRoot func() (string, error)) (Confinement, error) {
 	confinement := Confinement{Tenter: tenterPath}
 	if boltDir == "" {
 		return confinement, nil
@@ -397,6 +410,13 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, tempRoot fu
 		if declared[name] {
 			values[name] = path
 		}
+	}
+	if declared[PlaceholderAccountDir] {
+		dir, err := declaredAccountDir(accountDir, confinement.GrantsFile(), confinement.ApproveLine())
+		if err != nil {
+			return Confinement{}, err
+		}
+		values[PlaceholderAccountDir] = dir
 	}
 	gitDirs := []struct {
 		placeholder, checkout string
@@ -451,6 +471,23 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, tempRoot fu
 	return confinement, nil
 }
 
+// declaredAccountDir answers the config directory accountDir names for the account placeholder a policy declares.
+// grantsFile and approveLine name the policy and its approval in the refusal of a start that names no account.
+func declaredAccountDir(accountDir func() (string, error), grantsFile, approveLine string) (string, error) {
+	dir := ""
+	if accountDir != nil {
+		var err error
+		dir, err = accountDir()
+		if err != nil {
+			return "", fmt.Errorf("tenting: resolve the account whose config directory fills the placeholder %s: %w", PlaceholderAccountDir, err)
+		}
+	}
+	if dir == "" {
+		return "", fmt.Errorf("tenting: the policy declares the placeholder %s, and this start runs on no account whose config directory fills it; way forward: start it on an engine that keeps accounts, or drop %s from the placeholders in %s and approve it with %s", PlaceholderAccountDir, PlaceholderAccountDir, grantsFile, approveLine)
+	}
+	return dir, nil
+}
+
 // DeclaredPlaceholders answers the names of the placeholders the grants file in configDir declares.
 // It reads the `placeholders` section alone and leaves every other check of the file to tenter.
 // A missing config directory or grants file declares none, and tenter refuses the start that names it.
@@ -490,6 +527,7 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 // the value is the one the outer shell holds, which the caller sets in that shell's environment.
 // A name the shell cannot expand is left out.
 // A Session start also sets InsideEnv inside the confinement, and a non-empty TempDir sets TMPDIR there.
+// c's Env is applied there with its values, each removal ahead of every assignment.
 // A non-empty ConfigDir is set for tenter alone.
 // The zero Confinement returns line unchanged.
 func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
@@ -501,13 +539,25 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
 	words = append(words, "--")
-	if len(env) > 0 || c.Session || c.TempDir != "" {
+	if len(env) > 0 || c.Session || c.TempDir != "" || len(c.Env) > 0 {
 		words = append(words, sh.Quote(envProgram))
+		names := slices.Sorted(maps.Keys(c.Env))
+		// env reads its options before its assignments, so every removal comes first.
+		for _, name := range names {
+			if c.Env[name] == "" {
+				words = append(words, sh.Quote(unsetFlag), sh.Quote(name))
+			}
+		}
 		if c.Session {
 			words = append(words, sh.Quote(InsideEnv+"="+insideValue))
 		}
 		if c.TempDir != "" {
 			words = append(words, sh.Quote(tempDirEnv+"="+c.TempDir))
+		}
+		for _, name := range names {
+			if c.Env[name] != "" {
+				words = append(words, sh.Quote(name+"="+c.Env[name]))
+			}
 		}
 		for _, entry := range env {
 			// The name is checked before it goes into the line unquoted.
@@ -528,7 +578,8 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 // It also reports whether line opens with a tenter start.
 // It reads the start in the shape Line writes in the POSIX dialect.
 // It also reads that shape without the Program verb, as a line stored when tenter was a program of its own holds it.
-// Any binary path, config directory, placeholders and quoted variables set inside the confinement are read past.
+// Any binary path, config directory and placeholders are read past.
+// So are the quoted variables set or removed inside the confinement.
 // A line that does not open with either shape comes back unchanged, with false.
 // The answer starts no tenter: a caller that must keep it confined wraps it again.
 func Unwrap(line string) (string, bool) {
@@ -627,6 +678,7 @@ func Absence() string {
 // so a non-empty env is set inside the confinement by starting program through env:
 // an empty value removes its variable, and any other sets it.
 // A Session start also sets InsideEnv inside the confinement, and a non-empty TempDir sets TMPDIR there.
+// c's Env is applied there too, and an entry of env for the same variable takes its place.
 // The zero Confinement returns program and args unchanged and leaves env to the caller.
 // A ConfigDir is not set, since an argument list sets the program's environment, not tenter's:
 // the caller sets ConfigDirEnv in tenter's own environment.
@@ -634,11 +686,13 @@ func (c Confinement) Argv(program string, args []string, env map[string]string) 
 	if c.Tenter == "" {
 		return program, args
 	}
-	if c.Session || c.TempDir != "" {
-		env = maps.Clone(env)
-		if env == nil {
-			env = map[string]string{}
+	if c.Session || c.TempDir != "" || len(c.Env) > 0 {
+		merged := maps.Clone(c.Env)
+		if merged == nil {
+			merged = map[string]string{}
 		}
+		maps.Copy(merged, env)
+		env = merged
 		if c.Session {
 			env[InsideEnv] = insideValue
 		}
@@ -653,7 +707,7 @@ func (c Confinement) Argv(program string, args []string, env map[string]string) 
 		// env reads its options before its assignments, so every removal comes first.
 		for _, name := range names {
 			if env[name] == "" {
-				argv = append(argv, "-u", name)
+				argv = append(argv, unsetFlag, name)
 			}
 		}
 		for _, name := range names {
