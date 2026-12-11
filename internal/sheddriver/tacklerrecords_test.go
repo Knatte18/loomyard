@@ -89,8 +89,14 @@ func TestTacklerRecords(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(tacklerDir, "attempt-3"), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		if listed, err := ListTacklerAttempts(tacklerDir); err != nil || len(listed) != 2 {
+			t.Errorf("ListTacklerAttempts() with an attempt-less directory = %v, %v; want attempts 1 and 2, nil", listed, err)
+		}
+		if err := os.WriteFile(filepath.Join(tacklerDir, "attempt-3", tacklerAttemptFileName), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := ListTacklerAttempts(tacklerDir); err == nil || !strings.Contains(err.Error(), "attempt-3") {
-			t.Errorf("ListTacklerAttempts() with an attempt-less directory error = %v; want it to name attempt-3", err)
+			t.Errorf("ListTacklerAttempts() with an unreadable attempt.json error = %v; want it to name attempt-3", err)
 		}
 	})
 

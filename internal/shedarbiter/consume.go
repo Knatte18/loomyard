@@ -4,7 +4,10 @@
 package shedarbiter
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -21,8 +24,8 @@ import (
 // or the run already stands at the verdict's goto target, in which case no second goto is performed.
 // A pause_requested left by an older binary does not refuse:
 // Relaunch carries it through and the shed honours it at the next producer boundary.
-// Admit writes the applied mark before the goto is performed,
-// so the mark and the move land under one hold of the status lock.
+// Admit writes the applied mark under the status lock, before the status write that performs the goto.
+// When that write fails, the mark is removed, so a retry consumes the attempt again.
 // Every refusal names the verdict path and the hand-on way forward:
 // the driver's stop report quotes the verdict and the run's parent decides.
 func ConsumeAttempt(attemptDir string, base shedengine.RelaunchRequest) error {
@@ -54,13 +57,32 @@ func ConsumeAttempt(attemptDir string, base shedengine.RelaunchRequest) error {
 
 	request := base
 	request.Target = envelope.Goto
+	marked, moveWritten := false, false
 	request.Admit = func(current shedengine.Status) (bool, error) {
 		inEffect, reason := sheddriver.AdmitRelaunch(current, attempt.StopKey, attempt.PauseBefore, attempt.PauseAfter, request.Target, "arbiter")
 		if reason != "" {
 			return false, refuse("%s", reason)
 		}
-		return inEffect, loomengine.MarkArbiterApplied(attemptDir)
+		if err := loomengine.MarkArbiterApplied(attemptDir); err != nil {
+			return false, err
+		}
+		marked = true
+		return inEffect, nil
+	}
+	// Relaunch calls Admitted only once the move is written, so an error after it leaves the move and its mark standing.
+	admitted := base.Admitted
+	request.Admitted = func(target string) error {
+		moveWritten = true
+		if admitted == nil {
+			return nil
+		}
+		return admitted(target)
 	}
 	_, err = shedengine.Relaunch(request)
+	if err != nil && marked && !moveWritten {
+		if removeErr := os.Remove(loomengine.ArbiterAppliedPath(attemptDir)); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			return errors.Join(err, fmt.Errorf("loom: remove the applied mark of arbiter attempt %s: %w", attemptDir, removeErr))
+		}
+	}
 	return err
 }

@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // CirclingDecision is the operator's answer to an escalated round.
@@ -189,26 +190,31 @@ func recordAutoContinue(runDir string, round int) error {
 	return createCirclingDecision(runDir, round, CirclingContinue, EscalationBudget, true, nil)
 }
 
-// createCirclingDecision writes round's pending decision file, refusing with ErrCirclingDecided to overwrite one.
+// createCirclingDecision writes round's pending decision file whole or not at all.
+// It refuses with ErrCirclingDecided to overwrite one.
+// A failed or killed write leaves no decision file, so the round can be decided again.
 // inScope lists the findings a continue rules in scope, none for any other decision.
 func createCirclingDecision(runDir string, round int, d CirclingDecision, cause EscalationCause, automatic bool, inScope []string) error {
 	path := circlingDecisionPath(runDir, round)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	content, err := renderCirclingDecision(round, d, cause, false, automatic, inScope)
 	if err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("shedadapters: create circling decision %s: %w", path, err)
+	}
+	defer os.Remove(temp.Name())
+	_, writeErr := temp.Write(content)
+	if err := errors.Join(writeErr, temp.Close()); err != nil {
+		return fmt.Errorf("shedadapters: write circling decision %s: %w", path, err)
+	}
+	// A hard link publishes the complete file under its name and refuses a name already taken.
+	if err := os.Link(temp.Name(), path); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return ErrCirclingDecided
 		}
 		return fmt.Errorf("shedadapters: create circling decision %s: %w", path, err)
-	}
-	content, err := renderCirclingDecision(round, d, cause, false, automatic, inScope)
-	if err == nil {
-		_, err = f.Write(content)
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return fmt.Errorf("shedadapters: write circling decision %s: %w", path, err)
 	}
 	return nil
 }
@@ -343,6 +349,7 @@ func readCirclingFile(runDir string, round int) (decision CirclingDecision, caus
 // settleCirclingAccept rewrites round's pending accept as settled.
 // It returns an error when the decision is absent or is not an accept,
 // and it keeps the record's automatic value.
+// The rewrite replaces the file atomically, so a failed or killed write leaves the pending accept in place.
 func settleCirclingAccept(runDir string, round int) error {
 	decision, cause, _, automatic, exists, err := readCirclingFile(runDir, round)
 	if err != nil {
@@ -359,7 +366,7 @@ func settleCirclingAccept(runDir string, round int) error {
 		return err
 	}
 	path := circlingDecisionPath(runDir, round)
-	if err := os.WriteFile(path, content, 0o644); err != nil {
+	if err := fsx.AtomicWriteBytes(path, content); err != nil {
 		return fmt.Errorf("shedadapters: write circling decision %s: %w", path, err)
 	}
 	return nil

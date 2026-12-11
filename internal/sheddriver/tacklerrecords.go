@@ -90,8 +90,9 @@ func ReadTacklerAttempt(dir string) (TacklerAttempt, error) {
 
 // ListTacklerAttempts reads every subdirectory of tacklerDir as an attempt, sorted by Number.
 // An absent tacklerDir lists none.
-// A subdirectory with no readable attempt.json is an error naming it:
-// the driver writes that file before anything else, and the count of attempts is the spawn budget.
+// The driver writes attempt.json before it spawns.
+// A subdirectory without one holds an attempt that never began, and is skipped.
+// One whose attempt.json does not read is an error naming it, since the count of attempts is the spawn budget.
 func ListTacklerAttempts(tacklerDir string) ([]TacklerAttempt, error) {
 	entries, err := os.ReadDir(tacklerDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -105,10 +106,16 @@ func ListTacklerAttempts(tacklerDir string) ([]TacklerAttempt, error) {
 		if !entry.IsDir() {
 			continue
 		}
-		attempt, err := ReadTacklerAttempt(filepath.Join(tacklerDir, entry.Name()))
+		dir := filepath.Join(tacklerDir, entry.Name())
+		var attempt TacklerAttempt
+		found, err := readRecordJSON(filepath.Join(dir, tacklerAttemptFileName), &attempt)
 		if err != nil {
 			return nil, err
 		}
+		if !found {
+			continue
+		}
+		attempt.Dir = dir
 		attempts = append(attempts, attempt)
 	}
 	slices.SortFunc(attempts, func(a, b TacklerAttempt) int { return a.Number - b.Number })

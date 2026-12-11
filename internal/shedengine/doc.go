@@ -20,8 +20,11 @@
 // and a budget halt in the visit it began at the row it routed to names that producer and reason as its cause.
 // An Awaiting outcome is the planned human hand-off: the run halts in state "awaiting" and spends no budget.
 // A Yield outcome is a producer at a wait its own next call re-checks:
-// Shed persists nothing, and Run returns RunYielded.
-// The persisted states are running, paused, done, blocked, failed and awaiting.
+// Shed persists no verdict for it, and Run returns RunYielded.
+// A run resumed from a halt or at its start takes the resume write before its producer's call.
+// A yield there leaves its status running with the run lock free.
+// The persisted states are running, paused, done, blocked, failed, awaiting and cancelled;
+// Shed itself never writes cancelled, and resumes a cancelled run as it does a halt.
 //
 // Halt reasons start with ReasonBounceBudgetExhausted, ReasonPreconditionUnmet or ReasonRerouteCapReached.
 // Each ends in a way forward.

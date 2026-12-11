@@ -66,17 +66,14 @@ func newStepRecorder(dir, traceID string, build buildvcs.Identity) *stepRecorder
 
 func (r *stepRecorder) enabled() bool { return r.dir != "" }
 
-// begin writes the in-flight record: the trace id, this process's pid, the start time and the build identity.
+// begin writes the in-flight record atomically: the trace id, this process's pid, the start time and the build identity.
 func (r *stepRecorder) begin() {
 	if !r.enabled() {
 		return
 	}
 	data, err := json.Marshal(inflightRecord{TraceID: r.traceID, PID: os.Getpid(), StartedAt: time.Now().UTC(), Identity: r.build})
 	if err == nil {
-		err = os.MkdirAll(r.dir, 0o755)
-	}
-	if err == nil {
-		err = os.WriteFile(filepath.Join(r.dir, r.traceID+inflightSuffix), data, 0o644)
+		err = writeFileAtomically(filepath.Join(r.dir, r.traceID+inflightSuffix), data)
 	}
 	if err != nil {
 		logger.Warn("shed: step record: write in-flight record failed", "dir", r.dir, "error", err.Error())
@@ -85,12 +82,13 @@ func (r *stepRecorder) begin() {
 
 // write stores envelope in `<trace_id>.json` and reports the path written.
 // It reports false for a disabled recorder and for a failed write, the failure logged.
+// The file appears whole or not at all, since its existence marks the step finished.
 func (r *stepRecorder) write(envelope []byte) (string, bool) {
 	if !r.enabled() {
 		return "", false
 	}
 	path := filepath.Join(r.dir, r.traceID+envelopeSuffix)
-	if err := os.WriteFile(path, envelope, 0o644); err != nil {
+	if err := writeFileAtomically(path, envelope); err != nil {
 		logger.Warn("shed: step record: write envelope record failed", "dir", r.dir, "error", err.Error())
 		return "", false
 	}

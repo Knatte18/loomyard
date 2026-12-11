@@ -59,8 +59,13 @@ func MergeRecordPath(scratchDir string) string {
 	return filepath.Join(scratchDir, mergeRecordFile)
 }
 
+// ErrMergeRecordUndecodable reports a merge record whose content does not decode as YAML.
+var ErrMergeRecordUndecodable = errors.New("landingshed: the merge record does not decode")
+
 // ReadMergeRecord reads the record at path.
-// An absent file returns found == false with a nil error; unreadable or undecodable content is an error.
+// An absent file returns found == false with a nil error.
+// Content that does not decode is an error wrapping ErrMergeRecordUndecodable;
+// any other read failure is an error that does not wrap it.
 func ReadMergeRecord(path string) (MergeRecord, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -71,7 +76,7 @@ func ReadMergeRecord(path string) (MergeRecord, bool, error) {
 	}
 	var rec MergeRecord
 	if err := yaml.Unmarshal(data, &rec); err != nil {
-		return MergeRecord{}, false, fmt.Errorf("landingshed: decode merge record %s: %w", path, err)
+		return MergeRecord{}, false, fmt.Errorf("%w: %s: %w", ErrMergeRecordUndecodable, path, err)
 	}
 	return rec, true, nil
 }

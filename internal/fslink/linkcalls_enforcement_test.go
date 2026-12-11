@@ -23,6 +23,7 @@ import (
 // An entry admits one link call in one file, and its reason names the obstacle to creating the link through fslink.
 var allowedLinkCalls = []scankit.Entry{
 	{Key: "docs/research/platform/seccomp-connect-probe/main.go:os.Symlink", Why: "a //go:build ignore research probe that records one measured run links to Unix sockets in its scratch directory to measure a connect through a symlink; it makes no lym link"},
+	{Key: "internal/shedadapters/circling.go:os.Link", Why: "publishes a fully written temp file under its final name with a hard link, which refuses a name already taken; fslink makes only symbolic links and junctions, which cannot publish a file whole and exclusively"},
 	{Key: "tools/deploy/main.go:os.Symlink", Why: "copies a plugin-tree symlink verbatim, keeping its raw target without reading whether it names a file or a directory, which fslink's primitives each need to know"},
 	{Key: "docs/research/platform/seccomp-connect-probe/main.go:os.Symlink", Why: "a study's standalone probe, built only by go run, links to Unix sockets, which fslink's directory links cannot name"},
 	{Key: "docs/research/platform/account-dir-trials/", Why: "the account-directory trials are //go:build ignore binaries built only by their run.sh; they link a stand-in account directory's files and a shared directory in their scratch directory to measure a session's and a restricted child's file access, and make no lym link"},

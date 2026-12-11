@@ -5,6 +5,7 @@ package shedrecipe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -32,7 +33,7 @@ const (
 // The record and its lock must be absolute.
 // The Pending, CommittedRecord, CommitRecord and SetAheadOf seams of Env.DependencyAwait must be non-nil.
 // The row merges the parent through landingshed.MergeParent over Env.Landing, with the row's name as the producer.
-// It sets the aligned tip in Env.Landing's merge record, writing that record anew when none is readable.
+// It sets the aligned tip in Env.Landing's merge record, writing that record anew when it is absent or does not decode.
 // The after-plan phase's seams are filled here and check what they read when called:
 // The re-capture runs driftengine.Recapture over Env.Drift.
 // The plan gate runs over Env.AnchorPath, Env.WorktreeRoot and Env.PlanIndex with the snapshot exemption set aside.
@@ -84,8 +85,12 @@ func dependencyAwaitEntry(row RowIdentity, cfg Config, env Env) (shedengine.Shed
 	}
 	deps.AlignTip = func(tip string) error {
 		// The merged-tip mark is committed and the merge record is not, so the record can be lost under the mark.
-		// An unreadable record is replaced as a lost one is, since no later pass could read it either.
+		// A record that does not decode is replaced as a lost one is, since no later pass could read it either.
+		// Any other read error is returned: the record may be sound, and replacing it would drop its task base.
 		_, found, err := landingshed.ReadMergeRecord(landing.MergeRecordPath)
+		if err != nil && !errors.Is(err, landingshed.ErrMergeRecordUndecodable) {
+			return err
+		}
 		if err != nil || !found {
 			return landingshed.WriteMergeRecord(landing.MergeRecordPath, landingshed.MergeRecord{ParentBranch: landing.ParentBranch, MergedTip: tip, AlignedTip: tip})
 		}

@@ -8,19 +8,18 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
+
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
-// writeRecordJSON creates path's directory and writes v there as indented JSON.
+// writeRecordJSON creates path's directory and writes v there as indented JSON, replacing any earlier file atomically.
+// A failed or killed write leaves the earlier file, or none, never a partial one.
 func writeRecordJSON(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return fmt.Errorf("sheddriver: encode record %q: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("sheddriver: create record directory: %w", err)
-	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+	if err := fsx.AtomicWriteBytes(path, append(data, '\n')); err != nil {
 		return fmt.Errorf("sheddriver: write record %q: %w", path, err)
 	}
 	return nil

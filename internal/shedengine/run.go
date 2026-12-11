@@ -523,7 +523,9 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 
 // Run walks the loop in one call, from wherever the status file's current_producer sits.
 // It stops on pause or cancellation, blocked, awaiting, done, a yield, or an error.
-// A yield ends the loop with RunYielded, and the run is left exactly as it was.
+// A yield ends the loop with RunYielded and persists no verdict.
+// A run resumed from a halt or at its start takes the resume write before its producer's call.
+// A yield there leaves its status running with the run lock free.
 // Result is valid only when the returned error is nil.
 // Every hard-error path returns an unpopulated Result alongside its error, so check the error before reading Outcome.
 // The producer list carries no routing meaning once Done routes by OnDone.
