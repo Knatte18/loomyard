@@ -80,7 +80,7 @@ func upstreamRef(t *testing.T, dir string) string {
 func remoteBranchSHA(t *testing.T, bareRemote, branch string) string {
 	t.Helper()
 
-	stdout, stderr, code, err := runGit(t, bareRemote, "rev-parse", branch)
+	stdout, stderr, code, err := runGit(t, bareRemote, "--git-dir=.", "rev-parse", branch)
 	if err != nil {
 		t.Fatalf("git rev-parse %s (bare) error = %v", branch, err)
 	}
@@ -430,7 +430,7 @@ func TestUpdateRemoteBranchLeased(t *testing.T) {
 			if got := remoteBranchSHA(t, bareRemote, "refs/lym/heads/namespaced"); got != firstSHA {
 				t.Errorf("bare remote refs/lym/heads/namespaced = %q; want %q", got, firstSHA)
 			}
-			if got := branchSHA(t, bareRemote, "refs/heads/namespaced"); got != "" {
+			if got := bareBranchSHA(t, bareRemote, "refs/heads/namespaced"); got != "" {
 				t.Errorf("bare remote refs/heads/namespaced = %q; want none", got)
 			}
 		}},

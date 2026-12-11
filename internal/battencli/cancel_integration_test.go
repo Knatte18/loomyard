@@ -125,7 +125,7 @@ func originRecord(t *testing.T, h *hubforge.Hub, slug string) (record shedengine
 	t.Helper()
 	branch := strings.TrimSpace(mustRunGit(t, h.PrimeRecords(), "rev-parse", "--abbrev-ref", "HEAD"))
 	rel := filepath.ToSlash(filepath.Join(h.Location.AnchorRel, shedrun.StatusRel(h.Location, slug)))
-	data, err := gitexec.Run([]string{"show", branch + ":" + rel}, h.RecordsBare)
+	data, err := gitexec.Run([]string{"--git-dir=.", "show", branch + ":" + rel}, h.RecordsBare)
 	if err != nil {
 		return shedengine.Status{}, false
 	}

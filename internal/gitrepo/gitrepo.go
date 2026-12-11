@@ -57,45 +57,59 @@ type Repo struct {
 	geometryValue dotgit.Geometry
 	geometryErr   error
 
+	// gitDirArgs are the global options every git run of this handle starts with.
+	// A bare repository's handle names its directory with --git-dir: lym's git takes no bare repository a call does not name.
+	gitDirArgs []string
+
 	// pushSleep replaces the production backoff sleep of the plain push primitives;
-	// it is nil in every handle New returns and set only by this package's tests.
+	// it is nil in every handle New and NewBare return and set only by this package's tests.
 	pushSleep func(time.Duration)
 }
+
+// bareGitDirArgs name the directory git runs in as the repository, which every git run in a bare repository needs.
+var bareGitDirArgs = []string{"--git-dir=."}
 
 // New returns a Repo wrapping the git checkout at path. It performs no I/O.
 func New(path string) *Repo {
 	return &Repo{path: path}
 }
 
+// NewBare returns a Repo wrapping the bare repository at path. It performs no I/O.
+// Every git run of the handle names path as the repository.
+// lym's git takes no bare repository a call does not name.
+func NewBare(path string) *Repo {
+	return &Repo{path: path, gitDirArgs: bareGitDirArgs}
+}
+
 // run executes a git subcommand against this Repo's checkout.
 func (r *Repo) run(args ...string) (stdout, stderr string, code int, err error) {
 	//gitexec:raw — the raw half of the gitrepo checked/raw pair, by design; each of its callers carries its own justification
-	return gitexec.RunGit(args, r.path)
+	return gitexec.RunGit(slices.Concat(r.gitDirArgs, args), r.path)
 }
 
 // runChecked executes a git subcommand against this Repo's checkout.
 // A non-zero exit is a failure;
 // it returns *gitexec.GitError, recoverable via errors.As, when git ran and rejected the command.
 func (r *Repo) runChecked(args ...string) (string, error) {
-	return gitexec.Run(args, r.path)
+	return gitexec.Run(slices.Concat(r.gitDirArgs, args), r.path)
 }
 
 // runCheckedStdin executes a git subcommand against this Repo's checkout with stdin on its standard input.
 // It fails as runChecked does.
 func (r *Repo) runCheckedStdin(stdin string, args ...string) (string, error) {
-	return gitexec.RunStdin(args, r.path, stdin)
+	return gitexec.RunStdin(slices.Concat(r.gitDirArgs, args), r.path, stdin)
 }
 
 // runCheckedEnv executes a git subcommand against this Repo's checkout with env added to its environment.
 // It fails as runChecked does.
 func (r *Repo) runCheckedEnv(env []string, args ...string) (string, error) {
-	return gitexec.RunWithEnv(args, r.path, env)
+	return gitexec.RunWithEnv(slices.Concat(r.gitDirArgs, args), r.path, env)
 }
 
 // runCheckedWithin executes a remote git subcommand against this Repo's checkout, bounded by deadline.
 // It fails as runChecked does.
 func (r *Repo) runCheckedWithin(deadline time.Duration, args ...string) (string, error) {
-	return gitexec.RunWithin(args, r.path, deadline)
+	return gitexec.RunWithin(slices.Concat(r.gitDirArgs, args), r.path, deadline)
 }
 
 // geometry reads the checkout's git dir and common dir through dotgit on first use.
@@ -158,7 +172,7 @@ func (r *Repo) StageAndCommit(msg string, files []string) (sha string, committed
 		return "", false, fmt.Errorf("gitrepo: git add: %w", err)
 	}
 
-	diffArgs := append([]string{"diff", "--cached", "--quiet", "--"}, files...)
+	diffArgs := append([]string{"diff", "--cached", "--quiet", "--ignore-submodules=none", "--"}, files...)
 	_, diffErr := r.runChecked(diffArgs...)
 	var gitErr *gitexec.GitError
 	switch {
@@ -192,7 +206,7 @@ func (r *Repo) NewPathsIn(pathspec []string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: git ls-files --others: %w", err)
 	}
-	staged, err := r.runChecked(append([]string{"diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z", "--"}, pathspec...)...)
+	staged, err := r.runChecked(append([]string{"diff", "--cached", "--name-only", "--no-renames", "--ignore-submodules=none", "--diff-filter=A", "-z", "--"}, pathspec...)...)
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: git diff --cached --diff-filter=A: %w", err)
 	}
@@ -214,7 +228,7 @@ func (r *Repo) CommitEmpty(msg string) (sha string, err error) {
 	_, err = r.CurrentSHA()
 	switch {
 	case err == nil:
-		_, diffErr := r.runChecked("diff", "--cached", "--quiet")
+		_, diffErr := r.runChecked("diff", "--cached", "--quiet", "--ignore-submodules=none")
 		var gitErr *gitexec.GitError
 		switch {
 		case diffErr == nil:
@@ -286,7 +300,7 @@ func (r *Repo) StageAllAndCommit(msg string) (sha string, committed bool, err er
 		return "", false, fmt.Errorf("gitrepo: git add -A: %w", err)
 	}
 
-	_, diffErr := r.runChecked("diff", "--cached", "--quiet")
+	_, diffErr := r.runChecked("diff", "--cached", "--quiet", "--ignore-submodules=none")
 	var gitErr *gitexec.GitError
 	switch {
 	case diffErr == nil:

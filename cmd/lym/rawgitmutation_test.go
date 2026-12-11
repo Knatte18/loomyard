@@ -3,7 +3,7 @@
 // Its production source never constructs a raw gitrepo handle or calls gitexec.Run directly.
 // The one grandfathered read-only exemption is on this file's allowlist.
 //
-// The guard bans the two tokens `gitrepo.New(` and `gitexec.Run(`, not per-verb method names.
+// The guard bans the tokens `gitrepo.New(`, `gitrepo.NewBare(` and `gitexec.Run(`, not per-verb method names.
 // A verb-name ban would flag legitimate calls to mutating verbs, such as `.ResetHard(` on an engine-declared interface.
 // It would also miss a raw `gitexec.Run(` bypass, which carries no method token.
 
@@ -27,6 +27,7 @@ var rawGitMutationScanPackages = []string{
 // A file is exempt only when it is on the allowlist.
 var rawGitMutationBannedTokens = []string{
 	"gitrepo.New(",
+	"gitrepo.NewBare(",
 	"gitexec.Run(",
 }
 
@@ -41,8 +42,8 @@ var rawGitMutationAllowlist = []scankit.Entry{
 const rawGitMutationMinScannedFiles = 4
 
 // TestNoRawGitMutation_WebsterProductionSource walks the non-test .go files of internal/websterengine.
-// It fails if one contains the raw substring "gitrepo.New(" or "gitexec.Run(" and is not allowlisted.
-// Those two tokens are the construction and call forms a raw, fabric-bypassing git mutation carries.
+// It fails if one contains the raw substring "gitrepo.New(", "gitrepo.NewBare(" or "gitexec.Run(" and is not allowlisted.
+// Those tokens are the construction and call forms a raw, fabric-bypassing git mutation carries.
 // A narrowed gate runs it only when a file under internal/websterengine or scankit changes; a whole gate always runs it.
 //
 //lym:guard

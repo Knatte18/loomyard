@@ -66,7 +66,14 @@
 // A `git config` call, the config listing the overrides are built from and the `--version` probe start unconfined.
 // So does the read of a remote's URL by `remote get-url`; none of the four runs a hook or a program the config names.
 // Every other git child starts with core.hooksPath set to lym's own hooks directory.
-// It also starts with core.fsmonitor off.
+// It also starts with core.fsmonitor off and safe.bareRepository set to explicit.
+// It starts with submodule.recurse off and diff.ignoreSubmodules set to all too.
+// So git takes a bare repository only when the call names it with --git-dir.
+// It never takes one it finds from the directory it runs in.
+// A command that would recurse into a submodule stays out of it, and a status or diff reports no change inside one.
+// Bound: an add and the diff plumbing still enter a gitlink whatever those keys say.
+// A filter driver a nested repository's own config defines, picked by a `.gitattributes` there, still runs.
+// A `.git` file's gitdir line still sends git to whatever directory it names.
 // The hooks directory sits under the per-user lym state directory, outside every worktree.
 // It holds lym's post-checkout hook alone.
 // Bound: a closed area grants no access to lym's hooks directory.

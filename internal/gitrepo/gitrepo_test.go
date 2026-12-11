@@ -274,6 +274,21 @@ func TestCommitAndReadPrimitives(t *testing.T) {
 				t.Errorf("HEAD after clean-tree StageAllAndCommit = %q; want unchanged %q", headAfter, headBefore)
 			}
 		}},
+		{"StageAllAndCommit commits a staged submodule bump", func(t *testing.T) {
+			if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+				t.Fatalf("mkdir sub: %v", err)
+			}
+			head := requireCurrentSHA(t, repo)
+			gitkit.MustRun(t, dir, "git", "update-index", "--add", "--cacheinfo", "160000,"+head+",sub")
+
+			sha, committed, err := repo.StageAllAndCommit("bump sub")
+			if err != nil {
+				t.Fatalf("StageAllAndCommit() error = %v; want nil", err)
+			}
+			if !committed || sha == "" {
+				t.Errorf("StageAllAndCommit() = (%q, %v); want a real commit of the submodule bump", sha, committed)
+			}
+		}},
 		{"ChangedFilesSince returns the files changed since a commit", func(t *testing.T) {
 			base := requireCurrentSHA(t, repo)
 			writeFile(t, dir, "a.txt", "changed")

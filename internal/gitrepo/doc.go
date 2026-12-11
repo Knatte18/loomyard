@@ -53,6 +53,8 @@
 // # The Repo API
 //
 // New(path) wraps an existing checkout with no validation and no I/O, so it cannot fail.
+// NewBare(path) wraps a bare repository the same way and names it to git with --git-dir on every run.
+// gitexec's git takes no bare repository a call does not name.
 // Clone and Init make a new repository and take its directory, since no repository exists there to wrap.
 // gitrepo does not manage repo topology.
 //

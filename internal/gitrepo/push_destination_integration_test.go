@@ -61,7 +61,7 @@ func TestPushRebaseFree_ADefaultPushGoesToTheRemoteTheSettingsPick(t *testing.T)
 				if remote == tt.wantRemote {
 					wantCommit = commit
 				}
-				if got := branchSHA(t, bare, "refs/heads/feature"); got != wantCommit {
+				if got := bareBranchSHA(t, bare, "refs/heads/feature"); got != wantCommit {
 					t.Errorf("%s's feature = %q; want %q", remote, got, wantCommit)
 				}
 				if got := branchSHA(t, clone, "refs/remotes/"+remote+"/feature"); got != wantCommit {
@@ -82,10 +82,10 @@ func TestPushRebaseFree_ADefaultPushGoesToTheRemoteTheSettingsPick(t *testing.T)
 			t.Fatalf("PushRebaseFree() error = %v; want nil", err)
 		}
 
-		if got := branchSHA(t, origin, "refs/lym/heads/feature"); got != commit {
+		if got := bareBranchSHA(t, origin, "refs/lym/heads/feature"); got != commit {
 			t.Errorf("origin's refs/lym/heads/feature = %q; want %q", got, commit)
 		}
-		if got := branchSHA(t, origin, "refs/heads/feature"); got != "" {
+		if got := bareBranchSHA(t, origin, "refs/heads/feature"); got != "" {
 			t.Errorf("origin's refs/heads/feature = %q; want none", got)
 		}
 		if got := strings.TrimSpace(gitkit.Git(t, clone, "config", "branch.feature.merge")); got != "refs/lym/heads/feature" {
@@ -146,7 +146,7 @@ func TestPush_AFailedRecordAfterALandedTransferStillSucceeds(t *testing.T) {
 			if err := call(); err != nil {
 				t.Errorf("%s error = %v; want nil, since the transfer landed", tt.name, err)
 			}
-			if got := branchSHA(t, origin, "refs/heads/"+tt.branch); got != want {
+			if got := bareBranchSHA(t, origin, "refs/heads/"+tt.branch); got != want {
 				t.Errorf("origin's %s = %q; want %q", tt.branch, got, want)
 			}
 		})
@@ -179,7 +179,7 @@ func TestPushBranch_APushWithNoTrackingRefToWriteLandsAndRecordsNothing(t *testi
 				t.Fatalf("PushBranch(%q, feature) error = %v; want nil", remote, err)
 			}
 
-			if got := branchSHA(t, second, "refs/heads/feature"); got != commit {
+			if got := bareBranchSHA(t, second, "refs/heads/feature"); got != commit {
 				t.Errorf("the pushed-to remote's feature = %q; want %q", got, commit)
 			}
 			if got := gitkit.Git(t, clone, "for-each-ref", "refs/remotes"); got != trackingBefore {

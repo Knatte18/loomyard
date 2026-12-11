@@ -223,7 +223,7 @@ func mustBreakOrigin(t *testing.T, repoRoot string) {
 // archiveTagsAt lists the archive tags of the repository at repoRoot.
 func archiveTagsAt(t *testing.T, repoRoot string) []string {
 	t.Helper()
-	out, err := gitexec.Run([]string{"tag", "--list", "archive/*"}, repoRoot)
+	out, err := gitexec.Run(gitArgsFor(repoRoot, []string{"tag", "--list", "archive/*"}), repoRoot)
 	if err != nil {
 		t.Fatalf("list archive tags in %s: %v", repoRoot, err)
 	}
@@ -319,10 +319,23 @@ func headBranch(t *testing.T, dir string) string {
 	return gitkit.CurrentBranch(t, dir)
 }
 
+// gitArgsFor returns args prefixed with the explicit git-dir option when dir is a bare repository.
+// Under safe.bareRepository=explicit git refuses a bare repository the call does not name.
+// A checkout has a .git entry; a bare repository has none and holds HEAD at its top.
+func gitArgsFor(dir string, args []string) []string {
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		return args
+	}
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
+		return args
+	}
+	return append([]string{"--git-dir=."}, args...)
+}
+
 // refAt returns the commit ref names in the repository at repo, peeling a tag, or "" when ref names nothing.
 func refAt(t *testing.T, repo, ref string) string {
 	t.Helper()
-	out, err := gitexec.Run([]string{"rev-parse", "--verify", "--quiet", ref + "^{commit}"}, repo)
+	out, err := gitexec.Run(gitArgsFor(repo, []string{"rev-parse", "--verify", "--quiet", ref + "^{commit}"}), repo)
 	var gitErr *gitexec.GitError
 	if errors.As(err, &gitErr) && gitErr.ExitCode == 1 {
 		return ""

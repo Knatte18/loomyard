@@ -196,7 +196,20 @@ const originLandedTick = 20 * time.Millisecond
 // branchSHA returns the full SHA that ref resolves to in the repository at dir, or "" when the ref does not exist.
 func branchSHA(t *testing.T, dir, ref string) string {
 	t.Helper()
-	stdout, _, code, err := runGit(t, dir, "rev-parse", "--verify", "--quiet", ref)
+	return verifiedSHA(t, dir, ref)
+}
+
+// bareBranchSHA returns the full SHA that ref resolves to in the bare repository at dir.
+// It returns "" when the ref does not exist.
+func bareBranchSHA(t *testing.T, dir, ref string) string {
+	t.Helper()
+	return verifiedSHA(t, dir, ref, "--git-dir=.")
+}
+
+// verifiedSHA resolves ref in dir with git's global options globalArgs set, and returns "" when the ref does not exist.
+func verifiedSHA(t *testing.T, dir, ref string, globalArgs ...string) string {
+	t.Helper()
+	stdout, _, code, err := runGit(t, dir, append(globalArgs, "rev-parse", "--verify", "--quiet", ref)...)
 	if err != nil {
 		t.Fatalf("git rev-parse %s in %s error = %v", ref, dir, err)
 	}
@@ -229,7 +242,7 @@ func pushUnderHeldLock(t *testing.T, clone, bareRemote, branch, want string, cal
 		callErr = call()
 	}()
 	deadline := time.Now().Add(originLandedWithin)
-	for branchSHA(t, bareRemote, "refs/heads/"+branch) != want {
+	for bareBranchSHA(t, bareRemote, "refs/heads/"+branch) != want {
 		select {
 		case <-done:
 			t.Fatalf("the push returned with error %v before origin's %s read %q; want its transfer to land while the lock is held", callErr, branch, want)

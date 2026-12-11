@@ -68,7 +68,7 @@ func writeBoardFile(t *testing.T, dir, name, content string) {
 func bareRemoteHead(t *testing.T, bareRemote string) string {
 	t.Helper()
 
-	stdout, _, code, err := gitexec.RunGit([]string{"rev-parse", "main"}, bareRemote)
+	stdout, _, code, err := gitexec.RunGit([]string{"--git-dir=.", "rev-parse", "main"}, bareRemote)
 	if err != nil {
 		t.Fatalf("git rev-parse main (bare) error = %v", err)
 	}

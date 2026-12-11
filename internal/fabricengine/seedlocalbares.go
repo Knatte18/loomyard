@@ -53,7 +53,7 @@ func seedReadmeBare(reader *snapshotReader, cwd, bare string) error {
 	if err := initQuietBare(reader, cwd, bare); err != nil {
 		return err
 	}
-	return commitReadmeOnMain(reader.repo(bare), bare)
+	return commitReadmeOnMain(gitrepo.NewBare(bare), bare)
 }
 
 // initQuietBare creates a bare repository at bare on main, with background maintenance off.
@@ -61,7 +61,7 @@ func initQuietBare(reader *snapshotReader, cwd, bare string) error {
 	if err := reader.repo(cwd).Init(bare, gitrepo.InitQuery{Bare: true, InitialBranch: seededBranch}); err != nil {
 		return fmt.Errorf("init bare repository %s: %w", bare, err)
 	}
-	repo := reader.repo(bare)
+	repo := gitrepo.NewBare(bare)
 	for _, setting := range [][2]string{{"gc.auto", "0"}, {"maintenance.auto", "false"}} {
 		if err := repo.SetConfig(setting[0], setting[1]); err != nil {
 			return fmt.Errorf("configure bare repository %s: %w", bare, err)

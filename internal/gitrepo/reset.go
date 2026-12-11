@@ -108,7 +108,7 @@ func (r *Repo) CherryPick(sha string) error {
 		return wrapped
 	}
 
-	_, err = r.runChecked("diff", "--cached", "--quiet", "HEAD")
+	_, err = r.runChecked("diff", "--cached", "--quiet", "--ignore-submodules=none", "HEAD")
 	switch {
 	case err == nil:
 	case errors.As(err, &gitErr) && gitErr.ExitCode == 1:

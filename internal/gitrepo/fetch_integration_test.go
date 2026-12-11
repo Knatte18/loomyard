@@ -40,7 +40,7 @@ func TestFetch_RemoteAdvanced_UpdatesTrackingRefWithoutMovingHEAD(t *testing.T) 
 	if err := repoB.Push(gitrepo.RefNamespace{}); err != nil {
 		t.Fatalf("Push() from clone B error = %v; want nil", err)
 	}
-	remoteHead, stderr, code, err := runGit(t, bareRemote, "rev-parse", "main")
+	remoteHead, stderr, code, err := runGit(t, bareRemote, "--git-dir=.", "rev-parse", "main")
 	if err != nil {
 		t.Fatalf("git rev-parse main (bare) error = %v", err)
 	}

@@ -138,11 +138,11 @@ func TestPushRound_SendsTheQueuedBranchesOfARepositoryInOnePush(t *testing.T) {
 						t.Errorf("PushBranch(%s) = %v; want a failure matching %v", branch, errs[i], wantErr)
 					}
 					for _, ref := range []string{"refs/heads/" + branch, "refs/remotes/origin/" + branch} {
-						location := bareRemote
+						location, globalArgs := bareRemote, []string{"--git-dir=."}
 						if strings.HasPrefix(ref, "refs/remotes/") {
-							location = clonePath
+							location, globalArgs = clonePath, nil
 						}
-						if got, _, code, _ := runGit(t, location, "rev-parse", "--verify", "--quiet", ref); code == 0 && strings.TrimSpace(got) == tips[i] {
+						if got, _, code, _ := runGit(t, location, append(globalArgs, "rev-parse", "--verify", "--quiet", ref)...); code == 0 && strings.TrimSpace(got) == tips[i] {
 							t.Errorf("%s holds %s; want the failed push's tip absent", ref, tips[i])
 						}
 					}

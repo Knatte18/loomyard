@@ -376,7 +376,7 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 			if res.Removal.ArchiveTag == "" {
 				t.Fatal("Removal.ArchiveTag is empty")
 			}
-			out, err := gitexec.Run([]string{"show", "refs/tags/" + res.Removal.ArchiveTag + ":" + rel}, p.h.RecordsBare)
+			out, err := gitexec.Run([]string{"--git-dir=.", "show", "refs/tags/" + res.Removal.ArchiveTag + ":" + rel}, p.h.RecordsBare)
 			if err != nil {
 				t.Fatalf("show the report in the archive tag: %v", err)
 			}

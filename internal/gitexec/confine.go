@@ -19,7 +19,14 @@ import (
 const unconfinedSubcommand = "config"
 
 // fixedOverrides are the config overrides every confined child gets besides the hooks directory.
-var fixedOverrides = []string{"-c", "core.fsmonitor=false"}
+// They turn the file system monitor off and keep git out of submodules.
+// They also take a bare repository only when --git-dir names it.
+var fixedOverrides = []string{
+	"-c", "core.fsmonitor=false",
+	"-c", "safe.bareRepository=explicit",
+	"-c", "submodule.recurse=false",
+	"-c", "diff.ignoreSubmodules=all",
+}
 
 // noDiffProgramFlags are the flags, per subcommand, that turn off a diff's external diff program and textconv filter.
 var noDiffProgramFlags = map[string][]string{
@@ -78,6 +85,7 @@ func HooksDir() (string, error) {
 
 // confinedArgs returns the arguments git is started with to run args in cwd.
 // They set lym's hooks directory and turn the file system monitor off.
+// They take a bare repository only when --git-dir names it and keep git out of submodules.
 // They override the ssh command, signing programs, filters, merge drivers and credential helpers a repository sets.
 // They also turn off the external diff and textconv of a diff subcommand.
 // A `git config` call is returned unchanged.

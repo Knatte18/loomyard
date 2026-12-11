@@ -65,7 +65,7 @@ It is the only production caller of `goGit()`.
 
 ## Repository programs
 
-Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names takes `core.hooksPath` from lym's own hooks directory, runs with the file system monitor off and with no external diff or textconv on a diff, and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them. (test)
+Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names takes `core.hooksPath` from lym's own hooks directory, runs with the file system monitor off and with no external diff or textconv on a diff, takes a bare repository only when the call names it with `--git-dir`, stays out of submodules, and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them. (test)
 
 A hook or a program-running config key an agent writes in a worktree would otherwise run at lym's next git call,
 outside every tent.
@@ -80,6 +80,8 @@ outside every tent.
   Each takes the operator's own value from the system, global or command scope,
   or else one that runs no program of the repository's.
   So the operator's credential helpers, which Bolt's pushes use, keep working.
+- A bare repository planted where lym runs git is refused, never read:
+  a call into a bare repository names it with `--git-dir`, as every handle `gitrepo.NewBare` returns does.
 - `gitexec`'s package doc names what -c cannot reach.
 - `internal/gitexec/confine_unix_test.go` drives real git through a repository
   whose hooks, config and attributes name a program each.

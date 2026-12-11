@@ -98,7 +98,7 @@ func (r *Repo) mergeWithoutCommit(ref string, flags ...string) (MergeOutcome, er
 		return MergeStaged, fmt.Errorf("gitrepo: merge %s in %s: %w", ref, r.path, mergeErr)
 	}
 
-	_, stagedErr := r.runChecked("diff", "--cached", "--quiet")
+	_, stagedErr := r.runChecked("diff", "--cached", "--quiet", "--ignore-submodules=none")
 	var gitErr *gitexec.GitError
 	var staged bool
 	switch {

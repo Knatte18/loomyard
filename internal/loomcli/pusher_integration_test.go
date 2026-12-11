@@ -55,7 +55,7 @@ func TestPusherDeps_BoardPushCommitsTheBoardWrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CurrentBranch() = %v; want nil", err)
 	}
-	if got, err := gitrepo.New(h.RecordsBare).ResolveSHA("refs/heads/" + branch); err != nil || got != head {
+	if got, err := gitrepo.NewBare(h.RecordsBare).ResolveSHA("refs/heads/" + branch); err != nil || got != head {
 		t.Errorf("origin's board = %q, %v; want the pushed commit %q", got, err, head)
 	}
 

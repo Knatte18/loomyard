@@ -165,7 +165,7 @@ func (r *Repo) ChangedPaths(from, to string, q DiffQuery) ([]string, error) {
 	if !validRev(from) || !validRev(to) {
 		return nil, ErrInvalidSHA
 	}
-	args := []string{"diff", "--name-only", "-z", "--no-renames"}
+	args := []string{"diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"}
 	if q.Filter != "" {
 		args = append(args, "--diff-filter="+q.Filter)
 	}
@@ -181,7 +181,7 @@ func (r *Repo) ChangedPaths(from, to string, q DiffQuery) ([]string, error) {
 // A non-empty pathspec limits them to the paths it matches.
 // A rename counts as a deletion and an addition.
 func (r *Repo) StagedPaths(pathspec []string) ([]string, error) {
-	stdout, err := r.runChecked(append([]string{"diff", "--cached", "--name-only", "-z", "--no-renames", "--"}, pathspec...)...)
+	stdout, err := r.runChecked(append([]string{"diff", "--cached", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", "--"}, pathspec...)...)
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: list the staged paths of %s: %w", r.path, err)
 	}

@@ -58,7 +58,7 @@ func newSyncPair(t *testing.T, slug string) syncPair {
 // syncGit runs git in dir and returns its trimmed output, failing the test when git fails.
 func syncGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := gitexec.Run(args, dir)
+	out, err := gitexec.Run(gitArgsFor(dir, args), dir)
 	if err != nil {
 		t.Fatalf("git %s in %s: %v", strings.Join(args, " "), dir, err)
 	}
