@@ -2,6 +2,7 @@
 // A pass is recorded only while the tree it ran on is still HEAD's and the worktree is clean.
 // A pass the hub record holds carries in another worktree on the same tree.
 // A detached runner takes the dirty paths its front read while HEAD's tree matches them.
+// A whole tier carries over inert-only history, for Finalize's gate key only from a pass that ran on the ancestor's tree.
 
 package gatecli
 
@@ -114,6 +115,55 @@ func TestGreenRunRecordPass(t *testing.T) {
 			}
 			if got := len(readGreen(green.hubPath).Entries); got != tt.wantEntries {
 				t.Errorf("hub green record entries after recordPass = %d; want %d", got, tt.wantEntries)
+			}
+		})
+	}
+}
+
+// TestGreenRunSubtract_InertCarry covers which ancestor's whole pass carries a tier over a commit after it.
+func TestGreenRunSubtract_InertCarry(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	tier := gateslot.Tier{Command: "go test {args}", Dir: ".", Counter: "go-json", TimeoutMin: 1, Parallel: 1, Slots: 1}
+	cfg := gateslot.Config{InertPaths: []string{"*.md"}}
+	fingerprint := tierFingerprint(tier, gateslot.BuildStep{}, cfg.InertPaths)
+	tests := []struct {
+		name string
+		// exactTreeOnly makes the call one of Finalize's gate key.
+		exactTreeOnly bool
+		// ranOnAncestor marks the ancestor's entry as passed by a run on its tree; unset, an earlier carry wrote it.
+		ranOnAncestor bool
+		// changed is the file the commit after the ancestor adds.
+		changed     string
+		wantCarried bool
+	}{
+		{name: "Finalize_CarriesAPassThatRanOnTheAncestorOverAnInertFile", exactTreeOnly: true, ranOnAncestor: true, changed: "notes.md", wantCarried: true},
+		{name: "Finalize_RunsOverAnEntryACarryWrote", exactTreeOnly: true, changed: "notes.md"},
+		{name: "OtherKey_CarriesAnEntryACarryWrote", changed: "notes.md", wantCarried: true},
+		{name: "Finalize_RunsOverASourceFile", exactTreeOnly: true, ranOnAncestor: true, changed: "main.go"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			gitkit.Git(t, root, "init", "-q")
+			gitkit.CommitFile(t, root, "a.txt", "one\n", "the ancestor")
+			ancestorTree, ancestor, err := headIdentity(root)
+			if err != nil {
+				t.Fatalf("headIdentity(ancestor) = %v; want nil", err)
+			}
+			gitkit.CommitFile(t, root, tt.changed, "two\n", "the commit after the ancestor")
+			tree, commit, err := headIdentity(root)
+			if err != nil {
+				t.Fatalf("headIdentity(HEAD) = %v; want nil", err)
+			}
+			entry := greenEntry{Fingerprint: fingerprint, Tree: ancestorTree, Commit: ancestor, ModuleDir: ".", Whole: true, Runs: []string{"ancestor.log"}, RanOnTree: tt.ranOnAncestor}
+			green := &greenRun{root: root, tree: tree, commit: commit, record: greenRecord{Entries: []greenEntry{entry}}, cfg: cfg, exactTreeOnly: tt.exactTreeOnly}
+
+			plan := green.subtract(context.Background(), tierRun{number: 1, tier: tier, invocations: []invocation{{dir: "."}}}, nil)
+			if carried := len(plan.invocations) == 0; carried != tt.wantCarried {
+				t.Errorf("subtract() carried the tier = %t; want %t (plan %+v)", carried, tt.wantCarried, plan)
 			}
 		})
 	}

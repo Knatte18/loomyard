@@ -103,7 +103,6 @@ func TestCarriesOverInert(t *testing.T) {
 		want   bool
 	}{
 		{"AWholeInvocationOfATiersOwnRunMayCarry", func(*gatecore.InertCarryFacts) {}, true},
-		{"ACallThatStandsOnItsOwnTreeCarriesNothing", func(f *gatecore.InertCarryFacts) { f.ExactTreeOnly = true }, false},
 		{"AHubWithNoInertPathsCarriesNothing", func(f *gatecore.InertCarryFacts) { f.InertConfigured = false }, false},
 		{"ARunWithArgsCarriesNothing", func(f *gatecore.InertCarryFacts) { f.HasArgs = true }, false},
 		{"TheGuardStepCarriesNothing", func(f *gatecore.InertCarryFacts) { f.GuardStep = true }, false},

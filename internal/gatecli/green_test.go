@@ -436,7 +436,7 @@ func TestGreenRecord_NewestWholeAncestor(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, found := greenRecord{Entries: tt.entries}.newestWholeAncestor(fingerprint, ".", tt.held, tt.isAncestor)
+			got, found := greenRecord{Entries: tt.entries}.newestWholeAncestor(fingerprint, ".", tt.held, false, tt.isAncestor)
 			if got.Commit != tt.want || found != (tt.want != "") {
 				t.Errorf("newestWholeAncestor() = (%q, %v); want (%q, %v)", got.Commit, found, tt.want, tt.want != "")
 			}

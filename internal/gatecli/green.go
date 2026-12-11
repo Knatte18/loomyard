@@ -319,11 +319,15 @@ func (r greenRecord) covered(fingerprint, tree, moduleDir string, args, heldTest
 // Only an entry that ran with empty args counts:
 // a whole pass under `-- -run X` covers less than the tier, and a package entry covers only part of it.
 // Nor does an entry that held back a test heldTests does not hold back, which the request runs.
-func (r greenRecord) newestWholeAncestor(fingerprint, moduleDir string, heldTests []string, isAncestor func(commit, of string) bool) (greenEntry, bool) {
+// With ranOnTreeOnly, only an entry that a run passed on its tree counts.
+func (r greenRecord) newestWholeAncestor(fingerprint, moduleDir string, heldTests []string, ranOnTreeOnly bool, isAncestor func(commit, of string) bool) (greenEntry, bool) {
 	var newest greenEntry
 	found := false
 	for _, held := range r.Entries {
 		if !held.Whole || held.Fingerprint != fingerprint || held.ModuleDir != moduleDir || len(held.Args) > 0 || !heldWithin(held.Held, heldTests) {
+			continue
+		}
+		if ranOnTreeOnly && !held.RanOnTree {
 			continue
 		}
 		if !isAncestor(held.Commit, "HEAD") {
@@ -393,9 +397,8 @@ type greenRun struct {
 	// it carries nothing, yet still records its passes.
 	noReuse bool
 	// exactTreeOnly is set for a call of Finalize's gate key.
-	// It stands only on passes run on its own tree, or on a tree that formatting alone turned into it.
-	// Such a call takes no carry over inert-only history.
-	// It reuses only entries marked as run on the tree.
+	// On its own tree it reuses only entries marked as run on the tree, or on a tree formatting alone turned into it.
+	// It carries over inert-only history only from an ancestor's entry that a run passed on the ancestor's tree.
 	// It takes no green ancestor as its diff base.
 	exactTreeOnly bool
 }
@@ -418,7 +421,8 @@ func (g *greenRun) reuses(run tierRun) bool {
 // It returns nil when the worktree is dirty, so the call runs every tier.
 // gate is the call's gate key, empty for a call with manual flags.
 // A key that sets `gate.gates.<key>.reuse` to false carries nothing.
-// Finalize's gate key carries only a pass of the exact tree, or of a tree formatting alone turned into it.
+// Finalize's gate key carries only a pass that ran on its tree or on a tree formatting alone turned into it.
+// It also carries a pass that ran on an ancestor whose diff to its tree is inert-only.
 // An entry of a tree the formatted-trees record in gateDir names as formatted into start's tree is carried to it.
 func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg gateslot.Config, gate string) *greenRun {
 	opening := gatecore.OpenGreen(gatecore.OpenFacts{
@@ -519,6 +523,7 @@ type inertCarry struct {
 // Under gate.inert_paths, a whole invocation the record holds nothing for can still be carried.
 // That happens when an ancestor's whole entry stands for it over an inert-only diff,
 // and its module key then joins the plan's inertCarried.
+// A call of Finalize's gate key takes such an entry only when a run passed on the ancestor's tree.
 func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) greenPlan {
 	plan := greenPlan{carried: map[string][]string{}, carriedRuns: map[string][]string{}}
 	if !g.reuses(run) {
@@ -578,11 +583,12 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 // Only a whole invocation of a tier's own run qualifies:
 // not the guard or vet step, not a run with args, not a partial invocation.
 // A hub with no gate.inert_paths carries nothing this way.
-// A call of Finalize's gate key carries nothing this way either.
-// The gate that lands a change takes no pass of a tree that differs from its own by more than formatting.
+// A call of Finalize's gate key never takes an entry a carry wrote.
+// It takes only an ancestor's entry that a run passed on the ancestor's tree.
+// So the gate that lands a change stands on a run whose tree differs from its own by inert files alone.
 func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) (greenEntry, bool) {
 	if !gatecore.CarriesOverInert(gatecore.InertCarryFacts{
-		ExactTreeOnly: g.exactTreeOnly, InertConfigured: len(g.cfg.InertPaths) > 0, HasArgs: len(run.greenArgs()) > 0,
+		InertConfigured: len(g.cfg.InertPaths) > 0, HasArgs: len(run.greenArgs()) > 0,
 		GuardStep: run.guardStep, VetStep: run.vetStep, Partial: inv.partial,
 		HoldsTargets: gateslot.HoldsTargets(run.tier.Command), InTierModule: key == moduleKey(g.root, run.tier.Dir),
 		RanAllTargets: slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets)),
@@ -593,7 +599,7 @@ func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invoca
 		held, err := gitrepo.New(g.root).IsAncestor(commit, of)
 		return err == nil && held
 	}
-	base, found := g.record.newestWholeAncestor(fingerprint, key, run.held, isAncestor)
+	base, found := g.record.newestWholeAncestor(fingerprint, key, run.held, g.exactTreeOnly, isAncestor)
 	if !found || !allInertSince(ctx, g.cfg, g.root, base.Commit) {
 		return greenEntry{}, false
 	}

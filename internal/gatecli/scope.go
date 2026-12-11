@@ -845,7 +845,7 @@ func diffBaseGroups(cfg gateslot.Config, location *lymcwd.Location, root string,
 	needParent := len(numbers) == 0
 	for i, number := range numbers {
 		if tier, err := cfg.Tier(number); err == nil && green != nil && !green.exactTreeOnly {
-			if entry, ok := green.record.newestWholeAncestor(green.fingerprint(tier), moduleKey(root, tier.Dir), request.held, isAncestor); ok {
+			if entry, ok := green.record.newestWholeAncestor(green.fingerprint(tier), moduleKey(root, tier.Dir), request.held, false, isAncestor); ok {
 				facts.Tiers[i].Green = entry.Commit
 			}
 		}

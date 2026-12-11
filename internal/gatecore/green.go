@@ -44,14 +44,16 @@ type GreenOpening struct {
 	ReadsHub bool
 	// NoReuse is set when the call carries nothing yet still records its passes.
 	NoReuse bool
-	// ExactTreeOnly is set when the call stands only on passes of its own tree, formatting differences aside.
+	// ExactTreeOnly is set when the call reuses on its own tree only passes run on that tree, formatting differences aside.
+	// It carries over inert-only history only from an ancestor's pass that ran on the ancestor's tree.
 	ExactTreeOnly bool
 }
 
 // OpenGreen returns how a call uses the green record.
 // A dirty worktree opens none, so every tier runs.
 // A gate key that opts out of reuse carries nothing.
-// The key that lands a change carries only a pass of its exact tree, formatting differences aside.
+// The key that lands a change reuses on its own tree only passes run on that tree, formatting differences aside.
+// It carries over inert-only history only from an ancestor's pass that ran on the ancestor's tree.
 func OpenGreen(facts OpenFacts) GreenOpening {
 	if facts.Dirty {
 		return GreenOpening{}
@@ -66,8 +68,6 @@ func OpenGreen(facts OpenFacts) GreenOpening {
 
 // InertCarryFacts are what decides whether an invocation may be carried over an inert-only diff.
 type InertCarryFacts struct {
-	// ExactTreeOnly is set for a call that stands only on passes of its own tree, formatting differences aside.
-	ExactTreeOnly bool
 	// InertConfigured is set when the hub sets gate.inert_paths.
 	InertConfigured bool
 	// HasArgs is set when the run carries args that the green record keys on.
@@ -89,10 +89,10 @@ type InertCarryFacts struct {
 // CarriesOverInert reports whether the whole invocation of a tier's own run may stand on an ancestor's whole entry.
 // The caller then still has to find that ancestor and check that its diff to the working tree is inert.
 // Only a whole invocation qualifies: not the guard or vet step, not a run with args, not a partial invocation.
-// A hub with no inert paths carries nothing this way, nor does a call that stands only on passes of its own tree.
+// A hub with no inert paths carries nothing this way.
 // A command that takes targets qualifies only when it runs all_targets in the tier's module.
 func CarriesOverInert(facts InertCarryFacts) bool {
-	if facts.ExactTreeOnly || !facts.InertConfigured || facts.HasArgs || facts.GuardStep || facts.VetStep || facts.Partial {
+	if !facts.InertConfigured || facts.HasArgs || facts.GuardStep || facts.VetStep || facts.Partial {
 		return false
 	}
 	return !facts.HoldsTargets || (facts.InTierModule && facts.RanAllTargets)

@@ -137,8 +137,8 @@ inert_paths: ["*.md", "docs/*"]
 A pattern without a slash matches a path's base name and one with a slash matches the worktree-relative path.
 A diff whose changed paths are all inert, untracked files included, runs no listed tier's command,
 and a whole gate carries a tier over history that changed only inert files.
-Finalize's gate takes no such carry:
-it reuses a pass only of the exact tree it lands, or of a tree that the format step alone turned into it.
+Finalize's gate takes such a carry only from a pass a run made on the ancestor's tree, never from an entry an earlier carry wrote.
+On its own tree it reuses only a pass of that tree, or of a tree that the format step alone turned into it.
 Bound: a test that reads an inert file is skipped when only that file changes, so list only files no test reads.
 The list joins every tier's fingerprint, so changing it voids the green entries written under the old one.
 
@@ -165,9 +165,9 @@ Under the dotnet scoper, scope `own` runs as scope `diff`.
 A landing key may list more tiers than the card keys, such as one that runs the slow category.
 
 Parent-Align is then the one planned whole-solution run per task, since it is the first gate over the merged parent.
-Finalize carries that run from the green record when no commit landed between.
-It runs whole again after a fix or a moved parent changed the tree.
-It also runs when Parent-Align ran no command on this tree because it carried an earlier pass over inert files.
+Finalize carries that run from the green record when no commit landed between,
+and over a fix or a moved parent that changed inert files alone.
+It runs whole again after a fix or a moved parent changed any other file.
 When the hub sets `gate.inert_paths` and every file the branch changed matches them, the Parent-Align and Finalize gates run no tier,
 except a tier with `carry: false`, which always runs whole.
 

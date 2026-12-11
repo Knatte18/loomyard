@@ -321,9 +321,9 @@
 // This holds when the newest whole entry of an ancestor has an inert-only diff to the working tree;
 // the entry is taken under the tier's fingerprint and module, and a whole entry is written for the current tree.
 // The carry runs only on a clean tree, and the inert list is part of the fingerprint.
-// A `--gate` call of `gateslot.FinalizeGateKey` takes no such carry.
-// It reuses a pass only of the exact tree, or of a tree that formatting alone turned into it, as Green record below says.
-// The gate that lands a change, or a landing batch's chain commit, takes no pass of a tree differing beyond formatting.
+// A `--gate` call of `gateslot.FinalizeGateKey` takes such a carry only from an entry a run passed on its tree.
+// So a parent that moved by inert files alone reruns no carried tier the landing gate passed before the move.
+// On its own tree such a call reuses only a pass of that tree, or of a tree formatting alone turned into it.
 // The record marks an entry a run on its tree passed as `ran_on_tree`, and such a call reuses only those,
 // so it skips the entry a carry writes for the current tree.
 // Bound: a Finalize row whose `gate_key` names another key takes the carry of that key.
@@ -575,7 +575,7 @@
 // `internal/sourceformat`'s formatted-trees record in the same gate directory names such trees, over any number of steps.
 // A formatter keeps behaviour, so no tier runs again over the formatting.
 // A carried entry keeps the `ran_on_tree` of the entry it copies,
-// so a call of Finalize's gate key takes a pass that ran on the earlier tree, and still no inert carry.
+// so a call of Finalize's gate key takes a pass that ran on the earlier tree.
 // Bound: a test that reads source text, such as a line cap, is not rerun when only formatting changes that text.
 //
 // A worktree dirty at the call's start, as `verifytree.DirtyPaths` judges it, neither reads nor writes the record.
