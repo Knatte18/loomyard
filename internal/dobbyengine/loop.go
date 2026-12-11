@@ -277,6 +277,9 @@ type Deps struct {
 	// Logins renews the hub's logins that run out soon and reads when each account needs a new login.
 	// The hub wiring gives it to the prime's dobby alone; a nil Logins.Accounts keeps nothing.
 	Logins LoginDeps
+	// BoltSquash squashes the board branch's history daily behind the hub's squash switch.
+	// The hub wiring gives it to the prime's dobby alone; a nil BoltSquash.Squash runs no job.
+	BoltSquash BoltSquashDeps
 }
 
 // reexecLockWait is how long a re-exec waits for the dobby lock, which the process it replaced releases as it execs.
@@ -622,6 +625,9 @@ type daemon struct {
 	// lastLoginKeep is when the hub's logins were last kept, and loginKeepFailures guards that step.
 	lastLoginKeep     time.Time
 	loginKeepFailures logger.Episode
+	// boltSquash delivers the outcome of the board squash in flight, nil when none is; boltSquashFailures guards its step.
+	boltSquash         <-chan boltSquashOutcome
+	boltSquashFailures logger.Episode
 }
 
 // releaseLock releases the dobby lock when it is held.
@@ -819,9 +825,9 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 		}
 		d.rememberKeptAgents(keptTidy, keptDescribe, readErr)
 
-		// A re-exec would cut a teardown or a build cache trim in flight short,
-		// so the check waits for either to end.
-		if d.teardown == nil && d.cacheTrim == nil {
+		// A re-exec would cut a teardown, a build cache trim or a board squash in flight short,
+		// so the check waits for each to end.
+		if d.teardown == nil && d.cacheTrim == nil && d.boltSquash == nil {
 			d.deps.CheckBinary(
 				func() { d.logOwn(d.deps.Now(), "re-exec onto the changed lym binary") },
 				func(err error) {
@@ -945,6 +951,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		return err
 	}
 	stepFailed(&d.cacheTrimFailures, d.geom.WorktreeName, "trim the build cache", d.trimBuildCache(ctx, now))
+	stepFailed(&d.boltSquashFailures, d.geom.WorktreeName, "squash the board branch", d.squashBoard(ctx, now))
 	stepFailed(&d.tenterPolicyFailures, d.geom.WorktreeName, "watch the tenter policy", d.watchTenterPolicy(ctx, now))
 	stepFailed(&d.tenterBudgetFailures, d.geom.WorktreeName, "alert on tenter's budget events", d.alertTenterBudgets(ctx, now))
 	stepFailed(&d.loginKeepFailures, d.geom.WorktreeName, "keep the hub's logins", d.keepLogins(ctx, now))

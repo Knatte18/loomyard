@@ -653,9 +653,30 @@
 //   - The trim runs on its own goroutine, one at a time, and its outcome is one dobby log line at a later tick.
 //     The binary check waits for a trim in flight, as it does for a teardown, so a re-exec never cuts one short.
 //
+// The board squash:
+//
+//   - Only the dobby wired with Deps.BoltSquash.Squash, the prime's, runs it.
+//     It runs right after the build cache trim on every tick whatever hold stands.
+//     It calls one fabric verb, which judges and acts.
+//   - An attempt is due when none has run yet, on the first tick of a new UTC day,
+//     and an hour after the last one started on the same day.
+//     One that pushed a squash or found nothing to fold ends the day, and any other outcome is tried again at most hourly.
+//   - A due attempt starts only with the hub's squash switch on, which Deps.BoltSquash.Enabled reads,
+//     the root not read as owned by another machine through Deps.Owner, and no hub pause, read once at the start.
+//     With the switch off, nothing rewrites the board branch.
+//     A hub with no prime owner lets every machine's dobby try.
+//   - State.BoltSquash keeps the last start, the day that ended, and the last outcome with its day.
+//     The start is recorded before the verb runs.
+//   - The verb runs on its own goroutine, one attempt at a time, and its outcome is finished at a later tick.
+//     The binary check waits for an attempt in flight, as it does for a trim, so a re-exec never cuts one short.
+//   - A finished attempt writes one dobby log line naming its outcome.
+//     It records one event when its outcome differs from the last attempt's or that one ended on another UTC day,
+//     so a stuck retry records its repeated outcome once a day and a day's first attempt always records.
+//     The event names the outcome, each fold with its commit count, the old and new tips and the error's text.
+//
 // The tenter policy watch:
 //
-//   - Only the dobby wired with Deps.TenterPolicy.Fingerprint, the prime's, runs it, right after the build cache trim.
+//   - Only the dobby wired with Deps.TenterPolicy.Fingerprint, the prime's, runs it, right after the board squash.
 //   - It reads a digest of the hub's tenter policy at most once a minute, so a change any pull brought in is seen.
 //     A read while sessions start outside tenter answers no digest and watches nothing.
 //   - A digest that differs from the one State.TenterPolicy records posts the change line to the orch through Deps.Notice,
@@ -901,7 +922,8 @@
 //   - Deps.RecordEvents takes the drafts of the dobby's acts and readings, and a nil one records nothing.
 //     It returns the append's error, which only a batched event acts on.
 //   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a run notice, a knock-off post,
-//     a report mail, an intake start, an intake conclusion and a triage line, each at the site where the act is made.
+//     a report mail, an intake start, an intake conclusion, a triage line and a board squash attempt whose outcome changed,
+//     each at the site where the act is made.
 //   - It leaves every draft's Actor empty, and the hub wiring names the dobby as actor.
 //   - A halt is recorded once: RunState.HaltEvent keeps the halt's key, so a restart reads the same halt and writes nothing.
 //   - The halt's What carries its settle stamp.

@@ -83,6 +83,8 @@ type State struct {
 	TriageAgent *TriageAgentState `json:"triage_agent,omitempty"`
 	// CacheTrim is the prime's dobby's memory of its build cache trims.
 	CacheTrim CacheTrimState `json:"cache_trim,omitzero"`
+	// BoltSquash is the prime's dobby's memory of its daily squash attempts of the board branch.
+	BoltSquash BoltSquashState `json:"bolt_squash,omitzero"`
 	// TenterPolicy is the prime's dobby's memory of the hub's tenter policy it last saw.
 	TenterPolicy TenterPolicyState `json:"tenter_policy,omitzero"`
 	// TenterBudget is the prime's dobby's memory of its reads of tenter's events file.
