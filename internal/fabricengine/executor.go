@@ -196,6 +196,8 @@ func outcomeClassOf(err error) fabriccore.OutcomeClass {
 		return fabriccore.OutcomeProtected
 	case ProtectedBranchRefusal(err):
 		return fabriccore.OutcomeProtectedUnrejected
+	case errors.Is(err, gitrepo.ErrLeaseRejected):
+		return fabriccore.OutcomeLeaseRejected
 	case errors.Is(err, gitrepo.ErrPushRejected):
 		return fabriccore.OutcomeRejected
 	case errors.Is(err, ErrReplayConflict):

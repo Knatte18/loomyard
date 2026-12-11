@@ -86,6 +86,8 @@ var destructiveGuardBannedTokens = []string{
 // Each entry gives the reason the file's audited destructive call sites are safe.
 var destructiveGuardAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/destroy.go", Why: "the gate's own file — the one file the invariant permits to perform a destructive primitive"},
+	{Key: "internal/fabricengine/boltsquash.go", Why: "its one .UpdateRemoteBranchLeased( call is the leased push of the board's squashed history, " +
+		"which git refuses whenever origin moved off the tip the verb read and verified"},
 	{Key: "internal/fabricengine/gitexclude.go", Why: "writeFileAtomically's os.Remove(tempPath) cleans up a temp file the same function created " +
 		"under a repo-wide flock, never operator content"},
 	{Key: "internal/fabricengine/pendingflags.go", Why: "takePending's os.Remove(taken) deletes the pending-push flag file it renamed to a name private to the call one line earlier, " +
@@ -174,6 +176,7 @@ var destructiveGuardMutatingResultTypes = []struct {
 	{"StageResult", "internal/fabriclayout/verbresults.go"},
 	{"BoltWriteResult", "internal/fabriclayout/verbresults.go"},
 	{"DropLocalResult", "internal/fabricengine/destroy.go"},
+	{"BoltSquashResult", "internal/fabricengine/boltsquash.go"},
 }
 
 // destructiveGuardReadOnlyResultTypes is the table of read-only verbs' result types that must not embed MutationRecord.

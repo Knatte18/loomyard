@@ -24,6 +24,8 @@ import (
 // Bolt is a handle over a single weft:main-backed repo path with no paired warp side.
 type Bolt struct {
 	path string
+	// squash holds the points a test reaches into a squash attempt; production leaves it zero.
+	squash squashHooks
 }
 
 // NewBolt returns a Bolt over the repo at repoPath.

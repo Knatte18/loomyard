@@ -31,6 +31,7 @@ const (
 	// A consumer switching on kind must be able to tell the two deletions apart.
 	KindRemoteBranchDeleted Kind = "remote_branch_deleted"
 	// KindRemoteBranchUpdated records a leased push once it observably moved a task branch on the remote.
+	// A leased push that moved the board branch is recorded the same way.
 	// Its Target is the remote ref (`<remote>/<branch>`) and its Detail is the commit the branch was moved to.
 	// The remote ref survives and only its tip moves.
 	KindRemoteBranchUpdated Kind = "remote_branch_updated"

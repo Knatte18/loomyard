@@ -98,6 +98,10 @@ func init() {
 		fabriccore.ActionIndexRebuild:   runIndexRebuild,
 		fabriccore.ActionReanchorCommit: runReanchorCommit,
 
+		fabriccore.ActionBoltSquashOwedPush: runBoltSquashOwedPush,
+		fabriccore.ActionBoltSquashImport:   runBoltSquashImport,
+		fabriccore.ActionBoltSquashPush:     runBoltSquashPush,
+
 		fabriccore.ActionWeftCommit:          runWeftCommit,
 		fabriccore.ActionCorrespondenceWrite: runCorrespondenceWrite,
 
@@ -168,6 +172,8 @@ type runEnv struct {
 	retryPush func(path string) (deferred bool, err error)
 	// pushSide pushes the side side of the checkout at path once.
 	pushSide func(side, path string) error
+	// squash holds the board squash's test hooks; its zero value is production.
+	squash squashHooks
 }
 
 func (env *runEnv) originRead() func(side string, read func() error) error {

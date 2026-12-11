@@ -41,6 +41,7 @@
 // # Guards
 //
 // destroy.go is the one file that performs a destructive primitive.
+// The one exception is the allowlisted leased push of boltsquash.go described below.
 // The primitives are:
 // a removal of a path, a worktree, a link or a branch;
 // a branch delete or leased force push on a remote;
@@ -54,6 +55,13 @@
 // Containment resolves symlinks up to the target's last component.
 // The executors act through an `os.Root` at the container, so a link planted after the check cannot escape it.
 // The dirtiness probe and the act are not atomic: a write landing between them is lost.
+//
+// boltsquash.go is the one file that rewrites the board branch's history, by a leased force push of a squashed chain.
+// Its verb pushes what the board owes and pulls, reads the tips and the chain, and writes the fold as new commits.
+// The new commits reuse the trees the chain already holds, and the rule checks them against the chain read.
+// Only then does the push move origin's board branch, and only while origin still holds the tip the verb read.
+// The steps up to the push hold no board write lock and no push lock; the pulls and the push take their own.
+// Its one `UpdateRemoteBranchLeased` call is exempt from the destructive guard for that reason.
 //
 // A run keeps the ownership token of each path and branch it creates in `createdTokens`.
 // An inverse action that undoes a creation presents that token to the gate.
