@@ -38,6 +38,8 @@ func sendKeysLiteralArg(text string) string {
 
 // launchStrandLocked reconciles the session's panes, creates a fresh pane for s, and runs launchCmd in it.
 // The pane goes in a window of its own, or in its group's shared window.
+// It moves the pane's shell into its memory-capped scope before anything is typed.
+// A strand that requires that scope is refused when the scope cannot be started, and its fresh pane is killed.
 // The launch then sets the title lock and the pane options.
 // It then types the prelude, the launch script and the send-keys into the pane.
 // It sets only s.PaneID; Live is derived from pane binding downstream.
@@ -102,7 +104,12 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 	s.PaneID = paneID
 	e.killReplacedOwnWindowPaneLocked(previousPaneID, paneID)
 	// The cap comes before anything is typed into the pane, so every process the launch starts runs under it.
-	panePID := e.capPaneMemoryLocked(paneID, s)
+	panePID, uncapped := e.capPaneMemoryLocked(paneID, s)
+	if uncapped != nil {
+		if err := e.settleUncappedPaneLocked(paneID, panePID, s, uncapped); err != nil {
+			return err
+		}
+	}
 	e.bindStrandIdentityLocked(s.GUID, paneID, panePID)
 	// Both title commands only mirror the display: allow-set-title off stops the agent inside from overwriting the name.
 	// No lookup or delivery resolves through a title, so a failure of either costs display only and never fails the launch.

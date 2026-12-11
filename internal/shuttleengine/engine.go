@@ -69,6 +69,10 @@ type Launch struct {
 	Warning string
 	// Tented reports that the launch's lines run inside tenter; shuttle sets it, never an engine.
 	Tented bool
+	// ScopeRequired reports that the session's pane must run in a scope of its own:
+	// the launch runs inside tenter under a policy that freezes and kills the session through a child cgroup of that scope.
+	// shuttle sets it, never an engine.
+	ScopeRequired bool
 }
 
 // PaneInput is one step of provider-specific key choreography sent to a pane via reed's send-keys.

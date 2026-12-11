@@ -295,7 +295,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if err := copyManifest(runDirRoot(run.runner.cfg, run.runner.anchorPath), run.state.RunID, run.runDir); err != nil {
 		logger.Warn("shuttle: keep the relaunched launch's manifest copy failed (non-fatal)", "runDir", run.runDir, "error", err)
 	}
-	reedSpec := reedengine.RelaunchSpec{Cmd: launched.Cmd, ResumeCmd: launched.ResumeCmd, SessionID: launched.SessionID, Warning: launched.Warning}
+	reedSpec := reedengine.RelaunchSpec{Cmd: launched.Cmd, ResumeCmd: launched.ResumeCmd, SessionID: launched.SessionID, Warning: launched.Warning, ScopeRequired: launched.ScopeRequired}
 	if err := run.runner.reed.RelaunchStrand(run.state.StrandGUID, reedSpec); err != nil {
 		return run.endFailedRelaunch(fmt.Errorf("relaunch the strand: %w", err), startPath)
 	}

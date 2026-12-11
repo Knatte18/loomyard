@@ -49,6 +49,8 @@ type AddSpec struct {
 	CreelHooks bool
 	// Warning is stamped verbatim onto the new strand's Warning.
 	Warning string
+	// ScopeRequired is stamped verbatim onto the new strand's ScopeRequired.
+	ScopeRequired bool
 }
 
 // Removed reports every strand a removal deleted: the target plus its whole descendant subtree.
@@ -417,19 +419,20 @@ func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 	}
 
 	st.Strands = append(st.Strands, Strand{
-		GUID:       guid,
-		Name:       name,
-		Worktree:   e.geom.WorktreeRoot,
-		Parent:     spec.Parent,
-		Cmd:        spec.Cmd,
-		ResumeCmd:  spec.ResumeCmd,
-		SessionID:  spec.SessionID,
-		Display:    spec.Display,
-		DoneWhen:   spec.DoneWhen,
-		Segment:    spec.Segment,
-		Provider:   spec.Provider,
-		CreelHooks: spec.CreelHooks,
-		Warning:    spec.Warning,
+		GUID:          guid,
+		Name:          name,
+		Worktree:      e.geom.WorktreeRoot,
+		Parent:        spec.Parent,
+		Cmd:           spec.Cmd,
+		ResumeCmd:     spec.ResumeCmd,
+		SessionID:     spec.SessionID,
+		Display:       spec.Display,
+		DoneWhen:      spec.DoneWhen,
+		Segment:       spec.Segment,
+		Provider:      spec.Provider,
+		CreelHooks:    spec.CreelHooks,
+		Warning:       spec.Warning,
+		ScopeRequired: spec.ScopeRequired,
 	})
 	strand := &st.Strands[len(st.Strands)-1]
 	// The identity record exists before the launch, which binds it to the pane.

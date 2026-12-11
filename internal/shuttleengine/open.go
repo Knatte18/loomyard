@@ -215,16 +215,17 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	}
 
 	strand, err := r.reed.AddStrand(reedengine.AddSpec{
-		Role:       spec.Role,
-		Segment:    string(spec.Segment),
-		Provider:   engineName,
-		CreelHooks: launch.CreelHooks,
-		Warning:    launch.Warning,
-		Cmd:        endSessionLine(launch.Cmd, marker),
-		ResumeCmd:  endSessionLine(launch.ResumeCmd, marker),
-		SessionID:  launch.SessionID,
-		Display:    render.Display{Anchor: render.AnchorOwnWindow},
-		DoneWhen:   []string{marker},
+		Role:          spec.Role,
+		Segment:       string(spec.Segment),
+		Provider:      engineName,
+		CreelHooks:    launch.CreelHooks,
+		Warning:       launch.Warning,
+		ScopeRequired: launch.ScopeRequired,
+		Cmd:           endSessionLine(launch.Cmd, marker),
+		ResumeCmd:     endSessionLine(launch.ResumeCmd, marker),
+		SessionID:     launch.SessionID,
+		Display:       render.Display{Anchor: render.AnchorOwnWindow},
+		DoneWhen:      []string{marker},
 	})
 	if err != nil {
 		_ = os.RemoveAll(sessionDir)

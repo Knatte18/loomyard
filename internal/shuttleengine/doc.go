@@ -93,6 +93,9 @@
 // A revival and a code run resolved outside a tent are checked and refused the same way;
 // one resolved inside a tent makes no such check, since it reaches no more than the outer tent.
 // A start tenter lets go on without some layers is logged at Warn and noticed through the runner's notifier.
+// A launch under a policy that holds a `git_check` section asks reed for a pane that runs in a scope of its own.
+// tenter freezes and kills such a session through a child cgroup of that scope;
+// reed refuses the launch when the scope cannot be started, and the session never starts uncapped.
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
 // With the switch on and no lym binary to run tenter, as off Linux, the session starts without tenter after a warning.
 // With the switch off, every session starts unconfined.
@@ -135,6 +138,7 @@
 // While the switch is on, the whole replayed line runs inside tenter.
 // That includes the lines that end an opened session's strand; only a trailing exit of the pane's shell stays outside.
 // A shuttle config that does not load, or a check start tenter refuses, replays nothing.
+// The rewrite also answers whether the strand's pane must run in a scope of its own, from the policy read at that moment.
 // A revival that starts a session also records in the strand's run record whether that session runs inside tenter.
 // A strand with no run record records nothing.
 // A record that cannot be found is logged at Warn and the revival goes on.

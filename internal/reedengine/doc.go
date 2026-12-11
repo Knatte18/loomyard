@@ -8,6 +8,7 @@
 // it stores every field a caller writes into a strand and reads none of them semantically.
 // A strand has no domain `type` field:
 // `cmd`, `resumeCmd`, `Provider` and `CreelHooks` are opaque values that reedengine never parses or branches on.
+// `ScopeRequired` is the one spawner mark it acts on, at the pane's memory cap.
 // `--role` and `--round` are formatting-only inputs, consumed at add-time to fill the strand-name template.
 //
 // reedengine imports internal/reedengine/render (the pure display-vocabulary leaf) and render never imports it back.
@@ -75,9 +76,11 @@
 // It does so before it types anything, through `proc.CapProcessMemory`.
 // The scope is capped at `reed.pane_memory_max_mib` with no swap.
 // A kill at the cap ends the process the kernel picks, and the pane lives on.
+// The scope is delegated, so a program in the pane may make child cgroups below it.
 // A pane the cap cannot reach launches uncapped, with a Warn naming the cause.
 // Such a pane runs on a host whose user manager holds no memory controller, or on Windows.
 // On a host whose environment names no user bus the cause is logged at Info instead, since such a host never caps a pane.
+// A strand marked `ScopeRequired` never launches uncapped: its launch is refused and the fresh pane killed.
 //
 // A strand's full name is formed once, in AddStrand under the state lock, from the told prefix and the role.
 // The name is a birth attribute and the only lookup key; a lookup matches the full name or its role segment.
@@ -132,6 +135,9 @@
 // A resume or an absent-pane relaunch replays a strand's stored resume command, else its command.
 // The caller's revival rewrite, installed by SetRevival, rewrites that line first, told the strand's guid,
 // and its error launches nothing.
+// The rewrite also answers whether the strand requires its pane's scope, and the strand takes that mark for the launch.
+// A resume that meets a strand whose required scope did not start refuses that strand alone and launches the others.
+// It answers the refusals joined as its error.
 // The stored line lies in a file the strand's own session can edit,
 // so a caller that confines its sessions rebuilds the confinement in the rewrite instead of replaying it.
 // A launch writes the composed line to a script and types a statement that sources it.

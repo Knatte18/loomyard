@@ -17,6 +17,8 @@ type OOMKill struct {
 // Every process pid starts from then on joins the scope; one it started before stays where it was.
 // The scope's OOM policy is continue, so a kill at the cap ends the process the kernel picks and nothing else.
 // The scope is collected once it empties.
+// The scope is delegated, so a program in the tree may make child cgroups below it.
+// A confinement that freezes and kills what it starts needs such a child cgroup.
 // It returns the scope's cgroup path below the cgroup v2 mount.
 // An error wraps ErrMemoryCap and names its cause.
 // A cause is an environment that names no user bus, whose error also wraps ErrNoUserBus.
@@ -36,13 +38,14 @@ const LowCPUWeight uint64 = 1
 // CapScope moves the running process pid into a new transient scope named unit with the OOM policy continue.
 // It exists so the supervisor of a closed area makes a capped scope for a process of the area.
 // A limit above 0 caps the scope's memory at limit bytes with no swap, and a cpuWeight above 0 sets its CPU weight.
+// With delegate set the scope is delegated, so a process in it may make child cgroups below it.
 // It asks the systemd user manager even where an AreaCapper is installed.
 // It returns the scope's cgroup path below the cgroup v2 mount, once pid has joined it and its limit holds.
 // An error wraps ErrMemoryCap and names its cause.
 // An error for an environment that names no user bus also wraps ErrNoUserBus.
 // On Windows it always returns an error that wraps ErrMemoryCap and errors.ErrUnsupported.
-func CapScope(pid int, unit string, limit int64, cpuWeight uint64) (cgroup string, err error) {
-	return capScopePlatform(pid, unit, limit, cpuWeight)
+func CapScope(pid int, unit string, limit int64, cpuWeight uint64, delegate bool) (cgroup string, err error) {
+	return capScopePlatform(pid, unit, limit, cpuWeight, delegate)
 }
 
 // StartScope moves the running process pid into a new transient scope named unit that sets no memory property.

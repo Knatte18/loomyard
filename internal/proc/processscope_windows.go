@@ -13,7 +13,7 @@ func capProcessMemoryPlatform(int, string, int64) (string, error) {
 }
 
 // capScopePlatform always fails: Windows has no user manager to start a scope.
-func capScopePlatform(int, string, int64, uint64) (string, error) {
+func capScopePlatform(int, string, int64, uint64, bool) (string, error) {
 	return "", fmt.Errorf("%w: %w", ErrMemoryCap, errors.ErrUnsupported)
 }
 

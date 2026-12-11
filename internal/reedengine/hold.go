@@ -12,13 +12,15 @@ import (
 )
 
 // RelaunchSpec is the launch a held strand comes back up with.
-// RelaunchStrand stores it on the strand's record in place of the commands, session id and warning it held.
+// RelaunchStrand stores it on the strand's record in place of the commands, session id, warning and scope mark it held.
 type RelaunchSpec struct {
 	Cmd       string
 	ResumeCmd string
 	SessionID string
 	// Warning is the note the status bar shows on the strand's button, empty for none.
 	Warning string
+	// ScopeRequired requires the relaunched pane to run in the memory-capped scope of its own.
+	ScopeRequired bool
 }
 
 // EndStrandProcess marks guid held, then ends its pane and its pane's process tree, keeping the record.
@@ -87,7 +89,8 @@ func (e *Engine) ReleaseStrandHold(guid string) error {
 }
 
 // RelaunchStrand brings the held strand guid back up under the same GUID.
-// It replaces the strand's stored commands, session id and warning with spec's and launches a pane running spec.Cmd.
+// It replaces the strand's stored commands, session id, warning and scope mark with spec's.
+// It then launches a pane running spec.Cmd.
 // It then clears the held mark and saves.
 // A strand that is not held, or not tracked, is refused, so a removal that ran in between wins.
 // A failed launch leaves the strand held with its old commands.
@@ -114,6 +117,7 @@ func (e *Engine) RelaunchStrand(guid string, spec RelaunchSpec) error {
 		strand.ResumeCmd = spec.ResumeCmd
 		strand.SessionID = spec.SessionID
 		strand.Warning = spec.Warning
+		strand.ScopeRequired = spec.ScopeRequired
 		if err := e.launchStrandLocked(st, strand, spec.Cmd); err != nil {
 			return fmt.Errorf("launch strand: %w", err)
 		}

@@ -94,6 +94,25 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	inHub := tentingCfg
 	inHub.BoltDir = bolt
 	inHub.RecordsDir = records
+	// gitCheckBolt is a Bolt checkout of the same store whose policy holds a git_check section.
+	gitCheckBolt := t.TempDir()
+	gitCheckConfigDir := filepath.Join(gitCheckBolt, lymdirs.TenterConfigDirName)
+	if err := os.MkdirAll(gitCheckConfigDir, 0o755); err != nil {
+		t.Fatalf("create %s: %v", gitCheckConfigDir, err)
+	}
+	for path, content := range map[string]string{
+		filepath.Join(gitCheckConfigDir, "grants.yaml"): "git_check:\n  trees: [src]\ngrants: {}\n",
+		filepath.Join(gitCheckBolt, ".git"):             "gitdir: " + boltGitDir + "\n",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+	inGitCheckHub := inHub
+	inGitCheckHub.BoltDir = gitCheckBolt
+	gitCheckLine := func(line string) func(string) string {
+		return fixed("TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' '/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'")
+	}
 	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
 	hubLine := func(worktree, line string) string {
 		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'"
@@ -116,6 +135,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		wantErrText []string
 		wantNotices []string
 		wantWarning string
+		// wantScopeRequired is whether the strand asks reed for a pane that runs in a scope of its own.
+		wantScopeRequired bool
 	}{
 		{name: "SwitchOffStartsOutsideAnInstalledTenter", cfg: fastConfig, tenter: tenter, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
 		{name: "SwitchOnStartsInTenter", cfg: tentingCfg, tenter: tenter, wantCmd: fixed(wrappedCmd), wantResumeCmd: fixed(wrappedResumeCmd)},
@@ -166,6 +187,14 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			tenter:      tenter,
 			check:       tenting.Check{Writable: []string{"/opt/lym/bin", pluginTree}},
 			wantErrText: []string{"/opt/lym/bin, " + pluginTree, filepath.Join(configDir, "grants.yaml"), "read_only", "tenter approve"},
+		},
+		{
+			name:              "AGitCheckPolicyRequiresThePanesScope",
+			cfg:               inGitCheckHub,
+			tenter:            tenter,
+			wantCmd:           gitCheckLine("launch-cmd"),
+			wantResumeCmd:     gitCheckLine("resume-cmd"),
+			wantScopeRequired: true,
 		},
 	}
 	for _, tt := range tests {
@@ -222,6 +251,9 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			if got.Warning != tt.wantWarning {
 				t.Errorf("AddStrand Warning = %q; want %q", got.Warning, tt.wantWarning)
 			}
+			if got.ScopeRequired != tt.wantScopeRequired {
+				t.Errorf("AddStrand ScopeRequired = %v; want %v", got.ScopeRequired, tt.wantScopeRequired)
+			}
 			if !slices.Equal(notices, tt.wantNotices) {
 				t.Errorf("notices = %q; want %q", notices, tt.wantNotices)
 			}
@@ -233,7 +265,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			}
 			if tt.cfg.BoltDir != "" {
 				// A policy names these read-only, and tenter refuses a start on a missing one.
-				for _, dir := range []string{filepath.Join(bolt, ".lym", "config"), filepath.Join(bolt, ".lym", "gate", "prebuilt"), filepath.Join(bolt, ".lym", "farm")} {
+				hubBolt := tt.cfg.BoltDir
+				for _, dir := range []string{filepath.Join(hubBolt, ".lym", "config"), filepath.Join(hubBolt, ".lym", "gate", "prebuilt"), filepath.Join(hubBolt, ".lym", "farm")} {
 					if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 						t.Errorf("%s: stat error %v; want a directory the start created", dir, err)
 					}
@@ -400,13 +433,16 @@ func TestRevivalLine(t *testing.T) {
 	const wrapped = `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1'`
 	paneDir := t.TempDir()
 	bolt := boltDeclaringRecords(t)
+	gitCheckBolt := boltWithPolicy(t, "git_check:\n  trees: [src]\ngrants: {}\n")
 	records := t.TempDir()
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
 		name string
 		on   bool
 		// inHub revives under the policy of a Bolt checkout, beside a records worktree.
-		inHub    bool
+		inHub bool
+		// gitCheck revives under the policy of a Bolt checkout whose policy holds a git_check section.
+		gitCheck bool
 		tenter   string
 		checkErr error
 		line     string
@@ -421,6 +457,8 @@ func TestRevivalLine(t *testing.T) {
 		startTented bool
 		// wantTented is the Tented the seeded record ends with.
 		wantTented bool
+		// wantScopeRequired is whether the strand's pane must run in a scope of its own.
+		wantScopeRequired bool
 		// damagedSibling adds a run directory whose record does not parse.
 		damagedSibling bool
 	}{
@@ -459,6 +497,15 @@ func TestRevivalLine(t *testing.T) {
 			line:   "claude --resume s1",
 			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'sh' -c 'claude --resume s1'",
 		},
+		{
+			name:              "AGitCheckPolicyRequiresThePanesScopeWhateverTheStrandLaunchedUnder",
+			on:                true,
+			gitCheck:          true,
+			tenter:            tenter,
+			line:              "claude --resume s1",
+			want:              "TENTER_CONFIG_DIR='" + filepath.Join(gitCheckBolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1'",
+			wantScopeRequired: true,
+		},
 		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
 		{name: "SwitchOffMarksTheTentedRunUntented", tenter: tenter, line: wrapped, want: "claude --resume s1", record: true, startTented: true},
 		{name: "SwitchOffRevivesBesideAnUnreadableRunRecord", tenter: tenter, line: wrapped, want: "claude --resume s1", damagedSibling: true},
@@ -482,6 +529,9 @@ func TestRevivalLine(t *testing.T) {
 			if tt.inHub {
 				cfg.BoltDir, cfg.RecordsDir = bolt, records
 			}
+			if tt.gitCheck {
+				cfg.BoltDir = gitCheckBolt
+			}
 			runRoot := t.TempDir()
 			runDir := filepath.Join(runRoot, "run-1")
 			if tt.record {
@@ -501,7 +551,7 @@ func TestRevivalLine(t *testing.T) {
 					t.Fatalf("write the damaged run record: %v", err)
 				}
 			}
-			got, err := reviveRecordingTented(shell.Posix(), cfg, paneDir, paneDir, tt.line, tt.filter, nil, nil, seams, runRoot, "strand-1")
+			got, scopeRequired, err := reviveRecordingTented(shell.Posix(), cfg, paneDir, paneDir, tt.line, tt.filter, nil, nil, seams, runRoot, "strand-1")
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got != "" {
@@ -514,6 +564,9 @@ func TestRevivalLine(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("reviveRecordingTented(%q) = %q; want %q", tt.line, got, tt.want)
+			}
+			if scopeRequired != tt.wantScopeRequired {
+				t.Errorf("reviveRecordingTented(%q) scope required = %v; want %v", tt.line, scopeRequired, tt.wantScopeRequired)
 			}
 			if wantChecked := tt.on && tt.tenter != "" && !tt.startsNothing; wantChecked != (checkedFrom == paneDir) {
 				t.Errorf("reviveRecordingTented(%q) checked a start from %q; want a check from %q: %v", tt.line, checkedFrom, paneDir, wantChecked)
@@ -725,7 +778,7 @@ func TestTentAccount(t *testing.T) {
 			case session:
 				got, err = startTentSession(t, cfg, tenter, tt.accounts)
 			case revival:
-				got, _, err = reviveLine(shell.Posix(), cfg, root, root, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
+				got, _, _, err = reviveLine(shell.Posix(), cfg, root, root, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
 			case codeRun:
 				var confinement tenting.Confinement
 				confinement, err = codeRunConfinement(cfg, root, root, reader, codeRunTentAccount(reader, root, anchor, tt.strand), seams)

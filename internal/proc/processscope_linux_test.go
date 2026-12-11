@@ -65,6 +65,11 @@ func TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn(t *te
 	if got := strings.TrimSpace(string(swap)); !errors.Is(err, fs.ErrNotExist) && (err != nil || got != "0") {
 		t.Errorf("the scope's memory.swap.max = %q, %v; want 0", got, err)
 	}
+	delegated, err := exec.Command("busctl", "--user", "get-property", "org.freedesktop.systemd1",
+		"/org/freedesktop/systemd1/unit/"+proc.UnitObjectPathLabel(unit), "org.freedesktop.systemd1.Scope", "Delegate").Output()
+	if got := strings.TrimSpace(string(delegated)); err != nil || got != "b true" {
+		t.Errorf("the scope's Delegate property = %q, %v; want b true", got, err)
+	}
 
 	if _, err := io.WriteString(stdin, "run\n"); err != nil {
 		t.Fatal(err)

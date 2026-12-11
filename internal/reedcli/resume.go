@@ -5,8 +5,12 @@
 package reedcli
 
 import (
+	"errors"
+	"fmt"
+
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/spf13/cobra"
 )
 
@@ -26,6 +30,8 @@ counted in the envelope's dropped. A strand left down on purpose is neither
 relaunched nor dropped, and is named in the envelope's held: one a covering pause
 left down, until "lym tender resume", and one whose process a caller ended on
 purpose, until that caller relaunches, releases or removes it.
+A strand whose required pane scope does not start is refused and named in the
+error, and the other strands are still resumed.
 
 Example:
   lym reed resume`,
@@ -36,6 +42,12 @@ Example:
 			out := cmd.OutOrStdout()
 
 			result, err := c.eng.Resume()
+			if errors.Is(err, reedengine.ErrPaneScopeRequired) {
+				// Only refusals come back wrapping it: the other strands were launched, and their panes need the watchdog.
+				c.ensureWatchdogSpawned()
+				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("%s; the other strands were resumed: %d resumed, %d dropped", err, result.Resumed, result.Dropped)))
+				return nil
+			}
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil

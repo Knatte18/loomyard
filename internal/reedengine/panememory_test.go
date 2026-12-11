@@ -1,5 +1,6 @@
 // panememory_test.go pins the pane memory cap's size.
 // It also pins that a pane the cap cannot reach still launches, logging the cause at the level its cause takes.
+// A pane whose strand requires the scope is refused instead.
 
 package reedengine
 
@@ -38,13 +39,15 @@ func TestPaneMemoryMax(t *testing.T) {
 	}
 }
 
-// TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunches pins the degraded path and the level it logs at.
+// TestLaunchStrandLocked_APaneThatCannotBeCapped pins the degraded launch and the level it logs at.
+// A strand whose mark requires the scope is refused instead:
+// its pane is killed once, nothing is typed into it, and the strand keeps no binding to it.
 // It captures the process-global logger and sets PATH and the user bus variables in some rows,
 // so it does not run in parallel.
 // With PATH empty the cap's busctl lookup fails on Linux, and Windows has no cap at all;
 // either way the cap returns an error wrapping proc.ErrMemoryCap.
 // A Linux host with no user bus logs at Info, so no warning lands in a verb's JSON output.
-func TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunches(t *testing.T) {
+func TestLaunchStrandLocked_APaneThatCannotBeCapped(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
 		name      string
@@ -55,12 +58,16 @@ func TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunches(t *testing.T) {
 		wantLog   string
 		wantCause string
 		wantLevel string
+		// scopeRequired marks the strand, which the launch then refuses instead of running its pane uncapped.
+		scopeRequired bool
 	}{
-		{"TheShellPidCannotBeRead", "", errors.New("no such pane"), false, false, "its shell's pid could not be read", "", "WARN"},
-		{"TheShellPidIsNotANumber", "not-a-pid\n", nil, false, false, "named no shell pid", "", "WARN"},
-		{"TheShellPidIsZero", "0\n", nil, false, false, "named no shell pid", "", "WARN"},
-		{"TheUserManagerCannotCapThePane", strconv.Itoa(os.Getpid()) + "\n", nil, true, false, "cause=", proc.ErrMemoryCap.Error(), "WARN"},
-		{"TheHostHasNoUserBus", strconv.Itoa(os.Getpid()) + "\n", nil, false, true, "cause=", proc.ErrNoUserBus.Error(), "INFO"},
+		{"TheShellPidCannotBeRead", "", errors.New("no such pane"), false, false, "its shell's pid could not be read", "", "WARN", false},
+		{"TheShellPidIsNotANumber", "not-a-pid\n", nil, false, false, "named no shell pid", "", "WARN", false},
+		{"TheShellPidIsZero", "0\n", nil, false, false, "named no shell pid", "", "WARN", false},
+		{"TheUserManagerCannotCapThePane", strconv.Itoa(os.Getpid()) + "\n", nil, true, false, "cause=", proc.ErrMemoryCap.Error(), "WARN", false},
+		{"TheHostHasNoUserBus", strconv.Itoa(os.Getpid()) + "\n", nil, false, true, "cause=", proc.ErrNoUserBus.Error(), "INFO", false},
+		{"ARequiredScope_TheShellPidCannotBeRead", "", errors.New("no such pane"), false, false, "", "", "", true},
+		{"ARequiredScope_TheUserManagerCannotCapThePane", strconv.Itoa(os.Getpid()) + "\n", nil, true, false, "", proc.ErrMemoryCap.Error(), "", true},
 	}
 	for _, tt := range tests {
 		if tt.noUserBus && runtime.GOOS != "linux" {
@@ -81,8 +88,27 @@ func TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunches(t *testing.T) {
 			fake.answerFormat("#{pane_pid}", tt.answer, tt.err)
 			buf := logcapture.CaptureVerbose(t)
 
-			st := &ReedState{SelvagePaneID: "%selvage", Strands: []Strand{{GUID: "guid-c"}}}
-			if err := e.launchStrandLocked(st, &st.Strands[0], "claude"); err != nil {
+			st := &ReedState{SelvagePaneID: "%selvage", Strands: []Strand{{GUID: "guid-c", ScopeRequired: tt.scopeRequired}}}
+			err := e.launchStrandLocked(st, &st.Strands[0], "claude")
+			if tt.scopeRequired {
+				if !errors.Is(err, ErrPaneScopeRequired) || !strings.Contains(err.Error(), "requires its pane to run in a scope of its own") || !strings.Contains(err.Error(), tt.wantCause) {
+					t.Fatalf("launchStrandLocked() error = %v; want a refusal wrapping ErrPaneScopeRequired and naming %q", err, tt.wantCause)
+				}
+				if tt.err != nil && !strings.Contains(err.Error(), tt.err.Error()) {
+					t.Errorf("launchStrandLocked() error = %v; want it to name the cause %q", err, tt.err)
+				}
+				if kills := fake.ArgvFor("kill-pane"); len(kills) != 1 {
+					t.Errorf("kill-pane calls %v; want the fresh pane killed once", kills)
+				}
+				if sends := fake.ArgvFor("send-keys"); len(sends) != 0 {
+					t.Errorf("send-keys calls %v; want nothing typed into the pane", sends)
+				}
+				if st.Strands[0].PaneID != "" {
+					t.Errorf("strand PaneID = %q; want no binding to the killed pane", st.Strands[0].PaneID)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("launchStrandLocked: %v", err)
 			}
 			log := buf.String()

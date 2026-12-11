@@ -26,6 +26,7 @@ const (
 
 // capMemory moves the process req names into a new pane or run scope of the area, capped at req's limit, and records it.
 // A run scope yields the CPU.
+// A pane scope is delegated, so a program in the pane may make child cgroups below it.
 // It sets those properties alone and starts no process for the caller.
 // It refuses a process CapAdmission refuses.
 func (s *supervisor) capMemory(_ Peer, req Request) Answer {
@@ -56,7 +57,7 @@ func (s *supervisor) capMemory(_ Peer, req Request) Answer {
 	unit := madeScopeName(s.cfg.HubKey, req.Kind, req.PID)
 	logger.Info("area: the supervisor caps a process through busctl", "pid", req.PID, "scope", unit, "bytes", req.Limit)
 	var cgroup string
-	s.runOwnChild(func() { cgroup, err = proc.CapScope(req.PID, unit, req.Limit, weight) })
+	s.runOwnChild(func() { cgroup, err = proc.CapScope(req.PID, unit, req.Limit, weight, req.Kind == KindPane) })
 	if err != nil {
 		logger.Warn("area: the scope was not made", "pid", req.PID, "scope", unit, "err", err)
 		return refusal(fmt.Sprintf("area: make the scope %s: %v", unit, err))

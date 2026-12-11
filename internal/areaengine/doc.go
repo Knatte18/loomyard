@@ -103,6 +103,7 @@
 // The cap-memory verb moves a process into a new pane or run scope, and only a process CapAdmission admits:
 // one that carries a seccomp filter and descends from the supervisor.
 // It must also sit in a pane or run scope or, bar the launcher and the tmux server, in the supervisor's scope.
+// A pane scope is delegated, so a program in the pane may make child cgroups below it.
 // The kill-scope verb kills only a pane or run scope the supervisor record lists.
 // InsideCapper is the client of both verbs, and satisfies proc.AreaCapper.
 //

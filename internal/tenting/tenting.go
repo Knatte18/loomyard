@@ -279,6 +279,10 @@ type Confinement struct {
 	// Env holds the variables the program inside the confinement gets, by name, whatever tenter's policy passes on;
 	// an empty value removes its variable.
 	Env map[string]string
+	// GitCheck reports that the policy holds a `git_check` section.
+	// tenter then runs the program in a child cgroup of its own cgroup, which it freezes and kills,
+	// so the start needs a cgroup it may make children in.
+	GitCheck bool
 }
 
 // Inside reports whether this process runs inside a tent an agent session was started in.
@@ -381,6 +385,7 @@ func PolicyFingerprint(configDir string) (string, error) {
 // The agent works in the worktree at worktreeRoot, beside the records worktree at recordsRoot, empty when it has none.
 // Each path a placeholder names differs between machines, so it is passed as the value of its placeholder.
 // It is passed only for a placeholder the config directory declares: it fills what the policy names and grants nothing.
+// The Confinement's GitCheck tells whether the policy holds a `git_check` section.
 // The values are the worktree, the records worktree and the Bolt checkout, and the git directory of each.
 // They also hold the git common directories of the worktree and of Bolt, and the directory of the binary at tenterPath.
 // The rest are lym's per-user temp root, creel's socket root under it, and the agent's session directory there.
@@ -418,10 +423,11 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 		return confinement, nil
 	}
 	confinement.ConfigDir = ConfigDirOf(boltDir)
-	declared, err := DeclaredPlaceholders(confinement.ConfigDir)
+	declared, gitCheck, err := readGrantsSections(confinement.ConfigDir)
 	if err != nil {
 		return Confinement{}, err
 	}
+	confinement.GitCheck = gitCheck
 	// An empty root is no path to grant, and its git data would be read from this process's working directory.
 	for _, name := range []string{PlaceholderRecords, PlaceholderRecordsGitDir} {
 		if recordsRoot == "" && declared[name] {
@@ -517,29 +523,33 @@ func declaredAccountDir(accountDir func() (string, error), grantsFile, approveLi
 	return dir, nil
 }
 
-// DeclaredPlaceholders answers the names of the placeholders the grants file in configDir declares.
-// It reads the `placeholders` section alone and leaves every other check of the file to tenter.
-// A missing config directory or grants file declares none, and tenter refuses the start that names it.
-func DeclaredPlaceholders(configDir string) (map[string]bool, error) {
+// readGrantsSections answers the names of the placeholders the grants file in configDir declares.
+// It also answers whether the file holds a `git_check` section; one whose value is null holds none.
+// It reads those two sections alone and leaves every other check of the file to tenter.
+// A missing config directory or grants file declares nothing and holds no section.
+// Tenter refuses the start that finds either one missing.
+func readGrantsSections(configDir string) (map[string]bool, bool, error) {
 	path := filepath.Join(configDir, grantsFileName)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return map[string]bool{}, nil
+		return map[string]bool{}, false, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("tenting: read %s: %w; way forward: make the file readable", path, err)
+		return nil, false, fmt.Errorf("tenting: read %s: %w; way forward: make the file readable", path, err)
 	}
 	var file struct {
 		Placeholders map[string]yaml.Node `yaml:"placeholders"`
+		GitCheck     yaml.Node            `yaml:"git_check"`
 	}
 	if err := yaml.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("tenting: parse the placeholders of %s: %w; way forward: fix the file, then approve it with %s", path, err, Confinement{ConfigDir: configDir}.ApproveLine())
+		return nil, false, fmt.Errorf("tenting: parse %s: %w; way forward: fix the file, then approve it with %s", path, err, Confinement{ConfigDir: configDir}.ApproveLine())
 	}
 	declared := make(map[string]bool, len(file.Placeholders))
 	for name := range file.Placeholders {
 		declared[name] = true
 	}
-	return declared, nil
+	gitCheck := !file.GitCheck.IsZero() && file.GitCheck.ShortTag() != "!!null"
+	return declared, gitCheck, nil
 }
 
 // homeOpening is the opening of an events path that stands for the user's home directory.

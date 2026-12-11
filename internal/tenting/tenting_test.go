@@ -328,7 +328,9 @@ func TestForAgent(t *testing.T) {
 		// "bolt", "worktree", "records", "temp" and the paths under each stand for the start's paths;
 		// "temp/session" stands for the session directory, and any other value is the path itself.
 		wantValues map[string]string
-		wantErr    bool
+		// wantGitCheck is the GitCheck the start's Confinement carries.
+		wantGitCheck bool
+		wantErr      bool
 	}{
 		{name: "OutsideAHubLeavesTenterItsOwnConfig", outsideHub: true},
 		{name: "NoGrantsFileSetsNoPlaceholder"},
@@ -370,6 +372,8 @@ func TestForAgent(t *testing.T) {
 		{name: "ADeclaredAccountThatDoesNotResolveFails", grants: "placeholders:\n  account_dir: {kind: dir}\n", accountErr: errors.New("account 5 is not registered"), wantErr: true},
 		{name: "ADeclaredRecordsWorktreeThatIsMissingFails", grants: "placeholders:\n  records: {kind: dir}\n", noRecords: true, wantErr: true},
 		{name: "AnUnparsableGrantsFileFails", grants: "placeholders: [\n", wantErr: true},
+		{name: "AGitCheckSectionMarksTheStart", grants: "git_check:\n  trees: [src]\ngrants: {}\n", wantGitCheck: true},
+		{name: "ANullGitCheckSectionLeavesTheStartUnmarked", grants: "git_check:\ngrants: {}\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -430,6 +434,9 @@ func TestForAgent(t *testing.T) {
 			}
 			if got.Tenter != "/opt/bin/lym" || got.ConfigDir != wantConfigDir || !maps.Equal(got.Values, wantValues) || got.TempDir != wantTempDir {
 				t.Errorf("ForAgent() = %+v; want tenter /opt/bin/lym, config dir %q, values %v and temp dir %q", got, wantConfigDir, wantValues, wantTempDir)
+			}
+			if got.GitCheck != tt.wantGitCheck {
+				t.Errorf("ForAgent() GitCheck = %v; want %v", got.GitCheck, tt.wantGitCheck)
 			}
 			if creel := wantValues["creel_dir"]; creel != "" {
 				if info, err := os.Stat(creel); err != nil || !info.IsDir() {

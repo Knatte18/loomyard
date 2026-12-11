@@ -3,12 +3,14 @@
 // RelaunchStrand brings it back with new commands, and releasing the hold lets Resume relaunch it.
 // ReplaceStrand leaves the replacement in the replaced strand's slot and the other strands' panes untouched.
 // Resume drops a non-live strand whose done-when paths all exist, and relaunches one whose list is partly missing.
+// It refuses a strand whose required pane scope does not start, and still relaunches the strands after it.
 // An add with an empty Cmd still leaves a live pane running the pane's own shell.
 // What each op refuses or plans from the strand table is pinned at tier0 in strandplan_test.go and lifecycle_test.go.
 
 package reedengine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -183,21 +185,35 @@ func TestStrandOps_RealTmux(t *testing.T) {
 		if err != nil {
 			t.Fatalf("AddStrand(finished) = %v, want nil", err)
 		}
+		// The strand that requires its pane's scope sits before the unfinished one, which must still launch after its refusal.
+		// Its scope starts while it is added, and fails once it is resumed.
+		// It stays refused and non-live afterwards, so no later step may count on a resume that launches nothing.
+		realCapMemory := e.capMemory
+		t.Cleanup(func() { e.capMemory = realCapMemory })
+		e.capMemory = func(int, string, int64) (string, error) { return "", nil }
+		required, err := e.AddStrand(AddSpec{NameOverride: "required", ScopeRequired: true, Display: display})
+		if err != nil {
+			t.Fatalf("AddStrand(required) = %v, want nil", err)
+		}
 		unfinished, err := e.AddStrand(AddSpec{NameOverride: "unfinished", Provider: "claude", CreelHooks: true, Display: display, DoneWhen: []string{filepath.Join(t.TempDir(), "never-written")}})
 		if err != nil {
 			t.Fatalf("AddStrand(unfinished) = %v, want nil", err)
 		}
-		for _, strand := range []Strand{finished, unfinished} {
+		e.capMemory = func(int, string, int64) (string, error) { return "", errors.New("the user manager is down") }
+		for _, strand := range []Strand{finished, required, unfinished} {
 			if err := e.tmux.run("kill-pane", "-t", strand.PaneID); err != nil {
 				t.Fatalf("kill-pane %s: %v", strand.PaneID, err)
 			}
 		}
 
-		e.SetRevival(func(string, string) (string, error) { return ": revived", nil })
+		e.SetRevival(func(guid, _ string) (string, bool, error) { return ": revived", guid == required.GUID, nil })
 		t.Cleanup(func() { e.SetRevival(nil) })
 		result, err := e.Resume()
-		if err != nil {
-			t.Fatalf("Resume = %v, want nil", err)
+		if !errors.Is(err, ErrPaneScopeRequired) {
+			t.Fatalf("Resume = %v, want an error wrapping ErrPaneScopeRequired for the strand whose scope did not start", err)
+		}
+		if refused, ok := stateStrand(t, e, required.GUID); !ok || refused.PaneID != "" || !refused.ScopeRequired {
+			t.Errorf("refused strand after Resume = (%+v, %v), want it kept, marked and bound to no pane", refused, ok)
 		}
 		if script := readLaunchScript(t, e, unfinished.GUID); !strings.Contains(script, ": revived") {
 			t.Errorf("launch script after Resume = %q, want the line the revival rewrite answers", script)

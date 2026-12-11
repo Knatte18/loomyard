@@ -179,7 +179,7 @@ func TestAddStrand_IfAbsent_RelaunchesAShellOnlyPane(t *testing.T) {
 		t.Fatalf("SaveState: %v", err)
 	}
 
-	e.SetRevival(func(string, string) (string, error) { return ": revived", nil })
+	e.SetRevival(func(string, string) (string, bool, error) { return ": revived", false, nil })
 	got, err := e.AddStrand(AddSpec{IfAbsent: true, NameOverride: "claude", Cmd: "sleep 600", Display: render.Display{Anchor: render.AnchorOwnWindow}})
 	if err != nil {
 		t.Fatalf("AddStrand(--if-absent): %v", err)

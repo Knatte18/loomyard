@@ -45,20 +45,20 @@ const journalReadTimeout = 10 * time.Second
 // oomKillCountKey is the key of the memory.events line that counts the processes the OOM killer ended in the cgroup.
 const oomKillCountKey = "oom_kill"
 
-// capProcessMemoryPlatform caps pid in a transient scope named unit, at limit bytes.
+// capProcessMemoryPlatform caps pid in a delegated transient scope named unit, at limit bytes.
 // Inside a closed area, the installed capper makes the scope in place, names it itself and ignores unit.
 func capProcessMemoryPlatform(pid int, unit string, limit int64) (string, error) {
 	if capper := areaCapper(); capper != nil {
 		return capper.CapMemory(pid, limit, AreaKindPane)
 	}
-	return capScopePlatform(pid, unit, limit, 0)
+	return capScopePlatform(pid, unit, limit, 0, true)
 }
 
-// capScopePlatform asks the user manager for a transient scope named unit holding pid.
+// capScopePlatform asks the user manager for a transient scope named unit holding pid, delegated when delegate is set.
 // The answer comes before the scope has started, so it waits until pid's cgroup is the scope's.
 // With a limit above 0, it then checks that the scope's memory.max is limit rounded down to a whole page.
-func capScopePlatform(pid int, unit string, limit int64, cpuWeight uint64) (string, error) {
-	cgroup, err := startScopeOverBus(pid, unit, limit, cpuWeight)
+func capScopePlatform(pid int, unit string, limit int64, cpuWeight uint64, delegate bool) (string, error) {
+	cgroup, err := startScopeOverBus(pid, unit, limit, cpuWeight, delegate)
 	if err != nil || limit <= 0 {
 		return cgroup, err
 	}
@@ -79,7 +79,7 @@ func capScopePlatform(pid int, unit string, limit int64, cpuWeight uint64) (stri
 // startScopePlatform moves pid into a new transient scope named unit that sets no memory property.
 // It returns the scope's cgroup.
 func startScopePlatform(pid int, unit string) (string, error) {
-	return startScopeOverBus(pid, unit, 0, 0)
+	return startScopeOverBus(pid, unit, 0, 0, false)
 }
 
 // stopScopePlatform stops the unit named unit, which the user manager answers once it has queued the stop.
@@ -194,14 +194,14 @@ func busctlPath() (string, error) {
 // A limit above 0 caps the scope's memory at limit bytes with no swap, and 0 sets no memory property.
 // A cpuWeight above 0 sets the scope's CPU weight.
 // It returns the scope's cgroup.
-func startScopeOverBus(pid int, unit string, limit int64, cpuWeight uint64) (string, error) {
+func startScopeOverBus(pid int, unit string, limit int64, cpuWeight uint64, delegate bool) (string, error) {
 	starter, err := busctlPath()
 	if err != nil {
 		return "", err
 	}
 	bounded, cancel := context.WithTimeout(context.Background(), scopeJoinTimeout)
 	defer cancel()
-	if out, err := exec.CommandContext(bounded, starter, startScopeArgs(pid, unit, limit, cpuWeight)...).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(bounded, starter, startScopeArgs(pid, unit, limit, cpuWeight, delegate)...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("%w: the user manager refused the scope %s: %w: %s", ErrMemoryCap, unit, err, strings.TrimSpace(string(out)))
 	}
 	return waitForScope(bounded, func() (string, bool) { return scopeEnded(bounded, starter, unit) }, pid, unit)
@@ -211,7 +211,9 @@ func startScopeOverBus(pid int, unit string, limit int64, cpuWeight uint64) (str
 // A limit above 0 caps the scope at limit bytes with no swap, and a cpuWeight above 0 sets its CPU weight.
 // Its OOM policy is continue, so a kill at the cap never stops the scope and with it every process left in it.
 // It is collected once it empties, whatever ended it.
-func startScopeArgs(pid int, unit string, limit int64, cpuWeight uint64) []string {
+// A delegated scope hands its cgroup subtree to the processes in it.
+// systemd requires that before a process makes a child cgroup there.
+func startScopeArgs(pid int, unit string, limit int64, cpuWeight uint64, delegate bool) []string {
 	properties := [][]string{
 		{"PIDs", "au", "1", strconv.Itoa(pid)},
 		{"OOMPolicy", "s", "continue"},
@@ -224,6 +226,9 @@ func startScopeArgs(pid int, unit string, limit int64, cpuWeight uint64) []strin
 	}
 	if cpuWeight > 0 {
 		properties = append(properties, []string{"CPUWeight", "t", strconv.FormatUint(cpuWeight, 10)})
+	}
+	if delegate {
+		properties = append(properties, []string{"Delegate", "b", "true"})
 	}
 	args := []string{
 		"--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",

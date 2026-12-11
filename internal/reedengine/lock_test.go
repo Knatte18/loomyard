@@ -22,18 +22,25 @@ import (
 func TestRevivalCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	wrap := func(strandGUID, line string) (string, error) { return "wrap[" + strandGUID + " " + line + "]", nil }
-	refuse := func(string, string) (string, error) { return "", errors.New("start refused") }
+	wrap := func(strandGUID, line string) (string, bool, error) {
+		return "wrap[" + strandGUID + " " + line + "]", true, nil
+	}
+	unmarked := func(_, line string) (string, bool, error) { return line, false, nil }
+	refuse := func(string, string) (string, bool, error) { return "", false, errors.New("start refused") }
 	tests := []struct {
 		name    string
 		strand  Strand
-		rewrite func(string, string) (string, error)
+		rewrite func(string, string) (string, bool, error)
 		want    string
-		wantErr string
+		// wantScopeRequired is the mark the strand launches under.
+		wantScopeRequired bool
+		wantErr           string
 	}{
 		{name: "ResumeCommandAsStored", strand: Strand{Cmd: "c", ResumeCmd: "r"}, want: "r"},
 		{name: "CommandWithNoResumeCommand", strand: Strand{Cmd: "c"}, want: "c"},
-		{name: "RewrittenToldTheStrandsGUID", strand: Strand{GUID: "g1", Cmd: "c", ResumeCmd: "r"}, rewrite: wrap, want: "wrap[g1 r]"},
+		{name: "NoRewriteKeepsTheStoredMark", strand: Strand{Cmd: "c", ScopeRequired: true}, want: "c", wantScopeRequired: true},
+		{name: "RewrittenToldTheStrandsGUIDAndMarkedByTheRewrite", strand: Strand{GUID: "g1", Cmd: "c", ResumeCmd: "r"}, rewrite: wrap, want: "wrap[g1 r]", wantScopeRequired: true},
+		{name: "ARewriteThatMarksNothingClearsTheStoredMark", strand: Strand{GUID: "g1", Cmd: "c", ScopeRequired: true}, rewrite: unmarked, want: "c"},
 		{name: "ARewriteErrorReplaysNothing", strand: Strand{GUID: "g1", Cmd: "c"}, rewrite: refuse, wantErr: "rebuild the replayed line of strand g1: start refused"},
 	}
 	for _, tt := range tests {
@@ -42,7 +49,7 @@ func TestRevivalCmd(t *testing.T) {
 			e := &Engine{}
 			e.SetRevival(tt.rewrite)
 
-			got, err := e.revivalCmd(tt.strand)
+			got, scopeRequired, err := e.revivalCmd(tt.strand)
 
 			if tt.wantErr != "" {
 				if err == nil || err.Error() != tt.wantErr || got != "" {
@@ -50,8 +57,8 @@ func TestRevivalCmd(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got != tt.want {
-				t.Errorf("revivalCmd(%+v) = %q, %v; want %q", tt.strand, got, err, tt.want)
+			if err != nil || got != tt.want || scopeRequired != tt.wantScopeRequired {
+				t.Errorf("revivalCmd(%+v) = %q, %v, %v; want %q and scope required %v", tt.strand, got, scopeRequired, err, tt.want, tt.wantScopeRequired)
 			}
 		})
 	}

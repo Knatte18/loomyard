@@ -75,12 +75,13 @@
 // so a caller tells a host that never caps from a cap that failed.
 // It waits until the process has joined the scope and checks the scope's `memory.max`.
 // The scope's `OOMPolicy` is `continue`, so a kill at the cap ends one process and leaves the rest running.
+// The scope sets `Delegate=yes`, so a program in it may make child cgroups below it, as systemd requires.
 // ProcessOOMKills reads a process's cgroup and the OOM kills its `memory.events` counts.
 // OOMKillsInCgroup reads the name and pid of each process the kernel journal records as OOM-killed in a cgroup.
 // It reads through `journalctl`.
 // All three are Linux only, and the caller logs their spawns.
 //
-// CapScope moves a running process into a transient scope with an optional memory cap and CPU weight.
+// CapScope moves a running process into a transient scope with an optional memory cap, CPU weight and delegation.
 // It is the scope maker of a closed area's supervisor, so it never asks an installed AreaCapper.
 // LowCPUWeight is the CPU weight of a scope that yields the CPU.
 //

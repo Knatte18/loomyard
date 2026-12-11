@@ -27,7 +27,8 @@ Each on-disk format has one parser; consumers read only its model.
 - The hub's event record: `internal/hubevents`, through `ReadSpan`, with its `Recorder` the one writer and its `Replayer` the one merge.
   The web log beside it has the same writer and merge, `Recorder.AppendWeb` its one append.
 - The language table file: `internal/langtable`, through `Parse`.
-- The placeholders a tenter grants file declares: `internal/tenting`, through `DeclaredPlaceholders`;
+- The placeholders a tenter grants file declares, and whether it holds a `git_check` section:
+  `internal/tenting`, through `ForAgent`;
   every other check of the file is tenter's own.
 - A pane line that starts a program inside tenter, as a stored strand line holds it: `internal/tenting`, through `Unwrap`;
   `Confinement.Line` writes the shape it reads.
