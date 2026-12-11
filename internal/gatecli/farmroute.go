@@ -253,7 +253,7 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 	case placed.farm != nil:
 		record.Machine = gateslot.MachineFarm.String()
 		e.notePlacement(run, record)
-		end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads, placed.toolchains)
+		end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads)
 		e.startReported = end.fallback != ""
 		if end.fallback == "" {
 			return end, true, nil
@@ -357,7 +357,6 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // runFarm runs run on the farm under lease, which it releases, and returns how the run ended.
 // wait is when the wait for the lease started.
 // machine names the farm machine, and threads is its thread count, 0 when unknown.
-// toolchains are the languages besides the hub's whose dependencies the farm request carried.
 // The farm runs the tier with the farm's parallel, and a rerun here with this machine's.
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
@@ -366,12 +365,12 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // The skipped tests alone then run on this machine once the lease is released.
 // When the tier's counter kind cannot select them, the whole tier is rerun on this machine.
 // On an upkeep call with no --host such a pass stands with its skips named.
-// A test that skipped for a program the farm run carries fails the pass instead.
+// A test that skipped for a program the farm run had on PATH, as its result names its toolchains, fails the pass instead.
 // The budget re-run of an attempt whose verdict stands runs on the farm under the same lease, as a follow-up run,
 // so it adds no slot holder on either machine.
 // A budget re-run the farm cannot start runs on local slots of its own once the lease is released.
 // So does one that ends with no verdict on the farm.
-func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int, toolchains []string) runEnd {
+func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
 			logger.Warn("gate test: could not release the farm lease", "dir", e.request.root, "cause", err)
@@ -411,7 +410,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	cause, signal, pressured := farmRerunCause(result, skipsStand || movable)
 	if cause == "" {
 		var line string
-		if result, line = failOnCarriedToolSkips(result, farmPrograms(e.cfg, toolchains), runLabel(run)); line != "" {
+		if result, line = failOnCarriedToolSkips(result, farmPrograms(e.cfg, result.farmExtraToolchains), runLabel(run)); line != "" {
 			printLine(e.request.stderr, line)
 		}
 		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads, release))
@@ -541,14 +540,18 @@ func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal strin
 	return "", "", false
 }
 
-// farmPrograms returns the toolchain programs a farm run of the hub under cfg has on PATH.
-// They are its own language's and those of each language of toolchains, as their farm blocks list them.
-// toolchains are the languages besides the hub's whose dependencies the run's farm request carried;
-// a language `gate.farm.toolchains` names whose dependencies the request left out adds no program.
-func farmPrograms(cfg gateslot.Config, toolchains []string) []string {
+// farmPrograms returns the toolchain programs a farm run of the hub under cfg had on PATH.
+// They are its own language's and those of the language of each of extras, as their farm blocks list them.
+// extras are the toolchains of other languages that the run's result names it got;
+// a language `gate.farm.toolchains` names whose toolchain the run did not get adds no program.
+func farmPrograms(cfg gateslot.Config, extras []farmwire.Toolchain) []string {
+	languages := []farmwire.Language{farmLanguage(cfg)}
+	for _, extra := range extras {
+		languages = append(languages, extra.Language)
+	}
 	var programs []string
-	for _, name := range append([]string{string(farmLanguage(cfg))}, toolchains...) {
-		if farm, ok := cfg.Languages.FarmOf(name); ok {
+	for _, language := range languages {
+		if farm, ok := cfg.Languages.FarmOf(string(language)); ok {
 			programs = append(programs, farm.Programs...)
 		}
 	}
@@ -556,7 +559,7 @@ func farmPrograms(cfg gateslot.Config, toolchains []string) []string {
 }
 
 // failOnCarriedToolSkips fails result, a passing farm attempt, when a test of it skipped for a program of programs.
-// programs are the toolchain programs the farm run has on PATH.
+// programs are the toolchain programs the farm run had on PATH.
 // A test that finds such a program missing shows a farm run that lost a toolchain it was given,
 // and a pass would leave that test unrun with nothing to end it.
 // The failing line names those skips, goes to the log, joins the causes and is returned.
@@ -582,8 +585,8 @@ func failOnCarriedToolSkips(result tierResult, programs []string, label string) 
 		return result, ""
 	}
 	list := strings.Join(named, ", ")
-	line := fmt.Sprintf("gate test: %s skipped %s on the farm, whose runs carry %s on PATH, so it fails; "+
-		"way forward: find why the farm run lacks %s, such as a toolchain this machine's farm listener could not read, "+
+	line := fmt.Sprintf("gate test: %s skipped %s on the farm, whose run had %s on PATH, so it fails; "+
+		"way forward: find why the farm run lacks %s, such as a toolchain distribution the farm holds incomplete, "+
 		"or re-run the same command with --%s %s", label, describeToolSkips(carried), list, list, hostFlag, beamsetting.GateHostLocal)
 	result.log = append(result.log, line+"\n"...)
 	result.causes = append(result.causes, line)

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -70,6 +71,8 @@ type tierResult struct {
 	rerunWait slotWait
 	// sentBase is the base tree a farm attempt that finished sent to the farm; empty when it sent the whole tree.
 	sentBase string
+	// farmExtraToolchains are the toolchains of languages besides the hub's that a farm attempt's run had on PATH.
+	farmExtraToolchains []farmwire.Toolchain
 	// packageTimes holds the measured time of each package the run's counter read; nil for a counter that reads none.
 	packageTimes map[string]packageTime
 	// budgetOnly is set when the run's only failure is a budget finding.

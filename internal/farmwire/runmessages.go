@@ -195,6 +195,9 @@ type RunResult struct {
 	// CrashReports names the crash reports of the run's crashed runtimes that the run's output holds.
 	// The farm bounds how many it takes, so there may be more than it names.
 	CrashReports []string `json:"crash_reports,omitempty"`
+	// ExtraToolchains are the toolchains of other languages whose programs the run's PATH held beside its own toolchain's.
+	// The caller judges by them which programs a skipped test found missing though the run had them.
+	ExtraToolchains []Toolchain `json:"extra_toolchains,omitempty"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.

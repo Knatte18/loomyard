@@ -202,7 +202,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.RunResult{}, []string{
 				"started", "exit_code", "guard_kills", "process_cap", "memory_cap", "timed_out", "stray_files",
 				"low_free_space", "refusal", "unpack_seconds", "prebuild_seconds", "command_seconds", "build_reused,omitempty",
-				"crash_reports,omitempty",
+				"crash_reports,omitempty", "extra_toolchains,omitempty",
 			}},
 			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
 			{farmwire.QueueReport{}, []string{"slots", "holders", "queued", "hold,omitempty"}},
