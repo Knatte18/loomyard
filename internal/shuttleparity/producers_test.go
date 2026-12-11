@@ -120,7 +120,7 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		{"internal/shedadapters#Bouncer.judgeCall", buildBouncerJudge},
 		{"internal/shedadapters#Bouncer.runVerifier", buildBouncerVerify},
 		{"internal/gatefixer#SpawnOrAttach", buildGateFixer},
-		{"internal/frictionengine#buildReflectionSpec", buildReflection},
+		{"internal/frictionengine#ReflectionSpec", buildReflection},
 	}
 	all := make([]producer, len(builds))
 	for i, entry := range builds {
@@ -622,18 +622,18 @@ func buildGateFixer(fx parityFixture, engine string) (shuttleengine.Spec, error)
 
 func buildReflection(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
-	prompt, err := frictionengine.RenderReflectionPrompt(frictionengine.Deps{
-		StencilsDir: env.StencilsDir,
-		ParentName:  env.ParentName,
-		FrictionDir: standInPath(env, "friction"),
-		TaskSlug:    env.Slug,
-	}, []string{"stand-in-note.md"}, standInPath(env, "reflection-report.md"), engine)
+	prompt, err := frictionengine.ReflectionPrompt(env.StencilsDir, engine, frictionengine.PromptInput{
+		RunsDir:    standInPath(env, "runs"),
+		Notes:      []frictionengine.Note{{Slug: env.Slug, Name: "stand-in-note.md"}},
+		ReportPath: standInPath(env, "reflection-report.md"),
+		Parent:     env.ParentName,
+	})
 	if err != nil {
 		return shuttleengine.Spec{}, err
 	}
 	return promptSpec(engine, prompt, shuttleengine.Spec{
 		ConfigRole: agentconfig.RoleFriction,
-		Role:       string(agentconfig.RoleFriction),
+		Role:       frictionengine.ReflectionRole,
 	}), nil
 }
 

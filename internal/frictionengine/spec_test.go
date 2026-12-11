@@ -1,3 +1,5 @@
+// spec_test.go pins the reflection agent's prompt and spec over the seeded stencils, and the scan of a runs directory.
+
 package frictionengine
 
 import (
@@ -9,107 +11,119 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// reflectionStencilFixture is a minimal, valid reflection stencil that carries every marker the reflection spec fills.
-const reflectionStencilFixture = "# Reflection\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nDir: {{.friction_dir}}\n\nReport: {{.report_path}}\n\nTask: {{.task_slug}}\n\nNotes:\n{{.note_list}}\n"
-
-// newTestDeps returns a Deps over a fake shuttle and stencils holding the seeded reflection fixture under t.TempDir().
-func newTestDeps(t *testing.T) Deps {
-	t.Helper()
-
-	root := t.TempDir()
-	stencilsDir := filepath.Join(root, "stencils")
-	stencilkit.SeedInto(t, stencilsDir)
-	if err := os.WriteFile(filepath.Join(stencilsDir, "friction", "friction-template-reflection.md"), []byte(reflectionStencilFixture), 0o644); err != nil {
-		t.Fatalf("WriteFile(reflection stencil): %v", err)
-	}
-
-	return Deps{
-		Shuttle:      &shedfake.Shuttle{},
-		FrictionDir:  filepath.Join(root, "friction"),
-		StencilsDir:  stencilsDir,
-		FrictionSpec: "claude:sonnet[effort=high]",
-		Registry:     modelspec.Registry{},
-		TaskSlug:     "test-task",
-		Timeout:      time.Minute,
-	}
-}
-
-// TestBuildReflectionSpec_SkillsAndParentDirective covers the composed Spec's reflection skill and its parent directive.
-// It also covers the Spec's model, run settings, output file and the prompt's friction directory and note list.
-// It runs with and without a recorded parent.
-func TestBuildReflectionSpec_SkillsAndParentDirective(t *testing.T) {
+// TestReflectionPromptAndSpec covers the prompt's directives, runs directory and grouped note list.
+// It also covers the Spec's role, segment, output file, model and timeout.
+// It runs with and without a parent, and on both engines.
+func TestReflectionPromptAndSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	stencils := filepath.Join(t.TempDir(), "stencils")
+	stencilkit.SeedInto(t, stencils)
 	tests := []struct {
-		name       string
-		parentName string
-		want       string
-		// frictionSpec replaces the deps' friction model when set.
-		frictionSpec string
-		engine       string
-		otherEngine  string
+		name        string
+		parent      string
+		want        string
+		engine      string
+		otherEngine string
 	}{
-		{"with parent", "ab:cd:webster", "ab:cd:webster", "", "claude", "codex"},
-		{"no parent", "", "No parent is recorded", "", "claude", "codex"},
-		{"on codex", "", "No parent is recorded", "codex:sonnet[effort=high]", "codex", "claude"},
+		{"WithParent", "ab:cd:orch", "ab:cd:orch", "claude", "codex"},
+		{"NoParent", "", "No parent is recorded", "claude", "codex"},
+		{"OnCodex", "", "No parent is recorded", "codex", "claude"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			deps := newTestDeps(t)
-			deps.ParentName = tt.parentName
-			if tt.frictionSpec != "" {
-				deps.FrictionSpec = tt.frictionSpec
+			in := PromptInput{
+				RunsDir:    "/hub/prime/.lym/beam/friction-reflect/20261211T120000Z/runs",
+				Notes:      []Note{{"alpha", "a-1.md"}, {"alpha", "a-2.md"}, {"beta", "b-1.md"}},
+				ReportPath: "/hub/prime/.lym/beam/friction-reflect/20261211T120000Z/reflection-report.md",
+				Parent:     tt.parent,
+			}
+			prompt, err := ReflectionPrompt(stencils, tt.engine, in)
+			if err != nil {
+				t.Fatalf("ReflectionPrompt() = _, %v; want nil", err)
+			}
+			if !strings.Contains(prompt, tt.want) {
+				t.Errorf("ReflectionPrompt() lacks %q", tt.want)
+			}
+			stencilkit.RequireEditDirectiveOf(t, stencils, prompt, tt.engine, tt.otherEngine)
+			wantList := "### `alpha`\n\n- a-1.md\n- a-2.md\n\n### `beta`\n\n- b-1.md"
+			for _, want := range []string{in.RunsDir, in.ReportPath, wantList} {
+				if !strings.Contains(prompt, want) {
+					t.Errorf("ReflectionPrompt() lacks %q", want)
+				}
+			}
+			if strings.Contains(prompt, "{{") {
+				t.Errorf("ReflectionPrompt() holds an unfilled marker")
 			}
 
-			spec, err := buildReflectionSpec(deps, []string{"note-1.md"}, "/x/report.md")
-			if err != nil {
-				t.Fatalf("buildReflectionSpec error = %v; want nil", err)
+			model := shuttleengine.ModelChoice{Engine: tt.engine, Model: "sonnet"}
+			spec := ReflectionSpec(prompt, in.ReportPath, tt.engine, model, 30*time.Minute)
+			if spec.PromptEngine != tt.engine || spec.ModelChoice != model || spec.Timeout != 30*time.Minute {
+				t.Errorf("ReflectionSpec() engine, model, timeout = %q, %+v, %v; want %q, %+v, 30m", spec.PromptEngine, spec.ModelChoice, spec.Timeout, tt.engine, model)
 			}
-			if !strings.Contains(spec.Prompt, tt.want) {
-				t.Errorf("Prompt = %q; want it to contain %q", spec.Prompt, tt.want)
+			if spec.ConfigRole != agentconfig.RoleFriction || spec.Role != ReflectionRole || spec.Segment != segmentcolor.Coordinator {
+				t.Errorf("ReflectionSpec() config role, role, segment = %q, %q, %v; want %q, %q, %v",
+					spec.ConfigRole, spec.Role, spec.Segment, agentconfig.RoleFriction, ReflectionRole, segmentcolor.Coordinator)
 			}
-			stencilkit.RequireEditDirectiveOf(t, deps.StencilsDir, spec.Prompt, tt.engine, tt.otherEngine)
-			if spec.PromptEngine != tt.engine {
-				t.Errorf("PromptEngine = %q; want %q, the engine the friction choice resolves to", spec.PromptEngine, tt.engine)
+			if len(spec.Skills) != 0 || len(spec.Requires) != 0 {
+				t.Errorf("ReflectionSpec() skills, requires = %v, %v; want none", spec.Skills, spec.Requires)
 			}
-			if tt.parentName == "" && strings.Contains(spec.Prompt, "Your parent is") {
-				t.Errorf("Prompt = %q; want the no-parent variant", spec.Prompt)
+			if tt.parent == "" && strings.Contains(prompt, "Your parent is") {
+				t.Errorf("ReflectionPrompt() with no parent names a parent")
 			}
-			if spec.ConfigRole != agentconfig.RoleFriction || len(spec.Skills) != 0 {
-				t.Errorf("ConfigRole, Skills = %q, %v; want %q and no skills", spec.ConfigRole, spec.Skills, agentconfig.RoleFriction)
-			}
-			if spec.Engine != tt.engine || spec.Model != "sonnet" || spec.Effort != "high" {
-				t.Errorf("Engine, Model, Effort = %q, %q, %q; want %q, %q, %q", spec.Engine, spec.Model, spec.Effort, tt.engine, "sonnet", "high")
-			}
-			if spec.Timeout != time.Minute {
-				t.Errorf("Timeout = %s; want %s", spec.Timeout, time.Minute)
-			}
-			if spec.Interactive || spec.ForkSubagents {
-				t.Errorf("Interactive, ForkSubagents = %t, %t; want false, false", spec.Interactive, spec.ForkSubagents)
-			}
-			if spec.Role != "friction" {
-				t.Errorf("Role = %q; want %q", spec.Role, "friction")
-			}
-			if spec.Segment != segmentcolor.Landing {
-				t.Errorf("Segment = %q; want %q", spec.Segment, segmentcolor.Landing)
-			}
-			if want := []string{"/x/report.md"}; !slices.Equal(spec.OutputFiles, want) {
-				t.Errorf("OutputFiles = %v; want %v", spec.OutputFiles, want)
-			}
-			if len(spec.Requires) != 0 {
-				t.Errorf("Requires = %v; want none", spec.Requires)
-			}
-			if !strings.Contains(spec.Prompt, deps.FrictionDir) || !strings.Contains(spec.Prompt, "- note-1.md") {
-				t.Errorf("Prompt = %q; want it to name %q and list %q", spec.Prompt, deps.FrictionDir, "- note-1.md")
+			if !slices.Equal(spec.OutputFiles, []string{in.ReportPath}) || spec.Interactive || spec.ForkSubagents || spec.RowName != "" {
+				t.Errorf("ReflectionSpec() outputs, interactive, forks, row = %v, %t, %t, %q; want the report alone, false, false and none",
+					spec.OutputFiles, spec.Interactive, spec.ForkSubagents, spec.RowName)
 			}
 		})
 	}
+}
+
+// TestScanRuns covers the scan's slugs and order, and the temp names and stray files it passes over.
+func TestScanRuns(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("AbsentDirectory", func(t *testing.T) {
+		t.Parallel()
+		notes, err := ScanRuns(filepath.Join(t.TempDir(), "runs"))
+		if err != nil || len(notes) != 0 {
+			t.Errorf("ScanRuns(absent) = %v, %v; want none, nil", notes, err)
+		}
+	})
+
+	t.Run("NotesBySlugThenName", func(t *testing.T) {
+		t.Parallel()
+		runs := filepath.Join(t.TempDir(), "runs")
+		for _, rel := range []string{"beta/z.md", "beta/a.md", "alpha/n.md", "alpha/n.md.copying", "gamma/.keep"} {
+			path := filepath.Join(runs, rel)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("note\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(runs, "stray.md"), []byte("note\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(runs, "delta"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		notes, err := ScanRuns(runs)
+		if err != nil {
+			t.Fatalf("ScanRuns() = _, %v; want nil", err)
+		}
+		want := []Note{{"alpha", "n.md"}, {"beta", "a.md"}, {"beta", "z.md"}}
+		if !slices.Equal(notes, want) {
+			t.Errorf("ScanRuns() = %v; want %v", notes, want)
+		}
+	})
 }

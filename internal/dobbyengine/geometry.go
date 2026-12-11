@@ -79,6 +79,18 @@ type Geometry struct {
 	TriageRecord string
 	// TriageAgentDir is the triage agents' attempts directory under the worktree's `.lym/beam/`, one directory per attempt.
 	TriageAgentDir string
+	// HubFrictionRunsDir is the hub friction directory's runs directory, one directory per run slug of its handed-on notes.
+	// Every dobby of the machine shares it; empty runs no friction reflection.
+	HubFrictionRunsDir string
+	// HubFrictionLock is the hub friction directory's lock, which every writer of the directory holds for its file work.
+	HubFrictionLock string
+	// FrictionReflectRecord is the covered-notes record of the reflection in flight, beside the runs directory.
+	FrictionReflectRecord string
+	// FrictionReflectRetry is the reflection's retry state, beside the runs directory.
+	FrictionReflectRetry string
+	// FrictionReflectDir is the friction reflection attempts directory under the worktree's `.lym/beam/`.
+	// It holds one directory per attempt, each named by its UTC timestamp.
+	FrictionReflectDir string
 	// PrimeRunsDir is the prime's batten runs directory.
 	PrimeRunsDir string
 	// LymExecutable is the absolute path of the lym binary dobby re-executes and spawns passes with.

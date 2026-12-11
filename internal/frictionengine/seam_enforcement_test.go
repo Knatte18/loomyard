@@ -17,16 +17,16 @@ import (
 )
 
 // frictionengineAllowedImports lists the only non-stdlib import paths production code in this package may use.
-// The model-spec package resolves the reflection session's model;
-// the shuttle engine is the reflection session's seam;
+// The shuttle engine names the reflection session's spec;
+// the friction leaf names a note's file extension;
 // the stencil store reads the reflection prompt off disk;
 // the stencil filler renders it.
 // The segment vocabulary names the reflection session's segment.
 // The agents config leaf names the session's config role.
 var frictionengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentconfig",
-	"github.com/Knatte18/loomyard/internal/modelspec",
 	"github.com/Knatte18/loomyard/internal/editdirective",
+	"github.com/Knatte18/loomyard/internal/friction",
 	"github.com/Knatte18/loomyard/internal/parentdirective",
 	"github.com/Knatte18/loomyard/internal/segmentcolor",
 	"github.com/Knatte18/loomyard/internal/shuttleengine",

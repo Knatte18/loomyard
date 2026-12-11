@@ -29,7 +29,9 @@ The Rule names the exceptions, each in a bullet below.
   the push ledger, the Go driver's network wait record, the merge-in base file,
   the landing queue's entries, move mark and gate mark, the detach marker,
   the hub's session history of finished agent sessions,
-  and the hub friction directory's copies of the friction notes runs handed on, each also in its run's records archive.
+  the hub friction directory's copies of the friction notes runs handed on, each also in its run's records archive,
+  that directory's covered-notes record and reflection retry state,
+  and the dobby's friction reflection attempt directories under its worktree's `.lym/beam/`.
 - An absent cache reads as empty and refuses nothing.
   A lost sent-notice memory can repeat a notice or a revive once.
 - A tracked value that holds only on the machine that wrote it, such as a Claude session id or an absolute path,

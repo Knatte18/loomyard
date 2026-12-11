@@ -35,7 +35,7 @@ const (
 	tidyNoUpkeepStencilName = "beam-fragment-board-tidy-no-upkeep"
 )
 
-// AgentShuttle is the part of shuttle the agents dobby spawns run through: the board-tidy agent and the describer agent.
+// AgentShuttle is the part of shuttle the agents dobby spawns run through.
 type AgentShuttle interface {
 	// EngineName names the engine a launch with choice resolves to, which the prompt is rendered for.
 	// It returns an error when the shuttle behind the launch cannot be built, so no prompt is rendered for it.

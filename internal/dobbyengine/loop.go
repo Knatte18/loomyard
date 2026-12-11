@@ -96,8 +96,8 @@ type Deps struct {
 	CheckBinary func(beforeExec func(), failed func(error))
 	// StartTicks returns the start time `proc.StartTime` reads, empty when unreadable; nil reads this process's pid.
 	StartTicks func() string
-	// PrimeTidyShuttle stops the board-tidy and describer agents of a beam with no worktree, at the prime's location;
-	// nil stops nothing.
+	// PrimeTidyShuttle stops the board-tidy, describer and friction reflection agents of a beam with no worktree.
+	// It runs at the prime's location; nil stops nothing.
 	PrimeTidyShuttle AgentShuttle
 	// ReexecLockWait is how long a re-exec waits for the dobby lock; zero means ten seconds.
 	ReexecLockWait time.Duration
@@ -193,9 +193,13 @@ type Deps struct {
 	// The hub wiring sets it on the prime's dobby alone, whose worktree is on the main branch.
 	// Nil, and an empty call with no error, run no upkeep.
 	UpkeepCall func() (string, error)
-	// StencilsDir is the hub's stencils directory, where the board-tidy stencil is read at call time.
+	// FrictionReflect are the seams of the friction reflection step over the hub friction directory;
+	// a nil FrictionReflect.Shuttle runs none.
+	FrictionReflect FrictionReflectDeps
+	// StencilsDir is the hub's stencils directory, where the agents' stencils are read at call time.
 	StencilsDir string
-	// NearestOrch returns the name of the nearest live orch the tidy agent's parent directive names; empty means none.
+	// NearestOrch returns the name of the nearest live orch that the parent directive of the agents dobby spawns names;
+	// empty means none.
 	NearestOrch func() (string, error)
 	// RecordEvents appends hub events for the dobby's acts and readings; a nil RecordEvents records nothing.
 	RecordEvents EventRecorder
@@ -422,7 +426,9 @@ type daemon struct {
 	// A beam dobby whose worktree is gone stops them.
 	keptTidy     *TidyState
 	keptDescribe *DescribeState
-	stateRead    logger.Episode
+	// keptReflection is the strand of the friction reflection agent this dobby started and last saw in flight.
+	keptReflection string
+	stateRead      logger.Episode
 	// loggedRuns holds the label last logged for each listed run, by slug, in memory only.
 	loggedRuns map[string]string
 	// primeOwed reports that a heartbeat failed to read the runs, so the next listing records labels silently.
@@ -501,6 +507,8 @@ type daemon struct {
 	describeFailures logger.Episode
 	// tidyFailures is the failure episode of the board-tidy step, whose error never holds the steps after it.
 	tidyFailures logger.Episode
+	// reflectFailures is the failure episode of the friction reflection step, whose error never holds the steps after it.
+	reflectFailures logger.Episode
 	// landNoticeLookup guards each run's beam.land_notice lookup by its slug.
 	landNoticeLookup logger.EpisodeSet
 	// landNoticePosts guards each owed landing notice's post by its slug.
@@ -698,10 +706,12 @@ func (d *daemon) recordStart() error {
 // the dobby's own writes never recreate the git link.
 // The prime's dobby never reads as gone.
 func (d *daemon) worktreeGone() bool {
-	if d.geom.Slug == "" {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(d.geom.WorktreeRoot, ".git"))
+	return d.geom.Slug != "" && worktreeRootGone(d.geom.WorktreeRoot)
+}
+
+// worktreeRootGone reports whether the git link of the worktree at root no longer exists.
+func worktreeRootGone(root string) bool {
+	_, err := os.Stat(filepath.Join(root, ".git"))
 	return errors.Is(err, fs.ErrNotExist)
 }
 
@@ -732,7 +742,7 @@ func (d *daemon) rememberKeptAgents(tidy *TidyState, describe *DescribeState, re
 }
 
 // exitWorktreeGone writes the reason a beam dobby ends to the prime's dobby log.
-// It also stops the tidy and describer agents the dobby last saw in flight.
+// It also stops the tidy, describer and friction reflection agents the dobby last saw in flight.
 // It touches nothing at the removed worktree's path.
 func (d *daemon) exitWorktreeGone() {
 	logPrime := func(text string) {
@@ -756,6 +766,9 @@ func (d *daemon) exitWorktreeGone() {
 	}
 	if d.keptDescribe != nil {
 		stop("describer", d.keptDescribe.StrandGUID)
+	}
+	if d.keptReflection != "" {
+		stop("friction reflection", d.keptReflection)
 	}
 }
 
@@ -843,13 +856,14 @@ func (d *daemon) standingMove() string {
 // It records the sleeps the watch saw and fills in the state record's pid when none is set.
 // A sleep the watch sees, and a record found without a pid, owe every run a full pass until a tick returns nil.
 // An anchor-move record of the geometry holds the scheduling.
-// While one exists, a tick spawns no pass, starts no task and runs no tidy or description step.
+// While one exists, a tick spawns no pass, starts no task and runs no tidy, description or friction reflection step.
 // It still owes what it owed before.
 // That is logged once per episode,
 // and the state record's upkeep and the landing count go on.
 // The adopt hold holds the scheduling the same way, and the beam's landing step too.
 // A tick that holds the scheduling asks no task for account room, so it clears every recorded account wait.
-// An error of the description step or the tidy step is logged once per episode and holds none of the steps after it.
+// An error of the description, tidy or friction reflection step is logged once per episode.
+// It holds none of the steps after it.
 // The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
 // So is the build cache trim's, which runs after the landing count on every tick whatever hold stands,
 // and a tick an earlier step failed skips it.
@@ -946,6 +960,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		} else {
 			d.tidyFailures.Recover("dobbyengine: the board-tidy step succeeds again", "worktree", d.geom.WorktreeName)
 		}
+		stepFailed(&d.reflectFailures, d.geom.WorktreeName, "run the friction reflection step", d.frictionReflectStep(now))
 	}
 	if d.deps.Intake.Level != nil && !d.adoptHolds {
 		stepFailed(&d.intakeReads, d.geom.WorktreeName, "run the intake step", d.intakeStep(ctx, now, scheduling))

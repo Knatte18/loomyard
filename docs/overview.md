@@ -304,7 +304,7 @@ github.com/Knatte18/loomyard/
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
-├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while `shuttle.tenting` is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
+├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while `shuttle.tenting` is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
@@ -384,7 +384,7 @@ github.com/Knatte18/loomyard/
 ├── internal/langtable/           lym's shipped language table: one row per language with its files and gate facts and the adapter kinds behind them, the closed set of kinds per concern, and the sole parser of the embedded table file
 ├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layer a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
 ├── internal/mergeresolve/        the merge-in and LLM conflict-resolution engine that the producers of `internal/landingshed` call
-├── internal/frictionengine/      the friction reflection agent's launch spec and prompt over a set of friction notes, and the statuses a reflection reports; loom's terminal Friction-Reflect row is a stub that runs no reflection, and no halt or stop runs one
+├── internal/frictionengine/      the friction reflection agent's launch spec and prompt over the notes several runs handed on, the scan of the hub friction directory's `runs/<slug>/` layout, and the statuses a loom run reports; a dobby starts and settles the agent, loom's terminal Friction-Reflect row is a stub that runs no reflection, and no halt or stop runs one
 ├── internal/hubgeom/             the hub-mode told-geometry teller that converts a resolved `lymcwd.Location` into each engine's geometry struct
 ├── internal/standalonegeom/      the told-mode geometry teller that builds each engine's geometry struct from told absolute path strings
 ├── internal/cliwire/             the shared standalone/hub wiring resolver for the standalone-capable CLIs, the layer that runs after `preflight.ResolveMode` has chosen a mode
@@ -711,7 +711,7 @@ User-facing modules each get one `lym <module>` namespace:
   Batten does not open it: VS Code opens only when the operator runs `lym ide`. ✅ Implemented.
 - **selfreport** — files bugs and enhancements against `Knatte18/loomyard` via go-github through `internal/githubclient`.
   `lym selfreport create <title>` files one, run by the operator or by an agent;
-  it has no automatic caller now that loom's Friction-Reflect row is a stub that reflects nothing,
+  its one automatic caller is a dobby's friction reflection agent over the notes runs handed on,
   and no Go code files an issue itself.
   It files LoomYard bugs only, from whatever hub lym runs in;
   an issue about another repository is filed to that repository's own issues.
@@ -1033,6 +1033,16 @@ User-facing modules each get one `lym <module>` namespace:
   At `full` the triage also covers enhancement and feature notes, and leaves out a note whose `triage_skip` holds a reason.
   At `full` the line goes to a triage agent in place of the orch, which gets only what the agent hands on, as the Autonomy section says.
   A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
+  Every dobby on a machine shares the hub friction directory, where each run's `Land` hands on its friction notes, one directory per run slug.
+  Once at least `loom.friction.reflect_every` runs have handed on notes, the first dobby to take the directory's lock without waiting
+  copies them into an attempt directory under its own worktree's `.lym/beam/` and starts one friction reflection agent over the copies,
+  on its worktree's `loom.friction.model` for at most `loom.friction.timeout_min` plus its waits at a usage limit.
+  The agent files each distinct lym problem once, through `lym selfreport create` or, inside a tent, as a board note.
+  A covered-notes record beside the runs directory names the starting worktree, the notes it covers and the agent, so at most one reflection runs per hub and machine.
+  The starter's dobby alone settles it: on the agent's report it deletes the covered notes, and on a passed deadline it keeps them and backs off,
+  waiting `loom.friction.timeout_min`, doubled per further failure up to a day, before the next attempt.
+  Any dobby clears a record whose starting worktree is gone or whose deadline passed a day ago, keeping every note.
+  The step posts nothing to the orch.
   It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
   A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first, past `beam.max_runs`, while no other task of that worktree starts.
   A front task that would start ahead of its dependencies still waits while the plan-ahead runs number `beam.max_runs`.
@@ -1060,7 +1070,7 @@ User-facing modules each get one `lym <module>` namespace:
   reads at most a fixed number of moments the figures point at,
   and writes a report under `docs/research/retro/<slug>/` of proposals, most severe first, each routed to a check, a rubric line or a deletion.
   The run files nothing on the board: the operator picks which proposals become notes.
-  No run files lym issues from the notes agents chose to write: loom's Friction-Reflect row is a stub that reflects nothing.
+  The retro files no lym issue from the notes agents chose to write: a dobby's friction reflection agent files those, once several runs handed theirs on.
   ✅ Implemented. See the `internal/retrocli` package documentation.
 - **tender** — the one ordered pause that makes the hub safe to suspend within seconds (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`, `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status` and `lym tender reap`, from any worktree of the hub; `lym p` and `lym r` are shortcuts for the first two verbs).
   `lym tender pause` records an entry, waits a short grace for busy agent sessions and network operations to finish, interrupts every covered session still in a running turn with Esc and holds every path that would start agent or network work;
@@ -1652,7 +1662,8 @@ User-facing modules each get one `lym <module>` namespace:
   it behaves like `blocked` for resume.
   It spends no bounce budget, triggers no friction reflection and raises no anomaly.
   A `blocked` or `failed` halt writes a Go halt note and starts no reflection;
-  the run's Friction-Reflect row is a stub that runs none either.
+  the run's Friction-Reflect row is a stub that runs none either,
+  and a dobby reflects over the note once the run's `Land` hands it on.
   A review segment settles a spent bounce budget by the soft-cap rule.
   The rule reads the judge's per-finding `mechanical` or `design-wrong` fix tags.
   It escalates to the run's parent, also `awaiting`, for a circling design-wrong finding, a stalemate or at the hard cap.
@@ -2008,7 +2019,7 @@ User-facing modules each get one `lym <module>` namespace:
   It also names the `envelope_path` of the full envelope.
   The full envelope holds the run's `friction_dir` and `scratch_dir`.
   It also holds the `friction` key when non-empty, which every loom step reports as `skipped`,
-  since no run reflects its friction notes.
+  since no run reflects its friction notes itself: a dobby reflects over the notes several runs handed on.
   `status` names `trace_dir`, and fabric writes every recorded mutation to that trace.
   The driver stencil is `contracts/stencils/shed/shed-template-driver.md`.
   It launches a session that drives any seeded run recipe-blind.
@@ -2086,6 +2097,7 @@ User-facing modules each get one `lym <module>` namespace:
   A run's place under `beam.max_runs` frees when its board entry ends, so the next start does not wait for a window to close.
   `Land` first copies the child's friction notes into the hub friction directory under the Bolt checkout's `.lym`,
   when the task's `loom.friction.model` is set; a failed copy only warns.
+  A dobby reflects over the notes there once enough runs have handed theirs on, as the dobby section says.
   The code is `internal/battenshed`, `internal/battenrecipe` and `internal/battencli`.
   Its verbs are `lym batten run|step|status|pause|goto|cancel <run-id>` and `lym batten cleanup [--apply]`.
   `lym batten lock list|release` lists and releases the hub's parent locks.

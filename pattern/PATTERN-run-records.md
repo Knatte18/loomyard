@@ -14,10 +14,13 @@ Held by review alone; no test enforces it.
 ## Friction capture
 
 Rule: Halting or crash-resuming a run, or refusing in webster:
-Go writes a note via `internal/friction`; none is archived before a reflection covers it. (test)
+Go writes a note via `internal/friction`; none is deleted before a reflection covers it. (test)
 
-A copy of a run's notes, such as those batten's Land row hands on to the hub friction directory,
-is written only by `internal/friction`'s `CopyNotes`, so the notes keep their one writer.
+A copy of a run's notes is written only by `internal/friction`'s `CopyNotes`, so the notes keep their one writer.
+That holds for the copies batten's Land row hands on to the hub friction directory,
+and for the copies a dobby's reflection step makes from there into its attempt directory.
+The step deletes a note in the hub friction directory only once the reflection that covered it wrote its report;
+a reflection that timed out leaves every note for the next one.
 
 ## Run usage record
 

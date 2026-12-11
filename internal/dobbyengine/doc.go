@@ -596,6 +596,36 @@
 //     and a call that does not render is logged.
 //   - A landing whose run records `lym batten cleanup --apply` removed before dobby read them is not counted.
 //
+// The friction reflection:
+//
+//   - Every dobby of the machine shares the hub friction directory, where each run's Land hands its notes on,
+//     one directory per run slug.
+//     Each tick a dobby takes the directory's lock without waiting, and skips the step for the tick when it does not get it.
+//     It releases the lock before it starts an agent.
+//   - A covered-notes record beside the runs directory names the reflection in flight:
+//     the worktree whose dobby started it, the notes it covers, its attempt directory, report, deadline and strand.
+//     The record keeps at most one reflection in flight per hub and machine.
+//     A record or retry state that does not decode reads as absent with a Warn, and the next write replaces it.
+//   - With none in flight, once the dobby worktree's `loom.friction.model` is set,
+//     the retry state's next start has passed and at least `loom.friction.reflect_every` run directories hold notes,
+//     and the window is at least a minute: `loom.friction.timeout_min`, or the shuttle run timeout when that is 0,
+//     the dobby copies the notes into a fresh attempt directory under its own `.lym/beam/friction-reflect/`,
+//     keeping their `runs/<slug>/` layout, writes the record and starts one agent over the copies.
+//     A record update after the start that fails stops the agent again.
+//   - The starter's own dobby settles the reflection, whatever its model setting reads.
+//     On the report it stops the agent, deletes the covered notes, the run directories left with no note
+//     and its older attempt directories, clears the record and resets the retry state.
+//     Past the deadline, which the agent's waits at a usage limit move later, it stops the agent, clears the record
+//     and keeps every note; the next start then waits that window, at least a minute,
+//     doubled per further failure up to a day.
+//     It counts the failure first, and settings that do not load make the wait a day.
+//     A record with no strand settles the same way.
+//   - Any other dobby leaves the record alone while the starter's worktree stands,
+//     and clears it, keeping every note and stopping no agent, once that worktree is gone or the deadline passed a day ago.
+//   - A beam dobby whose worktree is gone stops the reflection agent it started, as it does its tidy and describer agents.
+//   - The step writes only dobby log lines and posts nothing to the orch.
+//     A step that fails is logged once per episode and holds no other step of the tick.
+//
 // The build cache trim:
 //
 //   - Only the dobby wired with Deps.TrimBuildCache, the prime's, runs it.

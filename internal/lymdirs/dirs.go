@@ -148,6 +148,19 @@ const HubFrictionRunsDirName = "runs"
 // Every writer of the directory holds it for its file work.
 const HubFrictionLockName = "friction.lock"
 
+// HubFrictionRecordName is the covered-notes record under the hub friction directory, beside its runs directory.
+// It names the reflection in flight over the directory:
+// the worktree whose dobby started it, the notes it covers, its attempt directory, report, deadline and strand.
+const HubFrictionRecordName = "reflection.json"
+
+// HubFrictionRetryName is the reflection's retry state under the hub friction directory, beside its runs directory:
+// the failed attempts in a row and when the next reflection may start.
+const HubFrictionRetryName = "retry.json"
+
+// FrictionReflectDirName is the directory under a worktree's `.lym/beam/` that holds its dobby's reflection attempts.
+// Each attempt directory holds the copies of the notes the reflection covers and the agent's report.
+const FrictionReflectDirName = "friction-reflect"
+
 // DetachMarkerName is the file under a worktree's `.lym` that names the task branch the worktree is detached from.
 // It is a never-tracked cache, and an absent one reads as none.
 const DetachMarkerName = "detach-marker"

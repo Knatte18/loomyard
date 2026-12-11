@@ -25,6 +25,8 @@ import (
 // The slug is empty for the prime.
 // The intake agent's record and reports lie in the prime's `.lym/beam/` directory, whichever worktree is named.
 // The triage agent's record and attempts lie in the worktree's own `.lym/beam/` directory.
+// So do the friction reflection's attempts.
+// The hub friction directory's runs directory, lock, covered-notes record and retry state lie under the hub's `.lym`.
 // MoveRecords holds the anchor-move record paths of the worktree's own records worktree and of the prime's.
 // The prime's path appears once when the worktree is the prime.
 // A worktree with no directory in the hub is an error naming it.
@@ -52,6 +54,7 @@ func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometr
 		moveRecords = append([]string{fabriclayout.MoveRecordPath(fabricengine.RecordsWorktreePath(own, worktree))}, moveRecords...)
 	}
 	beamDir := DobbyBeamDir(own)
+	hubFrictionDir := filepath.Join(fabriclayout.HubScratchDir(prime.HubPath), lymdirs.HubFrictionDirName)
 	return dobbyengine.Geometry{
 		HubRoot:        prime.HubPath,
 		BoardDir:       fabriclayout.BoardDir(prime.HubPath),
@@ -76,6 +79,12 @@ func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometr
 		MoveRecords:    moveRecords,
 		IntakeRecord:   filepath.Join(DobbyBeamDir(prime), lymdirs.IntakeRecordName),
 		IntakeReports:  IntakeReportDir(prime),
+
+		HubFrictionRunsDir:    filepath.Join(hubFrictionDir, lymdirs.HubFrictionRunsDirName),
+		HubFrictionLock:       filepath.Join(hubFrictionDir, lymdirs.HubFrictionLockName),
+		FrictionReflectRecord: filepath.Join(hubFrictionDir, lymdirs.HubFrictionRecordName),
+		FrictionReflectRetry:  filepath.Join(hubFrictionDir, lymdirs.HubFrictionRetryName),
+		FrictionReflectDir:    filepath.Join(beamDir, lymdirs.FrictionReflectDirName),
 	}, nil
 }
 

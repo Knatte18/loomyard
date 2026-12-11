@@ -562,10 +562,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		AdmitStart: func(slug string) (dobbyengine.StartAdmission, error) {
 			return battencli.AdmitTaskStart(prime, slug)
 		},
-		TaskLimit: proc.ReadTaskLimit,
-		StatusExists: func(slug string) (bool, error) {
-			return fileExists(shedrun.StatusFile(prime, slug))
-		},
+		TaskLimit:    proc.ReadTaskLimit,
+		StatusExists: func(slug string) (bool, error) { return fileExists(shedrun.StatusFile(prime, slug)) },
 		PauseCovers: func(slug string) (bool, error) {
 			coverage, err := pauserecord.ReadCoverage(pause.RecordPath, slug, time.Now())
 			return coverage.Covered, err
@@ -613,7 +611,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			parent, err := orchcli.NoticeDestination(worktree)
 			return parent.Name, err
 		},
-		Triage: hubTriageDeps(prime, worktree, geom.Slug, boardDir, dirs),
+		Triage:          hubTriageDeps(prime, worktree, geom.Slug, boardDir, dirs),
+		FrictionReflect: dobbyFrictionReflectDeps(worktree, dirs),
 	}
 	// Each seam below keeps its own post as the line's Direct, which the module calls where it does not route the line.
 	deps.GateHolds.Post = handRunLine(module, autonomyengine.KindGateHold, gateHoldTags, deps.GateHolds.Post)

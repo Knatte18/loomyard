@@ -40,6 +40,33 @@ func dobbyTriageAgentDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dob
 	}
 }
 
+// dobbyFrictionReflectDeps fills the friction reflection step's seams for the dobby of worktree.
+// dirs are the worktree's config layers, and the agent runs in the worktree.
+// The worktree's `loom.friction` settings are read at each step, and the model-spec resolved against the hub's registry.
+func dobbyFrictionReflectDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyengine.FrictionReflectDeps {
+	return dobbyengine.FrictionReflectDeps{
+		Shuttle: &runnerAgentShuttle{worktree: worktree},
+		Config: func() (dobbyengine.FrictionReflectConfig, error) {
+			cfg, err := loomengine.LoadConfig(dirs, "loom")
+			if err != nil {
+				return dobbyengine.FrictionReflectConfig{}, err
+			}
+			timeoutMin := cfg.Friction.TimeoutMin
+			if timeoutMin == 0 {
+				shuttleCfg, err := shuttleengine.LoadConfig(dirs, shuttleengine.ConfigSpec().Name)
+				if err != nil {
+					return dobbyengine.FrictionReflectConfig{}, err
+				}
+				timeoutMin = shuttleCfg.RunTimeoutMin
+			}
+			return dobbyengine.FrictionReflectConfig{
+				Model: cfg.Friction.Model, TimeoutMin: timeoutMin, ReflectEvery: cfg.Friction.ReflectEvery,
+			}, nil
+		},
+		Resolve: func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+	}
+}
+
 // resolveModel resolves the model spec through the hub's model registry.
 func resolveModel(dirs configengine.Dirs, spec string) (shuttleengine.ModelChoice, error) {
 	parsed, err := modelspec.Parse(spec)

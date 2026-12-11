@@ -106,6 +106,7 @@ const (
 	leafReviewAskParent        = "review_ask_parent"
 	leafReviewParentTimeoutMin = "review_parent_timeout_min"
 	leafCirclingCheckpoint     = "circling_checkpoint"
+	leafReflectEvery           = "reflect_every"
 	leafStalemateRounds        = "stalemate_rounds"
 	leafDepth                  = "depth"
 	leafMax                    = "max"
@@ -131,6 +132,7 @@ const (
 	raddleModelKey                   = areaRaddle + "." + leafModel
 	frictionModelKey                 = areaFriction + "." + leafModel
 	frictionTimeoutMinKey            = areaFriction + "." + leafTimeoutMin
+	frictionReflectEveryKey          = areaFriction + "." + leafReflectEvery
 	reviewReviewerModelKey           = areaReview + "." + leafReviewerModel
 	reviewFixerModelKey              = areaReview + "." + leafFixerModel
 	reviewJudgeKey                   = areaReview + "." + leafJudge

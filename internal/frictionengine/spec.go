@@ -1,14 +1,19 @@
-// spec.go builds the shuttleengine.Spec that runs the reflection agent over the friction notes.
+// spec.go builds the reflection agent's prompt and shuttleengine.Spec over the friction notes of several runs.
+// It also holds the scan of a runs directory, which finds those notes and the slug each came from.
 
 package frictionengine
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/editdirective"
-	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -20,92 +25,124 @@ import (
 // It is spelled here once, so the package's Go source names the stencil in one place.
 const reflectionStencilName = "friction-template-reflection"
 
-// frictionRole is the agent-name role this module's reflection spawn carries.
-const frictionRole = "friction"
+// ReflectionRole is the agent-name role of the reflection agent's strand.
+const ReflectionRole = "friction"
 
-// buildReflectionSpec builds the shuttleengine.Spec for the reflection run.
-// notes is the sorted set of note file names the scan found, and reportPath is the agent's mandatory output file.
-//
-// The model is resolved in three steps:
-// modelspec.Parse(deps.FrictionSpec), then deps.Registry.Resolve(parsed), then shuttleengine.NewModelChoice(resolved).
-// The prompt is read from deps.StencilsDir with stencilstore.ReadForEngine and filled with stencil.Fill.
-// It is never composed from a Go string literal.
-//
-// The prompt is rendered for the engine deps.Shuttle resolves the model choice to.
-//
-// Interactive is false because lym loom start is by definition the unattended path,
-// and an interactive spec would hang waiting for a human who is not there.
-// ForkSubagents is false because the reflection agent has nothing to fan out over.
-// With no user present, authorizing forks grants nothing.
-//
-// Segment is the landing segment, because the reflection runs while the run lands.
-func buildReflectionSpec(deps Deps, notes []string, reportPath string) (shuttleengine.Spec, error) {
-	parsed, err := modelspec.Parse(deps.FrictionSpec)
-	if err != nil {
-		return shuttleengine.Spec{}, fmt.Errorf("frictionengine: buildReflectionSpec: friction model-spec: %w", err)
-	}
-	resolved, err := deps.Registry.Resolve(parsed)
-	if err != nil {
-		return shuttleengine.Spec{}, fmt.Errorf("frictionengine: buildReflectionSpec: friction model-spec: %w", err)
-	}
-
-	choice := shuttleengine.NewModelChoice(resolved)
-	engine := deps.Shuttle.EngineName(choice)
-	prompt, err := RenderReflectionPrompt(deps, notes, reportPath, engine)
-	if err != nil {
-		return shuttleengine.Spec{}, fmt.Errorf("frictionengine: buildReflectionSpec: %w", err)
-	}
-
-	return shuttleengine.Spec{
-		Prompt:        prompt,
-		PromptEngine:  engine,
-		OutputFiles:   []string{reportPath},
-		ModelChoice:   choice,
-		Interactive:   false,
-		ForkSubagents: false,
-		Role:          frictionRole,
-		RowName:       deps.RowName,
-		Segment:       segmentcolor.Landing,
-		ConfigRole:    agentconfig.RoleFriction,
-		Timeout:       deps.Timeout,
-	}, nil
+// Note is one friction note in a runs directory: the slug of the run that wrote it and its file name.
+type Note struct {
+	Slug string
+	Name string
 }
 
-// RenderReflectionPrompt renders the reflection agent's prompt over the friction notes, which are file names.
-// The edit directive in it is the copy for the named engine, so the prompt suits the engine the agent runs on.
-// It reads the stencils from deps.StencilsDir and needs no shuttle.
-func RenderReflectionPrompt(deps Deps, notes []string, reportPath, engine string) (string, error) {
-	template, err := stencilstore.ReadForEngine(deps.StencilsDir, engine, reflectionStencilName)
+// ScanRuns returns every note under runsDir, a directory that holds one subdirectory per run slug.
+// A note is a regular file directly in a slug's subdirectory whose name ends in the note extension;
+// the scan so passes over a copy's temp name, whose copy may be partial.
+// The notes come sorted by slug, then by name.
+// An absent runsDir holds no notes.
+func ScanRuns(runsDir string) ([]Note, error) {
+	slugs, err := os.ReadDir(runsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("frictionengine: read runs directory %s: %w", runsDir, err)
+	}
+	var notes []Note
+	for _, slug := range slugs {
+		if !slug.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(filepath.Join(runsDir, slug.Name()))
+		if err != nil {
+			return nil, fmt.Errorf("frictionengine: read run directory %s: %w", filepath.Join(runsDir, slug.Name()), err)
+		}
+		for _, entry := range entries {
+			if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), friction.NoteExtension) {
+				notes = append(notes, Note{Slug: slug.Name(), Name: entry.Name()})
+			}
+		}
+	}
+	slices.SortFunc(notes, func(a, b Note) int {
+		if bySlug := strings.Compare(a.Slug, b.Slug); bySlug != 0 {
+			return bySlug
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return notes, nil
+}
+
+// PromptInput carries what the reflection stencil's markers are filled from.
+type PromptInput struct {
+	// RunsDir is the directory the agent reads the notes from, one subdirectory per run slug.
+	RunsDir string
+	// Notes are the notes under RunsDir, listed in the prompt under one heading per slug in the order given.
+	Notes []Note
+	// ReportPath is the one file the agent writes.
+	ReportPath string
+	// Parent is the name of the session the agent escalates to, empty for the no-parent variant.
+	Parent string
+}
+
+// ReflectionPrompt composes the reflection agent's launch prompt for the engine named engine.
+// It reads the reflection stencil from stencilsDir at call time and fills its markers from in.
+// The edit directive in it is the copy for engine, so the prompt suits the engine the agent runs on.
+// A stencil read or fill error is returned wrapped with the stencil's name.
+func ReflectionPrompt(stencilsDir, engine string, in PromptInput) (string, error) {
+	template, err := stencilstore.ReadForEngine(stencilsDir, engine, reflectionStencilName)
+	if err != nil {
+		return "", fmt.Errorf("frictionengine: reflection prompt: read stencil %q: %w", reflectionStencilName, err)
+	}
+	directive, err := parentdirective.Directive(stencilsDir, in.Parent, false)
 	if err != nil {
 		return "", err
 	}
-	directive, err := parentdirective.Directive(deps.StencilsDir, deps.ParentName, false)
-	if err != nil {
-		return "", err
-	}
-	editDirective, err := editdirective.Directive(deps.StencilsDir, engine)
+	editDirective, err := editdirective.Directive(stencilsDir, engine)
 	if err != nil {
 		return "", err
 	}
 	prompt, err := stencil.Fill(template, map[string]string{
-		"friction_dir":             deps.FrictionDir,
-		"report_path":              reportPath,
-		"note_list":                renderNoteList(notes),
-		"task_slug":                deps.TaskSlug,
+		"friction_dir":             in.RunsDir,
+		"report_path":              in.ReportPath,
+		"note_list":                renderNoteList(in.Notes),
 		parentdirective.MarkerName: directive,
 		editdirective.MarkerName:   editDirective,
 	})
 	if err != nil {
-		return "", fmt.Errorf("fill reflection prompt: %w", err)
+		return "", fmt.Errorf("frictionengine: reflection prompt: fill stencil %q: %w", reflectionStencilName, err)
 	}
 	return string(prompt), nil
 }
 
-// renderNoteList renders notes as a markdown bullet list, one file name per line, in the order given.
-func renderNoteList(notes []string) string {
-	lines := make([]string, len(notes))
-	for i, n := range notes {
-		lines[i] = "- " + n
+// renderNoteList renders notes as one markdown heading per slug, each followed by a bullet per note file name.
+// The slugs come in the order of their first note.
+func renderNoteList(notes []Note) string {
+	var list strings.Builder
+	for i, note := range notes {
+		if i == 0 || notes[i-1].Slug != note.Slug {
+			if i > 0 {
+				list.WriteString("\n")
+			}
+			fmt.Fprintf(&list, "### `%s`\n\n", note.Slug)
+		}
+		fmt.Fprintf(&list, "- %s\n", note.Name)
 	}
-	return strings.Join(lines, "\n")
+	return strings.TrimSuffix(list.String(), "\n")
+}
+
+// ReflectionSpec composes the shuttle spec the reflection agent launches from.
+// PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
+// OutputFiles holds reportPath alone, and ConfigRole is the friction role, whose skills come from agents.yaml.
+// Segment is the coordinator, since the agent works for the hub rather than for one run.
+// The agent is autonomous: no operator is present, and it has nothing to fan out over.
+func ReflectionSpec(prompt, reportPath, engine string, model shuttleengine.ModelChoice, timeout time.Duration) shuttleengine.Spec {
+	return shuttleengine.Spec{
+		Prompt:       prompt,
+		PromptEngine: engine,
+		ConfigRole:   agentconfig.RoleFriction,
+		OutputFiles:  []string{reportPath},
+		ModelChoice:  model,
+		Timeout:      timeout,
+		Role:         ReflectionRole,
+		Segment:      segmentcolor.Coordinator,
+	}
 }

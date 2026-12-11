@@ -497,6 +497,9 @@ type RaddleConfig struct {
 type FrictionConfig struct {
 	Model      string `yaml:"model"`
 	TimeoutMin int    `yaml:"timeout_min"`
+	// ReflectEvery is how many runs must have handed on notes before a dobby starts a reflection over them.
+	// It is a positive integer.
+	ReflectEvery int `yaml:"reflect_every"`
 }
 
 // ReviewConfig is the review area: the settings every review segment shares.
@@ -645,6 +648,7 @@ func ConfigSpec() configengine.Spec {
 			"review.timeout_min":                 none,
 			"friction.model":                     none,
 			"friction.timeout_min":               none,
+			frictionReflectEveryKey:              none,
 			"driver":                             none,
 			"step_idle_timeout_min":              none,
 			"review.circling_checkpoint":         none,
@@ -932,6 +936,10 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 			return Config{}, err
 		}
 		return Config{}, fmt.Errorf("config key %q: must not be negative, got %d; set it to 0 to turn the check off or to a positive integer; way forward: %s", FullKeyName(reviewStalemateRoundsKey), cfg.Review.StalemateRounds, route)
+	}
+
+	if cfg.Friction.ReflectEvery < 1 {
+		return Config{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to a positive integer in loom.yaml", FullKeyName(frictionReflectEveryKey), cfg.Friction.ReflectEvery)
 	}
 
 	if cfg.Code.ReviewParentTimeoutMin < 1 {

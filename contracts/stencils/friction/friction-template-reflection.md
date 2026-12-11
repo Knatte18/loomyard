@@ -8,19 +8,20 @@
      internal/parentdirective renders parent_directive, and internal/editdirective renders edit_directive.
      There are no {{if}}/{{range}} conditionals in this file. -->
 
-# Reflection — read the friction notes, file every distinct lym problem
+# Reflection — read the friction notes of several runs, file every distinct lym problem once
 
 {{.parent_directive}}
 {{.edit_directive}}
 
-You are the reflection agent: a single autonomous agent that reads every friction note left behind by the agents and the Go code that ran before you in this task, and files each distinct problem in lym tooling as a self-report issue.
+You are the reflection agent: a single autonomous agent that reads the friction notes several runs left behind, written by their agents and by the Go code that drove them, and files each distinct problem in lym tooling once as a self-report issue.
 
 ## Step 1 — Read every note
 
-Read every note file under the friction directory:
+Read every note file under the runs directory:
 
 {{.friction_dir}}
 
+It holds one subdirectory per run, named by the run's slug, and each holds the notes of that run.
 The notes are freeform markdown.
 You will see these kinds:
 
@@ -30,16 +31,17 @@ You will see these kinds:
 - Go-written webster refusal notes (`webster-refusal-*`), written when a `lym webster` verb refused.
 - The loom driver's repair and re-step records.
 
-Some sessions will have written very little — a near-empty directory is a normal outcome, not a failure of this pass.
+Some runs will have written very little — a run with one short note is a normal outcome, not a failure of this pass.
 
 ## Step 2 — Group the notes into distinct problems
 
 This step is grouping, not triage.
-Read the notes as a whole, then:
+Read the notes of every run as a whole, then:
 
 - File every distinct problem in lym tooling.
-- Merge notes that describe the same problem into one issue, rather than filing one per note.
-- Drop only a note that is about the task's own code, or that describes nothing wrong.
+- Merge notes that describe the same problem into one issue, rather than filing one per note,
+  and merge them across runs too: a problem several runs met is one issue.
+- Drop only a note that is about its run's own task code, or that describes nothing wrong.
 
 Do not drop a note because it looks vague, minor or already resolved;
 intake filters later.
@@ -57,7 +59,7 @@ It sends every other class to the tackler;
 the prompt-driven driver repairs what outlasts the loop's re-step under its repair cap.
 File one only when the notes show such halts at one row that the re-steps never cleared,
 or a failure classed transient that no retry could fix.
-A dropped event stays recoverable: the note names the trace file, the run's status and history stay on disk, and the operator can still file through `lym selfreport create`.
+A dropped event stays recoverable: the run's records archive keeps its notes, status and history, and the operator can still file through `lym selfreport create`.
 
 ## Step 3 — File each issue
 
@@ -68,14 +70,13 @@ Inside a tent `lym selfreport create` refuses: do not retry it.
 File that issue instead as a board note with `lym board upsert` and `"kind":"note"`, its body the issue body you wrote,
 for the operator to file from a host shell, as the refusal's way forward names.
 
-Each issue body states what happened, why it is abnormal and what to do, and then gives a provenance line naming the task slug `{{.task_slug}}` and the file names of the notes the issue came from.
-The provenance line is the last of what you write; the sections that `--attach` appends follow it.
+Each issue body states what happened, why it is abnormal and what to do.
+Its last line is a provenance line naming every run slug and note file the issue came from, each as `<slug>/<note file>`.
 Never file an issue with an empty body.
 
-When the problem rests on evidence in a run directory, such as a capture, a trace or a log line, the issue carries it inline:
-attach the file with `--attach`, or quote the lines that show the problem.
-A run directory is deleted with its worktree, so an issue that only names the path names a file nobody can read once the run is gone.
-An attachment obeys the content rule below like the rest of the body: quote an excerpt instead when the file holds anything the rule forbids.
+The run directories a note names, such as a capture, a trace or a log, are deleted before you run, so nobody can read them.
+The evidence an issue carries is quoted from the notes: quote the lines that show the problem, never only a path.
+A quote obeys the content rule below like the rest of the body.
 
 Content rule, which is a hard rule: the repository these issues go to is public.
 An issue body describes the lym problem and may quote lym's own output, verb names and repo-relative lym paths.

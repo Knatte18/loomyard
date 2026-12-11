@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// noteExtension is the file extension of every friction note.
-const noteExtension = ".md"
+// NoteExtension is the file extension of every friction note.
+const NoteExtension = ".md"
 
 // copyTempSuffix ends the temp name CopyNotes writes a note under before renaming it into place.
 // The temp name keeps no note extension, so a scan of a directory's notes passes over it.
@@ -49,7 +49,7 @@ func CopyNotes(srcDir, dstDir string, skip []string, renamed func(name string)) 
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.Type().IsRegular() || !strings.HasSuffix(name, noteExtension) || name == ReportFileName || slices.Contains(skip, name) {
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, NoteExtension) || name == ReportFileName || slices.Contains(skip, name) {
 			continue
 		}
 		if err := copyNote(filepath.Join(srcDir, name), dstDir, name); err != nil {

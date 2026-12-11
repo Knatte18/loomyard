@@ -1,7 +1,7 @@
 // Package shedfake fakes the shed-layer seams and the producer Call helpers.
 // The seams are the shuttle, the burler half runner, the seat runner, the merge shuttle and the webster run seams.
 //
-// Shuttle satisfies shedadapters.Shuttle and frictionengine.Shuttle.
+// Shuttle satisfies shedadapters.Shuttle.
 // BurlerHalfRunner satisfies shedadapters.BurlerHalfRunner, and SeatRunner satisfies shedadapters.SeatRunner.
 // MergeShuttle satisfies mergeresolve.Shuttle.
 // Each fake satisfies its interface structurally, so no consumer package is imported here.
