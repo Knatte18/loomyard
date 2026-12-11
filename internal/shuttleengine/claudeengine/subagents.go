@@ -1,5 +1,6 @@
 // subagents.go resolves a launch's effort from agents.yaml and writes what a session gives the subagents it spawns:
-// the appended passage naming their effort, skills and gate rule, and the fallback effort in the session's settings.
+// the appended passage naming their effort, skills, no-cd brief and gate rule,
+// and the fallback effort in the session's settings.
 
 package claudeengine
 
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/heddleengine"
 )
 
 // modelIDPrefix opens every full Claude model id, such as claude-haiku-5-5.
@@ -52,20 +54,27 @@ func subagentEffortEnv(agents agentconfig.Config, role agentconfig.Role) map[str
 // subagentPassage returns the appended-prompt passage that tells a session of role what each subagent it spawns gets.
 // When agents names an effort, the passage names an explicit effort by model.
 // It then also names those of skills that fit the subagent's work.
+// It always tells the session to write the no-`cd` rule into each fresh subagent's brief.
+// A fresh subagent's shell would otherwise move the working directory that later relative paths resolve against.
 // When promptCacheTTL is under an hour, it also keeps every gate call out of the session's subagents and forks.
-// It returns "" when it has neither to say.
 func subagentPassage(agents agentconfig.Config, role agentconfig.Role, skills []string, promptCacheTTL string) string {
-	text := subagentEffortText(agents, role, skills)
-	if promptCacheTTL == oneHourPromptCacheTTL {
-		return text
+	sentences := []string{subagentShellDirectoryBrief()}
+	if text := subagentEffortText(agents, role, skills); text != "" {
+		sentences = append([]string{text}, sentences...)
 	}
-	if text == "" {
-		return subagentGateRule
+	if promptCacheTTL != oneHourPromptCacheTTL {
+		sentences = append(sentences, subagentGateRule)
 	}
-	return text + " " + subagentGateRule
+	return strings.Join(sentences, " ")
 }
 
-// subagentEffortText returns the sentences naming the effort and skills each subagent a session of role spawns gets.
+// subagentShellDirectoryBrief tells a session to copy the shipped no-`cd` rule into each fresh subagent's brief.
+func subagentShellDirectoryBrief() string {
+	return "Write this rule into the brief of each fresh subagent you spawn: " + heddleengine.ShellDirectoryRule()
+}
+
+// subagentEffortText returns the sentences naming what each subagent a session of role spawns gets:
+// its effort and the session's skills.
 // It returns "" when agents names no effort.
 func subagentEffortText(agents agentconfig.Config, role agentconfig.Role, skills []string) string {
 	byModel, other := agents.ModelEfforts(role)

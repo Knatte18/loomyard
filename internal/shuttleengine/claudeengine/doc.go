@@ -495,6 +495,7 @@
 // It does so through the run directory's append-system-prompt.txt, which the launch and the resume line both name.
 // The file holds the deny notice and the creel trust sentence.
 // It also holds the subagent passage, which names the effort and skills from the shuttle config's agents.yaml.
+// Whether or not agents.yaml names an effort, the passage has each fresh subagent's brief forbid `cd`.
 // On a prompt-cache TTL under an hour the passage also keeps gate calls out of subagents and forks.
 // Finally, it holds the standing passages heddle's layers hold for the claude engine.
 // The text goes in a file because its sentence holds a double quote.

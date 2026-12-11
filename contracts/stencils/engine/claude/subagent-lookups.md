@@ -4,4 +4,4 @@
      internal/stencilstore reads it for the launch's engine.
      It declares one required marker, {{.subagent_model}}, the model each fresh subagent runs on. -->
 Send the independent ones as one batch to fresh subagents through the Agent tool, each with `subagent_type: "general-purpose"` and `model: "{{.subagent_model}}"`, all launched together in one message.
-Give each Agent call the `effort` that the subagent passage of your system prompt names.
+Give each Agent call the `effort`, and each prompt the no-`cd` brief, that the subagent passage of your system prompt names.

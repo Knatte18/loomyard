@@ -160,7 +160,7 @@ func TestPrepare_UserSetup(t *testing.T) {
 			if !slices.Equal(launch.GuardedPaths, wantGuarded) {
 				t.Errorf("Prepare() GuardedPaths = %q; want %q", launch.GuardedPaths, wantGuarded)
 			}
-			texts := []string{wantCreelHead(installedGuards(nil, guardInputs{}), guardInputs{})}
+			texts := []string{wantInstructionsHead(true, installedGuards(nil, guardInputs{}), guardInputs{}, spec.Skills)}
 			for _, item := range append(tt.setup.InstructionFiles, tt.setup.PluginContexts...) {
 				texts = append(texts, item.Text)
 			}

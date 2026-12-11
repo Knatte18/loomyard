@@ -26,11 +26,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// wantCreelHead returns the developer instructions of an autonomous launch with guards and inputs in.
-// The launch has no standing passage.
-// They are the deny notice of the question-tool deny and the rows in announces, then the creel trust sentence.
-func wantCreelHead(guards []shellguard.Row, in guardInputs) string {
-	return denyNotice(true, guards, in) + " " + shuttleengine.CreelTrustSentence
+// wantInstructionsHead returns the developer instructions of a launch with guards and inputs in.
+// Its agents config names no effort, its spec names skills, and it has no standing passage.
+// They are the deny notice of the rows in announces, with the question-tool deny when questionDeny is set.
+// The creel trust sentence and the subagent passage follow.
+func wantInstructionsHead(questionDeny bool, guards []shellguard.Row, in guardInputs, skills []string) string {
+	return denyNotice(questionDeny, guards, in) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentPassage("", skills)
 }
 
 // autonomousHooks returns the tool hooks of an autonomous launch in runDir.
@@ -139,7 +140,7 @@ func TestPrepare_Launch(t *testing.T) {
 					writableRoots:         wantRoots,
 					model:                 "gpt-6-astra",
 					effort:                "medium",
-					developerInstructions: wantCreelHead(guards, guardIn),
+					developerInstructions: wantInstructionsHead(true, guards, guardIn, nil),
 					maxSubagentThreads:    16,
 					projectDocMaxBytes:    defaultProjectDocMaxBytes,
 					hooks:                 hookSettings(filepath.Join(runDir, "events.jsonl"), autonomousHooks(runDir, guards), creelDelivery{}),
@@ -252,7 +253,7 @@ func TestPrepare_SandboxMode(t *testing.T) {
 				home:                  repo.lymHome,
 				sandboxMode:           tt.wantMode,
 				writableRoots:         repo.wantGitDirs(anchor),
-				developerInstructions: wantCreelHead(installedGuards(nil, guardInputs{}), guardInputs{}),
+				developerInstructions: wantInstructionsHead(true, installedGuards(nil, guardInputs{}), guardInputs{}, nil),
 				maxSubagentThreads:    16,
 				projectDocMaxBytes:    defaultProjectDocMaxBytes,
 				hooks:                 hookSettings(eventsPath, autonomousHooks(runDir, installedGuards(nil, guardInputs{})), creelDelivery{}),
@@ -298,7 +299,7 @@ func TestPrepare_ExpandsHomeInWritableRoots(t *testing.T) {
 		home:                  repo.lymHome,
 		sandboxMode:           sandboxWorkspaceWrite,
 		writableRoots:         append(repo.wantGitDirs(anchor), cache),
-		developerInstructions: wantCreelHead(installedGuards(nil, guardInputs{}), guardInputs{}),
+		developerInstructions: wantInstructionsHead(true, installedGuards(nil, guardInputs{}), guardInputs{}, nil),
 		maxSubagentThreads:    16,
 		projectDocMaxBytes:    defaultProjectDocMaxBytes,
 		hooks:                 hookSettings(filepath.Join(runDir, "events.jsonl"), autonomousHooks(runDir, installedGuards(nil, guardInputs{})), creelDelivery{}),
@@ -374,7 +375,7 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 				home:                  repo.lymHome,
 				sandboxMode:           sandboxWorkspaceWrite,
 				writableRoots:         repo.wantGitDirs(anchor),
-				developerInstructions: wantCreelHead(guards, tt.wantInputs),
+				developerInstructions: wantInstructionsHead(true, guards, tt.wantInputs, nil),
 				maxSubagentThreads:    16,
 				projectDocMaxBytes:    defaultProjectDocMaxBytes,
 				hooks:                 hookSettings(filepath.Join(runDir, "events.jsonl"), autonomousHooks(runDir, guards), creelDelivery{}),
@@ -406,7 +407,7 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 func TestPrepare_AppendsStandingPassages(t *testing.T) {
 	tiergate.Require(t, 0)
 
-	head := wantCreelHead(installedGuards(nil, guardInputs{}), guardInputs{})
+	head := wantInstructionsHead(true, installedGuards(nil, guardInputs{}), guardInputs{}, nil)
 	// fillBytes is the size of the one passage that makes the setting maxArgumentBytes-1 bytes.
 	// tomlString of the head and its blank line holds both quotes, so a plain passage adds exactly its own length.
 	fillBytes := maxArgumentBytes - 1 - len(developerInstructionsKey+"=") - len(tomlString(head+"\n\n"))
@@ -573,7 +574,7 @@ func TestPrepare_SwitchedToolHooks(t *testing.T) {
 					t.Errorf("Prepare() launch line = %q; want it to hold the setting %s", launch.Cmd, quoted)
 				}
 			}
-			notice := shell.ForGOOS().Quote(developerInstructionsKey + "=" + tomlString(denyNotice(tt.wantDeny, guards, guardIn)+" "+shuttleengine.CreelTrustSentence))
+			notice := shell.ForGOOS().Quote(developerInstructionsKey + "=" + tomlString(wantInstructionsHead(tt.wantDeny, guards, guardIn, nil)))
 			if !strings.Contains(launch.Cmd, notice) {
 				t.Errorf("Prepare() launch line = %q; want developer instructions opening %s", launch.Cmd, notice)
 			}
@@ -1144,7 +1145,8 @@ func TestLoadConfig_AcceptsBatchingNudgeEdges(t *testing.T) {
 // TestPrepare_SubagentTerms pins what a launch gives the session's subagents.
 // The effort agents.yaml gives the role rides an agents setting.
 // The passage of the developer instructions names it and the skills;
-// an effort codex.efforts does not list, or no effort at all, gives neither.
+// an effort codex.efforts does not list, or no effort at all, gives neither the setting nor the effort sentence.
+// Every passage tells the session to brief each fresh subagent against `cd`.
 // The thread cap rides every launch and follows codex.max_subagent_threads.
 func TestPrepare_SubagentTerms(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1202,16 +1204,18 @@ func TestPrepare_SubagentTerms(t *testing.T) {
 				t.Fatalf("Prepare() error: %v", err)
 			}
 
-			items := []instructionItem{{text: wantCreelHead(installedGuards(nil, guardInputs{}), guardInputs{})}}
+			passage := subagentPassage(tt.wantEffort, tt.skills)
+			if want := "Write this rule into the brief of each fresh subagent you spawn: Never `cd`: reach another directory"; !strings.Contains(passage, want) {
+				t.Errorf("subagent passage = %q; want it to contain %q", passage, want)
+			}
+			items := []instructionItem{{text: denyNotice(true, installedGuards(nil, guardInputs{}), guardInputs{}) + " " + shuttleengine.CreelTrustSentence}, {text: passage}}
 			effortSetting := "agents.default_subagent_reasoning_effort="
 			if tt.wantEffort != "" {
-				passage := subagentPassage(tt.wantEffort, tt.skills)
 				for _, want := range append([]string{"`" + tt.wantEffort + "`"}, tt.skills...) {
 					if !strings.Contains(passage, want) {
 						t.Errorf("subagent passage = %q; want it to contain %q", passage, want)
 					}
 				}
-				items = append(items, instructionItem{text: passage})
 				if want := shell.ForGOOS().Quote(effortSetting + tomlString(tt.wantEffort)); !strings.Contains(launch.Cmd, want) {
 					t.Errorf("Prepare() launch line = %q; want it to hold %s", launch.Cmd, want)
 				}

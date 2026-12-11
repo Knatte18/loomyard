@@ -980,8 +980,8 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read append-system-prompt.txt: %v", err)
 	}
-	if want := buildDenyNotice(false, shuttleengine.Config{}, claude, false, false, false, false) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentGateRule; string(appendPromptBytes) != want {
-		t.Errorf("append-system-prompt.txt = %q; want the deny notice, the trust sentence and the gate rule passage %q", appendPromptBytes, want)
+	if want := buildDenyNotice(false, shuttleengine.Config{}, claude, false, false, false, false) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentShellDirectoryBrief() + " " + subagentGateRule; string(appendPromptBytes) != want {
+		t.Errorf("append-system-prompt.txt = %q; want the deny notice, the trust sentence and the subagent passage %q", appendPromptBytes, want)
 	}
 
 	if launch.SessionID == "" {

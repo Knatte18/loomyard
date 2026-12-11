@@ -54,6 +54,8 @@ const (
 	BoardPolicySlug = "lym-board-policy"
 	// boardPolicyOrder places the board policy after the glossary.
 	boardPolicyOrder = 400
+	// shellDirectorySlug is the slug of the shipped entry that tells a session never to `cd`.
+	shellDirectorySlug = "lym-shell-directory"
 )
 
 // markdownEntries are the shipped entries whose text is embedded from a markdown file beside shipped.json,
@@ -71,6 +73,23 @@ var shippedStore = withMarkdownEntries(decodeShipped(shippedJSON), markdownEntri
 // It is read on demand, since an orch session's prompt carries only the glossary's core.
 func Glossary() string {
 	return glossaryText
+}
+
+// ShellDirectoryRule returns the shipped rule that forbids `cd`, without its heading.
+// A prompt carries it word for word to an agent that reads no instruction file.
+// It is the shipped text even where a lym override of the entry is in force.
+// It panics when the shipped layer lacks the entry or the entry has no heading.
+// Either is a bug in the lym build itself.
+func ShellDirectoryRule() string {
+	entry, found := shippedStore.Get(shellDirectorySlug)
+	if !found {
+		panic(fmt.Sprintf("heddleengine: the shipped layer holds no entry %q", shellDirectorySlug))
+	}
+	_, rule, headed := strings.Cut(entry.Text, "\n\n")
+	if !headed {
+		panic(fmt.Sprintf("heddleengine: the shipped entry %q has no heading", shellDirectorySlug))
+	}
+	return rule
 }
 
 // withMarkdownEntries returns store with entries added.

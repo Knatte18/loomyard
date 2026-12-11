@@ -842,8 +842,8 @@ User-facing modules each get one `lym <module>` namespace:
   Every agent keeps the same tool set: the Agent tool stays in every session, though its listing drops the denied agent types.
   The skills a session loads come from the hub's `agents.skills`, by the config role its spec names, followed by `language.skills` for a code role;
   a launch whose model-spec names no effort takes `--effort` from the `agents.efforts` table by role and model.
-  The appended prompt tells the session the explicit `effort` each Agent tool call takes and the skills a subagent's brief names,
-  and the settings set `CLAUDE_CODE_SUBAGENT_EFFORT`, so a subagent whose call names no effort still runs at the role's.
+  The appended prompt tells the session the explicit `effort` each Agent tool call takes and the skills a subagent's brief names;
+  it also has each fresh subagent's brief forbid `cd`, and the settings set `CLAUDE_CODE_SUBAGENT_EFFORT`, so a subagent whose call names no effort still runs at the role's.
   The worktree's `.claude/settings.local.json` carries the efforts table's default as `effortLevel` and as that variable,
   so a session started by hand in the worktree runs at it.
   The engine sets the main conversation's prompt-cache TTL per role on launch, resume and open from `claude.prompt_cache_ttl` and `claude.prompt_cache_ttl_roles` (template: 5 minutes for `driver`, 1 hour for `webster` and `orch`, 5 minutes for every other role).
@@ -868,7 +868,8 @@ User-facing modules each get one `lym <module>` namespace:
   while `shuttle.edit_loop_edits` is above 0 an autonomous Codex launch also carries an `apply_patch`-matcher `PostToolUse` hook running `lym shuttle hook-edit codex`, which records each file a patch touches;
   a Codex run in a hub carries creel's hook delivery, the mail handed over as a hook block after a tool call and at a turn end, an idle session woken by its async waiter hook through `codex queue`, and the creel trust sentence in its developer instructions, while an opened Codex session stays a pane-mail strand;
   the launch line carries the standing items as `developer_instructions`: the deny notice with the creel trust sentence, the subagent passage, the heddle passages, the user's Claude instruction files, the instruction-file pointers, the skill listing and the plugin contexts, in that order, and a launch whose setting reaches the 128 KiB argument cap is refused naming the largest item;
-  the subagent passage and `agents.default_subagent_reasoning_effort` carry the effort `agents.efforts` gives the role when `codex.efforts` lists it, and `agents.max_concurrent_threads_per_session` carries `codex.max_subagent_threads`;
+  the subagent passage always has each fresh subagent's brief forbid `cd`;
+  it and `agents.default_subagent_reasoning_effort` carry the effort `agents.efforts` gives the role when `codex.efforts` lists it, and `agents.max_concurrent_threads_per_session` carries `codex.max_subagent_threads`;
   the user's Claude setup comes through the claude engine's user-setup source: the global `CLAUDE.md` and each `CLAUDE.md` above the repository root with its `@` imports expanded, the skills the session scope turns on, and the context of each plugin `SessionStart` command hook of a plugin it turns on, each hook bounded by its own timeout, or by `codex.plugin_hook_timeout` when it sets none;
   `project_doc_max_bytes` is raised to the size of the files Codex reads from the checkout root down to its anchor, never below Codex's own default, and `CLAUDE.md` is a fallback instruction file;
   heddle's `codex-file` render writes `AGENTS.override.md` opening with `AGENTS.md` and never carrying `CLAUDE.md`, and the pointers name each `CLAUDE.md` Codex does not read itself, bar the one beside that render;

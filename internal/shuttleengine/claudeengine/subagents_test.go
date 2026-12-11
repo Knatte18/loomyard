@@ -64,34 +64,44 @@ func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const gateRule = "every `lym gate test` and `lym gate card-verify` call runs in the main conversation"
+	const noCDBrief = "Write this rule into the brief of each fresh subagent you spawn: Never `cd`: reach another directory through an absolute path, `git -C <dir>` or `env -C <dir>`."
 	tests := []struct {
 		name string
 		// role is the strand's role, whose prompt-cache TTL the template sets: 5m unless the role is mapped.
-		role        string
-		skills      []string
-		wantPassage []string
-		wantAbsent  []string
+		role   string
+		skills []string
+		// noAgentsEffort launches with an agents config that names no effort, in place of the shipped template.
+		noAgentsEffort bool
+		wantPassage    []string
+		wantAbsent     []string
 		// wantTTL is the prompt-cache TTL the settings env sets for the main conversation and for subagents.
 		wantTTL string
 	}{
 		{
 			name:        "WithSkills",
 			skills:      []string{"scribe:prose", "scribe:golang-comments"},
-			wantPassage: []string{"`high` on fable, `medium` on any other model", "Your skills are scribe:prose, scribe:golang-comments.", gateRule},
+			wantPassage: []string{"`high` on fable, `medium` on any other model", noCDBrief, "Your skills are scribe:prose, scribe:golang-comments.", gateRule},
 			wantTTL:     "5m",
 		},
 		{
 			name:        "WithoutSkills",
-			wantPassage: []string{"`high` on fable, `medium` on any other model", gateRule},
+			wantPassage: []string{"`high` on fable, `medium` on any other model", noCDBrief, gateRule},
 			wantAbsent:  []string{"Your skills are"},
 			wantTTL:     "5m",
 		},
 		{
 			name:        "OneHourRole_NoGateRule",
 			role:        "webster",
-			wantPassage: []string{"`high` on fable, `medium` on any other model"},
+			wantPassage: []string{"`high` on fable, `medium` on any other model", noCDBrief},
 			wantAbsent:  []string{gateRule},
 			wantTTL:     "1h",
+		},
+		{
+			name:           "NoAgentsEffort_BriefStill",
+			noAgentsEffort: true,
+			wantPassage:    []string{noCDBrief, gateRule},
+			wantAbsent:     []string{"Every subagent you spawn through the Agent tool"},
+			wantTTL:        "5m",
 		},
 	}
 	for _, tt := range tests {
@@ -99,7 +109,11 @@ func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 			t.Parallel()
 			runDir := t.TempDir()
 			spec := shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, Role: tt.role, ConfigRole: agentconfig.RoleDarn, Skills: tt.skills}
-			if _, err := engineWith(t, templateConfig(t)).Prepare(runDir, spec, templateAgentsConfig(t)); err != nil {
+			agents := templateAgentsConfig(t)
+			if tt.noAgentsEffort {
+				agents = shuttleengine.Config{}
+			}
+			if _, err := engineWith(t, templateConfig(t)).Prepare(runDir, spec, agents); err != nil {
 				t.Fatalf("Prepare() error = %v", err)
 			}
 			prompt, err := os.ReadFile(filepath.Join(runDir, appendPromptFileName))
@@ -129,7 +143,9 @@ func TestPrepare_TellsTheSessionWhatItsSubagentsGet(t *testing.T) {
 			want := map[string]string{
 				"CLAUDE_CODE_PROMPT_CACHE_TTL":          tt.wantTTL,
 				"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": tt.wantTTL,
-				"CLAUDE_CODE_SUBAGENT_EFFORT":           "medium",
+			}
+			if !tt.noAgentsEffort {
+				want["CLAUDE_CODE_SUBAGENT_EFFORT"] = "medium"
 			}
 			if !maps.Equal(doc.Env, want) {
 				t.Errorf("settings env = %v; want %v", doc.Env, want)

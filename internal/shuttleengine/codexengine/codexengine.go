@@ -147,7 +147,7 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 // The prompt file holds the spec's prompt alone.
 // The launch line carries the standing items as the developer instructions:
 // the deny notice with the creel trust sentence.
-// Then comes the subagent passage when agents.yaml gives the role an effort.
+// Then comes the subagent passage.
 // The standing passages follow.
 // After the sandbox settles, the user's Claude setup follows them:
 // the instruction files, the skill listing, then the plugin contexts.

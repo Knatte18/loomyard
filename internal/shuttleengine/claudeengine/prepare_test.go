@@ -460,8 +460,9 @@ func TestPrepare_AppendSystemPromptMatchesDenyNotice(t *testing.T) {
 							t.Errorf("ask=%v python=%v interactive=%v fork=%v: %s = %q; want no --append-system-prompt argument", denyAsk, denyPython, interactive, fork, name, cmd)
 						}
 					}
-					// The template's default five-minute cache lifetime adds the gate rule passage after the trust sentence.
-					want := shuttleengine.CreelTrustSentence + "\n\n" + subagentGateRule
+					// The subagent passage follows the trust sentence.
+					// It holds the no-cd brief, then the gate rule the template's default five-minute cache lifetime adds.
+					want := shuttleengine.CreelTrustSentence + "\n\n" + subagentShellDirectoryBrief() + " " + subagentGateRule
 					if notice != "" {
 						want = notice + " " + want
 					}
@@ -622,8 +623,9 @@ func TestPrepare_LogsResolvedPromptCacheTTL(t *testing.T) {
 //testtiming:keep pins the passages appended to append-system-prompt.txt and the reader-error log, which its covering tests do not assert
 func TestPrepare_AppendsStandingPassages(t *testing.T) {
 	tiergate.Require(t, 0)
-	// The template's default five-minute cache lifetime puts the gate rule passage before every standing passage.
-	sentences := shuttleengine.CreelTrustSentence + "\n\n" + subagentGateRule
+	// The subagent passage comes before every standing passage.
+	// It holds the no-cd brief, then the gate rule the template's default five-minute cache lifetime adds.
+	sentences := shuttleengine.CreelTrustSentence + "\n\n" + subagentShellDirectoryBrief() + " " + subagentGateRule
 	tests := []struct {
 		name string
 		// board is the told Bolt checkout; empty means a session outside a hub.
@@ -654,8 +656,8 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 			reader: func(_, _, engine, role string) (shuttleengine.Standing, error) {
 				return shuttleengine.Standing{Passages: []shuttleengine.Passage{{Slug: "asked", Text: engine + " " + role}}}, nil
 			},
-			// The orch role's one-hour cache lifetime leaves the gate rule passage out.
-			want: shuttleengine.CreelTrustSentence + "\n\nclaude orch",
+			// The orch role's one-hour cache lifetime leaves the gate rule out of the subagent passage.
+			want: shuttleengine.CreelTrustSentence + "\n\n" + subagentShellDirectoryBrief() + "\n\nclaude orch",
 		},
 		{name: "no_reader", board: "bolt", want: sentences},
 		{

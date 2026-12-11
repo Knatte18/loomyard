@@ -4,4 +4,4 @@
      internal/stencilstore reads it for the launch's engine.
      It declares no marker: each fresh subagent runs on the session's own model. -->
 Send the independent ones as one batch to fresh subagents, each spawned with `spawn_agent` and `fork_turns: "none"`, all spawned together, then wait for every one with `wait_agent`.
-Give each `spawn_agent` call the `reasoning_effort` that the subagent passage of your developer instructions names, and leave its `model` unset.
+Give each `spawn_agent` call the `reasoning_effort`, and each prompt the no-`cd` brief, that the subagent passage of your developer instructions names, and leave its `model` unset.
