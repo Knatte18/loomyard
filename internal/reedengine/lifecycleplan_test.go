@@ -77,7 +77,7 @@ func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
 			var unlocked []string
 			for _, verb := range []string{"kill-session", "list-sessions", "kill-server"} {
 				fake.answerFunc(verb, func([]string) (string, error) {
-					if !serverLockHeld(t, e) {
+					if !serverLockHeld(t, e.geom.LogsDir) {
 						unlocked = append(unlocked, verb)
 					}
 					if verb == "list-sessions" {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -134,12 +133,14 @@ func (e *Engine) guardBootSessionLocked(identityBefore, confPath string) error {
 }
 
 // endServerWithoutReedSessionLocked ends the server and removes its socket file.
-// It does so when the server lists no session that counts as reed's, or when it no longer answers.
+// It does so on an empty listing of the sessions that count as reed's, on one no server answers, or on one that fails.
+// A listing that fails while a process holds the socket, or while the process table cannot be read, leaves the server up.
 // A boot refused because the operator file ended its session calls it,
 // so a server holding only sessions the file created does not outlive the refusal.
 // It is best-effort: a failure is logged and never replaces the refusal.
+// The caller holds the server lock across the call.
 func (e *Engine) endServerWithoutReedSessionLocked() {
-	if out, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...); err == nil && strings.TrimSpace(out) != "" {
+	if !noReedSessionLeftLocked(e.tmux, e.socketScan(), e.Socket(), e.SessionName()) {
 		return
 	}
 	serverPID := 0

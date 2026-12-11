@@ -177,19 +177,27 @@ func TestTmuxConfBootGuard(t *testing.T) {
 	})
 
 	t.Run("GoneBootSessionRefusesAndEndsTheServerOnlyWhenNoReedSessionRemains", func(t *testing.T) {
+		lostServer := errors.New("lost server")
 		tests := []struct {
 			name            string
 			listing         string
+			listingErr      error
+			socketPIDs      []int
+			socketScanErr   error
 			wantServerEnded bool
 		}{
-			{"AnotherSessionRemains", "other\n", false},
-			{"NoSessionRemains", "", true},
+			{name: "AnotherSessionRemains", listing: "other\n"},
+			{name: "NoSessionRemains", wantServerEnded: true},
+			{name: "ListingFailsWithTheSocketFree", listingErr: lostServer, wantServerEnded: true},
+			{name: "ListingFailsWithAProcessOnTheSocket", listingErr: lostServer, socketPIDs: []int{5151}},
+			{name: "ListingAndSocketScanFail", listingErr: lostServer, socketScanErr: errors.New("list /proc: permission denied")},
 		}
 		for _, tt := range tests {
 			e, fake, _ := guardEngine(t)
 			identities(fake, "200 2")
 			fake.answer("has-session", "", exitCodeErr{code: 1})
-			fake.answer("list-sessions", tt.listing, nil)
+			fake.answer("list-sessions", tt.listing, tt.listingErr)
+			e.serverProcesses = func() ([]int, error) { return tt.socketPIDs, tt.socketScanErr }
 
 			err := e.guardBootSessionLocked("100 1", path)
 

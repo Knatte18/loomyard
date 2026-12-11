@@ -12,10 +12,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// serverLockHeld reports whether something holds e's server lock, by trying to take it and releasing it at once.
-func serverLockHeld(t *testing.T, e *Engine) bool {
+// serverLockHeld reports whether something holds the server lock filed in dir.
+// It tries to take the lock and releases it at once.
+func serverLockHeld(t *testing.T, dir string) bool {
 	t.Helper()
-	l, locked, err := lock.TryAcquireWriteLock(filepath.Join(e.geom.LogsDir, serverLockFileName))
+	l, locked, err := lock.TryAcquireWriteLock(filepath.Join(dir, serverLockFileName))
 	if err != nil {
 		t.Errorf("try the server lock: %v", err)
 		return false
@@ -39,7 +40,7 @@ func TestEnsureServerAndSession_HoldsTheServerLockFromItsSessionCheckThroughItsS
 	var locked, unlocked []string
 	record := func(verb string, err error) {
 		fake.answerFunc(verb, func([]string) (string, error) {
-			if serverLockHeld(t, e) {
+			if serverLockHeld(t, e.geom.LogsDir) {
 				locked = append(locked, verb)
 			} else {
 				unlocked = append(unlocked, verb)

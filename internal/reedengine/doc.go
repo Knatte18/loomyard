@@ -42,8 +42,9 @@
 // Exactly one named tmux server per hub.
 // The server name is derived from the hub path (ServerName), so every worktree under one hub shares that server.
 // The op lock is per worktree, so a hub-wide server lock in Geometry.LogsDir orders the hub's session boots.
-// It orders each against Down's check that no session is left and the kill-server that check decides.
-// Down ends the server only on an empty session listing, one no server answers, or one that fails with the socket free.
+// It orders each against the check that no session is left and the kill-server that check decides.
+// Down, EndSessionByName and a boot the operator's tmux config refused each make that check.
+// Each ends the server only on an empty session listing, one no server answers, or one that fails with the socket free.
 // A listing that fails while a process holds the socket, or while the process table cannot be read, leaves the server up.
 //
 // Every session carries exactly one permanent pane beyond its strands: Selvage (ReedState.SelvagePaneID).

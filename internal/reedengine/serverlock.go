@@ -1,4 +1,5 @@
-// serverlock.go holds the hub-wide server lock and Down's session teardown, which may end the hub's shared tmux server.
+// serverlock.go holds the hub-wide server lock and the rule that decides whether to end the hub's shared tmux server.
+// It also holds Down's session teardown, which applies that rule.
 // Every worktree of a hub shares one server while each holds an op lock of its own,
 // so the server lock is what orders one worktree's check that no session is left against another's session boot.
 
@@ -20,11 +21,16 @@ const serverLockFileName = "reed-server.lock"
 
 // acquireServerLock takes the hub-wide server lock, blocking until it is free.
 // A session boot holds it from its check that the session is absent through its spawn.
-// Down holds it from killing its session through the server teardown.
-// No boot therefore lands between Down's check that no session is left and the kill-server that check decides.
-// It is taken only while the op lock is held, never the other way round, and it is non-reentrant.
+// A teardown that ends the server only when no session is left holds it from its session check through its kill-server,
+// so no boot lands between them.
+// A caller holding an op lock takes it inside that lock, never the other way round, and it is non-reentrant.
 func (e *Engine) acquireServerLock() (*lock.FileLock, error) {
-	dir := e.geom.LogsDir
+	return acquireServerLockIn(e.geom.LogsDir)
+}
+
+// acquireServerLockIn takes the server lock filed in dir, the hub's logs directory, blocking until it is free.
+// It creates dir when absent.
+func acquireServerLockIn(dir string) (*lock.FileLock, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create %s: %w", dir, err)
 	}
@@ -35,13 +41,50 @@ func (e *Engine) acquireServerLock() (*lock.FileLock, error) {
 	return l, nil
 }
 
+// socketScan returns the scan of the processes on this engine's socket.
+// It is the test seam when one is set, else a read of the OS process table.
+func (e *Engine) socketScan() func() ([]int, error) {
+	if e.serverProcesses != nil {
+		return e.serverProcesses
+	}
+	return e.socketProcesses
+}
+
+// noReedSessionLeftLocked reports whether the server on cmd's socket holds no session that counts as reed's,
+// so that ending it strands no worktree's session.
+// An empty listing means none is left, and so does a listing no server answers.
+// Any other failed listing leaves the server up while a process holds the socket or scanSocket fails:
+// the failure may be transient, and the server may still host sibling worktrees' sessions.
+// The OS process table decides a failed listing rather than its error text.
+// A listing that races a server's own exit after its last session fails with varied text.
+// scanSocket returns the pids of the processes on the socket.
+// The caller holds the server lock across the call and the kill-server it decides.
+func noReedSessionLeftLocked(cmd TmuxCmd, scanSocket func() ([]int, error), socketKey, sessionName string) bool {
+	out, err := cmd.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...)
+	if err == nil {
+		return strings.TrimSpace(out) == ""
+	}
+	if IsNoServer(err) {
+		return true
+	}
+	pids, scanErr := scanSocket()
+	if scanErr != nil {
+		logger.Warn("reed: session listing and socket scan failed, leaving the tmux server up",
+			"socket", socketKey, "session", sessionName, "err", err, "scanErr", scanErr)
+		return false
+	}
+	if len(pids) > 0 {
+		logger.Warn("reed: session listing failed with a process on the socket, leaving the tmux server up",
+			"socket", socketKey, "session", sessionName, "pids", pids, "err", err)
+		return false
+	}
+	logger.Debug("reed: session listing failed with no process on the socket", "socket", socketKey, "err", err)
+	return true
+}
+
 // endSessionAndEmptyServerLocked kills this worktree's session, then ends the server when no session is left on it.
 // It reports whether it ended the server, and the error of a server that did not confirm gone.
 // serverPID is the server's pid, read before the session was killed.
-// A failed session listing leaves the server up while a process holds the socket or the process table cannot be read.
-// The failure may be transient, and the server may still host sibling worktrees' sessions.
-// The OS process table decides a failed listing rather than its error text.
-// A server exits by itself once its last session is killed, and a listing that races the exit fails with varied text.
 // The caller holds the server lock across the call.
 func (e *Engine) endSessionAndEmptyServerLocked(serverPID int) (ended bool, err error) {
 	// Ignore the error: the session may already be gone, and Down must stay idempotent either way.
@@ -53,29 +96,7 @@ func (e *Engine) endSessionAndEmptyServerLocked(serverPID int) (ended bool, err 
 		logger.Debug("reed: best-effort kill-session failed (session may already be gone)", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 	}
 
-	// An empty listing means no session is left.
-	// A no-server error, or a failed listing while no process holds the socket, means nothing answers on it.
-	// kill-server is harmless in each case, and a socket holder that does not answer hosts no sibling session.
-	out, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...)
-	if err != nil && !IsNoServer(err) {
-		scanSocket := e.serverProcesses
-		if scanSocket == nil {
-			scanSocket = e.socketProcesses
-		}
-		pids, scanErr := scanSocket()
-		if scanErr != nil {
-			logger.Warn("reed: session listing and socket scan failed, leaving the tmux server up",
-				"socket", e.Socket(), "session", e.SessionName(), "err", err, "scanErr", scanErr)
-			return false, nil
-		}
-		if len(pids) > 0 {
-			logger.Warn("reed: session listing failed with a process on the socket, leaving the tmux server up",
-				"socket", e.Socket(), "session", e.SessionName(), "pids", pids, "err", err)
-			return false, nil
-		}
-		logger.Debug("reed: session listing failed with no process on the socket", "socket", e.Socket(), "err", err)
-	}
-	if err == nil && strings.TrimSpace(out) != "" {
+	if !noReedSessionLeftLocked(e.tmux, e.socketScan(), e.Socket(), e.SessionName()) {
 		return false, nil
 	}
 

@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -102,6 +103,7 @@ func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) 
 		cfg.Tmux, cfg.Shell,
 		reedengine.ServerName(t.prime.HubPath),
 		reedengine.SessionName(fabricengine.WorktreePath(t.prime, slug)),
+		fabriclayout.HubLogsDir(t.prime.HubPath),
 	)
 	if err != nil {
 		return ended, "", err

@@ -31,7 +31,7 @@ func TestEndSessionByName(t *testing.T) {
 	end := func(t *testing.T, name string) (ended bool, killSessions, killServers int) {
 		t.Helper()
 		sessionsBefore, serversBefore := calls.Count("kill-session"), calls.Count("kill-server")
-		ended, err := endSessionByNameVia(e.tmux, "", e.Socket(), name)
+		ended, err := endSessionByNameVia(e.tmux, e.socketProcesses, "", e.Socket(), name, e.geom.LogsDir)
 		if err != nil {
 			t.Fatalf("endSessionByNameVia(%q) error: %v", name, err)
 		}
@@ -62,7 +62,7 @@ func TestEndSessionByName(t *testing.T) {
 		return got
 	}
 
-	t.Run("AbsentSessionTouchesNothing", func(t *testing.T) {
+	t.Run("AbsentSessionGetsNoKill", func(t *testing.T) {
 		assertEnd(t, "ghost", false, 0, 0)
 		if got, want := remainingSessions(t), []string{"other", "pair"}; !slices.Equal(got, want) {
 			t.Errorf("sessions after the end = %v, want %v", got, want)
