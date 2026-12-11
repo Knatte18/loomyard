@@ -88,10 +88,11 @@ type Attempt struct {
 	Holder  Record
 }
 
-// ProcessAlive reports whether pid is alive and carries startTime;
-// a recycled pid is not taken for its dead predecessor.
+// ProcessAlive reports whether pid is running and carries startTime;
+// a recycled pid is not taken for its dead predecessor,
+// and a process that exited but its parent has not reaped is not taken as running.
 func ProcessAlive(pid int, startTime string) bool {
-	if !proc.IsAlive(pid) {
+	if !proc.IsRunning(pid) {
 		return false
 	}
 	current, _ := proc.StartTime(pid)

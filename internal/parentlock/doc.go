@@ -18,7 +18,8 @@
 //
 // # Liveness
 //
-// A record is valid while its owner process is alive, meaning the pid lives and carries the recorded start time.
+// A record is valid while its owner process is alive, meaning the pid runs and carries the recorded start time.
+// An owner that exited but its parent has not yet reaped is not alive.
 // A host that sleeps keeps the lock and a crashed owner frees it at once.
 // No clock decides validity: Store.Now only stamps AcquiredAt and ticket times.
 //
