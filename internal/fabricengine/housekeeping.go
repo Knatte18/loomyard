@@ -5,7 +5,9 @@
 // A store is compacted once its last compaction is a day old.
 // It is also compacted once its last full gc is that old and no other pair is live.
 // Between those runs, a removal with no other pair live runs `git gc --auto`.
+// After a Bolt realigns onto a rewritten board history, it also expires the reflog entries that name the old history.
 // gc deletes only unreachable objects older than a day and expired reflog entries.
+// The realign's expiry drops at once the entries no tip reaches, and prunes no object.
 // So neither step deletes anything the destruction gate protects.
 
 package fabricengine
@@ -20,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -211,6 +214,47 @@ func dropExpiredArchiveTags(reader *snapshotReader, store namedStore, retention 
 		dropped++
 	}
 	logger.Info("fabricengine: local archive tags past retention dropped", "store", store.name, "expired", len(expired), "dropped", dropped)
+}
+
+// expireRealignedReflogs expires the reflog entries of the board checkout at boltDir that its tips no longer reach.
+// It covers the board branch, its tracking ref and the checkout's HEAD.
+// In the two-repository layout it also covers the symbolic ref origin's HEAD, whose own log is empty.
+// It drops only entries the ref's current tip no longer reaches, and for HEAD only entries no ref reaches,
+// so the entry naming each tip stays for the next realign's read.
+// It prunes no object: the compaction of housekeepStores does, with its prune expiry.
+// It is best-effort: a failure is logged as a warning and never fails the realign.
+// The checkout stands on a branch, since a realign has a base only on one.
+func expireRealignedReflogs(repo *gitrepo.Repo, boltDir string) {
+	branch, _, err := repo.HeadRef()
+	if err != nil {
+		logger.Warn("fabricengine: reading the board's branch failed; its reflogs kept (non-fatal)", "dir", boltDir, "error", err)
+		return
+	}
+	namespace, err := originNamespaceAt(repo, boltDir)
+	if err != nil {
+		logger.Warn("fabricengine: reading the board store's layout failed; its reflogs kept (non-fatal)", "dir", boltDir, "error", err)
+		return
+	}
+	refs := []string{"refs/heads/" + branch, originRefPrefix + branch}
+	if namespace == (gitrepo.RefNamespace{}) {
+		refs = append(refs, originRefPrefix+"HEAD")
+	}
+	for _, ref := range refs {
+		_, held, err := repo.RefObject(ref)
+		if err != nil {
+			logger.Warn("fabricengine: reading a board ref failed; its reflog kept (non-fatal)", "dir", boltDir, "ref", ref, "error", err)
+			continue
+		}
+		if !held {
+			continue
+		}
+		if err := repo.ExpireUnreachableReflog(ref); err != nil {
+			logger.Warn("fabricengine: expiring a board reflog failed (non-fatal)", "dir", boltDir, "ref", ref, "error", err)
+		}
+	}
+	if err := repo.ExpireUnreachableReflog("HEAD"); err != nil {
+		logger.Warn("fabricengine: expiring the board checkout's HEAD reflog failed (non-fatal)", "dir", boltDir, "error", err)
+	}
 }
 
 // runAutoGC runs `git gc --auto` in the foreground in store, packing once its loose objects pass gcAutoThreshold.

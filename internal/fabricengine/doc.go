@@ -25,6 +25,7 @@
 // The engine runs git only through typed `gitrepo` methods and parses no git output.
 // Two files run git through `gitexec` themselves: destroy.go for its destructive calls and housekeeping.go.
 // housekeeping.go runs gc and repack, and deletes a local archive tag origin holds at the same commit.
+// It also expires a realigned Bolt's reflog entries for the old board history.
 // A store whose ref storage is `files` has its refs read in process; any other is read through git.
 //
 // # The runner registry

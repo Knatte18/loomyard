@@ -83,8 +83,12 @@ func judgeBoltRealign(repo *gitrepo.Repo, boardDir, head, originTip string) (fab
 // and a checkout standing at base moves onto upstream.
 // A conflict returns ErrReplayConflict with the starting tip restored.
 // An uncommitted change in the way returns ErrReplayDirty.
+// After a realign, the reflog entries that name the old history are expired.
 func realignBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream, base string, ended EndedSet) (ReplayOutcome, error) {
 	_, outcome, err := runReplay(rec, l, boltDir, upstream, base, ended, fabriccore.StoreBolt)
+	if err == nil {
+		expireRealignedReflogs(newSnapshotReader("", nil).repo(boltDir), boltDir)
+	}
 	return outcome, err
 }
 

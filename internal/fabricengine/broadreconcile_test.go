@@ -324,6 +324,12 @@ func TestReconcile_RepairsALocalHubAndSettlesItAgainstOrigin(t *testing.T) {
 		if tags := syncGit(t, board, "tag", "--list", "set-aside/*"); tags != "" {
 			t.Errorf("set-aside tags = %q; want none, since the realign counts only the commit past the last-held tip", tags)
 		}
+		if reachable := syncGit(t, board, "rev-list", "--all", "--reflog"); strings.Contains(reachable, tip) || strings.Contains(reachable, localOnly) {
+			t.Errorf("rev-list --all --reflog = %q; want neither the pushed tip %s nor the replaced %s", reachable, tip, localOnly)
+		}
+		if reflog := syncGit(t, board, "reflog", "show", "--format=%H", "refs/heads/"+branch); !strings.Contains(reflog, refAt(t, board, "HEAD")) {
+			t.Errorf("reflog of %s = %q; want the board's HEAD kept", branch, reflog)
+		}
 	})
 }
 
