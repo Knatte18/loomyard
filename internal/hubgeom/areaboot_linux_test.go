@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -20,6 +21,8 @@ import (
 // It redirects the user config directory through t.Setenv, which is process-global state, so it does not run in parallel.
 func TestSwitchOnWithoutAreaFileRefusesBootAndSpawn(t *testing.T) {
 	tiergate.Require(t, 0)
+	// A test binary that inherits the tent mark would get the tent refusal instead of the one under test.
+	t.Setenv(tenting.InsideEnv, "")
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "LOCALAPPDATA"} {
 		t.Setenv(name, t.TempDir())
 	}

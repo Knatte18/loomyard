@@ -56,6 +56,7 @@ func openAppendCapped(path string) (*os.File, error) {
 // A background wait reaps the daemon and sends its exit on that channel.
 // A log that cannot be opened leaves the daemon's stderr null.
 // For a hub that runs in an area, a process outside that area is refused before anything starts.
+// So is a process inside a tent, where the daemon would end with the tent's session.
 // Under go test it starts nothing and returns an error, so no test re-executes the test binary.
 func spawnDaemon(hubPath, logPath string) (creelengine.Spawn, error) {
 	if testing.Testing() {

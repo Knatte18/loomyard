@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // ErrSpawnUnderTest is returned by SpawnDetachedPush in a test binary, where forking the binary would re-run the suite.
@@ -23,12 +24,18 @@ var ErrSpawnUnderTest = errors.New("fabricengine: detached push not spawned unde
 // SpawnDetachedPush launches the detached, windowless pusher of the worktree req names.
 // A pusher already running takes the worktree's commits, and the new one exits.
 // It returns nil, forking no child, when FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH is set or both paths are empty.
+// Inside a tent it returns nil, forking no child, since the pusher would end with the tent's session;
+// the commits stay local until a pusher of the worktree starts outside a tent.
 // It returns ErrSpawnUnderTest, forking no child, in a test binary.
 func SpawnDetachedPush(req fabriclayout.PushSpawn) error {
 	if os.Getenv("FABRIC_SKIP_GIT") == "1" || os.Getenv("FABRIC_SKIP_PUSH") == "1" {
 		return nil
 	}
 	if req.WarpPath == "" && req.WeftPath == "" {
+		return nil
+	}
+	if tenting.Inside() {
+		logger.Info("fabricengine: no detached push inside a tent, so the commits wait for a pusher started outside it", "warp", req.WarpPath, "weft", req.WeftPath)
 		return nil
 	}
 	if testing.Testing() {
@@ -88,6 +95,7 @@ func absoluteOrAsGiven(path string) string {
 
 // SpawnStatusPush starts the pusher of the status records at l and reports what it requested.
 // In the hub's prime the request names the records side only; in a task pair it names both sides.
+// Inside a tent the result reports no spawn, since none is made there.
 // gateSlug is not read: the pusher judges its own pause.
 // A failed or never-run push leaves the commits local; the pusher's next start carries them.
 func SpawnStatusPush(l *lymcwd.Location, gateSlug string) (fabriclayout.SpawnResult, error) {
@@ -95,7 +103,7 @@ func SpawnStatusPush(l *lymcwd.Location, gateSlug string) (fabriclayout.SpawnRes
 	if err != nil {
 		return fabriclayout.SpawnResult{}, err
 	}
-	return fabriclayout.SpawnResult{Request: req, Spawned: true}, spawnDetachedPushFn(req)
+	return fabriclayout.SpawnResult{Request: req, Spawned: !tenting.Inside()}, spawnDetachedPushFn(req)
 }
 
 func statusPushRequest(l *lymcwd.Location) (fabriclayout.PushSpawn, error) {

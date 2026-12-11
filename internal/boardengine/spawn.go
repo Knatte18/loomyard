@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // DeferrableSyncFlag is the hidden flag that marks a detached board sync as deferrable:
@@ -23,9 +24,15 @@ const DeferrableSyncFlag = "deferrable"
 // SpawnSync starts the board's background pusher for the board at boardPath, the one every board write starts.
 // A pusher already running takes the change at its next pass, and the started one exits.
 // With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set it returns nil without spawning, since the pusher would push.
+// Inside a tent it returns nil without spawning, since the pusher would end with the tent's session;
+// the dobby's tick starts it.
 // In a test binary it returns nil without spawning, since forking the running binary would re-run the suite.
 func SpawnSync(boardPath string) error {
 	if options := fabricengine.EnvSyncOptions(); options.SkipGit || options.SkipPush {
+		return nil
+	}
+	if tenting.Inside() {
+		logger.Info("boardengine: no board pusher inside a tent, so the dobby's tick starts it", "boardPath", boardPath)
 		return nil
 	}
 	if testing.Testing() && !spawnUnderTest {

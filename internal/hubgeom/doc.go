@@ -32,6 +32,8 @@
 // A session inside an area may narrow below the hub's domain to its own pair, and NarrowedSession tells whether it did.
 // A hub-wide daemon started from it would serve the whole hub from that narrow domain.
 // RefuseHubDaemonFromNarrowedSession refuses such a start, and RefuseSpawnOutsideArea runs that check first.
+// A process inside a tent starts no hub daemon either, since the daemon would end with the tent's session.
+// RefuseHubDaemonInTent refuses that start, and RefuseHubDaemonFromSession runs both checks.
 //
 // The Slack tellers place the files of a hub that runs in a closed area in its area state directory.
 // The forwarding file is the one exception, and stays in the hub.

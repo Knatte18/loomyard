@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -22,7 +23,7 @@ import (
 // TestSpawnSync_RegistersUnderTheHubOwner covers what SpawnSync, the call of every board sync caller, starts:
 // the board pusher's command line with no push-now mark, registered under the hub owner with role sync.
 // A record directory that cannot be written logs a warning and still spawns the child.
-// With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set it spawns no child and registers none.
+// With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set, or inside a tent, it spawns no child and registers none.
 // It is not parallel: it replaces package variables, sets the environment and captures the process-wide logger.
 func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -45,6 +46,7 @@ func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 		{name: "UnwritableRecordDirStillSpawns", blocked: true},
 		{name: "SkipGitSpawnsNone", skipEnv: "FABRIC_SKIP_GIT"},
 		{name: "SkipPushSpawnsNone", skipEnv: "FABRIC_SKIP_PUSH"},
+		{name: "InsideATentSpawnsNone", skipEnv: tenting.InsideEnv},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

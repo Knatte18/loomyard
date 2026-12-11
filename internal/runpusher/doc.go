@@ -31,6 +31,8 @@
 // A pusher it started for another target would serve it from the session's domain, which reaches no other pair;
 // the board's pusher needs only the Bolt checkout, which the domain grants.
 // The dobby's tick starts those pushers instead.
+// A process inside a tent starts no pusher, since the pusher would end with the tent's session;
+// the push waits for a start outside the tent.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
 // The spawn is detached and runs in the hub's Bolt directory.
 // It is registered under the hub's owner with the push role, so a run's teardown, cancel or hand-over never ends it.

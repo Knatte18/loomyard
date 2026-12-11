@@ -423,6 +423,9 @@ func offersSlots(farm farmlisten.Farm, slots int) bool {
 	return farm.Slots >= slots
 }
 
+// farmStartFromHost is the way past a refusal, inside a tent, to start the farm's listener or its server.
+const farmStartFromHost = "run `lym gate farm start` from a host shell outside any tent"
+
 // farmStartCmd builds `lym gate farm start`.
 func farmStartCmd() *cobra.Command {
 	return &cobra.Command{
@@ -441,7 +444,8 @@ its server then drains, ending once its active runs have, and the server started
 A farm's server keeps the larger count, so hubs that name different counts never replace each other's server.
 A lower count holds once the running server is stopped as the farm user on the farm machine and started again.
 Concurrent starts run one, and a later one answers that a start runs.
-A gate call that may send tier runs to the farm runs start in the background while no farm is connected, at most once a minute.`,
+A gate call that may send tier runs to the farm runs start in the background while no farm is connected, at most once a minute.
+A gate call inside a tent runs none, and logs a warning when one was due.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -484,7 +488,7 @@ func runFarmStart(ctx context.Context, out io.Writer) int {
 	if _, live, err := readListener(farmPaths(location)); err != nil {
 		return refuse("read the farm listener's state: %v; way forward: re-run the same command", err)
 	} else if !live {
-		if err := hubgeom.RefuseHubDaemonFromNarrowedSession("farm listener"); err != nil {
+		if err := hubgeom.RefuseHubDaemonFromSession("farm listener", farmStartFromHost); err != nil {
 			return refuse("%v", err)
 		}
 	}
@@ -536,6 +540,7 @@ func lastFarmStart(paths farmlisten.Paths) time.Time {
 // and no gate call started the server within the start retry span.
 // It touches the start stamp first, so the gate calls of the next retry span start none.
 // The start's output goes to the start log in the hub's farm directory, emptied first once it passes farmStartLogCap.
+// When a start is due inside a tent, it refuses, since the start would end with the tent's session.
 func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error {
 	if cfg.Farm.SSH == "" {
 		return nil
@@ -554,6 +559,9 @@ func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error
 	})
 	if !due {
 		return nil
+	}
+	if err := hubgeom.RefuseHubDaemonInTent("farm start", farmStartFromHost); err != nil {
+		return err
 	}
 	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
 		return err

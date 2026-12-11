@@ -1,4 +1,5 @@
-// areaboot_test.go tests how a process tells it belongs to a session narrowed to one pair, and the refusal that follows.
+// areaboot_test.go tests how a process tells it belongs to a session narrowed to one pair or runs inside a tent,
+// and the refusal of a hub daemon that follows.
 
 package hubgeom
 
@@ -7,8 +8,48 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestRefuseHubDaemonInTent pins that a process inside a tent refuses every hub daemon start, naming its way forward,
+// and that a process outside one refuses none.
+// It sets the session's variables through t.Setenv, which is process-global state, so it does not run in parallel.
+func TestRefuseHubDaemonInTent(t *testing.T) {
+	tiergate.Require(t, 0)
+	tests := []struct {
+		name        string
+		tentEnv     string
+		wantRefused bool
+	}{
+		{name: "OutsideATent"},
+		{name: "InsideATent", tentEnv: "1", wantRefused: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(SessionNarrowedEnv, "")
+			t.Setenv(tenting.InsideEnv, tt.tentEnv)
+
+			err := RefuseHubDaemonFromSession("farm listener", "take the step the caller names")
+			if (err != nil) != tt.wantRefused {
+				t.Fatalf("RefuseHubDaemonFromSession() = %v; want a refusal %v", err, tt.wantRefused)
+			}
+			if !tt.wantRefused {
+				return
+			}
+			for _, want := range []string{"farm listener", "inside a tent", "way forward: take the step the caller names"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("RefuseHubDaemonFromSession() = %v; want it to name %q", err, want)
+				}
+			}
+			// The tent check runs before any area read, so a process inside a tent needs no hub fixture.
+			spawnErr := RefuseSpawnOutsideArea(t.TempDir())
+			if spawnErr == nil || !strings.Contains(spawnErr.Error(), "inside a tent") || !strings.Contains(spawnErr.Error(), "way forward: run `lym beam start`") {
+				t.Errorf("RefuseSpawnOutsideArea() = %v; want the refusal inside a tent naming `lym beam start`", spawnErr)
+			}
+		})
+	}
+}
 
 // TestNarrowedSession pins which processes count as a narrowed session, the pair slug each answers,
 // and that the hub-daemon refusal holds exactly for them, naming its way forward.

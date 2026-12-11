@@ -62,8 +62,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	const tenter = "/opt/bin/tenter"
 	const pluginTree = "/home/u/.claude/plugins"
 	launch := Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1", GuardedPaths: []string{pluginTree}}
-	wrappedCmd := `'/opt/bin/tenter' run -- 'sh' -c 'launch-cmd'`
-	wrappedResumeCmd := `'/opt/bin/tenter' run -- 'sh' -c 'resume-cmd'`
+	wrappedCmd := `'/opt/bin/tenter' run -- 'env' 'LYM_TENTED=1' 'sh' -c 'launch-cmd'`
+	wrappedResumeCmd := `'/opt/bin/tenter' run -- 'env' 'LYM_TENTED=1' 'sh' -c 'resume-cmd'`
 	tentingCfg := fastConfig
 	tentingCfg.Tenting = true
 
@@ -93,7 +93,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	inHub.BoltDir = bolt
 	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
 	hubLine := func(worktree, line string) string {
-		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/tenter' run --set 'bolt=" + bolt + "' --set 'worktree=" + worktree + "' -- 'sh' -c '" + line + "'"
+		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/tenter' run --set 'bolt=" + bolt + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'"
 	}
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // restartEpisodes keeps one failure episode per key, so a start that fails on every tick warns once.
@@ -45,6 +46,8 @@ type starter struct {
 	skipped func() bool
 	// session answers the slug of the pair this process's area session is narrowed to, and whether it is narrowed.
 	session func() (slug string, narrowed bool)
+	// tented reports whether this process runs inside a tent.
+	tented func() bool
 	// pairGone reports whether the pair t names no longer stands.
 	pairGone func(t Target) (bool, error)
 	// lockFree reports whether nobody holds the pusher lock at path.
@@ -73,6 +76,8 @@ type starter struct {
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
 // A process of an area session narrowed to one pair starts only that pair's pusher and the board's.
 // Its domain reaches no other target, and the dobby's next tick starts the others.
+// A process inside a tent starts none and reads no condition.
+// A pusher it started would end with the tent's session, so the push waits for a start outside the tent.
 // A pair whose worktree no longer stands starts none and reads no other condition.
 // A worktree stands while it holds its `.git` entry.
 // Two racing starts may both spawn: the loser exits at the lock.
@@ -144,6 +149,7 @@ func newStarter() starter {
 			return options.SkipGit || options.SkipPush
 		},
 		session:  hubgeom.NarrowedSession,
+		tented:   tenting.Inside,
 		pairGone: func(t Target) (bool, error) { return worktreeGone(t.Location.WorktreePath()) },
 		lockFree: func(path string) (bool, error) {
 			release, acquired, err := tryLock(path)
@@ -164,6 +170,10 @@ func newStarter() starter {
 // With ifAhead it also requires something origin lacks, and keeps the target's ledger entry in step.
 func (s starter) start(t Target, ifAhead bool) (bool, error) {
 	if s.skipped() {
+		return false, nil
+	}
+	if s.tented() {
+		logger.Info("runpusher: no pusher starts inside a tent, so the push waits for a start outside it", "target", ledgerKey(t))
 		return false, nil
 	}
 	if slug, narrowed := s.session(); narrowed && t.Kind != KindBoard && (!t.Pair || t.Slug != slug) {

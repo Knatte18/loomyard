@@ -32,6 +32,8 @@ type startFake struct {
 	// narrowed and sessionSlug are the area session this process belongs to.
 	narrowed    bool
 	sessionSlug string
+	// tented is whether this process runs inside a tent.
+	tented bool
 	// failing names the read that fails: gone, lock, stands, paused, marked, ahead or spawn.
 	failing string
 	reads   []string
@@ -52,6 +54,7 @@ func (f *startFake) starter() starter {
 	return starter{
 		skipped: func() bool { return f.skipped },
 		session: func() (string, bool) { return f.sessionSlug, f.narrowed },
+		tented:  func() bool { return f.tented },
 		pairGone: func(Target) (bool, error) {
 			if f.failing == "gone" {
 				return false, errFakeRead
@@ -187,6 +190,8 @@ func TestStart(t *testing.T) {
 			name: "ANarrowedSessionReadsNothingForThePrime", target: "prime", wantNoReads: true,
 			setup: func(f *startFake) { f.narrowed, f.sessionSlug = true, "pair-slug" },
 		},
+		{name: "InsideATentReadsNothingForItsPair", target: "pair", ifAhead: true, setup: func(f *startFake) { f.tented = true }, wantNoReads: true},
+		{name: "InsideATentReadsNothingForTheBoard", target: "board", setup: func(f *startFake) { f.tented = true }, wantNoReads: true},
 		{name: "AGonePairReadsNothingElse", target: "pair", setup: func(f *startFake) { f.gone = true }, wantNoReads: true},
 		{
 			name: "IfAheadWithAGonePairWritesNothing", target: "pair", ifAhead: true,

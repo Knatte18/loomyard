@@ -7,6 +7,7 @@
 // Every operator verb resolves the mode from its cwd and refuses a standalone directory, since creel needs a hub.
 // Every creel command skips the root pre-run's stencil-seed pass, so a verb's stderr carries only creel's own lines.
 // The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
+// A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
 // A Go caller with no request to send starts the daemon through `StartHubDaemon`.
 //
 // `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.

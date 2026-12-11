@@ -246,6 +246,7 @@ func (r *Runner) guardedPaths(launch Launch) ([]string, error) {
 }
 
 // checkTenterStart resolves the confinement a session started now runs in under the tenter at tenterPath.
+// The confinement marks the session, so a lym verb it runs knows it runs inside the tent.
 // It then makes a check start of tenter under it from the pane's working directory, probing guarded from inside.
 // It answers the confinement and what the check reported.
 // A start tenter refuses, such as one on a config not approved, is an error matching tenting.ErrRefused.
@@ -256,6 +257,7 @@ func (r *Runner) checkTenterStart(tenterPath string, guarded []string) (tenting.
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: resolve the tenter the session starts in: %w", err)
 	}
+	confinement.Session = true
 	report, err := checkStart(confinement, r.paneCwd, guarded, r.tenter.check, sessionStartRefused)
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, err

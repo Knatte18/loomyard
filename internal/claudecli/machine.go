@@ -316,6 +316,7 @@ func stdinIsTerminal(in io.Reader) bool {
 // The switch is read through the worktree's config layers.
 // A nil location has no layers to turn the switch on, so it keeps its default, off, and launch is returned unchanged.
 // Inside tenter the launch's variables are set again, since tenter passes on only the variables its policy keeps.
+// The launch is marked as a session, so a lym verb it runs knows it runs inside the tent.
 // With the switch on and no tenter to run, it prints a warning to stderr.
 // It then returns launch unchanged, so the session starts without tenter.
 // A switch that cannot be read is an error naming the way forward, and no session starts, since the switch may be on.
@@ -346,6 +347,7 @@ func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcw
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but the policy the session starts under cannot be resolved, so the session does not start: %w; way forward: fix what it names, or turn %s off", switchName, err, switchName)
 	}
+	confinement.Session = true
 	launch.Binary, launch.Args = confinement.Argv(binary, launch.Args, launch.Env)
 	if confinement.ConfigDir != "" {
 		// The config directory is tenter's own variable, set on the process the launch starts, which is tenter.

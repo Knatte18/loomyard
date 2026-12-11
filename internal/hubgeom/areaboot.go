@@ -1,6 +1,6 @@
 // areaboot.go tells reed how the tmux server of a hub that runs in a closed area is started.
 // It also refuses the start of such a hub's processes from outside its area,
-// and the start of a hub-wide daemon from a session narrowed to one pair.
+// and the start of a hub-wide daemon from a session narrowed to one pair or from inside a tent.
 
 package hubgeom
 
@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // areaBoot answers the server boot reed is told for the hub at hubPath, a canonical path.
@@ -77,12 +78,13 @@ func warnUnusedAreaFile(hubPath string) {
 
 // RefuseSpawnOutsideArea refuses the start of a process of the hub at hubPath, a canonical path.
 // It refuses when this process is a session narrowed to its own folders, since the process would inherit that domain.
+// It refuses inside a tent, where the process would end with the tent's session.
 // It refuses when the hub runs in an area and this process is outside it.
 // It refuses too when the hub's area.enabled is on while it has no area file.
 // It answers nil inside the hub's own area, for a hub with no area, and everywhere but Linux.
 // It fails when it cannot tell whether the hub is an area hub, or read its switch.
 func RefuseSpawnOutsideArea(hubPath string) error {
-	if err := RefuseHubDaemonFromNarrowedSession("hub-wide daemon"); err != nil {
+	if err := RefuseHubDaemonFromSession("hub-wide daemon", "run `lym beam start` from a host shell outside any tent"); err != nil {
 		return err
 	}
 	inside, outside, err := areaStanding(areaengine.HostProc().NewAreaJudge(), hubPath)
@@ -136,6 +138,28 @@ func RefuseHubDaemonFromNarrowedSession(daemon string) error {
 	return fmt.Errorf("hubgeom: this session is narrowed to its own pair, so a %s it started would inherit that domain "+
 		"and reach neither the hub's other pairs nor its tmux socket; "+
 		"way forward: start it from a session that keeps the area's domain, such as the prime's or the orch's", daemon)
+}
+
+// RefuseHubDaemonInTent refuses the start of the hub daemon named daemon from a process inside a tent.
+// The daemon would live in the tent's PID namespace and behind its network, and end with the tent's session,
+// so it answers nil only outside a tent.
+// wayForward is the step that starts the daemon instead, which the refusal ends with.
+func RefuseHubDaemonInTent(daemon, wayForward string) error {
+	if !tenting.Inside() {
+		return nil
+	}
+	return fmt.Errorf("hubgeom: this process runs inside a tent, so a %s it started would end with the tent's session "+
+		"and sit behind the tent's network; way forward: %s", daemon, wayForward)
+}
+
+// RefuseHubDaemonFromSession refuses the start of the hub daemon named daemon from a session that cannot host it:
+// one narrowed to its own pair, or one inside a tent.
+// tentWayForward is the step that starts the daemon instead, which the refusal inside a tent ends with.
+func RefuseHubDaemonFromSession(daemon, tentWayForward string) error {
+	if err := RefuseHubDaemonFromNarrowedSession(daemon); err != nil {
+		return err
+	}
+	return RefuseHubDaemonInTent(daemon, tentWayForward)
 }
 
 // areaStanding answers where this process stands to the area of the hub at hubPath, a canonical path:

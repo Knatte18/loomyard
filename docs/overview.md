@@ -1085,6 +1085,7 @@ User-facing modules each get one `lym <module>` namespace:
   Every Claude session shuttle launches gets the sentence that tells it to follow `[creel]` mail and how to reply through one `append-system-prompt.txt` file;
   it names the session's own hub and the stamps of mail from another hub.
   The first verb of a hub starts its daemon, which folds its pool from an append-only journal, names a sender from the connecting process's ancestry, and delivers through shuttle only into a pane that reads idle.
+  A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
   A post that expects a reply (`post --expect-reply`, or `--wait-reply`) is chased when its holder read it and did not answer:
   two content-free `CREEL` chases a quarter of an hour of the holder's running time apart, then a journaled `unanswered` outcome that answers a waiting `--wait-reply` and, for a sender that will read it, a notice.
   Notices and the orch's typed lines go through creel: batten, loom, burler, webster and hibernate post their notices as mail to the orch strand, signed as their own program.
@@ -1209,6 +1210,7 @@ User-facing modules each get one `lym <module>` namespace:
   The setup script does every step of the farm that needs root: it installs the OS packages, creates the farm user and its RAM root,
   and authorizes the paired hubs' public keys for the farm user alone; the farm server runs as that user and refuses to start as root.
   `lym gate farm start`, which a gate call runs in the background while no farm is connected, writes the hub's start script on the farm machine over SSH and starts it.
+  A gate call inside a tent runs none, and logs a warning when one was due.
   The start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
   a start that finds a farm server running hands that server its pairing.
   At each connection the listener sends a farm of another build the `lymfarm` beside `lym`,

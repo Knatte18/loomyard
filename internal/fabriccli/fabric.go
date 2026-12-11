@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/weftname"
 	"github.com/spf13/cobra"
 )
@@ -527,8 +528,7 @@ func runAdd(ctx context.Context, out io.Writer, args []string, opts fabricengine
 		}
 		return errWithRecord(out, r.Mutated(), err)
 	}
-	// Add pushes nothing:
-	// the new pair's branches go out through a detached push, so the verb returns without waiting on the remote.
+	// Add pushes nothing: the new pair's branches go out through a detached push, so the verb does not wait on the remote.
 	// A failed spawn leaves the pair whole with its branches local,
 	// and the pair's next detached push carries them, so it is reported but never fails the verb.
 	rec := fabricengine.NewMutations(l.HubPath)
@@ -545,7 +545,7 @@ func runAdd(ctx context.Context, out io.Writer, args []string, opts fabricengine
 	}
 	if err != nil {
 		fields["push_error"] = err.Error()
-	} else {
+	} else if !tenting.Inside() {
 		rec.Append(fabriclayout.KindPushSpawned, codeWorktree, "detached")
 		rec.Append(fabriclayout.KindPushSpawned, recordsWorktree, "detached")
 	}
@@ -1028,7 +1028,7 @@ func removeFields(r fabriclayout.RemoveResult, session pairteardown.SessionResul
 
 // addOptionsFromEnv returns the AddOptions for a CLI-driven `lym fabric add`:
 // the named parent and the adopt-local choice, with the origin probes always on.
-// The new pair's detached push is gated by FABRIC_SKIP_GIT and FABRIC_SKIP_PUSH alone, as every detached push is.
+// No option gates the new pair's detached push: the skip variables and a tent skip it, as they do every detached push.
 func addOptionsFromEnv(parent string, adoptLocal bool) fabricengine.AddOptions {
 	return fabricengine.AddOptions{Parent: parent, AdoptLocal: adoptLocal}
 }

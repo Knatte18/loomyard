@@ -47,6 +47,14 @@ func TestConfinement_Line(t *testing.T) {
 			nil,
 			`'/opt/bin/tenter' run --set 'bolt=/h/checkout' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
 		},
+		{"MarksASessionInsideTenter", tenting.Confinement{Tenter: "/opt/bin/tenter", Session: true}, "claude", nil, `'/opt/bin/tenter' run -- 'env' 'LYM_TENTED=1' 'sh' -c 'claude'`},
+		{
+			"MarksASessionBeforeItsEntries",
+			tenting.Confinement{Tenter: "/opt/bin/tenter", Session: true},
+			"claude",
+			[]string{"FEED_TOKEN=secret"},
+			`'/opt/bin/tenter' run -- 'env' 'LYM_TENTED=1' FEED_TOKEN="$FEED_TOKEN" 'sh' -c 'claude'`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -83,6 +91,13 @@ func TestConfinement_Argv(t *testing.T) {
 			nil,
 			"/opt/bin/tenter",
 			[]string{"run", "--set", "worktree=/w", "--", "/usr/bin/claude", "--continue"},
+		},
+		{
+			"MarksASession",
+			tenting.Confinement{Tenter: "/opt/bin/tenter", Session: true},
+			map[string]string{"X": ""},
+			"/opt/bin/tenter",
+			[]string{"run", "--", "env", "-u", "X", "LYM_TENTED=1", "/usr/bin/claude", "--continue"},
 		},
 	}
 	for _, tt := range tests {

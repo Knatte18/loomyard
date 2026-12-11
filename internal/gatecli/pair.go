@@ -158,7 +158,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, "gate farm pair: "+fmt.Sprintf(format, args...))
 	}
-	if err := hubgeom.RefuseHubDaemonFromNarrowedSession("farm listener"); err != nil {
+	if err := hubgeom.RefuseHubDaemonFromSession("farm listener", "re-run `lym gate farm pair` from a host shell outside any tent"); err != nil {
 		return refuse("%v", err)
 	}
 
@@ -509,8 +509,9 @@ func writeMachineKey(dirs configengine.Dirs, key, value string) error {
 // One with an active run is instead waited for until it has drained, so no run in flight is cut.
 // It fails when the started listener cannot bind, exits or records nothing within bound.
 // It refuses in an area session narrowed to one pair, from whose domain the listener could serve no other pair.
+// It refuses inside a tent too, where the listener would end with the tent's session and no farm could reach it.
 func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
-	if err := hubgeom.RefuseHubDaemonFromNarrowedSession("farm listener"); err != nil {
+	if err := hubgeom.RefuseHubDaemonFromSession("farm listener", farmStartFromHost); err != nil {
 		return err
 	}
 	paths := farmPaths(location)

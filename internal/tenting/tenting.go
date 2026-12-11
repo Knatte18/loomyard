@@ -3,6 +3,7 @@
 // It resolves the config directory and placeholder values an agent of a hub starts with.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write.
+// It marks an agent session's start, so a lym verb the session runs can tell it runs inside the tent.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
 package tenting
 
@@ -37,6 +38,13 @@ const Program = "tenter"
 
 // ConfigDirEnv is the environment variable that names the directory tenter reads its policy from.
 const ConfigDirEnv = "TENTER_CONFIG_DIR"
+
+// InsideEnv is the environment variable an agent session started inside tenter carries, set to insideValue.
+// tenter marks no process it confines, so a lym verb the session runs reads this mark to tell it runs inside the tent.
+const InsideEnv = "LYM_TENTED"
+
+// insideValue is the value InsideEnv carries inside a tent.
+const insideValue = "1"
 
 // grantsFileName is the file in a config directory that holds tenter's policy.
 const grantsFileName = "grants.yaml"
@@ -176,6 +184,14 @@ type Confinement struct {
 	ConfigDir string
 	// Values gives placeholders of the config directory their values for this start, by name.
 	Values map[string]string
+	// Session marks a start that runs an agent's session: the program inside the confinement carries InsideEnv.
+	Session bool
+}
+
+// Inside reports whether this process runs inside a tent an agent session was started in.
+// Every process the session starts inherits the mark, unless it clears it.
+func Inside() bool {
+	return os.Getenv(InsideEnv) != ""
 }
 
 // Check is what tenter reports of a start it lets go on, and what the started program could write.
@@ -283,6 +299,7 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 // The returned line holds each name alone, so a log of it shows no value:
 // the value is the one the outer shell holds, which the caller sets in that shell's environment.
 // A name the shell cannot expand is left out.
+// A Session start also sets InsideEnv inside the confinement.
 // A non-empty ConfigDir is set for tenter alone.
 // The zero Confinement returns line unchanged.
 func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
@@ -294,8 +311,11 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
 	words = append(words, "--")
-	if len(env) > 0 {
+	if len(env) > 0 || c.Session {
 		words = append(words, sh.Quote(envProgram))
+		if c.Session {
+			words = append(words, sh.Quote(InsideEnv+"="+insideValue))
+		}
 		for _, entry := range env {
 			// The name is checked before it goes into the line unquoted.
 			if name, _, _ := strings.Cut(entry, "="); shellName.MatchString(name) {
@@ -332,12 +352,20 @@ func Absence() string {
 // tenter passes on only the variables its policy keeps,
 // so a non-empty env is set inside the confinement by starting program through env:
 // an empty value removes its variable, and any other sets it.
+// A Session start also sets InsideEnv inside the confinement.
 // The zero Confinement returns program and args unchanged and leaves env to the caller.
 // A ConfigDir is not set, since an argument list sets the program's environment, not tenter's:
 // the caller sets ConfigDirEnv in tenter's own environment.
 func (c Confinement) Argv(program string, args []string, env map[string]string) (string, []string) {
 	if c.Tenter == "" {
 		return program, args
+	}
+	if c.Session {
+		env = maps.Clone(env)
+		if env == nil {
+			env = map[string]string{}
+		}
+		env[InsideEnv] = insideValue
 	}
 	argv := append(c.runArgs(), "--")
 	if len(env) > 0 {

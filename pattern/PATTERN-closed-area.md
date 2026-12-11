@@ -5,7 +5,7 @@ and the confinement that fences the area is tenter's, never lym's own code.
 
 ## Closed area
 
-Rule: Running a hub in an area: supervisor-booted; tenter confines, lym handing it its whole grant list as rules and holding no Landlock or seccomp code; grants set by `areaengine`; a narrowed task session starts no hub-wide daemon; host exits are supervisor verbs.
+Rule: Running a hub in an area: supervisor-booted; tenter confines, lym handing it its whole grant list as rules and holding no Landlock or seccomp code; grants set by `areaengine`; a narrowed task session or tented process starts no hub-wide daemon; host exits are supervisor verbs.
 
 - Confinement by tenter: the launcher and each attach client restrict themselves with `tenter.Restrict`,
   over the rules `areaengine.Ruleset` builds and the supervisor hands them.
@@ -20,3 +20,10 @@ Rule: Running a hub in an area: supervisor-booted; tenter confines, lym handing 
   so such a daemon would serve the whole hub from one pair's folders and could not reach the hub's tmux socket.
   `hubgeom.RefuseHubDaemonFromNarrowedSession` refuses the start, which `TestNarrowedSession` in `internal/hubgeom` holds;
   `runpusher` starts only the session's own pair's pusher, which its `TestStart` holds.
+- No daemon from a tent: a process inside a tent starts no hub daemon,
+  since the daemon would live in the tent's PID namespace and behind its network, and end with the session.
+  tenter marks no process it confines, so every agent session lym starts inside tenter carries `tenting.InsideEnv`.
+  `hubgeom.RefuseHubDaemonFromSession` refuses the creel daemon, the dobby and the farm listener,
+  naming the step that starts the daemon from a host shell, which `TestRefuseHubDaemonInTent` in `internal/hubgeom` holds.
+  The board and run pushers start none and leave the start to a process outside the tent,
+  which `TestStart` in `internal/runpusher` and `TestSpawnSync_RegistersUnderTheHubOwner` in `internal/boardengine` hold.
