@@ -397,46 +397,66 @@ func checkHubModule(dirs configDirs, module configreg.Module) error {
 	return module.CheckDirs(boardDirs, dirs.root, dirs.worktree)
 }
 
-// reportHubWrite turns the outcome of a hub-commit round trip into the command's envelope.
-// writeErr is the write closure's own error, which tells a refused write from a failed commit.
-// A written module with a write notice carries it in the envelope's notice field.
-func reportHubWrite(out io.Writer, module configreg.Module, path string, commitErr, writeErr error, extra map[string]any) int {
+// hubWrite is the outcome of one write to a module's file at the board dir and of its commit.
+type hubWrite struct {
+	path string
+	// preserved are the pre-existing keys the template lacks that the write kept.
+	preserved []string
+	// writeErr is the write's own error, which tells a refused write from a failed commit.
+	writeErr  error
+	commitErr error
+}
+
+// failure returns the refusal of a write that did not go through or was not committed, and "" for one that was.
+func (w hubWrite) failure() string {
 	switch {
-	case writeErr != nil:
-		return output.Err(out, fmt.Sprintf("%v; %s unchanged", writeErr, path))
-	case commitErr != nil:
-		return output.Err(out, fmt.Sprintf("edited %s but it is uncommitted: %v; the next board sync commits it", path, commitErr))
+	case w.writeErr != nil:
+		return fmt.Sprintf("%v; %s unchanged", w.writeErr, w.path)
+	case w.commitErr != nil:
+		return fmt.Sprintf("edited %s but it is uncommitted: %v; the next board sync commits it", w.path, w.commitErr)
+	}
+	return ""
+}
+
+// reportHubWrite turns the outcome of a hub-commit round trip into the command's envelope.
+// A written module with a write notice carries it in the envelope's notice field.
+func reportHubWrite(out io.Writer, module configreg.Module, result hubWrite) int {
+	if failure := result.failure(); failure != "" {
+		return output.Err(out, failure)
 	}
 	fields := map[string]any{
 		"module":  module.Name,
-		"message": fmt.Sprintf("edited and committed %s in %s", path, fabriclayout.BoltDirName),
+		"message": fmt.Sprintf("edited and committed %s in %s", result.path, fabriclayout.BoltDirName),
 	}
 	if module.WriteNotice != "" {
 		fields["notice"] = module.WriteNotice
 	}
-	for key, value := range extra {
-		fields[key] = value
+	if len(result.preserved) > 0 {
+		fields["preserved"] = result.preserved
 	}
 	return output.Ok(out, fields)
 }
 
-// setHubWide applies write to a hub-wide module's file at the board dir and commits it in the Bolt checkout.
+// setHubWide applies write to a hub-wide module's file at the board dir, commits it and reports the outcome.
+func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write layerWrite, commit hubCommitFunc) int {
+	return reportHubWrite(out, module, writeHubWide(dirs, module, write, commit))
+}
+
+// writeHubWide applies write to a module's file at the board dir and commits it in the Bolt checkout.
 // The file is validated strictly before the commit, then loaded alone through the module's own loader.
 // Its command dirs are checked against the prime, and the file is restored on any failure.
 // The check refuses the write only with a failure the file did not already have.
-func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write layerWrite, commit hubCommitFunc) int {
-	path := configengine.ConfigFile(dirs.board, module.Name)
+func writeHubWide(dirs configDirs, module configreg.Module, write layerWrite, commit hubCommitFunc) hubWrite {
+	result := hubWrite{path: configengine.ConfigFile(dirs.board, module.Name)}
 	boardDirs := configengine.Dirs{Board: dirs.board}
-	var preserved []string
-	var writeErr error
 	var before fileSnapshot
 	snapshotted := false
-	commitErr := commit(module.Name, func() error {
-		snap, err := snapshotFile(path)
+	result.commitErr = commit(module.Name, func() error {
+		snap, err := snapshotFile(result.path)
 		if err == nil {
 			before, snapshotted = snap, true
 			before := checkHubModule(dirs, module)
-			preserved, err = write(boardDirs, module.Spec(), configengine.LayerDefault)
+			result.preserved, err = write(boardDirs, module.Spec(), configengine.LayerDefault)
 			if err == nil {
 				err = validateHubFile(dirs.board, module)
 			}
@@ -444,20 +464,16 @@ func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write l
 				err = newLoadFailure(module, before, checkHubModule(dirs, module))
 			}
 			if err != nil {
-				err = rollBack(path, snap, err)
+				err = rollBack(result.path, snap, err)
 			}
 		}
-		writeErr = err
+		result.writeErr = err
 		return err
 	})
-	if snapshotted && writeErr == nil {
-		dirs.layerEvents(module.Name, configengine.LayerDefault).record(before, path)
+	if snapshotted && result.writeErr == nil {
+		dirs.layerEvents(module.Name, configengine.LayerDefault).record(before, result.path)
 	}
-	extra := map[string]any{}
-	if len(preserved) > 0 {
-		extra["preserved"] = preserved
-	}
-	return reportHubWrite(out, module, path, commitErr, writeErr, extra)
+	return result
 }
 
 // editHubWide edits a hub-wide module's file through a staging copy under the worktree's .lym,
@@ -507,7 +523,7 @@ func editHubWide(dirs configDirs, out io.Writer, module configreg.Module, edit c
 	if writeErr == nil {
 		dirs.layerEvents(module.Name, configengine.LayerDefault).record(snap, path)
 	}
-	return reportHubWrite(out, module, path, commitErr, writeErr, nil)
+	return reportHubWrite(out, module, hubWrite{path: path, writeErr: writeErr, commitErr: commitErr})
 }
 
 // copyStagedToHub writes the staged bytes to the hub file when it still holds the bytes the staging copy came from.

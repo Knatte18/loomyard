@@ -10,6 +10,8 @@ outcome: >-
   and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold
   nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on,
   since a new hub's clone now marks every config reinterpretation without applying it;
+  the `hub-language-setup-by-hand` finding was acted on, since `lym config preset typescript` writes the guide's
+  scoper, build step, tier, inert paths, refused raw runs and lens set into the hub's config;
   the other findings wait on their own notes.
 ```
 

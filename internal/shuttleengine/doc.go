@@ -61,6 +61,7 @@
 // They are the files of the engine's account, such as a Claude account's plugin tree, settings and credentials;
 // Bolt's `_lym/config/` and `.lym/config/`; lym's install directory, which the daemons execute again;
 // the gate's prebuilt `lym` binaries, which other sessions' gate runs execute;
+// the directory of the launch scripts under the per-user state directory, which a pane's shell sources;
 // and the git config and hooks of the worktree's repository and of the records store, which Bolt is a checkout of.
 // So are the worktree configs of the worktree's checkout and of every checkout of the records store.
 // A missing worktree config is probed only where its repository's config turns `extensions.worktreeConfig` on.

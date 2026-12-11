@@ -20,7 +20,7 @@ func seedLaunchScripts(t *testing.T, e *Engine, guids ...string) []string {
 	t.Helper()
 	paths := make([]string, 0, len(guids))
 	for _, guid := range guids {
-		path := launchScriptPath(shell.ForGOOS(), e.stateDir(), guid)
+		path := launchScriptPath(shell.ForGOOS(), launchScriptDirOf(t, e), guid)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatalf("MkdirAll: %v", err)
 		}
@@ -143,6 +143,15 @@ func TestLaunchScriptCleanup(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("TraversingGUIDDeletesNothingOutsideTheLaunchDirectory", func(t *testing.T) {
+		e := newTestEngine(t)
+		outside := seedLaunchScripts(t, e, "../escape")[0]
+
+		e.removeLaunchScripts([]string{"../escape"})
+
+		assertScriptPresence(t, outside, true)
+	})
 }
 
 func TestDown_RemovesStateAndLaunchDir(t *testing.T) {
@@ -158,7 +167,7 @@ func TestDown_RemovesStateAndLaunchDir(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.stateDir(), reedStateFileName)); err == nil {
 		t.Fatalf("reed.json should be deleted")
 	}
-	if _, err := os.Stat(launchScriptDir(e.stateDir())); err == nil {
+	if _, err := os.Stat(launchScriptDirOf(t, e)); err == nil {
 		t.Fatalf("launch directory should be deleted")
 	}
 	if _, err := e.Down(); err != nil {

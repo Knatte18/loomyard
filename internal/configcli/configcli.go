@@ -796,6 +796,7 @@ new path is already set.`,
 		return nil
 	}
 	configCmd.AddCommand(menuCmd)
+	configCmd.AddCommand(presetCommand())
 
 	return configCmd
 }

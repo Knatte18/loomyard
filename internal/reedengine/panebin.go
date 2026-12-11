@@ -12,6 +12,7 @@
 package reedengine
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -20,9 +21,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // paneBinPrelude returns the pure, injectable pane-binary composition for exe on sh's dialect.
@@ -334,28 +337,63 @@ func composeButtonReentryLine(sh shell.Shell, exe string, req ButtonRequest, dir
 	return sh.Chain(sh.DiscardOutput(sh.ChangeDir(dir)), sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess())
 }
 
-// The two segments, joined under the state dir, name the directory that holds reed's per-strand launch scripts.
-const (
-	launchScriptReedSegment   = "reed"
-	launchScriptLaunchSegment = "launch"
-)
-
-// launchScriptDir returns the directory under stateDir that holds per-strand launch scripts.
-func launchScriptDir(stateDir string) string {
-	return filepath.Join(stateDir, launchScriptReedSegment, launchScriptLaunchSegment)
+// launchScriptDir returns the directory that holds this engine's per-strand launch scripts.
+// It fails when the state directory or the anchor's hash cannot be resolved.
+func (e *Engine) launchScriptDir() (string, error) {
+	return LaunchScriptDir(e.geom.AnchorPath)
 }
 
-// launchScriptPath returns the launch script path for strandGUID on sh's dialect.
-func launchScriptPath(sh shell.Shell, stateDir, strandGUID string) string {
-	return filepath.Join(launchScriptDir(stateDir), strandGUID+sh.ScriptExt())
+// LaunchScriptDir returns the launch script directory of the anchor at anchorPath.
+// It sits under the per-user lym state directory, in a directory of its own per anchor, named by the anchor's hash.
+// The pane shell sources a script outside any confinement, and a confined session can write its own worktree,
+// so the directory lies outside every worktree and hub.
+func LaunchScriptDir(anchorPath string) (string, error) {
+	userStateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve the launch script directory: %w", err)
+	}
+	anchorHash, err := standalonestate.Hash8(anchorPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve the launch script directory of %s: %w", anchorPath, err)
+	}
+	return filepath.Join(userStateDir, lymdirs.ReedLaunchDirName, anchorHash), nil
 }
 
-// stageLaunchScript writes composedLine plus a trailing newline to the strand's launch script.
+// RemoveLaunchScriptDir deletes every launch script of the anchor at anchorPath, which may no longer exist.
+// An anchor with no scripts is no error.
+// A gone anchor is found only when anchorPath is spelled with its symlinks already resolved.
+func RemoveLaunchScriptDir(anchorPath string) error {
+	launchDir, err := LaunchScriptDir(anchorPath)
+	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(launchDir); err != nil {
+		return fmt.Errorf("delete the launch script directory %s: %w", launchDir, err)
+	}
+	return nil
+}
+
+// launchScriptPath returns the path of strandGUID's launch script under launchDir, on sh's dialect.
+func launchScriptPath(sh shell.Shell, launchDir, strandGUID string) string {
+	return filepath.Join(launchDir, strandGUID+sh.ScriptExt())
+}
+
+// isPlainFileName reports whether name is one path element, so that joining it onto a directory stays inside it.
+// A strand GUID is read back from a record a session can edit, so it is checked before it names a file.
+func isPlainFileName(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`)
+}
+
+// stageLaunchScript writes composedLine plus a trailing newline to the strand's launch script under launchDir.
 // It returns sh's source statement for that script, the send-keys payload.
-// On any write error it logs a named logger.Warn and returns composedLine unchanged,
-// so a launch can still type the line without the script.
-func stageLaunchScript(sh shell.Shell, stateDir, strandGUID, composedLine string) string {
-	path := launchScriptPath(sh, stateDir, strandGUID)
+// A strandGUID that is no plain file name writes nothing, and a write can fail.
+// Either logs a named logger.Warn and returns composedLine unchanged, so a launch can still type the line.
+func stageLaunchScript(sh shell.Shell, launchDir, strandGUID, composedLine string) string {
+	if !isPlainFileName(strandGUID) {
+		logger.Warn("reed: strand GUID is no plain file name, sending the full launch line", "strand", strandGUID)
+		return composedLine
+	}
+	path := launchScriptPath(sh, launchDir, strandGUID)
 	if err := writeLaunchScript(path, composedLine+"\n"); err != nil {
 		logger.Warn("reed: could not write launch script, sending the full launch line", "strand", strandGUID, "path", path, "err", err)
 		return composedLine
@@ -365,11 +403,21 @@ func stageLaunchScript(sh shell.Shell, stateDir, strandGUID, composedLine string
 
 // removeLaunchScripts deletes the launch script of every GUID in guids.
 // Deletion is best-effort: a missing file is silent,
-// and any other error is logged with logger.Warn and never returned,
+// and an unresolvable directory or any other error is logged with logger.Warn and never returned,
 // so a cosmetic file never fails the removal that triggered it.
-func removeLaunchScripts(sh shell.Shell, stateDir string, guids []string) {
+func (e *Engine) removeLaunchScripts(guids []string) {
+	launchDir, err := e.launchScriptDir()
+	if err != nil {
+		logger.Warn("reed: could not delete launch scripts", "strands", guids, "err", err)
+		return
+	}
+	sh := shell.ForGOOS()
 	for _, guid := range guids {
-		path := launchScriptPath(sh, stateDir, guid)
+		if !isPlainFileName(guid) {
+			logger.Warn("reed: strand GUID is no plain file name, deleting no launch script for it", "strand", guid)
+			continue
+		}
+		path := launchScriptPath(sh, launchDir, guid)
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			logger.Warn("reed: could not delete launch script", "strand", guid, "path", path, "err", err)
 		}

@@ -970,8 +970,8 @@ func (e *Engine) Down() (DownResult, error) {
 
 		// With reed.json gone nothing can relaunch a strand, so no launch script has a strand left to belong to.
 		// Best-effort: Down stays idempotent.
-		if err := os.RemoveAll(launchScriptDir(e.stateDir())); err != nil {
-			logger.Warn("reed: could not delete launch script directory", "path", launchScriptDir(e.stateDir()), "err", err)
+		if err := RemoveLaunchScriptDir(e.geom.AnchorPath); err != nil {
+			logger.Warn("reed: could not delete launch script directory", "err", err)
 		}
 
 		result.Session = e.SessionName()

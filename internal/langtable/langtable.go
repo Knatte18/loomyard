@@ -267,6 +267,8 @@ type Row struct {
 	// Farm is the farm block the language's farm runs use: the row's own, or that of the row it names.
 	// It is nil for a language no farm runs.
 	Farm *Farm
+	// Preset is the hub config a new hub of the language starts from; nil for a language with none.
+	Preset Preset
 }
 
 // Session are the facts about the agent sessions of a hub of one language.
@@ -602,6 +604,8 @@ type rowFile struct {
 	Farm *farmFile `yaml:"farm"`
 	// FarmFrom names the row whose farm block the row's runs use.
 	FarmFrom string `yaml:"farm_from"`
+	// Preset is the row's preset, absent for a language with none.
+	Preset yaml.Node `yaml:"preset"`
 }
 
 // sessionFile is a row's session facts as they are spelled, each setting a NAME=value entry.
@@ -655,6 +659,7 @@ var extensionPattern = regexp.MustCompile(`^\.[a-z0-9]+$`)
 // A block must name a program, a version pattern that compiles and a relative program path.
 // Its run settings must be of the form NAME=value, with no placeholder but {home}, {temp}, {root} and {toolchain}.
 // A row's session settings must be of the form NAME=value too, each name once.
+// A row's preset must map module names to dotted keys and their values, each name once.
 func Parse(data []byte) (Table, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
@@ -747,6 +752,10 @@ func parseRow(spelled rowFile) (Row, error) {
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
+	preset, err := parsePreset(spelled.Preset)
+	if err != nil {
+		return Row{}, refusal("%w", err)
+	}
 	row := Row{
 		Name:  spelled.Name,
 		Files: spelled.Files,
@@ -757,6 +766,7 @@ func parseRow(spelled rowFile) (Row, error) {
 		},
 		Plan:    plan,
 		Session: session,
+		Preset:  preset,
 	}
 	if spelled.Farm == nil {
 		return row, nil

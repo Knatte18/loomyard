@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/shell"
 )
 
 // moveStrandTo returns strands with the strand guid moved to index idx, the others keeping their relative order.
@@ -107,7 +106,7 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		// When the post-add save failed and the tail failed too, no save carrying the new strand ever succeeded,
 		// so its script is deleted.
 		if postAddSaveFailed && applyErr != nil {
-			removeLaunchScripts(shell.ForGOOS(), e.stateDir(), []string{strand.GUID})
+			e.removeLaunchScripts([]string{strand.GUID})
 		}
 		if addErr != nil {
 			return addErr

@@ -2,6 +2,7 @@
 
 // Package standalonestate derives a per-target-directory hash8 and a per-OS state directory.
 // It imports only the standard library, so every standalone CLI package can import it with no cycle risk.
+// Hash8 answers a directory's identity alone, for a per-directory record that needs no state directory.
 //
 // Derive requires target to be absolute.
 // Resolving a relative target against the process working directory belongs at the CLI argument-parsing boundary;
@@ -26,7 +27,7 @@
 // its stdlib-only allowlist omits internal/lymcwd.
 // See PATTERN-cwd-resolution.
 //
-// Derive normalizes the target before hashing: symlinks resolved, the result cleaned, lower-cased on Windows.
+// Hash8 normalizes the target before hashing: symlinks resolved, the result cleaned, lower-cased on Windows.
 // Two spellings of the same directory therefore hash identically.
 // The case fold is Windows-only to match internal/lymcwd's samePath rule, which every other path comparison in lym uses.
 // Another case-insensitive filesystem, such as the default macOS APFS, behaves differently:

@@ -1,5 +1,6 @@
 // standalonestate.go derives the hash8 identifier and per-OS state directory of a standalone CLI session.
 // The two values name the session's socket, tmux session, and state files.
+// It also derives a directory's hash8 identity on its own.
 
 package standalonestate
 
@@ -89,26 +90,39 @@ func Normalize(target string) string {
 	return filepath.Clean(resolved)
 }
 
-// derive takes every environment-shaped input as a plain parameter,
-// so a test can drive both platform branches without depending on runtime.GOOS.
-// An empty string means unset: derive cannot tell unset from set-to-empty, and neither yields a usable directory.
-// The returned stateDir is always absolute, or the call fails.
-func derive(goos, localAppData, xdgStateHome, home, target string) (stateDir string, hash8 string, err error) {
-	if !filepath.IsAbs(target) {
-		return "", "", fmt.Errorf("%w: %q", errRelativeTarget, target)
-	}
+// Hash8 returns the eight-hex-digit identity of target, for a record kept per directory that needs no state directory.
+// Two spellings of one directory give one identity.
+// target must already be absolute.
+func Hash8(target string) (string, error) {
+	return hash8For(runtime.GOOS, target)
+}
 
-	resolved := Normalize(target)
+// hash8For takes the platform as a parameter, so a test can drive both case rules.
+func hash8For(goos, target string) (string, error) {
+	if !filepath.IsAbs(target) {
+		return "", fmt.Errorf("%w: %q", errRelativeTarget, target)
+	}
 
 	// Fold case on Windows only, as path comparison does there.
 	// Hashing has no comparison step, so the fold applies to the string that is hashed.
-	hashInput := resolved
+	hashInput := Normalize(target)
 	if goos == "windows" {
 		hashInput = strings.ToLower(hashInput)
 	}
 
 	sum := sha256.Sum256([]byte(hashInput))
-	hash8 = hex.EncodeToString(sum[:])[:8]
+	return hex.EncodeToString(sum[:])[:8], nil
+}
+
+// derive takes every environment-shaped input as a plain parameter,
+// so a test can drive both platform branches without depending on runtime.GOOS.
+// An empty string means unset: derive cannot tell unset from set-to-empty, and neither yields a usable directory.
+// The returned stateDir is always absolute, or the call fails.
+func derive(goos, localAppData, xdgStateHome, home, target string) (stateDir string, hash8 string, err error) {
+	hash8, err = hash8For(goos, target)
+	if err != nil {
+		return "", "", err
+	}
 
 	stateDir, err = stateDirFor(goos, localAppData, xdgStateHome, home, hash8)
 	if err != nil {

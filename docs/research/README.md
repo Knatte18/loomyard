@@ -55,6 +55,15 @@ and leaves the rest of the report as it was.
 - [bolt-readme-settings-study](bolt-readme-settings-study.md) — which hub and beam settings the Bolt README should show, where each is read from, and what showing them costs.
   Outcome: the Bolt README got the `## Settings` section, and a `lym config` write that may change a shown value re-renders the board (`62f846495`, `board-readme-views`).
 
+## bug-hunt — code read for faults no test caught
+
+- [bug-hunt-fabric](bug-hunt-fabric.md) — faults read in the fabric, board, push and hub reconcile packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
+  Outcome: open; nothing has yet acted on the study.
+- [bug-hunt-gate](bug-hunt-gate.md) — faults read in the gate, gate slot, cold fixer, farm and drift packages, with the eleven filed as bug notes, those left unfiled and the places found sound.
+  Outcome: open; nothing has yet acted on the study.
+- [bug-hunt-sessions](bug-hunt-sessions.md) — faults read in the session, mail, orch, autonomy, dobby and beam packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
+  Outcome: open; nothing has yet acted on the study.
+
 ## burler — review rounds, lenses and fixers
 
 - [arras-code-perch-yield](arras-code-perch-yield.md) — what the Code-Review perch found on 35 plan-reviewed arras runs and 40 darn runs of the same weeks: defects against test, docs, convention and scope findings, by round and lens, its cost, and a cheaper perch per recipe.
@@ -275,7 +284,7 @@ and leaves the rest of the report as it was.
 ## languages — hubs of a language
 
 - [typescript-hub-trial](typescript-hub-trial.md) — a darn task on a new TypeScript hub: what its gate, test reach, landing and farm did, and one note per gap.
-  Outcome: the `node_modules` finding was acted on: a TypeScript hub's agent sessions export `npm_config_yes=false` and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on, since a new hub's clone now marks every config reinterpretation without applying it; the other findings wait on their own notes.
+  Outcome: the `node_modules` finding was acted on: a TypeScript hub's agent sessions export `npm_config_yes=false` and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on, since a new hub's clone now marks every config reinterpretation without applying it; the `hub-language-setup-by-hand` finding was acted on, since `lym config preset typescript` writes the guide's scoper, build step, tier, inert paths, refused raw runs and lens set into the hub's config; the other findings wait on their own notes.
 
 ## loom — planning and agent instructions
 
@@ -388,6 +397,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on it.
 - [retro-20261116-115411](retro/retro-20261116-115411/report.md) — ten runs landed up to 2026-11-16T11:54:11Z, audited from their transcripts, with four proposals to the agent environment, most severe first.
   Outcome: all four proposals were acted on: the reviewer's diff is staged in pieces (`0acf880f6`), refusals say nothing ran (`a3b16a709`), and a rubric line was added and the clause deleted (`7ecfcaeb3`).
+- [bug-hunt-runs](bug-hunt-runs.md) — a read-only hunt for faults that break a run or lose data in the run engine's packages, the most harmful filed as bug notes and the rest listed with why they were left.
+  Outcome: open; nothing has yet acted on the study.
 
 ## rewrite — clean-room rewrites
 
@@ -541,6 +552,8 @@ and leaves the rest of the report as it was.
 - [cache-ttl-2026-12-10](tokens/cache-ttl-2026-12-10/report.md) — which sessions and forks asked for a one-hour or switched prompt-cache lifetime in one week, what each cost, and the change that removes it: the user settings hold the orch at five minutes, where one hour would save money.
   Outcome: each launch's settings file sets the role's lifetime for the main conversation and subagents in its env block, over the user settings, so the orch and webster run on one hour and every other role stays on five minutes (`role-cache-ttl-at-launch`).
 - [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — Code-Review cost per run and role after the fork cache fix, the setup cut and the one-round cap, from a thin two-run sample against the week before; the bouncer's setup and a single bouncer session; a fixer session's context, findings and forks, with two ways to split it; and the next cuts ranked.
+  Outcome: open; nothing has yet acted on the study.
+- [review-spend-after-cuts](review-spend-after-cuts.md) — Code-Review cost per run and role over 35 runs after the same three cuts, per hub, against the week before: reviewer sessions per run, fork starts that miss the cache and the bouncer's setup share.
   Outcome: open; nothing has yet acted on the study.
 
 ### model-downgrade — cheaper models per role

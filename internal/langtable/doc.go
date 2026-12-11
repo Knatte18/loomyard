@@ -5,6 +5,7 @@
 // A plan names a row by the row's name or by its glyph alphabet's name.
 // A row may also own a farm block, or name the row whose block its farm runs use;
 // the rows that own one are the farm languages.
+// A row may hold a preset: the config keys and values a new hub of the language starts from, module by module.
 // The package declares each concern's closed set of kinds.
 // Among them are the counter kinds a gate tier names, whatever row the hub names.
 // Beside each it declares the results format the kind's tier sets and the facts tier validation and farm placement read.

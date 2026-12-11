@@ -73,6 +73,11 @@ A fact every hub on the machine shares lives once, outside every hub, so no hub 
   every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
 - The host wait directory `lymdirs.HostWaitDirName` holds one wait record per remote host.
   A network failure against the host starts its wait, which every hub's git network calls to that host wait out.
+- The reed launch directory `lymdirs.ReedLaunchDirName` holds the launch scripts of each anchor, one directory per anchor hash.
+  They are a worktree's state, placed there because a pane shell sources them outside any confinement,
+  and a confined session can write its worktree's `.lym`.
+  A launch script is no record: it is a plain-text script replaced atomically by rename.
+  It takes no lock, since one locked engine writes each anchor's directory.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
   Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
 - Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.

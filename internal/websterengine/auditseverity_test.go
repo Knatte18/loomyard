@@ -21,12 +21,21 @@ func readsOnlyCat(cmd string) bool { return strings.HasPrefix(cmd, "cat ") }
 func TestClassifyViolation(t *testing.T) {
 	tiergate.Require(t, 1)
 	root := gitwrapNewScratchRepo(t)
-	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored.log\n_lym/\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored.log\n_lym/\n.lym/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gitkit.CommitFile(t, root, "tracked.txt", "x", "add tracked")
 	gitkit.Git(t, root, "add", ".gitignore")
 	gitkit.Git(t, root, "commit", "-m", "ignore")
+	// The .lym files exist, since git reports no ignored status for a path that is absent.
+	for _, path := range []string{filepath.Join(root, ".lym", "reed", "reed.json"), filepath.Join(root, ".lym", "shed", "run.lock")} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	geom := Geometry{
 		AnchorRoot:   root,
@@ -113,7 +122,7 @@ func TestClassifyViolation(t *testing.T) {
 		{"outside worktree", AuditViolation{Class: ClassParentWrite, Path: filepath.Join(outside, "f.txt")}, geom, AuditSeverityPolicy},
 		{"pause flag", AuditViolation{Class: ClassParentWrite, Path: filepath.Join(geom.ScratchDir, "pause")}, geom, AuditSeverityCorrectness},
 		{"lock file", AuditViolation{Class: ClassParentWrite, Path: filepath.Join(geom.ScratchDir, "mutate.lock")}, geom, AuditSeverityCorrectness},
-		{"reed launch script", AuditViolation{Class: ClassParentWrite, Path: filepath.Join(root, ".lym", "reed", "launch", "guid.sh")}, geom, AuditSeverityCorrectness},
+		{"module scratch file", AuditViolation{Class: ClassParentWrite, Path: filepath.Join(root, ".lym", "reed", "reed.json")}, geom, AuditSeverityCorrectness},
 		{"other module lock", AuditViolation{Class: ClassParentWrite, Path: filepath.Join(root, ".lym", "shed", "run.lock")}, geom, AuditSeverityCorrectness},
 		{"ignored build artifact outside state dirs", AuditViolation{Class: ClassParentWrite, Path: filepath.Join(root, "ignored.log")}, geom, AuditSeverityPolicy},
 		{"other worktree tracked file", AuditViolation{Class: ClassParentWrite, Path: filepath.Join(second, "tracked.txt")}, geom, AuditSeverityCorrectness},

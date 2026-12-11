@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/shell"
 )
 
 // ErrUnknownStrand is the sentinel wrapped by a refusal for a guid that names no strand.
@@ -425,7 +424,7 @@ func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 	if needsLaunchOnAdd(spec.Display) {
 		if err := e.launchStrandLocked(st, strand, strand.Cmd); err != nil {
 			// The record is never persisted, so a script the launch already wrote has no owner.
-			removeLaunchScripts(shell.ForGOOS(), e.stateDir(), []string{guid})
+			e.removeLaunchScripts([]string{guid})
 			return Strand{}, fmt.Errorf("launch strand: %w", err)
 		}
 	}
@@ -499,7 +498,7 @@ func (e *Engine) removeStrandLocked(st *ReedState, guid string, recursive bool) 
 	}
 	st.Strands = remaining
 	pruneWindowGroups(st)
-	removeLaunchScripts(shell.ForGOOS(), e.stateDir(), toRemove)
+	e.removeLaunchScripts(toRemove)
 
 	return removed, paneIDs, nil
 }
@@ -661,7 +660,7 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 		// so the next reconcile repairs the layout.
 		// The launched pane thereby never becomes an untracked orphan that the next select-layout would silently reap.
 		if err := SaveState(e.stateDir(), st); err != nil {
-			removeLaunchScripts(shell.ForGOOS(), e.stateDir(), []string{strand.GUID})
+			e.removeLaunchScripts([]string{strand.GUID})
 			return fmt.Errorf("persist strand: %w", err)
 		}
 

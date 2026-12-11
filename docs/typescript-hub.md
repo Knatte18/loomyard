@@ -4,9 +4,20 @@ This guide sets a hub up so a card, batch or diff gate tests only the vitest fil
 red-first judges a `bug` run on the base's code, and the farm can take the tier runs.
 lym's side of a TypeScript hub is the language table's `typescript` row in `internal/langtable/languages.yaml`.
 The hub's side is its `gate.yaml`, `language.yaml`, `lenses.yaml` and `shuttle.yaml`.
-The operator sets them from the prime, and lym writes none of them.
+The operator sets them from the prime, and lym writes them only when asked, through the preset below.
 lym supports one setup: an npm project locked by a `package-lock.json` at the worktree root and tested by vitest.
 Another package manager, or another test runner, is outside this setup.
+
+## The preset
+
+`lym config preset typescript`, run from the hub's prime, writes this guide's setup into the hub's config:
+`gate.scoper`, the build step, the `tier0` tier, `gate.gates.webster` at scope `diff`, `gate.inert_paths`,
+`gate.refuse_raw` and `lenses.lens_set`.
+The other gate keys keep the template's tiers and scopes.
+Those are the ones [below](#inert-paths-and-gate-keys) recommends.
+Each key the preset names replaces the value the hub file held, and each module's write is committed as a `--set` is.
+The tier's `gate.tiers.tier0.all_targets` is `src tests`; set it to the directories that hold the project's tests.
+The preset sets no farm key, since a hub sends tier runs to a farm only once [the farm](#the-farm) is paired.
 
 ## The typescript scoper
 

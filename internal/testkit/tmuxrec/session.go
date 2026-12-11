@@ -113,6 +113,12 @@ func newSession(t testing.TB, socket string, startupTimeoutS int, outside func(b
 	if err := os.MkdirAll(worktree, 0o755); err != nil {
 		t.Fatalf("tmuxrec: create the worktree: %v", err)
 	}
+	// Reed's launch scripts sit in a per-user directory named by the worktree's hash, which differs between runs.
+	launchDir, err := reedengine.LaunchScriptDir(worktree)
+	if err != nil {
+		t.Fatalf("tmuxrec: resolve the launch script directory: %v", err)
+	}
+	bindings["{launch}"] = launchDir
 	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: hub}, "reed")
 	if err != nil {
 		t.Fatalf("tmuxrec: load the reed config template: %v", err)

@@ -126,6 +126,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 				want := []string{
 					pluginTree,
 					"/opt/lym/bin",
+					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym", lymdirs.ReedLaunchDirName),
 					filepath.Join(bolt, "_lym", "config"),
 					filepath.Join(bolt, ".lym", "config"),
 					filepath.Join(bolt, ".lym", "gate", "prebuilt"),

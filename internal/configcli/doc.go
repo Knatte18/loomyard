@@ -116,4 +116,18 @@
 // A write that fails part-way is undone, and one left uncommitted or unpushed is reported as an error.
 // A reconcile never reads or writes a machine file.
 // Any other `--layer` value is refused, and so is a reconcile whose worktree is the Bolt checkout itself.
+//
+// # Presets
+//
+// `lym config preset <language>` writes the preset of the language table's row of that name into the hub's default layer.
+// The preset is the hub config a new hub of the language starts from, such as the scoper, the shared build and a tier.
+// Each module of the preset is one write to its hub file, in the preset's order.
+// The write is checked by the module's loader and committed as a `--set` at that layer is.
+// A key's value replaces the one the hub file held, and a module the preset does not name is left as it was.
+// It takes the default-layer write guard, and a worktree of no hub is refused.
+// A language whose row holds no preset is refused, naming the languages whose rows hold one.
+// The verb stops at the first module whose write fails or stays uncommitted, naming the modules already written;
+// running it again writes every key anew.
+// A push that fails and is recorded as a failed push does not stop the verb, since the module's commit has landed;
+// the answer's notice carries each such error.
 package configcli

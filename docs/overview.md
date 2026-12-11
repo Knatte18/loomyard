@@ -293,6 +293,7 @@ Records paths are computed on demand from geometry and do not require a registry
 - **`lym config` command**: implemented.
   Bare `lym config` lists modules and verbs.
   `lym config menu` is the interactive picker, `lym config <module>` edits, and `lym config reconcile` reconciles.
+  `lym config preset <language>` writes the hub config a new hub of a language starts from.
 
 ```
 github.com/Knatte18/loomyard/
@@ -571,6 +572,8 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented.
 - **config** — bare `lym config` lists modules and verbs.
   `lym config menu` picks a module to edit interactively, and `lym config <module>` edits that module's config.
+  `lym config preset <language>`, run from the prime, writes the language row's preset into the hub's default layer.
+  The preset is the hub config a new hub of the language starts from, such as its scoper, build step, tier and lens set.
   `lym config reconcile` reconciles all module config files against their live templates.
   It is a dry run by default, and `--apply` writes atomically.
   Seed-only modules, such as `models`, are the exception:
