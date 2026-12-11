@@ -11,6 +11,19 @@
 // `--target-dir` is standalone-only; hub mode refuses it, since the worktree is the target.
 // In standalone mode run boots its own private reed session, since `lym reed up` is a hub verb.
 //
+// # Tents
+//
+// Hub wiring takes its reed, runner and engine set from `shuttleengines.Access`.
+// The hub's strand broker is the dial.
+// Inside a tent, run does not drive Master in the process.
+// It asks the broker for the `webster` kind for its own worktree.
+// It prints the answer's `outcome`, `stuck_reason`, `batches_done` and `summary_title`.
+// It prints neither the fabric commit flag nor warnings.
+// A join past its keep-warm cap prints the run id and exits 1, and calling run again joins the same run.
+// Run refuses `--fresh` inside a tent, since the kind carries no option.
+// Standalone mode refuses inside a tent, since a directory outside any hub has no broker.
+// Inside a tent the verify fixer is registered under no owner, since the broker registers the host runner itself.
+//
 // # Validate
 //
 // validate is not read-only.

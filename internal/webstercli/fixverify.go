@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
@@ -30,8 +31,13 @@ func (c *websterCLI) fixVerifyDeps() (websterengine.FixVerifyDeps, error) {
 	if err != nil {
 		return websterengine.FixVerifyDeps{}, err
 	}
+	owner := c.pairSlug()
+	if tenting.Inside() {
+		// The broker registers the host runner itself, and its listing carries no pane pid to register.
+		owner = ""
+	}
 	return websterengine.FixVerifyDeps{
-		Starter:        c.starter,
+		Starter:       c.starter,
 		Roles:          c.roles,
 		Config:         c.cfg,
 		Engines:        c.engines,
@@ -42,7 +48,7 @@ func (c *websterCLI) fixVerifyDeps() (websterengine.FixVerifyDeps, error) {
 		FrictionDir:    c.frictionDir,
 		LanguageSkills: c.languageSkills,
 		Gate:           gate,
-		Register:       gatefixer.Registrar(c.reed, c.runProcDir, c.pairSlug(), gatefixer.RoleVerifyFixer),
+		Register:       gatefixer.Registrar(c.reed, c.runProcDir, owner, gatefixer.RoleVerifyFixer),
 	}, nil
 }
 

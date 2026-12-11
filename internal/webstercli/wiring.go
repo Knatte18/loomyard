@@ -35,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/standalonegeom"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/websterengine"
@@ -193,12 +194,18 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 	if err != nil {
 		return err
 	}
-	reedEngine := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
-	engines, err := shuttleengines.NewForWorktree(shuttleCfg, fabricengine.ConfigDirs(loc), hubgeom.EngineWorktree(loc))
+	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
+		ReedConfig:    reedCfg,
+		ReedGeometry:  reedGeom,
+		ShuttleConfig: shuttleCfg,
+		Dirs:          fabricengine.ConfigDirs(loc),
+		Worktree:      hubgeom.EngineWorktree(loc),
+		Broker:        creelcli.BrokerDial(loc),
+	})
 	if err != nil {
 		return err
 	}
-	runner := shuttleengine.NewRunner(reedEngine, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
+	runner, engines := access.Runner, access.Engines
 	pauseGeom, err := hubgeom.PauseGeometry(loc)
 	if err != nil {
 		return err
@@ -211,17 +218,18 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 	})
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(loc, websterProgram))
 
-	c.setRunner(runner, engines, reedEngine)
+	c.setRunner(runner, engines, access.Reed)
 	c.shuttleCfg = shuttleCfg
 	c.cfg = websterCfg
 	c.roles = roles
 	c.instructionFiles = websterengine.MasterInstructionFiles(engines, roles[websterengine.RoleMaster])
 	c.pause = pauseGeom
 	c.strandName = os.Getenv(agentname.StrandNameEnv)
-	c.masterStrand = masterStrandLookup(c.strandName, reedEngine.ResolveStrandGUID)
+	c.masterStrand = masterStrandLookup(c.strandName, access.Reed.ResolveStrandGUID)
 	c.syncOptions = fabricengine.EnvSyncOptions()
 	geom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
 	c.geom = geom
+	c.worktreeName = loc.WorktreeName
 	c.anchorRel = loc.AnchorRel
 	c.runID = shedrun.ResolveRunID(loc, shedrun.SelfRunID)
 	// The matcher is built eagerly because NewRefScanner only compiles a regexp and cannot fail.
@@ -277,6 +285,9 @@ func gateTiersValue(read func() (gateslot.Config, error)) (string, error) {
 // The standalone prologue resolves them again, which is idempotent on an absolute value.
 // That repeat is deliberate, not an oversight to hoist out.
 func (c *websterCLI) wireStandalone(cwd, stencilsDir, planDir, targetDirFlag string) error {
+	if tenting.Inside() {
+		return shuttleengine.NoBrokerRequest("webster's standalone mode runs over a directory that belongs to no hub, so no broker serves it")
+	}
 	// c.frictionDir is left at its zero value: a standalone webster run is not a tapestry run and has no
 	// friction directory.
 	res, err := wireModule.ResolveStandalone(cliwire.StandaloneRequest{

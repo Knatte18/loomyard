@@ -98,6 +98,8 @@ type websterCLI struct {
 	anchorRel string
 	// runID is the worktree's own run, whose transition a reset's records commit marks; it is empty in standalone.
 	runID string
+	// worktreeName is the hub worktree's name, which a tented run names to the broker as its target; empty in standalone.
+	worktreeName string
 
 	// geom is the websterengine.Geometry that every verb's Deps construction reads.
 	// It is hubgeom.WebsterGeometry(loc) in hub mode and standalonegeom.WebsterGeometry(target, stateDir) in standalone.

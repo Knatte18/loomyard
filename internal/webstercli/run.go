@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/preflight"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
@@ -133,6 +134,10 @@ Example:
 			if c.planDirOverridden {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("webster: run cannot spawn Master over a --plan-dir override: Master's own in-pane verbs are flagless and resolve the default plan directory; place the plan at %s and re-run without --plan-dir", c.planDirDefault)))
 				return nil
+			}
+
+			if tenting.Inside() && c.runner != nil && c.runner.Brokered() {
+				return c.runTented(cmd, fresh)
 			}
 
 			// Standalone mode boots its own reed session here, idempotently.
