@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	flock "github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -106,6 +107,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It marks what that strand writes when its listing holds outsider text.
 // It refuses a triage strand's net change its record does not allow.
 // The strand its record names may then make the one task of its create write.
+// It refuses a write whose entries the board cannot render, so nothing is saved for it.
 // It saves board.json and runs afterSave when non-nil.
 // It then moves or removes the decision record files of the entries the write renamed or removed,
 // and it renders the outputs.
@@ -234,6 +236,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkParkedReleases(loaded, store.Tasks()); err != nil {
 		return nil, err
 	}
+	if err := checkRenders(store.Tasks(), store.primeOwner, store.holds, b.out, now); err != nil {
+		return nil, err
+	}
 
 	// Save before the derived .md view (JSON is authoritative).
 	if err := store.Save(); err != nil {
@@ -273,6 +278,22 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	}
 
 	return result, recordErr
+}
+
+// checkRenders refuses entries the board cannot render into files in its directory:
+// a render that fails, or one that names a file outside the board directory.
+// A write that saved such entries would fail at its render after the save, and so would every later write.
+func checkRenders(tasks []Task, primeOwner string, holds []Hold, out Outputs, now time.Time) error {
+	files, err := Render(tasks, primeOwner, holds, out, now)
+	if err != nil {
+		return fmt.Errorf("render: %w: nothing was saved", err)
+	}
+	for relPath := range files {
+		if err := fsx.PathGuard(relPath); err != nil {
+			return fmt.Errorf("render: write %s: %w: nothing was saved; rename or remove the entry whose slug names that file", relPath, err)
+		}
+	}
+	return nil
 }
 
 // UpsertTask creates or updates the task identified by fields["slug"] under the write lock;

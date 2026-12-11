@@ -139,9 +139,13 @@ func (b *Board) DecisionRecord(selector any) ([]byte, bool, error) {
 // Only a rename's failure is returned, as a *DecisionRecordError.
 // Each slug of loaded that after lacks loses its record file;
 // a failed removal is logged and returns no error, since an orphaned file is unread while its slug carries no flag.
+// A slug whose record name is no plain file name is logged and left; a board stored before slugs were checked holds one.
+// Its record path would name a file outside the board directory, which is never moved or removed.
 func followDecisionRecords(boardPath string, loaded, after []Task, renamedFrom, renamedTo string) error {
 	var renameErr error
-	if renamedFrom != "" {
+	if renamedFrom != "" && !plainDecisionFile(renamedFrom) {
+		logger.Warn("boardengine: a renamed entry's old slug names no plain file, so its decision record is left in place", "slug", renamedFrom)
+	} else if renamedFrom != "" {
 		oldPath := filepath.Join(boardPath, DecisionFileName(renamedFrom))
 		newPath := filepath.Join(boardPath, DecisionFileName(renamedTo))
 		err := os.Rename(oldPath, newPath)
@@ -163,6 +167,10 @@ func followDecisionRecords(boardPath string, loaded, after []Task, renamedFrom, 
 		if kept[task.Slug] {
 			continue
 		}
+		if !plainDecisionFile(task.Slug) {
+			logger.Warn("boardengine: a removed entry's slug names no plain file, so no decision record is removed for it", "slug", task.Slug)
+			continue
+		}
 		path := filepath.Join(boardPath, DecisionFileName(task.Slug))
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			logger.Warn("boardengine: a removed entry's decision record could not be removed", "slug", task.Slug, "path", path, "error", err)
@@ -172,6 +180,12 @@ func followDecisionRecords(boardPath string, loaded, after []Task, renamedFrom, 
 		return &DecisionRecordError{Err: renameErr}
 	}
 	return nil
+}
+
+// plainDecisionFile reports whether the decision record name of slug names a file directly in the board directory.
+func plainDecisionFile(slug string) bool {
+	name := DecisionFileName(slug)
+	return filepath.Base(name) == name
 }
 
 // checkDiscussedPayload judges the discussed key of an upsert payload against the stored entry fields["slug"] names.

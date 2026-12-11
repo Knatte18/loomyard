@@ -30,6 +30,11 @@ const (
 	DefaultIdleBound = 30 * time.Minute
 	// DefaultPollBound is how long a long poll waits for a change before it answers "unchanged".
 	DefaultPollBound = 25 * time.Second
+	// DefaultReadBound is how long a connection may take to send a whole request, its body included.
+	// It stays above DefaultPollBound, since a request's read deadline still runs while its long poll waits.
+	DefaultReadBound = time.Minute
+	// DefaultShutdownBound is how long an exiting server waits for its requests in flight before it closes their connections.
+	DefaultShutdownBound = 30 * time.Second
 )
 
 // The watch loop's timer starts at watchBaseInterval and doubles to watchCeilingInterval while the board is unchanged.
@@ -85,6 +90,10 @@ type Options struct {
 	IdleBound time.Duration
 	// PollBound is how long a long poll waits for a change.
 	PollBound time.Duration
+	// ReadBound is how long a connection may take to send a whole request; it must exceed PollBound.
+	ReadBound time.Duration
+	// ShutdownBound is how long an exiting server waits for its requests in flight before it closes their connections.
+	ShutdownBound time.Duration
 	// Log receives the server's log lines; the first names the server's pid.
 	Log io.Writer
 	// Register records the server process once it holds the lock.
@@ -101,8 +110,10 @@ type Options struct {
 
 // Run serves the board until it is replaced, idle or ctx ends, and returns nil when it exits cleanly.
 // It returns ErrRunning, having written nothing, when another server holds the hub's lock.
-// On exit the server stops taking connections and releases the lock so a new server can start.
-// It returns only after the requests in flight finished.
+// On exit the server stops taking connections and waits for the requests in flight to finish.
+// Once ShutdownBound passes it closes the connections still open instead.
+// Only then does it release the lock so a new server can start, and return.
+// A handler still running at the bound, such as one waiting on the board's write lock, may outlive that release.
 func Run(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(opts.Paths.Dir, 0o755); err != nil {
 		return fmt.Errorf("create the board server state directory: %w", err)
@@ -157,7 +168,7 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	httpServer := &http.Server{Handler: server, ReadHeaderTimeout: readHeaderTimeout}
+	httpServer := &http.Server{Handler: server, ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: opts.ReadBound}
 	serveCtx, stopServing := context.WithCancel(ctx)
 	defer stopServing()
 	serveErrors := make(chan error, 1)
@@ -171,18 +182,24 @@ func Run(ctx context.Context, opts Options) error {
 
 	httpServer.SetKeepAlivesEnabled(false)
 	_ = listener.Close()
-	lockHeld = false
-	if err := serverLock.Release(); err != nil {
-		return err
-	}
 	server.beginDrain()
-	// Shutdown reports the listener this function already closed; what it waits for is the requests in flight.
-	_ = httpServer.Shutdown(context.Background())
-
-	if serveErr := <-serveErrors; !errors.Is(serveErr, net.ErrClosed) && !errors.Is(serveErr, http.ErrServerClosed) {
-		return fmt.Errorf("serve the board: %w", serveErr)
+	// The lock stays held while the requests in flight end, up to ShutdownBound,
+	// so no new server serves beside a write that ends within it.
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), opts.ShutdownBound)
+	// Shutdown also reports the listener this function already closed; what it waits for is the requests in flight.
+	shutdownErr := httpServer.Shutdown(shutdownCtx)
+	cancelShutdown()
+	if errors.Is(shutdownErr, context.DeadlineExceeded) {
+		fmt.Fprintf(opts.Log, "lym board serve closes the requests still in flight after %s\n", opts.ShutdownBound)
+		_ = httpServer.Close()
 	}
-	return nil
+
+	lockHeld = false
+	exitErr := serverLock.Release()
+	if serveErr := <-serveErrors; !errors.Is(serveErr, net.ErrClosed) && !errors.Is(serveErr, http.ErrServerClosed) {
+		exitErr = errors.Join(exitErr, fmt.Errorf("serve the board: %w", serveErr))
+	}
+	return exitErr
 }
 
 // currentRevision returns the board revision the server last answered or was told of.

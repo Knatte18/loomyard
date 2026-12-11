@@ -3,7 +3,10 @@
 //
 // It is the board's implementation of the registry fabricengine declares for a records replay.
 // A commit's entry-level changes are re-applied one by one onto the board at origin's tip.
-// Each goes through the board's own write checks, so a change only one side made never conflicts.
+// Each passes the kind, label and dependency checks and the run lock, and an add also passes the slug rule.
+// A removal and a change of a project's kind pass the project removal rule.
+// A removal that lands leaves no ahead_of or order naming the removed entry.
+// A change only one side made never conflicts.
 // The by-entry merge itself is internal/entrymerge's.
 
 package boardengine
@@ -310,8 +313,10 @@ type replayRun struct {
 	refusedAdds map[string]bool
 	// lostAdds holds the slugs of the added entries origin already held under a different entry, whose add was reported lost.
 	lostAdds map[string]bool
-	result   fabriclayout.ReplayResult
-	applied  bool
+	// removed holds the slugs of the entries the replay removed.
+	removed []string
+	result  fabriclayout.ReplayResult
+	applied bool
 	// The holds and machine registry of the merge base, the commit's parent and the commit.
 	baseHolds, parentHolds, commitHolds          []Hold
 	baseMachines, parentMachines, commitMachines Registry
@@ -440,10 +445,14 @@ func (r *replayRun) changeRegistry() {
 // so origin never holds a done marker without the entries it marks.
 // It loads the board config from the request's directory, and a store from origin's board.json there.
 // It applies each change against its parent on its own, on the board as earlier kept changes left it.
+// Removals and the changes that take a project to another kind apply after the other entry changes.
+// A refused one runs again for as long as another of them lands, so their order in the commit decides nothing.
 // The hub's prime_owner record replays like an entry field, reported lost under the entry name prime.
 // Where both sides changed the same field of an entry or the same design file since the merge base,
 // or the change touches an entry origin removed, origin's side is kept for that change and it is reported lost.
-// A change the board's own checks refuse, the run lock included, is reported refused.
+// A change the replay's checks refuse is reported refused.
+// They are the kind, label and dependency checks and the run lock;
+// an add also meets the slug rule, and a removal or a change of a project's kind the project rule.
 // So is a later change that depends on an entry a refused change added.
 // The rest of the commit still lands.
 // An added entry takes a handle free on origin's board,
@@ -530,19 +539,28 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 	// The hold check runs before any board.json change, so an adopt commit lands all or nothing.
 	if !run.refuseOverAnotherMachinesNewHold() {
 		inCommit := make(map[string]bool, len(commitTasks))
+		var departures []replayStep
 		for _, commit := range commitTasks {
 			inCommit[commit.Slug] = true
-			if before, existed := parent[commit.Slug]; existed {
-				run.changeEntry(before, commit)
-			} else {
+			before, existed := parent[commit.Slug]
+			switch {
+			case !existed:
 				run.addEntry(commit)
+			case before.Kind == KindProject && commit.Kind != KindProject:
+				departures = append(departures, replayStep{commit.Slug, func() (string, error) { return run.changeEntry(before, commit) }})
+			default:
+				if field, err := run.changeEntry(before, commit); err != nil {
+					run.refuse(commit.Slug, field, err)
+				}
 			}
 		}
 		for _, before := range parentTasks {
 			if !inCommit[before.Slug] {
-				run.removeEntry(before)
+				departures = append(departures, replayStep{before.Slug, func() (string, error) { return "", run.removeEntry(before) }})
 			}
 		}
+		run.settle(departures)
+		run.dropRemovedReferences()
 
 		run.changePrimeOwner(basePrime, parentPrime, commitPrime)
 		run.changeHolds()
@@ -658,6 +676,7 @@ func (r *replayRun) refusedDependency(entry Task) (string, bool) {
 }
 
 // addEntry appends commit's entry with a fresh id and no handle when origin holds no entry of its slug.
+// An entry whose slug ValidateEntrySlug refuses is reported refused.
 // Where origin holds one, each field commit's entry carries differently is reported lost.
 // The outsider mark is no loss, since it is sticky and the commit's entry sets it on origin's.
 func (r *replayRun) addEntry(commit Task) {
@@ -683,6 +702,11 @@ func (r *replayRun) addEntry(commit Task) {
 	if dep, refused := r.refusedDependency(incoming); refused {
 		r.refusedAdds[incoming.Slug] = true
 		r.refuse(incoming.Slug, "", fmt.Errorf("depends on %q, whose own change was refused", dep))
+		return
+	}
+	if err := ValidateEntrySlug(incoming.Slug); err != nil {
+		r.refusedAdds[incoming.Slug] = true
+		r.refuse(incoming.Slug, "", err)
 		return
 	}
 	if err := normalizeTask(&incoming); err != nil {
@@ -719,13 +743,49 @@ func (r *replayRun) changePrimeOwner(base, before, commit string) {
 	r.applied = true
 }
 
+// replayStep is one change of a commit that takes an entry, or a project's kind, off the board.
+// apply makes the change, or returns the refused fields and the reason, having changed no entry.
+type replayStep struct {
+	slug  string
+	apply func() (field string, err error)
+}
+
+// settle applies each step that passes its checks, and runs the refused ones again for as long as one more passes.
+// A project that leaves with its members is thereby judged by the board the commit leaves, whatever its entry order.
+// A step still refused then is reported refused.
+func (r *replayRun) settle(steps []replayStep) {
+	for len(steps) > 0 {
+		var waiting []replayStep
+		var refused, lost []fabriclayout.ReplayFinding
+		for _, step := range steps {
+			mark := len(r.result.Lost)
+			field, err := step.apply()
+			if err == nil {
+				continue
+			}
+			waiting = append(waiting, step)
+			refused = append(refused, fabriclayout.ReplayFinding{Entry: step.slug, Field: field, Reason: err.Error()})
+			// A refused step may run again, so its losses are held back until its last run.
+			lost = append(lost, r.result.Lost[mark:]...)
+			r.result.Lost = r.result.Lost[:mark]
+		}
+		if len(waiting) == len(steps) {
+			r.result.Refused = append(r.result.Refused, refused...)
+			r.result.Lost = append(r.result.Lost, lost...)
+			return
+		}
+		steps = waiting
+	}
+}
+
 // changeEntry applies the fields commit changed against before onto origin's entry as one change.
 // A field origin already holds is skipped.
 // A field origin changed since the merge base to a third value keeps origin's value and is reported lost.
 // When origin no longer holds the entry, the change is reported lost.
-func (r *replayRun) changeEntry(before, commit Task) {
+// A change a check refuses changes nothing and returns the changed fields with the reason.
+func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 	if len(replayFields.Changed(before, commit)) == 0 {
-		return
+		return "", nil
 	}
 
 	origin, index, held := r.originEntry(commit.Slug)
@@ -735,7 +795,7 @@ func (r *replayRun) changeEntry(before, commit Task) {
 			reason = "origin removed the entry"
 		}
 		r.lost(commit.Slug, "", reason, "")
-		return
+		return "", nil
 	}
 
 	incoming, applied, losses := replayFields.Change(r.base[commit.Slug], before, cloneTasks([]Task{origin})[0], commit)
@@ -743,59 +803,82 @@ func (r *replayRun) changeEntry(before, commit Task) {
 		r.lost(loss.Entry, loss.Field, loss.Reason, loss.Local)
 	}
 	if len(applied) == 0 {
-		return
+		return "", nil
 	}
 	if commit.Revised.After(incoming.Revised) {
 		incoming.Revised = commit.Revised
 	}
 	label := strings.Join(applied, ", ")
 	if dep, refused := r.refusedDependency(incoming); refused {
-		r.refuse(commit.Slug, label, fmt.Errorf("depends on %q, whose own change was refused", dep))
-		return
+		return label, fmt.Errorf("depends on %q, whose own change was refused", dep)
 	}
 	if err := normalizeTask(&incoming); err != nil {
-		r.refuse(commit.Slug, label, err)
-		return
+		return label, err
 	}
 	if err := r.store.validateWrite(r.store.tasks, incoming); err != nil {
-		r.refuse(commit.Slug, label, err)
-		return
+		return label, err
 	}
 	after := cloneTasks(r.store.tasks)
 	after[index] = incoming
+	if origin.Kind == KindProject && incoming.Kind != KindProject {
+		if err := checkRemovedProject(commit.Slug, after); err != nil {
+			return label, err
+		}
+	}
 	if err := checkRunLocks(r.origin, after, *r.store.vocab); err != nil {
-		r.refuse(commit.Slug, label, err)
-		return
+		return label, err
 	}
 	r.store.tasks[index] = incoming
 	r.applied = true
+	return "", nil
 }
 
 // removeEntry removes before's entry from origin's board when origin still holds it unchanged.
 // An entry origin changed is kept and reported lost.
-// A removal that a dependent entry or the run lock refuses is reported refused.
-func (r *replayRun) removeEntry(before Task) {
+// A removal that a dependent entry, an open member of the removed project or the run lock refuses returns the reason.
+func (r *replayRun) removeEntry(before Task) error {
 	origin, index, held := r.originEntry(before.Slug)
 	if !held {
-		return
+		return nil
 	}
 	if !replayFields.Same(origin, before) {
 		r.lost(before.Slug, "", "origin changed the entry this commit removes", "")
-		return
+		return nil
 	}
 	for _, task := range r.store.tasks {
 		if slices.Contains(task.DependsOn, before.Slug) {
-			r.refuse(before.Slug, "", fmt.Errorf("dangling dependency: %q depends on the entry", task.Slug))
-			return
+			return fmt.Errorf("dangling dependency: %q depends on the entry", task.Slug)
 		}
 	}
 	after := slices.Delete(cloneTasks(r.store.tasks), index, index+1)
+	if err := checkRemovedProject(before.Slug, after); err != nil {
+		return err
+	}
+	// The run lock judges the board without the references the removal drops.
+	dropReferences(after, []string{before.Slug})
 	if err := checkRunLocks(r.origin, after, *r.store.vocab); err != nil {
-		r.refuse(before.Slug, "", err)
-		return
+		return err
 	}
 	r.store.tasks = slices.Delete(r.store.tasks, index, index+1)
+	r.removed = append(r.removed, before.Slug)
 	r.applied = true
+	return nil
+}
+
+// dropRemovedReferences drops each removed slug from every remaining entry's ahead_of and order.
+// It runs once every removal is settled,
+// so an entry the commit also removes or changes still compares equal to the one the commit was made against.
+func (r *replayRun) dropRemovedReferences() {
+	dropReferences(r.store.tasks, r.removed)
+}
+
+// dropReferences drops each of slugs from the ahead_of and order of every entry in tasks.
+func dropReferences(tasks []Task, slugs []string) {
+	removed := func(slug string) bool { return slices.Contains(slugs, slug) }
+	for i := range tasks {
+		tasks[i].AheadOf = slices.DeleteFunc(tasks[i].AheadOf, removed)
+		tasks[i].Order = slices.DeleteFunc(tasks[i].Order, removed)
+	}
 }
 
 // applyDesignFile writes the commit's side of one design file, decision record or raddle store file into boardDir.

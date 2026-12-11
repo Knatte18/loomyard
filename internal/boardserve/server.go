@@ -295,6 +295,8 @@ func namesFile(view boardengine.BoardView, name string) bool {
 }
 
 // serveWrite answers POST /api/write: it checks the transport, decodes the request and applies it.
+// A write that landed answers 200 with the entry and, beside it, the warnings the write reported.
+// It answers a warning in the entry's place when the entry could not be read back.
 func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		refuse(w, http.StatusMethodNotAllowed, "the write route takes POST")
@@ -324,6 +326,10 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entry, warning, err := s.applyWrite(request)
+	if err == nil && entry == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "warning": warning})
+		return
+	}
 	if err == nil {
 		answer := map[string]any{"ok": true, "entry": entry}
 		if warning != "" {

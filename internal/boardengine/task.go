@@ -519,10 +519,24 @@ func validateSlugNotReserved(slug string) error {
 	return nil
 }
 
-// ValidateEntrySlug applies the length limit and the root reservation every board write applies to a new slug.
+// validateSlugIsFileName returns an error when slug holds a path separator or "..".
+// The board joins every entry's slug into the names of its files in the board directory.
+// Such a slug would name a file outside it.
+func validateSlugIsFileName(slug string) error {
+	if strings.ContainsAny(slug, `/\`) || strings.Contains(slug, "..") {
+		return fmt.Errorf("slug %q holds a path separator or \"..\", and a slug names files in the board directory: pick a slug of letters, digits and dashes", slug)
+	}
+	return nil
+}
+
+// ValidateEntrySlug applies the length limit, root reservation and file-name rule every write applies to a new slug.
+// The file-name rule refuses a path separator or "..", whatever the entry's kind.
 // A caller that plans entries checks their slugs with it before a write refuses one.
 func ValidateEntrySlug(slug string) error {
 	if err := validateSlugLength(slug); err != nil {
+		return err
+	}
+	if err := validateSlugIsFileName(slug); err != nil {
 		return err
 	}
 	return validateSlugNotReserved(slug)
@@ -632,8 +646,11 @@ func ApplyPatch(existing Task, fields map[string]any) (Task, error) {
 	if err := validateSlugLength(result.Slug); err != nil {
 		return Task{}, err
 	}
-	// An entry already stored under the reserved slug stays patchable; only a patch that moves an entry onto it is refused.
+	// An entry already stored under a refused slug stays patchable; only a patch that moves an entry onto one is refused.
 	if result.Slug != existing.Slug {
+		if err := validateSlugIsFileName(result.Slug); err != nil {
+			return Task{}, err
+		}
 		if err := validateSlugNotReserved(result.Slug); err != nil {
 			return Task{}, err
 		}

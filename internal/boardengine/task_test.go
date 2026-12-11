@@ -98,6 +98,15 @@ func TestNewTask(t *testing.T) {
 		}
 	})
 
+	t.Run("slug that would name a file outside the board directory is rejected", func(t *testing.T) {
+		for _, slug := range []string{"a/b", `a\b`, "a/../../README", "..", "a..b"} {
+			_, err := boardengine.NewTask(map[string]any{"slug": slug, "kind": boardengine.KindNote}, 1)
+			if err == nil || !strings.Contains(err.Error(), "path separator") {
+				t.Errorf("NewTask(slug %q) error = %v; want one containing %q", slug, err, "path separator")
+			}
+		}
+	})
+
 	t.Run("slug at MaxSlugLength is accepted", func(t *testing.T) {
 		fields := map[string]any{
 			"slug": strings.Repeat("a", 32),

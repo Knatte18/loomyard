@@ -6,10 +6,8 @@ commit: 61479d0b2
 by: bug-hunt-fabric, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
 status: open
 outcome: >-
-  open; seven of the twelve filed faults are fixed
-  (anchor-resume-drops-edits, droplocal-resets-unread-tip, archive-tag-noop-recorded, pull-replays-ended-runs,
-  prune-failed-probe-reads-clean, remove-any-error-reads-no-origin, ledger-prune-drops-handovers),
-  and the five board and board-server faults stay open.
+  open; every filed fault is fixed,
+  except that in `board-write-error-after-save` a file write failing after the save still returns an error.
 ```
 
 A read-only hunt for faults no test caught in the fabric and records layer.

@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -176,13 +178,15 @@ func newRunFixture(t *testing.T) *runFixture {
 
 	fixture := &runFixture{clock: newFakeClock(), board: board, boardPath: boardPath}
 	fixture.opts = Options{
-		Paths:     paths,
-		Board:     board,
-		BoardPath: boardPath,
-		LockWait:  50 * time.Millisecond,
-		IdleBound: 10 * time.Minute,
-		PollBound: time.Minute,
-		Log:       logFile,
+		Paths:         paths,
+		Board:         board,
+		BoardPath:     boardPath,
+		LockWait:      50 * time.Millisecond,
+		IdleBound:     10 * time.Minute,
+		PollBound:     time.Minute,
+		ReadBound:     time.Hour,
+		ShutdownBound: time.Minute,
+		Log:           logFile,
 		Register: func() error {
 			fixture.registerCalls.Add(1)
 			return nil
@@ -477,10 +481,12 @@ func TestRun(t *testing.T) {
 
 		fixture.replaced.Store(true)
 		fixture.clock.advance(time.Second)
-		waitUntil(t, "the exiting server to release its lock", func() bool {
-			live, err := Live(fixture.opts.Paths)
-			return !live && err == nil
+		waitUntil(t, "the exiting server to stop taking connections", func() bool {
+			return Probe(st, time.Second) != nil
 		})
+		if live, err := Live(fixture.opts.Paths); !live || err != nil {
+			t.Errorf("Live while a write is in flight = %v, %v; want true, since the server keeps its lock until its requests end", live, err)
+		}
 		if running.exited() {
 			t.Fatalf("Run returned while a write was still blocked in the board's write section")
 		}
@@ -493,6 +499,41 @@ func TestRun(t *testing.T) {
 			t.Errorf("board.json does not hold the write that was in flight")
 		}
 		running.waitForExit(t)
+		if live, err := Live(fixture.opts.Paths); live || err != nil {
+			t.Errorf("Live after Run returned = %v, %v; want false", live, err)
+		}
+	})
+
+	t.Run("ShutdownBoundEndsARequestWhoseBodyStalls", func(t *testing.T) {
+		t.Parallel()
+		fixture := newRunFixture(t)
+		fixture.opts.ShutdownBound = 50 * time.Millisecond
+		running := fixture.start(t)
+		st := waitForServer(t, fixture.opts.Paths)
+		fixture.clock.waitRegistrations(t, 1)
+
+		address := net.JoinHostPort(loopbackHost, strconv.Itoa(st.Port))
+		conn, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatalf("dial the server: %v", err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		reads := fixture.clock.nowReads()
+		// The header declares a body of 100 bytes, and the client sends one.
+		header := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{",
+			routeWrite, address, st.Token)
+		if _, err := io.WriteString(conn, header); err != nil {
+			t.Fatalf("send the stalled request: %v", err)
+		}
+		// The server stamps the request with the clock before its handler reads the body.
+		fixture.clock.waitNowReads(t, reads+1)
+
+		fixture.replaced.Store(true)
+		fixture.clock.advance(time.Second)
+		running.waitForExit(t)
+		if live, err := Live(fixture.opts.Paths); live || err != nil {
+			t.Errorf("Live after Run returned = %v, %v; want false", live, err)
+		}
 	})
 
 	t.Run("ExitAnswersAWaitingLongPollUnchanged", func(t *testing.T) {

@@ -75,7 +75,8 @@ func serveCommand(config func() boardengine.Config, location func() *lymcwd.Loca
 		Long: `Serve the hub's board on a loopback port: the viewer page, the board's live changes and the page's writes.
 "lym board open" starts it, so run it by hand only to see its behavior.
 At most one server runs per hub: a second serve prints {"ok":true,"running":true} and exits 0.
-The server exits, finishing the requests in flight, when its binary is replaced or no request comes for a long time.
+The server exits when its binary is replaced or no request comes for a long time.
+On exit it waits a bounded time for the requests in flight, then closes their connections.
 Takes no argument, and is refused from a run's agent session.`,
 		Args: cobra.NoArgs,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
@@ -109,13 +110,15 @@ func runServe(ctx context.Context, opts boardserve.Options, out io.Writer) int {
 func serveOptions(boardConfig boardengine.Config, hub string) boardserve.Options {
 	boardConfig.StrandName = ""
 	return boardserve.Options{
-		Paths:     boardserve.Paths(fabriclayout.HubScratchDir(hub)),
-		Board:     boardengine.New(boardConfig),
-		BoardPath: boardConfig.Path,
-		LockWait:  boardserve.DefaultLockWait,
-		IdleBound: boardserve.DefaultIdleBound,
-		PollBound: boardserve.DefaultPollBound,
-		Log:       os.Stderr,
+		Paths:         boardserve.Paths(fabriclayout.HubScratchDir(hub)),
+		Board:         boardengine.New(boardConfig),
+		BoardPath:     boardConfig.Path,
+		LockWait:      boardserve.DefaultLockWait,
+		IdleBound:     boardserve.DefaultIdleBound,
+		PollBound:     boardserve.DefaultPollBound,
+		ReadBound:     boardserve.DefaultReadBound,
+		ShutdownBound: boardserve.DefaultShutdownBound,
+		Log:           os.Stderr,
 		Register: func() error {
 			return runproc.Register(fabriclayout.RunProcDir(hub), runproc.HubOwner, runproc.SelfRecord(runproc.RoleBoardServer))
 		},

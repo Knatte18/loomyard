@@ -111,6 +111,7 @@ func write(t *testing.T, server *Server, payload map[string]any) *httptest.Respo
 type answer struct {
 	OK        bool                   `json:"ok"`
 	Error     string                 `json:"error"`
+	Warning   string                 `json:"warning"`
 	Entry     *boardengine.ViewEntry `json:"entry"`
 	Revision  string                 `json:"revision"`
 	Unchanged bool                   `json:"unchanged"`
@@ -351,6 +352,19 @@ func TestServer(t *testing.T) {
 					t.Errorf("entry = %+v; want the board's fresh %+v", *got.Entry, want)
 				}
 			})
+		}
+	})
+
+	t.Run("WriteThatLandedWithNoEntryToAnswerAnswersSuccessWithAWarning", func(t *testing.T) {
+		t.Parallel()
+		server, board, _ := newTestServer(t, time.Minute)
+		recorder := write(t, server, map[string]any{"op": "create", "slug": "new-project", "fields": map[string]any{"kind": "project", "title": "New project", "labels": []any{"bug"}}})
+		got := decode(t, recorder)
+		if recorder.Code != http.StatusOK || !got.OK || got.Entry != nil || !strings.Contains(got.Warning, "landed") {
+			t.Errorf("answer = %d %+v; want 200, no entry and a warning that the write landed", recorder.Code, got)
+		}
+		if _, found, err := board.GetTask("new-project"); err != nil || !found {
+			t.Errorf("GetTask(new-project) = found %v, %v; want the project on the board", found, err)
 		}
 	})
 

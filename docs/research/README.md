@@ -58,7 +58,7 @@ and leaves the rest of the report as it was.
 ## bug-hunt — code read for faults no test caught
 
 - [bug-hunt-fabric](bug-hunt-fabric.md) — faults read in the fabric, board, push and hub reconcile packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
-  Outcome: open; seven of the twelve filed faults are fixed (anchor-resume-drops-edits, droplocal-resets-unread-tip, archive-tag-noop-recorded, pull-replays-ended-runs, prune-failed-probe-reads-clean, remove-any-error-reads-no-origin, ledger-prune-drops-handovers), and the five board and board-server faults stay open.
+  Outcome: open; every filed fault is fixed, except that in `board-write-error-after-save` a file write failing after the save still returns an error.
 - [bug-hunt-gate](bug-hunt-gate.md) — faults read in the gate, gate slot, cold fixer, farm and drift packages, with the eleven filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; nothing has yet acted on the study.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — faults read in the session, mail, orch, autonomy, dobby and beam packages, with the twelve filed as bug notes, those left unfiled and the places found sound.

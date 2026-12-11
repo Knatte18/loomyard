@@ -620,6 +620,80 @@ func TestFabricReplay(t *testing.T) {
 			wantEntries: map[string]string{"a": "a", "b": ""},
 		},
 		{
+			name:        "RemovalOfAProjectWithAnOpenMemberIsRefused",
+			base:        []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			origin:      []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			parent:      []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			commit:      []Task{replayEntry("a", withProject("p"))},
+			wantEmpty:   true,
+			wantRefused: map[string]string{"p": "open members"},
+			wantEntries: map[string]string{"p": "p", "a": "a"},
+		},
+		{
+			name:        "KindChangeOfAProjectWithAnOpenMemberIsRefused",
+			base:        []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			origin:      []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			parent:      []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			commit:      []Task{replayEntry("p"), replayEntry("a", withProject("p"))},
+			wantEmpty:   true,
+			wantRefused: map[string]string{"p": "open members"},
+			wantEntries: map[string]string{"p": "p", "a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if got["p"].Kind != KindProject {
+					t.Errorf("p.kind = %q; want it still a project", got["p"].Kind)
+				}
+			},
+		},
+		{
+			name:        "KindChangeOfAProjectBesideItsMemberLeavingItLands",
+			base:        []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			origin:      []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			parent:      []Task{replayEntry("p", asProject), replayEntry("a", withProject("p"))},
+			commit:      []Task{replayEntry("p"), replayEntry("a")},
+			wantEntries: map[string]string{"p": "p", "a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if got["p"].Kind != KindTask || got["a"].Project != "" {
+					t.Errorf("p.kind = %q, a.project = %q; want task and none", got["p"].Kind, got["a"].Project)
+				}
+			},
+		},
+		{
+			name:        "RemovalOfAProjectTogetherWithItsMemberLands",
+			base:        []Task{replayEntry("p", asProject, withOrder("a")), replayEntry("a", withProject("p"))},
+			origin:      []Task{replayEntry("p", asProject, withOrder("a")), replayEntry("a", withProject("p"))},
+			parent:      []Task{replayEntry("p", asProject, withOrder("a")), replayEntry("a", withProject("p"))},
+			commit:      nil,
+			wantEntries: map[string]string{"p": "", "a": ""},
+		},
+		{
+			name: "RemovalLeavesNoOrderOrAheadOfNamingTheRemovedEntry",
+			base: []Task{replayEntry("p", asProject, withOrder("a", "b")), replayEntry("a", withProject("p")), replayEntry("b", withProject("p")),
+				replayEntry("c", withStatus(runLocked), withAheadOf("b"))},
+			origin: []Task{replayEntry("p", asProject, withOrder("a", "b")), replayEntry("a", withProject("p")), replayEntry("b", withProject("p")),
+				replayEntry("c", withStatus(runLocked), withAheadOf("b"))},
+			parent: []Task{replayEntry("p", asProject, withOrder("a", "b")), replayEntry("a", withProject("p")), replayEntry("b", withProject("p")),
+				replayEntry("c", withStatus(runLocked), withAheadOf("b"))},
+			commit:      []Task{replayEntry("p", asProject, withOrder("a", "b")), replayEntry("a", withProject("p")), replayEntry("c", withStatus(runLocked), withAheadOf("b"))},
+			wantEntries: map[string]string{"p": "p", "a": "a", "b": "", "c": "c"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if want := []string{"a"}; !reflect.DeepEqual(got["p"].Order, want) {
+					t.Errorf("p.order = %v; want %v", got["p"].Order, want)
+				}
+				if len(got["c"].AheadOf) != 0 {
+					t.Errorf("c.ahead_of = %v; want it empty", got["c"].AheadOf)
+				}
+			},
+		},
+		{
+			name:        "AddedEntryWhoseSlugLeavesTheBoardDirectoryIsRefused",
+			base:        []Task{replayEntry("b", withTitle("B"))},
+			origin:      []Task{replayEntry("b", withTitle("B"))},
+			parent:      []Task{replayEntry("b", withTitle("B"))},
+			commit:      []Task{replayEntry("b", withTitle("B2")), replayEntry("x/../y")},
+			wantRefused: map[string]string{"x/../y": "path separator"},
+			wantEntries: map[string]string{"b": "B2", "x/../y": ""},
+		},
+		{
 			name:        "RemovalOfAnEntryOriginChangedIsLost",
 			base:        []Task{replayEntry("a"), replayEntry("b", withTitle("B"))},
 			origin:      []Task{replayEntry("a"), replayEntry("b", withTitle("origin"))},

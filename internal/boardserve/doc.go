@@ -27,8 +27,11 @@
 // The server adds only the entry revision check under the write lock;
 // the refusal to release a task a run holds; and the rule that release, draft and undraft take a task.
 // A refusal that the entry changed or vanished answers 409 with the fresh entry, and any other refusal answers 422.
+// A write that landed answers 200 with the entry as the board holds it.
 // A create, edit or promote that lands answers its warnings under "warning" beside the entry, one per line.
 // A warning names, for one, steps the body names that a run's session is refused; the page shows it on the entry.
+// The 200 carries a warning in the entry's place when the board cannot be read back.
+// It does too when the board lists the entry apart from its entries, as it does a project.
 //
 // # Lifecycle
 //
@@ -38,5 +41,8 @@
 // It writes both, with its pid, to the state file, which only its owner can read.
 // A launcher page in the same directory sends a browser to the server with the token in the address fragment.
 // The server ends when its binary was replaced or no API request that carried the token came within the idle bound.
-// It then releases the lock so a new server can start, and finishes the requests in flight before it returns.
+// It then finishes the requests in flight, and it closes those still open once the shutdown bound passes.
+// Only then does it release the lock so a new server can start.
+// A handler still running at the bound, such as one waiting on the board's write lock, may outlive that release.
+// A request's read is bounded too, so a client that stalls while it sends a body holds no connection open for good.
 package boardserve

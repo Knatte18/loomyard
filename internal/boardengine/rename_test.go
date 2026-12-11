@@ -169,6 +169,7 @@ func TestRename_Refusals(t *testing.T) {
 		{"EmptyTarget", "old", "", "non-empty slug", false, nil},
 		{"TargetTooLong", "old", strings.Repeat("x", boardengine.MaxSlugLength+1), "pick a shorter target slug", false, nil},
 		{"TargetIsRootSubject", "old", boardengine.RootSubject, "reserved for the root project", false, nil},
+		{"TargetLeavesTheBoardDirectory", "old", "a/../../README", "path separator", false, nil},
 		{"RunHeldSource", "waiter", "fresh", `"waiter" is held by a run`, true, nil},
 		{"BeamProject", "beamer", "fresh", "lym board upsert", false, func(t *testing.T) (*boardengine.Board, string) {
 			var boardPath string

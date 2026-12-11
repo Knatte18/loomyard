@@ -27,6 +27,7 @@ type RenameResult struct {
 // The entry keeps its id, handle, position and every other field, and no entry's dates are revised by the rename.
 // It refuses an absent entry, an entry a run holds, a front task, a beam, or an entry whose pair exists.
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
+// So it does a target holding a path separator or "..".
 // Body and brief text is never rewritten; the result names the entries that still mention the old slug.
 // Every refusal still comes before the save.
 // The entry's decision record file follows it.
@@ -49,6 +50,7 @@ func (b *Board) Rename(selector any, to string) (RenameResult, error) {
 // It rewrites every other entry's depends_on, ahead_of, project and order to match.
 // It refuses an absent entry, an entry a run holds, a front task, a beam, or an entry whose pair exists.
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
+// So it does a target holding a path separator or "..".
 // The run-held refusal is a *RunLockedError.
 func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 	current, found := s.GetTask(selector)
@@ -72,6 +74,9 @@ func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 	}
 	if err := validateSlugLength(to); err != nil {
 		return RenameResult{}, fmt.Errorf("%w: pick a shorter target slug", err)
+	}
+	if err := validateSlugIsFileName(to); err != nil {
+		return RenameResult{}, err
 	}
 	if err := validateSlugNotReserved(to); err != nil {
 		return RenameResult{}, err

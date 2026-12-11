@@ -131,6 +131,55 @@ func TestRerender(t *testing.T) {
 	}
 }
 
+// TestStoredSlugNamingAPathOutsideTheBoard pins how the board treats a stored entry whose slug the slug rule refuses.
+// Such a slug's file names reach outside the board directory.
+// Removing the entry leaves the file its decision record path names outside the board.
+// A write whose render that slug fails saves nothing, and a rename of the entry to an admitted slug lands.
+func TestStoredSlugNamingAPathOutsideTheBoard(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("AWriteItsRenderRefusesSavesNothing", func(t *testing.T) {
+		t.Parallel()
+		var boardPath string
+		b := newProjectBoard(t, func(cfg *boardengine.Config) { boardPath = cfg.Path })
+		seedBoardJSON(t, boardPath, `{"id":0,"slug":"x/../y","title":"Escaping","kind":"note","labels":["bug"],"body":"A body."}`)
+		before, err := os.ReadFile(filepath.Join(boardPath, "board.json"))
+		if err != nil {
+			t.Fatalf("read board.json: %v", err)
+		}
+
+		if _, err := b.UpsertTask(map[string]any{"slug": "fresh", "kind": "note", "labels": bugLabels}); err == nil || !strings.Contains(err.Error(), "nothing was saved") {
+			t.Fatalf("UpsertTask() error = %v; want a render refusal saying nothing was saved", err)
+		}
+		if after, err := os.ReadFile(filepath.Join(boardPath, "board.json")); err != nil || string(after) != string(before) {
+			t.Errorf("board.json after the refused write = %q, %v; want it unchanged", after, err)
+		}
+
+		if _, err := b.Rename("x/../y", "fixed"); err != nil {
+			t.Errorf("Rename() to an admitted slug error = %v; want nil, since the board renders once the slug is gone", err)
+		}
+	})
+
+	t.Run("RemovalLeavesTheFileOutsideTheBoard", func(t *testing.T) {
+		t.Parallel()
+		var boardPath string
+		b := newProjectBoard(t, func(cfg *boardengine.Config) { boardPath = cfg.Path })
+		seedBoardJSON(t, boardPath, `{"id":0,"slug":"x/../../victim","title":"Escaping","kind":"note","labels":["bug"]}`)
+		victim := filepath.Join(filepath.Dir(boardPath), "victim.md")
+		if err := os.WriteFile(victim, []byte("outside the board\n"), 0o644); err != nil {
+			t.Fatalf("write the file outside the board: %v", err)
+		}
+
+		if err := b.RemoveTask("x/../../victim"); err != nil {
+			t.Fatalf("RemoveTask() error = %v; want nil", err)
+		}
+		if got, err := os.ReadFile(victim); err != nil || string(got) != "outside the board\n" {
+			t.Errorf("file outside the board = %q, %v; want it untouched", got, err)
+		}
+	})
+}
+
 // TestHealthCheck asserts HealthCheck passes while a store file is readable, whatever its content;
 // it fails for an absent board dir or no store file.
 func TestHealthCheck(t *testing.T) {

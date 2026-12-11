@@ -128,7 +128,13 @@
 //
 // # Slug rule
 //
-// ValidateEntrySlug is the length limit and root reservation every new slug passes.
+// ValidateEntrySlug is the length limit, file-name rule and root reservation every new slug passes, a note's included.
+// The file-name rule refuses a path separator or "..", since the board joins slugs into the names of its files.
+// A rename target passes the same three.
+// A board storing a slug from before the file-name rule takes a rename or removal of its entry.
+// That rename or removal moves or removes no decision record.
+// While that entry renders a file outside the board directory, every other write is refused before its save.
+// Such a file comes from the body or the project overview of a slug with a ".." path segment.
 // Config.ValidateSlug is how the board applies the pair slug rule to the task and project slugs a write makes.
 // A write makes a slug when it adds a task or project, promotes a note, or renames an entry.
 // A write that leaves an entry's slug and kind as they were is never judged,
@@ -432,7 +438,7 @@
 // A write without them is refused with the plain `lym board promote` as the way forward.
 // The sketch label is refused on a task whose recipe is not `raddle`, or on a project.
 // That refusal applies only to a write that adds the label, makes the entry a task or project, or changes its recipe.
-// The Bolt replayer admits an entry through the run lock and the kind and label checks only, never the promotion rule.
+// The Bolt replayer never runs the promotion rule.
 //
 // # Raddle store
 //
@@ -550,7 +556,11 @@
 // It also claims the files directly in a raddle store directory.
 // The by-entry merge of fields is `internal/entrymerge`'s.
 // Apply re-applies a local board commit onto the board checked out at origin's tip, one change at a time.
-// A change passes the board's own checks, the run lock included.
+// A change passes the kind, label and dependency checks and the run lock, and an add passes the slug rule too.
+// A removal or a change of a project's kind is refused while an open entry names the project as its project.
+// Removals and those kind changes apply after the other entry changes, so their order in the commit decides nothing.
+// A removal that lands drops the removed slug from every ahead_of and order.
+// The promotion, park, task-creation and raddle store rules run only on a direct write.
 // An added entry takes the next id of origin's board.json and a handle free there, never its local one.
 // A decision record the commit writes for an entry origin does not hold is reported lost and not written.
 // A path of any other shape is refused.

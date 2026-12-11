@@ -853,7 +853,10 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     }).then(function (result) {
       var answer = result.body;
       if (answer.ok) {
-        applyEntry(answer.entry);
+        // A write that landed may come back with a warning in place of its entry; the next board read brings it.
+        if (answer.entry) {
+          applyEntry(answer.entry);
+        }
         delete state.messages[slug];
         // A landed write can carry a warning, which stays on the entry until its next landed write.
         if (answer.warning) {

@@ -120,13 +120,14 @@ func checkRequest(request writeRequest) error {
 // The write runs on a board that expects request.Revision.
 // Its write section refuses a stale revision under the write lock.
 // A stale refusal is a *boardengine.StaleEntryError or a *staleView; any other error is the board's own refusal.
-func (s *Server) applyWrite(request writeRequest) (boardengine.ViewEntry, string, error) {
+// Once the write landed it returns no error.
+// The entry is nil and the warning also says why when the board cannot be read after it.
+// So it is when the view lists the entry apart from its entries, as it does a project.
+func (s *Server) applyWrite(request writeRequest) (entry *boardengine.ViewEntry, warning string, err error) {
 	if err := checkRequest(request); err != nil {
-		return boardengine.ViewEntry{}, "", err
+		return nil, "", err
 	}
 	expecting := s.cfg.Board.Expecting(request.Slug, request.Revision)
-	var warning string
-	var err error
 	switch request.Op {
 	case opCreate, opEdit:
 		fields := map[string]any{"slug": request.Slug}
@@ -142,17 +143,19 @@ func (s *Server) applyWrite(request writeRequest) (boardengine.ViewEntry, string
 		err = s.setStatus(expecting, request)
 	}
 	if err != nil {
-		return boardengine.ViewEntry{}, "", err
+		return nil, "", err
 	}
 	view, err := s.cfg.Board.View()
 	if err != nil {
-		return boardengine.ViewEntry{}, "", fmt.Errorf("read the board after the write: %w", err)
+		unread := fmt.Sprintf("the %s of entry %q landed, but the board could not be read after it: %v: reload the board to see the entry", request.Op, request.Slug, err)
+		return nil, joinWarnings(warning, unread), nil
 	}
-	entry, found := entryOf(view, request.Slug)
+	written, found := entryOf(view, request.Slug)
 	if !found {
-		return boardengine.ViewEntry{}, "", fmt.Errorf("entry %q is not on the board after the write", request.Slug)
+		apart := fmt.Sprintf("the %s of entry %q landed, and the board lists the entry apart from its entries: reload the board to see it", request.Op, request.Slug)
+		return nil, joinWarnings(warning, apart), nil
 	}
-	return entry, warning, nil
+	return &written, warning, nil
 }
 
 // joinWarnings joins the non-empty warnings with newlines.
