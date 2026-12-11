@@ -1,14 +1,15 @@
 # PATTERN-lym-files
 
-Placing a file, temp dir, lock or link: tracked under `_lym`, never-tracked under `.lym` as a cache a fresh machine rebuilds or starts without, machine-wide state under the user state dir; named only by `lymdirs`; temp under `lymtemp`, lock paths via `lock`, links via `fslink`.
+Placing a file, temp dir, lock or link: tracked under `_lym`; a rebuildable cache under `.lym`; machine-wide state and worktree state a confined session must not reach under the user state dir; named only by `lymdirs`; temp via `lymtemp`, locks via `lock`, links via `fslink`.
 
 ## Durable and ephemeral state
 
-Rule: Adding file: tracked under `_lym`, never-tracked under `.lym`, same subpath, bar heddle's rendered files and `.heddle` at a warp worktree's anchor; only `lymdirs` names either, bar a `tools/` script's variable block.
+Rule: Adding file: tracked under `_lym`, never-tracked under `.lym`, same subpath, bar heddle's rendered files and `.heddle` at a warp worktree's anchor, and state a confined session must not reach under the user state dir; only `lymdirs` names either, bar a `tools/` script's variable block.
 
 Held by review alone; no test enforces it.
 
 Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_lym` content it relates to.
+The Rule names the exceptions, each in a bullet below.
 `_lym` holds tracked content only.
 
 - A lock file is never-tracked state.
@@ -49,6 +50,11 @@ Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_ly
   Fabric seeds those lines from its exclude-list key under the anchor.
   The files sit beside the repository's own instruction files in the sessions' working directory.
   The temporary directory sits beside them, so a rename onto them never crosses a filesystem.
+- A worktree's never-tracked state that a confined session must not reach sits outside the worktree,
+  under the per-user lym state directory.
+  A confined session is granted its worktree, `.lym` included,
+  so a file there that lym runs or trusts outside the confinement would let the session run code unconfined.
+  See Machine-wide state below for where it sits.
 
 ### Single declarer
 
@@ -57,11 +63,14 @@ The one exception is a `tools/` script's variable block.
 
 ## Machine-wide state
 
-Rule: Placing state that is a fact of the machine rather than of one hub: under the per-user lym state directory, in a directory `lymdirs` names.
+Rule: Placing state that is a fact of the machine rather than of one hub, or a worktree's state a confined session must not reach: under the per-user lym state directory, in a directory `lymdirs` names.
 
 Held by review alone; no test enforces it.
 
 A fact every hub on the machine shares lives once, outside every hub, so no hub reads a stale or missing copy of it.
+A worktree's state that lym runs or trusts outside every confinement lives there too:
+a confined session is granted its worktree's `.lym`,
+and its start is refused when a write grant covers the directory that holds that state.
 
 - The per-user lym state directory is `standalonestate.UserStateDir`.
   Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names.
@@ -73,9 +82,12 @@ A fact every hub on the machine shares lives once, outside every hub, so no hub 
   every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
 - The host wait directory `lymdirs.HostWaitDirName` holds one wait record per remote host.
   A network failure against the host starts its wait, which every hub's git network calls to that host wait out.
-- The reed launch directory `lymdirs.ReedLaunchDirName` holds the launch scripts of each anchor, one directory per anchor hash.
-  They are a worktree's state, placed there because a pane shell sources them outside any confinement,
-  and a confined session can write its worktree's `.lym`.
+- Each directory of a worktree's state a confined session must not reach holds one directory per anchor.
+  Each is named by `standalonestate.Hash8` of the anchor's path.
+  Its path is added to `shuttleengine`'s guarded paths, which a confined session's start refuses a write grant to,
+  and the worktree's teardown in `pairteardown` and reed's `Down` delete its anchor's directory.
+- The reed launch directory `lymdirs.ReedLaunchDirName` holds the launch scripts of each anchor.
+  They are a worktree's state a confined session must not reach, since a pane shell sources them outside any confinement.
   A launch script is no record: it is a plain-text script replaced atomically by rename.
   It takes no lock, since one locked engine writes each anchor's directory.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
