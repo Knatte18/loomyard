@@ -76,11 +76,7 @@ func blockProducerType() reflect.Type {
 
 // frictionReflectProducerType returns the dynamic type of the producer that loomshed.NewFrictionReflect builds.
 func frictionReflectProducerType() reflect.Type {
-	p, err := loomshed.NewFrictionReflect("", func() string { return "" })
-	if err != nil {
-		panic(err)
-	}
-	return reflect.TypeOf(p)
+	return reflect.TypeOf(loomshed.NewFrictionReflect(""))
 }
 
 var wantProducerTable = []wantProducerRow{

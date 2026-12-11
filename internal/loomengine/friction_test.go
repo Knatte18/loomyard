@@ -1,4 +1,4 @@
-// friction_test.go — untagged Tier-1 unit tests for LoomDurableDir, LoomFrictionDir, LoomFrictionArchivePrefix and LoomFrictionLock.
+// friction_test.go — untagged Tier-1 unit tests for LoomDurableDir, LoomFrictionDir and the friction archive names.
 // Pure path arithmetic over a hand-built lymcwd.Location, no live hub, reed, or network involved.
 
 package loomengine
@@ -17,9 +17,6 @@ import (
 // The accessors must follow the anchored subpath, not the bare worktree root.
 // LoomDurableDir sits under the durable _lym tree, and LoomDurableDirRel is its anchor-relative suffix.
 // LoomFrictionDir sits beneath LoomDurableDir.
-// LoomFrictionArchivePrefix is LoomFrictionDir's return value with a trailing hyphen,
-// and the test asserts against that value so the two cannot drift.
-// The reflection lock stays ephemeral, under .lym/loom, with its parent equal to LoomScratchDir.
 func TestLoomFrictionPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -48,10 +45,6 @@ func TestLoomFrictionPaths(t *testing.T) {
 		t.Errorf("LoomFrictionDir() = %q; want its parent to equal LoomDurableDir() = %q", got, LoomDurableDir(l))
 	}
 
-	if got, want := LoomFrictionArchivePrefix(l), LoomFrictionDir(l)+"-"; got != want {
-		t.Errorf("LoomFrictionArchivePrefix() = %q; want %q", got, want)
-	}
-
 	if got, want := LoomFrictionDirRel(), filepath.Join(LoomDurableDirRel(), "friction"); got != want {
 		t.Errorf("LoomFrictionDirRel() = %q; want %q", got, want)
 	}
@@ -68,13 +61,5 @@ func TestLoomFrictionPaths(t *testing.T) {
 		if got := IsLoomFrictionArchive(name); got != want {
 			t.Errorf("IsLoomFrictionArchive(%q) = %v; want %v", name, got, want)
 		}
-	}
-
-	wantLock := filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, "loom", "friction.lock")
-	if got := LoomFrictionLock(l); got != wantLock {
-		t.Errorf("LoomFrictionLock() = %q; want %q", got, wantLock)
-	}
-	if got := LoomFrictionLock(l); filepath.Dir(got) != LoomScratchDir(l) {
-		t.Errorf("LoomFrictionLock() = %q; want its parent to equal LoomScratchDir() = %q", got, LoomScratchDir(l))
 	}
 }

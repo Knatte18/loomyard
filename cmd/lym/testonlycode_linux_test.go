@@ -45,7 +45,6 @@ var testSupportPackages = []scankit.Entry{
 // A kit cannot hold it because it reads its package's own state or writes a record its package alone writes.
 // The reason names the tests that use it.
 // A second, temporary kind of entry is a function that only tests reach so far.
-// It belongs to a farm part: farm-core-connect, farm-tier-run or farm-pair-bootstrap.
 // A named later part adds its first production caller.
 // Its reason names that part's slug, and that part removes the entry in the change that adds the caller.
 var testOnlyCodeAllowed = []scankit.Entry{
@@ -63,6 +62,9 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/proc.MemoryCapCoversTree", Why: "reads the package's memory scope probe for the scope-only tests of internal/proc, internal/gatecli and internal/reedengine"},
 	{Key: "internal/proc.memoryCapCoversTreePlatform", Why: "the per-platform half of internal/proc.MemoryCapCoversTree, for the same tests"},
 	{Key: "internal/gitrepo.SetRemoteRefsWaitHook", Why: "installs gitrepo's own remote-refs lock wait hook for internal/fabricengine's lock interleaving tests"},
+	{Key: "internal/frictionengine.buildReflectionSpec", Why: "the friction reflection agent's spec; part dobby-friction-reflection adds its first production caller"},
+	{Key: "internal/frictionengine.RenderReflectionPrompt", Why: "the friction reflection prompt internal/shuttleparity's producer test renders; part dobby-friction-reflection adds its first production caller"},
+	{Key: "internal/frictionengine.renderNoteList", Why: "the note list of the friction reflection prompt; part dobby-friction-reflection adds its first production caller"},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.

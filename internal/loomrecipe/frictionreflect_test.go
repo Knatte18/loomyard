@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -55,51 +56,53 @@ func readStatus(t *testing.T, paths shedbuild.ShedPaths) shedengine.Status {
 	return st
 }
 
-func TestFrictionReflect_DonePersistsOnlyAfterReflection(t *testing.T) {
+// TestFrictionReflect_StubEndsTheRun covers the two ways a run reaches the stub row:
+// from a Finalize that reports Done, and resumed from a status whose current row is Friction-Reflect.
+// Each ends the run done at Friction-Reflect, and no agent is spawned.
+func TestFrictionReflect_StubEndsTheRun(t *testing.T) {
 	tiergate.Require(t, 0)
-	_, env, paths := buildSequenceFixture(t)
-	var observed shedengine.Status
-	reflectCalls := 0
-	env.ReflectFriction = func() string {
-		reflectCalls++
-		observed = readStatus(t, paths)
-		return "reflected"
+	tests := []struct {
+		name          string
+		startAt       string
+		wantFinalized int
+	}{
+		{"FromFinalizeDone", loomshed.NameFinalize, 1},
+		{"ResumeAtTheRow", loomshed.NameFrictionReflect, 0},
 	}
-	finalize := &funcProducer{}
-	shed := buildFrictionShed(t, env, paths, finalize)
-	resetCurrentProducer(t, paths.StatusPath, paths.StatusLockPath, loomshed.NameFinalize, false)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, env, paths := buildSequenceFixture(t)
+			finalize := &funcProducer{}
+			shed := buildFrictionShed(t, env, paths, finalize)
+			resetCurrentProducer(t, paths.StatusPath, paths.StatusLockPath, tt.startAt, false)
 
-	result, err := shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
-	}
-	if result.Outcome != shedengine.RunDone {
-		t.Fatalf("Run() outcome = %q; want %q (reason: %s)", result.Outcome, shedengine.RunDone, result.Reason)
-	}
-	if observed.CurrentProducer != loomshed.NameFrictionReflect || observed.State != shedengine.StateRunning {
-		t.Errorf("status during reflection = %q/%q; want %q/%q", observed.CurrentProducer, observed.State, loomshed.NameFrictionReflect, shedengine.StateRunning)
-	}
-	final := readStatus(t, paths)
-	if final.State != shedengine.StateDone || final.CurrentProducer != loomshed.NameFrictionReflect {
-		t.Errorf("final status = %q/%q; want %q/%q", final.CurrentProducer, final.State, loomshed.NameFrictionReflect, shedengine.StateDone)
-	}
-	if reflectCalls != 1 {
-		t.Errorf("reflect closure calls = %d; want 1", reflectCalls)
-	}
-	n := len(final.History)
-	if n < 2 || final.History[n-2].Producer != loomshed.NameFinalize || final.History[n-1].Producer != loomshed.NameFrictionReflect {
-		t.Errorf("history tail = %+v; want Finalize then Friction-Reflect", final.History)
+			result, err := shed.Run(context.Background())
+			if err != nil {
+				t.Fatalf("Run() error = %v; want nil", err)
+			}
+			if result.Outcome != shedengine.RunDone {
+				t.Fatalf("Run() outcome = %q; want %q (reason: %s)", result.Outcome, shedengine.RunDone, result.Reason)
+			}
+			final := readStatus(t, paths)
+			if final.State != shedengine.StateDone || final.CurrentProducer != loomshed.NameFrictionReflect {
+				t.Errorf("final status = %q/%q; want %q/%q", final.CurrentProducer, final.State, loomshed.NameFrictionReflect, shedengine.StateDone)
+			}
+			if n := len(final.History); n == 0 || final.History[n-1].Producer != loomshed.NameFrictionReflect {
+				t.Errorf("history = %+v; want it to end with %s", final.History, loomshed.NameFrictionReflect)
+			}
+			if finalize.calls != tt.wantFinalized {
+				t.Errorf("Finalize fake calls = %d; want %d", finalize.calls, tt.wantFinalized)
+			}
+			if specs := env.Shuttle.(*shedfake.Shuttle).Specs; len(specs) != 0 {
+				t.Errorf("shuttle ran %d agents; want none", len(specs))
+			}
+		})
 	}
 }
 
 func TestFrictionReflect_PauseDuringFinalizeHaltsAtTheRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	_, env, paths := buildSequenceFixture(t)
-	reflectCalls := 0
-	env.ReflectFriction = func() string {
-		reflectCalls++
-		return "reflected"
-	}
 	finalize := &funcProducer{}
 	finalize.hook = func() {
 		err := state.UpdateJSON(paths.StatusPath, paths.StatusLockPath, func(cur shedengine.Status, _ bool) (shedengine.Status, error) {
@@ -127,9 +130,6 @@ func TestFrictionReflect_PauseDuringFinalizeHaltsAtTheRow(t *testing.T) {
 	if last := st.History[len(st.History)-1].Producer; last != loomshed.NameFinalize {
 		t.Errorf("history last producer = %q; want %q", last, loomshed.NameFinalize)
 	}
-	if reflectCalls != 0 {
-		t.Errorf("reflect closure calls after pause = %d; want 0", reflectCalls)
-	}
 
 	shed2 := buildFrictionShed(t, env, paths, finalize)
 	result2, err := shed2.Run(context.Background())
@@ -139,49 +139,14 @@ func TestFrictionReflect_PauseDuringFinalizeHaltsAtTheRow(t *testing.T) {
 	if result2.Outcome != shedengine.RunDone {
 		t.Fatalf("second Run() outcome = %q; want %q (reason: %s)", result2.Outcome, shedengine.RunDone, result2.Reason)
 	}
-	if reflectCalls != 1 {
-		t.Errorf("reflect closure calls = %d; want 1", reflectCalls)
-	}
 	if finalize.calls != 1 {
 		t.Errorf("Finalize fake calls = %d; want 1 in total", finalize.calls)
-	}
-}
-
-func TestFrictionReflect_ResumeAtTheRowCallsOnlyTheRow(t *testing.T) {
-	tiergate.Require(t, 0)
-	_, env, paths := buildSequenceFixture(t)
-	reflectCalls := 0
-	env.ReflectFriction = func() string {
-		reflectCalls++
-		return "reflected"
-	}
-	finalize := &funcProducer{}
-	shed := buildFrictionShed(t, env, paths, finalize)
-	resetCurrentProducer(t, paths.StatusPath, paths.StatusLockPath, loomshed.NameFrictionReflect, false)
-
-	result, err := shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
-	}
-	if result.Outcome != shedengine.RunDone {
-		t.Fatalf("Run() outcome = %q; want %q (reason: %s)", result.Outcome, shedengine.RunDone, result.Reason)
-	}
-	if reflectCalls != 1 {
-		t.Errorf("reflect closure calls = %d; want 1", reflectCalls)
-	}
-	if finalize.calls != 0 {
-		t.Errorf("Finalize fake calls = %d; want 0", finalize.calls)
 	}
 }
 
 func TestFrictionReflect_PreChangeDoneAtFinalizeShortCircuits(t *testing.T) {
 	tiergate.Require(t, 0)
 	_, env, paths := buildSequenceFixture(t)
-	reflectCalls := 0
-	env.ReflectFriction = func() string {
-		reflectCalls++
-		return "reflected"
-	}
 	finalize := &funcProducer{}
 	shed := buildFrictionShed(t, env, paths, finalize)
 	err := state.UpdateJSON(paths.StatusPath, paths.StatusLockPath, func(cur shedengine.Status, _ bool) (shedengine.Status, error) {
@@ -200,7 +165,7 @@ func TestFrictionReflect_PreChangeDoneAtFinalizeShortCircuits(t *testing.T) {
 	if result.Outcome != shedengine.RunDone {
 		t.Fatalf("Run() outcome = %q; want %q (reason: %s)", result.Outcome, shedengine.RunDone, result.Reason)
 	}
-	if finalize.calls != 0 || reflectCalls != 0 {
-		t.Errorf("Finalize calls = %d, reflect calls = %d; want 0 and 0", finalize.calls, reflectCalls)
+	if finalize.calls != 0 {
+		t.Errorf("Finalize calls = %d; want 0", finalize.calls)
 	}
 }

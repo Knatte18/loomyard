@@ -345,11 +345,6 @@ type Env struct {
 	// Nil is legal and renders the marker as `none`.
 	// The Code-Review rubric reads `none` as an unknown range.
 	ReviewBase func() (string, error)
-	// ReflectFriction is the injected closure the FrictionReflect entry's producer calls once per Call.
-	// It returns the reflection's status string.
-	// It arrives as a closure because its dependencies are already resolved in internal/loomcli.
-	// Building them in this package would pull the friction, lock and loom-config imports into it.
-	ReflectFriction func() string
 	// Rework carries the told values and seams of the rework rounds a run recorded earlier.
 	// The plan-review skip, the plan archive and the committed-plan reads all take it,
 	// and the Plan-Write rotation takes its ArchiveWebster.

@@ -101,20 +101,14 @@ func finalizeEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 	return fz, nil
 }
 
-// frictionReflectEntry is the Constructor for the "FrictionReflect" registry row.
-// It returns loomshed.NewFrictionReflect(name, env.ReflectFriction),
-// and it wraps that constructor's own error with this package's error-text prefix.
-//
-// It validates no Env field of its own and inherits loomshed.NewFrictionReflect's nil-closure refusal.
-func frictionReflectEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
+// frictionReflectEntry is the Constructor for the "FrictionReflect" registry row:
+// the stub producer that reports Done at once.
+// It reads no Env field.
+func frictionReflectEntry(row RowIdentity, cfg Config, _ Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err
 	}
-	p, err := loomshed.NewFrictionReflect(row.Name, env.ReflectFriction)
-	if err != nil {
-		return nil, fmt.Errorf("shedrecipe: FrictionReflect: %w", err)
-	}
-	return p, nil
+	return loomshed.NewFrictionReflect(row.Name), nil
 }
 
 // stubEntry is the Constructor for the "Stub" registry row.

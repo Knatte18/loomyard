@@ -488,19 +488,3 @@ func TestFinalizeEntry_LandingRejected(t *testing.T) {
 		t.Errorf("finalizeEntry() error = %v; want it to carry this package's own %q prefix, not a raw pass-through", err, "shedrecipe: Finalize: ")
 	}
 }
-
-func TestFrictionReflectEntry_NilClosureRejected(t *testing.T) {
-	tiergate.Require(t, 0)
-	env := newTestEnv(t)
-	env.ReflectFriction = nil
-	producer, err := frictionReflectEntry(RowIdentity{Name: "Friction-Reflect"}, Config{}, env)
-	if err == nil {
-		t.Fatal("frictionReflectEntry(nil closure) error = nil; want non-nil")
-	}
-	if !strings.Contains(err.Error(), "FrictionReflect") {
-		t.Errorf("frictionReflectEntry(nil closure) error = %v; want it to name %q", err, "FrictionReflect")
-	}
-	if producer != nil {
-		t.Errorf("frictionReflectEntry(nil closure) producer = %v; want nil", producer)
-	}
-}

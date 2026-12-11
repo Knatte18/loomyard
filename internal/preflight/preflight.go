@@ -19,7 +19,7 @@ import (
 // The run-records root holds what lym writes while a run handles a stop:
 // settle records, tackler and arbiter attempts, and stop markers.
 // The friction directory holds the halt and crash-resume notes lym writes and the notes agents write.
-// A reflection moves the notes it covered into a timestamped archive sibling.
+// Archives that earlier reflections moved covered notes into stay beside it as timestamped siblings.
 // The usage directory holds the usage record lym writes when each agent session ends,
 // and a session can end between the run's records commit and the check.
 // The kept directory holds the copies of reports, asks and landing records lym writes at the same points.

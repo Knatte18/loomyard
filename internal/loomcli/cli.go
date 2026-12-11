@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
@@ -180,13 +179,6 @@ type loomCLI struct {
 	// bouncerSubdir is the seam through which `resume` reads a row's run subdirectory and whether it is a Bouncer row.
 	// It is loomrecipe.BouncerRunSubdir in production and a test substitutes a canned answer.
 	bouncerSubdir func(row string) (subdir string, isBouncer bool, err error)
-	// reflectionShuttle is the shuttle every friction reflection goes through, wired to the shuttle runner in production.
-	// It is the seam through which tests fake the reflection agent and its filing.
-	// It stays nil on the lightweight wiring path, where a reflection reports a missing shuttle as a failure.
-	reflectionShuttle frictionengine.Shuttle
-	// rowFrictionStatus is the status the Friction-Reflect row's closure recorded in this process.
-	// It is empty when the row did not run here, and loomPostRun reports it on RunDone.
-	rowFrictionStatus string
 	// spawnGoDriver is the seam through which a Go-driver spawn starts a detached `lym loom drive` and returns its pid.
 	// A test substitutes a counting fake, because the Test Tier Purity Invariant bars a real spawn from an untagged file.
 	spawnGoDriver func() (int, error)

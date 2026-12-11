@@ -71,7 +71,6 @@ const amendmentRecordFileName = "amendment.yaml"
 
 // frictionDirName is the relative-path segment loomengine joins onto LoomDurableDir.
 // The joined path is the Tier 2 friction leaf's directory.
-// Joined onto LoomScratchDir with a .lock suffix, the same segment names the lock.
 // loomengine is this segment's sole declarer.
 const frictionDirName = "friction"
 
@@ -355,15 +354,6 @@ func LoomFrictionDir(l *lymcwd.Location) string {
 	return filepath.Join(LoomDurableDir(l), frictionDirName)
 }
 
-// LoomFrictionArchivePrefix returns the absolute path prefix from which the friction archive names are built.
-// internal/frictionengine appends its own compact timestamp to this prefix;
-// it then moves the covered friction files into the directory that results.
-// The accessor exists so internal/frictionengine is told the prefix rather than deriving it;
-// the "friction" segment is still named in one place.
-func LoomFrictionArchivePrefix(l *lymcwd.Location) string {
-	return LoomFrictionDir(l) + "-"
-}
-
 // LoomFrictionDirRel returns the path of the friction directory relative to the worktree anchor:
 // the join of the durable directory's relative path and the friction segment.
 // A reader of a git tree applies filepath.ToSlash to it.
@@ -403,19 +393,6 @@ func LandingCheckpointSlug(subject string) (string, bool) {
 		return "", false
 	}
 	return slug, true
-}
-
-// LoomFrictionLock returns the path to the advisory lock against concurrent reflections over one friction directory.
-//
-// The reflection runs only inside the terminal Friction-Reflect row,
-// so the lock orders the rows' reflections of two drivers over one friction directory.
-// An operator can resume a halted task and reach a new driver's row while an earlier driver's row still reflects,
-// and the second reflection would archive covered files out from under the first one's agent.
-// Both would also have declared the same reflection-report.md as an output.
-// The lock file is not inside the friction directory, which holds only reflection inputs and outputs.
-// It sits at the ephemeral subpath that mirrors the durable friction directory, under the scratch directory.
-func LoomFrictionLock(l *lymcwd.Location) string {
-	return filepath.Join(LoomScratchDir(l), frictionDirName+".lock")
 }
 
 // Config represents the resolved loom.yaml configuration, one nested struct per area of the file.

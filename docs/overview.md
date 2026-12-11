@@ -384,7 +384,7 @@ github.com/Knatte18/loomyard/
 ├── internal/langtable/           lym's shipped language table: one row per language with its files and gate facts and the adapter kinds behind them, the closed set of kinds per concern, and the sole parser of the embedded table file
 ├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layer a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
 ├── internal/mergeresolve/        the merge-in and LLM conflict-resolution engine that the producers of `internal/landingshed` call
-├── internal/frictionengine/      the aggregation-and-reflection step loom's terminal Friction-Reflect row runs, covering every note a halt left in the friction directory; no halt or stop runs a reflection of its own, and the step is re-entrant across a killed driving process
+├── internal/frictionengine/      the friction reflection agent's launch spec and prompt over a set of friction notes, and the statuses a reflection reports; loom's terminal Friction-Reflect row is a stub that runs no reflection, and no halt or stop runs one
 ├── internal/hubgeom/             the hub-mode told-geometry teller that converts a resolved `lymcwd.Location` into each engine's geometry struct
 ├── internal/standalonegeom/      the told-mode geometry teller that builds each engine's geometry struct from told absolute path strings
 ├── internal/cliwire/             the shared standalone/hub wiring resolver for the standalone-capable CLIs, the layer that runs after `preflight.ResolveMode` has chosen a mode
@@ -711,7 +711,8 @@ User-facing modules each get one `lym <module>` namespace:
   Batten does not open it: VS Code opens only when the operator runs `lym ide`. ✅ Implemented.
 - **selfreport** — files bugs and enhancements against `Knatte18/loomyard` via go-github through `internal/githubclient`.
   `lym selfreport create <title>` files one, run by the operator or by an agent;
-  the friction reflection is its only automatic caller, and no Go code files an issue itself.
+  it has no automatic caller now that loom's Friction-Reflect row is a stub that reflects nothing,
+  and no Go code files an issue itself.
   It files LoomYard bugs only, from whatever hub lym runs in;
   an issue about another repository is filed to that repository's own issues.
   Inside a tent it refuses before it reads anything, and the report goes as a board note.
@@ -1059,7 +1060,7 @@ User-facing modules each get one `lym <module>` namespace:
   reads at most a fixed number of moments the figures point at,
   and writes a report under `docs/research/retro/<slug>/` of proposals, most severe first, each routed to a check, a rubric line or a deletion.
   The run files nothing on the board: the operator picks which proposals become notes.
-  Friction-Reflect stays as it is, a per-run step that files lym issues from the notes agents chose to write.
+  No run files lym issues from the notes agents chose to write: loom's Friction-Reflect row is a stub that reflects nothing.
   ✅ Implemented. See the `internal/retrocli` package documentation.
 - **tender** — the one ordered pause that makes the hub safe to suspend within seconds (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`, `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status` and `lym tender reap`, from any worktree of the hub; `lym p` and `lym r` are shortcuts for the first two verbs).
   `lym tender pause` records an entry, waits a short grace for busy agent sessions and network operations to finish, interrupts every covered session still in a running turn with Esc and holds every path that would start agent or network work;
@@ -1651,7 +1652,7 @@ User-facing modules each get one `lym <module>` namespace:
   it behaves like `blocked` for resume.
   It spends no bounce budget, triggers no friction reflection and raises no anomaly.
   A `blocked` or `failed` halt writes a Go halt note and starts no reflection;
-  the run's Friction-Reflect row runs the reflection over every note.
+  the run's Friction-Reflect row is a stub that runs none either.
   A review segment settles a spent bounce budget by the soft-cap rule.
   The rule reads the judge's per-finding `mechanical` or `design-wrong` fix tags.
   It escalates to the run's parent, also `awaiting`, for a circling design-wrong finding, a stalemate or at the hard cap.
@@ -1686,7 +1687,7 @@ User-facing modules each get one `lym <module>` namespace:
   Both are committed with the run.
   Every `lym loom start` or `step` commits whatever the friction directory holds along with the seed.
   A task's first one clears the directory first.
-  Notes inherited from the fabric it branched from thus never reach its reflection or dirty its Preflight.
+  Notes inherited from the fabric it branched from thus never dirty its Preflight.
   Besides the agents' notes, the friction directory holds the Go-written halt notes, which name their anomaly kind.
   It holds the crash-resume notes written at a `run` or `step` entry too.
   `lym webster` refusal notes and the driver's repair records are there as well.
@@ -2006,7 +2007,8 @@ User-facing modules each get one `lym <module>` namespace:
   The generic `step` envelope printed on stdout names the durable `trace_file` the invocation wrote.
   It also names the `envelope_path` of the full envelope.
   The full envelope holds the run's `friction_dir` and `scratch_dir`.
-  It also holds the reflection's `friction` status when non-empty.
+  It also holds the `friction` key when non-empty, which every loom step reports as `skipped`,
+  since no run reflects its friction notes.
   `status` names `trace_dir`, and fabric writes every recorded mutation to that trace.
   The driver stencil is `contracts/stencils/shed/shed-template-driver.md`.
   It launches a session that drives any seeded run recipe-blind.

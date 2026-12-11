@@ -2,7 +2,7 @@
 // The hooks that write it are loomAfterStep, under step, and loomPostRun, under run.
 //
 // A halt writes its note and spawns no reflection:
-// the note waits for the run's Friction-Reflect row, which reflects every note in the friction directory.
+// the note stays in the friction directory, among the run's records.
 
 package loomcli
 
@@ -87,8 +87,7 @@ func writeHaltNote(frictionDir string, n haltNote) error {
 }
 
 // reflectHalt writes n as a halt note and returns the envelope's "friction" status, always skipped.
-// It spawns no reflection, so no stop holds the driver lock for a friction session:
-// the note stays on disk unarchived until the run's Friction-Reflect row reflects it.
+// It spawns no reflection, so no stop holds the driver lock for a friction session.
 // A note write failure only logs.
 func (c *loomCLI) reflectHalt(n haltNote) string {
 	if c.frictionDir == "" {
@@ -143,10 +142,9 @@ func (c *loomCLI) failedHalt(err error) (haltNote, bool) {
 }
 
 // loomAfterStep is loom's AfterStep hook and returns the envelope's "friction" key.
-// A `failed` halt behind stepErr and a `blocked` result each write a halt note and report skipped.
-// Both leave the reflection to the Friction-Reflect row.
-// `done` reports what the Friction-Reflect row recorded, or skipped when the row did not run in this process.
-// Every other state, awaiting and paused included, writes nothing and reports skipped.
+// It reports skipped for every step, since no run reflects its friction notes.
+// A `failed` halt behind stepErr and a `blocked` result each write a halt note.
+// Every other state, done, awaiting and paused included, writes nothing.
 // Every step that returns, with or without an error, vouches for what it left on disk:
 // a step error records the handoff voucher from the status file before the halt check.
 // A busy refusal is the exception: its driver vouches on its own exit.
@@ -160,8 +158,7 @@ func (c *loomCLI) loomAfterStep(ctx context.Context, res shedengine.StepResult, 
 		}
 		return frictionengine.StatusSkipped
 	}
-	switch res.State {
-	case shedengine.StateBlocked:
+	if res.State == shedengine.StateBlocked {
 		return c.reflectHalt(haltNote{
 			Producer:  res.Producer,
 			State:     shedengine.StateBlocked,
@@ -169,10 +166,6 @@ func (c *loomCLI) loomAfterStep(ctx context.Context, res shedengine.StepResult, 
 			History:   res.History,
 			TraceFile: logger.TraceFile(),
 		})
-	case shedengine.StateDone:
-		if c.rowFrictionStatus != "" {
-			return c.rowFrictionStatus
-		}
 	}
 	return frictionengine.StatusSkipped
 }

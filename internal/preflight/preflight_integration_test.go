@@ -457,7 +457,7 @@ func TestCheckResolved_LymOwnStateIsExempt(t *testing.T) {
 			if err := os.Remove(haltNote); err != nil {
 				t.Fatalf("remove %s: %v", haltNote, err)
 			}
-			writeFile(t, filepath.Join(loomengine.LoomFrictionArchivePrefix(l)+"20261103-120000", "loom-halt.md"))
+			writeFile(t, filepath.Join(loomengine.LoomFrictionDir(l)+"-20261103-120000", "loom-halt.md"))
 			writeFile(t, filepath.Join(frictionDir, "Darn-Write.md"))
 
 			runID := shedrun.SelfRunID

@@ -1010,8 +1010,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		},
 		WebsterDeps: runDeps,
 		PlanIndex:   websterGeom.Index,
-		// ReflectFriction is a method value over the receiver, so frictionDir is read when the row runs, not when wire runs.
-		ReflectFriction: c.reflectFrictionRow,
 		// WebsterRun is filled explicitly, since websterEntry fails on a nil WebsterRun rather than defaulting it.
 		WebsterRun: websterengine.Run,
 		// CommitWebster commits webster's whole durable directory, so nothing in it stays untracked.
@@ -1421,7 +1419,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	c.runDeps = runDeps
 	c.registry = registry
 	c.runner = runner
-	c.reflectionShuttle = runner
 	c.landingCfg = landingCfg
 	c.frictionDir = frictionDir
 	// driverStarter and driverPaneProbe wrap the runner and reed engine built above.

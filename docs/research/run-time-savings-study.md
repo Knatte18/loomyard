@@ -288,7 +288,7 @@ Its runs took 119 to 375 minutes of active time.
 - **Card and batch overhead.**
   Weaver batch sessions started a median of 27 minutes after their row began, since the batches of one row run in turn.
   [implementer-time-breakdown](implementer-time-breakdown.md) holds that phase's open cuts,
-  and [weaver-parallel-study](weaver/weaver-parallel-study.md) declined parallel batches.
+  and [weaver-parallel-study](weaver-parallel-study.md) declined parallel batches.
 - **Code-Burler-Fix.**
   Its row took a median of 1001 s, four times darn's, over an implementer's larger diff.
 

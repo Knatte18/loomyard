@@ -634,7 +634,6 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		ReviewBase:         func() (string, error) { return "review-base", nil },
 		ReviewTreeID:       func() (string, error) { return "review-tree", nil },
 		ReviewTreeChanges:  func(string, string) ([]string, error) { return nil, nil },
-		ReflectFriction:    func() string { return "skipped" },
 		Rework:             ReworkDeps(t, dir),
 		DarnVerifyAttempts: 3,
 		DarnTable: func(loomshed.DarnTold) (seatengine.Table, error) {

@@ -185,4 +185,4 @@ The one move the driver's loop makes on an arbiter's verdict is the re-launch's 
 ## Filing
 
 You draft and file no issue.
-The run's reflection reads `friction_dir`, repair records included, and files what it finds.
+Your notes and repair records in `friction_dir` stay in the run's records.

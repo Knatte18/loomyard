@@ -1,7 +1,5 @@
 // halt_test.go covers loom's halt friction: the halt note, loomAfterStep under step and loomPostRun under run.
 // Every test is untagged Tier 1.
-// The reflection agent is a shedfake.Shuttle, which also stands in for its `lym selfreport create` filing.
-// So nothing spawns an agent or files an issue.
 
 package loomcli
 
@@ -30,20 +28,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
-	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
-// haltFixture holds a loomCLI with Tier 2 on, seeded stencils and a shuttle answering done.
+// haltFixture holds a loomCLI with Tier 2 on and seeded stencils.
 type haltFixture struct {
 	c           *loomCLI
-	shuttle     *shedfake.Shuttle
 	frictionDir string
 	// commitStatus is the shed's CommitStatus seam;
 	// nil leaves it unset.
@@ -62,27 +57,22 @@ func newHaltFixture(t *testing.T) *haltFixture {
 	}
 
 	loc := locationkit.Location(root, "pair", ".")
-	// The handoff voucher keeps its lock file in this directory too.
-	for _, dir := range []string{filepath.Dir(loomengine.LoomFrictionArchivePrefix(loc)), filepath.Dir(loomengine.LoomHandoffVoucherLock(loc))} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatalf("MkdirAll(%q) = %v; want nil", dir, err)
-		}
+	voucherDir := filepath.Dir(loomengine.LoomHandoffVoucherLock(loc))
+	if err := os.MkdirAll(voucherDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v; want nil", voucherDir, err)
 	}
 
-	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
 	c := &loomCLI{
 		location:    loc,
 		frictionDir: frictionDir,
-		cfg:         loomengine.Config{Friction: loomengine.FrictionConfig{Model: "claude:sonnet[effort=high]", TimeoutMin: 1}},
 		runDeps:     websterengine.RunDeps{Geom: websterengine.Geometry{StencilsDir: stencilsDir}},
 		shedPaths: shedbuild.ShedPaths{
 			LockPath:       filepath.Join(root, "run.lock"),
 			StatusPath:     filepath.Join(root, "status.json"),
 			StatusLockPath: filepath.Join(root, "status.json.lock"),
 		},
-		reflectionShuttle: shuttle,
 	}
-	return &haltFixture{c: c, shuttle: shuttle, frictionDir: frictionDir}
+	return &haltFixture{c: c, frictionDir: frictionDir}
 }
 
 // seedStatus seeds the status file and sets its producer, state and error.
@@ -115,14 +105,11 @@ func (f *haltFixture) notes(t *testing.T) []string {
 	return matches
 }
 
-func (f *haltFixture) requireNoNotesNoSpawn(t *testing.T) {
+func (f *haltFixture) requireNoNotes(t *testing.T) {
 	t.Helper()
 
 	if got := f.notes(t); len(got) != 0 {
 		t.Errorf("friction directory holds %v; want no notes", got)
-	}
-	if len(f.shuttle.Specs) != 0 {
-		t.Errorf("reflection shuttle ran %d times; want 0", len(f.shuttle.Specs))
 	}
 }
 
@@ -241,9 +228,8 @@ func TestWriteHaltNote_EmptyDirectoryWritesNothing(t *testing.T) {
 	}
 }
 
-// TestLoomAfterStep_WritesNothing asserts that each state skips reflection:
-// a busy shed, a stale failed status carrying a different error, and an awaiting or paused hand-off.
-// No halt note is written and no reflection spawns.
+// TestLoomAfterStep_WritesNothing asserts that each state writes no halt note and reports skipped:
+// a busy shed, a stale failed status carrying a different error, an awaiting or paused hand-off, and a done run.
 func TestLoomAfterStep_WritesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -257,6 +243,7 @@ func TestLoomAfterStep_WritesNothing(t *testing.T) {
 		{name: "StaleFailedWithADifferentError", err: errors.New("a newer failure")},
 		{name: "Awaiting", res: shedengine.StepResult{State: shedengine.StateAwaiting, Reason: "hand-off"}},
 		{name: "Paused", res: shedengine.StepResult{State: shedengine.StatePaused, Reason: "hand-off"}},
+		{name: "Done", res: shedengine.StepResult{State: shedengine.StateDone}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -268,28 +255,9 @@ func TestLoomAfterStep_WritesNothing(t *testing.T) {
 			if got := f.c.loomAfterStep(context.Background(), tt.res, tt.err); got != frictionengine.StatusSkipped {
 				t.Errorf("loomAfterStep() = %q; want %q", got, frictionengine.StatusSkipped)
 			}
-			f.requireNoNotesNoSpawn(t)
+			f.requireNoNotes(t)
 		})
 	}
-}
-
-func TestLoomAfterStep_Done_ReportsTheRowStatus(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	f := newHaltFixture(t)
-	done := shedengine.StepResult{State: shedengine.StateDone}
-
-	f.c.rowFrictionStatus = frictionengine.StatusFailed
-	if got := f.c.loomAfterStep(context.Background(), done, nil); got != frictionengine.StatusFailed {
-		t.Errorf("loomAfterStep() = %q; want %q", got, frictionengine.StatusFailed)
-	}
-
-	f.c.rowFrictionStatus = ""
-	if got := f.c.loomAfterStep(context.Background(), done, nil); got != frictionengine.StatusSkipped {
-		t.Errorf("loomAfterStep() with no row run = %q; want %q", got, frictionengine.StatusSkipped)
-	}
-	f.requireNoNotesNoSpawn(t)
 }
 
 func TestLoomAfterStep_UnwritableFrictionDirectory_StillReturnsAStatus(t *testing.T) {
@@ -335,9 +303,6 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				if got := f.c.loomPostRun(context.Background(), res, nil)["friction"]; got != frictionengine.StatusSkipped {
 					t.Fatalf("friction = %v; want %q", got, frictionengine.StatusSkipped)
 				}
-				if len(f.shuttle.Specs) != 0 {
-					t.Errorf("reflection shuttle ran %d times; want 0", len(f.shuttle.Specs))
-				}
 				note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 				if tt.wantAnomaly != "" && !strings.Contains(note, "anomaly: "+string(tt.wantAnomaly)) {
 					t.Errorf("loom-halt.md = %q; want it to carry the %s anomaly", note, tt.wantAnomaly)
@@ -355,9 +320,6 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 		if got := f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("producer exploded"))["friction"]; got != frictionengine.StatusSkipped {
 			t.Fatalf("friction = %v; want %q", got, frictionengine.StatusSkipped)
 		}
-		if len(f.shuttle.Specs) != 0 {
-			t.Errorf("reflection shuttle ran %d times; want 0", len(f.shuttle.Specs))
-		}
 		readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 	})
 
@@ -370,19 +332,30 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 		if got := f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("a newer failure"))["friction"]; got != frictionengine.StatusSkipped {
 			t.Errorf("friction = %v; want %q", got, frictionengine.StatusSkipped)
 		}
-		f.requireNoNotesNoSpawn(t)
+		f.requireNoNotes(t)
 	})
 
-	t.Run("Awaiting", func(t *testing.T) {
+	t.Run("OutcomeWritesNothing", func(t *testing.T) {
 		t.Parallel()
 
-		f := newHaltFixture(t)
-		res := shedengine.Result{Outcome: shedengine.RunAwaiting, HaltedProducer: loomshed.NameCodeBouncer, Reason: "circling"}
-
-		if got := f.c.loomPostRun(context.Background(), res, nil)["friction"]; got != frictionengine.StatusSkipped {
-			t.Errorf("friction = %v; want %q", got, frictionengine.StatusSkipped)
+		tests := []struct {
+			name string
+			res  shedengine.Result
+		}{
+			{"Awaiting", shedengine.Result{Outcome: shedengine.RunAwaiting, HaltedProducer: loomshed.NameCodeBouncer, Reason: "circling"}},
+			{"Done", shedengine.Result{Outcome: shedengine.RunDone}},
 		}
-		f.requireNoNotesNoSpawn(t)
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				f := newHaltFixture(t)
+				if got := f.c.loomPostRun(context.Background(), tt.res, nil)["friction"]; got != frictionengine.StatusSkipped {
+					t.Errorf("friction = %v; want %q", got, frictionengine.StatusSkipped)
+				}
+				f.requireNoNotes(t)
+			})
+		}
 	})
 
 	t.Run("NetworkStop", func(t *testing.T) {
@@ -419,7 +392,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("fetch failed"))
 
 				if !tt.wantNote {
-					f.requireNoNotesNoSpawn(t)
+					f.requireNoNotes(t)
 					return
 				}
 				if note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md")); !strings.Contains(note, "anomaly: transient-stop\n") {
@@ -552,9 +525,6 @@ func TestStep_EscalationHaltSkipsReflectionAndKeepsBothNotes(t *testing.T) {
 	if envelope["friction"] != frictionengine.StatusSkipped {
 		t.Errorf("envelope friction = %v; want %q", envelope["friction"], frictionengine.StatusSkipped)
 	}
-	if len(f.shuttle.Specs) != 0 {
-		t.Errorf("reflection shuttle ran %d times; want 0", len(f.shuttle.Specs))
-	}
 	if note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md")); !strings.Contains(note, "anomaly: "+string(loomengine.AnomalyEscalation)) {
 		t.Errorf("loom-halt.md = %q; want it to carry the escalation anomaly", note)
 	}
@@ -564,7 +534,7 @@ func TestStep_EscalationHaltSkipsReflectionAndKeepsBothNotes(t *testing.T) {
 }
 
 // TestStep_ProducerErrorWritesTheHaltNoteAndNoReflection drives step with a producer that returns an error.
-// The error envelope reports friction skipped, the halt note is on disk and no reflection ran.
+// The error envelope reports friction skipped and the halt note is on disk.
 // The note's anomaly kind is a build skew for a board stencil a newer lym build wrote.
 // It is also a build skew for a config refusal of a hub such a build reconciled.
 // It is a transient stop for an error marked transient, and a producer failure otherwise.
@@ -614,9 +584,6 @@ func TestStep_ProducerErrorWritesTheHaltNoteAndNoReflection(t *testing.T) {
 			if envelope["friction"] != frictionengine.StatusSkipped {
 				t.Errorf("envelope friction = %v; want %q", envelope["friction"], frictionengine.StatusSkipped)
 			}
-			if len(f.shuttle.Specs) != 0 {
-				t.Errorf("reflection shuttle ran %d times; want 0", len(f.shuttle.Specs))
-			}
 			note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 			for _, want := range []string{tt.err.Error(), tt.wantAnomaly + "\n"} {
 				if !strings.Contains(note, want) {
@@ -629,7 +596,7 @@ func TestStep_ProducerErrorWritesTheHaltNoteAndNoReflection(t *testing.T) {
 
 // TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection asserts the interrupt hook writes the `loom-halt` note.
 // The note is an interrupted stop with the cause as reason.
-// The envelope reports skipped and the reflection shuttle runs zero times.
+// The envelope reports skipped.
 // The note records the status file's state after the stop: `failed` when there is none.
 // It also keeps any error in that file that the stop did not write.
 func TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection(t *testing.T) {
@@ -683,9 +650,6 @@ func TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection(t *testing.T) {
 
 			if got != frictionengine.StatusSkipped {
 				t.Errorf("AfterInterrupt() = %q; want %q", got, frictionengine.StatusSkipped)
-			}
-			if len(f.shuttle.Specs) != 0 {
-				t.Errorf("reflection shuttle ran %d times; want 0", len(f.shuttle.Specs))
 			}
 			note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 			for _, want := range append(tt.want, "anomaly: "+string(loomengine.AnomalyInterrupted), "watchdog", "trace_file: /logs/child.log") {

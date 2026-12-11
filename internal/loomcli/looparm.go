@@ -310,7 +310,7 @@ func runWaitsOnOperator(loc *lymcwd.Location, runID string) bool {
 
 // loomAfterInterrupt is loom's AfterInterrupt hook and returns the envelope's "friction" key.
 // It writes a halt note classified as an interrupted stop, with the cause as the reason;
-// it spawns no reflection, so an interrupted stop leaves a note the run's Friction-Reflect row covers.
+// it spawns no reflection, and the note stays in the run's friction directory.
 // The note records the state the status file holds after the stop, or `failed` when the file is unreadable.
 // When the file holds an error the stop did not write, such as the child's own producer failure;
 // the reason carries it on a `status error:` line, so the two halts of one step are linked.

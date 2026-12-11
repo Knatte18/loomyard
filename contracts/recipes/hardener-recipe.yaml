@@ -188,11 +188,12 @@ producers:
   # The lock is released on every way out.
   - name: Finalize
     engine: Finalize
-    # Hands off to the reflection row rather than ending the run.
+    # Hands off to the Friction-Reflect stub rather than ending the run.
     on_done: Friction-Reflect
 
-  # Friction-Reflect runs the Tier 2 friction reflection under the run lock and is the recipe's
-  # sole terminal, so the engine persists state.
+  # Friction-Reflect is a stub that returns Done at once and spawns no agent.
+  # It stays the recipe's sole terminal, so the engine persists state,
+  # and a status naming it resumes to the run's end.
   - name: Friction-Reflect
     engine: FrictionReflect
     # on_done is explicitly empty: the empty value is load-bearing and is what ends the whole run

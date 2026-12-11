@@ -1,5 +1,5 @@
-// deps.go declares the seams Reflect drives: Shuttle over one shuttle run, and Clock over the archive timestamp.
-// It also declares Deps, whose every value the caller tells, and Report, the value Reflect returns.
+// deps.go declares Shuttle, the seam a reflection session runs through, and Deps, whose every value the caller tells.
+// It also names the statuses a reflection reports.
 
 package frictionengine
 
@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// Shuttle is the seam this package drives.
+// Shuttle is the seam a reflection session runs through.
 // Run spawns the reflection agent, and Attach finds one that a killed driving process left alive.
 type Shuttle interface {
 	shuttleengine.EngineNamer
@@ -20,32 +20,15 @@ type Shuttle interface {
 
 var _ Shuttle = (*shuttleengine.Runner)(nil)
 
-// Clock is the seam the archive timestamp is read through,
-// so a test can assert an exact archive directory name rather than a pattern.
-type Clock interface {
-	Now() time.Time
-}
-
-// realClock is the package-local Clock a nil Deps.Clock selects, wrapping time.Now.
-type realClock struct{}
-
-// Now implements Clock by returning time.Now().
-func (realClock) Now() time.Time {
-	return time.Now()
-}
-
-// Deps carries every value a reflection run needs.
+// Deps carries every value a reflection session's spec needs.
 // The caller tells all of them, and this package derives none.
 type Deps struct {
-	// Shuttle is the seam this package spawns the reflection agent through. Told by the caller.
+	// Shuttle is the seam the reflection agent runs through; its engine choice picks the prompt's engine.
+	// Told by the caller.
 	Shuttle Shuttle
-	// FrictionDir is the absolute friction directory Reflect scans and archives covered files out of.
-	// It is never renamed or removed.
+	// FrictionDir is the absolute friction directory the notes sit in, named in the prompt.
 	// Told by the caller.
 	FrictionDir string
-	// ArchivePrefix is the absolute prefix an archive sibling's timestamp is appended to.
-	// Told by the caller.
-	ArchivePrefix string
 	// StencilsDir is the absolute directory the reflection prompt is read from. Told by the caller.
 	StencilsDir string
 	// ParentName is the name of the session the reflection agent escalates to, rendered into its parent directive.
@@ -64,37 +47,20 @@ type Deps struct {
 	// The reflection agent writes it into each issue's provenance line.
 	// Told by the caller.
 	TaskSlug string
-	// Timeout bounds one Reflect call's wall-clock budget, attach wait and spawn together.
-	// Zero defers to shuttle.run_timeout_min for each spec, with no budget across them.
+	// Timeout bounds the reflection session's run.
+	// Zero defers to shuttle.run_timeout_min.
 	// Told by the caller.
 	Timeout time.Duration
-	// Clock is the archive timestamp's seam.
-	// A nil Clock selects a package-local realClock, which wraps time.Now.
-	Clock Clock
 }
 
-// Report is Reflect's return value.
-type Report struct {
-	// Status is one of StatusSkipped, StatusReflected, or StatusFailed.
-	Status string
-	// ReportPath is the post-archive path of the reflection agent's report file, set only for StatusReflected.
-	ReportPath string
-	// NoteCount is the number of friction notes the last archive covered;
-	// on a failure, the notes the failed step concerned.
-	NoteCount int
-}
-
-// The three outcomes Reflect can report.
+// The three statuses a reflection reports.
 // There is no "filed" status: nothing in Go parses the agent's report file,
 // so this package cannot tell whether an issue was created.
 const (
-	// StatusSkipped reports that the scan found no notes worth reflecting on,
-	// so no reflection agent was spawned.
+	// StatusSkipped reports that no reflection agent was spawned.
 	StatusSkipped = "skipped"
-	// StatusReflected reports that a reflection agent ran to completion and its covered files were archived.
+	// StatusReflected reports that a reflection agent ran to completion.
 	StatusReflected = "reflected"
-	// StatusFailed reports a runtime failure below the validation line.
-	// A Deps validation failure returns a non-nil error instead.
-	// This status therefore covers only failures that come after validation.
+	// StatusFailed reports a reflection that did not complete.
 	StatusFailed = "failed"
 )

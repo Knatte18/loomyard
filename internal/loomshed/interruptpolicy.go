@@ -15,12 +15,11 @@ import (
 // The constants are each row's durable on-disk identity; renaming one would silently desynchronize this table.
 //
 // Every row maps to shedverbs.InterruptPolicyReinvoke except Weave, which maps to shedverbs.InterruptPolicyHandback.
-// On every row but Weave and Friction-Reflect, re-invoking an interrupted row does not double-spawn.
+// On every spawning row but Weave, re-invoking an interrupted row does not double-spawn.
 // Each spawning adapter probes for a live agent with the step's own output files first.
 // So a re-invocation reattaches to the live agent rather than spawning a second one.
 //
-// Friction-Reflect probes for a live reflection agent and archives a finished reflection's notes instead of spawning.
-// So re-invoking an interrupted step never double-files.
+// Friction-Reflect spawns nothing, so re-invoking it costs nothing.
 //
 // Weave is the exception: its entry-time reclaim stops a leftover Master rather than attaching to it;
 // so re-invoking an interrupted Weave step kills the in-flight Master and restarts the batch run from state.json.

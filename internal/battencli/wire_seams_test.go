@@ -176,7 +176,6 @@ var intentionallyNil = map[string]string{
 	"SkipPlanReview":                      "loom-only seam, batten has no plan segment",
 	"CarryOver":                           "loom-only seam, batten runs no review segment",
 	"FullAutonomy":                        "loom-only seam, batten runs no review segment",
-	"ReflectFriction":                     "loom-only seam, batten has no reflect segment",
 	"Rework.ReadCommitted":                "loom-only seam, batten has no rework segment",
 	"Rework.ArchiveWebster":               "loom-only seam, batten has no rework segment",
 	"DarnTable":                           "darn-only seam, batten has no darn segment",

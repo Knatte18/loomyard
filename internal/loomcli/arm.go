@@ -619,14 +619,9 @@ func (c *loomCLI) noteCrashResumeAtEntry(verb string) {
 // It returns the envelope's "friction" key on every outcome, including the hard-error arm.
 // PostRun therefore runs unconditionally, and the key is never silently dropped from a RunPaused envelope.
 // `run` merges the key onto both its error envelope and its success envelope.
-// This function never reflects a RunDone run:
-// the Friction-Reflect row does that under the run lock, before done is persisted.
-// It reports the row's status, or skipped when the row did not run in this process.
-// The engine's done short-circuit on an already-done status file is one such case.
-// A RunBlocked run, and a non-nil runErr behind a `failed` status, each write a halt note here and report skipped;
-// leaving the reflection to the Friction-Reflect row.
-// Any other runErr reports skipped.
-// RunAwaiting and RunPaused write nothing.
+// The key reports skipped on every outcome, since no run reflects its friction notes.
+// A RunBlocked run, and a non-nil runErr behind a `failed` status, each write a halt note here.
+// RunDone, RunAwaiting, RunPaused and any other runErr write nothing.
 func (c *loomCLI) loomPostRun(ctx context.Context, result shedengine.Result, runErr error) map[string]any {
 	frictionStatus := frictionengine.StatusSkipped
 	switch {
@@ -634,8 +629,6 @@ func (c *loomCLI) loomPostRun(ctx context.Context, result shedengine.Result, run
 		if n, ok := c.failedHalt(runErr); ok {
 			frictionStatus = c.reflectHalt(n)
 		}
-	case result.Outcome == shedengine.RunDone && c.rowFrictionStatus != "":
-		frictionStatus = c.rowFrictionStatus
 	case result.Outcome == shedengine.RunBlocked:
 		frictionStatus = c.reflectHalt(haltNote{
 			Producer:  result.HaltedProducer,
