@@ -17,6 +17,10 @@ import (
 // pollTick is how often Await re-reads the fixer's state.
 const pollTick = time.Second
 
+// pollFailureLimit is how many polls in a row may fail to read the fixer's state before Await returns the failure.
+// A read that fails for a moment then never ends a healthy fixer.
+const pollFailureLimit = 5
+
 // Result is one bounded wait's outcome.
 type Result struct {
 	// Status is StatusRunning when the wait elapsed first, else StatusDone or StatusDead.
@@ -33,7 +37,7 @@ type Result struct {
 	Warnings []string
 }
 
-// Await blocks up to wait for rec's fixer to reach a terminal classification, polling once a second on deps.Clock.
+// Await blocks for about wait for rec's fixer to reach a terminal classification, polling once a second on deps.Clock.
 // The fixer is done once rec.ReplyPath exists.
 // A fixer whose newest turn the usage limit ended is held while a Starter with the UsageLimitHolder capability holds it.
 // It is dead in three cases, checked in this order.
@@ -48,6 +52,8 @@ type Result struct {
 // The strand is read before the timeout.
 // A fixer a stop ended is therefore never reported as slow, however long the stop lasted.
 // A wait that elapses first returns StatusRunning.
+// A poll that fails to read the fixer's state is read again on the next tick, past the wait if need be.
+// Await returns the failure once pollFailureLimit polls in a row failed.
 // Every terminal result stops the strand; only done also reads the reply and removes the run directory.
 // A failed stop, reply read or removal is a warning.
 // Await never marks rec terminal: the caller does, through its store.
@@ -97,12 +103,22 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 
 	deadline := clock.Now().Add(wait)
 	var status, deadReason string
+	// A failing poll ignores the deadline: a wait that returned running mid-failure would restart the count,
+	// so a read that never recovers would never end the fixer.
+	failures := 0
 	for {
 		var terminal bool
 		status, deadReason, terminal, err = classify()
 		if err != nil {
-			return nil, err
+			failures++
+			if failures >= pollFailureLimit {
+				return nil, err
+			}
+			logger.Warn("gatefixer: a poll of the fixer's state failed; it is read again on the next tick", "strand", rec.StrandGUID, "failures", failures, "error", err)
+			clock.Sleep(pollTick)
+			continue
 		}
+		failures = 0
 		if terminal || clock.Now().After(deadline) {
 			break
 		}

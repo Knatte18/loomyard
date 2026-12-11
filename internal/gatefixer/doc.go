@@ -31,6 +31,8 @@
 // A Starter with the WaitReader capability also leaves out the time the fixer waited on gate calls of its own.
 // A gone strand whose shuttle run lym recorded as interrupted is dead as interrupted, never as timed out.
 // A machine stop leaves a run recorded that way.
+// A poll that fails to read the fixer's state is read again on the next tick.
+// Only a bounded run of failed polls in a row ends Await with an error.
 // Every terminal result stops the strand.
 // Await never marks a record terminal; the caller does.
 // Registrar builds the Deps.Register seam that registers a fixer's pane process with runproc,

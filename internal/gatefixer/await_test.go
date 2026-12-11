@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -308,6 +309,51 @@ func TestAwait(t *testing.T) {
 			t.Errorf("warnings = %v; want the one failed stop", result.Warnings)
 		}
 	})
+
+	// The reed status read fails on each of the row's failingReads, counted from 1;
+	// every other read finds the fixer's strand live.
+	// The fake clock advances a second per poll, so a wait of 5s ends on the first successful poll from the seventh on.
+	pollFailureRows := []struct {
+		name            string
+		failingReads    []int
+		wait            time.Duration
+		wantErr         bool
+		wantStatusReads int
+	}{
+		{"FailuresBelowTheLimitAreReadAgainAndKeepFixerRunning", []int{1, 2, 3, 4}, 0, false, 5},
+		{"FailuresReachingTheLimitAreAnError", []int{1, 2, 3, 4, 5}, 0, true, 5},
+		{"ASuccessfulPollResetsTheFailureCount", []int{1, 2, 3, 4, 6, 7, 8, 9}, 5 * time.Second, false, 10},
+	}
+	for _, tt := range pollFailureRows {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newFixture(t)
+			rec := fx.spawn(t)
+			strands := fx.reed.Strands
+			statusReads := 0
+			fx.reed.StatusFn = func() (reedengine.StatusResult, error) {
+				statusReads++
+				if slices.Contains(tt.failingReads, statusReads) {
+					return reedengine.StatusResult{}, os.ErrDeadlineExceeded
+				}
+				return reedengine.StatusResult{Strands: strands}, nil
+			}
+
+			result, err := Await(fx.deps, rec, timeout, tt.wait)
+			if gotErr := err != nil; gotErr != tt.wantErr {
+				t.Fatalf("Await() = %+v, %v; want error %v", result, err, tt.wantErr)
+			}
+			if !tt.wantErr && result.Status != StatusRunning {
+				t.Errorf("Await().Status = %q; want %q", result.Status, StatusRunning)
+			}
+			if statusReads != tt.wantStatusReads {
+				t.Errorf("reed status reads = %d; want %d", statusReads, tt.wantStatusReads)
+			}
+			if len(fx.stopper.guids) != 0 {
+				t.Errorf("stopped = %v; want nothing stopped", fx.stopper.guids)
+			}
+		})
+	}
 
 	errorRows := []struct {
 		name    string

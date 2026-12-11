@@ -253,7 +253,8 @@ func FixVerifySpawnOrAttach(deps FixVerifyDeps, st *State, clk Clock) (*VerifyFi
 	return st.VerifyFixers[len(st.VerifyFixers)-1], spawned, nil
 }
 
-// FixVerifyAwait blocks up to wait for rec's cold fixer to reach a terminal classification, polling on the shared tick.
+// FixVerifyAwait blocks for about wait for rec's cold fixer to reach a terminal classification.
+// It polls on the shared tick.
 // The fixer is done once its reply file exists.
 // It is dead, checked in this order, when its newest turn ended without one (DeadReasonAsking);
 // when its strand is gone (DeadReasonDied, or gatefixer.DeadReasonInterrupted for a run recorded as interrupted);
