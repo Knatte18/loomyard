@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -291,16 +292,15 @@ func (p *seedChildProducer) readRecord(suffix string, value any) error {
 	return json.Unmarshal(data, value)
 }
 
-// writeRecord replaces the producer's record with suffix by value.
+// writeRecord replaces the producer's record with suffix by value, whole or not at all.
+// A failed or killed write leaves the earlier record.
+// A torn one would read as naming nothing and turn the producer's own files into another writer's.
 func (p *seedChildProducer) writeRecord(suffix string, value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(p.scratchDir, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(p.recordPath(suffix), data, 0o644)
+	return fsx.AtomicWriteBytes(p.recordPath(suffix), data)
 }
 
 // childRecipeRefusal reports whether err is one of the three refusals a WriteSeed seam may raise.
