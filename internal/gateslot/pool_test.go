@@ -326,13 +326,20 @@ func TestInherited(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	pool := newPool(t, fixedLimits(2))
-	held, err := pool.Acquire(shortContext(t), Holder{Site: "parent"})
-	if err != nil {
+	pool := newPool(t, fixedLimits(4))
+	if err := os.MkdirAll(pool.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = held.Release() })
-	free := filepath.Join(pool.Dir, "slot-2.lock")
+	// noProcess is above Linux's highest pid and no multiple of four, so it names no process on any platform.
+	const noProcess = 1<<22 + 1
+	for number, pid := range map[int]int{1: os.Getppid(), 2: os.Getpid(), 3: noProcess} {
+		slot, acquired, err := pool.tryAcquireSlot(number, Holder{Site: "holder", PID: pid})
+		if err != nil || !acquired {
+			t.Fatalf("tryAcquireSlot(%d) = (%v, %v); want the slot", number, acquired, err)
+		}
+		t.Cleanup(func() { _ = (&Lease{slots: []heldSlot{slot}}).Release() })
+	}
+	free := filepath.Join(pool.Dir, "slot-4.lock")
 	if err := os.WriteFile(free, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -342,16 +349,24 @@ func TestInherited(t *testing.T) {
 		slot string
 		want bool
 	}{
-		{"held slot in the pool", filepath.Join(pool.Dir, "slot-1.lock"), true},
+		{"slot an ancestor holds", filepath.Join(pool.Dir, "slot-1.lock"), true},
+		{"slot the calling process holds", filepath.Join(pool.Dir, "slot-2.lock"), true},
+		{"slot a process that is no ancestor holds", filepath.Join(pool.Dir, "slot-3.lock"), false},
 		{"free slot in the pool", free, false},
+		{"slot whose lock file does not exist", filepath.Join(pool.Dir, "slot-5.lock"), false},
 		{"lock held outside the pool", filepath.Join(t.TempDir(), "slot-1.lock"), false},
 		{"file in the pool that is no slot lock", filepath.Join(pool.Dir, "slot-1.yaml"), false},
 		{"empty value", "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, statErr := os.Stat(tc.slot)
 			if got := pool.Inherited(tc.slot); got != tc.want {
 				t.Errorf("Inherited(%q) = %v; want %v", tc.slot, got, tc.want)
+			}
+			if _, err := os.Stat(tc.slot); (err == nil) != (statErr == nil) {
+				t.Errorf("Inherited(%q) changed whether the file exists; want the check to create and remove nothing", tc.slot)
 			}
 		})
 	}

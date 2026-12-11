@@ -520,8 +520,13 @@
 // A call whose worktree's run holds a live parent lock of the hub waits first.
 // A `card` or `batch` call waits next, and every other call last.
 // A parent lock store that cannot be read is logged and reads as no lock held.
-// Bound: a gate tier holds its slots for at most its `gate.tiers.<tier>.timeout_min`.
-// The build step holds its slots for at most `gate.build.timeout_min`.
+// Bound: no timeout caps a tier's hold of its slots as a whole.
+// The hold spans the call's build step when the tier opts into it.
+// When that build crashed, the hold also spans its one rerun after the rerun delay.
+// Each build run is under its own `gate.build.timeout_min`.
+// It goes on through the tier's attempt, its one rerun after the rerun delay and its budget re-run.
+// Each of the three runs under its own `gate.tiers.<tier>.timeout_min`.
+// The build step takes no slots of its own.
 // Outside a hub the tiers run unslotted.
 //
 // `lym gate status` reads the pool of the hub that contains the working directory and changes nothing.
@@ -533,10 +538,13 @@
 //
 // # Inheritance
 //
-// The slot variable gateslot.InheritEnv may name a slot of the pool that is held.
+// The slot variable gateslot.InheritEnv may name a held slot of the pool.
+// The slot counts only when the pid in its holder record is the call's own process or an ancestor of it.
 // The run then goes inside that slot without acquiring,
 // so a verify command that calls `lym gate test` cannot deadlock.
-// Bound: a forged variable naming any held slot runs unslotted inside that holder's slot.
+// A slot another process now holds is not inherited,
+// so a process that outlived the run which set the variable takes a slot of its own.
+// Bound: a forged variable naming a slot an ancestor holds runs unslotted inside that holder's slot.
 // The standing agent deny refuses an agent command that names the variable.
 // An operator shell or a script that hides the name is outside the bound.
 //
@@ -941,6 +949,7 @@
 // The key is the verb, the worktree and the matched card's `N-slug` id, so `4` and `4-<slug>` share one run.
 // A cancelled line's process group gets SIGTERM and then SIGKILL,
 // and a front that supersedes a run whose runner is not live first kills the group `line.json` records.
+// The runner removes `line.json` once the line ended, so only a line whose runner died while it ran is killed.
 // Bound: a job that cannot be held on Windows is logged and the line runs without it,
 // so the runner's death leaves the line's tree to its own end.
 // Bound: on Linux a dead runner's line runs on until a front supersedes it, or to its own end when no front comes.

@@ -6,7 +6,7 @@ commit: 76d2af5ab
 by: bug-hunt-gate, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; card-line-kill-reused-pgid, gate-slot-inherit-any-holder, gate-run-record-name-collision, gate-slot-hold-bound-doc and card-verify-plan-edit-doc are fixed; the other filed faults are open.
 ```
 
 A read-only hunt for faults no test caught in the packages that run gate tiers, hold gate slots, drive cold fixers, send tier runs to a farm and run drift.

@@ -1,14 +1,16 @@
 // run_test.go covers the pure rules of a gate call in run.go:
 // how its failed runs become the closing line and the exit code.
 // It also covers how a halted call exits and which refusal a failed gate-config load becomes.
-// It covers the environment its children start from too.
+// It covers the environment its children start from too, and that run records of two calls never share a name.
 // It spawns nothing.
 
 package gatecli
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +22,25 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestWriteRecord_TwoCallsOfOneProcessKeepEachRunsRecordAndLog(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	dir := t.TempDir()
+	first := &execution{ctx: context.Background(), runLogDir: dir}
+	second := &execution{ctx: context.Background(), runLogDir: dir}
+	firstLog := first.writeRecord(gateslot.RunRecord{Tier: 1}, []byte("first\n"), "tier1")
+	secondLog := second.writeRecord(gateslot.RunRecord{Tier: 1}, []byte("second\n"), "tier1")
+	if firstLog == secondLog {
+		t.Fatalf("writeRecord() of two calls = %q both; want a log of its own for each", firstLog)
+	}
+	for log, want := range map[string]string{firstLog: "first\n", secondLog: "second\n"} {
+		if data, err := os.ReadFile(log); err != nil || string(data) != want {
+			t.Errorf("log %s = (%q, %v); want %q", log, data, err, want)
+		}
+	}
+}
 
 func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T) {
 	tiergate.Require(t, 0)

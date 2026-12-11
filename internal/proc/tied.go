@@ -86,6 +86,8 @@ func (t *Tied) Kill() error {
 // KillTree kills the process tree a record names and reports whether it killed anything.
 // On Linux it kills the process group only while a live process still reports the recorded group id,
 // and that process has a start time at or after the recorded one, so a group that has emptied is left alone.
+// A live process whose pid is the group id must have the recorded start time exactly,
+// so a later process that reused the id for a group of its own is left alone.
 // On Windows it kills nothing and reports false;
 // the tree dies through TerminateNamedJob on the named job its loop holds.
 func KillTree(rec TreeRecord) (bool, error) {

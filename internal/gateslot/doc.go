@@ -64,6 +64,8 @@
 // A tier with `gate.tiers.<tier>.carry` false keeps `-count=1`, so its tests run live.
 // A run whose caller clears the tier's TestCache keeps it too.
 // A nested gate run checks Pool.Inherited and runs inside its parent's slot without acquiring.
+// The check holds only while the slot's holder record names the nested run's own process or an ancestor of it.
+// A process that outlived the run which set the variable takes a slot of its own.
 //
 // # Farm lease
 //

@@ -184,7 +184,8 @@ func runCardLine(out io.Writer, card planparser.Card, how string) int {
 // runCard runs the card-verify request in the run directory d and returns the verb's exit code.
 // Its answers go to stdout and stderr as the in-process verb gives them.
 // It reads the plan again in the request's directory.
-// A plan edited since the front's read is refused, with the refusal in stderr.
+// A plan that no longer parses or holds the card is refused, with the refusal in stderr.
+// Any other edit since the front's read is accepted, and the line the plan holds now is the one that runs.
 // The line runs under ctx, which the run's lease and a terminating signal cancel;
 // its phase goes to the run's phase file and its process tree to lineFile.
 func (d detachRun) runCard(ctx context.Context, request detachRequest, stdout, stderr io.Writer) int {
@@ -216,7 +217,18 @@ func (d detachRun) runCard(ctx context.Context, request detachRequest, stdout, s
 		d.writePhase(runPhase{State: phase.State, Line: phase.Line})
 	}
 	runner.Tied = d.writeLine
-	return runCardLine(stdout, target.card, runner.RunLine(ctx, line, stdout))
+	how := runner.RunLine(ctx, line, stdout)
+	d.removeLine()
+	return runCardLine(stdout, target.card, how)
+}
+
+// removeLine removes the record of the run's line once the line ended.
+// The line's group id is free once its members are gone, so a record left behind could name a later process's group.
+// It logs a failure, as writeLine does.
+func (d detachRun) removeLine() {
+	if err := os.Remove(d.path(lineFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		logger.Warn("gate run-detached: could not remove the ended line's process tree", "dir", d.dir, "cause", err)
+	}
 }
 
 // writeLine records the process tree of the run's line.

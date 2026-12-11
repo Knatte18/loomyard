@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // InheritEnv names the environment variable that carries the lock path of the slot a gate run holds,
@@ -439,16 +440,12 @@ func (p *Pool) Holders() ([]Holder, error) {
 		if !held {
 			continue
 		}
-		data, err := os.ReadFile(recordPath)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+		h, found, err := readHolder(recordPath)
 		if err != nil {
-			return nil, fmt.Errorf("read gate holder record: %w", err)
+			return nil, err
 		}
-		var h Holder
-		if err := yaml.Unmarshal(data, &h); err != nil {
-			return nil, fmt.Errorf("parse gate holder record %s: %w", recordPath, err)
+		if !found {
+			continue
 		}
 		h.Slot, _ = strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(recordPath), slotPrefix), holderSuffix))
 		holders = append(holders, h)
@@ -467,7 +464,27 @@ func (p *Pool) Draining() (bool, error) {
 	return lockIsHeld(p.drainLockPath())
 }
 
-// Inherited reports whether slot names a lock file inside Dir whose lock is held.
+// readHolder reads the holder record at recordPath, reporting false when the file does not exist.
+func readHolder(recordPath string) (Holder, bool, error) {
+	data, err := os.ReadFile(recordPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return Holder{}, false, nil
+	}
+	if err != nil {
+		return Holder{}, false, fmt.Errorf("read gate holder record: %w", err)
+	}
+	var h Holder
+	if err := yaml.Unmarshal(data, &h); err != nil {
+		return Holder{}, false, fmt.Errorf("parse gate holder record %s: %w", recordPath, err)
+	}
+	return h, true, nil
+}
+
+// Inherited reports whether slot names a held slot lock inside Dir whose holder is the calling process or an ancestor.
+// The holder is the pid in the slot's holder record.
+// A process that outlives the run which handed it the slot still carries the slot's path,
+// and a later holder of that slot is no ancestor of it, so the slot is not inherited.
+// A lock file that does not exist is not inherited, and the check creates none.
 func (p *Pool) Inherited(slot string) bool {
 	slot = filepath.Clean(slot)
 	if filepath.Dir(slot) != filepath.Clean(p.Dir) {
@@ -476,8 +493,17 @@ func (p *Pool) Inherited(slot string) bool {
 	if matched, _ := filepath.Match(slotLockPattern, filepath.Base(slot)); !matched {
 		return false
 	}
-	held, err := lockIsHeld(slot)
-	return err == nil && held
+	if _, err := os.Stat(slot); err != nil {
+		return false
+	}
+	if held, err := lockIsHeld(slot); err != nil || !held {
+		return false
+	}
+	holder, found, err := readHolder(strings.TrimSuffix(slot, lockSuffix) + holderSuffix)
+	if err != nil || !found {
+		return false
+	}
+	return holder.PID == os.Getpid() || proc.IsAncestor(holder.PID)
 }
 
 // lockIsHeld reports whether a holder has lockPath locked exclusively.

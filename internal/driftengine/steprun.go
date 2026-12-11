@@ -307,7 +307,8 @@ func confineStep(run stepRun) (tenting.Confinement, error) {
 }
 
 // acquireSlot returns the slot the run's command runs in.
-// A run whose InheritedSlot the pool reports as held takes that slot and acquires none.
+// The pool reports whether this process or an ancestor of it holds the run's InheritedSlot.
+// A run whose slot is so held takes that slot and acquires none.
 // A command inside a gate is such a run.
 // Otherwise it writes a wait record, waits for one slot with no deadline and removes the record.
 // The caller releases the returned slot once the command ended.

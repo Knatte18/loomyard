@@ -546,8 +546,6 @@ type execution struct {
 	guards map[int]map[string][]string
 	// green is the green record the call uses; nil when the worktree is dirty or it cannot apply, so every tier runs.
 	green *greenRun
-	// lastStamp is the time of the latest run record, kept so two records of one process never share a stamped name.
-	lastStamp time.Time
 	// buildDone is set once the build step's shell starts, so only the first opted-in tier that starts it runs it.
 	buildDone bool
 	// buildFailure is the build step's log path once it failed or timed out; later opted-in tiers run no command.
@@ -867,12 +865,7 @@ func (e *execution) writeRecord(record gateslot.RunRecord, log []byte, run strin
 	record.Placement = e.placement
 	record.Abandoned = e.ctx.Err() != nil
 
-	stamp := time.Now()
-	if !stamp.After(e.lastStamp.Add(time.Second)) {
-		stamp = e.lastStamp.Add(time.Second)
-	}
-	e.lastStamp = stamp
-	path, err := gateslot.WriteRunRecord(e.runLogDir, record, log, stamp)
+	path, err := gateslot.WriteRunRecord(e.runLogDir, record, log, runRecordStamps.next(time.Now()))
 	if err != nil {
 		logger.Warn("gate test: could not write the run record", "run", run, "cause", err)
 		return recordNotWritten

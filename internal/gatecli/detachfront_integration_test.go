@@ -723,11 +723,18 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		requireGoing(t, rig.cardCall(shortCap, env, "6"), "")
 		held := rig.waitInvocations(before + 1)
 		chained := rig.cardRun("6-charlie")
+		eventually(t, "the chained line's process tree record", func() bool {
+			_, found := readRunFile[proc.TreeRecord](chained.path(lineFile))
+			return found
+		})
 		if err := chained.expireLease(time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if exit := waitExitOf(t, chained); exit != (detachExit{Code: 1, Abandoned: true}) {
 			t.Errorf("exit file = %+v; want code 1, abandoned", exit)
+		}
+		if _, found := readRunFile[proc.TreeRecord](chained.path(lineFile)); found {
+			t.Error("the ended line's process tree record is still on disk; want it removed once the line ended")
 		}
 		requireEnded(t, held)
 		rig.requireFree()

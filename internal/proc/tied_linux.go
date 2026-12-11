@@ -57,6 +57,8 @@ func (t *Tied) killPlatform() error {
 // That process must have started at or after the recorded start time.
 // Linux keeps a group id unassigned while any member lives, so a match is the recorded tree,
 // and the check holds after the group leader is dead.
+// A live process whose pid is the group id but whose start time is not the recorded one reused the id.
+// It may lead a group of its own, so nothing is killed then.
 func killTreePlatform(rec TreeRecord) (bool, error) {
 	if rec.PGID <= 1 {
 		return false, nil
@@ -64,6 +66,12 @@ func killTreePlatform(rec TreeRecord) (bool, error) {
 	recordedStart, err := strconv.ParseUint(rec.StartTime, 10, 64)
 	if err != nil {
 		return false, nil
+	}
+	if leader, ok := statFieldsAfterName(rec.PGID); ok {
+		// Field 22 is the start time, the 20th entry after the name.
+		if start, err := strconv.ParseUint(leader[19], 10, 64); err != nil || start != recordedStart {
+			return false, nil
+		}
 	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {

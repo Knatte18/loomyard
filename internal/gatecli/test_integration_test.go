@@ -74,7 +74,11 @@ const (
 	// helperBuildFailureLine is the line the shared build step prints before it exits non-zero.
 	helperBuildFailureLine = "sharedbuild: compile failed"
 	helperHoldEnv          = "GATECLI_TEST_HOLD"
-	helperOrphanEnv        = "GATECLI_TEST_ORPHAN"
+	// helperDescendantEnv names a record file.
+	// A holding tier invocation under it first starts `test ./nested` in the gate role as its own child.
+	// That child gets the gate environment the invocation received, records to the file and holds nothing.
+	helperDescendantEnv = "GATECLI_TEST_DESCENDANT"
+	helperOrphanEnv     = "GATECLI_TEST_ORPHAN"
 	// helperOrphanTier and helperOrphanBuild are the helperOrphanEnv values that name the invocation leaving the orphan.
 	helperOrphanTier  = "tier"
 	helperOrphanBuild = "build"
@@ -348,6 +352,11 @@ func runStandIn() int {
 	if closeErr := file.Close(); writeErr != nil || closeErr != nil {
 		return 1
 	}
+	if descendantRecord := os.Getenv(helperDescendantEnv); hold && !isBuild && descendantRecord != "" {
+		if err := startDescendantGate(descendantRecord); err != nil {
+			return 1
+		}
+	}
 	if hold {
 		select {}
 	}
@@ -373,6 +382,22 @@ func runStandIn() int {
 	}
 	code, _ := strconv.Atoi(os.Getenv(exitEnv))
 	return code
+}
+
+// startDescendantGate starts `test ./nested` in the gate role as a child of this process, without waiting for it.
+// Its stand-in records to record and holds nothing.
+// Its GOFLAGS is dropped, as for every gate a test starts.
+func startDescendantGate(record string) error {
+	descendant := exec.Command(os.Args[0], "test", "./nested")
+	descendant.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		for _, name := range []string{helperEnv, helperRecordEnv, helperHoldEnv, helperDescendantEnv, "GOFLAGS"} {
+			if strings.HasPrefix(entry, name+"=") {
+				return true
+			}
+		}
+		return false
+	}), helperEnv+"="+helperRoleGate, helperRecordEnv+"="+record)
+	return descendant.Start()
 }
 
 // strandEnvEntry is the strand-name entry a gate run is started with, which the gate must not hand to its tier commands.
@@ -1288,22 +1313,28 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		f.requireFree(t)
 	})
 
-	t.Run("an inherited held slot runs without acquiring", func(t *testing.T) {
+	t.Run("a held slot is inherited by a descendant of its holder and by no other call", func(t *testing.T) {
 		f.writeConfig(t, f.defaultConfig)
-		holder := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./held"}, env: []string{helperHoldEnv + "=1"}})
+		descendant := &runningGate{record: filepath.Join(t.TempDir(), "descendant.json")}
+		holder := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./held"}, env: []string{helperHoldEnv + "=1", helperDescendantEnv + "=" + descendant.record}})
 		held := holder.standIn(t)
+		// The holding tier's own child is a nested gate call, which runs inside the held slot and acquires none.
+		if descendantRecord := descendant.standIn(t); descendantRecord.Slot != held.Slot {
+			t.Errorf("descendant %s = %q; want the held slot %q", gateslot.InheritEnv, descendantRecord.Slot, held.Slot)
+		}
 		holders, err := f.pool.Holders()
 		if err != nil || len(holders) != 1 || holders[0].Worktree != f.prime || holders[0].Tier != "tier0" || holders[0].Site != "lym gate test tier0 ./held" {
 			t.Errorf("Holders = (%+v, %v); want the holding gate's worktree, tier and site", holders, err)
 		}
 
+		// The call is the holder's sibling, as a process is that outlived the run which set the variable.
 		nested, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "./nested"}, env: []string{gateslot.InheritEnv + "=" + held.Slot, strandEnvEntry}})
 		if code != 0 {
-			t.Errorf("nested exit code = %d, stdout %q; want 0 inside the held slot", code, nested.stdout.String())
+			t.Errorf("nested exit code = %d, stdout %q; want 0 in a slot of its own", code, nested.stdout.String())
 		}
 		nestedRecord := nested.standIn(t)
-		if nestedRecord.Slot != held.Slot {
-			t.Errorf("nested %s = %q; want the held slot %q", gateslot.InheritEnv, nestedRecord.Slot, held.Slot)
+		if nestedRecord.Slot == held.Slot || filepath.Dir(nestedRecord.Slot) != f.pool.Dir {
+			t.Errorf("nested %s = %q; want a slot of %s other than the held %q", gateslot.InheritEnv, nestedRecord.Slot, f.pool.Dir, held.Slot)
 		}
 		if nestedRecord.Strand != "" {
 			t.Errorf("nested tier environment %s = %q; want it dropped", agentname.StrandNameEnv, nestedRecord.Strand)

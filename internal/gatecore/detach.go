@@ -74,7 +74,8 @@ type PlacementFacts struct {
 	WorktreeUnresolved bool
 	// PlainOfHub is whether a directory outside every hub is in a plain worktree of a hub's repository.
 	PlainOfHub bool
-	// InheritedSlot is whether the hub's pool holds the slot the call's environment inherited.
+	// InheritedSlot is whether the call's environment names a held slot of the hub's pool.
+	// It is true only when the holder is the call's own process or an ancestor of it.
 	InheritedSlot bool
 }
 

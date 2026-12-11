@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -88,26 +89,50 @@ func TestKillTree(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// shiftStart moves the recorded start time, so the record does not match a live member.
-		shiftStart func(string) string
+		// startShift moves the recorded start time by this many clock ticks.
+		startShift int64
+		// leaderDies kills and reaps the group's leader before KillTree, leaving its backgrounded child in the group.
+		leaderDies bool
 		wantKilled bool
 	}{
-		{"live group is killed", func(start string) string { return start }, true},
-		{"group whose members started before the record is left alone", func(start string) string {
-			value, _ := strconv.ParseUint(start, 10, 64)
-			return strconv.FormatUint(value+1<<40, 10)
-		}, false},
+		{"live group is killed", 0, false, true},
+		{"group whose leader is gone is killed through its remaining member", 0, true, true},
+		{"group whose leader started at another time than the record is left alone", -1, false, false},
+		{"group whose leader is gone and whose members started before the record is left alone", 1 << 40, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			tied, err := StartTied(exec.Command("sleep", "60"))
+			cmd := exec.Command("sh", "-c", "sleep 60 & echo $!; wait")
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tied, err := StartTied(cmd)
 			if err != nil {
 				t.Fatalf("StartTied: %v", err)
 			}
+			line, err := bufio.NewReader(stdout).ReadString('\n')
+			if err != nil {
+				t.Fatalf("read member pid: %v", err)
+			}
+			member, err := strconv.Atoi(strings.TrimSpace(line))
+			if err != nil {
+				t.Fatalf("parse member pid %q: %v", line, err)
+			}
 			record := tied.Record()
-			record.StartTime = tt.shiftStart(record.StartTime)
+			if tt.leaderDies {
+				if err := syscall.Kill(record.PID, syscall.SIGKILL); err != nil {
+					t.Fatalf("kill leader: %v", err)
+				}
+				_ = tied.Wait()
+			}
+			start, err := strconv.ParseInt(record.StartTime, 10, 64)
+			if err != nil {
+				t.Fatalf("parse start time %q: %v", record.StartTime, err)
+			}
+			record.StartTime = strconv.FormatInt(start+tt.startShift, 10)
 
 			killed, err := KillTree(record)
 			if err != nil {
@@ -117,15 +142,15 @@ func TestKillTree(t *testing.T) {
 				t.Errorf("KillTree = %v; want %v", killed, tt.wantKilled)
 			}
 			if !tt.wantKilled {
-				if processGone(record.PID) {
-					t.Errorf("child %d died although KillTree reported nothing killed", record.PID)
+				if processGone(member) {
+					t.Errorf("group member %d died although KillTree reported nothing killed", member)
 				}
 				if err := tied.Kill(); err != nil {
 					t.Fatalf("Kill: %v", err)
 				}
 			}
 			_ = tied.Wait()
-			waitUntilGone(t, record.PID)
+			waitUntilGone(t, member)
 		})
 	}
 }
