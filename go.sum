@@ -6,6 +6,8 @@ github.com/Knatte18/quarry v0.6.0 h1:S75wfO+FjNzDL3kVJj8MURigevSvFa4DMjuhEdxNpFA
 github.com/Knatte18/quarry v0.6.0/go.mod h1:QnsFRrR13enh62fqZoZh7kuAmOtmMcHeqrZSHvVsbuA=
 github.com/Knatte18/tenter v0.2.0 h1:xfeThDf/4uldjTVttroN9UjRe/tIJJmOzsejqzs7tKE=
 github.com/Knatte18/tenter v0.2.0/go.mod h1:0umSKyZWi0qgZg8QeSHbAzSFagfnaA6rReVCnroMlBc=
+github.com/Knatte18/tenter v0.2.1-0.20261211110638-0ef5f7ef7fb3 h1:Fl1aY39a/2zU7OxuJHC//+8zpv6HZwaIuTVHz7URkj0=
+github.com/Knatte18/tenter v0.2.1-0.20261211110638-0ef5f7ef7fb3/go.mod h1:0umSKyZWi0qgZg8QeSHbAzSFagfnaA6rReVCnroMlBc=
 github.com/Microsoft/go-winio v0.5.2/go.mod h1:WpS1mjBmmwHBEWmogvA2mj8546UReBk4v8QkMxJ6pZY=
 github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERoyfY=
 github.com/Microsoft/go-winio v0.6.2/go.mod h1:yd8OoFMLzJbo9gZq8j5qaps8bJ9aShtEA8Ipt1oGCvU=

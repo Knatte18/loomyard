@@ -72,13 +72,13 @@ func TestBeginBatch_Refusals(t *testing.T) {
 					Tools:  []string{"rename Python symbols with rope"},
 					Checks: []string{"import rope"},
 					Run: func(string, string) (int, string, error) {
-						return -1, "", fmt.Errorf("%w: %w", languageconfig.ErrRenameCheckUnconfined, errors.New("no tenter is on PATH; way forward: install tenter"))
+						return -1, "", fmt.Errorf("%w: %w", languageconfig.ErrRenameCheckUnconfined, errors.New("the path of the running lym binary, which runs tenter, does not resolve; way forward: run lym from its installed binary on Linux"))
 					},
 				}
 			},
 			unconfined:  true,
 			wantIs:      websterengine.ErrRenameToolMissing,
-			wantText:    []string{"sub#Foo", "1-json-flag", "way forward: install tenter, then re-run `lym webster begin-batch 1`"},
+			wantText:    []string{"sub#Foo", "1-json-flag", "way forward: run lym from its installed binary on Linux, then re-run `lym webster begin-batch 1`"},
 			wantNotText: []string{"make the rename tool run"},
 		},
 		{

@@ -1,5 +1,5 @@
-// Package tenting starts a program inside tenter, the standalone confinement program.
-// It finds tenter on PATH and renders the shell line or the argument list that runs a program under `tenter run`.
+// Package tenting starts a program inside tenter, the confinement the lym binary runs as its `lym tenter` verb.
+// It finds that binary and renders the shell line or the argument list that runs a program under `lym tenter run`.
 // It reads such a shell line back to the line it runs, so a stored line can be wrapped again.
 // It resolves the config directory and placeholder values an agent of a hub starts with.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
@@ -26,6 +26,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -35,11 +36,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
 )
 
-// Program is the name tenter is looked up by on PATH.
+// Program names tenter, and is the verb under which the lym binary runs tenter's command, as in `lym tenter run`.
 const Program = "tenter"
+
+// HostCommand is the name of the lym command, under which tenter's command is mounted.
+// tenter opens each line it prints with its command's path, HostCommand then Program.
+const HostCommand = "lym"
 
 // ConfigDirEnv is the environment variable that names the directory tenter reads its policy from.
 const ConfigDirEnv = "TENTER_CONFIG_DIR"
@@ -202,7 +208,7 @@ const probeLockName = "tenter-probe.lock"
 const refusedStatus = 125
 
 // notEnforcedPrefix opens the line tenter prints for a start that goes on without some layers.
-const notEnforcedPrefix = Program + ": not enforced: "
+const notEnforcedPrefix = HostCommand + " " + Program + ": not enforced: "
 
 // ErrRefused marks a start tenter refused, such as one on a config directory not approved.
 var ErrRefused = errors.New("tenter refused the start")
@@ -210,7 +216,7 @@ var ErrRefused = errors.New("tenter refused the start")
 // Confinement is the tenter a start runs inside, with the directory tenter reads its policy from.
 // The zero value starts outside tenter.
 type Confinement struct {
-	// Tenter is the path of tenter; empty starts outside tenter.
+	// Tenter is the path of the lym binary, which runs tenter as its Program verb; empty starts outside tenter.
 	Tenter string
 	// ConfigDir is the directory tenter reads its policy from;
 	// empty leaves tenter to find its own from the start's working directory.
@@ -237,12 +243,22 @@ type Check struct {
 	Writable []string
 }
 
-// Look answers the path of tenter on PATH, and "" when none is installed or the host cannot run it.
+// Look answers the path of the running lym binary, which runs tenter as its Program verb.
+// It answers "" off Linux, where tenter does not run, and when the binary's path does not resolve.
+// Under go test the running binary is a test binary, which must not run again,
+// so it answers the Program a test puts on PATH as the lym binary's stand-in, or "" with none there.
 func Look() string {
 	if runtime.GOOS != hostOS {
 		return ""
 	}
-	path, err := exec.LookPath(Program)
+	if testing.Testing() {
+		path, err := exec.LookPath(Program)
+		if err != nil {
+			return ""
+		}
+		return path
+	}
+	path, err := selfexec.LymBinary()
 	if err != nil {
 		return ""
 	}
@@ -391,7 +407,7 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 	if c.Tenter == "" {
 		return line
 	}
-	words := []string{sh.Invoke(c.Tenter), "run"}
+	words := []string{sh.Invoke(c.Tenter), Program, "run"}
 	for _, name := range slices.Sorted(maps.Keys(c.Values)) {
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
@@ -419,8 +435,9 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 // Unwrap answers the line that line, a POSIX pane line, runs inside tenter, followed by what line runs after tenter.
 // It also reports whether line opens with a tenter start.
 // It reads the start in the shape Line writes in the POSIX dialect.
-// Any tenter path, config directory and placeholders are read past.
-// A line that does not open with that shape comes back unchanged, with false.
+// It also reads that shape without the Program verb, as a line stored when tenter was a program of its own holds it.
+// Any binary path, config directory and placeholders are read past.
+// A line that does not open with either shape comes back unchanged, with false.
 // The answer starts no tenter: a caller that must keep it confined wraps it again.
 func Unwrap(line string) (string, bool) {
 	rest, ok := line, true
@@ -428,7 +445,11 @@ func Unwrap(line string) (string, bool) {
 		rest, ok = skipQuoted(after, " ")
 	}
 	if ok {
-		rest, ok = skipQuoted(rest, " run")
+		rest, ok = skipQuoted(rest, "")
+	}
+	if ok {
+		rest = strings.TrimPrefix(rest, " "+Program)
+		rest, ok = strings.CutPrefix(rest, " run")
 	}
 	setWord := " " + setFlag + " "
 	for ok && strings.HasPrefix(rest, setWord) {
@@ -481,21 +502,21 @@ func cutQuoted(s string) (string, string, bool) {
 	}
 }
 
-// runArgs returns `run` and a `--set <name>=<value>` pair for each of c's Values, in name order.
+// runArgs returns Program, `run` and a `--set <name>=<value>` pair for each of c's Values, in name order.
 func (c Confinement) runArgs() []string {
-	args := []string{"run"}
+	args := []string{Program, "run"}
 	for _, name := range slices.Sorted(maps.Keys(c.Values)) {
 		args = append(args, setFlag, name+"="+c.Values[name])
 	}
 	return args
 }
 
-// Absence answers why Look finds no tenter: the host cannot run it, or none is on PATH.
+// Absence answers why Look finds no binary to run tenter: the host cannot run it, or the lym binary does not resolve.
 func Absence() string {
 	if runtime.GOOS != hostOS {
 		return Program + " runs on Linux alone"
 	}
-	return "no " + Program + " is on PATH"
+	return "the path of the running lym binary, which runs " + Program + ", does not resolve"
 }
 
 // Argv returns the program and the arguments that run program with args, and env set, inside c.
@@ -538,10 +559,11 @@ func (c Confinement) Argv(program string, args []string, env map[string]string) 
 
 // ApproveLine returns the command the operator runs, from a terminal outside tenter, to review and approve c's config.
 func (c Confinement) ApproveLine() string {
+	approve := HostCommand + " " + Program + " approve"
 	if c.ConfigDir == "" {
-		return "`" + Program + " approve` in the start's worktree"
+		return "`" + approve + "` in the start's worktree"
 	}
-	return "`" + ConfigDirEnv + "=" + c.ConfigDir + " " + Program + " approve`"
+	return "`" + ConfigDirEnv + "=" + c.ConfigDir + " " + approve + "`"
 }
 
 // GrantsFile names the grants file a start under c reads its policy from:

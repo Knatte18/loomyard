@@ -1,4 +1,4 @@
-// tenter.go starts every session a runner launches inside tenter, the standalone confinement program.
+// tenter.go starts every session a runner launches inside tenter, which the lym binary runs as its `lym tenter` verb.
 // It refuses a launch whose tent could write or redirect a path lym runs or trusts outside every tent.
 // It also resolves the tenter lym's own programs run a worktree's code inside.
 // The shuttle config's tenting switch turns the sessions' tenter and the code's tenter on alike.
@@ -83,7 +83,7 @@ func codeRunConfinement(on bool, boltDir, worktreeRoot string, seams tenterSeams
 	}
 	tenterPath := seams.look()
 	if tenterPath == "" {
-		return tenting.Confinement{}, fmt.Errorf("shuttle: %s is on but %s, so lym runs no code of the worktree; way forward: install %s on PATH on Linux, or turn %s off", keyName(TentingKey), tenting.Absence(), tenting.Program, keyName(TentingKey))
+		return tenting.Confinement{}, fmt.Errorf("shuttle: %s is on but %s, so lym runs no code of the worktree; way forward: run lym from its installed binary on Linux, or turn %s off", keyName(TentingKey), tenting.Absence(), keyName(TentingKey))
 	}
 	confinement, err := tenting.ForAgent(tenterPath, boltDir, worktreeRoot)
 	if err != nil {
@@ -113,15 +113,15 @@ func checkStart(confinement tenting.Confinement, dir string, guarded []string, c
 		return tenting.Check{}, fmt.Errorf("shuttle: %w, so %s; way forward: for a config not approved or a layer missing since its approval, review and approve it with %s from your own terminal, outside tenter; for any other refusal, fix what tenter names", err, stopped, confinement.ApproveLine())
 	}
 	if err != nil {
-		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w; way forward: make the %s on PATH runnable", err, tenting.Program)
+		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w; way forward: make the lym binary %s runnable", err, confinement.Tenter)
 	}
 	return report, nil
 }
 
-// tenterSeams replaces how a runner finds tenter, checks a start in it and finds lym's own binary;
+// tenterSeams replaces how a runner finds the binary that runs tenter, checks a start in it and finds lym's own binary;
 // a nil field keeps the real one.
 type tenterSeams struct {
-	// find answers the path of tenter, "" for none.
+	// find answers the path of the binary that runs tenter, "" for none.
 	find func() string
 	// check makes a check start of tenter under a confinement from a directory, probing the guarded paths.
 	check func(tenting.Confinement, string, []string) (tenting.Check, error)
@@ -129,7 +129,8 @@ type tenterSeams struct {
 	lymBinary func() (string, error)
 }
 
-// look answers the path of tenter through find, or on PATH while find is nil; "" for none.
+// look answers the path of the binary that runs tenter through find, or the running lym binary while find is nil;
+// "" for none.
 func (s tenterSeams) look() string {
 	if s.find != nil {
 		return s.find()
@@ -148,7 +149,7 @@ func (s tenterSeams) look() string {
 // While the switch is on, the whole line runs inside tenter, any steps after the session included;
 // only a trailing exit of the pane's shell stays outside.
 // A check start of tenter from paneDir comes first, and a start tenter lets go on without some layers is logged at Warn.
-// With the switch off, or on with no tenter found, the line runs without tenter, as a fresh launch's does.
+// With the switch off, or on with no lym binary to run tenter, the line runs without tenter, as a fresh launch's does.
 // A config that does not load, or a start tenter refuses, is an error with the way forward, and nothing is replayed.
 func RevivalWrap(dirs configengine.Dirs, worktreeRoot, paneDir string, filter func(line string) string) func(line string) (string, error) {
 	return func(line string) (string, error) {
@@ -207,7 +208,6 @@ func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch,
 
 // launchWithTenter returns launch with its pane lines run inside tenter while the tenting switch is on.
 // role names the session in the notice of layers tenter does not enforce.
-// tenter is looked up at each launch, so a tenter installed or removed meanwhile takes effect at the next one.
 // The session reads the policy in the hub's Bolt checkout, with this machine's paths as its placeholders' values.
 // A check start of tenter comes first.
 // A start it refuses, such as one on a config not approved, is an error naming the operator's approval.
@@ -218,8 +218,8 @@ func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch,
 // The strand's status bar button then names the missing layers.
 // The switch is read again at each launch, so a runner that outlives a change of it launches under the new value;
 // a read that fails keeps the value the runner loaded and logs a warning.
-// With the switch on and no tenter found, it logs a warning and returns launch unchanged.
-// With the switch off, it returns launch unchanged whether or not tenter is installed.
+// With the switch on and no lym binary to run tenter, it logs a warning and returns launch unchanged.
+// With the switch off, it returns launch unchanged.
 func (r *Runner) launchWithTenter(role string, launch Launch) (Launch, error) {
 	on, err := r.cfg.tentingNow()
 	if err != nil {

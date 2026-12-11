@@ -1,11 +1,15 @@
-// main.go holds the lym process entry point, the run function it and the tests share, and the cobra root builder.
+// main.go holds the lym process entry point and its dispatch of tenter's command.
+// It also holds the run function the entry point and the tests share, and the cobra root builder.
 
 // Package main is the cobra root for the lym CLI.
 // It assembles each module's Command() into a single root and mounts the shortcuts of internal/shortcutcli on it.
 // It installs --json help and delegates execution to cobra via clihelp.RunRoot.
+// A first argument `tenter` runs tenter's own command in place of that root, so none of the root's wiring runs.
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	tentercli "github.com/Knatte18/tenter/cli"
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/adoptcli"
@@ -70,11 +75,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/stencilcli"
 	"github.com/Knatte18/loomyard/internal/tendercli"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/weavercli"
 	"github.com/Knatte18/loomyard/internal/webstercli"
 )
 
 func main() {
+	// tenter's command runs in this process, and in the processes of this binary it starts, before its restriction,
+	// so it runs ahead of the root's hooks, flags, log setup and exit steps; only package initialisers run before it.
+	if len(os.Args) > 1 && os.Args[1] == tenting.Program {
+		os.Exit(runTenter(os.Args[1:], os.Stderr))
+	}
 	gitexec.SetKillReporter(logGitKill)
 	// Callers of the production binary expect stdout and stderr split.
 	code := run(os.Args[1:], os.Stdout, os.Stderr)
@@ -82,6 +93,25 @@ func main() {
 	// a removal error is left to the next start's sweep.
 	_ = lymtemp.Remove()
 	os.Exit(code)
+}
+
+// runTenter runs tenter's command on args, which open with its name, and returns the exit status.
+// The command writes its lines to stderr.
+// It is mounted under a parent of lym's name,
+// so each process of this binary it starts for one of its roles reaches it again through main.
+// A failure the command has not printed itself is printed as one line.
+func runTenter(args []string, stderr io.Writer) int {
+	parent := &cobra.Command{Use: tenting.HostCommand, SilenceErrors: true, SilenceUsage: true}
+	parent.AddCommand(tentercli.Command())
+	parent.SetArgs(args)
+	parent.SetErr(stderr)
+	err := parent.Execute()
+	var exit *tentercli.ExitError
+	// The command has printed the line of an *ExitError itself.
+	if err != nil && !errors.As(err, &exit) {
+		fmt.Fprintf(stderr, "%s %s: %s\n", tenting.HostCommand, tenting.Program, err)
+	}
+	return tentercli.ExitStatus(err)
 }
 
 // logGitKill logs the outcome of killing a timed-out remote git command.

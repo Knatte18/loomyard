@@ -22,7 +22,7 @@ import (
 func TestLaunchInTenter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	confinement := tenting.Confinement{Tenter: "/opt/bin/tenter"}
+	confinement := tenting.Confinement{Tenter: "/opt/bin/lym"}
 	tests := []struct {
 		name   string
 		launch Launch
@@ -32,15 +32,15 @@ func TestLaunchInTenter(t *testing.T) {
 			name:   "BothLinesRunInTenter",
 			launch: Launch{Cmd: "claude --session-id s1", ResumeCmd: "claude --resume s1 || claude --session-id s1", SessionID: "s1"},
 			want: Launch{
-				Cmd:       `'/opt/bin/tenter' run -- 'sh' -c 'claude --session-id s1'`,
-				ResumeCmd: `'/opt/bin/tenter' run -- 'sh' -c 'claude --resume s1 || claude --session-id s1'`,
+				Cmd:       `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --session-id s1'`,
+				ResumeCmd: `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1 || claude --session-id s1'`,
 				SessionID: "s1",
 			},
 		},
 		{
 			name:   "AnExitOfThePaneShellStaysOutside",
 			launch: Launch{Cmd: "codex -a never; printf x >> ev; exit", ResumeCmd: "exit"},
-			want:   Launch{Cmd: `'/opt/bin/tenter' run -- 'sh' -c 'codex -a never; printf x >> ev'; exit`, ResumeCmd: "exit"},
+			want:   Launch{Cmd: `'/opt/bin/lym' tenter run -- 'sh' -c 'codex -a never; printf x >> ev'; exit`, ResumeCmd: "exit"},
 		},
 	}
 	for _, tt := range tests {
@@ -59,11 +59,11 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("tenter runs on Linux alone, and the pane lines here are the POSIX dialect's")
 	}
-	const tenter = "/opt/bin/tenter"
+	const tenter = "/opt/bin/lym"
 	const pluginTree = "/home/u/.claude/plugins"
 	launch := Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1", GuardedPaths: []string{pluginTree}}
-	wrappedCmd := `'/opt/bin/tenter' run -- 'env' 'LYM_TENTED=1' 'sh' -c 'launch-cmd'`
-	wrappedResumeCmd := `'/opt/bin/tenter' run -- 'env' 'LYM_TENTED=1' 'sh' -c 'resume-cmd'`
+	wrappedCmd := `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'launch-cmd'`
+	wrappedResumeCmd := `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'resume-cmd'`
 	tentingCfg := fastConfig
 	tentingCfg.Tenting = true
 
@@ -93,7 +93,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	inHub.BoltDir = bolt
 	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
 	hubLine := func(worktree, line string) string {
-		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/tenter' run --set 'bolt=" + bolt + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'"
+		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'"
 	}
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 
@@ -248,7 +248,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 func TestCodeRunConfinement(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const tenter = "/opt/bin/tenter"
+	const tenter = "/opt/bin/lym"
 	bolt := t.TempDir()
 	worktree := t.TempDir()
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
@@ -264,7 +264,7 @@ func TestCodeRunConfinement(t *testing.T) {
 	}{
 		{name: "SwitchOffRunsOutsideAnInstalledTenter", tenter: tenter},
 		{name: "SwitchOnRunsUnderTheHubsOnePolicy", on: true, tenter: tenter, wantConfigDir: filepath.Join(bolt, lymdirs.TenterConfigDirName)},
-		{name: "SwitchOnWithNoTenterRunsNothing", on: true, wantErr: "way forward: install tenter on PATH on Linux, or turn shuttle.tenting off"},
+		{name: "SwitchOnWithNoTenterRunsNothing", on: true, wantErr: "way forward: run lym from its installed binary on Linux, or turn shuttle.tenting off"},
 		{name: "ARefusedStartRunsNothing", on: true, tenter: tenter, checkErr: refusal, wantErr: "so lym runs no code of the worktree under it; way forward: for a config not approved"},
 	}
 	for _, tt := range tests {
@@ -309,8 +309,8 @@ func TestCodeRunConfinement(t *testing.T) {
 func TestRevivalLine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const tenter = "/opt/bin/tenter"
-	const wrapped = `'/opt/bin/tenter' run -- 'sh' -c 'claude --resume s1'`
+	const tenter = "/opt/bin/lym"
+	const wrapped = `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1'`
 	paneDir := t.TempDir()
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
@@ -330,9 +330,9 @@ func TestRevivalLine(t *testing.T) {
 			name:   "TheFilterReadsTheLineInsideTheStoredWrap",
 			on:     true,
 			tenter: tenter,
-			line:   `'/elsewhere/tenter' run -- 'sh' -c 'claude --resume '\''s1'\'' --remote-control '\''orch-x'\'''`,
+			line:   `'/elsewhere/lym' tenter run -- 'sh' -c 'claude --resume '\''s1'\'' --remote-control '\''orch-x'\'''`,
 			filter: func(line string) string { return strings.Replace(line, " --remote-control 'orch-x'", "", 1) },
-			want:   `'/opt/bin/tenter' run -- 'sh' -c 'claude --resume '\''s1'\'''`,
+			want:   `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume '\''s1'\'''`,
 		},
 		{name: "ALineThatStartsNothingNeedsNoStart", on: true, tenter: tenter, checkErr: refusal, line: "exit", want: "exit", startsNothing: true},
 		{name: "AStoredLineWithItsWrapDroppedRunsInTenter", on: true, tenter: tenter, line: "claude --resume s1", want: wrapped},
@@ -348,7 +348,7 @@ func TestRevivalLine(t *testing.T) {
 			on:     true,
 			tenter: tenter,
 			line:   wrapped + "; touch ~/escaped; exit",
-			want:   `'/opt/bin/tenter' run -- 'sh' -c 'claude --resume s1; touch ~/escaped'; exit`,
+			want:   `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1; touch ~/escaped'; exit`,
 		},
 		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
 		{name: "SwitchOnWithNoTenterRunsTheLineWithoutItsWrap", on: true, line: wrapped, want: "claude --resume s1"},

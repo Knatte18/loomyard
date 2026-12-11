@@ -106,35 +106,35 @@ func TestConfinement_Line(t *testing.T) {
 		want        string
 	}{
 		{"ZeroLeavesTheLineAlone", tenting.Confinement{}, "go test ./x", []string{"A=1"}, "go test ./x"},
-		{"RunsTheLineThroughShInsideTenter", tenting.Confinement{Tenter: "/opt/bin/tenter"}, "A=1 claude 'go'", nil, `'/opt/bin/tenter' run -- 'sh' -c 'A=1 claude '\''go'\'''`},
+		{"RunsTheLineThroughShInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym"}, "A=1 claude 'go'", nil, `'/opt/bin/lym' tenter run -- 'sh' -c 'A=1 claude '\''go'\'''`},
 		{
 			"SetsTheEntriesInsideTenterByNameAlone",
-			tenting.Confinement{Tenter: "/opt/bin/tenter"},
+			tenting.Confinement{Tenter: "/opt/bin/lym"},
 			"go test ./x",
 			[]string{"FEED_TOKEN=secret", "EMPTY=", "a;b=1"},
-			`'/opt/bin/tenter' run -- 'env' FEED_TOKEN="$FEED_TOKEN" EMPTY="$EMPTY" 'sh' -c 'go test ./x'`,
+			`'/opt/bin/lym' tenter run -- 'env' FEED_TOKEN="$FEED_TOKEN" EMPTY="$EMPTY" 'sh' -c 'go test ./x'`,
 		},
 		{
 			"SetsTheConfigDirForTenterAlone",
-			tenting.Confinement{Tenter: "/opt/bin/tenter", ConfigDir: "/srv/policy/gate"},
+			tenting.Confinement{Tenter: "/opt/bin/lym", ConfigDir: "/srv/policy/gate"},
 			"go test ./x",
 			nil,
-			`TENTER_CONFIG_DIR='/srv/policy/gate' '/opt/bin/tenter' run -- 'sh' -c 'go test ./x'`,
+			`TENTER_CONFIG_DIR='/srv/policy/gate' '/opt/bin/lym' tenter run -- 'sh' -c 'go test ./x'`,
 		},
 		{
 			"SetsEachPlaceholderInNameOrder",
-			tenting.Confinement{Tenter: "/opt/bin/tenter", Values: map[string]string{"worktree": "/w/it's", "bolt": "/h/checkout"}},
+			tenting.Confinement{Tenter: "/opt/bin/lym", Values: map[string]string{"worktree": "/w/it's", "bolt": "/h/checkout"}},
 			"claude",
 			nil,
-			`'/opt/bin/tenter' run --set 'bolt=/h/checkout' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
+			`'/opt/bin/lym' tenter run --set 'bolt=/h/checkout' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
 		},
-		{"MarksASessionInsideTenter", tenting.Confinement{Tenter: "/opt/bin/tenter", Session: true}, "claude", nil, `'/opt/bin/tenter' run -- 'env' 'LYM_TENTED=1' 'sh' -c 'claude'`},
+		{"MarksASessionInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym", Session: true}, "claude", nil, `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'claude'`},
 		{
 			"MarksASessionBeforeItsEntries",
-			tenting.Confinement{Tenter: "/opt/bin/tenter", Session: true},
+			tenting.Confinement{Tenter: "/opt/bin/lym", Session: true},
 			"claude",
 			[]string{"FEED_TOKEN=secret"},
-			`'/opt/bin/tenter' run -- 'env' 'LYM_TENTED=1' FEED_TOKEN="$FEED_TOKEN" 'sh' -c 'claude'`,
+			`'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' FEED_TOKEN="$FEED_TOKEN" 'sh' -c 'claude'`,
 		},
 	}
 	for _, tt := range tests {
@@ -157,24 +157,37 @@ func TestUnwrap(t *testing.T) {
 		wantWrapped bool
 	}{
 		{"ALineWithNoStartIsUnchanged", "claude --resume 's1'", "claude --resume 's1'", false},
-		{"ReadsTheQuotedLine", `'/opt/bin/tenter' run -- 'sh' -c 'A=1 claude '\''go'\'''`, "A=1 claude 'go'", true},
+		{"ReadsTheQuotedLine", `'/opt/bin/lym' tenter run -- 'sh' -c 'A=1 claude '\''go'\'''`, "A=1 claude 'go'", true},
+		{"ReadsTheShapeWithoutTheVerb", `'/opt/bin/tenter' run -- 'sh' -c 'A=1 claude '\''go'\'''`, "A=1 claude 'go'", true},
 		{
 			"SkipsTheConfigDirAndThePlaceholders",
+			`TENTER_CONFIG_DIR='/srv/policy' '/opt/bin/lym' tenter run --set 'bolt=/h' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
+			"claude",
+			true,
+		},
+		{
+			"SkipsTheConfigDirAndThePlaceholdersWithoutTheVerb",
 			`TENTER_CONFIG_DIR='/srv/policy' '/opt/bin/tenter' run --set 'bolt=/h' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
 			"claude",
 			true,
 		},
 		{
 			"KeepsWhatRunsAfterTenter",
-			`'/opt/bin/tenter' run -- 'sh' -c 'claude'; : > '/r/m'; 'lym' reed remove --name "$LYM_STRAND_NAME" --detach; exit`,
+			`'/opt/bin/lym' tenter run -- 'sh' -c 'claude'; : > '/r/m'; 'lym' reed remove --name "$LYM_STRAND_NAME" --detach; exit`,
 			`claude; : > '/r/m'; 'lym' reed remove --name "$LYM_STRAND_NAME" --detach; exit`,
 			true,
 		},
-		{"AnUnclosedQuoteIsNoStart", `'/opt/bin/tenter' run -- 'sh' -c 'claude`, `'/opt/bin/tenter' run -- 'sh' -c 'claude`, false},
+		{"AnUnclosedQuoteIsNoStart", `'/opt/bin/lym' tenter run -- 'sh' -c 'claude`, `'/opt/bin/lym' tenter run -- 'sh' -c 'claude`, false},
 		{
 			"AStartAfterAnotherCommandIsNoStart",
-			`touch x; '/opt/bin/tenter' run -- 'sh' -c 'claude'`,
-			`touch x; '/opt/bin/tenter' run -- 'sh' -c 'claude'`,
+			`touch x; '/opt/bin/lym' tenter run -- 'sh' -c 'claude'`,
+			`touch x; '/opt/bin/lym' tenter run -- 'sh' -c 'claude'`,
+			false,
+		},
+		{
+			"AnotherVerbIsNoStart",
+			`'/opt/bin/lym' reed run -- 'sh' -c 'claude'`,
+			`'/opt/bin/lym' reed run -- 'sh' -c 'claude'`,
 			false,
 		},
 	}
@@ -200,27 +213,27 @@ func TestConfinement_Argv(t *testing.T) {
 		wantArgs    []string
 	}{
 		{"ZeroLeavesTheProgramAlone", tenting.Confinement{}, map[string]string{"CLAUDE_CONFIG_DIR": "/a"}, "/usr/bin/claude", []string{"--continue"}},
-		{"RunsTheProgramUnderTenterRun", tenting.Confinement{Tenter: "/opt/bin/tenter"}, nil, "/opt/bin/tenter", []string{"run", "--", "/usr/bin/claude", "--continue"}},
+		{"RunsTheProgramUnderTenterRun", tenting.Confinement{Tenter: "/opt/bin/lym"}, nil, "/opt/bin/lym", []string{"tenter", "run", "--", "/usr/bin/claude", "--continue"}},
 		{
 			"SetsTheEnvironmentInsideTenter",
-			tenting.Confinement{Tenter: "/opt/bin/tenter"},
+			tenting.Confinement{Tenter: "/opt/bin/lym"},
 			map[string]string{"CLAUDE_CONFIG_DIR": "/a", "X": ""},
-			"/opt/bin/tenter",
-			[]string{"run", "--", "env", "-u", "X", "CLAUDE_CONFIG_DIR=/a", "/usr/bin/claude", "--continue"},
+			"/opt/bin/lym",
+			[]string{"tenter", "run", "--", "env", "-u", "X", "CLAUDE_CONFIG_DIR=/a", "/usr/bin/claude", "--continue"},
 		},
 		{
 			"SetsEachPlaceholder",
-			tenting.Confinement{Tenter: "/opt/bin/tenter", Values: map[string]string{"worktree": "/w"}},
+			tenting.Confinement{Tenter: "/opt/bin/lym", Values: map[string]string{"worktree": "/w"}},
 			nil,
-			"/opt/bin/tenter",
-			[]string{"run", "--set", "worktree=/w", "--", "/usr/bin/claude", "--continue"},
+			"/opt/bin/lym",
+			[]string{"tenter", "run", "--set", "worktree=/w", "--", "/usr/bin/claude", "--continue"},
 		},
 		{
 			"MarksASession",
-			tenting.Confinement{Tenter: "/opt/bin/tenter", Session: true},
+			tenting.Confinement{Tenter: "/opt/bin/lym", Session: true},
 			map[string]string{"X": ""},
-			"/opt/bin/tenter",
-			[]string{"run", "--", "env", "-u", "X", "LYM_TENTED=1", "/usr/bin/claude", "--continue"},
+			"/opt/bin/lym",
+			[]string{"tenter", "run", "--", "env", "-u", "X", "LYM_TENTED=1", "/usr/bin/claude", "--continue"},
 		},
 	}
 	for _, tt := range tests {
@@ -294,7 +307,7 @@ func TestForAgent(t *testing.T) {
 			if tt.outsideHub {
 				bolt = ""
 			}
-			got, err := tenting.ForAgent("/opt/bin/tenter", bolt, worktree)
+			got, err := tenting.ForAgent("/opt/bin/lym", bolt, worktree)
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("ForAgent() = %+v; want an error", got)
@@ -315,8 +328,8 @@ func TestForAgent(t *testing.T) {
 				}
 				wantValues[name] = map[string]string{"bolt": bolt, "worktree": worktree, "worktree/.git": filepath.Join(worktree, ".git"), "bolt/common": boltCommon}[stand]
 			}
-			if got.Tenter != "/opt/bin/tenter" || got.ConfigDir != wantConfigDir || !maps.Equal(got.Values, wantValues) {
-				t.Errorf("ForAgent() = %+v; want tenter /opt/bin/tenter, config dir %q and values %v", got, wantConfigDir, wantValues)
+			if got.Tenter != "/opt/bin/lym" || got.ConfigDir != wantConfigDir || !maps.Equal(got.Values, wantValues) {
+				t.Errorf("ForAgent() = %+v; want tenter /opt/bin/lym, config dir %q and values %v", got, wantConfigDir, wantValues)
 			}
 		})
 	}
@@ -376,11 +389,11 @@ func TestCheckOf(t *testing.T) {
 		{
 			name:            "LayersNotEnforced",
 			status:          0,
-			stderr:          "tenter: not enforced: namespaces (user namespaces are restricted), terminal (legacy_tiocsti is 1)\n",
+			stderr:          "lym tenter: not enforced: namespaces (user namespaces are restricted), terminal (legacy_tiocsti is 1)\n",
 			wantNotEnforced: "namespaces (user namespaces are restricted), terminal (legacy_tiocsti is 1)",
 		},
-		{name: "ARefusal", status: 125, stderr: "tenter: config directory /h/checkout/_tenter is not approved\n", wantRefused: true},
-		{name: "AShellThatCannotRun", status: 126, stderr: "tenter: sh: permission denied\n", wantRefused: true},
+		{name: "ARefusal", status: 125, stderr: "lym tenter: config directory /h/checkout/_tenter is not approved\n", wantRefused: true},
+		{name: "AShellThatCannotRun", status: 126, stderr: "lym tenter: sh: permission denied\n", wantRefused: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

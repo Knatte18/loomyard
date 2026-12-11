@@ -86,7 +86,7 @@ func withStrand(guid string) fixtureOpt {
 	return func(s *fixtureSettings) { s.guid = guid }
 }
 
-// withTenter makes the Runner find tenter at path, where it finds none otherwise, whatever the host's PATH holds.
+// withTenter makes the Runner find the lym binary that runs tenter at path, where it finds none otherwise.
 func withTenter(path string) fixtureOpt {
 	return func(s *fixtureSettings) { s.tenter = path }
 }

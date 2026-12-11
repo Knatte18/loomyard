@@ -31,15 +31,15 @@ func TestRunner_TentingChanged(t *testing.T) {
 		want         bool
 		wantErr      error
 	}{
-		{name: "ASwitchTurnedOnAfterTheLoadIsRead", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/tenter", want: true},
-		{name: "AnUnchangedSwitchOffMatchesASessionOutsideTenter", defaultBefore: "tenting: false\n", defaultNow: "tenting: false\n", tenter: "/opt/bin/tenter"},
+		{name: "ASwitchTurnedOnAfterTheLoadIsRead", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/lym", want: true},
+		{name: "AnUnchangedSwitchOffMatchesASessionOutsideTenter", defaultBefore: "tenting: false\n", defaultNow: "tenting: false\n", tenter: "/opt/bin/lym"},
 		{name: "NoTenterToRunMatchesASessionOutsideTenter", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n"},
 		{
-			name: "ASwitchTurnedOnOverARefusingTenterIsTheRefusal", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/tenter",
+			name: "ASwitchTurnedOnOverARefusingTenterIsTheRefusal", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/lym",
 			checkErr: refusal, wantErr: tenting.ErrRefused,
 		},
 		{
-			name: "ARecordedPathTheSessionCouldWriteIsAnError", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/tenter",
+			name: "ARecordedPathTheSessionCouldWriteIsAnError", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/lym",
 			writablePath: "/home/u/.claude/settings.json",
 		},
 	}

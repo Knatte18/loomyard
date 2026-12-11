@@ -455,7 +455,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 			setup: func(h *waitRelaunchHarness) {
 				h.reed.Screen = "IDLE"
 				h.fx.Runner.cfg.Tenting = true
-				h.fx.Runner.tenter.find = func() string { return "/opt/bin/tenter" }
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
 				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
 					return tenting.Check{NotEnforced: "namespaces (user namespaces are restricted)"}, nil
 				}
@@ -467,7 +467,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 					t.Errorf("the restart's Prepare spec = %+v; want session-1 resumed with the tenting restart line", spec)
 				}
 				relaunched := h.reed.RelaunchStrandCalls[0].Spec
-				if !strings.HasPrefix(relaunched.Cmd, "'/opt/bin/tenter' run ") {
+				if !strings.HasPrefix(relaunched.Cmd, "'/opt/bin/lym' tenter run ") {
 					t.Errorf("RelaunchStrand Cmd = %q; want it run inside tenter", relaunched.Cmd)
 				}
 				if relaunched.Warning != "tenter lacks namespaces" {
@@ -488,7 +488,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				h.reed.Screen = "IDLE"
 				h.run.state.GuardedPaths = []string{"/home/u/.claude/settings.json"}
 				h.fx.Runner.cfg.Tenting = true
-				h.fx.Runner.tenter.find = func() string { return "/opt/bin/tenter" }
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
 				h.fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths []string) (tenting.Check, error) {
 					if slices.Contains(paths, "/home/u/.claude/settings.json") {
 						return tenting.Check{Writable: []string{"/home/u/.claude/settings.json"}}, nil
@@ -508,7 +508,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 			setup: func(h *waitRelaunchHarness) {
 				h.reed.Screen = "IDLE"
 				h.fx.Runner.cfg.Tenting = true
-				h.fx.Runner.tenter.find = func() string { return "/opt/bin/tenter" }
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
 				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
 					return tenting.Check{}, fmt.Errorf("%w: config directory not approved", tenting.ErrRefused)
 				}

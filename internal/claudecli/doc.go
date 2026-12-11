@@ -38,7 +38,7 @@
 // It takes that terminal itself as its standard output, never the readable summary's writer.
 // Claude takes an output that is no terminal for its print mode.
 // login starts an account with no login; run refuses one, and passes the words after `--` to claude.
-// While `shuttle.tenting` is on for the working directory's worktree, the session starts under `tenter run`;
+// While `shuttle.tenting` is on for the working directory's worktree, the session starts under `lym tenter run`;
 // with no tenter to run it starts without tenter after a warning.
 // In a hub it reads the policy in `_tenter/` in the Bolt checkout that every agent of the hub reads.
 // This machine's paths fill the placeholders that policy declares.

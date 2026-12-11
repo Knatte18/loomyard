@@ -5,7 +5,7 @@ go 1.26
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/Knatte18/quarry v0.6.0
-	github.com/Knatte18/tenter v0.2.0
+	github.com/Knatte18/tenter v0.2.1-0.20261211110638-0ef5f7ef7fb3
 	github.com/coder/websocket v1.8.15
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/go-git/go-billy/v5 v5.9.0

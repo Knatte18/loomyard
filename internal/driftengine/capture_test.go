@@ -746,12 +746,14 @@ func TestRunCapture(t *testing.T) {
 		f := newCaptureFixture(t, "echo x > {baseline_dir}/p.json")
 		p := f.req.Paths
 		writeTree(t, p.BaselineDir, map[string]string{"old.json": "old"})
-		f.req.Confine = func() (tenting.Confinement, error) { return tenting.Confinement{}, errors.New("no tenter is on PATH") }
+		f.req.Confine = func() (tenting.Confinement, error) {
+			return tenting.Confinement{}, errors.New("no lym binary runs tenter")
+		}
 
 		_, err := RunCapture(context.Background(), f.req)
 
 		var refusal *stepRefusal
-		if want := "drift: the drift capture command cannot start: no tenter is on PATH"; !errors.As(err, &refusal) || err.Error() != want {
+		if want := "drift: the drift capture command cannot start: no lym binary runs tenter"; !errors.As(err, &refusal) || err.Error() != want {
 			t.Errorf("RunCapture() error = %v; want the refusal %q", err, want)
 		}
 		if rec, found, _ := ReadCapture(p); !found || rec.State != CaptureFailed || rec.Pid != os.Getpid() || err == nil || rec.Reason != err.Error() {

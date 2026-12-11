@@ -40,7 +40,7 @@
 // so a command the shell forks rather than replaces outlives a hard kill of the caller;
 // a tier command that must die with it starts with `exec`.
 //
-// A command given a tenter confinement runs its line through `tenter run` inside that shell.
+// A command given a tenter confinement runs its line through `lym tenter run` inside that shell.
 // tenter passes on only the environment names its policy keeps,
 // so the entries the command names as needed inside are set again there, the run marker the process cap reads among them.
 // The per-child tag the leftover sweep looks for is not set again and does not reach the processes inside tenter.

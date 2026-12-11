@@ -424,7 +424,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs and the area registry in the hub directory under the per-user state directory, which map a hub's shortname to its path, creel socket and repository, over `internal/state`, the Bolt shortname record and `internal/areaengine`
-├── internal/tenting/             finding tenter on PATH, resolving an agent's config directory and placeholder values, checking a start, and rendering the shell line or argument list that runs a program under `tenter run`
+├── internal/tenting/             finding the lym binary that runs tenter as its `lym tenter` verb, resolving an agent's config directory and placeholder values, checking a start, and rendering the shell line or argument list that runs a program under `lym tenter run`
 ├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the grant list file beside the area file, the rules it hands tenter, the inside test over `/proc`, the start's write checks, and the supervisor, its launcher and its client
 ├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys
@@ -754,27 +754,30 @@ User-facing modules each get one `lym <module>` namespace:
   `--list-models` prints the model registry's aliases with their engine, model and default effort,
   and the output names the engine, model and effort the session got.
   Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
-  While `shuttle.tenting` is on, off by default, every such session, the orch's included, starts inside `tenter run` on Linux.
+  While `shuttle.tenting` is on, off by default, every such session, the orch's included, starts inside `lym tenter run` on Linux.
+  tenter is part of the lym binary: `main` runs tenter's own command for a first argument `tenter`, before lym's root is built,
+  so none of lym's hooks, flags or exit steps run in the processes that start the session.
   The worktree its pane runs in is tenter's start root.
   In a hub every session reads the one policy in `_tenter/` in the Bolt checkout,
-  which the operator edits, commits and approves with `tenter approve` from outside tenter, and no lym program writes;
+  which the operator edits, commits and approves with `lym tenter approve` from outside tenter, and no lym program writes;
   this machine's worktree and Bolt checkout paths, and the git common directories of both, fill the placeholders that policy declares.
   A check start of tenter comes before each launch:
-  a start tenter refuses, such as one on a policy a pull changed and no one approved yet, fails the launch with `tenter approve` as its way forward,
+  a start tenter refuses, such as one on a policy a pull changed and no one approved yet, fails the launch with `lym tenter approve` as its way forward,
   and one tenter lets go on without some layers warns, tells the run's parent where the launching program sends it notices,
   and names the layers on the strand's status bar button.
   The prime's dobby also tells the orch when the policy's content changes.
-  With the switch on and no `tenter` on PATH, the session starts without tenter and the launch logs a warning;
+  With the switch on and no lym binary to run tenter, as off Linux, the session starts without tenter and the launch logs a warning;
   with it off, every session starts as before.
   Only the hub's default layer sets it: a worktree's tracked or local file that sets it is refused when loaded or written.
   A change of the switch reaches running sessions: a waiting run, and the orch's watcher for the orch's session,
   resume a session that runs inside tenter where a launch now would not, or the other way, once it is idle.
   A restart into tenter that tenter refuses leaves the session running as it is.
-  The same switch starts the operator's own session from `lym claude run` and `lym claude login` under `tenter run`.
+  The same switch starts the operator's own session from `lym claude run` and `lym claude login` under `lym tenter run`.
   It also runs, under the same `_tenter/` policy, the code lym's own programs start in a worktree, since an LLM wrote it:
   gate tier commands and build steps, a plan card's Verify line that is not one gate call, Drift's capture and compare,
   the hardener's dev deploy and the language rename checks, each after a check start of tenter.
-  With the switch on and no `tenter`, or a start tenter refuses, such a step fails with its way forward and never runs outside tenter;
+  With the switch on and no lym binary to run tenter, as off Linux, or a start tenter refuses,
+  such a step fails with its way forward and never runs outside tenter;
   a farm run is never wrapped, since the farm isolates it.
   `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model, an alias such as `opus` or a full model id;
   no lym config key sets an advisor, and the codex engine refuses one.
@@ -994,7 +997,7 @@ User-facing modules each get one `lym <module>` namespace:
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer.
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   While `shuttle.tenting` is on, the prime's dobby also reads the Bolt checkout's `_tenter/` policy at most once a minute,
-  and it tells the orch the `tenter approve` line once for each change of its content it sees.
+  and it tells the orch the `lym tenter approve` line once for each change of its content it sees.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
   at `full` the line asks for draft tasks, which reach the orch as the autonomy module's draft offers,
   and below it the orch proposes the bundles.
@@ -1185,7 +1188,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its counter, of a counter kind `internal/langtable` declares, and logged with a summary line and a run record under the board;
   while `shuttle.tenting` is on, each tier command and build step that runs on this machine runs inside tenter, reading the one policy every session reads, `_tenter/` in the Bolt checkout,
   so the llm tier's sessions get the network that policy grants;
-  with no tenter to run, off Linux or with none on PATH, or a check start tenter refuses, the call refuses with the way forward and runs no tier, and a farm run is never wrapped;
+  with no tenter to run, as off Linux, or a check start tenter refuses, the call refuses with the way forward and runs no tier, and a farm run is never wrapped;
   a `--card` scope under the `go` scoper takes the cards' packages and every package whose build or tests reach one of them,
   and it also vets those packages under each other tier tag that adds a file to one of them,
   so a tag-set compile break fails at the card;

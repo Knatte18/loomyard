@@ -120,7 +120,7 @@ const areaNetworkReach = "open: the ruleset handles no network right, so a restr
 // A contract states the network of a program confined in a network namespace of its own;
 // the area restricts its processes in place, so the network the contract states for a closed namespace is replaced.
 func areaContract(rules []tenter.Rule) tenter.Contract {
-	contract := tenter.ContractOf(rules, tenter.NetworkPolicy{Access: tenter.NetworkAccessNone, LocalTCP: tenter.LocalTCPDeny})
+	contract := tenter.ContractOf(rules, tenter.NetworkPolicy{Access: tenter.NetworkAccessNone, LocalTCP: tenter.LocalTCPDeny}, nil)
 	contract.Outside.Network = areaNetworkReach
 	return contract
 }

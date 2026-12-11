@@ -86,7 +86,7 @@ type Config struct {
 	// Leave it off for a hub whose work needs Python.
 	DenyPython bool `yaml:"deny_python"`
 
-	// Tenting switches starting every session inside tenter, the standalone confinement program, on.
+	// Tenting switches starting every session inside tenter, the confinement the lym binary runs as `lym tenter`, on.
 	// It is off by default, and only the hub's default layer sets it, so no worktree turns its own confinement off or on.
 	Tenting bool `yaml:"tenting"`
 

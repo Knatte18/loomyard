@@ -46,15 +46,15 @@
 // # Confinement
 //
 // While `shuttle.tenting` is on, every session a Runner launches, started, relaunched or opened, runs inside tenter.
-// tenter is looked up on PATH at each launch, on Linux alone.
-// The session's launch and resume lines run as `tenter run -- sh -c '<line>'` from the pane's working directory.
+// tenter runs as the lym binary's own `lym tenter` verb, on Linux alone.
+// The session's launch and resume lines run as `lym tenter run -- sh -c '<line>'` from the pane's working directory.
 // In a hub every session reads the one policy in `_tenter/` in the hub's Bolt checkout, named by `TENTER_CONFIG_DIR`,
 // so a `_tenter/` in a worktree is never read.
 // The worktree root, the Bolt checkout and the git common directory of each differ between machines.
 // So each is passed by `--set` as the value of its placeholder, for the placeholders the policy declares alone:
 // `worktree`, `bolt`, `git_common_dir` and `bolt_git_common_dir`.
 // A check start of tenter from the same directory comes before each launch.
-// A start tenter refuses fails the launch with `tenter approve` as the operator's way forward, and no session starts.
+// A start tenter refuses fails the launch with `lym tenter approve` as the operator's way forward, and no session starts.
 // A policy not approved, or approved on a layer missing now, is refused.
 // A policy changed by a pull therefore stops the next launch until the operator approves it.
 // The check start also probes, from inside tenter, the paths lym runs or trusts outside every tent.
@@ -72,8 +72,8 @@
 // so a write grant on one plugin's install directory or on `hooks/pre-commit` fails the launch too.
 // A start tenter lets go on without some layers is logged at Warn and noticed through the runner's notifier.
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
-// With the switch on and no `tenter` found, the launch logs a warning and the session starts without tenter.
-// With the switch off, every session starts unconfined, whether or not tenter is installed.
+// With the switch on and no lym binary to run tenter, as off Linux, the session starts without tenter after a warning.
+// With the switch off, every session starts unconfined.
 // The switch is read again at each launch, and the run record keeps whether the session's launch ran inside tenter.
 // A waiting run compares that with the switch at most once per half minute.
 // When they differ, it resumes the session in its strand once the session is idle, under the switch's new value;
@@ -98,8 +98,8 @@
 // CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
 // That code is an LLM's even when a program outside every tent starts it.
 // The code reads the same `_tenter/` policy with the same placeholder values, after a check start from the worktree root.
-// With the switch on and no `tenter` found, or a check start tenter refuses, it is an error with the way forward,
-// and the caller runs nothing: such code never falls back to running outside tenter.
+// With the switch on and no lym binary to run tenter, as off Linux, or a check start tenter refuses, it is an error.
+// The error names the way forward, and the caller runs nothing: such code never falls back to running outside tenter.
 // Without tenter's namespaces layer, tenter starts the program in a process group of its own,
 // so a timeout or cancel that kills the caller's shell leaves that group running.
 // tenter passes on only the variables its policy keeps.

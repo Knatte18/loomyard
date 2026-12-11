@@ -71,10 +71,12 @@ func TestRunCompare(t *testing.T) {
 	t.Run("a tenter that cannot start the command refuses it unrun", func(t *testing.T) {
 		t.Parallel()
 		req, pool := newCompareFixture(t, "touch ran")
-		req.Confine = func() (tenting.Confinement, error) { return tenting.Confinement{}, errors.New("no tenter is on PATH") }
+		req.Confine = func() (tenting.Confinement, error) {
+			return tenting.Confinement{}, errors.New("no lym binary runs tenter")
+		}
 		_, err := RunCompare(context.Background(), req)
 		var refusal *stepRefusal
-		if want := "drift: the drift compare command cannot start: no tenter is on PATH"; !errors.As(err, &refusal) || err.Error() != want {
+		if want := "drift: the drift compare command cannot start: no lym binary runs tenter"; !errors.As(err, &refusal) || err.Error() != want {
 			t.Errorf("RunCompare() error = %v; want the refusal %q", err, want)
 		}
 		if _, statErr := os.Stat(filepath.Join(req.AnchorDir, "ran")); !errors.Is(statErr, os.ErrNotExist) {

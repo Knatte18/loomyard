@@ -2,7 +2,8 @@
 //
 // Drives run() directly.
 // It covers module routing from an uninitialized repo, and that the root hook mints nothing under test.
-// It also checks that a run without -v keeps the init-time log level.
+// It also checks that a run without -v keeps the init-time log level,
+// and that a first argument `tenter` reaches tenter's own command under lym's name.
 // Help paths and unknown modules live in exitcode_test.go.
 // The tests that seed a real git repo by running `git init` live in main_integration_test.go.
 // That placement follows the Test Tier Purity Invariant.
@@ -228,6 +229,21 @@ func TestRunCommand_MarksOnlyARunsOwnVerbs(t *testing.T) {
 		if got := runCommand(cmd); got != tt.want {
 			t.Errorf("runCommand(%s) = %v; want %v", path, got, tt.want)
 		}
+	}
+}
+
+// TestRunTenter_MountsTenterUnderLymsName pins that `lym tenter` runs tenter's own command, mounted under lym's name.
+// tenter opens its lines with that command path, which a check start reads,
+// and the processes it starts of this binary reach it again through it.
+// A run that names no program is a usage error, so the command starts nothing.
+func TestRunTenter_MountsTenterUnderLymsName(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	var stderr bytes.Buffer
+	status := runTenter([]string{"tenter", "run"}, &stderr)
+	want := "lym tenter: no program given; usage: lym tenter run [--set <name>=<value>]... [--] [<program> [<args>]]\n"
+	if status != 125 || stderr.String() != want {
+		t.Errorf("runTenter(tenter run) = %d, stderr %q; want 125, %q", status, stderr.String(), want)
 	}
 }
 

@@ -43,6 +43,12 @@ It parses its own flags and mounts no cobra tree,
 so `newRoot`'s checks do not walk it and `cmd/lym/registration_test.go` names no package of it.
 The rule's set of programs is held by review; no test enforces it.
 
+`lym tenter` is tenter's own command, from the tenter module's `cli` package, and no lym module.
+`main` in `cmd/lym/main.go` runs it for a first argument `tenter`, before `newRoot` is built,
+under a parent of lym's name, so each process of the binary it starts for one of its roles reaches it again.
+tenter's start runs in those processes before its restriction,
+so none of the root's hooks, flags, log setup or exit steps run there, and `newRoot`'s checks do not walk it.
+
 ### Interactive-handoff exception
 
 Narrow and per-command, covering:

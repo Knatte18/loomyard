@@ -35,7 +35,7 @@ func TestRunRenameCheck(t *testing.T) {
 		{name: "a passing command runs from the directory", command: "pwd", wantOutput: "{dir}"},
 		{name: "a failing command reports its exit code and its standard error", command: "echo no rope >&2; exit 3", want: 3, wantOutput: "no rope"},
 		{name: "an added variable reaches the command", command: `echo "$RENAME_CHECK_PROBE"`, wantOutput: "added", vars: []string{"RENAME_CHECK_PROBE=added"}},
-		{name: "a tenter that cannot start the check runs nothing", command: "touch ran", want: -1, vars: []string{}, confineErr: errors.New("no tenter is on PATH")},
+		{name: "a tenter that cannot start the check runs nothing", command: "touch ran", want: -1, vars: []string{}, confineErr: errors.New("no lym binary runs tenter")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,7 +61,7 @@ func TestRunRenameCheck(t *testing.T) {
 			code, output, err := run(tt.command, dir)
 
 			if tt.confineErr != nil {
-				if want := "resolve the tenter the check runs in: no tenter is on PATH"; err == nil || err.Error() != want || code != tt.want {
+				if want := "resolve the tenter the check runs in: no lym binary runs tenter"; err == nil || err.Error() != want || code != tt.want {
 					t.Errorf("run(%q) = %d, %v; want %d and the error %q", tt.command, code, err, tt.want, want)
 				}
 				if _, statErr := os.Stat(filepath.Join(dir, "ran")); !errors.Is(statErr, os.ErrNotExist) {

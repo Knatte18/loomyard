@@ -96,8 +96,8 @@ func TestRunner(t *testing.T) {
 		if got := confined.RunLine(context.Background(), "touch ran", io.Discard); got != "" {
 			t.Fatalf("RunLine(confined) = %q; want a pass", got)
 		}
-		if args, err := os.ReadFile(argsFile); err != nil || string(args) != "run\n--\nsh\n-c\ntouch ran\n" {
-			t.Errorf("tenter args = %q, %v; want run -- sh -c 'touch ran'", args, err)
+		if args, err := os.ReadFile(argsFile); err != nil || string(args) != "tenter\nrun\n--\nsh\n-c\ntouch ran\n" {
+			t.Errorf("tenter args = %q, %v; want tenter run -- sh -c 'touch ran'", args, err)
 		}
 		if _, err := os.Stat(filepath.Join(worktree, "ran")); err != nil {
 			t.Errorf("the line did not run in the worktree: %v", err)
