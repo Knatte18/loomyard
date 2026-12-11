@@ -58,6 +58,22 @@ func TestRenderParse(t *testing.T) {
 			},
 			wantContain: "history:\n- Code-Bouncer / stuck / 2026-01-02T03:04:05Z / routed to Code-Burler-Review\n",
 		},
+		{
+			name: "a folded row names its repeat count and newest time before its route",
+			note: Note{
+				Producer:       "Code-Bouncer",
+				State:          "blocked",
+				Reason:         "r",
+				HistoryEntries: 1,
+				TraceFile:      "t",
+				History: []Row{{
+					Producer: "Code-Bouncer", Outcome: "stuck", At: "2026-01-02T03:04:05Z",
+					Repeats: 2, LastAt: "2026-01-02T03:15:00Z", RoutedTo: "Code-Burler-Review",
+				}},
+			},
+			wantContain: "history:\n- Code-Bouncer / stuck / 2026-01-02T03:04:05Z / repeats 2, last at 2026-01-02T03:15:00Z" +
+				" / routed to Code-Burler-Review\n",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -181,6 +181,16 @@ func TestWriteHaltNote_NamesAnomalyProducerReasonAndHistory(t *testing.T) {
 			want:     historyRows,
 		},
 		{
+			name:   "RepeatedStuckRowShowsRepeatsAndLastTime",
+			state:  shedengine.StateBlocked,
+			reason: "finalize stuck again",
+			history: []shedengine.HistoryEntry{
+				{Producer: "Finalize", Outcome: shedengine.Stuck, At: "2026-01-01T00:00:00Z", Repeats: 2, LastAt: "2026-01-01T00:11:00Z"},
+			},
+			wantKind: loomengine.AnomalyEscalation,
+			want:     []string{"- Finalize / " + string(shedengine.Stuck) + " / 2026-01-01T00:00:00Z / repeats 2, last at 2026-01-01T00:11:00Z\n"},
+		},
+		{
 			name:     "NoHistory",
 			state:    shedengine.StateBlocked,
 			reason:   "stuck before any row finished",

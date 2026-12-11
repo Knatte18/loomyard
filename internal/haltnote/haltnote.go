@@ -18,9 +18,13 @@ const (
 	fence         = "```"
 	historyHeader = "history:"
 	noHistoryLine = "no history entries"
-	// routedPrefix opens a history row's fourth field.
+	// routedPrefix opens a history row's last field when the row's step routed the run on.
 	// The field names the producer the row's step routed the run on to, by a routed Stuck or a reroute.
 	routedPrefix = "routed to "
+	// repeatsPrefix and lastAtInfix frame a folded history row's `repeats <N>, last at <time>` field.
+	// The field counts the further identical steps folded into the row and names the newest one's time.
+	repeatsPrefix = "repeats "
+	lastAtInfix   = ", last at "
 	// parentHeader opens a section that older binaries wrote; Parse skips every line under it.
 	parentHeader    = "parent fabric status:"
 	rowSeparator    = " / "
@@ -51,9 +55,15 @@ type Row struct {
 	// RoutedTo names the producer the row's step handed the run on to, empty when it handed it to none.
 	// It tells a step that routed the run on, by a routed Stuck or a reroute, from a step that stopped the run.
 	RoutedTo string
+	// Repeats counts the further identical steps folded into the row, zero when none.
+	Repeats int
+	// LastAt is the time of the newest step folded into the row, empty when none.
+	LastAt string
 }
 
 // Render returns the halt note file for n: a title, the reason in a fence, then the producer, state and history lines.
+// A history row that folds repeated steps carries `repeats <N>, last at <time>`,
+// so a note written at a repeat halt shows the repeat and its time.
 // A history row whose step handed the run on ends with `routed to <producer>`.
 func Render(n Note) []byte {
 	var b strings.Builder
@@ -72,6 +82,9 @@ func Render(n Note) []byte {
 	}
 	for _, r := range n.History {
 		b.WriteString("- " + r.Producer + rowSeparator + r.Outcome + rowSeparator + r.At)
+		if r.Repeats > 0 {
+			b.WriteString(rowSeparator + repeatsPrefix + strconv.Itoa(r.Repeats) + lastAtInfix + r.LastAt)
+		}
 		if r.RoutedTo != "" {
 			b.WriteString(rowSeparator + routedPrefix + r.RoutedTo)
 		}
@@ -142,13 +155,21 @@ func parseRow(line string) (Row, bool) {
 	if !ok {
 		return Row{}, false
 	}
-	parts := strings.SplitN(body, rowSeparator, 4)
+	parts := strings.Split(body, rowSeparator)
 	if len(parts) < 3 {
 		return Row{}, false
 	}
 	row := Row{Producer: parts[0], Outcome: parts[1], At: parts[2]}
-	if len(parts) == 4 {
-		row.RoutedTo = strings.TrimPrefix(parts[3], routedPrefix)
+	for _, field := range parts[3:] {
+		if routedTo, ok := strings.CutPrefix(field, routedPrefix); ok {
+			row.RoutedTo = routedTo
+			continue
+		}
+		if fold, ok := strings.CutPrefix(field, repeatsPrefix); ok {
+			count, lastAt, _ := strings.Cut(fold, lastAtInfix)
+			row.Repeats, _ = strconv.Atoi(count)
+			row.LastAt = lastAt
+		}
 	}
 	return row, true
 }
