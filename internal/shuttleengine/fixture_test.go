@@ -124,7 +124,7 @@ func newFixture(t *testing.T, reed ReedOps, engine Engine, opts ...fixtureOpt) *
 	fx.Runner.SetClock(s.clk)
 	fx.Runner.tenter = tenterSeams{
 		find: func() string { return s.tenter },
-		check: func(tenting.Confinement, string, []string) (tenting.Check, error) {
+		check: func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 			return s.tenterCheck, s.tenterCheckErr
 		},
 		lymBinary: func() (string, error) { return fixtureLymBinary, nil },

@@ -1,5 +1,6 @@
 // tenter.go starts every session a runner launches inside tenter, which the lym binary runs as its `lym tenter` verb.
 // It refuses a launch whose tent could write or redirect a path lym runs or trusts outside every tent.
+// It refuses a launch, a code run or a revival whose tent could read lym's or gh's credentials.
 // It also resolves the tenter lym's own programs run a worktree's code inside.
 // Every start creates the hub directories a policy names read-only before tenter reads the policy.
 // The shuttle config's tenting switch turns the sessions' tenter and the code's tenter on alike.
@@ -145,22 +146,39 @@ func codeRunConfinement(cfg Config, worktreeRoot string, reader TentAccountReade
 
 // checkStart makes a check start of tenter under confinement from dir through check, nil meaning the real one.
 // The start probes guarded from inside, and its report names each of them it could write or redirect.
+// It also probes lym's credential directory and everything under it for reading.
+// It probes each token file an older lym left in lym's config directory, and gh's hosts file, the same way.
+// Inside a closed area it also probes the area's token directory and file.
+// No listing of the credential directory reaches them there.
+// Resolving the credential directory first moves those token files into it.
 // A start tenter refuses is an error matching tenting.ErrRefused that names the operator's approval as the way forward;
 // stopped names what the refusal stops.
-// A check that cannot start tenter is an error too.
-func checkStart(confinement tenting.Confinement, dir string, guarded []string, check func(tenting.Confinement, string, []string) (tenting.Check, error), stopped string) (tenting.Check, error) {
+// A start whose tent could read a credential path is an error naming each such path and its way forward.
+// A check that cannot start tenter, or cannot resolve the credential paths, is an error too.
+func checkStart(confinement tenting.Confinement, dir string, guarded []string, check checkFunc, stopped string) (tenting.Check, error) {
 	if check == nil {
 		check = tenting.Confinement.Check
 	}
-	report, err := check(confinement, dir, guarded)
+	credentials, err := resolveTentCredentials()
+	if err != nil {
+		return tenting.Check{}, err
+	}
+	report, err := check(confinement, dir, guarded, credentials.paths())
 	if errors.Is(err, tenting.ErrRefused) {
 		return tenting.Check{}, fmt.Errorf("shuttle: %w, so %s; way forward: for a config not approved or a layer missing since its approval, review and approve it with %s from your own terminal, outside tenter; for any other refusal, fix what tenter names", err, stopped, confinement.ApproveLine())
 	}
 	if err != nil {
 		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w; way forward: make the lym binary %s runnable", err, confinement.Tenter)
 	}
+	if len(report.Readable) > 0 {
+		return tenting.Check{}, credentials.refusal(confinement, report.Readable, stopped)
+	}
 	return report, nil
 }
+
+// checkFunc makes a check start of tenter under a confinement from a directory.
+// It probes guarded for writing and readGuarded for reading.
+type checkFunc func(confinement tenting.Confinement, dir string, guarded, readGuarded []string) (tenting.Check, error)
 
 // tenterSeams replaces how a runner finds the binary that runs tenter, checks a start in it and finds lym's own binary;
 // a nil field keeps the real one.
@@ -168,7 +186,7 @@ type tenterSeams struct {
 	// find answers the path of the binary that runs tenter, "" for none.
 	find func() string
 	// check makes a check start of tenter under a confinement from a directory, probing the guarded paths.
-	check func(tenting.Confinement, string, []string) (tenting.Check, error)
+	check checkFunc
 	// lymBinary answers the path of the running lym binary, whose directory is lym's install directory.
 	lymBinary func() (string, error)
 }

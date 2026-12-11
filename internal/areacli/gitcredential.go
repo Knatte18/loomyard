@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 const (
@@ -35,8 +36,8 @@ func gitCredentialCmd() *cobra.Command {
 		Use:   gitCredentialVerb + " <operation>",
 		Short: "answer git's credential requests from the area's token file",
 		Long: `Is the git credential helper of an area. For get over HTTPS to GitHub it prints
-the token in the area's token file. It answers no other host, and store and
-erase do nothing. It runs only inside an area.`,
+the token in the area's token file. It answers no other host, answers nothing
+inside a tent, and store and erase do nothing. It runs only inside an area.`,
 		Args: cobra.ExactArgs(1),
 	}
 	return verb(cmd, clihelp.AudienceInternal, func(_ context.Context, out io.Writer, args []string) int {
@@ -72,11 +73,15 @@ func answerGitCredential(operation string, request io.Reader, out io.Writer) err
 	if attributes["protocol"] != credentialProtocol || attributes["host"] != gitHost {
 		return nil
 	}
-	configDir, err := lymConfigDir()
+	// A process inside a tent reads no token: the tent's start made sure the token file is out of its reach.
+	if tenting.Inside() {
+		return nil
+	}
+	credentialDir, err := lymCredentialDir()
 	if err != nil {
 		return err
 	}
-	token, err := githubclient.ReadAreaToken(areaengine.TokenFile(configDir, hubKey))
+	token, err := githubclient.ReadAreaToken(areaengine.TokenFile(credentialDir, hubKey))
 	if err != nil {
 		return err
 	}

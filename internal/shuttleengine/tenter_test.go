@@ -174,7 +174,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 				t.Fatalf("create the worktree's git directory: %v", err)
 			}
 			var guarded []string
-			fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths []string) (tenting.Check, error) {
+			fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths, _ []string) (tenting.Check, error) {
 				guarded = paths
 				return tt.check, tt.checkErr
 			}
@@ -290,7 +290,7 @@ func TestCodeRunConfinement(t *testing.T) {
 			checkedFrom := ""
 			seams := tenterSeams{
 				find: func() string { return tt.tenter },
-				check: func(_ tenting.Confinement, dir string, _ []string) (tenting.Check, error) {
+				check: func(_ tenting.Confinement, dir string, _, _ []string) (tenting.Check, error) {
 					checkedFrom = dir
 					return tenting.Check{}, tt.checkErr
 				},
@@ -392,7 +392,7 @@ func TestRevivalLine(t *testing.T) {
 			checkedFrom := ""
 			seams := tenterSeams{
 				find: func() string { return tt.tenter },
-				check: func(_ tenting.Confinement, dir string, _ []string) (tenting.Check, error) {
+				check: func(_ tenting.Confinement, dir string, _, _ []string) (tenting.Check, error) {
 					checkedFrom = dir
 					return tenting.Check{}, tt.checkErr
 				},
@@ -609,8 +609,10 @@ func TestTentAccount(t *testing.T) {
 				reader = *tt.accounts
 			}
 			seams := tenterSeams{
-				find:  func() string { return tenter },
-				check: func(tenting.Confinement, string, []string) (tenting.Check, error) { return tenting.Check{}, nil },
+				find: func() string { return tenter },
+				check: func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
+					return tenting.Check{}, nil
+				},
 			}
 
 			var got string
@@ -668,7 +670,9 @@ func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scripte
 		engine = &tentAccountsEngine{fakeEngine: fake, scriptedTentAccounts: *accounts}
 	}
 	fx := newFixture(t, reed, engine, withConfig(runnerCfg), withTenter(tenter))
-	fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) { return tenting.Check{}, nil }
+	fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
+		return tenting.Check{}, nil
+	}
 	readyStart(reed, fake)
 	if _, err := fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}}); err != nil {
 		return "", err

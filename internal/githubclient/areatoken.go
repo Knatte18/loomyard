@@ -18,6 +18,12 @@ func InstallAreaToken(path string) {
 	areaTokenFile = path
 }
 
+// AreaTokenFile returns the path of the closed area's token file this process takes its GitHub token from.
+// Outside an area it returns an empty path.
+func AreaTokenFile() string {
+	return areaTokenFile
+}
+
 // areaTokenError reports an area token file that yields no token.
 // It matches ErrTokenUnresolvable, whose own text names sources an area does not have.
 type areaTokenError struct {

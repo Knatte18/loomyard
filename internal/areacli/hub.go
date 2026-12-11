@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/githubclient"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
@@ -19,6 +21,8 @@ type places struct {
 	hubKey string
 	// configDir is the user's lym config directory, which holds the area file and the grant list file.
 	configDir string
+	// credentialDir is lym's per-user credential directory, which holds the area's token directory.
+	credentialDir string
 	// userStateDir is the per-user lym state directory.
 	userStateDir string
 	// stateDir is the area state directory.
@@ -37,7 +41,7 @@ func (p places) grantsFile() string {
 
 // tokenDir is the area's token directory.
 func (p places) tokenDir() string {
-	return filepath.Dir(areaengine.TokenFile(p.configDir, p.hubKey))
+	return filepath.Dir(areaengine.TokenFile(p.credentialDir, p.hubKey))
 }
 
 // placesOf answers the places of the area of the hub at hubPath, a canonical path.
@@ -46,12 +50,30 @@ func placesOf(hubPath string) (places, error) {
 	if err != nil {
 		return places{}, err
 	}
+	credentialDir, err := lymCredentialDir()
+	if err != nil {
+		return places{}, err
+	}
 	userStateDir, err := standalonestate.UserStateDir()
 	if err != nil {
 		return places{}, fmt.Errorf("area: the per-user lym state directory does not resolve: %w; way forward: set HOME or XDG_STATE_HOME to an absolute path", err)
 	}
 	hubKey := areaengine.HubKey(hubPath)
-	return places{hubKey: hubKey, configDir: configDir, userStateDir: userStateDir, stateDir: areaengine.StateDir(userStateDir, hubKey)}, nil
+	return places{hubKey: hubKey, configDir: configDir, credentialDir: credentialDir, userStateDir: userStateDir, stateDir: areaengine.StateDir(userStateDir, hubKey)}, nil
+}
+
+// lymCredentialDir answers lym's per-user credential directory, which holds each area's token directory.
+// A failed move of an older token file into it is logged, and the directory comes back all the same:
+// a token left at the old place is out of the area's reach, and the area's GitHub calls name the token file to write.
+func lymCredentialDir() (string, error) {
+	dir, err := githubclient.CredentialDir()
+	if dir == "" {
+		return "", fmt.Errorf("area: %w", err)
+	}
+	if err != nil {
+		logger.Warn("area: a token file an older lym left in lym's config directory did not move to the credential directory", "error", err)
+	}
+	return dir, nil
 }
 
 // lymConfigDir answers the user's lym config directory as an absolute path.

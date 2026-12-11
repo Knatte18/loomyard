@@ -9,6 +9,7 @@
 // The other constants name the directories modules keep under a worktree's or the hub's never-tracked directory.
 // HandOverDirName sits beside the other hub-level names and holds a machine's hand-over marks.
 // HubsDirName and ClaudeRegistryDirName sit under the per-user lym state directory, outside every hub.
+// CredentialDirName sits there too and holds lym's token files, which no tent may read.
 // ClaudeRegistryDirName is the machine-wide Claude account directory:
 // the account registry, the usage records, the session ledger, the sample logs and the cached status lines.
 // It also holds the login renewals' records.

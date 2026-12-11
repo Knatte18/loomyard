@@ -17,7 +17,24 @@
 //
 // The cache file lives at a machine-global location outside every repository, so a token never sits in a checkout.
 // It holds the token in plaintext, readable only by its owner; that is the accepted cost of never blocking.
-// CredentialDir names that directory for the Slack credential file, which `internal/slackengine` alone reads and writes.
+//
+// # The credential directory
+//
+// CredentialDir names lym's per-user credential directory, under its per-user state directory.
+// It holds the cache file, the Slack token file and each closed area's token directory, and no tent may read it.
+// An older lym kept those token files in the per-user config directory.
+// A tent's policy grants that directory for reading, since a tented lym reads the machine record there;
+// a read grant cannot leave out a file inside it.
+// A process outside a tent moves them on each resolve, under a lock, a newer file winning over an older one.
+// A process inside a tent never reads the old place.
+// OldPlaceTokenFiles and GHHostsFile name the token files a tent check probes besides the directory.
+//
+// # Inside a tent
+//
+// A process marked as running inside a tent sends GitHub API calls to the base URL LYM_GITHUB_API_URL names.
+// That URL is the policy's GitHub API route, which adds the operator's credential.
+// It sets no Authorization header, resolves no token and never runs gh.
+// With the variable unset every call is refused with ErrNoTentRoute.
 //
 // # Inside a closed area
 //

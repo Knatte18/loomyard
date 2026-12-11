@@ -40,8 +40,6 @@ const defaultWindowPlacement = beamsetting.WindowPlacementSame
 // Names of the files and directories the area keeps outside the hub.
 const (
 	supervisorSocketName = "supervisor.sock"
-	tokenDirPrefix       = "area-token-"
-	tokenFileName        = "token"
 	areaFileMode         = 0o600
 )
 
@@ -200,10 +198,11 @@ func SupervisorSocket(stateDir string) string {
 	return filepath.Join(stateDir, supervisorSocketName)
 }
 
-// TokenFile answers the path of the area's GitHub token file of the hub keyed hubKey, under lymConfigDir.
+// TokenFile answers the path of the area's GitHub token file of the hub keyed hubKey under credentialDir.
+// credentialDir is lym's per-user credential directory, which no tent may read.
 // The token's directory holds that file alone.
-func TokenFile(lymConfigDir, hubKey string) string {
-	return filepath.Join(lymConfigDir, tokenDirPrefix+hubKey, tokenFileName)
+func TokenFile(credentialDir, hubKey string) string {
+	return filepath.Join(credentialDir, lymdirs.AreaTokenDirPrefix+hubKey, lymdirs.AreaTokenFileName)
 }
 
 // HubAreaDir answers the directory under the hub at hubPath that holds the area's own files.

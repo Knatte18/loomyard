@@ -74,6 +74,7 @@
 //
 // git-credential is the git credential helper of an area, and runs only inside one.
 // It answers git's get for GitHub over HTTPS with the token in the area's token file, and answers nothing else.
+// The area's token directory lies in lym's per-user credential directory, which no tent may read.
 //
 // While a hub is an area hub, lym refuses over it from outside its area.
 // RootCheck is the check of the working directory ahead of every other step of an invocation.

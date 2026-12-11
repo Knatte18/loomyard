@@ -12,24 +12,36 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
-// SlackMachine returns the paths of the machine's own Slack files, which lie in the per-user credential directory.
-// A machine where that directory does not resolve is an error naming the environment variables that decide it.
+// SlackMachine returns the paths of the machine's own Slack files.
+// The token file lies in lym's per-user credential directory, which no tent may read.
+// The socket lock, the presence and the peers files lie in the per-user config directory.
+// An orch's turn hooks inside a tent read and write the presence there.
+// A machine where either directory does not resolve is an error naming the environment variables that decide it.
+// A failed move of an older token file into the credential directory is logged, and the paths come back all the same.
 func SlackMachine() (slackengine.MachinePaths, error) {
-	credentialDir, ok := githubclient.CredentialDir()
+	configDir, ok := standalonestate.UserConfigDir()
 	if !ok {
 		return slackengine.MachinePaths{}, errors.New("slack: no per-user directory for the machine's Slack files; way forward: set HOME, XDG_CONFIG_HOME or LOCALAPPDATA")
 	}
+	credentialDir, err := githubclient.CredentialDir()
+	if credentialDir == "" {
+		return slackengine.MachinePaths{}, fmt.Errorf("slack: %w", err)
+	}
+	if err != nil {
+		logger.Warn("slack: the Slack token file an older lym left in lym's config directory did not move to the credential directory", "error", err)
+	}
 	return slackengine.MachinePaths{
 		TokenPath:      filepath.Join(credentialDir, slackengine.TokenFileName),
-		SocketLockPath: filepath.Join(credentialDir, slackengine.SocketLockFileName),
-		PresencePath:   filepath.Join(credentialDir, slackengine.PresenceFileName),
-		PeersPath:      filepath.Join(credentialDir, slackengine.PeersFileName),
+		SocketLockPath: filepath.Join(configDir, slackengine.SocketLockFileName),
+		PresencePath:   filepath.Join(configDir, slackengine.PresenceFileName),
+		PeersPath:      filepath.Join(configDir, slackengine.PeersFileName),
 	}, nil
 }
 

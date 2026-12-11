@@ -1,6 +1,7 @@
 // githubclient_test.go is the hermetic, table-driven test suite for the package:
-// the token chain, the on-disk cache, and the authenticating RoundTripper.
-// Every case redirects the cache to a t.TempDir() through t.Setenv and reaches `gh` only through its injected seam.
+// the token chain, the on-disk cache, the authenticating RoundTripper, and the client's route inside a tent.
+// Every case redirects the cache, which lives in the credential directory, to a t.TempDir() through t.Setenv.
+// Every case reaches `gh` only through its injected seam.
 // The Windows-only permissions test lives in githubclient_windows_test.go.
 // No test here calls t.Parallel, since t.Setenv edits the process-global environment.
 // Both files share the helpers declared below:
@@ -19,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,7 +29,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -40,6 +42,7 @@ func setCacheDir(t *testing.T, dir string) {
 	t.Helper()
 	t.Setenv("LOCALAPPDATA", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", dir)
 }
 
 // seedCacheFile writes a cache file with the given token and resolved-at time directly.
@@ -253,8 +256,10 @@ func TestResolveToken_Chain(t *testing.T) {
 }
 
 // TestCacheDirRedirection_HonoursOverride asserts that the redirection works rather than assuming it.
-// Pointing the environment at an empty temp dir must resolve cacheDir under that temp dir and report a cache miss there.
+// Pointing the environment at an empty temp dir must resolve cacheDir to the credential directory under that temp dir.
+// That is the directory CredentialDir returns, and the cache misses there.
 // It must never silently fall back to a real user path.
+// A relative XDG_STATE_HOME is ignored in favour of the credential directory under HOME.
 //
 //testtiming:keep pins that the cache redirection resolves under the temp dir rather than a real user path, which no other test asserts directly
 func TestCacheDirRedirection_HonoursOverride(t *testing.T) {
@@ -274,17 +279,24 @@ func TestCacheDirRedirection_HonoursOverride(t *testing.T) {
 		t.Errorf("readCachedToken() = (%q, true) for an empty redirected cache dir; want a miss", tok)
 	}
 
-	credDir, credOK := CredentialDir()
-	if credDir != gotDir || credOK != ok {
-		t.Errorf("CredentialDir() = (%q, %v); want the cache directory (%q, %v)", credDir, credOK, gotDir, ok)
+	credDir, err := CredentialDir()
+	if err != nil || credDir != gotDir {
+		t.Errorf("CredentialDir() = (%q, %v); want the cache directory (%q, nil)", credDir, err, gotDir)
+	}
+	if want := filepath.Join(dir, "lym", "lym-credentials"); gotDir != want {
+		t.Errorf("cacheDir() = %q; want %q", gotDir, want)
 	}
 
-	// A relative XDG_CONFIG_HOME keeps the credential files under it, as the per-user config rule takes it as given.
-	t.Setenv("XDG_CONFIG_HOME", "relative-config")
-	credDir, credOK = CredentialDir()
-	wantDir, wantOK := standalonestate.UserConfigDir()
-	if credDir != wantDir || credOK != wantOK {
-		t.Errorf("CredentialDir() under a relative XDG_CONFIG_HOME = (%q, %v); want UserConfigDir's (%q, %v)", credDir, credOK, wantDir, wantOK)
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves the credential directory from LOCALAPPDATA alone")
+	}
+	// A relative XDG_STATE_HOME is ignored, as the XDG Base Directory specification requires.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", "relative-state")
+	credDir, err = CredentialDir()
+	if want := filepath.Join(home, ".local", "state", "lym", "lym-credentials"); err != nil || credDir != want {
+		t.Errorf("CredentialDir() under a relative XDG_STATE_HOME = (%q, %v); want (%q, nil)", credDir, err, want)
 	}
 }
 
@@ -295,6 +307,62 @@ func isUnder(base, candidate string) bool {
 		return false
 	}
 	return rel == "." || !strings.HasPrefix(rel, "..")
+}
+
+// TestNew_InsideATentUsesThePolicyRoute pins the client's route inside a tent.
+// Requests go to the base URL LYM_GITHUB_API_URL names with no Authorization header and with no gh run.
+// That holds whatever token variable is set.
+// With that variable unset every call fails with ErrNoTentRoute and sends nothing.
+func TestNew_InsideATentUsesThePolicyRoute(t *testing.T) {
+	tiergate.Require(t, 0)
+	setCacheDir(t, t.TempDir())
+	t.Setenv(tenting.InsideEnv, "1")
+	t.Setenv("GH_TOKEN", "env-token")
+	t.Setenv("GITHUB_TOKEN", "")
+	withFakeGHAuthToken(t, func(context.Context) (string, error) {
+		t.Error("gh ran inside a tent")
+		return "gh-cli-token", nil
+	})
+
+	var mu sync.Mutex
+	var paths, authHeaders []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{"login":"octo"}`)
+	}))
+	t.Cleanup(server.Close)
+
+	t.Setenv(APIURLEnv, server.URL+"/route/")
+	client, err := New()
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	login, err := Login(t.Context(), client)
+	if err != nil || login != "octo" {
+		t.Fatalf("Login() = (%q, %v); want (%q, nil)", login, err, "octo")
+	}
+	mu.Lock()
+	if len(paths) != 1 || paths[0] != "/route/user" || authHeaders[0] != "" {
+		t.Errorf("server saw paths %q with Authorization %q; want one request to /route/user with no Authorization", paths, authHeaders)
+	}
+	mu.Unlock()
+
+	t.Setenv(APIURLEnv, "")
+	client, err = New()
+	if err != nil {
+		t.Fatalf("New() with %s unset: error = %v", APIURLEnv, err)
+	}
+	if login, err := Login(t.Context(), client); !errors.Is(err, ErrNoTentRoute) {
+		t.Errorf("Login() with %s unset = (%q, %v); want an error matching ErrNoTentRoute", APIURLEnv, login, err)
+	}
+	mu.Lock()
+	if len(paths) != 1 {
+		t.Errorf("server saw %d requests in all; want the one before %s was unset", len(paths), APIURLEnv)
+	}
+	mu.Unlock()
 }
 
 // TestReadCachedToken_MalformedFileIsMiss covers every way the on-disk file can break the two-field schema.
@@ -352,7 +420,7 @@ func TestWriteCachedToken_UnwritableDirDegradesToInProcessResolution(t *testing.
 		t.Fatalf("seed blocking file: %v", err)
 	}
 
-	// LOCALAPPDATA points at a regular file, so cacheDir's "lym" subdirectory can never be created underneath it.
+	// LOCALAPPDATA points at a regular file, so the credential directory can never be created underneath it.
 	setCacheDir(t, blockingFile)
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")

@@ -23,6 +23,25 @@ const BoltDirName = "_bolt"
 // The operator writes it from outside tenter; lym and its agents only read it.
 const TenterConfigDirName = "_tenter"
 
+// CredentialDirName is the directory under the per-user lym state directory that holds lym's token files:
+// GitHub's token cache, the Slack token file and each closed area's token directory.
+// No tent may read it.
+const CredentialDirName = "lym-credentials"
+
+// CredentialMigrationLockName is the lock file in the credential directory that a move of token files into it holds.
+const CredentialMigrationLockName = "migration.lock"
+
+// SlackTokenFileName is the Slack token file in the credential directory.
+// It holds the bot token, the app-level token and the app id.
+const SlackTokenFileName = "slack.json"
+
+// AreaTokenDirPrefix opens the name of a closed area's token directory in the credential directory;
+// the area's hub key ends it.
+const AreaTokenDirPrefix = "area-token-"
+
+// AreaTokenFileName is the file in a closed area's token directory that holds the area's GitHub token.
+const AreaTokenFileName = "token"
+
 // OldLayoutBoardDirName is the board directory a hub of an earlier layout holds beside its pairs, with no Bolt checkout.
 // No lym reads such a hub; the name serves to tell one apart and name its way forward.
 const OldLayoutBoardDirName = "_board"

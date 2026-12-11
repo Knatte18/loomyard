@@ -5,7 +5,7 @@
 // Among those values is the config directory of the account the agent runs on.
 // It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
-// The check also probes, from inside tenter, which of the paths it is given the started program can write.
+// The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
 // It marks an agent session's start, so a lym verb the session runs can tell it runs inside the tent.
 // It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
@@ -27,6 +27,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -119,8 +120,11 @@ var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 const setFlag = "--set"
 
 // probeScript is the POSIX shell script a check runs inside tenter.
-// Its first argument is a nonce, and each further one a path; a relative path starts at the shell's working directory.
-// It prints each path the shell can write or redirect, one per line.
+// Its first argument is a nonce, its second the count of read paths, and each further one a path, the read paths last;
+// a relative path starts at the shell's working directory.
+// It prints each read path the shell can list, for a directory, or open for reading, for a file.
+// Each goes on a line of its own after readLinePrefix; a missing read path is not printed.
+// It prints each other path the shell can write or redirect, one per line.
 // A directory is writable when a new file can be made in it, and a regular file when it opens for appending.
 // A directory is also writable when a directory or regular file at any depth beneath it is,
 // so a grant on one plugin's install directory or on `hooks/pre-commit` is found.
@@ -138,7 +142,8 @@ const setFlag = "--set"
 // A mode it changes is restored once its test ends, so a check killed in between can leave an owner bit added.
 // The nonce names the made file, since every check in its own PID namespace sees the same shell pid.
 const probeScript = `nonce=$1
-shift
+reads=$2
+shift 2
 probe='writes() {
   if [ -d "$1" ]; then
     f=$1/.tenter-probe-$nonce
@@ -176,7 +181,7 @@ for e do
   "$check" "$e" && { echo found; exit; }
 done'
 uid=$(id -u)
-[ $# -eq 0 ] || find / -prune -user "$uid" >/dev/null 2>&1 || {
+[ $# -eq "$reads" ] || find / -prune -user "$uid" >/dev/null 2>&1 || {
   echo "tenter probe: find or id cannot run, so what lies beneath a guarded directory cannot be judged" >&2
   exit 1
 }
@@ -185,7 +190,17 @@ beneath() {
     -user "$uid" \( -type d ! -perm -300 -o -type f ! -perm -200 \) -exec sh -c "$walk" sh "$nonce" opens {} + \
     -o -exec sh -c "$walk" sh "$nonce" writes {} + \) 2>/dev/null)" ]
 }
+left=$(($# - reads))
 for p do
+  if [ "$left" -eq 0 ]; then
+    if [ -d "$p" ]; then
+      ls -A "$p" >/dev/null 2>&1 && printf 'read %s\n' "$p"
+    elif [ -e "$p" ]; then
+      { true <"$p"; } 2>/dev/null && printf 'read %s\n' "$p"
+    fi
+    continue
+  fi
+  left=$((left - 1))
   t=/
   case $p in /*) rest=$p ;; *) rest=$PWD/$p ;; esac
   links=0
@@ -265,7 +280,7 @@ func Inside() bool {
 	return os.Getenv(InsideEnv) != ""
 }
 
-// Check is what tenter reports of a start it lets go on, and what the started program could write.
+// Check is what tenter reports of a start it lets go on, and what the started program could write or read.
 type Check struct {
 	// NotEnforced names each layer the machine lacks, as tenter lists them, such as `namespaces (...)`;
 	// empty when every layer is enforced.
@@ -273,6 +288,10 @@ type Check struct {
 	// Writable holds each probed path the started program can write or redirect, in the order the paths were given;
 	// empty when there is none.
 	Writable []string
+	// Readable holds each probed read path the started program can list, for a directory, or open for reading.
+	// The paths come in the order they were probed; empty when there is none.
+	// A path beneath a directory given to probe for reading is probed too.
+	Readable []string
 }
 
 // Look answers the path of the running lym binary, which runs tenter as its Program verb.
@@ -737,10 +756,14 @@ func (c Confinement) GrantsFile() string {
 	return filepath.Join(c.ConfigDir, grantsFileName)
 }
 
-// Check starts tenter under c once from dir, as a session's start from dir would, and probes guarded from inside it.
-// A relative path of guarded starts at dir.
+// Check starts tenter under c once from dir, as a session's start from dir would.
+// It probes guarded and readGuarded from inside it.
+// A relative path of guarded starts at dir, and each path of readGuarded is absolute.
 // It answers the layers tenter reports it does not enforce,
 // and each path of guarded the started program can write or redirect.
+// It also answers each path of readGuarded the started program can list, for a directory, or open for reading.
+// Beneath a directory of readGuarded it probes each file and directory this process finds there, following no link;
+// what lies under a directory this process cannot list is not judged.
 // A directory counts as writable when a new file can be made in it, and a regular file when it opens for appending.
 // A directory also counts when a directory or regular file at any depth beneath it does,
 // so a grant on one plugin's install directory or on `hooks/pre-commit` is found.
@@ -761,7 +784,7 @@ func (c Confinement) GrantsFile() string {
 // The check runs in the caller's namespaces and environment, less any inherited ConfigDirEnv,
 // so it predicts a pane's start only when the caller runs outside tenter and the pane inherits no ConfigDirEnv.
 // The zero Confinement probes guarded outside tenter.
-func (c Confinement) Check(dir string, guarded []string) (Check, error) {
+func (c Confinement) Check(dir string, guarded, readGuarded []string) (Check, error) {
 	if len(guarded) > 0 {
 		root, err := lymtemp.ProcessRoot()
 		if err != nil {
@@ -781,11 +804,14 @@ func (c Confinement) Check(dir string, guarded []string) (Check, error) {
 			}
 		}()
 	}
-	report, stdout, err := c.runShellCheck(dir, append([]string{innerFlag, probeScript, innerShell, rand.Text()}, guarded...))
+	reads := readTargets(readGuarded)
+	args := append([]string{innerFlag, probeScript, innerShell, rand.Text(), strconv.Itoa(len(reads))}, guarded...)
+	report, stdout, err := c.runShellCheck(dir, append(args, reads...))
 	if err != nil {
 		return Check{}, err
 	}
 	report.Writable = writableOf(stdout, guarded)
+	report.Readable = readableOf(stdout, reads)
 	return report, nil
 }
 

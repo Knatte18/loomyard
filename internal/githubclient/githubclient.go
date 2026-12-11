@@ -11,10 +11,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/google/go-github/v75/github"
+
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // clientTimeout bounds the whole HTTP round trip, the original attempt and the 401 replay together.
@@ -31,7 +34,12 @@ func New() (*github.Client, error) {
 // An empty baseURL keeps the real GitHub API.
 // Its inner transport is httpClient's Transport, or the default when httpClient is nil.
 // Tests use this to target httptest servers.
+// Inside a tent the base URL is the one LYM_GITHUB_API_URL names, whatever baseURL holds.
+// With that variable unset every call the client makes is refused.
 func NewWithBaseURL(baseURL string, httpClient *http.Client) (*github.Client, error) {
+	if tenting.Inside() {
+		baseURL = os.Getenv(APIURLEnv)
+	}
 	var inner http.RoundTripper
 	if httpClient != nil {
 		inner = httpClient.Transport

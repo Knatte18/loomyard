@@ -1,6 +1,6 @@
 //go:build !windows
 
-// probe_test.go covers the write probe of a check start, run outside tenter by the zero Confinement.
+// probe_test.go covers the write and read probes of a check start, run outside tenter by the zero Confinement.
 
 package tenting_test
 
@@ -116,7 +116,7 @@ func TestConfinement_CheckProbesWrites(t *testing.T) {
 		want = append(want, linkInProc)
 	}
 
-	got, err := tenting.Confinement{}.Check(base, guarded)
+	got, err := tenting.Confinement{}.Check(base, guarded, nil)
 	if err != nil {
 		t.Fatalf("Check() error = %v", err)
 	}
@@ -149,5 +149,51 @@ func TestConfinement_CheckProbesWrites(t *testing.T) {
 		if data, err := os.ReadFile(file); err != nil || string(data) != "kept" {
 			t.Errorf("%s = %q, %v after the probe; want %q", file, data, err, "kept")
 		}
+	}
+}
+
+// TestConfinement_CheckProbesReads pins which paths a check reports readable, beside the writable ones of the same start.
+// A directory counts when it can be listed and a file when it opens for reading, and a missing path never counts.
+// Each file and directory beneath a directory probed for reading is probed too.
+// A link to a directory is probed beneath at its target, each path named under the link.
+func TestConfinement_CheckProbesReads(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every path the probe reads as unreadable, so the probe needs a non-root user")
+	}
+	base := t.TempDir()
+	openDir := filepath.Join(base, "open")
+	closedDir := filepath.Join(base, "closed")
+	for _, dir := range []string{openDir, closedDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatalf("create %s: %v", dir, err)
+		}
+	}
+	openFile := filepath.Join(openDir, "token")
+	sealedFile := filepath.Join(openDir, "sealed")
+	for _, file := range []string{openFile, sealedFile} {
+		if err := os.WriteFile(file, []byte("kept"), 0o600); err != nil {
+			t.Fatalf("write %s: %v", file, err)
+		}
+	}
+	permkit.Chmod(t, sealedFile, 0o000)
+	permkit.Chmod(t, closedDir, 0o000)
+	missing := filepath.Join(base, "absent")
+	linkToOpen := filepath.Join(base, "link-open")
+	if err := os.Symlink(openDir, linkToOpen); err != nil {
+		t.Fatalf("link %s: %v", linkToOpen, err)
+	}
+
+	got, err := tenting.Confinement{}.Check(base, []string{openDir}, []string{openDir, closedDir, missing, linkToOpen})
+	if err != nil {
+		t.Fatalf("Check() error = %v", err)
+	}
+
+	if want := []string{openDir, openFile, linkToOpen, filepath.Join(linkToOpen, "token")}; !slices.Equal(got.Readable, want) {
+		t.Errorf("Check().Readable = %q; want %q", got.Readable, want)
+	}
+	if want := []string{openDir}; !slices.Equal(got.Writable, want) {
+		t.Errorf("Check().Writable = %q; want %q", got.Writable, want)
 	}
 }

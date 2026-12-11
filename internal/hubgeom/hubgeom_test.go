@@ -499,7 +499,7 @@ func TestCreelGeometry(t *testing.T) {
 // A hub with no shortname record is refused.
 // An area hub's setup, maps and relay files lie in its area state directory, its forwarding file in the hub,
 // and its shortname is the area registry's.
-// A machine with no credential directory is refused, naming the environment variables that decide it.
+// A machine with no per-user config directory is refused, naming the environment variables that decide it.
 // The test redirects the credential directory through t.Setenv, which is process-global state,
 // so it does not run in parallel.
 func TestSlackGeometry(t *testing.T) {
@@ -508,6 +508,7 @@ func TestSlackGeometry(t *testing.T) {
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "LOCALAPPDATA"} {
 		t.Setenv(name, credentialRoot)
 	}
+	t.Setenv("XDG_STATE_HOME", credentialRoot)
 	newHub := func(name, shortname string) string {
 		hub := filepath.Join(t.TempDir(), name)
 		mkdir(t, fabriclayout.BoardDir(hub))
@@ -536,7 +537,7 @@ func TestSlackGeometry(t *testing.T) {
 		Shortname:      "abc",
 		Machine:        machine,
 		Dir:            dir,
-		TokenPath:      filepath.Join(credentialRoot, "lym", slackengine.TokenFileName),
+		TokenPath:      filepath.Join(credentialRoot, "lym", lymdirs.CredentialDirName, slackengine.TokenFileName),
 		ChannelMapPath: filepath.Join(dir, slackengine.ChannelMapFileName),
 		InboxDir:       filepath.Join(dir, slackengine.InboxDirName),
 		SocketLockPath: filepath.Join(credentialRoot, "lym", slackengine.SocketLockFileName),
@@ -566,7 +567,8 @@ func TestSlackGeometry(t *testing.T) {
 	}
 
 	if runtime.GOOS == "linux" {
-		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		areaStateHome := t.TempDir()
+		t.Setenv("XDG_STATE_HOME", areaStateHome)
 		areaHub := newHub("c-LYMHUB", "abc")
 		hubKey := areaengine.HubKey(areaHub)
 		configDir, ok, err := standalonestate.AbsoluteUserConfigDir()
@@ -596,6 +598,7 @@ func TestSlackGeometry(t *testing.T) {
 		wantArea := want
 		wantArea.HubPath, wantArea.AreaHub, wantArea.Shortname = areaHub, true, "xyz"
 		wantArea.Dir = relayDir
+		wantArea.TokenPath = filepath.Join(areaStateHome, "lym", lymdirs.CredentialDirName, slackengine.TokenFileName)
 		wantArea.ForwardingPath = filepath.Join(fabriclayout.HubScratchDir(areaHub), lymdirs.SlackDirName, slackengine.ForwardingFileName)
 		wantArea.RunProcDir = fabriclayout.RunProcDir(areaHub)
 		wantArea.SetupPath = filepath.Join(setupDir, slackengine.SetupFileName)
@@ -618,16 +621,17 @@ func TestSlackGeometry(t *testing.T) {
 	}
 	_, err = SlackGeometry(hub)
 	if err == nil {
-		t.Fatal("SlackGeometry with no credential directory = nil error; want a refusal")
+		t.Fatal("SlackGeometry with no per-user config directory = nil error; want a refusal")
 	}
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "LOCALAPPDATA"} {
 		if !strings.Contains(err.Error(), name) {
-			t.Errorf("SlackGeometry with no credential directory error = %v; want it to name %s", err, name)
+			t.Errorf("SlackGeometry with no per-user config directory error = %v; want it to name %s", err, name)
 		}
 	}
 }
 
 // TestSlackMachine pins the machine-wide Slack file paths and the refusal on a machine with no per-user directory.
+// The token file lies in lym's credential directory, and the other files in its config directory.
 // It sets the environment with t.Setenv, which is process-global state, so it does not run in parallel.
 //
 //testtiming:keep pins the literal slack-presence.json file name of SlackMachine, which TestSlackGeometry reads only through slackengine.PresenceFileName
@@ -637,17 +641,18 @@ func TestSlackMachine(t *testing.T) {
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "LOCALAPPDATA"} {
 		t.Setenv(name, credentialRoot)
 	}
+	t.Setenv("XDG_STATE_HOME", credentialRoot)
 
 	got, err := SlackMachine()
 	if err != nil {
 		t.Fatalf("SlackMachine() = %v", err)
 	}
-	credentialDir := filepath.Join(credentialRoot, "lym")
+	configDir := filepath.Join(credentialRoot, "lym")
 	want := slackengine.MachinePaths{
-		TokenPath:      filepath.Join(credentialDir, slackengine.TokenFileName),
-		SocketLockPath: filepath.Join(credentialDir, slackengine.SocketLockFileName),
-		PresencePath:   filepath.Join(credentialDir, "slack-presence.json"),
-		PeersPath:      filepath.Join(credentialDir, slackengine.PeersFileName),
+		TokenPath:      filepath.Join(credentialRoot, "lym", "lym-credentials", "slack.json"),
+		SocketLockPath: filepath.Join(configDir, slackengine.SocketLockFileName),
+		PresencePath:   filepath.Join(configDir, "slack-presence.json"),
+		PeersPath:      filepath.Join(configDir, slackengine.PeersFileName),
 	}
 	if got != want {
 		t.Errorf("SlackMachine() = %+v; want %+v", got, want)
@@ -657,11 +662,11 @@ func TestSlackMachine(t *testing.T) {
 		t.Setenv(name, "")
 	}
 	if _, err := SlackMachine(); err == nil {
-		t.Fatal("SlackMachine() with no credential directory = nil error; want a refusal")
+		t.Fatal("SlackMachine() with no per-user config directory = nil error; want a refusal")
 	} else {
 		for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "LOCALAPPDATA"} {
 			if !strings.Contains(err.Error(), name) {
-				t.Errorf("SlackMachine() with no credential directory error = %v; want it to name %s", err, name)
+				t.Errorf("SlackMachine() with no per-user config directory error = %v; want it to name %s", err, name)
 			}
 		}
 	}

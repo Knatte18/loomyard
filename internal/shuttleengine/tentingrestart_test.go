@@ -68,7 +68,7 @@ func TestRunner_TentingChanged(t *testing.T) {
 				if err := saveRunState(filepath.Join(fx.RunRoot, "run-1"), state); err != nil {
 					t.Fatalf("saveRunState: %v", err)
 				}
-				fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths []string) (tenting.Check, error) {
+				fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths, _ []string) (tenting.Check, error) {
 					if slices.Contains(paths, tt.writablePath) {
 						return tenting.Check{Writable: []string{tt.writablePath}}, nil
 					}

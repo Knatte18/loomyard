@@ -1,5 +1,6 @@
 // cache.go implements the cross-platform half of githubclient's machine-global token cache.
 // It resolves the cache directory, defines the on-disk schema, and computes freshness.
+// The cache directory is lym's per-user credential directory.
 // It writes the file by atomic replace.
 // File hardening, which keeps the cache file readable only by its owner, is delegated to the hardenCacheFile hook.
 // The hook is implemented per platform in cache_windows.go and cache_other.go.
@@ -12,8 +13,6 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
-	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // cacheFreshness is how long a cached token is trusted before falling back to `gh auth token`.
@@ -35,18 +34,13 @@ type cachedCredentials struct {
 // An atomic rename on write keeps concurrent processes safe.
 var cacheMu sync.Mutex
 
-// cacheDir resolves the cache directory, the per-user lym config directory.
-// On Windows it is %LOCALAPPDATA%\lym; elsewhere it is $XDG_CONFIG_HOME/lym or $HOME/.config/lym.
-// It returns ("", false) when no usable environment variable is set.
+// cacheDir resolves the cache directory, lym's per-user credential directory.
+// A failed move of older token files into it leaves the cache to start afresh there.
+// The cache is never a source of truth.
+// It returns ("", false) when the directory does not resolve.
 func cacheDir() (string, bool) {
-	return standalonestate.UserConfigDir()
-}
-
-// CredentialDir returns the per-user lym config directory the GitHub token cache lives in.
-// The Slack token file sits beside it.
-// It returns ("", false) when no usable environment variable is set.
-func CredentialDir() (string, bool) {
-	return cacheDir()
+	dir, _ := CredentialDir()
+	return dir, dir != ""
 }
 
 // credentialFilePath resolves the full path to the cache file.

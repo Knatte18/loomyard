@@ -227,11 +227,15 @@ func installAreaSeams() {
 	if !inside {
 		return
 	}
-	configDir, found, err := standalonestate.AbsoluteUserConfigDir()
-	if err != nil || !found {
-		logger.Warn("lym: the user's lym config directory does not resolve, so the area's GitHub token is out of reach", "err", err)
-	} else {
-		githubclient.InstallAreaToken(areaengine.TokenFile(configDir, hubKey))
+	credentialDir, err := githubclient.CredentialDir()
+	switch {
+	case credentialDir == "":
+		logger.Warn("lym: lym's credential directory does not resolve, so the area's GitHub token is out of reach", "err", err)
+	case err != nil:
+		logger.Warn("lym: a token file an older lym left in lym's config directory did not move to the credential directory", "err", err)
+	}
+	if credentialDir != "" {
+		githubclient.InstallAreaToken(areaengine.TokenFile(credentialDir, hubKey))
 	}
 	userStateDir, err := standalonestate.UserStateDir()
 	if err != nil {

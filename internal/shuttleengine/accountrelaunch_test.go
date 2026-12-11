@@ -496,7 +496,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				h.reed.Screen = "IDLE"
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{NotEnforced: "namespaces (user namespaces are restricted)"}, nil
 				}
 				h.engine.PrepareLaunch.GuardedPaths = []string{"/home/u/.claude/settings.json"}
@@ -529,7 +529,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				h.run.state.GuardedPaths = []string{"/home/u/.claude/settings.json"}
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				h.fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths []string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths, _ []string) (tenting.Check, error) {
 					if slices.Contains(paths, "/home/u/.claude/settings.json") {
 						return tenting.Check{Writable: []string{"/home/u/.claude/settings.json"}}, nil
 					}
@@ -549,7 +549,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				h.reed.Screen = "IDLE"
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, fmt.Errorf("%w: config directory not approved", tenting.ErrRefused)
 				}
 			},
@@ -591,7 +591,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				// The tenting switch stays on, so the restart launches inside tenter again and its failed login is renewed too.
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, nil
 				}
 				relaunches := 0
@@ -629,7 +629,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				// The tenting switch stays on, so no restart for a change of the switch ends the session during the retries.
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, nil
 				}
 				h.engine.renewErr = errors.New("the login was not renewed; way forward: log the account in again with `lym claude login 2`")
@@ -668,7 +668,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				// The tenting switch stays on, so no restart for a change of the switch comes first.
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, nil
 				}
 				h.engine.heldExpiry = h.run.clock.Now().Add(10 * time.Minute)
@@ -695,7 +695,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				h.run.state.Tented = true
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, nil
 				}
 				h.engine.heldExpiry = h.run.clock.Now().Add(10 * time.Minute)
@@ -723,7 +723,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				h.run.state.Tented = true
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, nil
 				}
 				h.engine.heldExpiry = h.run.clock.Now().Add(time.Hour)

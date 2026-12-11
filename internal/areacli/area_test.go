@@ -38,6 +38,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -1162,7 +1163,7 @@ func TestArea(t *testing.T) {
 		writeFile(t, filepath.Join(rig.home, ".gitconfig"), gitIdentity+
 			"[credential]\n\thelper = \"!f() { echo asked >> '"+asked+"'; echo username=host; echo password=host-secret; }; f\"\n")
 		rig.mustRun(t, prime, "area", "start")
-		writeFile(t, areaengine.TokenFile(filepath.Join(rig.configDir, "lym"), rig.key), token+"\n")
+		writeFile(t, areaengine.TokenFile(filepath.Join(rig.userStateDir(), lymdirs.CredentialDirName), rig.key), token+"\n")
 
 		fill := `printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill`
 		wantToken := func(caller, answer string) {
@@ -1175,6 +1176,12 @@ func TestArea(t *testing.T) {
 		}
 		answer, _ := rig.pane(t, fill)
 		wantToken("a pane", answer)
+
+		// A process inside a tent reads no token.
+		tentedFill := `printf 'protocol=https\nhost=github.com\n\n' | ` + tenting.InsideEnv + `=1 GIT_TERMINAL_PROMPT=0 git credential fill`
+		if answer, _ := rig.pane(t, tentedFill); strings.Contains(answer, "password=") {
+			t.Errorf("git credential fill inside a tent answered %q; want no password", answer)
+		}
 
 		stem := filepath.Join(hub, "probe", "fill")
 		writeFile(t, stem+".sh", fill+" > '"+stem+".tmp' 2>&1\nmv '"+stem+".tmp' '"+stem+".out'\n")
@@ -1595,7 +1602,7 @@ func TestArea(t *testing.T) {
 	// It restarts the area so that its supervisor reaches no network.
 	storeSlackLogin := func(t *testing.T) {
 		t.Helper()
-		credentialDir := filepath.Join(rig.configDir, "lym")
+		credentialDir := filepath.Join(rig.userStateDir(), lymdirs.CredentialDirName)
 		login := slackengine.Credentials{BotToken: "xoxb-area-test", AppToken: "xapp-area-test", AppID: "A1"}
 		if err := slackengine.WriteCredentials(filepath.Join(credentialDir, slackengine.TokenFileName), login); err != nil {
 			t.Fatal(err)
