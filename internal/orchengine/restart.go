@@ -1,6 +1,6 @@
 // restart.go holds the watcher's restarts of the orch's session.
 // A usage limit moves it onto another account, and a refused resume starts it fresh.
-// A session ended in its pane relaunches from the last handoff.
+// A session ended in its pane relaunches.
 
 package orchengine
 
@@ -39,7 +39,7 @@ type OrchRestart struct {
 	Resume func(State) (State, error)
 	// Fresh launches the orch fresh, with no recorded session to resume.
 	Fresh func(State) (State, error)
-	// Exited relaunches the orch from its last handoff after its session ended in its pane.
+	// Exited relaunches the orch after its session ended in its pane, resuming that session where it can.
 	// Its launch prompt tells the orch to tell the operator how to end the beam and the whole hub.
 	Exited func(State) (State, error)
 }

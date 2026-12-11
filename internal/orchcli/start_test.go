@@ -876,7 +876,7 @@ func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
 			}
 			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "limited", SessionID: recordedTestSessionID, UsageLimitAt: time.Now()})
 
-			guid, err := h.cli.relaunchOrch(h.state(t), tt.fresh, tt.note)
+			guid, err := h.cli.relaunchOrch(h.state(t), tt.fresh, launchNote{text: tt.note})
 			if err != nil || guid != "new-guid" {
 				t.Fatalf("relaunchOrch = %q, %v; want new-guid and no error", guid, err)
 			}
@@ -897,6 +897,51 @@ func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
 			}
 			if h.spawns != 0 {
 				t.Errorf("watcher spawns = %d; want none", h.spawns)
+			}
+		})
+	}
+}
+
+func TestRelaunchAfterExit_ResumesTheSessionWithTheExitNote(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// resumeErr is what the resume fails with; nil starts it.
+		resumeErr error
+		// wantResumes is the session id each launch resumed, in launch order, empty for a fresh launch.
+		wantResumes []string
+		// wantSaved is the session id the saved state records afterwards.
+		wantSaved string
+	}{
+		{name: "ResumesTheRecordedSession", wantResumes: []string{recordedTestSessionID}, wantSaved: recordedTestSessionID},
+		{
+			name:      "LaunchesFreshWhenThisMachineHoldsNoTranscript",
+			resumeErr: shuttleengine.ErrNoTranscript, wantResumes: []string{recordedTestSessionID, ""}, wantSaved: "minted-id",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newStartHarness(t, reedengine.StrandStatus{GUID: "exited", Name: "orch", Present: true, OwnWindow: true})
+			h.starter.resumeErr = tt.resumeErr
+			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "exited", SessionID: recordedTestSessionID})
+
+			next, err := h.cli.relaunchAfterExit(h.state(t), "payments")
+			if err != nil || next.Strand != "new-guid" || next.SessionID != tt.wantSaved {
+				t.Fatalf("relaunchAfterExit = %+v, %v; want strand new-guid, session %q and no error", next, err, tt.wantSaved)
+			}
+			var resumes []string
+			for _, spec := range h.starter.specs {
+				resumes = append(resumes, spec.ResumeSessionID)
+			}
+			if !slices.Equal(resumes, tt.wantResumes) {
+				t.Fatalf("resumed sessions = %q; want %q", resumes, tt.wantResumes)
+			}
+			if prompt := h.starter.specs[len(h.starter.specs)-1].Prompt; !strings.Contains(prompt, "`lym beam stop payments`") {
+				t.Errorf("launch prompt = %q; want the exit note naming `lym beam stop payments`", prompt)
 			}
 		})
 	}

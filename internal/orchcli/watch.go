@@ -190,25 +190,24 @@ func reapInheritedChildren() {
 }
 
 // relaunchAfterExit relaunches, for the watcher, the orch whose session asked records ended in its pane.
-// The launch is fresh, from the last handoff, and its prompt carries the note naming how to end the beam and the hub.
-func (c *orchCLI) relaunchAfterExit(asked orchengine.State) (orchengine.State, error) {
-	slug, err := c.beamSlug()
-	if err != nil {
-		return asked, err
-	}
+// slug names the beam the orch serves, empty for the prime's orch.
+// The relaunch resumes the recorded session, so the orch keeps its conversation,
+// and it launches fresh from the last handoff only where this machine holds no transcript of that session.
+// Either prompt carries the note naming how to end the beam and the hub.
+func (c *orchCLI) relaunchAfterExit(asked orchengine.State, slug string) (orchengine.State, error) {
 	note, err := orchengine.RenderExitRelaunchNote(c.stencilsDir, slug)
 	if err != nil {
 		return asked, err
 	}
-	return c.restartForWatcher(asked, true, note)
+	return c.restartForWatcher(asked, false, launchNote{text: note, onResume: true})
 }
 
 // restartForWatcher runs the watcher's restart of the orch session asked records, under start.lock.
-// note joins the prompt of a fresh launch.
+// note joins the launch's prompt as its onResume says.
 // It returns the state the watcher goes on with.
 // Whoever held the lock first may have replaced or removed the strand of asked;
 // then nothing is relaunched, and the persisted state is returned.
-func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool, note string) (orchengine.State, error) {
+func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool, note launchNote) (orchengine.State, error) {
 	startLock, err := lock.AcquireWriteLock(c.paths.StartLockPath)
 	if err != nil {
 		return asked, err
@@ -304,9 +303,19 @@ A second watcher finding the first alive reports already_running and exits.`,
 				},
 			})
 			relaunch := func(fresh bool) func(orchengine.State) (orchengine.State, error) {
-				return func(st orchengine.State) (orchengine.State, error) { return c.restartForWatcher(st, fresh, "") }
+				return func(st orchengine.State) (orchengine.State, error) {
+					return c.restartForWatcher(st, fresh, launchNote{})
+				}
 			}
-			watcher.WatchRestart(orchengine.OrchRestart{Resume: relaunch(false), Fresh: relaunch(true), Exited: c.relaunchAfterExit})
+			// The slug is read at the relaunch: a watcher that finds another one running needs no worktree list.
+			exited := func(st orchengine.State) (orchengine.State, error) {
+				slug, err := c.beamSlug()
+				if err != nil {
+					return st, err
+				}
+				return c.relaunchAfterExit(st, slug)
+			}
+			watcher.WatchRestart(orchengine.OrchRestart{Resume: relaunch(false), Fresh: relaunch(true), Exited: exited})
 			watcher.WatchBinary(selfexec.New().Check)
 			runErr := watcher.Run(ctx, time.Sleep)
 

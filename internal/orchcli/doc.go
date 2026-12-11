@@ -77,7 +77,8 @@
 // # The watcher relaunches an orch that was left
 //
 // An orch session ended in its pane, as with Ctrl+C twice, is relaunched by its watcher, in the prime and in a beam.
-// The relaunch takes `start.lock` and launches fresh from the last note.
+// The relaunch takes `start.lock` and resumes the recorded session, so the orch keeps its conversation;
+// it launches fresh from the last note only where this machine holds no transcript of that session.
 // Its prompt has the orch tell the operator that the beam's stop button, `lym beam stop <slug>`, ends a beam,
 // and that `lym area stop` ends the whole hub.
 //

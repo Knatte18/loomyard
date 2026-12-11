@@ -694,7 +694,7 @@ func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
 				st.RunDir = renewal.RunDir
 			}
 		}
-		_, source, err := c.relaunchStrand(st, strand, hasStrand, note, false, &report)
+		_, source, err := c.relaunchStrand(st, strand, hasStrand, launchNote{text: note}, false, &report)
 		if err != nil {
 			return report, err
 		}
@@ -767,7 +767,7 @@ func (c *orchCLI) renewOrchAccount(strand reedengine.StrandStatus, always bool, 
 	}
 	st.RunDir = renewal.RunDir
 	logger.Info("orch: relaunching the orch on another account", "strandGUID", strand.GUID, "account", renewal.Account.Number, "reason", renewal.Reason)
-	_, source, err := c.relaunchStrand(st, strand, true, "", false, report)
+	_, source, err := c.relaunchStrand(st, strand, true, launchNote{}, false, report)
 	if err != nil {
 		return "", c.restoreRunAccount(strand.GUID, renewal, err)
 	}
@@ -812,8 +812,8 @@ func (c *orchCLI) restoreRunAccount(guid string, renewal shuttleengine.RunAccoun
 // It runs directly, deciding nothing about whether the orch is already running and waiting for no watcher to go.
 // The live strand and the watcher calling it would read as a running orch.
 // The session st records is resumed; with fresh set the recorded session id is cleared and the launch starts fresh.
-// note joins the prompt of a fresh launch, and no watcher is spawned.
-func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool, note string) (string, error) {
+// note joins the launch's prompt as its onResume says, and no watcher is spawned.
+func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool, note launchNote) (string, error) {
 	strands, err := c.strands.Strands()
 	if err != nil {
 		return "", err
@@ -837,7 +837,7 @@ func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool, note string) (st
 // A launch whose pointer names the role records the reread as owed until the session answers that pointer.
 // It returns the new strand's GUID and the prompt source of the launch.
 // With fresh set the recorded session id is cleared first, so the launch starts fresh.
-func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandStatus, hasStrand bool, note string, fresh bool, report *BeamUpReport) (guid, source string, err error) {
+func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandStatus, hasStrand bool, note launchNote, fresh bool, report *BeamUpReport) (guid, source string, err error) {
 	if fresh {
 		st.SessionID = ""
 	}
@@ -898,11 +898,12 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 // A resume refused because this machine holds no transcript of the session launches fresh,
 // and the session it gave up is named as abandoned; every other failed resume fails the start.
 // A fresh launch takes the last completed handoff, else the start stencil, and note joins its prompt.
+// A resume's restart prompt carries note too when its onResume is set.
 // Either launch starts with remote control on under remoteControlName when it is non-empty.
 // namesRole reports whether the launch's pointer names the role file, as every fresh launch's does.
-func (c *orchCLI) launchOrch(st orchengine.State, note, remoteControlName string) (started startedSession, source, abandoned string, namesRole bool, err error) {
+func (c *orchCLI) launchOrch(st orchengine.State, note launchNote, remoteControlName string) (started startedSession, source, abandoned string, namesRole bool, err error) {
 	if st.SessionID != "" {
-		started, reread, err := c.resumeOrch(st, remoteControlName)
+		started, reread, err := c.resumeOrch(st, remoteControlName, note.forResume())
 		if err == nil {
 			return started, orchengine.SourceResume, "", reread, nil
 		}
@@ -916,10 +917,7 @@ func (c *orchCLI) launchOrch(st orchengine.State, note, remoteControlName string
 	if err != nil {
 		return startedSession{}, "", abandoned, false, err
 	}
-	prompt = orchengine.WithPresence(c.paths, prompt)
-	if note != "" {
-		prompt += "\n\n" + note
-	}
+	prompt = joinNote(orchengine.WithPresence(c.paths, prompt), note.text)
 	started, err = c.starter.StartSession(c.orchSpec(prompt, time.Now(), remoteControlName))
 	return started, source, abandoned, true, err
 }
@@ -929,15 +927,15 @@ func (c *orchCLI) launchOrch(st orchengine.State, note, remoteControlName string
 // so the pointer asks for a reread of the role only when the session may not hold it current.
 // reread reports whether it asked for one.
 // The resume stays on the account the record of st's run directory names, when st records one.
-// Remote control is on under remoteControlName when it is non-empty.
+// Remote control is on under remoteControlName when it is non-empty, and a non-empty note joins the restart prompt.
 // A resume refused for a live holder ends that holder when it is this worktree's registered orch, then resumes once more.
 // Any other holder refuses, naming its pid.
-func (c *orchCLI) resumeOrch(st orchengine.State, remoteControlName string) (started startedSession, reread bool, err error) {
+func (c *orchCLI) resumeOrch(st orchengine.State, remoteControlName, note string) (started startedSession, reread bool, err error) {
 	restart, reread, err := orchengine.RenderRestartPromptFor(c.stencilsDir, c.paths.RolePath, st)
 	if err != nil {
 		return startedSession{}, false, err
 	}
-	spec := c.orchSpec(orchengine.WithPresence(c.paths, restart), time.Now(), remoteControlName)
+	spec := c.orchSpec(joinNote(orchengine.WithPresence(c.paths, restart), note), time.Now(), remoteControlName)
 	spec.ResumeSessionID, spec.ResumeRunDir, spec.SkipSkillLoadTurn = st.SessionID, st.RunDir, true
 	started, err = c.starter.StartSession(spec)
 	var held *shuttleengine.SessionHeldError
