@@ -661,7 +661,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		deps.TidyShuttle = &runnerAgentShuttle{worktree: worktree}
 	}
 	if geom.Slug == "" {
-		deps.UpkeepCalls = hubUpkeepCalls(prime)
+		deps.UpkeepCall = hubUpkeepCall(prime)
 		deps.TrimBuildCache, deps.TenterPolicy, deps.TenterBudget, deps.Logins = hubCacheTrim(prime), hubTenterPolicy(prime), hubTenterBudget(prime), hubLogins(prime)
 		deps.MachineLandings = machineLandings(thisMachineNames(prime.HubPath), func(machines []string) ([]string, error) {
 			return battencli.MachineLandings(prime, parents, machines)

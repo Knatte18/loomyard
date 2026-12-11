@@ -248,11 +248,6 @@ func TestBudgetJudgment(t *testing.T) {
 			wantNotices: []gateslot.BudgetNotice{{Package: exempt, Kind: gateslot.BudgetNoticeDroppable, Seconds: 0.5, Host: "neve", BudgetSec: 600, Exempt: true}},
 		},
 		{
-			name: "an exempt package within the default in an adopt call can drop its exemption", gate: gateslot.AdoptGateKey,
-			first:       []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
-			wantNotices: []gateslot.BudgetNotice{{Package: exempt, Kind: gateslot.BudgetNoticeDroppable, Seconds: 0.5, Host: "neve", BudgetSec: 600, Exempt: true}},
-		},
-		{
 			name: "a narrowed finalize call notices no droppable exemption", gate: gateslot.FinalizeGateKey, diff: true,
 			first: []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
 		},

@@ -1,5 +1,5 @@
 // dobbyprime.go fills seams the hub wiring gives the prime's dobby alone.
-// They are its Tick, and the upkeep checks' gate calls and the build cache trim, which read the hub's gate config.
+// They are its Tick, and the upkeep checks' gate call and the build cache trim, which read the hub's gate config.
 // They are also the watch of the hub's tenter policy and the alerts on its budget events.
 // The last is the keep of the hub's account logins.
 
@@ -116,35 +116,18 @@ func primeTick(prime *lymcwd.Location, module *autonomyengine.Module, carrier *h
 	}
 }
 
-// hubUpkeepCalls renders the gate calls of the upkeep checks the prime's board-tidy agent runs, from prime's gate config.
-// The call of gateslot.UpkeepGateKey comes first under a language row with Go's extras.
-// Only those find the marked tests.
-// The whole-tree call of gateslot.AdoptGateKey follows once the hub declares a tier.
-// A landing's gate runs only over what its change reaches, so the whole tree runs here.
-// A key that does not render is logged and left out, so the calls that render still run.
-func hubUpkeepCalls(prime *lymcwd.Location) func() ([]string, error) {
-	return func() ([]string, error) {
+// hubUpkeepCall renders the gate call of the upkeep checks the prime's board-tidy agent runs, from prime's gate config.
+// Under a language row without Go's extras it renders none, since only those find the marked tests.
+func hubUpkeepCall(prime *lymcwd.Location) func() (string, error) {
+	return func() (string, error) {
 		cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))
 		if err != nil {
-			return nil, fmt.Errorf("load the gate config: %w", err)
+			return "", fmt.Errorf("load the gate config: %w", err)
 		}
-		var keys []string
-		if cfg.GoExtras() {
-			keys = append(keys, gateslot.UpkeepGateKey)
+		if !cfg.GoExtras() {
+			return "", nil
 		}
-		if len(cfg.Tiers) > 0 {
-			keys = append(keys, gateslot.AdoptGateKey)
-		}
-		calls := make([]string, 0, len(keys))
-		for _, key := range keys {
-			call, err := cfg.AgentGateCall(key)
-			if err != nil {
-				logger.Warn("beamcli: an upkeep gate call does not render and is left out", "key", key, "error", err)
-				continue
-			}
-			calls = append(calls, call)
-		}
-		return calls, nil
+		return cfg.AgentGateCall(gateslot.UpkeepGateKey)
 	}
 }
 

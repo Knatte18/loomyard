@@ -41,8 +41,8 @@ const (
 	// BudgetNoticeRerunLoaded is a touched package over its budget in both runs on a host other work kept half busy.
 	// Its time is unconfirmed and makes no finding.
 	BudgetNoticeRerunLoaded = "rerun-loaded"
-	// BudgetNoticeDroppable is an exempt package a whole-tree call of the finalize or adopt key measured within the default.
-	// Its exemption can go.
+	// BudgetNoticeDroppable is an exempt package a whole Finalize call measured within the default budget,
+	// so its exemption can go.
 	BudgetNoticeDroppable = "droppable"
 )
 

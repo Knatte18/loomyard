@@ -492,6 +492,20 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
+	f.step(t, "a --tier0-base that is no ancestor of HEAD runs every tier whole and says so", func(t *testing.T) {
+		f.writeConfig(t, "go", func(cfg map[string]any) {
+			cfg["inert_paths"] = []string{"*.md"}
+			delete(cfg["tiers"].(map[string]any)["tier1"].(map[string]any), "covers")
+			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
+		})
+		unrelated := gitkit.Git(t, f.pair, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+		g := f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", unrelated)
+		f.wantArgs(t, g, []string{"./..."}, []string{"./..."})
+		if line := fmt.Sprintf("the scope falls back to whole: base %s is not an ancestor of HEAD", unrelated); !strings.Contains(g.stdout.String(), line) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), line)
+		}
+	})
+
 	f.step(t, "a corrupt go.mod fails `go list`: a call holds no test back, a marked key and a card with main packages are refused", func(t *testing.T) {
 		f.edit(t, "go.mod", "this is not a go.mod\n")
 		unlistable := f.gate(t, f.pair, nil, "--gate", "finalize")
@@ -647,7 +661,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
-	f.step(t, "a diff_only tier of a key of scope all runs over the diff from the merge base", func(t *testing.T) {
+	f.step(t, "a diff_only tier of a key of scope all runs over the diff from the merge base, and --tier0-base narrows tier0 beside it", func(t *testing.T) {
 		f.writeConfig(t, "go", func(cfg map[string]any) {
 			tier1 := cfg["tiers"].(map[string]any)["tier1"].(map[string]any)
 			delete(tier1, "covers")
@@ -662,6 +676,15 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.wantDerivation(t, g, f.mergeBase, "tier1")
 		if run, _ := runRecordOf(t, g.stdout.String(), 1); run.ScopeForm != "base" {
 			t.Errorf("tier1 run record scope form = %q; want base", run.ScopeForm)
+		}
+
+		base := f.commitChange(t, "other/other.go", "package other\n\nvar Changed = true\n")
+		g = f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", base)
+		f.wantArgs(t, g, []string{"./lib", "./user"}, []string{"./lib", "./other", "./user"}, scopesGuardInvocation, tier1Guard)
+		f.wantDerivation(t, g, f.mergeBase, "tier1")
+		f.wantDerivation(t, g, base, "tier0")
+		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "base" || run.GateKey != "finalize" {
+			t.Errorf("tier0 run record = %+v; want the base scope of the finalize key", run)
 		}
 	})
 

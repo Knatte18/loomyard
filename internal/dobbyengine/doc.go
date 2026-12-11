@@ -596,12 +596,10 @@
 //     The removal's why names the commit.
 //     Elsewhere it lists such a note in its report.
 //   - On the prime's dobby, whose worktree is on the main branch, the agent also runs the upkeep checks before its report.
-//     Deps.UpkeepCalls renders their gate calls, and the agent runs them in turn.
-//     They are the tests that need not stop a task, and a whole-tree run of the tests a landing's gate narrows to its change.
-//     The agent files a board note for each failure they report.
+//     Deps.UpkeepCall renders their gate call, and the agent files a board note for each failure they report.
 //     A dead-code note is labelled `enhancement`, and every other failure's note `bug`.
-//     With no call the agent runs no upkeep checks: the hub's wiring renders none for a hub with no tier
-//     under a scoper other than go, and calls that do not render are logged.
+//     With no call the agent runs no upkeep checks: the hub's wiring renders none under a scoper other than go,
+//     and a call that does not render is logged.
 //   - A landing whose run records `lym batten cleanup --apply` removed before dobby read them is not counted.
 //
 // The friction reflection:

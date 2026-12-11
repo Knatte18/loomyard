@@ -521,7 +521,7 @@ and leaves the rest of the report as it was.
 - [gatecli-task-gate-remeasure-2026-12-10](speed/gatecli-task-gate-remeasure-2026-12-10.md) — `internal/gatecli`'s tier1 in a task's gate after its farm-rig tests moved to landing, two calls at a quieter load against the 20 s target.
   Outcome: open; nothing has yet acted on the study.
 - [run-time-savings-study](run-time-savings-study.md) — where a week of landed darn runs and two weeks of arras runs still spend time they need not, read from reports, run records and code, with each place ranked by minutes saved per run.
-  Outcome: Finalize runs every tier of its gate over the diff from the merge base, and the board tidy runs the whole tree on its schedule (rank 2); rank 3 is declined, since the Bouncer already verifies reported BLOCKING fixes before it escalates, 64 of the 67 round-1 continues, of every kind, answered a decision-class escalation while 3 were budget continues over open BLOCKING entries, and in 16 of the 31 runs whose round 2 raised a BLOCKING finding it was a defect the round-1 fix introduced or round 1 missed; ranks 1, 4 and 5 are still open.
+  Outcome: open; rank 2 is declined, since a break the import graph cannot see must stop the landing rather than reach the main branch, so Finalize runs every tier over the whole tree at each landing; rank 3 is declined, since the Bouncer already verifies reported BLOCKING fixes before it escalates, 64 of the 67 round-1 continues, of every kind, answered a decision-class escalation while 3 were budget continues over open BLOCKING entries, and in 16 of the 31 runs whose round 2 raised a BLOCKING finding it was a defect the round-1 fix introduced or round 1 missed; ranks 1, 4 and 5 are still open.
 
 ## survey — ideas from outside projects
 

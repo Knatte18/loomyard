@@ -233,6 +233,59 @@ func DecideAllScope(facts AllScopeFacts) AllScopeDecision {
 		"\": every file changed since " + facts.Base + " is inert, so the scope is empty"}
 }
 
+// Tier0BaseApplies reports whether a --tier0-base call of a gate key of scope all narrows tier0.
+// The scoper must narrow the all form, and the kept tiers must hold tier0.
+func Tier0BaseApplies(narrowsAllForm bool, keptTiers []int) bool {
+	return narrowsAllForm && slices.Contains(keptTiers, 0)
+}
+
+// Tier0BaseFacts are the facts that decide tier0's share of a --tier0-base call.
+type Tier0BaseFacts struct {
+	// Base is the revision the diff starts from.
+	Base string
+	// KeptTiers are the listed tiers that no other listed tier covers.
+	KeptTiers []int
+	// Inert means every file changed since Base is inert.
+	Inert bool
+	// Derived is the derivation of the diff from Base; it is read only when Inert is false.
+	Derived Derivation
+}
+
+// Tier0BaseResult is the shares of a --tier0-base call.
+type Tier0BaseResult struct {
+	// Whole means every tier runs whole, and Shares is nil.
+	Whole bool
+	// Shares maps tier0 to its narrowed or empty share and every other kept tier to whole.
+	Shares map[int]TierShare
+	// Lines are the lines the call prints.
+	Lines []string
+}
+
+// Tier0BaseShares returns the shares of a --tier0-base call: tier0 over its diff and every other tier whole.
+// An inert-only diff gives tier0 the empty share, and a derivation that falls back gives every tier the whole share.
+func Tier0BaseShares(facts Tier0BaseFacts) Tier0BaseResult {
+	var result Tier0BaseResult
+	share := TierShare{}
+	if facts.Inert {
+		result.Lines = append(result.Lines, inertLine(facts.Base, tierName(0)))
+	} else {
+		result.Lines = append(result.Lines, derivationLine(facts.Base, tierName(0)))
+		if facts.Derived.Whole {
+			result.Lines = append(result.Lines, fallbackLine(facts.Derived.Fallback))
+			result.Whole = true
+			return result
+		}
+		share = shareOf(facts.Derived)
+	}
+	result.Shares = map[int]TierShare{0: share}
+	for _, number := range facts.KeptTiers {
+		if number != 0 {
+			result.Shares[number] = TierShare{Whole: true}
+		}
+	}
+	return result
+}
+
 // DiffOnlyTier is one kept tier of a call, as the diff_only narrowing sees it.
 type DiffOnlyTier struct {
 	// Number is the tier number.

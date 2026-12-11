@@ -234,7 +234,8 @@ func printLines(w io.Writer, lines []string) {
 
 // computeScope returns the scope of request over the worktree at root, for the config cfg.
 // Explicit targets take no computation, and --all takes only allScope's inert check.
-// The --all form then takes narrowDiffOnlyTiers's narrowing.
+// A --gate key of scope all under --tier0-base takes that check, then tier0BaseScope's narrowing of tier0.
+// Either --all form then takes narrowDiffOnlyTiers's narrowing.
 // It reaches the tiers that set gate.tiers.<tier>.diff_only or that gate.risk moves.
 // Otherwise the form is --card when a card is named, --base when a base is given, and the computed form otherwise.
 // The computed form takes its base per listed tier.
@@ -285,9 +286,19 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	}
 	switch {
 	case len(request.targets) > 0:
+		if request.tier0Base != "" {
+			printLine(request.stderr, fmt.Sprintf("gate test: explicit targets replace the scope of --gate %s, so --%s narrows nothing", request.gate, gateslot.Tier0BaseFlag))
+		}
 		return scope{form: scopeTargets}, nil
 	case request.all:
-		return narrowDiffOnlyTiers(ctx, cfg, location, root, request, allScope(ctx, cfg, location, root, request))
+		sc := allScope(ctx, cfg, location, root, request)
+		if request.tier0Base != "" && sc.whole {
+			var err error
+			if sc, err = tier0BaseScope(ctx, cfg, root, request); err != nil {
+				return scope{}, err
+			}
+		}
+		return narrowDiffOnlyTiers(ctx, cfg, location, root, request, sc)
 	}
 	form := scopeComputed
 	if request.base != "" {
@@ -593,6 +604,45 @@ func allScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Locatio
 		return scope{form: scopeAll}
 	}
 	return scope{form: scopeAll, whole: true}
+}
+
+// tier0BaseScope returns the scope of a --gate key of scope all under --tier0-base.
+// Under the go scoper tier0 runs the impacted set of the diff from the revision to the working tree,
+// and every other listed tier runs whole.
+// The guard step then runs the tier0 guard tests outside that set.
+// tier0's share is empty when that diff is inert-only.
+// A derivation that falls back runs every tier whole, naming the reason on request.stderr.
+// So does a call whose kept tiers hold no tier0, and a hub under another scoper.
+// A guard or watch scan error refuses with its file, line and way forward.
+func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, request testRequest) (scope, error) {
+	whole := scope{form: scopeAll, whole: true}
+	numbers := keptTiers(cfg, request)
+	if !gatecore.Tier0BaseApplies(scopeKindOf(cfg).narrowsAllForm, numbers) {
+		return whole, nil
+	}
+	tier0, err := cfg.Tier(0)
+	if err != nil {
+		return scope{}, fmt.Errorf("gate test: %w", err)
+	}
+	base := request.tier0Base
+	facts := gatecore.Tier0BaseFacts{Base: base, KeptTiers: numbers, Inert: allInertSince(ctx, cfg, root, base)}
+	if !facts.Inert {
+		targets, err := impactset.DeriveTargets(ctx, root, base)
+		if err != nil {
+			if impactset.IsGuardScanError(err) {
+				return scope{}, errors.New(guardScanRefusal(root, err))
+			}
+			return scope{}, fmt.Errorf("gate test: cannot derive the impacted set of the diff from %s: %w; way forward: re-run the same command", base, err)
+		}
+		facts.Derived = coreDerivation(targets, nil)
+	}
+	result := gatecore.Tier0BaseShares(facts)
+	printLines(request.stderr, result.Lines)
+	if result.Whole {
+		return whole, nil
+	}
+	// The tiers that run whole leave the guard tests outside tier0's set to the module scan.
+	return scope{form: scopeBase, tiers: scopeShares(result.Shares), guardStep: true, guardDir: tier0.Dir}, nil
 }
 
 // narrowDiffOnlyTiers returns sc with narrower shares for the kept gate.tiers.<tier>.diff_only tiers it runs whole.

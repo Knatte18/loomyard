@@ -118,22 +118,20 @@
 // A run with a conflict frees the lock and merges unlocked before it lands alone.
 // A run that lands alone merges the parent again and gates the merged tree under the lock.
 // A pre-verified run whose merge-in brings no parent commits onto the head that pass gated gates nothing there.
-// When the key has scope all, that gate runs every tier of its key over the diff from the merge base.
-// It does so through `gateslot.DiffCall`, and each tier runs over the packages the run's change reaches.
-// The board-tidy agent's call of `gateslot.AdoptGateKey` on the main branch runs the whole tree instead.
-// The fixer and the fix review of that pass verify with the same call.
+// When the key has scope all, the gate runs through `gateslot.Tier0BaseCall`.
+// It names the task's merge base with the parent read before that merge:
+// the parent tip last merged into the task, or the fork point when no merge came before.
+// tier0 then runs over the packages the run's whole change and the parent commits merged by that merge reach,
+// and the key's other tiers run whole.
 // A darn tree-scoped call keeps its targets, which that narrowing does not touch.
 // The narrowing does not apply to a beam's landing on its parent, or when no merge base was read before the merge.
-// That merge base is the parent tip last merged into the task, or the fork point when no merge came before.
 // Nor does it apply when the diff from that merge base to the task head touches an untrusted file.
 // A trusted file is a source file of the scoper outside a fixture directory, or a file under `docs/`.
 // A template, a skill, a config file or testdata may be read by a test the import graph does not reach.
 // Nor does it apply when that diff touches a `gate.risk.high_paths` path.
 // Otherwise it runs the key's call as it is.
-// Bound: no such landing runs a test the import graph cannot reach from the change in a tier it narrows.
+// Bound: no such landing runs a test the import graph cannot reach from the change in tier0.
 // A test that reads another package's source files is one example.
-// Bound: such a landing trusts the parent's tip as it stands, however that tip was made.
-// A whole gate, a narrowed one or a commit outside Finalize may have made it.
 // Finalize holds the lock until every way out of its locked pass.
 // It re-reads the lock record before each landing attempt.
 // A record that does not name the run, or an unreadable one, is Stuck with Halt.

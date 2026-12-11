@@ -4,10 +4,10 @@
 date: 2026-12-11
 commit: 8d54ca18f
 by: run-time-savings-study, darn writer on claude-opus-5-5
-status: acted-on
+status: open
 outcome: >-
-  Finalize runs every tier of its gate over the diff from the merge base, and the board tidy runs the whole tree
-  on its schedule (rank 2).
+  open; rank 2 is declined, since a break the import graph cannot see must stop the landing rather than reach the main branch,
+  so Finalize runs every tier over the whole tree at each landing.
   Rank 3 is declined, since the Bouncer already verifies the BLOCKING findings a fixer reports fixed
   before it escalates a round.
   Of the week's 67 round-1 continues of every kind, 64 answered a decision-class escalation, which needs a fixer, not a verify pass,

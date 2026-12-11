@@ -35,7 +35,7 @@
 //
 // # Verb
 //
-// The form is `lym gate test [-C <dir>] [--gate <key> [--diff]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [--restart] [<targets>...] [-- <args>]`.
+// The form is `lym gate test [-C <dir>] [--gate <key> [--diff | --tier0-base <rev>]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [--restart] [<targets>...] [-- <args>]`.
 // It runs the tiers the hub declares in gate.yaml in ascending tier number.
 // It then runs the vet step and the guard step below when they are planned.
 // A run that fails does not stop the call: every later tier, vet and guard run still runs,
@@ -63,12 +63,15 @@
 // A key of scope `card` takes the `--card` ids and is refused without one.
 // A key of scope `all` is the `--all` form, and `diff` is the computed form.
 // `--diff` beside a key of scope `all` runs the computed form instead.
-// A landing gate takes it unless the change it lands forces a whole run.
 // `--diff` with no `--gate`, or beside a key of another scope, is refused.
-// A call of a key of scope `all` that narrows a tier records scope form `base` for every listed tier.
-// The tiers that run whole record it too.
-// The narrowed tier is a tier that sets `gate.tiers.<tier>.diff_only`, or any tier a low-risk change narrows.
+// `--tier0-base <rev>` beside a key of scope `all` runs tier0 over the impacted set of the diff from `<rev>`,
+// and the key's other tiers whole, under the `go` scoper; under any other scoper every tier runs whole.
+// A landing gate takes it when its merge-in brought parent commits.
+// The revision it names is the task's merge base with the parent before that merge.
+// A call that narrows any tier records scope form `base` for every listed tier, the tiers that run whole included.
+// The narrowed tier is tier0, a tier that sets `gate.tiers.<tier>.diff_only`, or any tier a low-risk change narrows.
 // A call that runs every tier whole records `all`.
+// `--tier0-base` with no `--gate`, beside `--diff` or beside a key of another scope is refused.
 // Under every scoper but `none` a key of scope `all` narrows a tier with `gate.tiers.<tier>.diff_only: true`.
 // It runs over the scoper's share of the diff from the merge base with the parent branch.
 // On `gateslot.FinalizeGateKey`, a change inside `gate.risk.low_paths` narrows every tier of the key so.
@@ -238,8 +241,7 @@
 // A tier with `carry: false` runs whole over its `all_targets` under every scope form but explicit targets.
 // The import graph cannot see everything a narrower run skips, such as `go build ./...`;
 // the whole runs at `final` and `landing` cover that.
-// A landing gate that a `--diff` call narrows lacks that cover;
-// the board-tidy agent's whole-tree call of `gateslot.AdoptGateKey` on the main branch gives it back.
+// A landing gate that a `--tier0-base` call narrows lacks that cover.
 // So does a tier that sets `gate.tiers.<tier>.diff_only` or that a low-risk change narrows.
 //
 // Under the `dotnet` scoper the forms are derived through `dotnetimpact` over test projects and their classes.
@@ -269,7 +271,8 @@
 // A narrowed project invocation is partial and writes no green entry.
 // The class closure misses only references that never spell a changed type's name;
 // the gates that run whole, such as `parent-align` and `finalize`, catch those.
-// A landing gate a `--diff` call, a `gate.tiers.<tier>.diff_only` tier or a low-risk change narrows is not one of them.
+// A landing gate a `--tier0-base` call narrows is not one of them.
+// Nor is a `gate.tiers.<tier>.diff_only` tier or a tier a low-risk change narrows.
 //
 // Under the `python` scoper the forms are derived through `pythonimpact` over pytest test files.
 // A narrowed share runs each tier once in its `dir`.
@@ -403,7 +406,7 @@
 //
 // The verb runs the guard step after the listed tiers when given `--guards`.
 // Under the `go` scoper it also runs after any computed, `--base` or `--card` scope.
-// So it does after a `--gate` call of scope `all` that narrows a `gate.tiers.<tier>.diff_only` tier.
+// So it does after a `--gate` call of scope `all` that narrows tier0 or a `gate.tiers.<tier>.diff_only` tier.
 // It covers the module's `//lym:guard` tests outside the scope, so a narrower gate keeps full guard coverage.
 // A `--gate card` call without `--guards` takes only the guard tests of the tiers its listed runs are or cover:
 // a card's gate catches a break of a cheap repository-wide guard before its commit,
@@ -658,8 +661,7 @@
 // The record holds the findings, the notices and the re-run's launches apart from `launches`;
 // the re-run writes no record of its own.
 // A call with a finding closes with `gateslot.BudgetLine`, which states whether other failures stand.
-// A whole-tree call of the `finalize` or `adopt` key notices an exempt package measured within the default.
-// Its exemption can go.
+// A `finalize` call over the whole tree notices an exempt package measured within the default, whose exemption can go.
 // Bound: one budget re-run per tier run.
 //
 // # Stray files

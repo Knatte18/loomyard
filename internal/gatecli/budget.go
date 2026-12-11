@@ -43,8 +43,7 @@ type budgetPolicy struct {
 	defaultSec int
 	// exempt maps each package with a budget of its own to that budget.
 	exempt map[string]int
-	// droppable is set for a call of the finalize or adopt key over the whole tree.
-	// Such a call notices an exempt package within the default.
+	// droppable is set for a finalize call over the whole tree, which notices an exempt package within the default.
 	droppable bool
 }
 
@@ -58,7 +57,7 @@ func newBudgetPolicy(cfg gateslot.Config, request testRequest) budgetPolicy {
 		off:        cfg.PackageBudgetSec == 0 || request.copies > 0 || request.checkoutRoot != "",
 		defaultSec: cfg.PackageBudgetSec,
 		exempt:     exempt,
-		droppable:  (request.gate == gateslot.FinalizeGateKey || request.gate == gateslot.AdoptGateKey) && !request.diff,
+		droppable:  request.gate == gateslot.FinalizeGateKey && !request.diff && request.tier0Base == "",
 	}
 }
 

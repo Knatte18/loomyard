@@ -47,8 +47,9 @@ type verifyGate struct {
 	// onFlakyPass, when set, makes check run a failure of test runs once more on the same head before judging it.
 	// It gets each failure that rerun did not repeat; nil runs no rerun.
 	onFlakyPass func(flakyPass)
-	// overDiff makes the gate run its key's call over the diff from the merge base, through gateslot.DiffCall.
-	overDiff bool
+	// tier0Base, when set, narrows tier0 of the gate key's call to the diff from that commit.
+	// The narrowed call is built through gateslot.Tier0BaseCall.
+	tier0Base string
 	// runsWhole reports whether the named gate key has scope all; nil reports no key as such.
 	runsWhole func(gateKey string) (bool, error)
 }
@@ -271,7 +272,7 @@ func listShown(items []string) string {
 }
 
 // gateCall reads the call of the row's gate key for producer, and the verify site it runs at.
-// The call runs over the diff when the gate is told overDiff.
+// The call runs with tier0 over the diff from tier0Base when the gate is told one.
 // The site's base command, when the gate is told one, is the command whose record entry every pass keeps.
 // ok is false when no command is wired, and when the source carries none for the key;
 // the latter logs skipped as a warning, with the producer and fields.
@@ -286,8 +287,8 @@ func (g verifyGate) gateCall(producer, skipped string, fields ...any) (command s
 		logger.Warn(skipped, append([]any{"producer", producer}, fields...)...)
 		return "", verifytree.Site{}, false, nil
 	}
-	if g.overDiff {
-		command = gateslot.DiffCall(command)
+	if g.tier0Base != "" {
+		command = gateslot.Tier0BaseCall(command, g.tier0Base)
 	}
 	site = verifytree.Site{Label: producer, Hold: g.hold}
 	if g.baseCommand != nil {

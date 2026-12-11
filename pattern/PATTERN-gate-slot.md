@@ -138,11 +138,12 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   The base command is the `final` call in a tapestry run and the `landing` call in a darn run,
   so a landing-list pass keeps the entry the next round diffs from.
   A darn Finalize runs its `finalize` key's call over the touched trees' targets instead, for a tree-scoped diff.
-  When the key has scope `all`, Finalize runs its call with `--diff`, through `gateslot.DiffCall`:
-  every tier runs over what the run's change reaches, and the fixer and fix review of that pass verify with the same call.
-  The board-tidy agent on the main branch runs the `adopt` key over the whole tree on its schedule instead.
+  When the key has scope `all`, Finalize runs the call with `--tier0-base`,
+  through `gateslot.Tier0BaseCall`, naming the task's merge base with the parent before its merge-in:
+  tier0 runs over what the run's whole change and the parent commits merged by that merge reach,
+  and the other tiers whole.
   A darn Finalize's tree-scoped call keeps its targets, which the flag does not narrow.
-  The flag is not added for a beam's landing on its parent, nor when no merge base was read before the merge-in,
+  The flag is not added for a beam's landing on its parent,
   nor when the diff from that merge base to the task head touches a file `gateslot.Config.NarrowingTrusted` does not trust:
   any file but the scoper's source files outside a fixture directory and the files under `docs/`.
   Nor is it added when that diff touches a `gate.risk.high_paths` path.

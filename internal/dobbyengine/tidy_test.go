@@ -189,38 +189,30 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		}
 	})
 
-	t.Run("the agent runs the upkeep calls the seam renders, and none when the seam is unset or fails", func(t *testing.T) {
+	t.Run("the agent runs the upkeep call the seam renders, and none when the seam is unset or fails", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name   string
-			render func() ([]string, error)
-			want   []string
+			render func() (string, error)
+			want   string
 		}{
-			{"Unset", nil, []string{"Run no upkeep checks"}},
-			{"RenderError", func() ([]string, error) { return nil, errors.New("no gate config") }, []string{"Run no upkeep checks"}},
-			{
-				"Rendered", func() ([]string, error) {
-					return []string{"lym gate test --gate upkeep", "lym gate test --gate adopt"}, nil
-				},
-				[]string{"   - `lym gate test --gate upkeep`\n   - `lym gate test --gate adopt`\n"},
-			},
+			{"Unset", nil, "Run no upkeep checks"},
+			{"RenderError", func() (string, error) { return "", errors.New("no gate config") }, "Run no upkeep checks"},
+			{"Rendered", func() (string, error) { return "lym gate test --gate upkeep", nil }, "`lym gate test --gate upkeep`"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				h := newTidyHarness(t, 5)
-				h.d.deps.UpkeepCalls = tt.render
+				h.d.deps.UpkeepCall = tt.render
 				h.step()
 				h.landed = five
 				h.step()
 				if len(h.shuttle.started) != 1 {
 					t.Fatalf("agents started = %d; want 1", len(h.shuttle.started))
 				}
-				prompt := h.shuttle.started[0].Prompt
-				for _, want := range tt.want {
-					if !strings.Contains(prompt, want) {
-						t.Errorf("prompt = %q; want it to hold %q", prompt, want)
-					}
+				if prompt := h.shuttle.started[0].Prompt; !strings.Contains(prompt, tt.want) {
+					t.Errorf("prompt = %q; want it to hold %q", prompt, tt.want)
 				}
 			})
 		}
@@ -531,7 +523,7 @@ func TestTidyPrompt(t *testing.T) {
 		t.Errorf("TidyPrompt() with no upkeep call names %q", upkeepCall)
 	}
 	upkeepInput := input
-	upkeepInput.UpkeepCalls = []string{upkeepCall}
+	upkeepInput.UpkeepCall = upkeepCall
 	upkeepPrompt, err := TidyPrompt(stencils, "claude", upkeepInput)
 	if err != nil {
 		t.Fatalf("TidyPrompt(upkeep) = _, %v; want nil", err)

@@ -61,17 +61,18 @@ func gateLookupsOver(t *testing.T, scope string) (runsWhole func(string) (bool, 
 	return runsWhole, trusted
 }
 
-// TestFinalize_NarrowsTheGateToTheDiff pins when Finalize's gate runs every tier of its key over the diff.
+// TestFinalize_NarrowsTheGateToTheDiff pins when tier0 of Finalize's gate runs over the diff from the merge base.
+// That merge base is the one read before the merge-in, whether or not the merge-in brought parent commits.
 // The key's scope and the trust in a narrowed gate come from a real gate config.
-// A fixer's change after a failed narrowed gate is gated by the same narrowed call.
+// A fixer's change after a failed narrowed gate is gated by the key's own call.
 func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	// own is the call of the row's gate key, a command every shell passes.
 	const own = "echo finalize"
-	narrowed := gateslot.DiffCall(own)
 	const mergeBase = "base-1"
+	tier0Narrowed := gateslot.Tier0BaseCall(own, mergeBase)
 	goOnly := []string{"docs/a.md", "internal/a/a.go"}
 	withTemplate := []string{"internal/a/a.go", "internal/a/template.yaml"}
 	tests := []struct {
@@ -86,13 +87,16 @@ func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
 		gateFails bool
 		want      string
 	}{
-		{name: "an unmoved parent", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, want: narrowed},
-		{name: "a merge that brought parent commits", mergeBase: mergeBase, scope: "all", changed: goOnly, want: narrowed},
-		{name: "a change beyond Go files and docs", mergeBase: mergeBase, scope: "all", changed: withTemplate, want: own},
-		{name: "no merge base read", scope: "all", changed: goOnly, want: own},
-		{name: "a key of scope diff", mergeBase: mergeBase, scope: "diff", changed: goOnly, want: own},
-		{name: "a gate config that cannot be read", mergeBase: mergeBase, changed: goOnly, want: own},
-		{name: "a failed narrowed gate", mergeBase: mergeBase, scope: "all", changed: goOnly, gateFails: true, want: narrowed + "," + narrowed},
+		{name: "an unmoved parent", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, want: tier0Narrowed},
+		{name: "an unmoved parent and a change beyond Go files and docs", upToDate: true, mergeBase: mergeBase, scope: "all", changed: withTemplate, want: own},
+		{name: "a merge that brought parent commits", mergeBase: mergeBase, scope: "all", changed: goOnly, want: tier0Narrowed},
+		{name: "a merge that brought parent commits and a change beyond Go files and docs", mergeBase: mergeBase, scope: "all", changed: withTemplate, want: own},
+		{name: "a merge that brought parent commits with no merge base read", scope: "all", changed: goOnly, want: own},
+		{name: "a merge that brought parent commits under a key of scope diff", mergeBase: mergeBase, scope: "diff", changed: goOnly, want: own},
+		{name: "a failed tier0-narrowed gate", mergeBase: mergeBase, scope: "all", changed: goOnly, gateFails: true, want: tier0Narrowed + "," + own},
+		{name: "an unmoved parent under a key of scope diff", upToDate: true, mergeBase: mergeBase, scope: "diff", changed: goOnly, want: own},
+		{name: "a gate config that cannot be read", upToDate: true, mergeBase: mergeBase, changed: goOnly, want: own},
+		{name: "a failed tier0-narrowed gate on an unmoved parent", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, gateFails: true, want: tier0Narrowed + "," + own},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

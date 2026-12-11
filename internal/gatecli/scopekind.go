@@ -31,7 +31,8 @@ type scopeCall struct {
 type scopeKind struct {
 	// derive returns the scope of a computed, --base or --card call, reading a --card call's cards from the plan.
 	derive func(ctx context.Context, call scopeCall) (scope, error)
-	// narrowsAllForm means a --gate key of scope all narrows each tier that sets diff_only from the Go import graph.
+	// narrowsAllForm means a --gate key of scope all narrows the tiers it runs whole from the Go import graph:
+	// tier0 under --tier0-base, and each tier that sets diff_only.
 	narrowsAllForm bool
 	// diffShare derives the share of the tiers that run in dir from the diff from base to the working tree.
 	// A --gate key of scope all narrows each gate.tiers.<tier>.diff_only tier through it;

@@ -189,10 +189,10 @@ type Deps struct {
 	TidyShuttle AgentShuttle
 	// TidyModel is the model the board-tidy agent runs on, resolved by the hub wiring.
 	TidyModel shuttleengine.ModelChoice
-	// UpkeepCalls renders the gate calls of the upkeep checks the board-tidy agent runs before its report.
+	// UpkeepCall renders the gate call of the upkeep checks the board-tidy agent runs before its report.
 	// The hub wiring sets it on the prime's dobby alone, whose worktree is on the main branch.
-	// Nil, and no call with no error, run no upkeep.
-	UpkeepCalls func() ([]string, error)
+	// Nil, and an empty call with no error, run no upkeep.
+	UpkeepCall func() (string, error)
 	// FrictionReflect are the seams of the friction reflection step over the hub friction directory;
 	// a nil FrictionReflect.Shuttle runs none.
 	FrictionReflect FrictionReflectDeps

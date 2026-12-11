@@ -55,7 +55,7 @@ No site spells a tier list, a scope or a test command.
 | `webster-fix` | Webster-Burler-Fix's verify fixers, after the headroom and comment lints | `diff` |
 | `webster` | Webster's end gate, and Weaver's plan-level verify | `all` |
 | `parent-align`, `finalize` | Parent-Align and Finalize | `all` |
-| `adopt` | `lym adopt check <subject>`, in-process through `gatecli.RunGate` in the subject's worktree; the board-tidy agent's whole-tree call on the main branch, every `beam.board_tidy_every` landings | `all` |
+| `adopt` | `lym adopt check <subject>`, in-process through `gatecli.RunGate` in the subject's worktree | `all` |
 | `darn-write`, `code-burler-fix` | darn's writer and the Code-Burler-Fix rows | `own` |
 | `harden-burler-fix` | Harden-Burler-Fix's `verify` gate | `diff` |
 | `harden-live` | Harden-Burler-Fix's `live` gate: its merge-bar run and its concurrent copies | `diff` |
@@ -174,17 +174,15 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   So do the tree-sitter link check and the Linux cross-compile.
   Each catches a break and leaves the task gates, where `cmd/lym`'s test binary would otherwise run it on nearly every change.
   The `darn-guards` key runs them in Darn-Write's guard pass, ahead of Code-Review.
-  The two landing keys still run them at landing, once over the whole tree or, at a landing `--diff` narrows, through the guard step,
+  The two landing keys still run them at landing, once over the whole tree or, at a landing `--diff` or `--tier0-base` narrows, through the guard step,
   which runs a watched one only on a change it watches.
   Naming both landing keys lets Finalize carry Parent-Align's pass over an unchanged tree.
 - `TestCLIForm_EveryCommand` and `TestOverview_RealFilePassesCheck` name every gate key but `upkeep`, `darn-guards` among them.
   The guard pass reaches them without holding them back at the task gates or at `adopt`.
-- A test of `internal/gatecli` that runs over a live farm rig names `parent-align finalize upkeep`.
+- A test of `internal/gatecli` that runs over a live farm rig names `parent-align finalize` too.
   Each rig holds a large share of the package's bound on heavy process trees,
   so in a task gate the light tests would queue behind the rigs.
-  A break of the farm path stops at landing when the change reaches `internal/gatecli`,
-  and otherwise the board tidy's `upkeep` call on the main branch runs the rigs.
-  The light farm tests stay at the task gates.
+  A break of the farm path still stops at landing, and the light farm tests stay at the task gates.
 - A landing guard whose rule holds file by file can also run as a gate key's lint step over the files a change touches.
   The step runs in-process and builds no test binary, so the `card` key catches a card's own break before its commit;
   the landing guard stays the backstop over the whole tree.
@@ -317,7 +315,7 @@ its test binaries' run times summed over the run's commands, builds and cached r
   A time over the budget from such a re-run passes with a notice, and the run's pass is not carried.
 - A package over its budget that the change does not touch passes with a notice,
   so a slow package fails only the change that touches it.
-- A whole-tree call of the `finalize` or `adopt` key notices an exempt package that ran within the default,
+- A `finalize` call over the whole tree notices an exempt package that ran within the default,
   and `lym gate report` lists those exemptions, which can go.
 
 ## Test economy

@@ -178,8 +178,6 @@ const FinalizeGateKey = "finalize"
 
 // AdoptGateKey is the name of the gate.yaml key of the hub's whole-tree check.
 // An adopt runs it before it holds the hub.
-// The board-tidy agent runs it on the main branch on the tidy's schedule.
-// Finalize runs its own key only over what a landing's change reaches, so the whole tree runs there.
 const AdoptGateKey = "adopt"
 
 // Scope values a gate key may hold.
@@ -634,10 +632,15 @@ const NoCarryFlag = "no-carry"
 // DiffFlag is the `lym gate test` flag, without its dashes, that runs a `--gate` key of scope all over the diff scope.
 const DiffFlag = "diff"
 
-// DiffCall returns call, a `lym gate test --gate` call of a key of scope all with no `--`, and DiffFlag added last.
-// The call then runs the key's tiers over the diff from the merge base with the parent branch, not the whole tree.
-func DiffCall(call string) string {
-	return call + " --" + DiffFlag
+// Tier0BaseFlag is the `lym gate test` flag, without its dashes, that narrows tier0 of a `--gate` key of scope all.
+// Tier0 then runs over the diff from a named revision, and the key's other tiers run whole.
+const Tier0BaseFlag = "tier0-base"
+
+// Tier0BaseCall returns call with Tier0BaseFlag naming base added last.
+// The given call is a `lym gate test --gate` call of a key of scope all with no `--`.
+// The returned call runs tier0 over the packages the diff from base to the working tree reaches.
+func Tier0BaseCall(call, base string) string {
+	return call + " --" + Tier0BaseFlag + " " + base
 }
 
 // StopOnFailFlag is the `lym gate test` flag, without its dashes, that ends a call at its first failed run.
