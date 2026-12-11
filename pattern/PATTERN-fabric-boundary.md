@@ -1,6 +1,6 @@
 # PATTERN-fabric-boundary
 
-Changing fabric or running git on warp or weft: fabric is `fabricengine`, `fabriccore`, `fabriclayout` and `fabriccli`; only `fabricengine` runs git; all but `fabriccli` import nothing above fabric; fabric learns nothing of IDEs, shuttle, shed, the board or heddle.
+Running git on warp or weft: only `internal/fabricengine`, in-process; destroying only in its `destroy.go`, hub writes via a hub `os.Root`, store gc, repack, reflog and archive-tag expiry only in `housekeeping.go`, the board branch's history rewrite only in `boltsquash.go`.
 
 ## Fabric vocabulary
 
@@ -33,7 +33,7 @@ Rule: Naming the wired composite: "fabric". (test)
 
 ## Git through fabric
 
-Rule: Running git on warp or weft: only `internal/fabricengine`, in-process; destroying only in its `destroy.go`, hub writes via a hub `os.Root`, store gc, repack and archive-tag expiry only in `housekeeping.go`.
+Rule: Running git on warp or weft: only `internal/fabricengine`, in-process; destroying only in its `destroy.go`, hub writes via a hub `os.Root`, store gc, repack, reflog and archive-tag expiry only in `housekeeping.go`, the board branch's history rewrite only in `boltsquash.go`.
 
 Held by review alone; no test enforces it.
 
@@ -96,6 +96,7 @@ The entry binds lym's own code only.
 ### Destruction chokepoint
 
 `internal/fabricengine/destroy.go` is the only file in `package fabricengine` permitted a destructive primitive.
+The one exception is the allowlisted leased push of `boltsquash.go`, which rewrites the board branch's history.
 
 - Every executor checks, in order, stopping at the first failure: containment, ownership, dirtiness, force.
   There are three exceptions.
@@ -126,8 +127,8 @@ The entry binds lym's own code only.
 ### Store housekeeping
 
 The hub's code store and records store never auto-gc.
-Only `internal/fabricengine/housekeeping.go` runs `gc` or `repack` on them, deletes their local archive tags,
-or writes their `gc.*` and `maintenance.*` keys.
+Only `internal/fabricengine/housekeeping.go` runs `gc` or `repack` on them, expires reflog entries after a Bolt's realign,
+deletes their local archive tags, or writes their `gc.*` and `maintenance.*` keys.
 
 - Both stores hold more unreferenced loose objects than git's auto-gc threshold,
   so a commit, merge or fetch by an agent or the operator would otherwise start a detached repack under live steps.
@@ -155,9 +156,12 @@ or writes their `gc.*` and `maintenance.*` keys.
   and `pairteardown`, the only production route to `Remove`, sets the real one;
   a nil probe reports none.
   A failure is a logged warning and never fails the caller.
+- Housekeeping also expires, after a Bolt's realign, the reflog entries of the board branch, its tracking ref,
+  the Bolt worktree's HEAD and, in the two-repository layout, `refs/remotes/origin/HEAD`.
+  It drops only entries no tip reaches and prunes nothing.
 - Housekeeping is no destructive primitive under the destruction chokepoint above:
   gc deletes only unreachable loose objects older than a day, through `gc.pruneExpire=1.day.ago`;
-  it deletes reflog entries only past git's own default expiry,
+  it drops at once the reflog entries no tip reaches after a realign, and otherwise only those past git's default expiry,
   and housekeeping passes `gc.worktreePruneExpire=never`,
   so a worktree's admin entry stays under the destruction gate.
   An archive tag it deletes stays fetchable from origin, and the delete names the commit it expects,

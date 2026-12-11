@@ -44,6 +44,8 @@ Rule: Guards, locks and the mutation record sit in the engine, at execution.
 
 - A destructive action runs only through `internal/fabricengine/destroy.go`,
   which checks containment, ownership, dirtiness and force against live state.
+  The one exception is the board branch's leased history push in `internal/fabricengine/boltsquash.go`,
+  as the declared `PATTERN-fabric-boundary` text states it.
   The core's action never replaces a probe made just before acting.
 - The engine takes and holds the verb's locks.
 - The executor records in `fabricengine.Mutations` what each effect did.
