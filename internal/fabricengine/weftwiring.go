@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -125,9 +126,35 @@ func removeJunctionRecords(rec *Mutations, container string, junctions []WarpJun
 	return errors.Join(errs...)
 }
 
+// gitEntryName is the entry at a checkout's root that makes it a repository or a linked worktree.
+const gitEntryName = ".git"
+
+// weftDirDeregistered reports whether a directory stands at slug's records worktree path that git no longer registers.
+// git leaves one behind when its removal of the worktree dropped the registration and then failed on the directory.
+// Such a directory holds no work git can read, and it is the removed worktree's own.
+// A directory holding a `.git` directory is a repository of its own and reports false.
+// So does any path while the records repository cannot be resolved or its worktrees cannot be listed.
+func weftDirDeregistered(l *lymcwd.Location, slug string) bool {
+	weftPath := RecordsWorktreePath(l, slug)
+	info, err := os.Lstat(weftPath)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	if gitInfo, err := os.Lstat(filepath.Join(weftPath, gitEntryName)); err == nil && gitInfo.IsDir() {
+		return false
+	}
+	weftRoot, err := RecordsRepoRoot(l)
+	if err != nil {
+		return false
+	}
+	entries, err := List(weftRoot)
+	return err == nil && !fabriccore.WorktreeListsLinked(entries, weftPath)
+}
+
 // removeWeftWorktree tears down the weft worktree, optionally its local branch, and prunes stale worktree entries.
 // It returns the first error among worktree removal, local branch deletion and prune.
 // A worktree directory that git deregistered but left on disk is finished by the leftover seam.
+// That holds whether this call's git run or an earlier one deregistered it.
 func removeWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, branch string, force, alsoDeleteBranch bool, leftover leftoverSeam) error {
 	weftPath := RecordsWorktreePath(l, slug)
 	weftRoot, err := RecordsRepoRoot(l)
@@ -137,17 +164,20 @@ func removeWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Locati
 
 	var firstErr error
 
-	req := pathRequest{
-		what:      "remove weft worktree",
-		container: l.HubPath,
-		target:    weftPath,
-		slug:      nil,
-		ownership: ownedRegisteredLinkedWorktree(weftRoot),
-		dirtiness: dirtyScopeAll(reader.repo(weftPath)),
-		force:     force,
-	}
-	if err := finishGitWorktreeRemoval(rec, weftRoot, l.HubPath, weftPath, removeGitWorktree(rec, req, weftRoot), leftover); err != nil {
-		firstErr = err
+	if weftDirDeregistered(l, slug) {
+		// No git run is left to make, and the gate's ownership check would refuse the unregistered path.
+		firstErr = removeWorktreeLeftover(rec, l.HubPath, weftPath, leftover)
+	} else {
+		req := pathRequest{
+			what:      "remove weft worktree",
+			container: l.HubPath,
+			target:    weftPath,
+			slug:      nil,
+			ownership: ownedRegisteredLinkedWorktree(weftRoot),
+			dirtiness: dirtyScopeAll(reader.repo(weftPath)),
+			force:     force,
+		}
+		firstErr = finishGitWorktreeRemoval(rec, weftRoot, l.HubPath, weftPath, removeGitWorktree(rec, req, weftRoot), leftover)
 	}
 
 	if alsoDeleteBranch {

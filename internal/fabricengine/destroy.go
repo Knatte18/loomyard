@@ -1156,19 +1156,10 @@ func removePath(rec *Mutations, req pathRequest) error {
 	return nil
 }
 
-// leftoverRemoveAttempts bounds the removal of a leftover worktree directory: the first try and two retries.
-const leftoverRemoveAttempts = 3
-
-// leftoverSeam holds the injectable steps of a leftover worktree removal; a nil step means production.
-type leftoverSeam struct {
-	remove func(container, target string) (removed, wasDir bool, err error)
-	sleep  func(delay time.Duration)
-	// refill runs on target after a clean `git worktree remove`.
-	refill func(target string)
-}
-
 // removeWorktreeLeftover removes a worktree directory still on disk after `git worktree remove` deregistered it.
-// No check runs: the caller's git run passed the gate's checks on this same target.
+// No check runs: the caller holds the proof that the directory is the removed worktree's own.
+// A directory without owner write bars the removal of its entries,
+// so a removal refused for permission makes every directory under target owner-writable and is tried again at once.
 // A late writer can make a removal fail, so a failed removal is retried after one second, then two;
 // any other failure is returned at once.
 // A removal appends KindPathRemoved for target to rec.
@@ -1185,12 +1176,18 @@ func removeWorktreeLeftover(rec *Mutations, container, target string, seam lefto
 	}
 
 	var err error
+	madeWritable := false
 	for attempt := 0; attempt < leftoverRemoveAttempts; attempt++ {
 		if attempt > 0 {
 			sleep(time.Duration(attempt) * time.Second)
 		}
 		var removed, wasDir bool
 		removed, wasDir, err = remove(container, target)
+		if err != nil && !madeWritable && errors.Is(err, fs.ErrPermission) {
+			madeWritable = true
+			makeTreeOwnerWritable(container, target)
+			removed, wasDir, err = remove(container, target)
+		}
 		if err == nil {
 			if removed {
 				detail := "single"

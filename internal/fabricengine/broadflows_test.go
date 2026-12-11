@@ -8,7 +8,9 @@ package fabricengine_test
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +19,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -169,6 +173,8 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // A pair a checkout left on a colleague's branch loses the slug's own branches on both sides.
 // The colleague's branch stays on origin.
 // That holds too for a colleague's branch ending in "/" and the slug, with the slug's own branches only on origin.
+// A records worktree holding a directory without owner write is removed whole.
+// So is a records directory that git deregistered and failed to delete, with no git run inside it.
 func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -341,6 +347,48 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 			t.Errorf("local archive tag %s = %q; want the records tip %s kept", tag, got, recordsTip)
 		}
 	})
+
+	readOnlyTrees := []struct {
+		name string
+		// deregisterFirst runs a `git worktree remove` of the records worktree with its root read-only first.
+		// git drops the registration and then fails on the directory, which stays with its .git file.
+		deregisterFirst bool
+	}{
+		{"RemovesARecordsWorktreeHoldingAReadOnlyTree", false},
+		{"FinishesARecordsDirectoryGitDeregisteredAndLeft", true},
+	}
+	for _, tt := range readOnlyTrees {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				t.Skip("directory mode bits bind neither Windows nor root")
+			}
+			const slug = "remove-read-only"
+			h := newBroadHub(t)
+			l := h.Location
+			addBroadPair(t, h, slug)
+			weft := h.PairRecordsSibling(slug)
+			commitFile(t, weft, "scratch/cache/entry.txt", "a cached file\n")
+			permkit.Chmod(t, filepath.Join(weft, "scratch", "cache"), 0o555)
+			if tt.deregisterFirst {
+				permkit.Chmod(t, weft, 0o555)
+				deregister := exec.Command("git", "worktree", "remove", weft)
+				deregister.Dir = mustRecordsRepoRoot(t, l)
+				deregister.Env = append(os.Environ(), gitkit.FixtureGitEnv+"=1")
+				if output, err := deregister.CombinedOutput(); err == nil {
+					t.Fatalf("git worktree remove %s succeeded over a read-only root; want it to fail on the directory: %s", weft, output)
+				}
+				requireStands(t, weft, true)
+			}
+
+			if _, err := h.Topology.Remove(l, slug, false, false, ""); err != nil {
+				t.Fatalf("Remove(%s) error = %v", slug, err)
+			}
+
+			requireStands(t, h.PairCodeWorktree(slug), false)
+			requireStands(t, weft, false)
+		})
+	}
 
 	t.Run("DiscardsAnUnlandedTaskBranchUnderAnArchiveTag", func(t *testing.T) {
 		t.Parallel()

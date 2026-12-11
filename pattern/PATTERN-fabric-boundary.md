@@ -101,6 +101,10 @@ The entry binds lym's own code only.
   There are three exceptions.
   `removeWorktreeLeftover` keeps containment through `os.Root`,
   and it takes ownership and dirtiness from the gated `git worktree remove` its caller just ran on the same target.
+  A records worktree directory left on disk by an earlier removal's git run reaches it with no git run in the same call:
+  the records repository no longer lists the path, and a directory holding a `.git` directory is refused.
+  On a permission failure it makes every directory under the target owner-writable through the same `os.Root`;
+  it then tries once more.
   `Topology.RemoveStrayTaskPath` reaches the same delete with no git run before it:
   its caller proves ownership;
   the proof is a run that created the pair at that path or an operator who asked to remove the slug's pair;

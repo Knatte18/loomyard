@@ -64,6 +64,8 @@ var ErrStrayPathKept = errors.New("a directory that is no worktree stays at the 
 // A pair whose task worktree is already gone is finished rather than refused.
 // The steps are then reported in Steps and Finished is set;
 // with nothing of the pair left it returns an error wrapping ErrPairNotFound.
+// A records worktree directory that an earlier removal left on disk after git dropped its registration is finished too:
+// it is deleted with no dirtiness read and no records commit.
 // A path at the task worktree's location that is not a registered linked worktree is reported in StrayPath.
 // It is never deleted.
 // A late writer may refill that path after the removal,
@@ -325,6 +327,7 @@ func (r *removeRun) readMerge(reader *snapshotReader) error {
 
 // readDirtiness reads the task worktree's dirtiness and the sibling's dirt outside the record pathspec.
 // A dirty task worktree refuses by itself, so the sibling is then not read.
+// A sibling directory git no longer registers has no dirt git can read, so it is not read either.
 func (r *removeRun) readDirtiness(reader *snapshotReader) error {
 	l, slug := r.location, r.facts.Slug
 	r.facts.DirtinessRead = true
@@ -337,6 +340,9 @@ func (r *removeRun) readDirtiness(reader *snapshotReader) error {
 			r.facts.TaskDirty = true
 			return nil
 		}
+	}
+	if weftDirDeregistered(l, slug) {
+		return nil
 	}
 
 	names, err := PathspecNames(ConfigDirs(l))
@@ -626,9 +632,10 @@ func commitPendingRecords(rec *Mutations, reader *snapshotReader, l *lymcwd.Loca
 
 // presentRecordPaths returns the pair's anchor and the record pathspec entries present in its sibling worktree.
 // git add refuses a pathspec that matches nothing, and a configured optional directory may not exist in a pair.
+// A sibling directory git no longer registers is no checkout to commit in, so it has none.
 func presentRecordPaths(l *lymcwd.Location, slug string) (anchorRel string, present []string, err error) {
 	weftTarget := RecordsWorktreePath(l, slug)
-	if _, statErr := os.Stat(weftTarget); os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(weftTarget); os.IsNotExist(statErr) || weftDirDeregistered(l, slug) {
 		return "", nil, nil
 	}
 	pairLoc, err := lymcwd.NamedWorktree(l.HubPath, slug)
