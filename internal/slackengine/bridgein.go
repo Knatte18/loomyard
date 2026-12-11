@@ -400,7 +400,7 @@ func (r *bridgeReader) notice(ctx context.Context, channelID, kind, line string)
 	if !marked {
 		return
 	}
-	err = r.slack.PostAs(ctx, channelID, slackEscape.Replace(relayNoticePrefix+" "+line), relayProgramSender(r.geom))
+	err = r.slack.PostAs(ctx, channelID, slackEscape.Replace(RelayNoticePrefix+" "+line), relayProgramSender(r.geom))
 	if err == nil {
 		return
 	}
@@ -856,7 +856,7 @@ func (r *bridgeReader) reportUnapprovedBot(ctx context.Context, info ChannelInfo
 		"the channel %s (%s) was made by the app %s, which no approved machine owns, and it carries mail from the machine %s; "+
 			"way forward: if that app is the machine %s, type lym approve %s, or lym approve %s %s to pin exactly this app, in the orch channel of this hub",
 		info.Name, info.ID, appID, machine, machine, machine, machine, appID)
-	text := relayNoticePrefix + " " + line
+	text := RelayNoticePrefix + " " + line
 
 	prime, err := orchName(r.geom.Shortname, "")
 	if err != nil {

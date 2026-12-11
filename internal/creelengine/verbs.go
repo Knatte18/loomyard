@@ -109,20 +109,6 @@ type PostOptions struct {
 	Tags PostTags
 }
 
-// PostTags are what a notice is about, set only through the Go client; a post to another hub or machine drops them.
-type PostTags struct {
-	// Topic names what the notice reports on.
-	// A post with a topic returns undelivered its sender's unread, unreserved mail to the same receiver under the same topic,
-	// so the receiver reads only the newest notice of each topic.
-	Topic string
-	// Run is the slug of the run the message concerns, which DropRun drops the unread mail of once the run is gone.
-	Run string
-	// Fallback is the strand a post to a program would have reached had it not been rerouted to that program.
-	// A post keeps it only when it names a strand and the receiver is a program.
-	// It grants the poster nothing, since it names a strand the poster could have mailed directly.
-	Fallback string
-}
-
 // PostResult is what a post did and what it learned of its receiver.
 type PostResult struct {
 	// ID is the new message's id.
@@ -253,7 +239,7 @@ func (s *Store) storePost(sender Sender, receiver, body string, wait, expect boo
 		}
 		rec := record{
 			To: receiver, Kind: kindMail, Body: body, ExpectReply: expect,
-			Topic: tags.Topic, Run: tags.Run, Fallback: storedFallback(receiver, tags.Fallback),
+			Topic: tags.Topic, Run: tags.Run, Fallback: storedFallback(receiver, tags.Fallback), TurnReply: tags.TurnReply,
 		}
 		id, err := s.appendPostedLocked(sender, rec)
 		if err != nil {

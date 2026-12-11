@@ -201,7 +201,7 @@ func (k *channelKeeper) mailBridgeNotice(orch, key, line string) {
 	if !marked {
 		return
 	}
-	if _, err := k.mailbox.Post(orch, relayNoticePrefix+" "+line); err != nil {
+	if _, err := k.mailbox.Post(orch, RelayNoticePrefix+" "+line); err != nil {
 		logger.Warn("slackengine: the relay notice for a bridge channel was not posted", "receiver", orch, "error", err)
 		if clearErr := clearBridgeNotice(k.geom.BridgeNoticesPath, key); clearErr != nil {
 			logger.Warn("slackengine: the bridge notice could not be unmarked", "key", key, "error", clearErr)

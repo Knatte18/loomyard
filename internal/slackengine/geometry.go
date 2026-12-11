@@ -13,7 +13,7 @@ import (
 // The socket lock and the presence live in the per-user config directory.
 // Every hub of the machine shares them.
 // The rest live in the hub's Slack directory.
-// A hub that runs in a closed area keeps only the forwarding file there,
+// A hub that runs in a closed area keeps only the forwarding file and the turn-end files there,
 // and its other files in directories of its area state directory.
 const (
 	// TokenFileName is the machine's credential file: the bot token, the app-level token and the app id.
@@ -32,6 +32,8 @@ const (
 	SetupFileName = "setup.json"
 	// OutboxFileName is the record of the mail the relay has read and not yet finished posting.
 	OutboxFileName = "outbox.json"
+	// TurnEndsDirName is the directory beside the forwarding file that holds the time of each orch strand's last turn end.
+	TurnEndsDirName = "turn-ends"
 	// RelayStateFileName is the relay's state record.
 	RelayStateFileName = "relay.json"
 	// RelayLockFileName is the lock the live relay holds.

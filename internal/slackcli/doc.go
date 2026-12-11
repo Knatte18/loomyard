@@ -17,10 +17,15 @@
 // On a prompt the operator typed while away it sets the presence to terminal,
 // and it tells that line from what lym puts in the pane itself.
 // On the end of a main-thread turn while away it posts the turn's final reply to `<shortname>:SLACK` as the orch.
+// The post carries creel's reply mark, which the relay reads.
 // It does so only when the orch's slack button is on.
-// While the orch's autonomy is halts or full, it posts only a reply that opens with `[operator]`.
+// Each turn end records its time in a file per orch strand beside the hub's forwarding file.
+// While the orch's autonomy is halts or full, it posts a reply only when an operator answer is pending.
+// An answer is pending when creel's log holds a read by the orch strand of operator mail from `<shortname>:SLACK`.
+// Such mail opens with no `[slack relay]`, and the read counts when it came since the turn end recorded before.
+// A hook with no turn end recorded reads the current time as the last one, so its first turn end posts nothing.
 // The autonomy is read at each turn's end.
-// The pane shows every reply, and the orch's own creel posts to `<shortname>:SLACK` are not filtered.
+// The pane shows every reply; the relay, not the hook, bounds the orch's own creel posts to `<shortname>:SLACK`.
 // `bar` prints the Slack state for reed's status bar:
 // the button of the orch whose worktree `--dir` names, and the presence.
 // It prints no button word for a worktree whose orch has none, so the bar draws no slack button there.

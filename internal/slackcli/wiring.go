@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -515,8 +516,10 @@ func runRelay(ctx context.Context, hubPath, primeName string, areaSupervised boo
 			},
 			Project: func(slug string) (string, string, error) { return orchProject(hubPath, slug, geom.AreaHub) },
 
-			MachineNames:  machinename.Names,
-			MentionWindow: func() (time.Duration, error) { return mentionWindow(prime, geom.AreaHub) },
+			MachineNames:   machinename.Names,
+			MentionWindow:  func() (time.Duration, error) { return mentionWindow(prime, geom.AreaHub) },
+			OrchAutonomous: func(orch string) (bool, error) { return orchAutonomous(prime, orch) },
+			OpenKnockOffs:  func() ([]slackengine.OpenKnockOff, error) { return openKnockOffs(prime, geom.AreaHub) },
 		},
 		LiveHubs:       liveHubGeometries,
 		Clock:          slackengine.SystemClock{},
@@ -548,6 +551,67 @@ func mentionWindow(prime *lymcwd.Location, areaHub bool) (time.Duration, error) 
 	}
 	config, err := slackengine.LoadConfig(dirs)
 	return time.Duration(config.RemindAfterMin) * time.Minute, err
+}
+
+// orchAutonomous reports whether the slack-operator-only row narrows the Slack posts of the orch named orch.
+// It reads the prime's autonomy for the hub's own orch, and the beam's own for a beam's orch.
+func orchAutonomous(prime *lymcwd.Location, orch string) (bool, error) {
+	name, err := agentname.Parse(orch)
+	if err != nil {
+		return false, err
+	}
+	worktree := prime.WorktreeName
+	if name.Slug != "" {
+		worktree = name.Slug
+	}
+	return stopclass.Decide(stopclass.ActionSlackOperatorOnly, hubgeom.Autonomy(prime, worktree), true) == stopclass.VerdictLym, nil
+}
+
+// openKnockOffs lists the knock-offs the dobbies of the hub whose prime is prime hold open, the prime's and each beam's.
+// With areaHub set every file it reads under the hub is opened with no symbolic link followed.
+func openKnockOffs(prime *lymcwd.Location, areaHub bool) ([]slackengine.OpenKnockOff, error) {
+	beams, err := beamSlugs(prime, areaHub)
+	if err != nil {
+		return nil, err
+	}
+	worktrees := []*lymcwd.Location{prime}
+	for _, slug := range beams {
+		worktree, err := namedWorktree(prime.HubPath, slug, areaHub)
+		if err != nil {
+			return nil, fmt.Errorf("slack: locate the beam %s: %w", slug, err)
+		}
+		worktrees = append(worktrees, worktree)
+	}
+	var open []slackengine.OpenKnockOff
+	for _, worktree := range worktrees {
+		current, err := dobbyState(filepath.Join(hubgeom.DobbyBeamDir(worktree), dobbyengine.StateFileName), prime.HubPath, areaHub)
+		if err != nil {
+			return nil, err
+		}
+		open = append(open, dobbyengine.OpenKnockOffs(current)...)
+	}
+	return open, nil
+}
+
+// dobbyState reads the dobby state record at path, and reads an absent record as empty.
+// With areaHub set the record is read with no symbolic link followed under the hub at hubPath.
+func dobbyState(path, hubPath string, areaHub bool) (dobbyengine.State, error) {
+	if !areaHub {
+		current, _, err := dobbyengine.ReadState(path)
+		return current, err
+	}
+	data, err := readBeneath(hubPath)(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return dobbyengine.State{}, nil
+	}
+	if err != nil {
+		return dobbyengine.State{}, fmt.Errorf("slack: read the dobby state record %s: %w", path, err)
+	}
+	var current dobbyengine.State
+	if err := json.Unmarshal(data, &current); err != nil {
+		return dobbyengine.State{}, fmt.Errorf("slack: decode the dobby state record %s: %w", path, err)
+	}
+	return current, nil
 }
 
 // receiverPaused reports whether a pause covers the orch named receiver:

@@ -68,6 +68,23 @@ const CodeTentedSlackBudgetRepeat = "tented-slack-budget-repeat"
 // maxRequestBytes bounds one request line: a 64 KiB body whose every byte is escaped fits.
 const maxRequestBytes = 1 << 20
 
+// PostTags are what a notice is about, set only through the Go client; a post to another hub or machine drops them.
+type PostTags struct {
+	// Topic names what the notice reports on.
+	// A post with a topic returns undelivered its sender's unread, unreserved mail to the same receiver under the same topic,
+	// so the receiver reads only the newest notice of each topic.
+	Topic string
+	// Run is the slug of the run the message concerns, which DropRun drops the unread mail of once the run is gone.
+	Run string
+	// Fallback is the strand a post to a program would have reached had it not been rerouted to that program.
+	// A post keeps it only when it names a strand and the receiver is a program.
+	// It grants the poster nothing, since it names a strand the poster could have mailed directly.
+	Fallback string
+	// TurnReply marks an orch turn's final text that the Slack turn-end hook posts as its reply to the operator.
+	// The Slack relay posts an orch strand's message at halts and full only when it carries the mark or opens a knock-off.
+	TurnReply bool
+}
+
 // Request is the one line a client sends on a connection.
 // Which fields a verb reads is part of the verb: the daemon ignores the rest.
 type Request struct {
@@ -98,6 +115,8 @@ type Request struct {
 	Topic    string `json:"topic,omitempty"`
 	Run      string `json:"run,omitempty"`
 	Fallback string `json:"fallback,omitempty"`
+	// TurnReply is the post tag that marks the Slack turn-end hook's reply, which only the Go client sets.
+	TurnReply bool `json:"turn_reply,omitempty"`
 	// TTLSeconds is the TTL of an inject, 0 for the default.
 	TTLSeconds int64 `json:"ttl_s,omitempty"`
 	// ForSeconds is how long a hold lasts.

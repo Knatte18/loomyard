@@ -333,7 +333,7 @@ func missingTokenExit(ctx context.Context, geom Geometry, deps RelayDeps, refusa
 	credentials, credentialsErr := ReadCredentials(geom.TokenPath)
 	if credentialsErr == nil && credentials.BotToken != "" {
 		if channel, found := missingTokenChannel(geom); found {
-			err := deps.Slack.PostAs(ctx, channel, slackEscape.Replace(relayNoticePrefix+" "+line), Sender{})
+			err := deps.Slack.PostAs(ctx, channel, slackEscape.Replace(RelayNoticePrefix+" "+line), Sender{})
 			if err != nil {
 				logger.Debug("slackengine: could not post the refusal to the hub's channel", "channel", channel, "error", err)
 			}
@@ -344,7 +344,7 @@ func missingTokenExit(ctx context.Context, geom Geometry, deps RelayDeps, refusa
 		logger.Warn("slackengine: could not name the orch to notify of the refusal", "error", err)
 		return refusal
 	}
-	if _, err := deps.Mailbox.Post(receiver, relayNoticePrefix+" "+line); err != nil {
+	if _, err := deps.Mailbox.Post(receiver, RelayNoticePrefix+" "+line); err != nil {
 		logger.Warn("slackengine: the relay notice for the refusal was not posted", "receiver", receiver, "error", err)
 	}
 	return refusal

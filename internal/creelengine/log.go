@@ -65,6 +65,16 @@ func (entry LogEntry) TypesInject() bool {
 	return false
 }
 
+// RecordsPost reports whether the entry records a message being posted from its From to its To.
+func (entry LogEntry) RecordsPost() bool {
+	return entry.Event == eventPosted
+}
+
+// RecordsRead reports whether the entry records its message being read by the holder the entry's To names.
+func (entry LogEntry) RecordsRead() bool {
+	return entry.Event == eventRead
+}
+
 // LogFilter narrows the log; a zero field filters nothing.
 type LogFilter struct {
 	ID    int64

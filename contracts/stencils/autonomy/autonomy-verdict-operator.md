@@ -6,6 +6,7 @@
 # Relay this item to the operator
 
 This item waits for the operator's word.{{if .slug}} It concerns run `{{.slug}}`.{{end}}
+It waits with no time-out and holds only itself: every other run, entry and item goes on.
 Relay it to the operator with what you know of it, and take none of its steps yourself.
 Where the rules below say to hold a run, hold it and leave the rest to the operator.
 

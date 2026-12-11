@@ -561,7 +561,7 @@ func (h *socketHolder) notice(ctx context.Context, key, line string) {
 		return
 	}
 	h.postToPrimeChannel(ctx, receiver, line)
-	if _, err := h.mailbox.Post(receiver, relayNoticePrefix+" "+line); err != nil {
+	if _, err := h.mailbox.Post(receiver, RelayNoticePrefix+" "+line); err != nil {
 		logger.Warn("slackengine: the relay notice was not posted", "receiver", receiver, "error", err)
 		h.endNotice(key)
 	}
@@ -579,7 +579,7 @@ func (h *socketHolder) postToPrimeChannel(ctx context.Context, primeOrch, line s
 	if !held || entry.Archived {
 		return
 	}
-	if err := h.slack.PostAs(ctx, entry.ID, slackEscape.Replace(relayNoticePrefix+" "+line), Sender{}); err != nil {
+	if err := h.slack.PostAs(ctx, entry.ID, slackEscape.Replace(RelayNoticePrefix+" "+line), Sender{}); err != nil {
 		logger.Debug("slackengine: could not post a relay notice to the prime channel", "error", err)
 	}
 }

@@ -99,7 +99,7 @@ const (
 	ActionDriftJudge Action = "drift-judge"
 	// ActionBeamDrained is posting `[beam drained]` to the orch once a beam's work is done.
 	ActionBeamDrained Action = "beam-drained"
-	// ActionSlackOperatorOnly is posting to Slack only the orch's replies that open with `[operator]`.
+	// ActionSlackOperatorOnly is posting to Slack only knock-offs, their reminders and the orch's replies to the operator.
 	ActionSlackOperatorOnly Action = "slack-operator-only"
 	// ActionOrchWake is how a run event of a batchable class reaches the orch:
 	// a wake at once, or a line of the batched report its setting key lists the class for.
@@ -374,7 +374,7 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
 	},
 	ActionSlackOperatorOnly: {
-		text: "post to Slack only the orch's replies that open with `[operator]`",
+		text: "post to Slack only knock-offs, their reminders and the orch's replies to the operator's own Slack messages",
 		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
 	},
 	ActionOrchWake: {

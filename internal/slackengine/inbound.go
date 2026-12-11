@@ -1,5 +1,6 @@
 // inbound.go reads the hub's Slack channels on a hint, a resync or the relay's start.
 // It forwards the operator's messages to the orch of the channel they were written in, and answers the presence commands.
+// A thread reply under a knock-off or a dobby reminder line reaches the orch with that line quoted first.
 
 package slackengine
 
@@ -23,9 +24,11 @@ import (
 // SlackProgram is the creel program name the relay signs as, formed with the hub's shortname as `<shortname>:SLACK`.
 const SlackProgram = creelengine.BridgeProgram
 
+// RelayNoticePrefix opens the body of every mail the relay posts about itself, which carries no operator authority.
+// The operator's forwarded text, the one other mail the relay posts, never opens with it.
+const RelayNoticePrefix = "[slack relay]"
+
 const (
-	// relayNoticePrefix opens the body of a notice about the relay itself, which carries no operator authority.
-	relayNoticePrefix = "[slack relay]"
 	// creelBodyLimit is the largest body creel posts, in bytes.
 	creelBodyLimit = 4096
 	// retryWindow is how long a message that cannot be handled is retried;
@@ -138,6 +141,14 @@ type Hub struct {
 	// MentionWindow reads `slack.remind_after_min`, within which a repeat of one knock-off mentions the operator no more.
 	// A nil MentionWindow reads no window, so every knock-off post mentions the operator.
 	MentionWindow func() (time.Duration, error)
+	// OrchAutonomous reports whether the autonomy of the orch named orch is halts or full.
+	// There the relay posts from an orch strand only a knock-off and the turn-end hook's marked reply.
+	// A nil OrchAutonomous reads every orch's autonomy as off.
+	OrchAutonomous func(orch string) (bool, error)
+	// OpenKnockOffs lists the knock-offs the hub's dobbies hold open until their end events.
+	// The relay reads the thread of each, and of its reminder lines, past threadRetention while it stays open.
+	// A nil OpenKnockOffs lists none.
+	OpenKnockOffs func() ([]OpenKnockOff, error)
 }
 
 // owedRead is a read of one orch's channel, or of one thread in it, that is still to be made.
@@ -554,7 +565,7 @@ func (in *inbound) readWithJoin(ctx context.Context, orch string, scan bool, rea
 
 // readChannel handles the orch's top-level messages after the channel's cursor, oldest first.
 // It moves the cursor past each.
-// With scan it then reads the replies of the threads the last 24 hours' messages started.
+// With scan it then reads the replies of the threads the last 24 hours' messages and the open knock-offs started.
 // It reports whether anything was forwarded or answered.
 // An error leaves the cursor before the message it concerns, so the read can be made again.
 func (in *inbound) readChannel(ctx context.Context, setup Setup, orch string, scan bool) (bool, error) {
@@ -571,7 +582,7 @@ func (in *inbound) readChannel(ctx context.Context, setup Setup, orch string, sc
 	delete(in.refusedOrchs, orch)
 	activity := false
 	for _, message := range messages {
-		handled, err := in.handle(ctx, setup, orch, entry.ID, message)
+		handled, err := in.handle(ctx, setup, orch, entry.ID, message, "")
 		activity = activity || handled
 		if err != nil {
 			return activity, err
@@ -587,9 +598,16 @@ func (in *inbound) readChannel(ctx context.Context, setup Setup, orch string, sc
 	return activity || scanned, err
 }
 
-// scanThreads reads the replies of each thread started within the last 24 hours that has a reply past its cursor.
+// scanThreads reads the replies of each thread that has a reply past its cursor.
+// It reads the threads started within the last 24 hours,
+// and an older thread whose parent is the header or a reminder line of a knock-off the dobbies hold open.
 func (in *inbound) scanThreads(ctx context.Context, setup Setup, orch, channelID string) (bool, error) {
-	oldest := slackTimestamp(in.clock.Now().Add(-threadRetention))
+	retention := slackTimestamp(in.clock.Now().Add(-threadRetention))
+	standing := in.openKnockOffs()
+	oldest := retention
+	if earliest, found := earliestPosted(standing); found && compareTS(earliest, oldest) < 0 {
+		oldest = earliest
+	}
 	messages, err := in.readWithJoin(ctx, orch, true, func() ([]Message, error) {
 		return in.slack.History(ctx, channelID, oldest)
 	})
@@ -605,6 +623,9 @@ func (in *inbound) scanThreads(ctx context.Context, setup Setup, orch, channelID
 		if message.LatestReply == "" || compareTS(message.LatestReply, entry.ThreadStart(message.TS)) <= 0 {
 			continue
 		}
+		if compareTS(message.TS, retention) <= 0 && !namesOpenKnockOff(message.Text, standing) {
+			continue
+		}
 		handled, err := in.readThread(ctx, setup, orch, message.TS)
 		activity = activity || handled
 		if err != nil {
@@ -614,8 +635,24 @@ func (in *inbound) scanThreads(ctx context.Context, setup Setup, orch, channelID
 	return activity, nil
 }
 
+// openKnockOffs lists the knock-offs the dobbies hold open.
+// A nil seam lists none, and so does a failed read, logged once per episode.
+func (in *inbound) openKnockOffs() []OpenKnockOff {
+	if in.hub.OpenKnockOffs == nil {
+		return nil
+	}
+	open, err := in.hub.OpenKnockOffs()
+	if err != nil {
+		in.episodes.Fail("open-knock-offs", "slackengine: the open knock-offs are unreadable; only the last day's threads are read", "error", err)
+		return nil
+	}
+	in.episodes.Recover("open-knock-offs", "slackengine: the open knock-offs read again")
+	return open
+}
+
 // readThread handles the replies of the thread after its cursor, oldest first, and moves the thread's cursor past each.
-// It skips the thread's own first message and every `thread_broadcast`, which the channel's read forwards.
+// It forwards neither the thread's own first message nor a `thread_broadcast`, which the channel's read forwards.
+// A parent that opens with a knock-off header or is a dobby reminder line is quoted before each reply forwarded.
 // It reports whether anything was forwarded or answered.
 func (in *inbound) readThread(ctx context.Context, setup Setup, orch, thread string) (bool, error) {
 	entry, open, err := in.pruneEntry(orch)
@@ -628,12 +665,14 @@ func (in *inbound) readThread(ctx context.Context, setup Setup, orch, thread str
 	}
 	delete(in.refusedOrchs, orch)
 	activity := false
+	parent := ""
 	for _, reply := range replies {
 		if reply.TS == thread {
+			parent = threadParentLine(reply.Text)
 			continue
 		}
 		if reply.Subtype != threadBroadcastSubtype {
-			handled, err := in.handle(ctx, setup, orch, entry.ID, reply)
+			handled, err := in.handle(ctx, setup, orch, entry.ID, reply, parent)
 			activity = activity || handled
 			if err != nil {
 				return activity, err
@@ -660,7 +699,7 @@ func (in *inbound) readFailed(orch string, err error) error {
 		return errors.Join(err, nameErr)
 	}
 	body := fmt.Sprintf("%s Slack refused the relay's read of the channel of %s with %s; way forward: run `lym slack login` from the operator's terminal for a refused token, and check the app against the manifest in docs/slack-app.md",
-		relayNoticePrefix, orch, refusal.Code)
+		RelayNoticePrefix, orch, refusal.Code)
 	if _, postErr := in.mailbox.Post(receiver, body); postErr != nil {
 		logger.Warn("slackengine: the relay notice for a Slack refusal was not posted", "receiver", receiver, "error", postErr)
 		return err
@@ -675,9 +714,9 @@ func (in *inbound) readFailed(orch string, err error) error {
 // A relay command, `lym away`, `lym back`, `lym status`, `lym approve` or `lym revoke`, is answered and not forwarded;
 // any other text is forwarded as written.
 // While the orch's slack button is off, such a message is answered in the channel and not forwarded.
-// A message it forwards first sets the presence to slack.
+// A message it forwards first sets the presence to slack, and carries parent quoted first when parent is not empty.
 // An error means the message is not handled yet and the cursor stays before it.
-func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string, message Message) (bool, error) {
+func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string, message Message, parent string) (bool, error) {
 	forwardedSubtype := message.Subtype == "" || message.Subtype == fileShareSubtype || message.Subtype == threadBroadcastSubtype
 	if !forwardedSubtype || message.BotID != "" || message.User != setup.OperatorID {
 		logger.Debug("slackengine: skipped a message that is not the operator's text", "ts", message.TS)
@@ -707,7 +746,7 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 		return true, nil
 	}
 	in.awayOnOperatorMessage()
-	return in.forward(ctx, orch, channel, message, text)
+	return in.forward(ctx, orch, channel, message, text, parent)
 }
 
 // awayOnOperatorMessage sets the presence to slack before an operator's message is forwarded:
@@ -759,16 +798,20 @@ func (in *inbound) status(ctx context.Context, channel string, message Message) 
 
 // forward posts a message of the operator to orch, the orch of the channel it was written in.
 // The text goes as it stands, an `@<slug>` prefix included, followed by a line per attached file.
+// A thread reply under a knock-off or reminder line opens with that line, parent, after threadParentPrefix.
 // The body carries no marker of its own: the sender `<shortname>:SLACK` already names Slack as its source.
 // It reports whether the message is done with.
 // A message with no text and no files is done with and not posted.
 // So is a message over the body limit.
 // So is a message given up on after retryWindow.
-func (in *inbound) forward(ctx context.Context, orch, channel string, message Message, text string) (bool, error) {
+func (in *inbound) forward(ctx context.Context, orch, channel string, message Message, text, parent string) (bool, error) {
 	body := strings.TrimPrefix(text+fileLines(message.Files), "\n")
 	if strings.TrimSpace(body) == "" {
 		logger.Debug("slackengine: skipped a message with no text and no files", "ts", message.TS)
 		return true, nil
+	}
+	if parent != "" {
+		body = threadParentPrefix + parent + "\n" + body
 	}
 	if len(body) > creelBodyLimit {
 		in.answer(ctx, channel, fmt.Sprintf("that message is %d bytes, over the %d the hub's mail takes; send a shorter one", len(body), creelBodyLimit))

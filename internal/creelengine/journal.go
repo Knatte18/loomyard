@@ -161,6 +161,8 @@ type record struct {
 	Topic    string `json:"topic,omitempty"`
 	Run      string `json:"run,omitempty"`
 	Fallback string `json:"fallback,omitempty"`
+	// TurnReply is the reply mark of a posted record, and of a carried snapshot of its message.
+	TurnReply bool `json:"turn_reply,omitempty"`
 	// MarkedAt is the time of a carried snapshot's last mark.
 	MarkedAt time.Time `json:"marked_at,omitzero"`
 	// ReceivingMachine is the machine a machine-outbound message goes to.

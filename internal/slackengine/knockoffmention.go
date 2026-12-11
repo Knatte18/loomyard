@@ -6,7 +6,6 @@
 package slackengine
 
 import (
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -33,31 +32,15 @@ const (
 // The slug follows it, then the stop's key when the stop has one, then a colon.
 const KnockOffPrefix = OperatorPostPrefix + KnockOffPhrase + " "
 
-// legacyKnockOffPrefix is the earlier opening of a knock-off post.
-// A sender on an earlier build or role text still opens a knock-off with it.
-const legacyKnockOffPrefix = OperatorPostPrefix + creelengine.LegacyKnockOffPhrase + " "
-
-// knockOffHeader returns the slug and the key a body's first line names after KnockOffPrefix or the earlier prefix.
+// knockOffHeader returns the slug and the key a knock-off body's header names, under its current or earlier phrase.
 // The key is empty for a keyless post.
-// ok is false for a body whose first line does not open with either prefix and a slug.
+// ok is false for a body that opens with no knock-off header.
 func knockOffHeader(body string) (slug, key string, ok bool) {
-	firstLine, _, _ := strings.Cut(body, "\n")
-	rest, found := strings.CutPrefix(firstLine, KnockOffPrefix)
-	if !found {
-		rest, found = strings.CutPrefix(firstLine, legacyKnockOffPrefix)
-	}
-	if !found {
+	header, parsed := creelengine.ParseKnockOffHeader(body)
+	if !parsed || !header.IsKnockOff() {
 		return "", "", false
 	}
-	header, _, _ := strings.Cut(rest, ":")
-	fields := strings.Fields(header)
-	switch len(fields) {
-	case 0:
-		return "", "", false
-	case 1:
-		return fields[0], "", true
-	}
-	return fields[0], fields[1], true
+	return header.Slug, header.Key, true
 }
 
 // operatorMentions remembers, in memory, when each knock-off last mentioned the operator, by slug and key.

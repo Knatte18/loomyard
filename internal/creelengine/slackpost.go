@@ -6,6 +6,7 @@ package creelengine
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -32,10 +33,17 @@ const (
 	LegacyKnockOffPhrase = "severe halt"
 )
 
-// slackKindPhrases are the kind phrases that follow OperatorMarker, each one or more words, before the entry's slug.
-var slackKindPhrases = [][]string{
-	strings.Fields(KnockOffPhrase), strings.Fields(HeldPhrase), strings.Fields(MergeReadyPhrase), strings.Fields(SplitReadyPhrase), strings.Fields(LegacyKnockOffPhrase),
-}
+// slackKindPhraseNames are the kind phrases that follow OperatorMarker before the entry's slug.
+var slackKindPhraseNames = []string{KnockOffPhrase, HeldPhrase, MergeReadyPhrase, SplitReadyPhrase, LegacyKnockOffPhrase}
+
+// slackKindPhrases are slackKindPhraseNames split into words, in the same order.
+var slackKindPhrases = func() [][]string {
+	phrases := make([][]string, 0, len(slackKindPhraseNames))
+	for _, name := range slackKindPhraseNames {
+		phrases = append(phrases, strings.Fields(name))
+	}
+	return phrases
+}()
 
 // slackRelayCheck asks the bridge about a post from sender to receiver when receiver is this hub's Slack relay program.
 // It answers whether the relay runs, or the bridge's refusal of a sender whose mail the relay would drop unposted.
@@ -104,19 +112,67 @@ func (s *Store) recordSlackPost(sender Sender, receiver, body string) {
 	})
 }
 
-// openingSlug reads the board entry's slug from a body that opens `[operator] <kind phrase> <slug>`.
-// A colon that ends the slug's word is not part of the slug.
-// It returns "" when the body opens otherwise or the kind phrase is not followed by a slug.
+// openingSlug reads the board entry's slug from a body that opens with a knock-off header, "" for any other body.
 func openingSlug(body string) string {
-	words := strings.Fields(body)
+	header, _ := ParseKnockOffHeader(body)
+	return header.Slug
+}
+
+var (
+	// slackMention matches the Slack mention of a user that opens a post the relay made, with the space after it.
+	slackMention = regexp.MustCompile(`^<@[A-Z0-9]+>\s*`)
+	// slackTextUnescape reverses the three escapes Slack applies to a post's text.
+	slackTextUnescape = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&")
+)
+
+// KnockOffHeader is what the header line of a post meant for the operator names:
+// `[operator] <kind phrase> <slug>`, and for a knock-off the key of the halt it concerns.
+type KnockOffHeader struct {
+	// Kind is the kind phrase, LegacyKnockOffPhrase included.
+	Kind string
+	// Slug is the board entry's slug.
+	Slug string
+	// Key is the halt's key of a knock-off, empty for a keyless knock-off and for every other kind.
+	Key string
+}
+
+// IsKnockOff reports whether the header names a knock-off, under its current or its earlier phrase.
+func (h KnockOffHeader) IsKnockOff() bool {
+	return h.Kind == KnockOffPhrase || h.Kind == LegacyKnockOffPhrase
+}
+
+// SlackPostFirstLine returns the first line of text, a creel body or a post's text as Slack holds it.
+// A leading Slack user mention is dropped, Slack's escapes are undone and the line's surrounding spaces are trimmed.
+func SlackPostFirstLine(text string) string {
+	firstLine, _, _ := strings.Cut(slackMention.ReplaceAllString(text, ""), "\n")
+	return strings.TrimSpace(slackTextUnescape.Replace(firstLine))
+}
+
+// ParseKnockOffHeader reads the knock-off header from the first line of text.
+// text is a creel body, or a post's text as Slack holds it:
+// a leading Slack user mention is dropped and Slack's escapes are undone before the line is read.
+// The slug is the first word after the kind phrase, and a knock-off's key the second, both before the first colon.
+// ok is false for a first line that opens with no kind phrase after OperatorMarker, or names no slug after it.
+func ParseKnockOffHeader(text string) (KnockOffHeader, bool) {
+	words := strings.Fields(SlackPostFirstLine(text))
 	if len(words) == 0 || words[0] != OperatorMarker {
-		return ""
+		return KnockOffHeader{}, false
 	}
 	rest := words[1:]
-	for _, phrase := range slackKindPhrases {
-		if len(rest) > len(phrase) && slices.Equal(rest[:len(phrase)], phrase) {
-			return strings.TrimSuffix(rest[len(phrase)], ":")
+	for i, phrase := range slackKindPhrases {
+		if len(rest) < len(phrase) || !slices.Equal(rest[:len(phrase)], phrase) {
+			continue
 		}
+		named, _, _ := strings.Cut(strings.Join(rest[len(phrase):], " "), ":")
+		fields := strings.Fields(named)
+		if len(fields) == 0 {
+			return KnockOffHeader{}, false
+		}
+		header := KnockOffHeader{Kind: slackKindPhraseNames[i], Slug: fields[0]}
+		if header.IsKnockOff() && len(fields) > 1 {
+			header.Key = fields[1]
+		}
+		return header, true
 	}
-	return ""
+	return KnockOffHeader{}, false
 }

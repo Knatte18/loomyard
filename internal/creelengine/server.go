@@ -402,7 +402,7 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 	case VerbPost:
 		posted, err := store.PostWith(sender, req.Receiver, req.Text, PostOptions{
 			Wait: req.Wait, Interrupt: req.Interrupt, ExpectReply: req.ExpectReply,
-			Tags: PostTags{Topic: req.Topic, Run: req.Run, Fallback: req.Fallback},
+			Tags: PostTags{Topic: req.Topic, Run: req.Run, Fallback: req.Fallback, TurnReply: req.TurnReply},
 		})
 		if err != nil {
 			return err

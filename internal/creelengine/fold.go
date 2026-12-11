@@ -86,6 +86,8 @@ type Message struct {
 	Topic    string
 	Run      string
 	Fallback string
+	// TurnReply marks the final text of an orch turn that the Slack turn-end hook posted as its reply to the operator.
+	TurnReply bool
 	// Marked is the time of the last mark the holding program put on the message, zero while it has none.
 	Marked time.Time
 
@@ -520,7 +522,7 @@ func (p *pool) applyPosted(rec record, day string) {
 	p.messages[rec.ID] = &Message{
 		ID: rec.ID, From: rec.From, Envelope: rec.Envelope, Holder: rec.To, Kind: kind,
 		Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
-		Posted: rec.At, Status: StatusUnread, ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, origin: day,
+		Posted: rec.At, Status: StatusUnread, ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, TurnReply: rec.TurnReply, origin: day,
 	}
 	if chased := p.messages[rec.Chased]; chased != nil {
 		chased.Chases = max(chased.Chases, rec.Chase)
@@ -702,7 +704,7 @@ func (p *pool) applyCarried(rec record, day string) bool {
 				ID: rec.ID, From: rec.From, Envelope: rec.Envelope, Holder: rec.To, Path: rec.Path, Kind: kind,
 				Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
 				Posted: rec.OrigAt, Status: StatusUnread, ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased,
-				EndedUnreadBy: rec.Receiver, EndedUnreadAt: rec.ReceiverAt, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, Marked: rec.MarkedAt, origin: day,
+				EndedUnreadBy: rec.Receiver, EndedUnreadAt: rec.ReceiverAt, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, TurnReply: rec.TurnReply, Marked: rec.MarkedAt, origin: day,
 				SendingHub: rec.SendingHub, SendingRepository: rec.SendingRepository, SendingID: rec.SendingID, Trusted: rec.Trusted, RemotePosted: rec.RemotePosted, DeliveredTo: rec.DeliveredTo,
 				SendingMachine: rec.SendingMachine,
 			}
@@ -825,7 +827,7 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 				Event: eventCarried, At: now, Of: of, ID: msg.ID, From: msg.From, Envelope: msg.Envelope, To: msg.Holder,
 				Kind: msg.Kind, Body: msg.Body, ReplyTo: msg.ReplyTo, Path: msg.Path, ExpectReply: msg.ExpectReply, Chased: msg.ChaseOf,
 				ReadAt: msg.ReadAt, ConsumedSeconds: int64(msg.ChaseConsumed / time.Second), Chase: msg.Chases, MarkSeconds: int64(msg.ChaseMark / time.Second),
-				Receiver: msg.EndedUnreadBy, ReceiverAt: msg.EndedUnreadAt, OrigAt: msg.Posted, Topic: msg.Topic, Run: msg.Run, Fallback: msg.Fallback, MarkedAt: msg.Marked,
+				Receiver: msg.EndedUnreadBy, ReceiverAt: msg.EndedUnreadAt, OrigAt: msg.Posted, Topic: msg.Topic, Run: msg.Run, Fallback: msg.Fallback, TurnReply: msg.TurnReply, MarkedAt: msg.Marked,
 				SendingHub: msg.SendingHub, SendingRepository: msg.SendingRepository, SendingID: msg.SendingID, Trusted: msg.Trusted, RemotePosted: msg.RemotePosted, DeliveredTo: msg.DeliveredTo,
 				SendingMachine: msg.SendingMachine,
 			})

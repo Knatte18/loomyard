@@ -9,7 +9,7 @@ Nobody takes this item's step, and a verb run on it refuses.{{if .slug}} It conc
 Hold the run with `lym tender pause {{if .slug}}{{.slug}}{{else}}<slug>{{end}} --hold "<note>"`, the note saying why.
 Name in the note the findings, or the unread input, that the quoted message carries.
 Then post one line opening `[operator] held {{if .slug}}{{.slug}}{{else}}<slug>{{end}}:` with the note, unless you relayed the run's halt as a knock-off.
-Other runs go on, and the hold stays until the operator's word.
+Other runs go on, and the hold stays until the operator's word, with no time-out.
 
 Rules for this kind of item, which apply only to the steps this instruction gives you:
 

@@ -11,14 +11,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
-	"github.com/Knatte18/loomyard/internal/slackengine"
 )
-
-// operatorWaits are the words after the operator marker of a post that waits on the operator.
-// They cover a knock-off, a held run, a beam ready to merge and a split ready for approval.
-// Each waits until the operator acts on the entry the post names.
-var operatorWaits = []string{slackengine.KnockOffPhrase, slackengine.HeldPhrase, slackengine.MergeReadyPhrase, slackengine.SplitReadyPhrase}
 
 // DigestEvent is one event of the span as the digest shows it.
 type DigestEvent struct {
@@ -298,19 +293,17 @@ func (g *DigestGroup) addWait(wait DigestWait) {
 }
 
 // operatorWait returns the operator wait a post's text opens with and the slug the post names after it.
+// A knock-off under its earlier phrase is a knock-off wait.
 // Both are empty when the text opens with no operator wait.
 func operatorWait(text string) (wait, slug string) {
-	rest, found := strings.CutPrefix(strings.TrimSpace(text), slackengine.OperatorPostPrefix)
-	if !found {
+	header, ok := creelengine.ParseKnockOffHeader(text)
+	if !ok {
 		return "", ""
 	}
-	for _, candidate := range operatorWaits {
-		if named, opens := strings.CutPrefix(rest, candidate+" "); opens {
-			first, _, _ := strings.Cut(strings.TrimSpace(named), " ")
-			return candidate, strings.TrimSuffix(first, ":")
-		}
+	if header.IsKnockOff() {
+		return creelengine.KnockOffPhrase, header.Slug
 	}
-	return "", ""
+	return header.Kind, header.Slug
 }
 
 // digestRun returns the run a board status shows, nil for a status that is no run status.

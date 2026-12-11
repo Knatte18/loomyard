@@ -156,6 +156,33 @@ func TestOutboundRead(t *testing.T) {
 		)
 	})
 
+	t.Run("AtFullAnOrchsMailPostsOnlyAsAKnockOffOrTheHooksReplyAndAProgramsAsToday", func(t *testing.T) {
+		t.Parallel()
+		h := newOutboundHarness(t)
+		h.hub.set(func(hub *fakeHub) { hub.autonomous = map[string]bool{primeOrch: true} })
+		reply := h.mailFrom(3, primeOrch, "the answer")
+		reply.TurnReply = true
+		h.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{
+			h.mailFrom(1, primeOrch, "fix-login settled and resumed"),
+			h.mailFrom(2, primeOrch, "[operator] held fix-login: the gate hangs"),
+			reply,
+			h.mailFrom(4, "ly:DOBBY", "fix-login: knock-off Build/3 open for 45 minutes"),
+		}})
+		h.mustRead()
+		h.wantPosted(
+			postedText{testChannel, "[operator] held fix-login: the gate hangs", orchSender(primeOrch)},
+			postedText{testChannel, "the answer", orchSender(primeOrch)},
+			postedText{testChannel, "fix-login: knock-off Build/3 open for 45 minutes", programSender("ly:DOBBY")},
+		)
+		h.wantAcks([]int64{1, 2, 3, 4})
+		notices := h.relayNotices()
+		if len(notices) != 1 || !strings.HasPrefix(notices[0], "[slack relay] message 1 was not posted") ||
+			!strings.Contains(notices[0], "way forward: open it as a knock-off, [operator] knock-off <slug>:") ||
+			!strings.Contains(notices[0], "say it in your pane") {
+			t.Errorf("relay notices = %q; want one for message 1 naming the knock-off opener and the pane as the way forward", notices)
+		}
+	})
+
 	t.Run("NonOrchStrandAndExternalMailIsDroppedAndAcknowledged", func(t *testing.T) {
 		t.Parallel()
 		h := newOutboundHarness(t)

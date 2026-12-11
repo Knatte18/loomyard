@@ -305,6 +305,12 @@
 //     through WaitReminders.Post, and each further interval brings another.
 //   - Each knock-off post the state record holds open is reminded of the same way, without the line prefix the Slack relay
 //     mentions the operator on, until its end event removes it.
+//   - So is each knock-off another sender posted to the hub's Slack program about a listed run, such as an orch's
+//     `held`, `split ready` or `merge ready` line, read from creel's log through WaitReminders.RelayPosts.
+//     It is recorded once per header: kind, slug and a halt's key.
+//     A held line ends once no pause covers its run; any other once its run stands at another stop or row visit.
+//     A run no longer listed ends its posts, and the first scan reads from its own time on.
+//   - The reminder lines are slackengine's, which the relay reads back to tie a thread reply to its knock-off.
 //   - A nil WaitReminders.Post or RunNotices.ReadChild checks nothing, and an anchor change stops the check.
 //
 // The knock-off posts and the stall chase:

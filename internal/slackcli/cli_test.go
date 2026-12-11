@@ -119,12 +119,13 @@ func (fake *fakeSlack) seen() []slackRequest {
 	return append([]slackRequest(nil), fake.requests...)
 }
 
-// sentPost is one post a fake strand client was asked to make.
+// sentPost is one post a fake strand client was asked to make, and whether it carried the turn-end hook's reply mark.
 type sentPost struct {
 	receiver, body string
+	turnReply      bool
 }
 
-// fakeStrandClient is a strandClient that answers a canned journal.
+// fakeStrandClient is a strandClient that answers from a canned journal, filtered as creel filters its log.
 // It records the posts and the log filters it was given.
 type fakeStrandClient struct {
 	shortname string
@@ -135,14 +136,24 @@ type fakeStrandClient struct {
 	posts     []sentPost
 }
 
-func (c *fakeStrandClient) Post(receiver, body string) (int64, error) {
-	c.posts = append(c.posts, sentPost{receiver: receiver, body: body})
+func (c *fakeStrandClient) PostTagged(receiver, body string, tags creelengine.PostTags) (int64, error) {
+	c.posts = append(c.posts, sentPost{receiver: receiver, body: body, turnReply: tags.TurnReply})
 	return int64(len(c.posts)), c.postErr
 }
 
 func (c *fakeStrandClient) Log(filter creelengine.LogFilter) ([]creelengine.LogEntry, error) {
 	c.filters = append(c.filters, filter)
-	return c.entries, c.logErr
+	if c.logErr != nil {
+		return nil, c.logErr
+	}
+	var kept []creelengine.LogEntry
+	for _, entry := range c.entries {
+		if (filter.From == "" || entry.From == filter.From) && (filter.To == "" || entry.To == filter.To) &&
+			(filter.Since.IsZero() || !entry.At.Before(filter.Since)) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept, nil
 }
 
 func (c *fakeStrandClient) Shortname() string { return c.shortname }

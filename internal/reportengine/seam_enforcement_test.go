@@ -40,7 +40,6 @@ var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/websterengine",
 	"github.com/Knatte18/loomyard/internal/weaverengine",
 	"github.com/Knatte18/loomyard/internal/hubevents",
-	"github.com/Knatte18/loomyard/internal/slackengine",
 	"gopkg.in/yaml.v3",
 }
 

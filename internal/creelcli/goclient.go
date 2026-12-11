@@ -111,6 +111,7 @@ func (c *GoClient) Post(receiver, body string) (int64, error) {
 func (c *GoClient) PostTagged(receiver, body string, tags creelengine.PostTags) (int64, error) {
 	resp, err := c.client.Call(creelengine.Request{
 		Verb: creelengine.VerbPost, Receiver: receiver, Text: body, Topic: tags.Topic, Run: tags.Run, Fallback: tags.Fallback,
+		TurnReply: tags.TurnReply,
 	}, goCallTimeout, nil)
 	return resp.ID, err
 }
@@ -120,6 +121,7 @@ func (c *GoClient) PostTagged(receiver, body string, tags creelengine.PostTags) 
 func (c *GoClient) Ask(receiver, body string, tags creelengine.PostTags) (int64, error) {
 	resp, err := c.client.Call(creelengine.Request{
 		Verb: creelengine.VerbPost, Receiver: receiver, Text: body, ExpectReply: true, Topic: tags.Topic, Run: tags.Run, Fallback: tags.Fallback,
+		TurnReply: tags.TurnReply,
 	}, goCallTimeout, nil)
 	return resp.ID, err
 }

@@ -26,6 +26,9 @@ type State struct {
 	Sleeps []pauserecord.Interval `json:"sleeps,omitempty"`
 	// Runs is the per-run record, keyed by slug.
 	Runs map[string]RunState `json:"runs,omitempty"`
+	// RelayScanAt is the time from which the next scan of creel's log reads the posts to the hub's Slack program.
+	// It is zero before the first scan.
+	RelayScanAt time.Time `json:"relay_scan_at,omitzero"`
 	// Starts is the per-task start record, keyed by slug.
 	Starts map[string]StartState `json:"starts,omitempty"`
 	// CountedLandings holds the slugs of the runs whose landing the tidy count has seen.
@@ -149,6 +152,9 @@ type RunState struct {
 	LegacyKnockOff KnockOffState `json:"severe,omitzero"`
 	// Park is the memory of the run's park: its close and its resumes, zero while the run is not parked.
 	Park ParkState `json:"park,omitzero"`
+	// OperatorPosts are the knock-offs about the run that other senders posted to the hub's Slack program.
+	// An orch's held line is one, and each stands until its end event comes.
+	OperatorPosts []OperatorPost `json:"operator_posts,omitempty"`
 }
 
 // StartState is dobby's record of one task it tries to start.

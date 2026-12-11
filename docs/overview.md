@@ -1163,11 +1163,14 @@ User-facing modules each get one `lym <module>` namespace:
   The presence is the machine's, beside its credential file, so away holds for every hub and orch on the machine.
   The operator's message in Slack sets the presence to `slack`, and a line the operator types in an orch's pane sets it back to `terminal`, through the orch's prompt hook (`lym slack hook`), which tells those lines from the ones lym types.
   While the presence is `slack`, the turn-end hook of an orch whose button is on posts each turn's final reply to its channel.
-  While the orch's autonomy is `halts` or `full`, the hook posts only a reply that opens with `[operator]`.
+  While the orch's autonomy is `halts` or `full`, the hook posts a reply only when the orch read an operator message the relay forwarded since its last turn end, marked so the relay tells it from the orch's other posts.
+  At those levels the relay posts an orch strand's mail only when it opens a knock-off or carries the hook's mark, and answers any other with a `[slack relay]` notice naming the way forward.
   A reply creel refuses because the day's Slack budget of the hub's tented senders is spent is dropped, and the hook logs a warning on the day's first such refusal.
   reed's status bar shows the session orch's button and the presence as the `slack` and `away` toggles; a click on `slack` flips that orch's button, and on `away` switches the presence; a click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
   Beside them, in a prime's or a beam's session, the bar shows one button per `beam.autonomy` level, `off`, `halts` and `full`, after the label `auto`, with the current level lit, and a click on a button sets that level through `lym config beam`.
   While the presence is `slack`, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review or Sampler-Session, every `slack.remind_after_min` minutes of the wait.
+  It reminds the same way of each knock-off open on its runs, its own and those another sender posted to `SLACK`, such as an orch's `held` line, until the event that settles it.
+  A thread reply under a knock-off or a reminder line reaches the orch with that line quoted first, and the relay reads the thread of an open knock-off past a day.
   ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
 - **area** — a hub's closed area:
   one confinement around its tmux server and every process under it, its supervisor outside
@@ -2554,7 +2557,7 @@ and each of its rules that leaves a step to the operator names the levels it hol
 | the orch starts the intake agent over the hub's open issues | operator | operator | orch, reports |
 | a Drift judge rules with the run's parent and never an operator interview; drift.judge_ask_parent decides at the level off | setting: drift.judge_ask_parent | lym | lym |
 | post `[beam drained]` to the orch once a beam's work is done | none | lym | lym |
-| post to Slack only the orch's replies that open with `[operator]` | none | lym | lym |
+| post to Slack only knock-offs, their reminders and the orch's replies to the operator's own Slack messages | none | lym | lym |
 | deliver a run event of a batchable class to the orch: at once, or in the batched report when beam.orch_wake_batched lists its class | orch | orch | setting: beam.orch_wake_batched |
 | the arbiter rules a decision finding the record does not settle, after the scope closed | none | none | lym |
 | grant one extra review round at the hard cap with an open BLOCKING finding | none | none | lym |

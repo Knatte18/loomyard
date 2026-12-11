@@ -53,10 +53,20 @@
 // Every other message, a bare `status` or `approve it` included, goes to the orch as written.
 // Any other message of the operator first sets the presence to slack: writing in Slack shows the operator is away.
 // A message in the channel of an orch whose button is off is answered in Slack and forwarded to no orch.
+// A thread reply under a knock-off post reaches the orch with that post's first line quoted first.
+// So does a thread reply under a dobby reminder line.
+// `FormatKnockOffReminder` and `FormatWaitReminder` write the reminder lines;
+// `ParseReminderLine` is their sole parser.
+// The thread scan reads the threads of the last 24 hours,
+// and an older one whose parent names a knock-off the hub's dobbies hold open, until its end event.
 //
 // Outbound, the relay posts each message of its mailbox to the channel of its sender's orch.
 // It posts each under the sender's name in the form `<machine>::<sender>`.
 // It drops the mail of an orch whose button is off.
+// At an orch's autonomy halts or full it posts an orch strand's message only when it is a knock-off or the hook's reply.
+// A knock-off opens with a knock-off header, and the turn-end hook's reply carries creel's reply mark;
+// the relay answers any other such message with a `[slack relay]` notice naming the way forward.
+// A hub program's message passes as it is.
 // A post whose first line opens `[operator] knock-off <slug>` mentions the configured operator.
 // The mention makes Slack notify them, whether lym or an orch sent the post.
 // A post of the same slug and stop key within `slack.remind_after_min` mentions no one.

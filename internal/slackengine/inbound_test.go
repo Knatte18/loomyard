@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -839,6 +840,10 @@ type fakeHub struct {
 	mentionWindow time.Duration
 	// mentionWindowErr fails the window's read when set.
 	mentionWindowErr error
+	// autonomous holds the orchs whose autonomy reads halts or full.
+	autonomous map[string]bool
+	// openKnockOffs are the knock-offs the dobbies hold open.
+	openKnockOffs []slackengine.OpenKnockOff
 }
 
 // projectName is the handle and the slug of a board project.
@@ -877,6 +882,16 @@ func (h *fakeHub) hub() slackengine.Hub {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return h.mentionWindow, h.mentionWindowErr
+		},
+		OrchAutonomous: func(orch string) (bool, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return h.autonomous[orch], nil
+		},
+		OpenKnockOffs: func() ([]slackengine.OpenKnockOff, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return append([]slackengine.OpenKnockOff(nil), h.openKnockOffs...), nil
 		},
 	}
 }
@@ -1120,6 +1135,11 @@ func (h *harness) threadScenario() {
 	h.slack.add(testChannel, slackengine.Message{TS: parent, User: testOperator, Text: "parent", LatestReply: reply})
 	h.slack.add(testChannel, slackengine.Message{TS: reply, ThreadTS: parent, User: testOperator, Text: "reply"})
 	h.slack.add(testChannel, slackengine.Message{TS: h.ago(10 * time.Minute), User: testOperator, Text: "one"})
+}
+
+// threadQuote is the line that opens a forwarded thread reply under a parent whose text is line.
+func threadQuote(line string) string {
+	return "> in reply to: " + line + "\n"
 }
 
 func TestInboundRead(t *testing.T) {
@@ -1440,6 +1460,77 @@ func TestInboundRead(t *testing.T) {
 			h.retry()
 			h.wantPosts(mail{paymentsOrch, "both"}, mail{paymentsOrch, "reply"})
 		})
+	})
+
+	t.Run("ThreadReplyUnderAKnockOffOrReminderLineReachesTheOrchWithThatLineQuotedFirst", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name       string
+			parentText string
+			wantBody   string
+		}{
+			{"HeldPost", "[operator] held fix-login: the gate hangs",
+				"> in reply to: [operator] held fix-login: the gate hangs\nresume it"},
+			{"KnockOffPostOpeningWithAMention", "<@U1> [operator] knock-off fix-login Build/3: halted &amp; waiting\nsecond line",
+				"> in reply to: [operator] knock-off fix-login Build/3: halted & waiting\nresume it"},
+			{"KnockOffReminderLine", "fix-login: knock-off Build/3 open for 45 minutes",
+				"> in reply to: fix-login: knock-off Build/3 open for 45 minutes\nresume it"},
+			{"WaitReminderLine", "fix-login: waiting at PR-Review for 30 minutes",
+				"> in reply to: fix-login: waiting at PR-Review for 30 minutes\nresume it"},
+			{"OtherPostIsNotQuoted", "the gate is green", "resume it"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t)
+				parent, reply := h.ago(2*time.Hour), h.ago(time.Hour)
+				h.startAt(h.ago(30 * time.Minute))
+				h.slack.add(testChannel, slackengine.Message{TS: parent, BotID: "B1", Text: tt.parentText, LatestReply: reply})
+				h.slack.add(testChannel, slackengine.Message{TS: reply, ThreadTS: parent, User: testOperator, Text: "resume it"})
+				h.hint(slackengine.ResyncHint)
+				h.mustDrain()
+				h.wantPosts(mail{primeOrch, tt.wantBody})
+			})
+		}
+	})
+
+	t.Run("ThreadOlderThanADayIsReadOnlyWhileItsKnockOffStaysOpen", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name       string
+			parentText string
+			open       []slackengine.OpenKnockOff
+			wantPosted bool
+		}{
+			{"OpenKnockOffPost", "[operator] knock-off fix-login Build/3: halted",
+				[]slackengine.OpenKnockOff{{Kind: "knock-off", Slug: "fix-login", Key: "Build/3"}}, true},
+			{"ReminderLineOfAnOpenHeldPost", "fix-login: held open for 1500 minutes",
+				[]slackengine.OpenKnockOff{{Kind: "held", Slug: "fix-login"}}, true},
+			{"EndedKnockOffPost", "[operator] knock-off fix-login Build/3: halted",
+				[]slackengine.OpenKnockOff{{Kind: "knock-off", Slug: "fix-login", Key: "Build/4"}}, false},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t)
+				parent, reply := h.ago(30*time.Hour), h.ago(time.Hour)
+				open := slices.Clone(tt.open)
+				for i := range open {
+					open[i].Posted = h.clock.Now().Add(-30*time.Hour - time.Minute)
+				}
+				h.hub.set(func(hub *fakeHub) { hub.openKnockOffs = open })
+				h.startAt(h.ago(30 * time.Minute))
+				h.slack.add(testChannel, slackengine.Message{TS: parent, BotID: "B1", Text: tt.parentText, LatestReply: reply})
+				h.slack.add(testChannel, slackengine.Message{TS: reply, ThreadTS: parent, User: testOperator, Text: "go on"})
+				h.hint(slackengine.ResyncHint)
+				h.mustDrain()
+				if tt.wantPosted {
+					h.wantPosts(mail{primeOrch, threadQuote(tt.parentText) + "go on"})
+				} else {
+					h.wantPosts()
+				}
+			})
+		}
 	})
 
 	t.Run("FileShareForwardsItsTextAndAFileLinePerFileAndOtherMessagesAreSkipped", func(t *testing.T) {

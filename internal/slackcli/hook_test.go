@@ -44,7 +44,7 @@ func TestHook(t *testing.T) {
 	t.Parallel()
 
 	injected := func(event, subject string) []creelengine.LogEntry {
-		return []creelengine.LogEntry{{Event: event, To: "hub:orch", Subject: subject}}
+		return []creelengine.LogEntry{{Event: event, At: fixedClock{}.Now(), To: "hub:orch", Subject: subject}}
 	}
 	tests := []struct {
 		name         string
@@ -93,23 +93,16 @@ func TestHook(t *testing.T) {
 		{name: "PromptWhoseLogCannotBeReadIsRefusedAndKeepsSlack", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
 			logErr: errors.New("journal unreadable"), wantRefusal: []string{"read creel's injects into hub:orch", "journal unreadable"},
 			wantPresence: slackengine.PresenceSlack, wantLogged: true},
-		{name: "StopForwardsTheTrimmedReplyToTheSlackProgram", stdin: stopInput(" done "), presence: slackengine.PresenceSlack,
-			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done"}}},
+		{name: "StopForwardsTheTrimmedReplyToTheSlackProgramMarked", stdin: stopInput(" done "), presence: slackengine.PresenceSlack,
+			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
 		{name: "StopWhileTheOrchsButtonIsOffSendsNothingEvenWithAnotherOrchsButtonOn", stdin: stopInput("done"),
 			presence: slackengine.PresenceSlack, buttons: []string{"hub:b:orch"},
 			wantAction: "button-off", wantPresence: slackengine.PresenceSlack},
 		{name: "StopOfABeamOrchWhoseOwnButtonIsOnForwardsToTheSlackProgram", stdin: stopInput("done"), strand: "hub:b:orch",
 			presence: slackengine.PresenceSlack, buttons: []string{"hub:b:orch"},
-			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done"}}},
-		{name: "StopUnderAutonomyForwardsAReplyOpeningTheOperatorMarker", stdin: stopInput("[operator] knock-off x:"),
-			presence: slackengine.PresenceSlack, autonomous: true, wantAction: "forwarded", wantPresence: slackengine.PresenceSlack,
-			wantPosts: []sentPost{{"hub:SLACK", "[operator] knock-off x:"}}},
-		{name: "StopUnderAutonomyDropsAnUnmarkedReply", stdin: stopInput("settled x"), presence: slackengine.PresenceSlack,
-			autonomous: true, wantAction: "unmarked", wantPresence: slackengine.PresenceSlack},
-		{name: "StopWithAutonomyOffForwardsAnUnmarkedReply", stdin: stopInput("settled x"), presence: slackengine.PresenceSlack,
-			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "settled x"}}},
-		{name: "StopWithAutonomyOffForwardsAMarkedReply", stdin: stopInput("[operator] knock-off x:"), presence: slackengine.PresenceSlack,
-			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "[operator] knock-off x:"}}},
+			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
+		{name: "StopWithAutonomyOffForwardsAReplyWithNoAnswerPending", stdin: stopInput("settled x"), presence: slackengine.PresenceSlack,
+			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "settled x", true}}},
 		{name: "StopWithNoReplyDoesNothing", stdin: stopInput("  "), presence: slackengine.PresenceSlack,
 			wantAction: "none", wantPresence: slackengine.PresenceSlack},
 		{name: "StopWhilePresenceIsTerminalDoesNothing", stdin: stopInput("done"), presence: slackengine.PresenceTerminal,
@@ -118,13 +111,13 @@ func TestHook(t *testing.T) {
 			wantRefusal: []string{"no orch's pane", "hub:impl"}, wantPresence: slackengine.PresenceSlack},
 		{name: "StopWhosePostFailsIsRefusedNamingTheReceiver", stdin: stopInput("done"), presence: slackengine.PresenceSlack,
 			postErr: errors.New("creel refused"), wantRefusal: []string{"hub:SLACK", "creel refused"},
-			wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done"}}},
+			wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
 		{name: "StopWhoseFirstPostOfTheDayPassesTheBudgetIsDroppedWithoutError", stdin: stopInput("done"), presence: slackengine.PresenceSlack,
 			postErr:    fmt.Errorf("post refused: %w", creelengine.ErrTentedSlackBudget),
-			wantAction: "slack-budget-spent", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done"}}},
+			wantAction: "slack-budget-spent", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
 		{name: "StopWhosePostRepeatsAPassedBudgetIsDroppedWithoutError", stdin: stopInput("done"), presence: slackengine.PresenceSlack,
 			postErr:    fmt.Errorf("post refused: %w", creelengine.ErrTentedSlackBudgetRepeat),
-			wantAction: "slack-budget-spent", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done"}}},
+			wantAction: "slack-budget-spent", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
 		{name: "SubagentPromptDoesNothingButNameItself",
 			stdin:    hookJSON(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "hello", "agent_id": "a1"}),
 			presence: slackengine.PresenceSlack, wantAction: "subagent", wantPresence: slackengine.PresenceSlack},
@@ -182,6 +175,65 @@ func TestHook(t *testing.T) {
 				t.Errorf("posts mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// steppedClock is a Clock that stands at the instant a test sets and never waits.
+type steppedClock struct {
+	at time.Time
+}
+
+func (c *steppedClock) Now() time.Time { return c.at }
+
+func (c *steppedClock) After(time.Duration) <-chan time.Time {
+	elapsed := make(chan time.Time)
+	close(elapsed)
+	return elapsed
+}
+
+func TestReplyHookUnderAutonomyPostsOnlyAnAnswerToTheOperator(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	start := fixedClock{}.Now()
+	read := func(from, subject string, after time.Duration) creelengine.LogEntry {
+		return creelengine.LogEntry{Event: "read", At: start.Add(after), From: from, To: "hub:orch", Subject: subject}
+	}
+	// The turns run in order against one journal and one turn-end record, each ending a minute after the one before.
+	steps := []struct {
+		name       string
+		reply      string
+		read       []creelengine.LogEntry
+		wantAction string
+	}{
+		{name: "FirstTurnEndWithNoRecordedOneHasNoAnswerPending", reply: "status", wantAction: "no-answer"},
+		{name: "TurnThatReadOperatorMailMidTurnPostsItsReply", reply: "the answer",
+			read: []creelengine.LogEntry{read("hub:SLACK", "how is fix-login?", 30*time.Second)}, wantAction: "forwarded"},
+		{name: "NextTurnStartedByOtherMailPostsNothingWhateverItOpensWith", reply: "[operator] knock-off fix-login: halted",
+			read: []creelengine.LogEntry{read("hub:DOBBY", "[run watch] fix-login", 90*time.Second)}, wantAction: "no-answer"},
+		{name: "TurnThatReadOnlyARelayNoticePostsNothing", reply: "noted",
+			read: []creelengine.LogEntry{read("hub:SLACK", "[slack relay] Slack refused the relay's read", 150*time.Second)}, wantAction: "no-answer"},
+	}
+	h := newHarness(t, nil)
+	h.storePresence(slackengine.PresenceSlack)
+	h.storeForwarding("hub:orch")
+	h.autonomous = true
+	clock := &steppedClock{}
+	h.cli.clock = clock
+	for i, step := range steps {
+		clock.at = start.Add(time.Duration(i) * time.Minute)
+		h.client.entries = append(h.client.entries, step.read...)
+
+		code, env := h.run(stopInput(step.reply), "hook", "claude")
+
+		wantOK(t, code, env)
+		if diff := cmp.Diff(map[string]any{"action": step.wantAction}, env.Raw); diff != "" {
+			t.Errorf("%s: hook fields mismatch (-want +got):\n%s", step.name, diff)
+		}
+	}
+	wantPosts := []sentPost{{"hub:SLACK", "the answer", true}}
+	if diff := cmp.Diff(wantPosts, h.client.posts, cmp.AllowUnexported(sentPost{})); diff != "" {
+		t.Errorf("posts mismatch (-want +got):\n%s", diff)
 	}
 }
 

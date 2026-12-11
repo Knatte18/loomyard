@@ -921,30 +921,8 @@ func waitReminderDeps(prime, worktree *lymcwd.Location, slug, pauseRecordPath st
 			config, err := slackengine.LoadConfig(dirs)
 			return time.Duration(config.RemindAfterMin) * time.Minute, err
 		},
-		Post: slackProgramPost(prime, worktree, slug),
-	}
-}
-
-// slackProgramPost returns a post of one line to the hub's Slack program, `<shortname>:SLACK`.
-// The post goes under the program name of the dobby of worktree, whose beam slug is slug.
-// The relay routes the line to that dobby's orch's channel.
-// The Slack geometry resolves at each post, so a hub it fails for loses the post and never its dobby.
-func slackProgramPost(prime, worktree *lymcwd.Location, slug string) func(context.Context, string) error {
-	return func(_ context.Context, line string) error {
-		geometry, err := hubgeom.SlackGeometry(prime.HubPath)
-		if err != nil {
-			return err
-		}
-		relay, err := agentname.FormatProgram(geometry.Shortname, slackengine.SlackProgram)
-		if err != nil {
-			return err
-		}
-		client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)
-		if err != nil {
-			return err
-		}
-		_, err = client.Post(relay, line)
-		return err
+		Post:       slackProgramPost(prime, worktree, slug),
+		RelayPosts: slackProgramPosts(prime, worktree, slug),
 	}
 }
 

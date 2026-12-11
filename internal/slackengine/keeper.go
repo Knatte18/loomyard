@@ -620,7 +620,7 @@ func (k *channelKeeper) notice(key, line string) {
 
 	receiver, err := orchName(k.geom.Shortname, "")
 	if err == nil {
-		_, err = k.mailbox.Post(receiver, relayNoticePrefix+" "+line)
+		_, err = k.mailbox.Post(receiver, RelayNoticePrefix+" "+line)
 	}
 	if err != nil {
 		logger.Warn("slackengine: the relay notice was not posted", "receiver", receiver, "error", err)

@@ -1,18 +1,19 @@
 // waitreminder.go implements the wait reminders.
 // It keeps the start of each child's wait on the operator in the state record.
 // It also posts one reminder line per interval to the hub's Slack program while the operator is away.
-// Each wait gets one, and so does each knock-off post the state record holds open.
+// Each wait gets one, and so does each knock-off the state record holds open, the dobby's own and other senders'.
 
 package dobbyengine
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 )
 
 // waitCheckInterval is the shortest gap between two checks of the waits.
@@ -32,6 +33,10 @@ type WaitReminderDeps struct {
 	Interval func() (time.Duration, error)
 	// Post leaves one line for the hub's Slack program.
 	Post func(ctx context.Context, line string) error
+	// RelayPosts reads the posts to the hub's Slack program stored at or after since, oldest first.
+	// It leaves out every dobby's posts, which each dobby records itself.
+	// A nil RelayPosts records no knock-off of another sender.
+	RelayPosts func(since time.Time) ([]RelayPost, error)
 }
 
 // OperatorWaitState is one child's wait on the operator, kept in the run's entry of the state record so a restarted dobby keeps its start.
@@ -61,23 +66,35 @@ func (d *daemon) waitReminders(ctx context.Context, now time.Time) {
 	d.waitFailures.Recover("|state", "dobbyengine: the state record reads again for the wait check")
 	waits, unread := d.readWaits(now, current.Runs)
 	d.recordWaits(current.Runs, waits, unread)
-	d.remindOfWaits(ctx, now, waits, openKnockOffs(current.Runs))
+	operatorPosts := d.trackOperatorPosts(now, current)
+	d.remindOfWaits(ctx, now, waits, openKnockOffs(current.Runs, operatorPosts))
 }
 
-// openKnockOffs returns the knock-off posts the recorded runs hold open, by slug.
-func openKnockOffs(recorded map[string]RunState) map[string][]KnockOffPost {
-	posts := map[string][]KnockOffPost{}
+// openKnockOff is one knock-off the wait reminders remind of: its header's kind and key, and when it was posted.
+type openKnockOff struct {
+	kind, key string
+	at        time.Time
+}
+
+// openKnockOffs returns the knock-offs open by slug: the dobby's own posts the recorded runs hold, and operatorPosts.
+func openKnockOffs(recorded map[string]RunState, operatorPosts map[string][]OperatorPost) map[string][]openKnockOff {
+	open := map[string][]openKnockOff{}
 	for slug, run := range recorded {
-		if len(run.KnockOff.Posts) > 0 {
-			posts[slug] = run.KnockOff.Posts
+		for _, post := range run.KnockOff.Posts {
+			open[slug] = append(open[slug], openKnockOff{kind: creelengine.KnockOffPhrase, key: post.Key, at: post.At})
 		}
 	}
-	return posts
+	for slug, posts := range operatorPosts {
+		for _, post := range posts {
+			open[slug] = append(open[slug], openKnockOff{kind: post.Kind, key: post.Key, at: post.At})
+		}
+	}
+	return open
 }
 
-// postReminderKey is the key of an open knock-off post's last reminder: its slug and its key.
-func postReminderKey(slug, key string) string {
-	return slug + "|" + key
+// postReminderKey is the key of an open knock-off's last reminder: its slug, kind and key.
+func postReminderKey(slug string, knockOff openKnockOff) string {
+	return slug + "|" + knockOff.kind + "|" + knockOff.key
 }
 
 // readWaits returns the wait of each run whose batten state is running with no cancel under way, by slug.
@@ -178,15 +195,15 @@ func (d *daemon) recordWaits(recorded map[string]RunState, waits map[string]Oper
 }
 
 // remindOfWaits posts one line for each wait at least an interval old while the operator is away.
-// It also posts one for each knock-off post of posts at least an interval old.
-// A wait or post is reminded of only if it has no reminder or its last reminder is an interval old.
+// It also posts one for each knock-off of posts at least an interval old.
+// A wait or knock-off is reminded of only if it has no reminder or its last reminder is an interval old.
 // A presence other than away forgets every last reminder, so a return reminds at once of a wait past the interval.
 // A post that fails is logged at Warn and tried at the next check.
-func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[string]OperatorWaitState, posts map[string][]KnockOffPost) {
+func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[string]OperatorWaitState, posts map[string][]openKnockOff) {
 	seams := d.deps.WaitReminders
 	maps.DeleteFunc(d.lastPostReminders, func(key string, _ time.Time) bool {
 		for slug, open := range posts {
-			if slices.ContainsFunc(open, func(post KnockOffPost) bool { return postReminderKey(slug, post.Key) == key }) {
+			if slices.ContainsFunc(open, func(knockOff openKnockOff) bool { return postReminderKey(slug, knockOff) == key }) {
 				return false
 			}
 		}
@@ -219,7 +236,7 @@ func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[str
 		if waited < interval || (reminded && now.Sub(last) < interval) {
 			continue
 		}
-		line := fmt.Sprintf("%s: waiting at %s for %d minutes", slug, wait.Row, int(waited.Minutes()))
+		line := slackengine.FormatWaitReminder(slug, wait.Row, waited)
 		if err := seams.Post(ctx, line); err != nil {
 			logger.Warn("dobbyengine: a wait reminder was not posted; the next check tries again", "slug", slug, "row", wait.Row, "error", err)
 			continue
@@ -232,21 +249,21 @@ func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[str
 	d.remindOfKnockOffs(ctx, now, posts, interval)
 }
 
-// remindOfKnockOffs posts one line for each open knock-off post at least an interval old.
-// A post whose last reminder is less than an interval old is skipped.
-// The line names the post's key and carries no prefix the Slack relay mentions the operator on.
+// remindOfKnockOffs posts one line for each open knock-off at least an interval old.
+// A knock-off whose last reminder is less than an interval old is skipped.
+// The line names the knock-off's kind and key and carries no prefix the Slack relay mentions the operator on.
 // A post that fails is logged at Warn and tried at the next check.
-func (d *daemon) remindOfKnockOffs(ctx context.Context, now time.Time, posts map[string][]KnockOffPost, interval time.Duration) {
+func (d *daemon) remindOfKnockOffs(ctx context.Context, now time.Time, posts map[string][]openKnockOff, interval time.Duration) {
 	for _, slug := range slices.Sorted(maps.Keys(posts)) {
 		for _, post := range posts[slug] {
-			key := postReminderKey(slug, post.Key)
+			key := postReminderKey(slug, post)
 			last, reminded := d.lastPostReminders[key]
-			if now.Sub(post.At) < interval || (reminded && now.Sub(last) < interval) {
+			if now.Sub(post.at) < interval || (reminded && now.Sub(last) < interval) {
 				continue
 			}
-			line := fmt.Sprintf("%s: knock-off %s open for %d minutes", slug, post.Key, int(now.Sub(post.At).Minutes()))
+			line := slackengine.FormatKnockOffReminder(slug, post.kind, post.key, now.Sub(post.at))
 			if err := d.deps.WaitReminders.Post(ctx, line); err != nil {
-				logger.Warn("dobbyengine: a knock-off post reminder was not posted; the next check tries again", "slug", slug, "key", post.Key, "error", err)
+				logger.Warn("dobbyengine: a knock-off reminder was not posted; the next check tries again", "slug", slug, "kind", post.kind, "key", post.key, "error", err)
 				continue
 			}
 			if d.lastPostReminders == nil {

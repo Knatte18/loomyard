@@ -368,7 +368,7 @@ func (s *bridgeSender) hold(ctx context.Context, message creelengine.MachineOutb
 	if err != nil || !marked {
 		return err
 	}
-	text := relayNoticePrefix + " " + line
+	text := RelayNoticePrefix + " " + line
 	entry, postErr := s.keeper.ensure(ctx, message.From)
 	if postErr == nil {
 		postErr = s.slack.PostAs(ctx, entry.ID, slackEscape.Replace(text), relayProgramSender(s.geom))

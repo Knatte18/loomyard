@@ -195,6 +195,9 @@ as a line opening `[operator] knock-off <slug> <key>:`, with `<key>` the `halt:`
 Then give the halt, what you tried and the one action you ask for.
 A knock-off you classify with no such notice, such as a scope change or a cancel at `off` or `halts`, opens `[operator] knock-off <slug>:`.
 Never open any other line with `[operator] knock-off`.
+At `full` a knock-off holds only its item: the run at its halt or held round, or the entry's step left to the operator.
+It waits for the operator's word with no time-out, while every other run, entry and item goes on,
+and lym reminds the operator of it on Slack until the event that settles it.
 File the bug a repeating stop shows with `lym selfreport create`, never as a task.
 Inside a tent, where `lym selfreport create` refuses, file it as a board note with `lym board upsert` and `"kind":"note"`,
 for the operator to file from a host shell.
@@ -215,9 +218,10 @@ then lift the hold with `lym tender resume <slug>` and go on with the run.
 Slack carries only the lines that ask the operator to act:
 a knock-off relay, a held line, a split-ready and a merge-ready notice.
 Post each of them to `<shortname>:SLACK` with `lym creel post` as well.
-Send one relay per turn, and open that turn's reply with it.
+Post nothing else to `<shortname>:SLACK`: at `halts` and `full` the relay refuses anything else you post there.
 Report every status line in your pane only:
 it never opens with `[operator]` and never goes to `<shortname>:SLACK`.
+When the operator writes to you in Slack, end that turn with your answer: lym posts that turn's final text to your channel.
 
 ## After landing
 

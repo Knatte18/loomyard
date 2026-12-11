@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -1352,6 +1353,90 @@ func TestKnockOffs_RemindersStopAtTheEndEvent(t *testing.T) {
 			}
 			tt.act(h, f, s, r)
 			if diff := cmp.Diff(tt.want(t0), r.posts); diff != "" {
+				t.Errorf("reminders mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestKnockOffs_AnotherSendersKnockOffIsRemindedOfUntilItsEndEvent(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		post string
+		act  func(h *passHarness, f *noticeFake)
+		want []string
+	}{
+		{
+			name: "HeldLineStandsWhileTheHoldDoes",
+			post: "[operator] held task: the gate hangs",
+			act: func(h *passHarness, f *noticeFake) {
+				f.pause = pauserecord.Coverage{Covered: true}
+				h.minutes(65)
+				f.pause = pauserecord.Coverage{}
+				h.minutes(40)
+			},
+			want: []string{"task: held open for 30 minutes", "task: held open for 60 minutes"},
+		},
+		{
+			name: "KeylessKnockOffStandsUntilTheRunLeavesItsStop",
+			post: "[operator] knock-off task: the scope changed",
+			act: func(h *passHarness, f *noticeFake) {
+				stoppedAt(h, f, "blocked", "Code-Review")
+				h.minutes(31)
+				f.child = ChildReading{State: childStateRunning, CurrentProducer: "Code-Fix", HistoryLen: 5, Modified: h.clock.now(), PairDir: "/wt/task"}
+				h.minutes(40)
+			},
+			want: []string{"task: knock-off open for 30 minutes"},
+		},
+		{
+			name: "PostAboutARunTheDobbyDoesNotListIsNotRecorded",
+			post: "[operator] held other: the gate hangs",
+			act: func(h *passHarness, f *noticeFake) {
+				f.pause = pauserecord.Coverage{Covered: true}
+				h.minutes(65)
+			},
+		},
+		{
+			name: "StatusLineIsNotRecorded",
+			post: "task settled and resumed",
+			act: func(h *passHarness, f *noticeFake) {
+				f.pause = pauserecord.Coverage{Covered: true}
+				h.minutes(65)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, f, _ := newKnockOffHarness(t)
+			r := &reminderFake{away: true}
+			var relay []RelayPost
+			h.d.deps.WaitReminders = WaitReminderDeps{
+				Rows:         []string{"PR-Review"},
+				LatestResume: func(string) (time.Time, error) { return time.Time{}, nil },
+				Away:         func() (bool, error) { return r.away, nil },
+				Interval:     func() (time.Duration, error) { return 30 * time.Minute, nil },
+				Post: func(_ context.Context, line string) error {
+					r.posts = append(r.posts, line)
+					return nil
+				},
+				RelayPosts: func(since time.Time) ([]RelayPost, error) {
+					var stored []RelayPost
+					for _, post := range relay {
+						if !post.At.Before(since) {
+							stored = append(stored, post)
+						}
+					}
+					return stored, nil
+				},
+			}
+			// The first check sets the scan time, so the post comes after it.
+			h.minutes(1)
+			relay = append(relay, RelayPost{Subject: tt.post, At: h.clock.now()})
+			tt.act(h, f)
+			if diff := cmp.Diff(tt.want, r.posts); diff != "" {
 				t.Errorf("reminders mismatch (-want +got):\n%s", diff)
 			}
 		})
