@@ -296,16 +296,16 @@ func TestFailOnCarriedToolSkips(t *testing.T) {
 	}{
 		{
 			"a pass whose test skipped for a program of a toolchain the run got fails", goHubWithDotnet, tierResult{toolSkips: dotnetSkip, farmExtraToolchains: gotDotnet}, 1,
-			"tier1 skipped 1 test for a missing program or host capability (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm, whose run haddotnet on PATH, so it fails",
+			"tier1 skipped 1 test for a missing program or host capability (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm, whose run had dotnet on PATH, so it fails",
 		},
 		{"a pass whose test skipped for a program the farm run lacks stands", goHub, tierResult{toolSkips: dotnetSkip}, 0, ""},
-		{"a pass whose test skipped for the hub language's program fails", dotnetHub, tierResult{toolSkips: dotnetSkip}, 1, "haddotnet on PATH"},
-		{"a pass whose test skipped for node fails when the run got the typescript toolchain", goHubWithTypescript, tierResult{toolSkips: nodeSkip, farmExtraToolchains: gotNode}, 1, "hadnode on PATH"},
+		{"a pass whose test skipped for the hub language's program fails", dotnetHub, tierResult{toolSkips: dotnetSkip}, 1, "had dotnet on PATH"},
+		{"a pass whose test skipped for node fails when the run got the typescript toolchain", goHubWithTypescript, tierResult{toolSkips: nodeSkip, farmExtraToolchains: gotNode}, 1, "had node on PATH"},
 		{"a pass whose test skipped for a program of a configured toolchain the run did not get stands", goHubWithTypescript, tierResult{toolSkips: nodeSkip}, 0, ""},
-		{"a lookup error names its program", goHub, tierResult{toolSkips: skip(`a_test.go:3: exec: "go": executable file not found in $PATH`)}, 1, "hadgo on PATH"},
-		{"a word between the program and not on PATH is passed over", goHub, tierResult{toolSkips: skip("a_test.go:37: go toolchain not on PATH")}, 1, "hadgo on PATH"},
-		{"a no-binary line names its program", goHub, tierResult{toolSkips: skip("a_test.go:30: no go binary on PATH")}, 1, "hadgo on PATH"},
-		{"a not-found-on-PATH line names its program", goHubWithDotnet, tierResult{toolSkips: skip("a_test.go:9: dotnet not found on PATH; set X to override"), farmExtraToolchains: gotDotnet}, 1, "haddotnet on PATH"},
+		{"a lookup error names its program", goHub, tierResult{toolSkips: skip(`a_test.go:3: exec: "go": executable file not found in $PATH`)}, 1, "had go on PATH"},
+		{"a word between the program and not on PATH is passed over", goHub, tierResult{toolSkips: skip("a_test.go:37: go toolchain not on PATH")}, 1, "had go on PATH"},
+		{"a no-binary line names its program", goHub, tierResult{toolSkips: skip("a_test.go:30: no go binary on PATH")}, 1, "had go on PATH"},
+		{"a not-found-on-PATH line names its program", goHubWithDotnet, tierResult{toolSkips: skip("a_test.go:9: dotnet not found on PATH; set X to override"), farmExtraToolchains: gotDotnet}, 1, "had dotnet on PATH"},
 		{"a failing run keeps its exit code", goHubWithDotnet, tierResult{record: gateslot.RunRecord{ExitCode: 2, Failed: 1}, toolSkips: dotnetSkip, farmExtraToolchains: gotDotnet}, 2, ""},
 	}
 	for _, tt := range tests {
