@@ -1,5 +1,6 @@
 // mergeparent_test.go drives the merge-parent sequence over the fake hub of landWorld.
 // It covers the entries that are not a beam and a beam with no parent branch or an open merge task.
+// It covers a beam another machine owns, a beam flagged ready and a beam whose run is away from Beam-Await.
 // It also covers the darn task, filed under the first slug no board entry, run or branch holds.
 // Its Code-Review perch is on for a conflicting merge and off for any other.
 
@@ -15,7 +16,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
 )
@@ -40,6 +43,25 @@ func TestMergeParent(t *testing.T) {
 		{name: "TaskRefusedNamingItsOwnLanding", slug: "task1", wantErr: []string{"lym beam merge-parent:", "lym batten run task1"}},
 		{name: "GroupingProjectRefusedNamingCreate", slug: "group", wantErr: []string{"grouping project", "lym beam create group"}},
 		{name: "DoneBeamRefused", slug: "landed", wantErr: []string{"already landed"}},
+		{
+			name: "BeamOwnedElsewhereRefusedNamingAdopt", slug: "b",
+			setup: func(w *landWorld) {
+				w.owners.Entries["b"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: there}
+			},
+			wantErr: []string{"lym beam merge-parent:", "owned by machine there", "lym adopt b"},
+		},
+		{
+			name: "ReadyBeamRefusedNamingStatus", slug: "b",
+			setup:   func(w *landWorld) { w.ready["b"] = true },
+			wantErr: []string{"lym beam merge-parent:", "flagged ready", "lym batten status b"},
+		},
+		{
+			name: "RunAwayFromBeamAwaitRefusedNamingStatus", slug: "b",
+			setup: func(w *landWorld) {
+				w.children["b"] = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Finalize"}
+			},
+			wantErr: []string{"Finalize", pawlengine.NameBeamAwait, "lym batten status b"},
+		},
 		{
 			name: "BeamWithNoParentBranchRefusedNamingReconcile", slug: "b",
 			setup:   func(w *landWorld) { w.origins["b"] = fabriclayout.Origin{Beam: true} },
@@ -98,6 +120,7 @@ func TestMergeParent(t *testing.T) {
 				w.owners.Entries[longBeam] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here}
 				w.pairs[longBeam] = true
 				w.origins[longBeam] = fabriclayout.Origin{Beam: true, ParentBranch: "main"}
+				w.children[longBeam] = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: pawlengine.NameBeamAwait}
 			},
 			wantTask: longBeam[:boardengine.MaxSlugLength-len(darnengine.MergeTaskSuffix)] + darnengine.MergeTaskSuffix, wantCode: perchOff,
 		},
@@ -106,6 +129,7 @@ func TestMergeParent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			w := newLandWorld()
+			w.ready["b"] = false
 			if tt.setup != nil {
 				tt.setup(w)
 			}
@@ -168,6 +192,7 @@ func TestMergeParentCarriesTheBeamsLabels(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	w := newLandWorld()
+	w.ready["b"] = false
 
 	if _, err := mergeParent(w.deps(), "b"); err != nil {
 		t.Fatalf("mergeParent(b) = %v; want the merge task filed", err)

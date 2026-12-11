@@ -72,6 +72,7 @@
 // The flag does not say the project is finished.
 // Once it stands and nothing works under the beam, the beam's dobby writes the land request itself.
 // It runs anywhere in the hub and refuses what `land`'s entry check refuses.
+// Flagged or not, it refuses a beam another machine owns, or whose parent another machine owns, naming `lym adopt`.
 // For a beam not yet flagged it refuses, in order, each naming its way forward:
 //  1. a run not at Beam-Await;
 //  2. open members and child pairs;
@@ -105,6 +106,7 @@
 // its describer agent writes a draft, and the same sequence records the draft in place of the description.
 // A refused draft leaves the recorded description standing.
 // It runs anywhere in the hub and refuses what `land`'s entry check refuses.
+// It refuses a beam another machine owns, or whose parent another machine owns, naming `lym adopt`.
 // It refuses a beam with no pawl run, a run not at Beam-Await, and a beam whose ready record stands.
 // A run at Beam-Await passes in every state, so a halted run is served.
 // A refused description stamps nothing, since validation precedes the commit.
@@ -190,6 +192,9 @@
 // `merge-parent <slug>` files the beam's merge task, a released darn task in the beam's project.
 // Its run merges the beam's parent branch into the task's branch, and the task's landing brings that into the beam.
 // It runs anywhere in the hub and refuses what `land`'s entry check refuses.
+// It refuses a beam another machine owns, or whose parent another machine owns, naming `lym adopt`.
+// It refuses a beam with no pawl run, a run not at Beam-Await, and a beam whose ready record stands:
+// a member filed after the flag never starts, and its open entry would hold the beam's landing.
 // It refuses a beam whose origin record names no parent branch, naming `lym fabric reconcile`,
 // and a beam that holds an open merge task.
 // A merge task is found by its project and its slug's `-merge-in` suffix.

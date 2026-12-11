@@ -470,6 +470,14 @@ func TestMarkReady(t *testing.T) {
 			wantErr: []string{"lym beam ready:", "lym beam create b", "lym adopt b"},
 		},
 		{
+			name: "BeamOwnedElsewhereRefusedNamingAdopt",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.owners.Entries["b"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: there}
+			}),
+			wantErr: []string{"lym beam ready:", "owned by machine there", "lym adopt b"},
+		},
+		{
 			name: "UnflaggedBeamWritesOneRecordNamingIt",
 			slug: "b",
 			setup: func(w *landWorld) {

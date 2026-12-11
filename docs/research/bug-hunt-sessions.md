@@ -7,7 +7,8 @@ by: bug-hunt-sessions, darn writer on claude-opus-5-5 with claude-sonnet-5-5 rea
 status: open
 outcome: >-
   open; `creel-cross-hub-reply-sender`, `creel-journal-torn-mid-file`, `creel-machine-dedup-loses-mail`,
-  `dobby-tidy-notice-stalls-tick`, `dobby-land-notice-ends-episode` and `dobby-watch-drop-hides-stop` are fixed,
+  `dobby-tidy-notice-stalls-tick`, `dobby-land-notice-ends-episode`, `dobby-watch-drop-hides-stop`,
+  `beam-ready-skips-owner-check` and `beam-merge-parent-after-ready` are fixed,
   and the other filed faults are not yet acted on.
 ```
 

@@ -19,9 +19,13 @@ const describeVerb = "lym beam describe"
 // When the landing record names a pull request, it then runs `lym beam pr update`'s sequence,
 // so the pull request carries the recorded text.
 // With draft it instead writes a starting point where no description stands yet and records nothing.
-// It refuses what judgeDescribable refuses.
+// It refuses an entry that is no open beam with its pair on this machine;
+// a beam another machine owns, or whose parent another machine owns;
+// a beam whose pawl run is absent or not at Beam-Await;
+// and a beam whose ready record stands.
+// Together these keep anything at or after landing, or on another machine, from rewriting the description.
 func describe(ctx context.Context, deps landDeps, slug string, draft bool) (map[string]any, error) {
-	if err := judgeDescribable(deps, slug); err != nil {
+	if err := judgeAwaitingBeam(deps, describeVerb, slug); err != nil {
 		return nil, err
 	}
 	if draft {
@@ -41,31 +45,13 @@ func describe(ctx context.Context, deps landDeps, slug string, draft bool) (map[
 
 // rewriteDescription writes the draft at draftPath over the beam slug's change description.
 // It then records the description as describe does.
-// It refuses what judgeDescribable refuses, and a draft with a finding;
+// It refuses what describe refuses, and a draft with a finding;
 // either refusal leaves the recorded description standing.
 func rewriteDescription(ctx context.Context, deps landDeps, slug, draftPath string) (map[string]any, error) {
-	if err := judgeDescribable(deps, slug); err != nil {
+	if err := judgeAwaitingBeam(deps, describeVerb, slug); err != nil {
 		return nil, err
 	}
 	return recordDescription(ctx, deps, slug, draftPath)
-}
-
-// judgeDescribable refuses an entry that is no open beam of this machine's pair;
-// a beam whose pawl run is absent or not at Beam-Await;
-// or a beam whose ready record stands.
-// Together these keep anything at or after landing from rewriting the description.
-func judgeDescribable(deps landDeps, slug string) error {
-	owners, err := deps.ReadOwners()
-	if err != nil {
-		return fmt.Errorf("%s: read the board's owners: %w", describeVerb, err)
-	}
-	if err := judgeLandEntry(deps, owners, describeVerb, slug); err != nil {
-		return err
-	}
-	if err := judgeAwaitingRun(deps, describeVerb, slug); err != nil {
-		return err
-	}
-	return judgeNotReady(deps, describeVerb, slug)
 }
 
 // recordDescription records the beam slug's change description, from the draft at from when it is set.

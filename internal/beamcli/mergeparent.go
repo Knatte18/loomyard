@@ -19,8 +19,11 @@ const mergeParentMinRounds = 1
 
 // mergeParent files the merge task of the beam named by slug.
 // It returns the task's slug, the parent branch it merges, whether its Code-Review perch runs, and how the run follows.
-// It refuses a beam that cannot land from here, and a beam whose origin record names no parent branch.
-// It also refuses a beam that already holds an open merge task.
+// It refuses an entry that is no open beam with its pair on this machine,
+// and a beam another machine owns, or whose parent another machine owns.
+// It refuses a beam whose pawl run is absent or not at Beam-Await, and a beam whose ready record stands:
+// a member filed after the flag never starts, and its open entry holds the landing.
+// It also refuses a beam whose origin record names no parent branch, and a beam that already holds an open merge task.
 // The task is a released darn task in the beam's project, carrying the beam's labels,
 // so the beam's dobby starts it as any member.
 // Only a merge that stops on a conflict needs a review of its own, since the beam's pull request reviews the merge again.
@@ -31,11 +34,7 @@ const mergeParentMinRounds = 1
 // That lands the task with no pull request, by a true merge, so the beam keeps the parent's commit as an ancestor.
 func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam merge-parent"
-	owners, err := deps.ReadOwners()
-	if err != nil {
-		return nil, fmt.Errorf("%s: read the board's owners: %w", verb, err)
-	}
-	if err := judgeLandEntry(deps, owners, verb, slug); err != nil {
+	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
 		return nil, err
 	}
 	origin, _, err := deps.OriginRecord(slug)

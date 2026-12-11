@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
@@ -134,6 +135,14 @@ func TestDescribe(t *testing.T) {
 			wantRecorded: true,
 		},
 		{name: "EntryThatIsNoBeamRefused", slug: "ghost", wantErr: []string{"lym beam describe:", "not a beam", "lym board list"}},
+		{
+			name: "BeamOwnedElsewhereRefusedNamingAdopt",
+			slug: "b",
+			setup: func(w *landWorld) {
+				w.owners.Entries["b"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: there}
+			},
+			wantErr: []string{"lym beam describe:", "owned by machine there", "lym adopt b"},
+		},
 		{
 			name: "BeamWithNoRunRefusedNamingCreate",
 			slug: "b",

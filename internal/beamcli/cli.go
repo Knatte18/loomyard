@@ -234,7 +234,7 @@ With --draft it writes a starting point to summary.md instead and records
 nothing: the entry's title and brief, then every commit the beam adds, each member
 pull request by its number, title and merge time. The draft ends with a Merge danger
 section whose door and blast radius are placeholders; call both before recording.
-Edit the draft before recording. It refuses when summary.md already stands; delete the file to get a fresh draft.
+Edit the draft before recording.
 
 The description states what the beam ended up with, never the way there, and lists
 every member pull request so a reader can follow each step to that result. It
@@ -242,6 +242,7 @@ never lists the decisions made along the way.
 
 It runs anywhere in the hub and refuses, each naming its way forward:
   - an entry that is not an open beam project, or a beam with no pair here
+  - a beam another machine owns, or whose parent another machine owns
   - a beam with no pawl run, or whose run is not at Beam-Await, in any state
   - a beam flagged ready with "lym beam ready <slug>", which is final
   - a missing description, naming --draft
@@ -290,9 +291,14 @@ The task's slug is the beam's slug and "-merge-in", numbered from -2 when a boar
 entry, a batten run directory or a task branch holds that slug, and it carries the
 beam's labels.
 
-It runs anywhere in the hub and refuses, each naming its way forward, an entry
-that is not an open beam project with a pair here, a beam whose origin record
-names no parent branch, and a beam whose merge task stands open.
+It runs anywhere in the hub and refuses, each naming its way forward:
+  - an entry that is not an open beam project with a pair here
+  - a beam another machine owns, or whose parent another machine owns
+  - a beam with no pawl run, or whose run is not at Beam-Await
+  - a beam flagged ready with "lym beam ready <slug>", since a member filed after
+    the flag never starts and its open entry holds the landing
+  - a beam whose origin record names no parent branch
+  - a beam whose merge task stands open
 
 Example:
   lym beam merge-parent payments`,
@@ -813,13 +819,12 @@ func readyCmd() *cobra.Command {
 		Short:       "flag a beam ready to be merged into its parent, so its dobby lands it, under review once the operator approves",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Flags the beam <slug> ready to be merged into its parent: the verb writes a
-ready record naming the beam into the beam worktree's _lym/landing directory,
-beside the beam's change description, and commits it. The flag is final: no verb
-removes the record, only Finalize's landing, Beam-Down and the retired-row move
-end it, and a member filed after it never starts. Once it is set and nothing
-works under the beam, the beam's dobby asks its pawl run to land it, as "lym beam
-land" does, and the landing merges the beam into its parent and removes the
-beam's pair. Without the flag the dobby never lands the beam.
+ready record into the beam worktree's _lym/landing directory and commits it. The
+flag is final: no verb removes the record, only Finalize's landing, Beam-Down and
+the retired-row move end it, and a member filed after it never starts. Once it is
+set and nothing works under the beam, the beam's dobby asks its pawl run to land
+it, and the landing merges the beam into its parent and removes the beam's pair.
+Without the flag the dobby never lands the beam.
 
 When the landing merges follows the beam's ` + pullRequestName() + `:
   - trail and off: the dobby asks for the landing at once, which merges the
@@ -833,6 +838,7 @@ When the landing merges follows the beam's ` + pullRequestName() + `:
 The beam's orch runs it with the operator, only when the operator is satisfied;
 dobby never does. It runs anywhere in the hub and refuses, naming the way forward:
   - an entry that is not an open beam project with a pair here
+  - a beam another machine owns, or whose parent it owns, flagged or not
   - a run that is not at Beam-Await
   - open members or child pairs under the beam
   - a parent branch that holds commits the beam lacks, "lym beam merge-parent <slug>"

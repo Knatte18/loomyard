@@ -48,7 +48,7 @@ type beamPullRequestSide struct {
 // The push refuses while the beam holds landings its parent push has not settled.
 func prOpen(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr open"
-	if err := judgePullRequestVerb(deps, verb, slug); err != nil {
+	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
 		return nil, err
 	}
 	record, found, err := deps.Landing(slug)
@@ -155,7 +155,7 @@ func openRecorded(ctx context.Context, deps landDeps, side beamPullRequestSide, 
 // The push refuses while the beam holds landings its parent push has not settled.
 func prUpdate(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr update"
-	if err := judgePullRequestVerb(deps, verb, slug); err != nil {
+	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
 		return nil, err
 	}
 	record, found, err := deps.Landing(slug)
@@ -204,31 +204,6 @@ func prUpdate(ctx context.Context, deps landDeps, slug string) (map[string]any, 
 		"head":        head,
 		"way_forward": pullRequestFollowUp(slug),
 	}, nil
-}
-
-// judgePullRequestVerb runs the refusals every pull request verb shares, in order.
-// It refuses unless the entry is an open beam with its pair here;
-// no other machine owns the beam or its parent;
-// and the beam's run is at Beam-Await, and its ready record does not stand.
-func judgePullRequestVerb(deps landDeps, verb, slug string) error {
-	here, err := deps.Machine()
-	if err != nil {
-		return fmt.Errorf("%s: read this machine's name: %w", verb, err)
-	}
-	owners, err := deps.ReadOwners()
-	if err != nil {
-		return fmt.Errorf("%s: read the board's owners: %w", verb, err)
-	}
-	if err := judgeLandEntry(deps, owners, verb, slug); err != nil {
-		return err
-	}
-	if err := judgeLandOwners(deps, owners, here, verb, slug); err != nil {
-		return err
-	}
-	if err := judgeAwaitingRun(deps, verb, slug); err != nil {
-		return err
-	}
-	return judgeNotReady(deps, verb, slug)
 }
 
 // judgeOpenable refuses to open the beam's pull request into parentBranch while GitHub could not merge it as it stands.
@@ -391,7 +366,7 @@ func prStatus(ctx context.Context, deps landDeps, slug string) (map[string]any, 
 // The read's error is named in the way forward.
 func prClose(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr close"
-	if err := judgePullRequestVerb(deps, verb, slug); err != nil {
+	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
 		return nil, err
 	}
 	record, found, err := deps.Landing(slug)

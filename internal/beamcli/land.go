@@ -181,13 +181,10 @@ func landAdmitsStrand(strand string) bool {
 // It returns the ready record's path and the command that follows the landing.
 // A beam already flagged is reported as such and its record is not rewritten,
 // but a record left uncommitted by a failed commit is committed.
+// A beam another machine owns, or whose parent another machine owns, is refused, flagged or not.
 // A beam not yet flagged is judged by judgeReadyLanding first, since the flag is final.
 func markReady(deps landDeps, slug string) (map[string]any, error) {
-	owners, err := deps.ReadOwners()
-	if err != nil {
-		return nil, fmt.Errorf("lym beam ready: read the board's owners: %w", err)
-	}
-	if err := judgeLandEntry(deps, owners, "lym beam ready", slug); err != nil {
+	if err := judgeBeamHere(deps, "lym beam ready", slug); err != nil {
 		return nil, err
 	}
 	ready, err := deps.Ready(slug)
@@ -578,6 +575,39 @@ func judgeNotReady(deps landDeps, verb, slug string) error {
 		return fmt.Errorf("%s: the beam %s is flagged ready, and `lym beam ready` is final, so its landing is under way; way forward: run `lym batten status %s` to follow it", verb, slug, slug)
 	}
 	return nil
+}
+
+// judgeBeamHere refuses an entry that is no open beam with its marked pair on this machine.
+// It also refuses a beam another machine owns, and a beam whose parent another machine owns.
+// verb opens each refusal.
+func judgeBeamHere(deps landDeps, verb, slug string) error {
+	here, err := deps.Machine()
+	if err != nil {
+		return fmt.Errorf("%s: read this machine's name: %w", verb, err)
+	}
+	owners, err := deps.ReadOwners()
+	if err != nil {
+		return fmt.Errorf("%s: read the board's owners: %w", verb, err)
+	}
+	if err := judgeLandEntry(deps, owners, verb, slug); err != nil {
+		return err
+	}
+	return judgeLandOwners(deps, owners, here, verb, slug)
+}
+
+// judgeAwaitingBeam runs the refusals of a verb that changes a beam's landing before the beam is flagged ready.
+// It refuses, in order: an entry that is no open beam with its marked pair on this machine;
+// a beam another machine owns, or whose parent another machine owns;
+// a beam whose pawl run is absent or not at Beam-Await; and a beam whose ready record stands.
+// verb opens each refusal.
+func judgeAwaitingBeam(deps landDeps, verb, slug string) error {
+	if err := judgeBeamHere(deps, verb, slug); err != nil {
+		return err
+	}
+	if err := judgeAwaitingRun(deps, verb, slug); err != nil {
+		return err
+	}
+	return judgeNotReady(deps, verb, slug)
 }
 
 // identityOrName returns the identity read yields, or the name alone as an identity when read is nil.
