@@ -191,7 +191,7 @@ func squashBoardFlow(t *testing.T, h *hubforge.Hub) {
 	// Days: the second squash keeps the baseline and folds each following day.
 	result, err = squash(13)
 	requireOutcome("days", result, err, fabricengine.BoltSquashed, false)
-	wantFolds =[]fabricengine.BoltSquashFold{{Value: dayName(3), Commits: 1}, {Value: dayName(4), Commits: 2}, {Value: dayName(5), Commits: 1}}
+	wantFolds = []fabricengine.BoltSquashFold{{Value: dayName(3), Commits: 1}, {Value: dayName(4), Commits: 2}, {Value: dayName(5), Commits: 1}}
 	if !slices.Equal(result.Folds, wantFolds) {
 		t.Errorf("Squash() folds = %v; want %v", result.Folds, wantFolds)
 	}
