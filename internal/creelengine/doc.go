@@ -311,6 +311,19 @@
 // The engine still reaches no pane: it imports neither reed nor shuttle, and the broker's rules live behind the seam.
 // The creel CLI package fills the seam with the strand broker over each worktree's reed and shuttle.
 //
+// Client.Broker sends one broker verb with its body and returns the answer bytes, reading neither.
+// A client built with no spawn starts no daemon, and the call retries in two cases, up to the cap its caller passes:
+// no daemon answers on the socket, and the daemon refuses the verb with the unknown-verb text.
+// A daemon still on an older binary does so until its binary check exits it.
+// It sleeps from one second, doubling to the connect ceiling and never past the cap.
+// Past the cap it returns an error matching ErrBrokerUnreachable.
+// For no daemon it names the prime dobby's next tick and any `lym creel` verb from a host shell as the daemon's start;
+// for an old daemon it names the older binary and the dobby's restart of it.
+// Any other refusal returns at once as a daemon refusal.
+// A connection that drops after the request was written returns at once, naming the request as possibly served.
+// A daemon that exited mid-request may already have started a run, and a second send could start another.
+// The way forward is the run's id from a list of the runs, or `lym shuttle join <id>`.
+//
 // # Refusal code
 //
 // A refusal carries a code in the response's `code` in two cases.

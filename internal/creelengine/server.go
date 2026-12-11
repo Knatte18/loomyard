@@ -574,7 +574,7 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 		}
 		ok.ID = id
 	default:
-		return fmt.Errorf("creel: unknown verb %q", req.Verb)
+		return fmt.Errorf("%s %q", unknownVerbText, req.Verb)
 	}
 	return d.write(conn, ok)
 }
