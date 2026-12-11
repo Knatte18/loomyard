@@ -106,7 +106,10 @@ type Deps struct {
 	Orchs func() ([]Orch, error)
 	// Owners lists each local pair with its effective owner and each run-held entry owned elsewhere; nil reports none.
 	Owners func() ([]PairOwner, error)
+	// PullBolt brings the local Bolt up to date before a resume reads its adopt hold; nil pulls nothing.
+	PullBolt func() error
 	// BoltHold reads the adopt hold the local Bolt records, which a resume judges; nil reads no hold.
+	// A resume calls it while it holds the pause record's lock, so it pulls nothing.
 	BoltHold func() (BoltHoldState, error)
 	// PushPair spawns the detached push of the pair slug names; nil spawns none.
 	// It returns ErrSpawnSkipped when it starts none on purpose.

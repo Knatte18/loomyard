@@ -195,18 +195,26 @@ func ownerElsewhere(prime *lymcwd.Location, slug string) (owner, subject string,
 	return effective, subject, nil
 }
 
-// boltHoldState reads the adopt hold the hub's Bolt records, after a pull.
-// An unreachable origin reads the local Bolt.
+// pullBolt brings the hub's Bolt up to date before its adopt hold is read.
+// An unreachable origin leaves the local Bolt as it is, and a hub with no Bolt checkout pulls nothing.
 // Any other failed pull is returned naming its detail.
+func pullBolt(hubPath string) error {
+	boltDir := fabriclayout.BoltDir(hubPath)
+	if _, err := os.Stat(boltDir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err := boardengine.PullBolt(boltDir); err != nil && !errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
+		return fmt.Errorf("the board could not be pulled: %w", err)
+	}
+	return nil
+}
+
+// boltHoldState reads the adopt hold the hub's local Bolt records, pulling nothing.
 // A hub with no Bolt checkout records no hold.
 // The fix task is the one an adopt-fix hold stands over, and only while no other hold holds it.
 func boltHoldState(hubPath string) (tenderengine.BoltHoldState, error) {
-	boltDir := fabriclayout.BoltDir(hubPath)
-	if _, err := os.Stat(boltDir); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(fabriclayout.BoltDir(hubPath)); errors.Is(err, os.ErrNotExist) {
 		return tenderengine.BoltHoldState{}, nil
-	}
-	if err := boardengine.PullBolt(boltDir); err != nil && !errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
-		return tenderengine.BoltHoldState{}, fmt.Errorf("the board could not be pulled: %w", err)
 	}
 	owners, err := boardengine.ReadOwners(fabriclayout.BoardDir(hubPath))
 	if err != nil {

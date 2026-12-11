@@ -123,8 +123,11 @@ type StaleProcess struct {
 // A request's Verdict and Clear run before the lift, as ResumeRequest describes.
 // A resume with no slug leaves every entry that carries a hold reason standing; only a resume naming its slug lifts it.
 // While the board's adopt hold stands, a resume leaves every bolt-hold slug entry standing.
-// It refuses a slug whose own entry is a bolt-hold one, with nothing lifted or cleared.
+// It refuses a slug whose own entry is a bolt-hold one, with nothing lifted.
+// Such a refusal clears nothing either, unless the hold or that entry appeared after the resume first read them.
 // It replaces each other slug entry it lifts with a bolt-hold entry, bar the hold's fix task.
+// The lift reads the hold under the pause record's lock,
+// so a hold an adopt writes while the resume runs is judged together with the bolt-hold entries it adds.
 func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 	retry := fmt.Sprintf("%q", "lym tender resume "+req.Slug)
 	if req.Verdict != nil {
@@ -137,17 +140,20 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 			return ResumeReport{}, refusal
 		}
 	}
-	hold, err := readBoltHold(deps)
-	if err != nil {
-		return ResumeReport{}, fmt.Errorf("resume: read the adopt hold of the board to decide what %s lifts: %w; way forward: fix the cause, then run %s again", retry, err, retry)
+	if deps.PullBolt != nil {
+		if err := deps.PullBolt(); err != nil {
+			return ResumeReport{}, fmt.Errorf("resume: bring the board up to date to read its adopt hold: %w; way forward: fix the cause, then run %s again", err, retry)
+		}
 	}
-	if hold.Standing && req.Slug != "" {
+	if req.Slug != "" {
+		// Judged here first so a refused slug has nothing cleared;
+		// the lift judges the hold again under the record lock, where an adopt that lands meanwhile is seen.
 		record, err := pauserecord.Read(deps.RecordPath)
 		if err != nil {
 			return ResumeReport{}, err
 		}
-		if own, found := ownEntry(record, req.Slug); found && own.Caller == pauserecord.BoltHoldCaller {
-			return ResumeReport{}, boltHoldRefusal(req.Slug, cmp.Or(own.Machine, hold.Machine))
+		if _, err := readResumeHold(deps, record, req.Slug, retry); err != nil {
+			return ResumeReport{}, err
 		}
 	}
 	if req.Clear != nil {
@@ -157,6 +163,10 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 	}
 	now := deps.Now()
 	return liftEntries(deps, func(record *pauserecord.Record) ([]pauserecord.Entry, error) {
+		hold, err := readResumeHold(deps, *record, req.Slug, retry)
+		if err != nil {
+			return nil, err
+		}
 		var targets, kept []pauserecord.Entry
 		for _, live := range record.Live {
 			switch {
@@ -179,6 +189,23 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 		record.Live = append(kept, replacementHoldEntries(hold, targets, now)...)
 		return targets, nil
 	})
+}
+
+// readResumeHold reads the adopt hold that a resume of slug judges against record.
+// It refuses slug when the hold stands and the own entry of slug in record is a bolt-hold one.
+// The empty slug is never refused.
+func readResumeHold(deps Deps, record pauserecord.Record, slug, retry string) (BoltHoldState, error) {
+	hold, err := readBoltHold(deps)
+	if err != nil {
+		return BoltHoldState{}, fmt.Errorf("resume: read the adopt hold of the board to decide what %s lifts: %w; way forward: fix the cause, then run %s again", retry, err, retry)
+	}
+	if !hold.Standing || slug == "" {
+		return hold, nil
+	}
+	if own, found := ownEntry(record, slug); found && own.Caller == pauserecord.BoltHoldCaller {
+		return BoltHoldState{}, boltHoldRefusal(slug, cmp.Or(own.Machine, hold.Machine))
+	}
+	return hold, nil
 }
 
 // EntryRef names one pause entry by its scope, caller and pause time.

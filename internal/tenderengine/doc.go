@@ -56,6 +56,8 @@
 // While a hold stands, a resume leaves every `bolt-hold` entry standing
 // and refuses `lym tender resume <slug>` of a slug whose own entry is a `bolt-hold` one.
 // `Deps.BoltHold` reads the hold the local Bolt records, and a nil seam reads none.
+// A resume reads it under the pause record's lock, after `Deps.PullBolt` brings the Bolt up to date outside it,
+// so an adopt whose hold and bolt-hold entries land while the resume runs has those entries kept.
 //
 // # Revive
 //

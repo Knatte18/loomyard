@@ -577,6 +577,46 @@ func TestResume(t *testing.T) {
 				t.Errorf("live entries %+v, Clear calls %d; want the entry live and no Clear", live, cleared)
 			}
 		}},
+		{"an adopt hold that lands after a hub-wide resume starts keeps the bolt-hold entry its adopt wrote", func(t *testing.T) {
+			e := newEnv(t, newPair("p2"))
+			e.boltHold = &BoltHoldState{}
+			now := e.clock.Now()
+			e.seedLive(hubEntry(now))
+			// adoptLands is the adopt landing before the lift: its hold stands and the dobby writes the bolt-hold entry of p2.
+			adoptLands := func() error {
+				*e.boltHold = BoltHoldState{Standing: true, Machine: "oslo"}
+				e.seedLive(hubEntry(now), pauserecord.Entry{Scope: "p2", PausedAt: now, GraceEnd: now, Caller: pauserecord.BoltHoldCaller, Machine: "oslo"})
+				return nil
+			}
+
+			report, err := Resume(e.deps(), ResumeRequest{Clear: adoptLands})
+
+			if err != nil || !reflect.DeepEqual(report.Resumed, []string{pauserecord.ScopeHub}) || len(e.pushedPairs) != 0 {
+				t.Errorf("report %+v, err %v, pushed %v; want the hub entry resumed alone and no pair pushed", report, err, e.pushedPairs)
+			}
+			if live := e.record().Live; len(live) != 1 || live[0].Scope != "p2" || live[0].Caller != pauserecord.BoltHoldCaller {
+				t.Errorf("live entries = %+v; want the bolt-hold entry of p2 standing", live)
+			}
+		}},
+		{"an adopt hold that lands after a slug resume starts refuses the slug's bolt-hold entry, leaving it live", func(t *testing.T) {
+			e := newEnv(t, newPair("p1", "a"))
+			e.boltHold = &BoltHoldState{}
+			now := e.clock.Now()
+			e.seedLive(pauserecord.Entry{Scope: "p1", PausedAt: now, GraceEnd: now, Caller: pauserecord.BoltHoldCaller, Machine: "oslo", Sessions: []pauserecord.Session{recorded("p1", "a")}})
+			adoptLands := func() error {
+				*e.boltHold = BoltHoldState{Standing: true, Machine: "oslo"}
+				return nil
+			}
+
+			_, err := Resume(e.deps(), ResumeRequest{Slug: "p1", Clear: adoptLands})
+
+			if err == nil || !strings.Contains(err.Error(), "tender: p1 is held by an adopt on machine oslo") {
+				t.Errorf("err = %v; want the bolt-hold refusal naming oslo", err)
+			}
+			if live := e.record().Live; len(live) != 1 || live[0].Scope != "p1" || live[0].Caller != pauserecord.BoltHoldCaller {
+				t.Errorf("live entries = %+v; want the bolt-hold entry of p1 standing", live)
+			}
+		}},
 		{"a landed terminal verdict lifts the slug's entry, with Clear called before the lift", func(t *testing.T) {
 			e := newEnv(t, newPair("p1"))
 			e.seedLive(pauserecord.Entry{Scope: "p1", PausedAt: e.clock.Now(), GraceEnd: e.clock.Now(), Caller: "EXTERNAL"})

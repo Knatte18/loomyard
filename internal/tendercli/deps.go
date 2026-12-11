@@ -136,6 +136,7 @@ func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []str
 				return hubgeom.ParentOf(location, slug)
 			})
 		},
+		PullBolt: func() error { return pullBolt(location.HubPath) },
 		BoltHold: func() (tenderengine.BoltHoldState, error) { return boltHoldState(location.HubPath) },
 		// A narrowed session's domain reaches its own pair and the board, so it starts no other pair's or the prime's pusher.
 		// The dobby's tick starts the rest, and a lift's report lists a skipped push as neither spawned nor failed.
