@@ -308,6 +308,8 @@ A test of theirs that skips on the farm for a program or host capability the far
 named in the call's output, and is not run again on the hub's machine.
 A test that skips there for a program the farm run carries fails the run instead:
 the toolchain program of the hub's language, or of a language `gate.farm.toolchains` names.
+Such a language counts only when the run could read the dependencies its lock files name,
+so `typescript` does not count without a readable `package-lock.json`.
 A call's own `--host` replaces that placement.
 
 On any other call, a passing farm run whose tests skipped for a program or host capability the farm lacks

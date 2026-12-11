@@ -5,6 +5,7 @@ package gatecli
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -278,34 +279,52 @@ func TestFailOnCarriedToolSkips(t *testing.T) {
 		return []toolSkip{{pkg: "example.com/p", test: "TestA", reason: reason}}
 	}
 	dotnetSkip := skip("a_test.go:9: dotnet is not on PATH")
+	nodeSkip := skip("a_test.go:12: node is not on PATH")
 	goHub := gateslot.Config{Scoper: "go", Languages: langtable.Shipped()}
 	goHubWithDotnet := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Toolchains: []string{"dotnet"}}}
+	goHubWithTypescript := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Toolchains: []string{"typescript"}}}
 	dotnetHub := gateslot.Config{Scoper: "dotnet", Languages: langtable.Shipped()}
+	const npmLock = `{"lockfileVersion":3,"packages":{"":{}}}`
 	tests := []struct {
-		name     string
-		cfg      gateslot.Config
+		name string
+		cfg  gateslot.Config
+		// npmLock is the content of the package-lock.json the worktree holds; empty writes none.
+		npmLock  string
 		result   tierResult
 		wantExit int
 		// wantLine is a part of the failing line, empty when the result stands.
 		wantLine string
 	}{
 		{
-			"a pass whose test skipped for a program of the farm config's toolchains fails", goHubWithDotnet, tierResult{toolSkips: dotnetSkip}, 1,
+			"a pass whose test skipped for a program of the farm config's toolchains fails", goHubWithDotnet, "", tierResult{toolSkips: dotnetSkip}, 1,
 			"tier1 skipped 1 test for a missing program or host capability (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm, whose runs carry dotnet on PATH, so it fails",
 		},
-		{"a pass whose test skipped for a program the farm run lacks stands", goHub, tierResult{toolSkips: dotnetSkip}, 0, ""},
-		{"a pass whose test skipped for the hub language's program fails", dotnetHub, tierResult{toolSkips: dotnetSkip}, 1, "carry dotnet on PATH"},
-		{"a lookup error names its program", goHub, tierResult{toolSkips: skip(`a_test.go:3: exec: "go": executable file not found in $PATH`)}, 1, "carry go on PATH"},
-		{"a word between the program and not on PATH is passed over", goHub, tierResult{toolSkips: skip("a_test.go:37: go toolchain not on PATH")}, 1, "carry go on PATH"},
-		{"a no-binary line names its program", goHub, tierResult{toolSkips: skip("a_test.go:30: no go binary on PATH")}, 1, "carry go on PATH"},
-		{"a not-found-on-PATH line names its program", goHubWithDotnet, tierResult{toolSkips: skip("a_test.go:9: dotnet not found on PATH; set X to override")}, 1, "carry dotnet on PATH"},
-		{"a failing run keeps its exit code", goHubWithDotnet, tierResult{record: gateslot.RunRecord{ExitCode: 2, Failed: 1}, toolSkips: dotnetSkip}, 2, ""},
+		{"a pass whose test skipped for a program the farm run lacks stands", goHub, "", tierResult{toolSkips: dotnetSkip}, 0, ""},
+		{"a pass whose test skipped for the hub language's program fails", dotnetHub, "", tierResult{toolSkips: dotnetSkip}, 1, "carry dotnet on PATH"},
+		{"a pass whose test skipped for a program of a toolchain whose dependencies the request carried fails", goHubWithTypescript, npmLock, tierResult{toolSkips: nodeSkip}, 1, "carry node on PATH"},
+		{"a pass whose test skipped for a program of a toolchain whose dependencies the request left out stands", goHubWithTypescript, "", tierResult{toolSkips: nodeSkip}, 0, ""},
+		{"a lookup error names its program", goHub, "", tierResult{toolSkips: skip(`a_test.go:3: exec: "go": executable file not found in $PATH`)}, 1, "carry go on PATH"},
+		{"a word between the program and not on PATH is passed over", goHub, "", tierResult{toolSkips: skip("a_test.go:37: go toolchain not on PATH")}, 1, "carry go on PATH"},
+		{"a no-binary line names its program", goHub, "", tierResult{toolSkips: skip("a_test.go:30: no go binary on PATH")}, 1, "carry go on PATH"},
+		{"a not-found-on-PATH line names its program", goHubWithDotnet, "", tierResult{toolSkips: skip("a_test.go:9: dotnet not found on PATH; set X to override")}, 1, "carry dotnet on PATH"},
+		{"a failing run keeps its exit code", goHubWithDotnet, "", tierResult{record: gateslot.RunRecord{ExitCode: 2, Failed: 1}, toolSkips: dotnetSkip}, 2, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			root := t.TempDir()
+			if tt.npmLock != "" {
+				if err := os.WriteFile(filepath.Join(root, "package-lock.json"), []byte(tt.npmLock), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := &execution{request: testRequest{root: root}, cfg: tt.cfg}
+			_, toolchains, cause := e.farmDependencies(tierRun{number: 1})
+			if cause != "" {
+				t.Fatalf("farmDependencies() cause = %q; want none", cause)
+			}
 
-			got, line := failOnCarriedToolSkips(tt.result, farmPrograms(tt.cfg), "tier1")
+			got, line := failOnCarriedToolSkips(tt.result, farmPrograms(tt.cfg, toolchains), "tier1")
 
 			if got.record.ExitCode != tt.wantExit {
 				t.Errorf("failOnCarriedToolSkips() exit = %d; want %d", got.record.ExitCode, tt.wantExit)

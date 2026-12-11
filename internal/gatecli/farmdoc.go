@@ -224,6 +224,7 @@
 // The pass of an upkeep call with no `--host` that holds such skips stands on the farm, the skips named.
 // It fails when a test skipped for a program the farm run carries:
 // the program of the hub's language, or of a language `gate.farm.toolchains` names.
+// Such a language counts when this machine could read its dependencies, even if it then could not send them.
 // A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
 // A host capability is missing when the reason names Landlock or the user bus.
 // That rerun is the tier's one rerun in the call.

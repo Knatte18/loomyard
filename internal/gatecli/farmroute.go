@@ -253,7 +253,7 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 	case placed.farm != nil:
 		record.Machine = gateslot.MachineFarm.String()
 		e.notePlacement(run, record)
-		end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads)
+		end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads, placed.toolchains)
 		e.startReported = end.fallback != ""
 		if end.fallback == "" {
 			return end, true, nil
@@ -357,6 +357,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // runFarm runs run on the farm under lease, which it releases, and returns how the run ended.
 // wait is when the wait for the lease started.
 // machine names the farm machine, and threads is its thread count, 0 when unknown.
+// toolchains are the languages besides the hub's whose dependencies the farm request carried.
 // The farm runs the tier with the farm's parallel, and a rerun here with this machine's.
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
@@ -370,7 +371,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // so it adds no slot holder on either machine.
 // A budget re-run the farm cannot start runs on local slots of its own once the lease is released.
 // So does one that ends with no verdict on the farm.
-func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
+func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int, toolchains []string) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
 			logger.Warn("gate test: could not release the farm lease", "dir", e.request.root, "cause", err)
@@ -410,7 +411,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	cause, signal, pressured := farmRerunCause(result, skipsStand || movable)
 	if cause == "" {
 		var line string
-		if result, line = failOnCarriedToolSkips(result, farmPrograms(e.cfg), runLabel(run)); line != "" {
+		if result, line = failOnCarriedToolSkips(result, farmPrograms(e.cfg, toolchains), runLabel(run)); line != "" {
 			printLine(e.request.stderr, line)
 		}
 		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads, release))
@@ -540,11 +541,13 @@ func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal strin
 	return "", "", false
 }
 
-// farmPrograms returns the toolchain programs a farm run of the hub under cfg has on PATH:
-// its own language's, and those of each language `gate.farm.toolchains` names, as their farm blocks list them.
-func farmPrograms(cfg gateslot.Config) []string {
+// farmPrograms returns the toolchain programs a farm run of the hub under cfg has on PATH.
+// They are its own language's and those of each language of toolchains, as their farm blocks list them.
+// toolchains are the languages besides the hub's whose dependencies the run's farm request carried;
+// a language `gate.farm.toolchains` names whose dependencies the request left out adds no program.
+func farmPrograms(cfg gateslot.Config, toolchains []string) []string {
 	var programs []string
-	for _, name := range append([]string{string(farmLanguage(cfg))}, cfg.Farm.Toolchains...) {
+	for _, name := range append([]string{string(farmLanguage(cfg))}, toolchains...) {
 		if farm, ok := cfg.Languages.FarmOf(name); ok {
 			programs = append(programs, farm.Programs...)
 		}
