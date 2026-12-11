@@ -345,6 +345,8 @@ type placeSpec struct {
 	file, local string
 	// absent marks a beam whose worktree is not on this machine.
 	absent bool
+	// board gives the place a Bolt directory of its own, holding file as its beam.yaml, as the prime's place has.
+	board bool
 }
 
 // buildChain builds the chain specs describe, writing each worktree place's files under a fresh anchor.
@@ -359,6 +361,10 @@ func buildChain(t *testing.T, specs []placeSpec) TaskSettingChain {
 			if spec.local != "" {
 				writeBeamLocalLayer(t, place.Anchor, spec.local)
 			}
+		}
+		if spec.board {
+			place.Board = t.TempDir()
+			writeBeamLayer(t, place.Board, spec.file)
 		}
 		chain.Places = append(chain.Places, place)
 	}

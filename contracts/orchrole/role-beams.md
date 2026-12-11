@@ -4,11 +4,13 @@
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
 # Beams
 
+Look the row of a step up in `lym beam autonomy` and act on its cell at the level printed.
+
 A beam is a board project entry made into a worktree of its own, which runs its own dobby and orch.
 
 ## Making a beam
 
-Make one, at `off` and `halts` on the operator's go-ahead, from the prime or, for a nested beam, from the parent beam, never from a task worktree:
+Make one, only as the `project-or-wide` row gives you, from the prime or, for a nested beam, from the parent beam, never from a task worktree:
 
 1. Write the entry with `lym board upsert` and `"kind":"project"`.
 2. Run `lym beam create <slug>`.
@@ -87,7 +89,7 @@ A project that runs as a task run is no beam, and no repair of its worktree make
 The entry's `kind` does (`lym board get <slug>`, project versus task),
 and so does the inner run's current producer, read with `lym loom status` in the worktree:
 a task run's is a tapestry, arras, motif, darn or sampler row, a beam's is Beam-Up or a later pawl row.
-The way forward is `lym batten cancel <slug> --remove`, at `off` and `halts` on the operator's word, then `lym beam create <slug>`.
+The way forward is `lym batten cancel <slug> --remove`, only as the `cancel` row gives you, then `lym beam create <slug>`.
 Never repair a run with `lym fabric add`, and never delete a worktree directory by hand.
 When lym refuses a step, stop and tell the operator what it refused.
 

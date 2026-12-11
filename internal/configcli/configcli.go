@@ -396,6 +396,9 @@ func setChecked(dirs configengine.Dirs, module configreg.Module, events layerEve
 	if failure := newLoadFailure(module, before, checkModuleWrite(module, dirs)); failure != nil {
 		return nil, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", failure, path))
 	}
+	if refusal := resultRefusal(module, dirs); refusal != nil {
+		return nil, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", refusal, path))
+	}
 	events.record(snap, path)
 	return preserved, nil
 }
@@ -407,6 +410,19 @@ func checkModuleWrite(module configreg.Module, dirs configengine.Dirs) error {
 		return module.CheckWrite(dirs)
 	}
 	return module.CheckLoad(dirs)
+}
+
+// resultRefusal returns a refusal when the module's CheckResult fails over the stack a write left under dirs.
+// The refusal stands whatever the stack gave before the write, so a write over a file holding a refused value is refused.
+// A module that sets no CheckResult is never refused.
+func resultRefusal(module configreg.Module, dirs configengine.Dirs) error {
+	if module.CheckResult == nil {
+		return nil
+	}
+	if err := module.CheckResult(dirs); err != nil {
+		return fmt.Errorf("the %s config would hold a refused value after this write: %w", module.Name, err)
+	}
+	return nil
 }
 
 // newLoadFailure returns a refusal when the module's check, run after a write, fails with a new error.
@@ -548,9 +564,15 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
+		if err := refuseTaskStrandCellWrite(dirs, args[0], writtenKeys(setFlags, nil)); err != nil {
+			return output.Err(out, err.Error())
+		}
 		return setModule(dirs, out, args[0], setPairs(pairs), writtenKeys(setFlags, nil), sync, commit)
 	}
 	if len(unsetFlags) > 0 {
+		if err := refuseTaskStrandCellWrite(dirs, args[0], writtenKeys(nil, unsetFlags)); err != nil {
+			return output.Err(out, err.Error())
+		}
 		return setModule(dirs, out, args[0], unsetKeys(unsetFlags), nil, sync, commit)
 	}
 

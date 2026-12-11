@@ -41,7 +41,7 @@ func (c *Call) escalationFacts() (shedadapters.EscalationFacts, bool, error) {
 // An empty level reads as off.
 func rulingsReading(level dobbyengine.AutonomyLevel) string {
 	level = cmp.Or(level, dobbyengine.AutonomyOff)
-	verdict := stopclass.Decide(stopclass.ActionArbiterRuling, level, true)
+	verdict := stopclass.Decide(stopclass.ActionArbiterRuling, stopclass.Reading{Level: level, Read: true})
 	state := "closed"
 	if verdict == stopclass.VerdictLym {
 		state = "open"
@@ -81,7 +81,7 @@ func (c *Call) rulingPrecondition(rulings []loomengine.ArbiterRuling) string {
 		return ""
 	}
 	level := cmp.Or(c.deps.Stop.AutonomyLevel(), dobbyengine.AutonomyOff)
-	if verdict := stopclass.Decide(stopclass.ActionArbiterRuling, level, true); verdict != stopclass.VerdictLym {
+	if verdict := stopclass.Decide(stopclass.ActionArbiterRuling, stopclass.Reading{Level: level, Read: true}); verdict != stopclass.VerdictLym {
 		return fmt.Sprintf("the verdict carries rulings, and the settlement table's verdict for an arbiter's ruling at autonomy level `%s` is %s", level, verdict)
 	}
 	facts, found, err := c.escalationFacts()

@@ -183,29 +183,31 @@ type Config struct {
 // and a reconcile prunes it.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
-		Name:     beamsetting.Module,
-		Template: []byte(ConfigTemplate()),
+		Name:        beamsetting.Module,
+		Template:    []byte(ConfigTemplate()),
+		PerNameMaps: ConfigPerNameMaps(),
 		Categories: map[string]configengine.Category{
-			MaxRunsKey:               configengine.CategoryNone,
-			HubMaxRunsKey:            configengine.CategoryMachine,
-			"board_tidy_every":       configengine.CategoryNone,
-			"board_tidy_timeout_min": configengine.CategoryNone,
-			"task_headroom":          configengine.CategoryNone,
-			PullRequestKey:           configengine.CategoryNone,
-			LandNoticeKey:            configengine.CategoryNone,
-			AutonomyKey:              configengine.CategoryNone,
-			RunWatchKey:              configengine.CategoryNone,
-			WindowPlacementKey:       configengine.CategoryNone,
-			PlanAheadKey:             configengine.CategoryNone,
-			GateHostKey:              configengine.CategoryNone,
-			AccountKey:               configengine.CategoryNone,
-			TaskAccountKey:           configengine.CategoryNone,
-			"adopt_fix_tries":        configengine.CategoryNone,
-			gateHoldFactorKey:        configengine.CategoryNone,
-			gateHoldMinKey:           configengine.CategoryNone,
-			haltChaseMinKey:          configengine.CategoryNone,
-			IntakeIntervalMinKey:     configengine.CategoryNone,
-			TriageWaitHKey:           configengine.CategoryNone,
+			beamsetting.AutonomyCellsKey: configengine.CategoryGuard,
+			MaxRunsKey:                   configengine.CategoryNone,
+			HubMaxRunsKey:                configengine.CategoryMachine,
+			"board_tidy_every":           configengine.CategoryNone,
+			"board_tidy_timeout_min":     configengine.CategoryNone,
+			"task_headroom":              configengine.CategoryNone,
+			PullRequestKey:               configengine.CategoryNone,
+			LandNoticeKey:                configengine.CategoryNone,
+			AutonomyKey:                  configengine.CategoryNone,
+			RunWatchKey:                  configengine.CategoryNone,
+			WindowPlacementKey:           configengine.CategoryNone,
+			PlanAheadKey:                 configengine.CategoryNone,
+			GateHostKey:                  configengine.CategoryNone,
+			AccountKey:                   configengine.CategoryNone,
+			TaskAccountKey:               configengine.CategoryNone,
+			"adopt_fix_tries":            configengine.CategoryNone,
+			gateHoldFactorKey:            configengine.CategoryNone,
+			gateHoldMinKey:               configengine.CategoryNone,
+			haltChaseMinKey:              configengine.CategoryNone,
+			IntakeIntervalMinKey:         configengine.CategoryNone,
+			TriageWaitHKey:               configengine.CategoryNone,
 
 			beamsetting.OrchWakeBatchedKey:       configengine.CategoryNone,
 			beamsetting.ReportBatchMinKey:        configengine.CategoryNone,
@@ -245,6 +247,8 @@ func ConfigSpec() configengine.Spec {
 // beam.task_account takes what beam.account takes, or "" to leave the tasks on beam.account.
 // beam.triage_cadence takes immediate, batch or off, and beam.triage_types takes a text naming at least one label.
 // beam.triage_batch_min takes a whole number of at least 1, and beam.triage_batch_count one of at least 0.
+// beam.autonomy_cells is passed over, so a hand-edited override never stops a load.
+// CheckAutonomyCells checks it on a write.
 // A write the per-task lookup would refuse is therefore refused when it is made.
 // A per-task value that only the hub's default file holds is not checked:
 // no task takes a value from that file, and the hub reconcile reports it with the file to move it to.

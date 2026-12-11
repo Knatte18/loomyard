@@ -840,8 +840,6 @@ type fakeHub struct {
 	mentionWindow time.Duration
 	// mentionWindowErr fails the window's read when set.
 	mentionWindowErr error
-	// autonomous holds the orchs whose autonomy reads halts or full.
-	autonomous map[string]bool
 	// openKnockOffs are the knock-offs the dobbies hold open.
 	openKnockOffs []slackengine.OpenKnockOff
 }
@@ -882,11 +880,6 @@ func (h *fakeHub) hub() slackengine.Hub {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return h.mentionWindow, h.mentionWindowErr
-		},
-		OrchAutonomous: func(orch string) (bool, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return h.autonomous[orch], nil
 		},
 		OpenKnockOffs: func() ([]slackengine.OpenKnockOff, error) {
 			h.mu.Lock()

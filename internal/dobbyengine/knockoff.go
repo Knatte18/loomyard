@@ -275,7 +275,7 @@ type StallState struct {
 
 // lymActs reports whether the settlement table lets lym act alone on action at level, which it read.
 func lymActs(action stopclass.Action, level AutonomyLevel) bool {
-	return stopclass.Decide(action, level, true) == stopclass.VerdictLym
+	return stopclass.Decide(action, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym
 }
 
 // knockOffs runs the knock-off posts and the stall chase of each listed run.

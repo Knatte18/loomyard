@@ -56,7 +56,7 @@
 // a verdict that does not read past the deadline; and a deadline past.
 // The deadline moves out by the answerer's waits at a usage limit.
 // A question settled, moved to the orch or gone, or whose run left the dobby, ends its answerer with no hand-on.
-// The module reads the level per item.
+// The module reads the level and its cell overrides per item.
 // So a level dropped to off sends each item still in the mailbox to the orch under its off instruction.
 // An answerer in flight then finishes.
 //

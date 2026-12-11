@@ -1,5 +1,6 @@
 // levelscan_enforcement_test.go enforces PATTERN-autonomy-table's Go half:
-// no production file outside internal/stopclass compares an autonomy level.
+// no production file outside internal/stopclass compares an autonomy level,
+// and every action row declares what enforces it.
 
 package stopclass_test
 
@@ -7,17 +8,26 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // minScannedLevelFiles is the fewest production Go files the level scan must read to be other than vacuous.
 const minScannedLevelFiles = 500
+
+// enforcedByCode is the enforcement a row declares when production Go asks Decide for it.
+const enforcedByCode = "code"
+
+// tableRendererFile is the production file that references every action to render the table, so it holds none of them.
+const tableRendererFile = "internal/beamcli/autonomytable.go"
 
 // Forms of level comparison the scan reports.
 const (
@@ -147,6 +157,10 @@ func levelComparisons(file *ast.File) []levelComparison {
 
 // TestAutonomyLevels_ComparedOnlyInStopclass fails on a production file outside internal/stopclass that compares a level.
 // A comparison of a level is a second copy of the settlement table's answer, which drifts from it.
+// It also holds that every action row declares an enforcement:
+// a row of code is referenced by a production file outside internal/stopclass and the table renderer,
+// and any other row names a shipped file that exists.
+// A reference is not proof the site asks Decide, which review holds.
 //
 //lym:guard
 func TestAutonomyLevels_ComparedOnlyInStopclass(t *testing.T) {
@@ -194,6 +208,7 @@ func TestAutonomyLevels_ComparedOnlyInStopclass(t *testing.T) {
 		}
 	})
 
+	referenced := map[string]bool{}
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"cmd", "internal"}}, func(f *scankit.File) {
 		if strings.HasPrefix(f.Rel, "internal/stopclass/") {
 			return
@@ -204,6 +219,61 @@ func TestAutonomyLevels_ComparedOnlyInStopclass(t *testing.T) {
 				" and add the action's row to the settlement table when it has none",
 				f.Rel, f.FileSet().Position(comparison.pos).Line, comparison.form)
 		}
+		if f.Rel == tableRendererFile {
+			return
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			if selector, ok := node.(*ast.SelectorExpr); ok && lastName(selector.X) == "stopclass" {
+				referenced[selector.Sel.Name] = true
+			}
+			return true
+		})
 	})
 	scankit.RequireFloor(t, scanned, minScannedLevelFiles, "production Go files under cmd/ and internal/")
+
+	identifiers := actionIdentifiers(t)
+	for _, action := range stopclass.Actions() {
+		enforcement := stopclass.RowEnforcement(action)
+		switch {
+		case enforcement == "":
+			t.Errorf("RowEnforcement(%q) is empty; declare \"code\" or the file that holds the row", action)
+		case enforcement == enforcedByCode:
+			if identifier, ok := identifiers[action]; !ok || !referenced[identifier] {
+				t.Errorf("row %q declares code enforcement, but no production file outside internal/stopclass and the"+
+					" table renderer references stopclass.%s", action, identifier)
+			}
+		default:
+			if _, err := os.Stat(filepath.Join(scankit.Root(t), enforcement)); err != nil {
+				t.Errorf("row %q declares %q, which does not exist: %v", action, enforcement, err)
+			}
+		}
+	}
+}
+
+// actionIdentifiers maps each Action value to the identifier of its constant in internal/stopclass/actions.go.
+func actionIdentifiers(t *testing.T) map[stopclass.Action]string {
+	t.Helper()
+	path := filepath.Join(scankit.Root(t), "internal", "stopclass", "actions.go")
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	identifiers := map[stopclass.Action]string{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		spec, ok := node.(*ast.ValueSpec)
+		if !ok || len(spec.Names) != 1 || len(spec.Values) != 1 || !strings.HasPrefix(spec.Names[0].Name, "Action") {
+			return true
+		}
+		literal, ok := spec.Values[0].(*ast.BasicLit)
+		if !ok || literal.Kind != token.STRING {
+			return true
+		}
+		value, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			t.Fatalf("unquote %s: %v", literal.Value, err)
+		}
+		identifiers[stopclass.Action(value)] = spec.Names[0].Name
+		return true
+	})
+	return identifiers
 }

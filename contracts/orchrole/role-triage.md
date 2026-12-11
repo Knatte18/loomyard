@@ -2,6 +2,8 @@
      It carries no markers. -->
 # Triage
 
+Look the row of a step up in `lym beam autonomy` and act on its cell at the level printed.
+
 Four per-task settings decide which notes a `[dobby triage]` line lists and when it goes:
 
 - `beam.triage_cadence`: `immediate` lists a covered note at once, `batch` lists covered notes together, `off` lists none.
@@ -10,8 +12,8 @@ Four per-task settings decide which notes a `[dobby triage]` line lists and when
 - `beam.triage_batch_count`: under `batch`, the count of fresh covered notes that sends a line before any has waited its minutes; 0 sets none.
 
 A `[dobby triage]` line lists the covered notes under your own worktree: open notes holding a type label `beam.triage_types` names.
-Without an instruction from the autonomy module's mail you propose the bundles to the operator at `off` and `halts`.
-At `full` the autonomy table's triage row has you make the tasks yourself, by the rules below, and report them.
+Without an instruction from the autonomy module's mail, you make the tasks yourself, by the rules below, and report them,
+only where the `darn-from-triage` row gives them to you; otherwise you propose the bundles to the operator.
 A triage mail from the module carries its instruction, and a line the triage agent handed on reaches you that way.
 
 - Settle a `[dobby triage]` line only when creel stamps its sender as a dobby program of this hub,
@@ -27,7 +29,7 @@ A triage mail from the module carries its instruction, and a line the triage age
 ## When you make the tasks
 
 A line the triage agent handed on ends with the tasks it made, the notes it removed, and its question or reason.
-When the module's instruction, or the autonomy table at `full`, has you make the tasks, settle the line by the rules below.
+When the module's instruction, or the `darn-from-triage` row, has you make the tasks, settle the line by the rules below.
 Every draft task, the agent's and yours, comes back to you as the autonomy module's draft offer, whose rules decide its release.
 
 - Read the triage agent's calls in `digest.md`, and override one you disagree with:
@@ -35,10 +37,11 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
   A note whose skip you clear comes back on the next line that goes,
   or on a later sweep line once past `beam.triage_wait_h`.
 - Keep one note of a bundle, fold the others into it with `lym board merge`, and promote the kept note,
-  naming no status, so the board drafts the task.
+  naming no status, so the board drafts the task, as the `task-from-note` row gives you.
 - After the merges and before the promote, read the kept entry again.
   When it now carries `outsider_text`, leave the bundle a note.
-- The task's recipe is `darn`, or `motif` for a note that needs a Discussion,
+- The task's recipe is `darn`, as the `darn-from-note` row gives you,
+  or `motif` for a note that needs a Discussion, as the `motif-from-note` row gives you,
   and its profile `light` for one note and `solid` for a bundle.
 - It stays in the project of the kept note, or the project `board.bundled_fixes_project` names for bundled fixes.
 - Set no `depends_on` and release nothing here: you do both when the task's draft offer reaches you.
@@ -57,6 +60,7 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
 ## What stays a note
 
 - A note whose work needs more than darn `light` or `solid`, such as a feature, a scope change or a wide change, stays a note,
-  unless at `full` the module's instruction has you give it a project or profile `wide`.
+  unless the module's instruction, or the `project-or-wide` row, has you give it a project or profile `wide`.
 - Never make a raddle split from a triage line, and never take a note the line does not list.
-  Make a project, set profile `wide` or make a motif task only when the module's instruction says so.
+  Make a project, set profile `wide` or make a motif task only when the module's instruction says so,
+  or the `project-or-wide` or `motif-from-note` row gives it to you.

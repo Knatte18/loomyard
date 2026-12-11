@@ -180,11 +180,12 @@
 // A pending accept settles its record and maps to Done after Approve and Commit.
 // A continue below the hard cap maps to Stuck, BudgetExempt when the cause is budget or the budget is reached.
 // Setting BouncerConfig.BlockingEscalates guards an open BLOCKING ledger entry.
-// So does a BouncerConfig.FullAutonomy that answers true.
+// So does a BouncerConfig.SpentBudgetEscalates that answers true.
 // A spent budget over such an entry escalates with cause budget, so no automatic accept passes the round.
 // The escalation record also marks an escalation raised over an input that could not be read, and a red live gate.
 // It marks too a round only the operator settles, one that no accept or continue passes.
-// Such a round is at or past the hard cap while FullAutonomy answers true.
+// Such a round is at or past the hard cap while HardCapOperatorAlone answers true.
+// The record also marks whether the round is at or past the hard cap, which the operator-alone mark never is without.
 // It also holds an open BLOCKING entry, a red live gate or an unread input.
 // That round's Reason, notice and brief name the operator's ways forward in place of an accept.
 // ReadEscalationFacts reads those marks.

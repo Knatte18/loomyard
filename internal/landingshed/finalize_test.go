@@ -943,6 +943,12 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 			"beam.yaml": {Base: []byte("autonomy: off\nmax_runs: 3\n"), Tip: []byte("autonomy: halts\nmax_runs: 5\n"), Parent: []byte("autonomy: off\nmax_runs: 3\n")},
 		},
 	}
+	autonomyCellsSet := fabriclayout.ConfigChanges{
+		Files: []string{"beam.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent333",
+		Contents: map[string]fabriclayout.ConfigFileContents{
+			"beam.yaml": {Base: []byte("max_runs: 3\n"), Tip: []byte("autonomy_cells:\n  accept-held@full: held\nmax_runs: 3\n"), Parent: []byte("max_runs: 3\n")},
+		},
+	}
 	parentMoved := fabriclayout.ConfigChanges{
 		Files: []string{"loom.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent444",
 		Contents: map[string]fabriclayout.ConfigFileContents{
@@ -1009,6 +1015,11 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 			wantOutcome:     shedengine.Done,
 			wantInNotice:    []string{"loom.code_max_bounces: base 2, tip 1, parent 2"},
 			wantNotInNotice: []string{"pull_request", "window_placement", "shuttle"},
+		},
+		{
+			name:        "a beam.yaml that only sets an autonomy_cells override queues none",
+			changes:     autonomyCellsSet,
+			wantOutcome: shedengine.Done,
 		},
 		{
 			name:            "a beam.yaml changing autonomy and max_runs names only max_runs",

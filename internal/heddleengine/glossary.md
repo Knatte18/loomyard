@@ -39,10 +39,11 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **orch**: the operator's delegate session, which talks with the operator, writes the board and parents runs.
 - **parent**: the session a run's agents ask and report to, the orch or a run above them.
 - **autonomy**: how far a worktree's or a task's lym and orch settle halts and run-level calls without the operator, at one of three levels, `off`, `halts` and `full`; "auto" is fine. Never: autopilot.
-- **halts**: autonomy's middle level, beam.autonomy `halts`: the orch settles every halt and run-level call, and the operator still makes and releases tasks from notes, bar a motif run's Sketch. Never: on, true.
-- **full autonomy**: autonomy's highest level, `beam.autonomy: full`: the orch never asks the operator, and only a knock-off reaches them, on Slack; "full auto" and "auto full" are fine. Never: unattended mode, overnight mode, autopilot.
-- **knock-off**: a stop that waits for the operator, posted to Slack when the slack button is on; under autonomy, a halt in one of autonomy's closed classes, which the settlement table or the orch classifies. Never: severe halt, critical halt, blocker.
+- **halts**: autonomy's middle level, beam.autonomy `halts`, for an operator at the machine: the orch settles every run-level call, reports the ones the table marks in the pane, and asks the operator in chat only about scope, new directions, hub config, heddle and deploy. Never: on, true.
+- **full autonomy**: autonomy's highest level, `beam.autonomy: full`, for an operator who is away: the orch decides all it can; "full auto" and "auto full" are fine. Never: unattended mode, overnight mode, autopilot.
+- **knock-off**: an item that waits for the operator, however long, holding only itself; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.
 - **settlement table**: the one table in lym that decides, per stop class or action and autonomy level, whether lym, the orch or the operator settles the stop or takes the action. Never: rule book, policy.
+- **cell override**: an operator's `beam.autonomy_cells` value that changes one cell of the settlement table, within the verdicts the code allows for that row. Never: rule override, policy.
 - **triage cadence**: when a beam's notes reach its orch for triage, at once or in batches, set by beam.triage_cadence. Never: triage interval.
 - **strand**: one agent's pane, holding one session. Never: tab, window.
 - **beam**: a long-lived branch that groups board work; its tasks fork from it and land back into it.

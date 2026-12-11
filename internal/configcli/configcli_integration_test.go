@@ -169,17 +169,46 @@ func TestConfigOverRealHub(t *testing.T) {
 		wantErr  string
 		// wantWritten is the text the checked file gains on an allowed write.
 		wantWritten string
+		// seed is text written to the checked file before the write; the file's earlier bytes return at cleanup.
+		seed string
 	}{
 		{name: "task pair is refused naming the prime", module: "board", set: "labels.guard=desc", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "task pair is refused setting landing's deploy", module: "landing", set: "deploy=./update-plugins.sh", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "prime under a slug-bearing strand name is refused", module: "board", set: "labels.guard=desc", cwd: primeWorktreePath, strand: "ly:" + slug + ":webster", wantCode: 1, wantErr: "task session"},
 		{name: "prime under the hub orch's slug-free name is allowed", module: "board", set: "labels.guard=desc", cwd: primeWorktreePath, strand: "ly:orch", wantWritten: "guard: desc"},
 		{name: "task pair is refused writing a machine file naming the prime", module: "gate", layer: "machine", set: "tier_parallel.tier0=8", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
+		{name: "an autonomy_cells verdict its row does not allow is refused naming the allowed verdicts", module: "beam", layer: "default", set: "autonomy_cells.accept-held@halts=held", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
+		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the beam's orch", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":webster", wantCode: 1, wantErr: "the beam's orch"},
+		{name: "a beam orch's worktree-layer autonomy_cells write is allowed", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":orch", wantWritten: "queue-move@halts: operator"},
+		{name: "a write over a file holding a refused autonomy_cells verdict is refused", module: "beam", layer: "default", set: "autonomy=off", seed: "autonomy_cells: {queue-move@full: lym}\n", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
 	}
 	for _, row := range guardRows {
 		t.Run("hub-wide write guard: "+row.name, func(t *testing.T) {
 			t.Setenv(agentname.StrandNameEnv, row.strand)
 			checkedFile := configengine.ConfigFile(boardDir, row.module)
+			if row.layer == string(configengine.LayerWorktree) {
+				// A worktree write syncs fabric; the push it would spawn cannot run in-process.
+				t.Setenv("FABRIC_SKIP_PUSH", "1")
+				l, err := lymcwd.Resolve(row.cwd)
+				if err != nil {
+					t.Fatalf("lymcwd.Resolve(%q): %v", row.cwd, err)
+				}
+				checkedFile = configengine.ConfigFile(baseDirOf(l), row.module)
+			}
+			if row.seed != "" {
+				earlier, err := os.ReadFile(checkedFile)
+				if err != nil {
+					t.Fatalf("read %s: %v", checkedFile, err)
+				}
+				t.Cleanup(func() {
+					if err := os.WriteFile(checkedFile, earlier, 0o644); err != nil {
+						t.Errorf("restore %s: %v", checkedFile, err)
+					}
+				})
+				if err := os.WriteFile(checkedFile, append(slices.Clone(earlier), row.seed...), 0o644); err != nil {
+					t.Fatalf("seed %s: %v", checkedFile, err)
+				}
+			}
 			args := []string{row.module, "--set", row.set}
 			if row.layer != "" {
 				args = append(args, "--layer", row.layer)
@@ -212,6 +241,9 @@ func TestConfigOverRealHub(t *testing.T) {
 			if !strings.Contains(string(after), row.wantWritten) {
 				t.Errorf("%s lacks the allowed write %q; got %q", checkedFile, row.wantWritten, after)
 			}
+			// An autonomy_cells write re-renders the board, whose files stay untracked until the board's pusher commits them;
+			// the steps after this loop want a Bolt checkout with nothing untracked.
+			gitkit.Git(t, boardDir, "clean", "-fdq")
 		})
 	}
 

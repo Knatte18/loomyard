@@ -36,8 +36,11 @@ import (
 // bouncerEngineLabel is the short engine label this producer's log lines and error text carry.
 const bouncerEngineLabel = "bouncer"
 
-// autonomyKeyName is the full name of the autonomy level's config key, as the escalation texts name it.
-var autonomyKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
+// autonomyCellsKeyName is the full name of the autonomy cell overrides' config key, as the texts name it.
+var autonomyCellsKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey)
+
+// autonomyLevelKeyName is the full name of the autonomy level's config key, as the texts name it.
+var autonomyLevelKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
 
 // amendAllowanceModule is the config module that holds the run-wide amendment allowance.
 const amendAllowanceModule = "loom"
@@ -187,12 +190,11 @@ type BouncerConfig struct {
 	// It checks the open BLOCKING entries whose findings the round's fixer reported fixed.
 	// Each entry it confirms fixed is resolved in the ledger, so only the entries left open are escalated.
 	BlockingEscalates bool
-	// FullAutonomy reports, at each settle, whether the run's autonomy level is full or cannot be read.
+	// SpentBudgetEscalates reports, at each settle, whether a spent budget escalates to the run's parent; nil reads false.
 	// While it answers true the Bouncer settles as with BlockingEscalates set.
-	// Neither the auto-accept nor the soft-cap rule's accept then passes a round with an open BLOCKING ledger entry.
-	// At or past the hard cap, such a round's escalation is recorded as the operator's alone.
-	// Nil is the absent value and reads false.
-	FullAutonomy func() bool
+	SpentBudgetEscalates func() bool
+	// HardCapOperatorAlone reports whether a hard-cap round no accept passes is the operator's alone; nil reads false.
+	HardCapOperatorAlone func() bool
 	// EscalateDecisions makes a judged round escalate with cause decision, whatever the judge ruled.
 	// It does so when its accepted review holds a finding of class decision; false, the default, changes nothing.
 	// The arbiter settles it where the board entry and the decision record answer it; otherwise the run's parent does.
@@ -324,7 +326,7 @@ type Bouncer struct {
 // The soft-cap rule's automatic continue is exempt as well.
 // With cfg.AutoAccept set, a spent budget turns a freshly judged CONTINUE or CIRCLING round into an automatic accept.
 // Such a round returns Done instead of running the soft-cap rule.
-// Either cfg.BlockingEscalates set or cfg.FullAutonomy answering true changes that over an open BLOCKING ledger entry.
+// Either cfg.BlockingEscalates or cfg.SpentBudgetEscalates answering true changes that over an open BLOCKING entry.
 // A spent budget then escalates with cause budget instead, unless a verifier pass confirms the round's fix closed it.
 // A judge that never recovers halts within MaxBounces counted Stucks.
 // A continue past the soft cap buys exactly one judged round.
@@ -1597,7 +1599,7 @@ func (b *Bouncer) softCapRule(round int, verdict bouncerVerdict, ptr shedengine.
 // The verification first closes each entry whose finding the fixer reported fixed and a verifier pass confirms.
 // An entry of class leftOut is not counted.
 // An empty leftOut counts every class, and an entry with no class always counts.
-// It returns "" when neither BlockingEscalates nor FullAutonomy applies, or no counted entry stays open.
+// It returns "" when neither BlockingEscalates nor SpentBudgetEscalates applies, or no counted entry stays open.
 // unreadable reports that the detail is the ledger's read failure.
 func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class) (detail string, unreadable bool) {
 	if !b.blockingEscalates() {
@@ -1622,9 +1624,9 @@ func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class
 }
 
 // blockingEscalates reports whether a spent budget over an open BLOCKING entry escalates:
-// BlockingEscalates is set, or the run's autonomy is full.
+// BlockingEscalates is set, or SpentBudgetEscalates answers true.
 func (b *Bouncer) blockingEscalates() bool {
-	return b.cfg.BlockingEscalates || (b.cfg.FullAutonomy != nil && b.cfg.FullAutonomy())
+	return b.cfg.BlockingEscalates || (b.cfg.SpentBudgetEscalates != nil && b.cfg.SpentBudgetEscalates())
 }
 
 // openBlockingKeys returns the keys of round's ledger entries that are open at severity BLOCKING, in ledger order.
@@ -1707,13 +1709,11 @@ func (b *Bouncer) escalateWith(round int, cause EscalationCause, detail string, 
 
 // escalateRecording hands round to the run's parent and returns Awaiting with the ledger pointer and the parent notice.
 // A round that already carries an escalation record rewrites nothing;
-// it returns the same Awaiting, built from the record's cause and notice.
+// it returns the same Awaiting, built from the record's cause, notice and operator-alone mark.
 // Otherwise it renders the brief and the one-line notice, and writes the record through writeEscalation.
-// The record carries the marks state returns, which is called only for a new record,
-// and the mark of a round that awaits the operator alone, as awaitsOperator decides.
+// The record carries the marks state returns, called only for a new record, and the hard-cap and operator-alone marks.
 // The brief carries the detail in its cause_detail marker.
 // For a round that awaits the operator, the brief, notice and Reason name the operator's ways forward, not an accept.
-// A re-call reads that mark back from the record.
 // A new record with cause circling, budget or hard-cap first calls the OnHalt seam, so a campaign reaps as it halts.
 // A failing OnHalt warns and adds its way forward to the detail, and the escalation goes on.
 // A failed render warns and degrades to the plain Reason with no notice, while the record frontmatter is still written.
@@ -1745,6 +1745,7 @@ func (b *Bouncer) escalateRecording(round int, cause EscalationCause, detail str
 			}
 		}
 		recorded := state()
+		recorded.atHardCap = b.atHardCap(round)
 		recorded.awaitsOperator = b.awaitsOperator(round, recorded)
 		awaitsOperator = recorded.awaitsOperator
 		if awaitsOperator {
@@ -1769,14 +1770,13 @@ func (b *Bouncer) escalateRecording(round int, cause EscalationCause, detail str
 }
 
 // awaitsOperator reports whether round's new escalation, whose record carries recorded, is the operator's alone.
-// No continue runs at or past the hard cap.
-// No accept passes there either while two conditions hold.
-// The first is that the run's autonomy is full or cannot be read.
+// No continue runs at or past the hard cap, and no accept passes there either while two conditions hold.
+// The first is that HardCapOperatorAlone answers true.
 // The second is an open BLOCKING ledger entry, an unreadable ledger, a red live gate or an unread input in the round.
 // An unreadable review or earlier circling decision is such an input.
 // Such a round therefore awaits the operator, who can change either condition.
 func (b *Bouncer) awaitsOperator(round int, recorded escalationState) bool {
-	if !b.atHardCap(round) || b.cfg.FullAutonomy == nil || !b.cfg.FullAutonomy() {
+	if !b.atHardCap(round) || b.cfg.HardCapOperatorAlone == nil || !b.cfg.HardCapOperatorAlone() {
 		return false
 	}
 	if recorded.unreadable || recorded.liveRed {
@@ -1800,10 +1800,10 @@ func (b *Bouncer) operatorSettles(subject, quote string) string {
 	if b.cfg.Slug != "" {
 		verbSuffix = " " + b.cfg.Slug
 	}
-	return fmt.Sprintf("%s is at or past the perch's hard cap and holds what no accept passes while %s is full or cannot be read, so only the operator settles it: "+
-		"set %s for the task to a readable level other than full for this one accept and run %slym loom circling accept%s%s, "+
+	return fmt.Sprintf("%s is at or past the perch's hard cap and holds what no accept passes while the settlement table's `accept-held` cell for the run reads held, so only the operator settles it: "+
+		"change what sets that cell, the `accept-held` override in %s, a beam.yaml that does not read or a %s value that does not read, as `lym beam autonomy` shows, and run %slym loom circling accept%s%s, "+
 		"or raise %s and run %slym loom circling continue%s%s",
-		subject, autonomyKeyName, autonomyKeyName, quote, verbSuffix, quote, b.bindingCapName(), quote, verbSuffix, quote)
+		subject, autonomyCellsKeyName, autonomyLevelKeyName, quote, verbSuffix, quote, b.bindingCapName(), quote, verbSuffix, quote)
 }
 
 // bindingCapName names what the operator raises to let a round past the hard cap run.

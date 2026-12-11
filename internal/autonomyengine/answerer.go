@@ -199,8 +199,7 @@ func (m *Module) offerAnswerer(now time.Time, item Item, orch string) bool {
 	if _, answering := record.Answerers[item.ID]; answering {
 		return true
 	}
-	level, read := m.deps.Level(item.Slug)
-	if stopclass.Decide(stopclass.ActionAnswererStart, level, read) != stopclass.VerdictLym {
+	if stopclass.Decide(stopclass.ActionAnswererStart, m.deps.Level(item.Slug)) != stopclass.VerdictLym {
 		return false
 	}
 	return m.noteStep("start an answerer", m.startAnswerer(now, item, orch)) == nil
@@ -329,8 +328,7 @@ func (m *Module) settleAnswerer(ctx context.Context, now time.Time, entry answer
 	switch {
 	case written && err == nil && verdict.Verdict == answererAnswer:
 		m.stopAnswerer(entry)
-		level, read := m.deps.Level(entry.Run)
-		if stopclass.Decide(stopclass.ActionAnswererStart, level, read) == stopclass.VerdictLym {
+		if stopclass.Decide(stopclass.ActionAnswererStart, m.deps.Level(entry.Run)) == stopclass.VerdictLym {
 			return m.relayAnswer(ctx, now, entry, verdict.Answer)
 		}
 		return m.startHandOn(ctx, entry, "the run's autonomy level no longer lets the module relay the answerer's answer, which was: "+verdict.Answer)

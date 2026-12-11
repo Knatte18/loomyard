@@ -64,12 +64,12 @@ func dobbyAutonomy(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, 
 			orchFailures.Recover(sender, "beamcli: the autonomy module's orch resolves again", "sender", sender)
 			return name, recorded
 		},
-		Level: func(slug string) (stopclass.Level, bool) {
+		Level: func(slug string) stopclass.Reading {
 			if slug == "" {
-				level, _, read := hubgeom.AutonomyWithRefusal(worktree, worktree.WorktreeName)
-				return level, read
+				reading, _ := hubgeom.AutonomyWithRefusal(worktree, worktree.WorktreeName)
+				return reading
 			}
-			return autonomy.readLevel(slug)
+			return autonomy.reading(slug)
 		},
 		Runs:        lastListedRunSlugs(runs),
 		StencilsDir: fabriclayout.StencilsDir(prime.HubPath),
@@ -136,7 +136,7 @@ func heldRoundReading(prime *lymcwd.Location, autonomy *runAutonomyStamps) func(
 		if err != nil || !found {
 			return "", false, err
 		}
-		note, held := arbiterstop.RoundHeld(autonomy.level(slug), facts)
+		note, held := arbiterstop.RoundHeld(autonomy.reading(slug), facts)
 		return note, held, nil
 	}
 }

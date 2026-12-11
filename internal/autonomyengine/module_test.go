@@ -152,11 +152,11 @@ func (w *moduleWorld) newModule() *autonomyengine.Module {
 		},
 		Sender: moduleSender,
 		Orch:   func() (string, bool) { return orchStrand, w.orchRecords },
-		Level: func(slug string) (stopclass.Level, bool) {
+		Level: func(slug string) stopclass.Reading {
 			if w.onLevel != nil {
 				w.onLevel(slug)
 			}
-			return w.level, true
+			return stopclass.Reading{Level: w.level, Read: true}
 		},
 		Runs:        func() ([]string, bool) { return w.listedRuns, !w.runsUnknown },
 		StencilsDir: w.stencil,

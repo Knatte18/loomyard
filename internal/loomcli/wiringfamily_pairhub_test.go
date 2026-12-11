@@ -8,6 +8,8 @@ package loomcli
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
+	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -65,7 +68,7 @@ func wiringRunCLI(t *testing.T, cwd string, args ...string) (int, string) {
 // Its hub shape is the one-pair hub.
 // The steps on the first copy run in order, each after the ones whose writes it must not see:
 // the read-only circling refusals first, then the landing, pusher, drift verdict, describe and Go driver seams.
-// The circling accept over an unread input comes last, since it writes the beam config and a run status.
+// The circling accept steps come last, since they write the beam config and a run status.
 // The landing, drift verdict and Go driver steps write config or commit on the shared copy.
 // They run in an order no later step on that copy is hurt by.
 // The detached, arm, owner verdict, hardener, plan-review, risk budget and webster steps each take a hub of their own.
@@ -320,8 +323,78 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 
 		code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "accept")
 
-		if code != 1 || !strings.Contains(out, "could not be read") || !strings.Contains(out, "beam.autonomy") {
-			t.Errorf("circling accept = %d, %s; want 1 and the full-autonomy refusal naming the unread input", code, out)
+		if code != 1 || !strings.Contains(out, "could not be read") || !strings.Contains(out, "fixes the beam.autonomy value the cause names") {
+			t.Errorf("circling accept = %d, %s; want 1 and the refusal naming the unread input and the fix of the beam.autonomy value", code, out)
+		}
+	})
+
+	// The steps below reuse the run, the round files and the pair's beam.yaml the step above wrote.
+	// Each rewrites the two beam.yaml files it varies, and the last restores the Bolt file.
+	writeBeamFiles := func(t *testing.T, pairBeam, boltSuffix string) {
+		t.Helper()
+		pairPath := configengine.ConfigFile(location.AnchorPath(), "beam")
+		boltPath := configengine.ConfigFile(hub.BoardDir(), "beam")
+		boltOriginal, err := os.ReadFile(boltPath)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("ReadFile(%q) = %v; want nil or a missing file", boltPath, err)
+		}
+		if err := os.MkdirAll(filepath.Dir(boltPath), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(boltPath), err)
+		}
+		t.Cleanup(func() {
+			if err == nil {
+				_ = os.WriteFile(boltPath, boltOriginal, 0o644)
+				return
+			}
+			_ = os.Remove(boltPath)
+		})
+		for path, content := range map[string]string{pairPath: pairBeam, boltPath: string(boltOriginal) + boltSuffix} {
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
+			}
+		}
+	}
+
+	t.Run("CirclingAcceptRefusesOverAnOverrideInTheBoltFile", func(t *testing.T) {
+		writeBeamFiles(t, "autonomy: full\n", "autonomy_cells:\n  accept-held@full: held\n")
+
+		code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "accept")
+
+		for _, want := range []string{"beam.autonomy_cells.accept-held@full", "--layer default", "from the prime worktree"} {
+			if code != 1 || !strings.Contains(out, want) {
+				t.Errorf("circling accept = %d, %s; want 1 and a refusal containing %q", code, out, want)
+			}
+		}
+	})
+
+	t.Run("CirclingAcceptRefusesOverABoltFileThatDoesNotParse", func(t *testing.T) {
+		writeBeamFiles(t, "autonomy: full\n", "autonomy_cells: [unclosed\n")
+
+		code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "accept")
+
+		for _, want := range []string{configengine.ConfigFile(hub.BoardDir(), "beam"), "did not read", "narrowest verdict"} {
+			if code != 1 || !strings.Contains(out, want) {
+				t.Errorf("circling accept = %d, %s; want 1 and a refusal containing %q", code, out, want)
+			}
+		}
+	})
+
+	t.Run("CirclingAcceptPassesOverAnOpenBlockingFindingAtFull", func(t *testing.T) {
+		writeBeamFiles(t, "autonomy: full\n", "")
+		runDir := filepath.Join(loomengine.LoomReviewsDir(location), "code")
+		const ledger = "---\nround: 1\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n"
+		if err := os.WriteFile(filepath.Join(runDir, "round-1-bouncer-ledger.md"), []byte(ledger), 0o644); err != nil {
+			t.Fatalf("seed the round's ledger: %v", err)
+		}
+
+		code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "accept")
+
+		if code != 0 {
+			t.Fatalf("circling accept = %d, %s; want 0", code, out)
+		}
+		facts, found, err := shedadapters.ReadEscalationFacts(runDir)
+		if err != nil || !found || facts.Decision != shedadapters.CirclingAccept {
+			t.Errorf("ReadEscalationFacts() = %+v, %v, %v; want the recorded accept decision", facts, found, err)
 		}
 	})
 

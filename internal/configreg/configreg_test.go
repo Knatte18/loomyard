@@ -248,7 +248,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 	}
 	wantLocalDenied := map[string][]string{
 		"batten":  {"close_window_command", "open_ide_command", "open_window_command", "seed_ide_command"},
-		"beam":    {"hub_max_runs"},
+		"beam":    {"autonomy_cells", "hub_max_runs"},
 		"claude":  {"account_letters", "account_numbers", "binary", "deny_ask_user_question", "pacing"},
 		"codex":   {"binary", "sandbox_mode", "writable_roots"},
 		"reed":    {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},

@@ -40,6 +40,8 @@ type haltRun struct {
 	level        stopclass.Level
 	// unread makes the level not read: the Autonomy seam answers level with read false.
 	unread bool
+	// overrides are the cell overrides the Autonomy seam reads with the level.
+	overrides map[stopclass.Cell]stopclass.Override
 
 	envelope []byte
 	after    *shedengine.Status
@@ -197,7 +199,9 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 		OpenAttempts:   func(StopKey) (string, string, bool, error) { return "", "", false, run.openAttemptsErr },
 		Now:            func() time.Time { return driveTestEpoch },
 		StopRecord:     stopPaths,
-		Autonomy:       func() (stopclass.Level, bool) { return run.level, !run.unread },
+		Autonomy: func() stopclass.Reading {
+			return stopclass.Reading{Level: run.level, Read: !run.unread, Overrides: run.overrides}
+		},
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			outcome.recordings = append(outcome.recordings, haltRecording{index: index, row: row, facts: facts})
 			return run.recordHaltErr
@@ -338,6 +342,7 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 		name         string
 		level        stopclass.Level
 		unread       bool
+		overrides    map[stopclass.Cell]stopclass.Override
 		envelope     []byte
 		status       *shedengine.Status
 		arbiter      *ArbiterSeam
@@ -356,7 +361,9 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 			wantClass: stopclass.ClassBudgetEscalation, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "a budget escalation the arbiter admits keeps its cause's class", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(true, true, nil),
 			wantClass: stopclass.ClassBudgetEscalation, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
-		{name: "an escalation only the operator settles reaches the operator at full autonomy", level: stopclass.LevelFull, envelope: awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
+		{name: "an escalation only the operator settles reaches the operator at full autonomy", level: stopclass.LevelFull,
+			overrides: map[stopclass.Cell]stopclass.Override{{Action: stopclass.ActionAcceptHeld, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictHeld}},
+			envelope:  awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
 			wantClass: stopclass.ClassOperatorStep, wantSettle: "operator", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "an escalation only the operator settles takes the operator-step class at a level that does not read", unread: true, envelope: awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
 			wantClass: stopclass.ClassOperatorStep, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
@@ -389,7 +396,7 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 			if level == "" {
 				level = stopclass.LevelOff
 			}
-			run := haltRun{steps: 1, level: level, unread: tt.unread, envelope: tt.envelope, after: tt.status, arbiter: tt.arbiter, wantExit: tt.wantExit}
+			run := haltRun{steps: 1, level: level, unread: tt.unread, overrides: tt.overrides, envelope: tt.envelope, after: tt.status, arbiter: tt.arbiter, wantExit: tt.wantExit}
 			if tt.handOver {
 				run.handOver = newerBuildSeam(tt.readableOnce)
 			}

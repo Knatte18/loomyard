@@ -614,14 +614,15 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 				}},
 			}, nil
 		},
-		CommitParts:         func() error { return nil },
-		CommitPartsPlan:     func() error { return nil },
-		ApprovePlan:         func() error { return nil },
-		ApproveDiscussion:   func() error { return nil },
-		SeedDiscussedRecord: func() (bool, error) { return false, nil },
-		SkipPlanReview:      func() (bool, error) { return false, nil },
-		CarryOver:           func(discussionparser.CarryOver) error { return nil },
-		FullAutonomy:        func() bool { return false },
+		CommitParts:          func() error { return nil },
+		CommitPartsPlan:      func() error { return nil },
+		ApprovePlan:          func() error { return nil },
+		ApproveDiscussion:    func() error { return nil },
+		SeedDiscussedRecord:  func() (bool, error) { return false, nil },
+		SkipPlanReview:       func() (bool, error) { return false, nil },
+		CarryOver:            func(discussionparser.CarryOver) error { return nil },
+		SpentBudgetEscalates: func() bool { return false },
+		HardCapOperatorAlone: func() bool { return false },
 		DocumentSubject: func([]string) (shedadapters.Subject, bool, error) {
 			return shedadapters.Subject{Kind: shedadapters.SubjectDocument, Hash: "document-hash"}, true, nil
 		},

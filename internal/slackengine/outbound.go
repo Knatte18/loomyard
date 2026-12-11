@@ -181,7 +181,6 @@ func (out *outbound) reportStale(ctx context.Context, record *outboxRecord) erro
 // Mail of an orch whose slack button is off is handled unposted.
 // A message of a beam with no open channel is left unhandled and the rest of the batch goes on;
 // the batch then ends with errNoOpenChannel, so only that beam's own mail waits.
-// An orch strand's message that orchPostRefused refuses is handled unposted, and its sender gets a relay notice.
 // A message whose first line opens KnockOffPrefix mentions the configured operator, whoever sent it.
 // It mentions no one when a post of the same slug and key mentioned them less than `slack.remind_after_min` ago;
 // a keyless post meets only an earlier keyless post of its slug.
@@ -209,8 +208,6 @@ func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, mes
 			logger.Warn("slackengine: dropped mail from a sender the relay does not post", "id", message.ID, "from", message.From)
 		} else if !sortedContains(forwarding, orch) {
 			logger.Info("slackengine: dropped mail of an orch whose slack button is off", "id", message.ID, "from", message.From, "orch", orch)
-		} else if out.orchPostRefused(message, orch) {
-			out.noticeRefusedPost(message)
 		} else {
 			text := slackEscape.Replace(message.Body)
 			slug, key, knockOff := knockOffHeader(message.Body)
@@ -236,36 +233,6 @@ func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, mes
 		return errNoOpenChannel
 	}
 	return nil
-}
-
-// orchPostRefused reports whether the relay refuses message, routed to orch, at that orch's autonomy halts or full.
-// It refuses an orch strand's message that opens with no knock-off header and carries no turn-end hook's reply mark.
-// A hub program's message always passes, and so does every message while the autonomy does not read.
-func (out *outbound) orchPostRefused(message creelengine.Message, orch string) bool {
-	if !creelengine.IsOrchStrand(message.From) || message.TurnReply || out.hub.OrchAutonomous == nil {
-		return false
-	}
-	if _, knockOff := creelengine.ParseKnockOffHeader(message.Body); knockOff {
-		return false
-	}
-	autonomous, err := out.hub.OrchAutonomous(orch)
-	if err != nil {
-		logger.Warn("slackengine: the orch's autonomy is unreadable; its message is posted", "id", message.ID, "orch", orch, "error", err)
-		return false
-	}
-	return autonomous
-}
-
-// noticeRefusedPost mails the sender of a refused message a relay notice naming the rule and the way forward.
-// A notice that fails to post is logged, and the message stays handled.
-func (out *outbound) noticeRefusedPost(message creelengine.Message) {
-	notice := fmt.Sprintf("%s message %d was not posted to Slack: at autonomy halts or full the relay posts from an orch "+
-		"only a knock-off and the turn-end hook's reply to the operator's own message; "+
-		"way forward: open it as a knock-off, %s<slug>: or %s<slug> <key>:, when it asks the operator to act, else say it in your pane",
-		RelayNoticePrefix, message.ID, KnockOffPrefix, KnockOffPrefix)
-	if _, err := out.mailbox.Post(message.From, notice); err != nil {
-		logger.Warn("slackengine: the relay notice for a refused message was not posted", "id", message.ID, "receiver", message.From, "error", err)
-	}
 }
 
 // outboundRoute names the orch whose channel the message is posted to and the sender it is posted under.

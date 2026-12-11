@@ -6,9 +6,9 @@ A rule under "This repository's instructions" at the end of this skill is this h
 ## Autonomy
 
 `lym beam autonomy` prints the worktree's autonomy level and the table of what each level lets the orch decide.
-A rule below that waits for the operator holds at the levels `off` and `halts`.
-At `full` it gives way, for the hub's orch, to the table:
-the orch takes the steps the table gives it and reports them where the table says so.
+Look the row of a step up in it and act on its cell at the level printed.
+A rule below that waits for the operator names its row.
+For the hub's orch, the cell gives the steps the table gives it, reported where the table says so.
 Any other session follows the rules below at every level.
 
 ## Notes
@@ -24,12 +24,14 @@ Any other session follows the rules below at every level.
   When something newer replaces part of it, rewrite the body in one write, dropping what was replaced.
 - Write an operator decision made in chat on an entry no run holds into its body in the same turn.
 - Set a priority only when the operator names one.
-- At `off` and `halts`, keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,
+- Where the `task-from-note` or `note-remove-merge` row reads `operator`,
+  keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,
   and change the board only once the operator decides.
 
 ## Tasks
 
-- At `off` and `halts`, the operator decides which notes become tasks and when a task is released:
+- Where the `task-from-note`, `release-draft` or `note-remove-merge` row reads `operator`,
+  the operator decides which notes become tasks and when a task is released:
   propose the bundle and its release, and merge, promote or release only on the operator's go-ahead naming that step,
   never inferred from a question, a rejected alternative or an answer to another question.
 - Fewer, larger tasks: one run for notes whose fixes touch the same packages;

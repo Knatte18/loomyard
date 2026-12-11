@@ -241,7 +241,7 @@ func (d *daemon) offerPiecer(ctx context.Context, now time.Time, stop piecerStop
 		return false
 	}
 	level, err := seams.Level(stop.slug)
-	if stopclass.Decide(stopclass.ActionPiecerStart, level, err == nil) != stopclass.VerdictLym {
+	if stopclass.Decide(stopclass.ActionPiecerStart, stopclass.Reading{Level: level, Read: err == nil}) != stopclass.VerdictLym {
 		return false
 	}
 	verbs := piecerVerbsAt(level)

@@ -1211,7 +1211,7 @@ func TestGoDriver_Settle(t *testing.T) {
 			}
 			deps.Arbiter.TakesHandBack = tt.takesHandBack
 			if tt.autonomy != "" {
-				deps.Autonomy = func() (stopclass.Level, bool) { return tt.autonomy, true }
+				deps.Autonomy = func() stopclass.Reading { return stopclass.Reading{Level: tt.autonomy, Read: true} }
 			}
 			if tt.watched {
 				deps.Watched = func() bool { return true }

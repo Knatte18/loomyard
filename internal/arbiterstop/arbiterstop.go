@@ -99,7 +99,7 @@ func Eligibility(stop Stop) error {
 	}
 	if stop.TacklerHandBack {
 		level := cmp.Or(stop.Autonomy, dobbyengine.AutonomyOff)
-		if verdict := stopclass.Decide(stopclass.ActionTacklerHandBack, level, true); verdict != stopclass.VerdictLym {
+		if verdict := stopclass.Decide(stopclass.ActionTacklerHandBack, stopclass.Reading{Level: level, Read: true}); verdict != stopclass.VerdictLym {
 			return refuse(fmt.Sprintf("the settlement table's verdict for the arbiter taking a tackler's hand-back at autonomy level `%s` is %s", level, verdict))
 		}
 	}

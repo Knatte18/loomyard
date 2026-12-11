@@ -1,5 +1,6 @@
 // dobbyevents.go holds the seams of the dobby's wiring that carry its run events out of the process:
 // the lines to the orch, the batched report and the hub event recorder that names the dobby as actor.
+// It also holds the reader of a run's autonomy reading, which the autonomy module and the held-round check ask.
 
 package beamcli
 
@@ -10,8 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // scopedOrchNotice returns the post of one line from the dobby of the beam slug, in worktree, to the nearest live orch.
@@ -39,6 +42,14 @@ func dobbyReportDeps(notifyOrch func(line string) error, autonomy *runAutonomySt
 		Level: autonomy.readLevelOrError,
 		Post:  func(_ context.Context, mail string) error { return notifyOrch(mail) },
 	}
+}
+
+// reading reads the autonomy reading of the run slug, telling the orch of a refused value first.
+// A failed read answers the level that asks the operator, which is not the run's own.
+func (s *runAutonomyStamps) reading(slug string) stopclass.Reading {
+	reading, refusal := hubgeom.AutonomyWithRefusal(s.worktree, slug)
+	s.tellRefusal(slug, refusal, reading.Read)
+	return reading
 }
 
 // readLevelOrError reads the autonomy level of the run slug from the tick's board reading, and a failed read as an error.

@@ -195,7 +195,8 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 		},
 		Notify: notifyPosted,
 		Autonomous: func() bool {
-			return stopclass.Decide(stopclass.ActionBeamDrained, hubgeom.Autonomy(location, slug), true) == stopclass.VerdictLym
+			return stopclass.Decide(stopclass.ActionBeamDrained,
+				stopclass.Reading{Level: hubgeom.Autonomy(location, slug), Read: true}) == stopclass.VerdictLym
 		},
 		HoldsCommits: func() (bool, error) {
 			hub, err := prime()

@@ -55,6 +55,10 @@ type circlingFake struct {
 	autonomy dobbyengine.AutonomyLevel
 	// unread makes the level not read: it answers off with read false.
 	unread bool
+	// overrides are the cell overrides read with the level.
+	overrides map[stopclass.Cell]stopclass.Override
+	// unreadPlaces are the places that may hold overrides but did not read.
+	unreadPlaces []stopclass.UnreadPlace
 	// facts, factsFound and factsErr are what the escalation facts read returns.
 	facts      shedadapters.EscalationFacts
 	factsFound bool
@@ -91,6 +95,22 @@ type circlingFake struct {
 	grants     int
 	// wantGrants is the grants a refused verb must have recorded, none unless a row sets it.
 	wantGrants int
+}
+
+// The files an accept-held override is read from: the beam's own beam.yaml and the prime's Bolt beam.yaml.
+const (
+	beamBeamFile = "/hub/task-a/beam.yaml"
+	boltBeamFile = "/hub/prime/beam.yaml"
+)
+
+// acceptHeldAtFull is the override in the beam's file that makes the settlement table hold an accept at full autonomy.
+var acceptHeldAtFull = map[stopclass.Cell]stopclass.Override{
+	{Action: stopclass.ActionAcceptHeld, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictHeld, Source: beamBeamFile},
+}
+
+// acceptHeldAtFullFromBolt is the same override, set in the prime's Bolt file.
+var acceptHeldAtFullFromBolt = map[stopclass.Cell]stopclass.Override{
+	{Action: stopclass.ActionAcceptHeld, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictHeld, Source: boltBeamFile},
 }
 
 // arbiterDeadline is the deadline of the marker circlingFake stands when arbiterMarker is set.
@@ -131,9 +151,10 @@ func (f *circlingFake) deps() circlingDeps {
 			f.accepted = append(f.accepted, entry)
 			return nil
 		},
-		autonomy: func() (stopclass.Level, error, bool) {
-			return cmp.Or(f.autonomy, dobbyengine.AutonomyOff), nil, !f.unread
+		autonomy: func() (stopclass.Reading, error) {
+			return stopclass.Reading{Level: cmp.Or(f.autonomy, dobbyengine.AutonomyOff), Read: !f.unread, Overrides: f.overrides, Unread: f.unreadPlaces}, nil
 		},
+		primeBeamFile: boltBeamFile,
 		escalationFacts: func(subdir string) (shedadapters.EscalationFacts, bool, error) {
 			if f.subdirFacts != nil {
 				facts, found := f.subdirFacts[subdir]
@@ -204,7 +225,7 @@ func TestCirclingVerb_Records(t *testing.T) {
 	// extraRoundAtCap is a round at full autonomy the Bouncer left to the operator at the hard cap.
 	// The verb is asked for the segment's extra round.
 	extraRoundAtCap := withFacts(escalated(4, shedadapters.EscalationBudget), dobbyengine.AutonomyFull,
-		shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AwaitsOperator: true, OpenBlocking: []string{"F1"}})
+		shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"F1"}})
 	extraRoundAtCap.latest, extraRoundAtCap.hardCap, extraRoundAtCap.pending, extraRoundAtCap.extraRound = 4, 4, true, true
 	tests := []struct {
 		name      string
@@ -351,7 +372,8 @@ func blockedAtFinalize() shedengine.Status {
 
 // TestCirclingVerb_AcceptsFinalizeFixReviewHalt pins one behavior:
 // accept at a run halted at Finalize records the acceptance for Finalize's current row entry and no Bouncer decision.
-// Open fix review findings stop it only where the settlement table holds the accept, at full and at an unread level.
+// Open fix review findings stop it only where the settlement table holds the accept.
+// That is under an accept-held@full override and at an unread level.
 func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -361,6 +383,7 @@ func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
 	}{
 		{"autonomy off", circlingFake{status: blockedAtFinalize(), found: true}},
 		{"full autonomy with no open findings", circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull}},
+		{"full autonomy over open findings with no override", circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull, fixFindings: []string{"f1: unchecked error"}}},
 		{"unread level with no open findings", circlingFake{status: blockedAtFinalize(), found: true, unread: true}},
 		{"level halts over open findings", circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyHalts, fixFindings: []string{"f1: unchecked error"}}},
 	}
@@ -439,7 +462,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 	const localRaise = `run "lym config loom --layer local --set review.hard_max_bounces=<n>" in the task worktree, and correct the task's run_settings with "lym board upsert" too, so a later Seed-Child writes the same value`
 	atPlanBouncer := awaitingAt(loomshed.NamePlanBouncer)
 	fullAt := func(facts shedadapters.EscalationFacts) circlingFake {
-		return circlingFake{status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, facts: facts, factsFound: true}
+		return circlingFake{status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, overrides: acceptHeldAtFull, facts: facts, factsFound: true}
 	}
 	unreadAt := func(facts shedadapters.EscalationFacts) circlingFake {
 		return circlingFake{status: atPlanBouncer, found: true, unread: true, facts: facts, factsFound: true}
@@ -449,9 +472,12 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 	// extraRoundAt asks for the extra round at the hard cap 4 of a round at level the Bouncer left to the operator.
 	// The segment's grant, when grantRound is set, was recorded at grantRound.
 	extraRoundAt := func(level dobbyengine.AutonomyLevel, grantRound int) circlingFake {
-		facts := shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: grantRound}
+		facts := shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: grantRound}
 		return circlingFake{status: atPlanBouncer, found: true, autonomy: level, facts: facts, factsFound: true, latest: 4, hardCap: 4, pending: true, extraRound: true}
 	}
+	// extraRoundHeld is a segment that took its extra round at full, whose accept-held cell an override holds.
+	extraRoundHeld := extraRoundAt(dobbyengine.AutonomyFull, 3)
+	extraRoundHeld.overrides = acceptHeldAtFull
 	// grantThenRefused is an open extra round granted at round 4, whose continue is then refused over an in-scope id.
 	grantThenRefused := extraRoundAt(dobbyengine.AutonomyFull, 0)
 	grantThenRefused.round, grantThenRefused.wantGrants = 4, 1
@@ -566,7 +592,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		},
 		{
 			"the extra round at level halts", shedadapters.CirclingContinue, extraRoundAt(dobbyengine.AutonomyHalts, 0),
-			[]string{"no extra round past the hard cap is open", "verdict for an extra review round at the hard cap at autonomy level `halts` is none", "hand the stop on"},
+			[]string{"no extra round past the hard cap is open", "verdict for an extra review round at the hard cap at autonomy level `halts` is none", `run "lym loom circling accept task-a" to settle the round`},
 		},
 		{
 			"a refused continue after the extra round was granted says the grant stands", shedadapters.CirclingContinue, grantThenRefused,
@@ -574,7 +600,11 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		},
 		{
 			"the extra round in a segment that already took it", shedadapters.CirclingContinue, extraRoundAt(dobbyengine.AutonomyFull, 3),
-			[]string{"the segment's one extra round was granted at round 3", "hand the stop on"},
+			[]string{"the segment's one extra round was granted at round 3", `run "lym loom circling accept task-a" to settle the round`},
+		},
+		{
+			"the extra round in a segment that already took it, under an accept-held override", shedadapters.CirclingContinue, extraRoundHeld,
+			[]string{"the segment's one extra round was granted at round 3", "without an open extra round, hand the stop on"},
 		},
 		{
 			"continue whose hard cap comes from run_settings", shedadapters.CirclingContinue,
@@ -594,7 +624,31 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{
 			"full-autonomy accept of a hard-cap escalation with an open BLOCKING finding", "",
 			fullAt(shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationHardCap, OpenBlocking: []string{"f1", "f3"}}),
-			[]string{"open BLOCKING findings (f1, f3)", "beam.autonomy", "is held", holdWay, fullWay},
+			[]string{
+				"open BLOCKING findings (f1, f3)", "beam.autonomy_cells.accept-held@full", beamBeamFile, "is held", holdWay, fullWay,
+				"the accept passes once the operator unsets or changes that override with `lym config beam --unset autonomy_cells.accept-held@full",
+				"in the beam's worktree",
+			},
+		},
+		{
+			"accept held by an override in the prime's Bolt file", "",
+			circlingFake{
+				status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, overrides: acceptHeldAtFullFromBolt,
+				facts: shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, LiveRed: true}, factsFound: true,
+			},
+			[]string{
+				"red live gate", "beam.autonomy_cells.accept-held@full", boltBeamFile,
+				"`lym config beam --layer default --unset autonomy_cells.accept-held@full, run from the prime worktree`",
+			},
+		},
+		{
+			"accept at full while an override place did not read", "",
+			circlingFake{
+				status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull,
+				unreadPlaces: []stopclass.UnreadPlace{{Place: boltBeamFile, WayForward: "fix " + boltBeamFile + ": yaml: line 2"}},
+				facts:        shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, LiveRed: true}, factsFound: true,
+			},
+			[]string{"red live gate", boltBeamFile + " did not read", "narrowest verdict", "once the operator makes what did not read readable: fix " + boltBeamFile + ": yaml: line 2"},
 		},
 		{
 			"full-autonomy accept with a red live gate", "",
@@ -613,38 +667,38 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		},
 		{
 			"full-autonomy accept at Finalize with open fix review findings", "",
-			circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull, fixFindings: []string{"f1: unchecked error", "f2: missing test"}},
+			circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull, overrides: acceptHeldAtFull, fixFindings: []string{"f1: unchecked error", "f2: missing test"}},
 			[]string{"left findings open (f1: unchecked error; f2: missing test)", "beam.autonomy", "is held", holdWay, "lym loom resume"},
 		},
 		{
 			"unread-level accept with an open BLOCKING finding", "",
 			unreadAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, OpenBlocking: []string{"f1"}}),
-			[]string{"open BLOCKING findings (f1)", "beam.autonomy that does not read", "is held", holdWay, fullWay},
+			[]string{"open BLOCKING findings (f1)", "beam.autonomy does not read", "is held", holdWay, fullWay, "once the operator fixes the beam.autonomy value the cause names"},
 		},
 		{
 			"unread-level accept with a red live gate", "",
 			unreadAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, LiveRed: true}),
-			[]string{"red live gate", "beam.autonomy that does not read", "is held", holdWay, fullWay},
+			[]string{"red live gate", "beam.autonomy does not read", "is held", holdWay, fullWay},
 		},
 		{
 			"unread-level accept with an unread input", "",
 			unreadAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, Unreadable: "round-3-ledger.md"}),
-			[]string{"could not be read (round-3-ledger.md)", "beam.autonomy that does not read", "is held", holdWay, fullWay},
+			[]string{"could not be read (round-3-ledger.md)", "beam.autonomy does not read", "is held", holdWay, fullWay},
 		},
 		{
 			"unread-level accept at Finalize with open fix review findings", "",
 			circlingFake{status: blockedAtFinalize(), found: true, unread: true, fixFindings: []string{"f1: unchecked error"}},
-			[]string{"left findings open (f1: unchecked error)", "beam.autonomy that does not read", "is held", holdWay, "lym loom resume"},
+			[]string{"left findings open (f1: unchecked error)", "beam.autonomy does not read", "is held", holdWay, "lym loom resume"},
 		},
 		{
 			"full-autonomy accept whose escalation facts do not read", "",
-			circlingFake{status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, factsErr: errors.New("boom")},
+			circlingFake{status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, overrides: acceptHeldAtFull, factsErr: errors.New("boom")},
 			[]string{"boom", "re-run the verb"},
 		},
 		{
 			"full-autonomy accept of a malformed escalation record", "",
 			circlingFake{
-				status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull,
+				status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, overrides: acceptHeldAtFull,
 				factsErr:  fmt.Errorf("%w: round-2-escalation.md: bad cause", shedadapters.ErrEscalationMalformed),
 				recordErr: fmt.Errorf("%w: round-2-escalation.md: bad cause", shedadapters.ErrEscalationMalformed),
 			},
@@ -652,7 +706,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		},
 		{
 			"full-autonomy accept at a Finalize halt on another cause", "",
-			circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull, fixFindingsErr: landingshed.ErrNoFixReviewHalt},
+			circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull, overrides: acceptHeldAtFull, fixFindingsErr: landingshed.ErrNoFixReviewHalt},
 			[]string{"not after its fix reviews ran out of rounds"},
 		},
 	}

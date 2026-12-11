@@ -66,7 +66,7 @@ func (d *daemon) deliversBatched(slug, class string) bool {
 // Only a batchable class that the dobby's own beam.orch_wake_batched lists can.
 // The settlement table's orch-wake row then answers at the level readLevel reads.
 // Its setting verdict batches the event.
-// A nil readLevel, or a level that does not read, answers the row's unread column,
+// A nil readLevel, or a level that does not read, answers the row's unread verdict,
 // and a beam.yaml that does not load batches nothing.
 func (d *daemon) deliversBatchedAt(class string, readLevel func() (AutonomyLevel, error)) bool {
 	if !slices.Contains(hubevents.BatchableClasses(), class) {
@@ -88,7 +88,7 @@ func (d *daemon) deliversBatchedAt(class string, readLevel func() (AutonomyLevel
 		level, err = readLevel()
 		read = err == nil
 	}
-	return stopclass.Decide(stopclass.ActionOrchWake, level, read) == stopclass.VerdictSetting
+	return stopclass.Decide(stopclass.ActionOrchWake, stopclass.Reading{Level: level, Read: read}) == stopclass.VerdictSetting
 }
 
 // reportFlush sends the orch one report mail listing every batched event of the dobby's scope not yet reported.

@@ -167,6 +167,8 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
   A beam takes no `account` on its entry, so a beam under an absent beam sets it in its own `beam.yaml` instead.
 - P0 reads the Bolt checkout's `beam.yaml`, the prime's tracked config, and the prime's local file.
 - With no place setting the key, the template applies.
+- `beam.autonomy_cells` sits beside these settings but is read per cell, by `dobbyengine`'s own lookup:
+  from the beams' tracked files and the prime's Bolt file only, never a task worktree's file, `run_settings` or a local or machine layer.
 - A slug the board lacks keeps the old walk through `hubgeom.ParentOf` over the worktrees on this machine.
 - A loop among project links ends at P0.
 - A task moved to another project reads the new project's chain, while `hubgeom.ParentOf` still lands it on its recorded parent.

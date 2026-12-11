@@ -23,6 +23,10 @@
 //     It refuses a worktree with an anchor change standing, and a beam whose landing hold stands.
 //   - Config is beam.yaml, loaded strictly because dobby only ever runs inside a hub.
 //     Its `beam.adopt_fix_tries` key is never read by dobby itself.
+//     Its `beam.autonomy_cells` key holds the operator's overrides of single settlement-table cells,
+//     one `<action>@<level>` entry each, and a load passes over it.
+//     CheckAutonomyCells refuses an entry its row does not allow when a config write leaves one in any layer,
+//     and the per-cell lookup reads the key from the tracked beam.yaml of each beam on a task's chain and the prime's.
 //   - Run is the daemon loop, with every seam it reads in Deps.
 //   - `dobby.log` holds the dobby's own lines only, and only the holder of the dobby lock rotates it.
 //   - BuildView is the View of one dobby a reader outside its process sees, built from what it is told.
@@ -425,6 +429,11 @@
 //     The prime's place reads the hub's beam.yaml in the board dir, which is the prime's tracked config,
 //     and the prime's local file.
 //     With no place setting it, the template's value applies.
+//   - `beam.autonomy_cells` is no per-task setting: LookupAutonomyCells resolves it per cell, nearest place first.
+//     It reads only the tracked beam.yaml of each beam place on this machine and the prime's Bolt file,
+//     never a board entry's place, a local file or a run_settings value.
+//     A beam not on this machine, a parent the ParentOf walk left out (TaskSettingChain.AbsentParents)
+//     and a file that does not read are unread places, which AutonomyCells.Reading hands to the settlement table.
 //   - `beam.triage_cadence`, `beam.triage_types`, `beam.triage_batch_min` and `beam.triage_batch_count` are per-task settings
 //     read through LookupTriage, or LookupWithSource for one key.
 //     The cadence takes immediate, batch or off, and the types a comma-separated text naming at least one label.

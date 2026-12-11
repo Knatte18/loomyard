@@ -1,0 +1,235 @@
+// autonomycells.go declares beam.autonomy_cells, the operator's per-cell overrides of the settlement table,
+// and the check that refuses an override its row does not allow.
+
+package dobbyengine
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
+)
+
+// AutonomyCells is what the lookup of beam.autonomy_cells read over a chain, per cell.
+type AutonomyCells struct {
+	// Overrides holds the allowed override of each cell, from the nearest place that sets the cell with an accepted verdict.
+	Overrides map[stopclass.Cell]stopclass.Override
+	// Refused holds each entry a row does not allow, read as unset, with its way forward.
+	Refused []stopclass.RefusedOverride
+	// Unread holds the places that may hold overrides but did not read.
+	Unread []stopclass.UnreadPlace
+}
+
+// Reading returns the reading of the autonomy level, whether the level was read, and the overrides read with it.
+func (c AutonomyCells) Reading(level AutonomyLevel, read bool) stopclass.Reading {
+	return stopclass.Reading{
+		Level:     stopclass.Level(level),
+		Read:      read,
+		Overrides: c.Overrides,
+		Refused:   c.Refused,
+		Unread:    c.Unread,
+	}
+}
+
+// LookupAutonomyCells resolves beam.autonomy_cells per cell over the chain, nearest place first.
+// It reads the tracked beam.yaml of each beam place whose worktree is on this machine, and the prime's Bolt file,
+// or its worktree file when the prime has no Bolt directory.
+// It never reads a board entry's place, a local file or a run_settings value.
+// The first place that sets a cell with an accepted verdict decides it; a refused entry reads as unset.
+// A beam whose worktree is not on this machine is an unread place.
+// A parent the walk left out as absent is an unread place.
+// A file that does not read or parse is an unread place.
+// A file that does not exist sets nothing.
+func LookupAutonomyCells(chain TaskSettingChain) AutonomyCells {
+	cells := AutonomyCells{Overrides: map[stopclass.Cell]stopclass.Override{}}
+	for _, at := range chain.Places {
+		switch {
+		case at.Entry:
+			continue
+		case at.Absent:
+			cells.Unread = append(cells.Unread, absentBeamPlace(at.Name))
+		case at.Board != "":
+			cells.readFile(configengine.ConfigFile(at.Board, beamsetting.Module), true)
+		case at.Anchor != "":
+			cells.readFile(configengine.ConfigFile(at.Anchor, beamsetting.Module), false)
+		}
+	}
+	for _, slug := range chain.AbsentParents {
+		cells.Unread = append(cells.Unread, absentBeamPlace(slug))
+	}
+	return cells
+}
+
+// absentBeamPlace names a beam whose worktree is not on this machine as an unread place.
+func absentBeamPlace(slug string) stopclass.UnreadPlace {
+	return stopclass.UnreadPlace{
+		Place:      fmt.Sprintf("the beam %q", slug),
+		WayForward: fmt.Sprintf("make the worktree of %q on this machine", slug),
+	}
+}
+
+// readFile adds the entries of beam.autonomy_cells in the beam.yaml at path.
+// hubFile says the file is the prime's Bolt file.
+func (c *AutonomyCells) readFile(path string, hubFile bool) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		c.markUnread(path, err)
+		return
+	}
+	var document map[string]any
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		c.markUnread(path, err)
+		return
+	}
+	raw := document[beamsetting.AutonomyCellsKey]
+	if raw == nil {
+		return
+	}
+	entries, isMap := raw.(map[string]any)
+	if !isMap {
+		c.markUnread(path, fmt.Errorf("%s is no map of cell names to verdicts", beamsetting.AutonomyCellsKey))
+		return
+	}
+	names := make([]string, 0, len(entries))
+	for name := range entries {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		cell, verdict, err := checkAutonomyCell(name, entries[name], path, hubFile)
+		if err != nil {
+			c.Refused = append(c.Refused, stopclass.RefusedOverride{
+				Name: name, Value: fmt.Sprint(entries[name]), Source: path, WayForward: err.Error(),
+			})
+			continue
+		}
+		if _, decided := c.Overrides[cell]; !decided {
+			c.Overrides[cell] = stopclass.Override{Verdict: verdict, Source: path}
+		}
+	}
+}
+
+// markUnread records the file at path as an unread place, with the read error as its way forward.
+func (c *AutonomyCells) markUnread(path string, readErr error) {
+	c.Unread = append(c.Unread, stopclass.UnreadPlace{Place: path, WayForward: fmt.Sprintf("fix %s: %v", path, readErr)})
+}
+
+// ConfigPerNameMaps returns the dotted paths of beam.yaml's per-name maps.
+// Each entry of such a map is one dot-free name the operator chose, holding a scalar.
+func ConfigPerNameMaps() []string {
+	return []string{beamsetting.AutonomyCellsKey}
+}
+
+// autonomyCellCommands returns the commands that set and unset the entry name of beam.autonomy_cells.
+// They act on the file that holds the entry.
+// hubFile says the prime's Bolt file holds the entry, which only the default layer writes, from the prime worktree.
+// Otherwise the entry sits in a beam's tracked beam.yaml, which the operator or the beam's orch writes in that worktree.
+func autonomyCellCommands(name string, hubFile bool) (set, unset string) {
+	entry := beamsetting.AutonomyCellsKey + "." + name
+	if hubFile {
+		return "lym config beam --layer default --set " + entry + "=<verdict>, run from the prime worktree",
+			"lym config beam --layer default --unset " + entry + ", run from the prime worktree"
+	}
+	return "lym config beam --set " + entry + "=<verdict>, run in that beam's worktree by the operator or the beam's orch",
+		"lym config beam --unset " + entry + ", run in that beam's worktree by the operator or the beam's orch"
+}
+
+// checkAutonomyCell reads one entry of beam.autonomy_cells: the cell its name spells and the verdict its value gives it.
+// where names the file the entry was read from, and hubFile says it is the prime's Bolt file.
+// A refusal is marked [configengine.ErrInvalid] and names the full key, where it was read and the way forward.
+// An entry is refused when its name is no row id and level joined by the cell separator.
+// It is refused too when its row takes no override, or when its value is none of the verdicts its cell allows.
+func checkAutonomyCell(name string, value any, where string, hubFile bool) (stopclass.Cell, stopclass.Verdict, error) {
+	key := configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey+"."+name)
+	setCommand, unsetCommand := autonomyCellCommands(name, hubFile)
+	cell, parsed := stopclass.ParseCell(name)
+	if !parsed {
+		return stopclass.Cell{}, "", configengine.MarkInvalid(fmt.Errorf(
+			"config key %q in %s names no cell; way forward: unset it with `%s`, and name a row id `lym beam autonomy` prints and a level, %s, joined by %s, as in accept-held@full",
+			key, where, unsetCommand, strings.Join(levelNames(), ", "), stopclass.CellSeparator))
+	}
+	allowed := stopclass.AllowedOverrides(cell)
+	if len(allowed) == 0 {
+		return stopclass.Cell{}, "", configengine.MarkInvalid(fmt.Errorf(
+			"config key %q in %s: the row %s takes no override; way forward: unset it with `%s`",
+			key, where, cell.Action, unsetCommand))
+	}
+	text, isText := value.(string)
+	if isText {
+		for _, verdict := range allowed {
+			if text == string(verdict) {
+				return cell, verdict, nil
+			}
+		}
+	}
+	return stopclass.Cell{}, "", configengine.MarkInvalid(fmt.Errorf(
+		"config key %q in %s is %v: must be one of %s; way forward: set one of them with `%s`, or unset it with `%s`",
+		key, where, value, verdictNames(allowed), setCommand, unsetCommand))
+}
+
+// levelNames returns the autonomy levels a cell name may end in, as text.
+func levelNames() []string {
+	names := make([]string, 0, len(stopclass.Levels()))
+	for _, level := range stopclass.Levels() {
+		names = append(names, string(level))
+	}
+	return names
+}
+
+// verdictNames returns the verdicts as one comma-separated text.
+func verdictNames(verdicts []stopclass.Verdict) string {
+	names := make([]string, 0, len(verdicts))
+	for _, verdict := range verdicts {
+		names = append(names, string(verdict))
+	}
+	return strings.Join(names, ", ")
+}
+
+// CheckAutonomyCells refuses a stack of beam.yaml layers under dirs that holds an override its row does not allow.
+// It checks every layer's beam.autonomy_cells map, so a write over a file already holding a refused entry is refused too.
+// A value that is no map is refused, and so is each entry checkAutonomyCell refuses, naming the file that holds it.
+// The default layer's file is the prime's Bolt beam.yaml, whose way forward is a default-layer write from the prime.
+func CheckAutonomyCells(dirs configengine.Dirs) error {
+	stack, err := configengine.StackLayers(dirs, ConfigSpec())
+	if err != nil {
+		return err
+	}
+	key := configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey)
+	for _, layer := range stack.Layers {
+		var document map[string]any
+		if err := yaml.Unmarshal(layer.Bytes, &document); err != nil {
+			return configengine.MarkInvalid(fmt.Errorf("config file %s: %w", layer.Path, err))
+		}
+		raw, held := document[beamsetting.AutonomyCellsKey]
+		if !held || raw == nil {
+			continue
+		}
+		cells, isMap := raw.(map[string]any)
+		if !isMap {
+			return configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be a map of `<action>@<level>` names to verdicts; way forward: replace it with `%s: {}` in that file",
+				key, layer.Path, raw, beamsetting.AutonomyCellsKey))
+		}
+		names := make([]string, 0, len(cells))
+		for name := range cells {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			if _, _, err := checkAutonomyCell(name, cells[name], layer.Path, layer.Layer == configengine.LayerDefault); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

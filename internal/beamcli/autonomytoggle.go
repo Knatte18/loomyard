@@ -117,7 +117,7 @@ func setAutonomy(dir string, level dobbyengine.AutonomyLevel, lymBinary func() (
 	}
 	defer setLock.Release()
 
-	if current, _, read := hubgeom.AutonomyWithRefusal(location, location.WorktreeName); read && current == level {
+	if current, _ := hubgeom.AutonomyWithRefusal(location, location.WorktreeName); current.Read && current.Level == level {
 		logger.Info("beam: the orch already reads the clicked autonomy level, writing nothing", "level", level, "worktree", location.WorktreeName)
 		return location.WorktreeName, hubPath, nil
 	}
@@ -137,14 +137,14 @@ func setAutonomy(dir string, level dobbyengine.AutonomyLevel, lymBinary func() (
 		return "", hubPath, fmt.Errorf("beam: %s was not set to %s: %v %s; way forward: run `lym config %s --set %s` in %s",
 			autonomyName(), level, err, firstLine, beamsetting.Module, setting, command.Dir)
 	}
-	effective, _, read := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
-	if !read {
+	effective, _ := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
+	if !effective.Read {
 		return "", hubPath, fmt.Errorf("beam: %s was set to %s, but the level the orch reads cannot be read back; way forward: fix the cause the lym log of %s names, then click again",
 			autonomyName(), level, command.Dir)
 	}
-	if effective != level {
+	if effective.Level != level {
 		return "", hubPath, fmt.Errorf("beam: %s was set to %s, but the orch still reads %s; way forward: unset the local override with `lym config %s --layer local --unset %s` in %s",
-			autonomyName(), level, effective, beamsetting.Module, beamsetting.AutonomyKey, command.Dir)
+			autonomyName(), level, effective.Level, beamsetting.Module, beamsetting.AutonomyKey, command.Dir)
 	}
 	return location.WorktreeName, hubPath, nil
 }

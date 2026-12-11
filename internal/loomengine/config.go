@@ -538,8 +538,8 @@ const keyDiscussionInteractive = DiscussionInteractiveKey
 // The code and discussion areas' own parent asks keep their values.
 // It rewrites no layer file, so autonomy off restores each key's layered value at the next load.
 func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
-	cfg.Discussion.Interactive = cfg.Discussion.Interactive && stopclass.Decide(stopclass.ActionDiscussion, level, true) != stopclass.VerdictLym
-	cfg.Raddle.AutoApprove = cfg.Raddle.AutoApprove && stopclass.Decide(stopclass.ActionRaddleProposal, level, true) == stopclass.VerdictSetting
+	cfg.Discussion.Interactive = cfg.Discussion.Interactive && stopclass.Decide(stopclass.ActionDiscussion, stopclass.Reading{Level: level, Read: true}) != stopclass.VerdictLym
+	cfg.Raddle.AutoApprove = cfg.Raddle.AutoApprove && stopclass.Decide(stopclass.ActionRaddleProposal, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictSetting
 	return cfg
 }
 

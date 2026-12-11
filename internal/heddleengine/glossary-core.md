@@ -22,4 +22,4 @@ Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repo
 - **autonomy module**: lym's module that settles what autonomy covers and mails the orch as `<shortname>:AUTONOMY`.
 - **autonomy**: how far lym and the orch settle halts and run-level calls without the operator, `off`, `halts` or `full`.
   Never: autopilot; for `full`, never unattended mode or overnight mode.
-- **knock-off**: a stop that waits for the operator. Never: severe halt, critical halt, blocker.
+- **knock-off**: an item that waits for the operator, however long, holding only itself; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.

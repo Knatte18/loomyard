@@ -42,7 +42,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // relayReexecLockWait is how long a relay that re-executed onto a replaced binary waits for the lock its old image released.
@@ -152,9 +151,6 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 		return slackengine.NewDialer(baseURL, appToken, &http.Client{}, slackengine.HelloTimeout)
 	}
 	c.liveHubs = liveHubGeometries
-	c.orchAutonomous = func() bool {
-		return stopclass.Decide(stopclass.ActionSlackOperatorOnly, hubgeom.Autonomy(location, location.WorktreeName), true) == stopclass.VerdictLym
-	}
 	c.strandName = func() string { return os.Getenv(agentname.StrandNameEnv) }
 	c.newStrandClient = func(strand string) (strandClient, error) {
 		client, err := creelcli.NewStrandClient(location, strand)
@@ -516,10 +512,9 @@ func runRelay(ctx context.Context, hubPath, primeName string, areaSupervised boo
 			},
 			Project: func(slug string) (string, string, error) { return orchProject(hubPath, slug, geom.AreaHub) },
 
-			MachineNames:   machinename.Names,
-			MentionWindow:  func() (time.Duration, error) { return mentionWindow(prime, geom.AreaHub) },
-			OrchAutonomous: func(orch string) (bool, error) { return orchAutonomous(prime, orch) },
-			OpenKnockOffs:  func() ([]slackengine.OpenKnockOff, error) { return openKnockOffs(prime, geom.AreaHub) },
+			MachineNames:  machinename.Names,
+			MentionWindow: func() (time.Duration, error) { return mentionWindow(prime, geom.AreaHub) },
+			OpenKnockOffs: func() ([]slackengine.OpenKnockOff, error) { return openKnockOffs(prime, geom.AreaHub) },
 		},
 		LiveHubs:       liveHubGeometries,
 		Clock:          slackengine.SystemClock{},
@@ -551,20 +546,6 @@ func mentionWindow(prime *lymcwd.Location, areaHub bool) (time.Duration, error) 
 	}
 	config, err := slackengine.LoadConfig(dirs)
 	return time.Duration(config.RemindAfterMin) * time.Minute, err
-}
-
-// orchAutonomous reports whether the slack-operator-only row narrows the Slack posts of the orch named orch.
-// It reads the prime's autonomy for the hub's own orch, and the beam's own for a beam's orch.
-func orchAutonomous(prime *lymcwd.Location, orch string) (bool, error) {
-	name, err := agentname.Parse(orch)
-	if err != nil {
-		return false, err
-	}
-	worktree := prime.WorktreeName
-	if name.Slug != "" {
-		worktree = name.Slug
-	}
-	return stopclass.Decide(stopclass.ActionSlackOperatorOnly, hubgeom.Autonomy(prime, worktree), true) == stopclass.VerdictLym, nil
 }
 
 // openKnockOffs lists the knock-offs the dobbies of the hub whose prime is prime hold open, the prime's and each beam's.

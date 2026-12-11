@@ -211,7 +211,7 @@ func TestEscalationEligible(t *testing.T) {
 	t.Parallel()
 	// operatorAlone is a round at full autonomy the Bouncer left to the operator at the hard cap, its grant at grantRound.
 	operatorAlone := func(grantRound int) *shedadapters.EscalationFacts {
-		return &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: grantRound}
+		return &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: grantRound}
 	}
 	tests := []struct {
 		name string
@@ -229,7 +229,12 @@ func TestEscalationEligible(t *testing.T) {
 		{name: "pending budget at the raised hard cap after the grant", cause: shedadapters.EscalationBudget, pending: true, facts: operatorAlone(3)},
 		{
 			name: "pending budget whose grant at the same round number was carried from an earlier generation", cause: shedadapters.EscalationBudget, pending: true,
-			facts: &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: 4, GrantCarried: true},
+			facts: &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: 4, GrantCarried: true},
+		},
+		{
+			name: "pending budget at the hard cap left to the orch has its extra round open", cause: shedadapters.EscalationBudget, pending: true,
+			facts: &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, OpenBlocking: []string{"F1"}},
+			want:  true,
 		},
 		{name: "pending hard-cap", cause: shedadapters.EscalationHardCap, pending: true, want: true},
 		{name: "pending circling", cause: shedadapters.EscalationCircling, pending: true, want: true},

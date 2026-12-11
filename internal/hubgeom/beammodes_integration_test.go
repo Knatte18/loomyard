@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -159,7 +160,9 @@ func TestBeamModes(t *testing.T) {
 			IntakeIntervalMin: boardengine.SettingValue{Value: "60"},
 			TriageWaitH:       boardengine.SettingValue{Value: "24"},
 		},
-		Accounts: map[string]boardengine.ListedAccount{},
+		Accounts:  map[string]boardengine.ListedAccount{},
+		RootCells: stopclass.Reading{Level: stopclass.LevelHalts, Read: true, Overrides: map[stopclass.Cell]stopclass.Override{}},
+		TableKeys: hubgeom.AutonomyTableKeys(),
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("BeamModes() mismatch (-want +got):\n%s", diff)
@@ -287,7 +290,9 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			TriageWaitH:           boardengine.SettingValue{Value: "24"},
 			DefaultProfilesUnread: true,
 		},
-		Accounts: map[string]boardengine.ListedAccount{},
+		Accounts:  map[string]boardengine.ListedAccount{},
+		RootCells: stopclass.Reading{Level: stopclass.LevelHalts, Read: true, Overrides: map[stopclass.Cell]stopclass.Override{}},
+		TableKeys: hubgeom.AutonomyTableKeys(),
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("BeamModes() mismatch (-want +got):\n%s", diff)

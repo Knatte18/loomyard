@@ -42,9 +42,9 @@ type Deps struct {
 	Sender string
 	// Orch resolves the dobby's orch strand and reports whether one is recorded.
 	Orch func() (strand string, recorded bool)
-	// Level reads the autonomy level of the run slug, or of the dobby's own worktree for the empty slug.
-	// It reports whether the level read.
-	Level func(slug string) (level stopclass.Level, read bool)
+	// Level reads the autonomy reading of the run slug, or of the dobby's own worktree for the empty slug.
+	// The reading holds the level, whether it read and the cell overrides read with it.
+	Level func(slug string) stopclass.Reading
 	// Runs lists the slugs of the runs under this dobby and reports whether the listing is known.
 	// An unknown listing, such as one that has not yet succeeded, drops no entry for its run, and nil is always unknown.
 	Runs func() (slugs []string, known bool)
@@ -115,8 +115,7 @@ func (m *Module) Hand(ctx context.Context, item Item) error {
 		}
 	}
 
-	level, read := m.deps.Level(item.Slug)
-	if stopclass.Decide(stopclass.ActionAutonomyRoute, level, read) != stopclass.VerdictLym {
+	if stopclass.Decide(stopclass.ActionAutonomyRoute, m.deps.Level(item.Slug)) != stopclass.VerdictLym {
 		return item.Direct()
 	}
 	resolveOrch := m.deps.Orch
@@ -146,8 +145,7 @@ func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
 	verdict := stopclass.VerdictNone
 	row, covered := rowOf(item.Kind)
 	if covered {
-		level, read := m.deps.Level(item.Slug)
-		verdict = stopclass.Decide(row, level, read)
+		verdict = stopclass.Decide(row, m.deps.Level(item.Slug))
 	}
 	in := instructionOf(item.Kind, verdict, covered && !held)
 	if in.label != infoLabel {
@@ -193,9 +191,9 @@ func (m *Module) send(item Item, orch string, in instruction) error {
 // closingStencilOf returns the stencil of the rule that ends item's instruction at the level of its run, or "" for none.
 // It carries the rules that differ between levels sharing one verdict.
 func (m *Module) closingStencilOf(item Item) string {
-	level, read := m.deps.Level(item.Slug)
+	reading := m.deps.Level(item.Slug)
 	lymTakes := func(action stopclass.Action) bool {
-		return stopclass.Decide(action, level, read) == stopclass.VerdictLym
+		return stopclass.Decide(action, reading) == stopclass.VerdictLym
 	}
 	switch {
 	case item.Kind == KindChase && lymTakes(stopclass.ActionKnockOff):

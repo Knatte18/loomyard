@@ -92,12 +92,12 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 func disposition(t *testing.T, stencilsDir string, item *autonomyengine.Item, action stopclass.Action, level stopclass.Level, read bool) string {
 	t.Helper()
 	if item == nil {
-		return string(stopclass.Decide(action, level, read))
+		return string(stopclass.Decide(action, stopclass.Reading{Level: level, Read: read}))
 	}
 	verdict := stopclass.VerdictNone
 	row, covered := autonomyengine.RowOf(item.Kind)
 	if covered {
-		verdict = stopclass.Decide(row, level, read)
+		verdict = stopclass.Decide(row, stopclass.Reading{Level: level, Read: read})
 	}
 	path, err := autonomyengine.WriteForward(stencilsDir, autonomyengine.PathsAt(t.TempDir()), *item, autonomyengine.InstructionOf(item.Kind, verdict, covered))
 	if err != nil {

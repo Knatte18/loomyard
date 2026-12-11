@@ -21,7 +21,8 @@
 // It decides from the run's autonomy level and the facts shedadapters reads off the escalated round.
 // The accept it leaves open is the one the settlement table gives lym at that level, and no level is compared here.
 // The judged Stop carries that level, which the arbiter's prompt names.
-// RoundHeld reads whether an escalated round leaves the run's parent no accept and no continue at a level.
+// RoundHeld reads whether an escalated round leaves the run's parent no accept and no continue.
+// It reads at the run's level and its cell overrides.
 // lym then holds the run: a round over an unread input, or a spent budget with a BLOCKING finding open or a red gate.
 // A blocked stop that is a landing halt or a decision halt is refused too, since only the run's parent lifts it.
 // HandsBack is the one predicate of a blocked stop that goes to the run's parent.

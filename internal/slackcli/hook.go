@@ -46,7 +46,6 @@ const (
 	hookActionForward   = "forwarded"
 	hookActionButtonOff = "button-off"
 	hookActionSubagent  = "subagent"
-	hookActionNoAnswer  = "no-answer"
 
 	hookActionBudgetSpent = "slack-budget-spent"
 )
@@ -81,9 +80,7 @@ On the end of a turn of the session's main thread while the presence is slack
 and the orch's slack button is on, it posts the turn's final reply to the relay
 as the orch, marked as the hook's reply, so it reaches the orch's own Slack
 channel. A turn that ended with no text sends nothing, and a reply over 7000
-bytes is cut. Every turn end records its time.
-While the orch's autonomy is halts or full, a reply is posted only when the orch
-read the operator's mail from the relay since the turn end recorded before.
+bytes is cut.
 A reply refused because the day's Slack budget of the hub's tented sessions is spent is warned of once a day and dropped.
 
 It runs only in an orch's pane, and its output is the hook's to discard.`,
@@ -164,18 +161,12 @@ func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 }
 
 // replyHook acts on the end of a turn whose final text is reply.
-// It records the turn end, and while the presence is slack it posts reply to the relay as the orch, marked as its reply.
+// While the presence is slack it posts reply to the relay as the orch, marked as its reply.
 // The relay posts it to that orch's own channel.
 // An empty reply, any presence but slack, and an orch whose slack button is off send nothing.
-// While the orch's autonomy is halts or full, a turn that ends with no operator answer pending sends nothing either.
 // A post creel refuses because the day's Slack budget of the hub's tented sessions is spent is dropped, with no error.
 // The first such refusal of a UTC day is logged as a warning with creel's text, and each later one is silent.
 func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
-	autonomous := c.orchAutonomous != nil && c.orchAutonomous()
-	pending, err := c.endTurn(autonomous)
-	if err != nil {
-		return nil, err
-	}
 	if reply == "" {
 		return hookAction(hookActionNone), nil
 	}
@@ -185,9 +176,6 @@ func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
 	}
 	if presence != slackengine.PresenceSlack {
 		return hookAction(hookActionNone), nil
-	}
-	if autonomous && !pending {
-		return hookAction(hookActionNoAnswer), nil
 	}
 	client, strand, err := c.orchClient()
 	if err != nil {
@@ -221,59 +209,6 @@ func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
 		return nil, fmt.Errorf("slack: post the turn's reply to %s: %w", receiver, err)
 	}
 	return hookAction(hookActionForward), nil
-}
-
-// endTurn records now as the last turn end of the orch strand the process runs in.
-// While autonomous it first reads whether an operator answer is pending.
-// One is when creel's log holds a read by the strand of operator mail from the relay's program.
-// The read counts at or after the turn end recorded before.
-// With no turn end recorded, the current time stands as the last one, so none is pending.
-// A process in no orch's pane records nothing and has none pending.
-// A log that does not read records nothing, so the next turn end reads the same mail.
-func (c *slackCLI) endTurn(autonomous bool) (bool, error) {
-	strand := c.strandName()
-	if !creelengine.IsOrchStrand(strand) {
-		return false, nil
-	}
-	path := slackengine.TurnEndPath(c.geom, strand)
-	now := c.clock.Now()
-	last, found, err := slackengine.ReadTurnEnd(path)
-	if err != nil {
-		return false, warnHookFailure("reading the last turn end failed", strand, err)
-	}
-	pending := false
-	if autonomous && found {
-		if pending, err = c.answerPending(strand, last); err != nil {
-			return false, err
-		}
-	}
-	if err := slackengine.WriteTurnEnd(path, now); err != nil {
-		return false, warnHookFailure("recording the turn end failed", strand, err)
-	}
-	return pending, nil
-}
-
-// answerPending reports whether the orch strand read operator mail from the relay's program at or after since.
-// The relay's own notices, which open with the relay notice prefix, are no operator mail.
-func (c *slackCLI) answerPending(strand string, since time.Time) (bool, error) {
-	client, err := c.newStrandClient(strand)
-	if err != nil {
-		return false, warnHookFailure("finding the orch's creel client failed", strand, err)
-	}
-	relay, err := agentname.FormatProgram(client.Shortname(), slackengine.SlackProgram)
-	if err != nil {
-		return false, err
-	}
-	entries, err := client.Log(creelengine.LogFilter{From: relay, To: strand, Since: since})
-	if err != nil {
-		return false, warnHookFailure("reading creel's reads of the operator's mail failed", strand, fmt.Errorf("slack: read creel's reads by %s: %w", strand, err))
-	}
-	for _, entry := range entries {
-		if entry.RecordsRead() && !strings.HasPrefix(entry.Subject, slackengine.RelayNoticePrefix) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // warnHookFailure logs a hook step's failure and returns err unchanged.

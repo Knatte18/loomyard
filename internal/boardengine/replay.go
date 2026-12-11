@@ -107,10 +107,11 @@ func boardRecordSlug(path string) (string, bool) {
 	return slug, found && slug != ""
 }
 
-// isBoardOverview reports whether path is a rendered overview file at the Bolt root: `README.md` or a project's `project-<slug>.md`.
+// isBoardOverview reports whether path is a rendered overview file at the Bolt root:
+// `README.md`, `AUTONOMY.md` or a project's `project-<slug>.md`.
 // The board re-renders every overview after a replay, so none names an entry change.
 func isBoardOverview(path string) bool {
-	if path == overviewFile {
+	if path == overviewFile || path == AutonomyPageFile {
 		return true
 	}
 	name, found := strings.CutPrefix(path, projectFilePrefix)
