@@ -362,12 +362,6 @@ func flagShapeRefusal(request testRequest) string {
 	if request.diff && request.gate == "" {
 		return fmt.Sprintf("gate test: --%s runs a --gate key of scope all over the diff scope, and the call names no key; way forward: name a key of scope all with --gate, or drop --%s, then re-run the same command", gateslot.DiffFlag, gateslot.DiffFlag)
 	}
-	if request.tier0Base != "" && request.gate == "" {
-		return fmt.Sprintf("gate test: --%s runs tier0 of a --gate key of scope all over the diff from a revision, and the call names no key; way forward: name a key of scope all with --gate, or drop --%s, then re-run the same command", gateslot.Tier0BaseFlag, gateslot.Tier0BaseFlag)
-	}
-	if request.tier0Base != "" && request.diff {
-		return fmt.Sprintf("gate test: --%s and --%s each narrow a key of scope all, and a call takes one; way forward: keep one of --%s and --%s, then re-run the same command", gateslot.DiffFlag, gateslot.Tier0BaseFlag, gateslot.DiffFlag, gateslot.Tier0BaseFlag)
-	}
 	if request.tags != "" {
 		return fmt.Sprintf("gate test: --tags %q is refused, since a tier's own command sets its build tags; way forward: name the tier that compiles them with --tier, for example --tier 1, and re-run the same command", request.tags)
 	}
@@ -454,9 +448,6 @@ func gateKeyRefusal(cfg gateslot.Config, request testRequest) string {
 	}
 	if request.diff && key.Scope != scopeAll {
 		return fmt.Sprintf("gate test: --%s runs a key of scope all over the diff scope, and --gate %q has scope %s; way forward: drop --%s, or name a key of scope all, then re-run the same command", gateslot.DiffFlag, request.gate, key.Scope, gateslot.DiffFlag)
-	}
-	if request.tier0Base != "" && key.Scope != scopeAll {
-		return fmt.Sprintf("gate test: --%s runs tier0 of a key of scope all over the diff from a revision, and --gate %q has scope %s; way forward: drop --%s, or name a key of scope all, then re-run the same command", gateslot.Tier0BaseFlag, request.gate, key.Scope, gateslot.Tier0BaseFlag)
 	}
 	if request.copies > 0 && key.Scope == gateslot.ScopeMarked {
 		return fmt.Sprintf("gate test: --copies runs copies of a listed tier's run, and --gate %q has scope marked, whose tests run only in the guard step, which runs no copies; way forward: drop --copies, or name a key of scope diff, own or all, then re-run the same command", request.gate)

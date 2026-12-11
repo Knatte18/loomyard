@@ -1152,21 +1152,15 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // gateAndFix runs the `landing` gate over the merged tree and, on a failure, the merge fixer in finalize mode.
 // The gate skips a tree it already verified,
 // so a run that went right holds the lock for one merge, a skipped gate and the landing.
-// The gate runs its key over the diff from the merge base when three things hold.
-// The merge-in found the task already holding the parent's tip.
-// The row's gate key has scope all.
-// The verified-tree record holds another call's pass of the merged tree, such as the writer row's verify.
-// Narrowing then trusts the parent's tip as it stands.
-// That includes a tip that another narrowed landing or a commit outside Finalize made.
-// The gate narrows tier0 alone when the merge-in brought parent commits and the key has scope all.
-// Tier0 then runs over the diff from the task's merge base with the parent before that merge, the other tiers whole.
-// That diff holds the run's whole change and the parent commits merged by that merge,
-// so a break between the two that each passed alone still reaches tier0.
+// When the row's gate key has scope all, the gate runs every tier of its key over the diff from the merge base.
+// Each tier then runs over what the run's change reaches, and a call on a schedule runs the whole tree instead.
+// Narrowing trusts the parent's tip as it stands, which another narrowed landing or a commit outside Finalize made.
 // A darn tree-scoped call keeps its targets, which that narrowing does not touch.
-// Neither narrowing applies to a beam's landing, or when no merge base was read before the merge-in.
-// Neither applies when the diff from that merge base to the task head touches a path the gate config ranks high risk,
+// The narrowing does not apply to a beam's landing, or when no merge base was read before the merge-in.
+// Nor does it apply when the diff from that merge base to the task head touches a path the gate config ranks high risk,
 // or an untrusted file, one the config does not trust a narrowed gate over, such as a template a test reads by path.
 // Any other pass runs the key's call as it is.
+// The fixer and the fix review verify with the call this pass chose, so a later pass over their tree skips its gate.
 // A merge-in that brought no parent commits onto the head the pass's pre-verify passed runs no gate.
 // A failing gate writes the landing failure record, and a verify that writes none, a passing one included, removes it.
 // The fixer and the fix review run with the parent lock freed.
@@ -1219,18 +1213,11 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		return fail(ctx, finalizeName, err)
 	}
 
-	gate := fz.gate
-	switch {
-	case fz.mergedUpToDate:
-		gate.overDiff = gate.keyRunsWhole(finalizeName) && gate.passedByAnotherCall(finalizeName) && fz.changeTrustsNarrowing()
-		if gate.overDiff {
-			logger.Info("landingshed: the merge-in brought no parent commits onto a tree another verify passed, so the gate runs over the diff", "producer", finalizeName)
-		}
-	case fz.mergeInBase != "" && gate.keyRunsWhole(finalizeName) && fz.changeTrustsNarrowing():
-		gate.tier0Base = fz.mergeInBase
-		logger.Info("landingshed: the merge-in brought parent commits, so the gate's call names the task's merge base with the parent before that merge for tier0 to diff from; a call with explicit targets keeps them", "producer", finalizeName, "base", fz.mergeInBase)
+	fz.gate.overDiff = fz.gate.keyRunsWhole(finalizeName) && fz.changeTrustsNarrowing()
+	if fz.gate.overDiff {
+		logger.Info("landingshed: the gate runs every tier of its call over the diff from the merge base; a call with explicit targets keeps them", "producer", finalizeName)
 	}
-	gateReason, halting, gateResult, err := fz.checkGate(ctx, gate)
+	gateReason, halting, gateResult, err := fz.checkGate(ctx, fz.gate)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}

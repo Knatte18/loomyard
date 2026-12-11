@@ -84,7 +84,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		RunE: clihelp.GroupRunE,
 	}
 
-	var dir, tags, base, gate, tier0Base, host string
+	var dir, tags, base, gate, host string
 	var tiers []int
 	var upto, copies int
 	var cards []string
@@ -95,7 +95,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `test runs the tiers of gate.tiers in ascending order, going on past a failed one unless --stop-on-fail.
 --gate K runs the tiers and the scope that key K of ` + keyName(gatesKey) + ` names.
-Scope card needs --card <id> per card, all runs every tier whole bar --diff, --tier0-base, ` + tierKeyName("<tier>", tierDiffOnlyLeaf) + ` and, on ` + gateslot.FinalizeGateKey + `, a change inside ` + gateslot.RiskLowPathsKeyName() + `, diff the diff scope, own the changed packages alone.
+Scope card needs --card <id> per card, all runs every tier whole bar --diff, ` + tierKeyName("<tier>", tierDiffOnlyLeaf) + ` and, on ` + gateslot.FinalizeGateKey + `, a change inside ` + gateslot.RiskLowPathsKeyName() + `, diff the diff scope, own the changed packages alone.
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
@@ -127,7 +127,7 @@ Examples:
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
 				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, slotPoll: seams.slotPoll, hostLoad: seams.hostLoad,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
-				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host, restart: restart,
+				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, host: host, restart: restart,
 				phase: phaseFrom(cmd.Context()), frontTree: frontTreeFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
 			}
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
@@ -154,7 +154,6 @@ Examples:
 	testCmd.Flags().BoolVar(&stopOnFail, gateslot.StopOnFailFlag, false, "end the call at its first failed run, so no later tier, vet or guard run starts")
 	testCmd.Flags().BoolVar(&noCarry, gateslot.NoCarryFlag, false, "run every tier of the call even where its last green run covers the unchanged tree")
 	testCmd.Flags().BoolVar(&diff, gateslot.DiffFlag, false, "with --gate naming a key of scope all, run its tiers over the diff from the merge base with the parent branch instead of the whole tree")
-	testCmd.Flags().StringVar(&tier0Base, gateslot.Tier0BaseFlag, "", "with --gate naming a key of scope all, run tier0 over the diff from this revision to the working tree and the key's other tiers whole")
 	testCmd.Flags().IntVar(&copies, "copies", 0, "with --gate and explicit targets, run this many copies of the key's one tier side by side inside one slot lease; 0 is off")
 	testCmd.Flags().StringVar(&host, hostFlag, "", "where the call's tier runs go, auto, local, farm or farm-first, in place of "+gateHostKeyName())
 	testCmd.Flags().BoolVar(&wait, "wait", false, "run the tiers in this process and block until they end, instead of in the detached runner an agent call starts or joins")
@@ -276,9 +275,6 @@ type testRequest struct {
 	noCarry bool
 	// diff is the --diff flag: a --gate key of scope all runs its tiers over the computed scope instead of the whole tree.
 	diff bool
-	// tier0Base is the --tier0-base revision.
-	// A --gate key of scope all then runs tier0 over the diff from it, and its other tiers whole.
-	tier0Base string
 	// copies is the --copies value: how many copies of the gate key's one tier run side by side; 0 is off.
 	copies int
 	// host is the --host value: auto, local, farm or farm-first.

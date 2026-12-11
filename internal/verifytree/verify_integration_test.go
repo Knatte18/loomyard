@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -50,7 +49,7 @@ func fileExists(path string) bool {
 // TestVerify_PerCommandRecord covers the per-command record.
 // A round command's pass leaves the plan-verify entry in place and skips on a repeat.
 // A write drops another command's entry naming a different tree, keeps the base command's entry, and replaces its own.
-// LatestPass returns the pass's commit, and PassesOnTree names the commands whose pass a tree holds.
+// LatestPass returns the pass's commit.
 // RemovePass drops one command's entry, so that command runs again on the same tree.
 // An old-format record reads as none.
 // The steps share one repo and run in order, so the test is parallel as a whole and no step is.
@@ -112,13 +111,6 @@ func TestVerify_PerCommandRecord(t *testing.T) {
 		if pass, ok := LatestPass(p, roundB); !ok || pass.Commit != head() {
 			t.Errorf("LatestPass(round b) = (%+v, %v); want commit %s", pass, ok, head())
 		}
-		tree, err := HeadTree(p.Worktree)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := PassesOnTree(p, tree); !slices.Equal(got, []string{roundB}) {
-			t.Errorf("PassesOnTree(HEAD's tree) = %q; want only %q, the base entry naming an older tree", got, roundB)
-		}
 	}) {
 		return
 	}
@@ -158,9 +150,6 @@ func TestVerify_PerCommandRecord(t *testing.T) {
 		}
 		if pass, ok := LatestPass(p, plan); ok {
 			t.Errorf("LatestPass on an old-format record = (%+v, true); want none", pass)
-		}
-		if got := PassesOnTree(p, "abc"); len(got) != 0 {
-			t.Errorf("PassesOnTree on an old-format record = %q; want none", got)
 		}
 	})
 }

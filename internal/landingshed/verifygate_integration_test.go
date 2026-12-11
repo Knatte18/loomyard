@@ -2,7 +2,7 @@
 // It runs them with real shell commands, and pins the record-keyed behaviour the unit tests fake.
 // The log holds the command's output on a pass and a fail.
 // A verify interrupted before the record write runs again, and a no-op merge onto a verified tree skips it.
-// It also drives Finalize's narrowing of its gate over a real record and gate config.
+// It also drives Finalize's narrowing of its gate over a real gate config.
 
 package landingshed
 
@@ -61,20 +61,17 @@ func gateLookupsOver(t *testing.T, scope string) (runsWhole func(string) (bool, 
 	return runsWhole, trusted
 }
 
-// TestFinalize_NarrowsTheGateToTheDiff pins when Finalize's gate runs its key over the diff from the merge base.
-// It also pins when tier0 runs over the diff from the merge base read before a merge-in that brought parent commits.
-// It runs over a real verified-tree record of a scratch repo,
-// and the key's scope and the trust in a narrowed gate come from a real gate config.
-// A fixer's change after a failed narrowed gate is gated by the key's own call.
+// TestFinalize_NarrowsTheGateToTheDiff pins when Finalize's gate runs every tier of its key over the diff.
+// The key's scope and the trust in a narrowed gate come from a real gate config.
+// A fixer's change after a failed narrowed gate is gated by the same narrowed call.
 func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// own is the call of the row's gate key and other another verify's, each a command every shell passes.
-	const own, other = "echo finalize", "echo darn-write"
+	// own is the call of the row's gate key, a command every shell passes.
+	const own = "echo finalize"
 	narrowed := gateslot.DiffCall(own)
 	const mergeBase = "base-1"
-	tier0Narrowed := gateslot.Tier0BaseCall(own, mergeBase)
 	goOnly := []string{"docs/a.md", "internal/a/a.go"}
 	withTemplate := []string{"internal/a/a.go", "internal/a/template.yaml"}
 	tests := []struct {
@@ -85,46 +82,22 @@ func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
 		scope     string
 		// changed is the landed change's files, read from the merge base.
 		changed []string
-		// passes are the commands that pass the tree before Finalize is called.
-		passes []string
-		// noRepo makes the record read run over a directory that is no git repository.
-		noRepo bool
 		// gateFails fails the first gate, so the fixer commits a change.
 		gateFails bool
 		want      string
 	}{
-		{name: "an unmoved parent and another call's pass of the tree", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, passes: []string{other, own}, want: narrowed},
-		{name: "an unmoved parent and a change beyond Go files and docs", upToDate: true, mergeBase: mergeBase, scope: "all", changed: withTemplate, passes: []string{other}, want: own},
-		{name: "an unmoved parent and only the key's own passes", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, passes: []string{own, narrowed, tier0Narrowed}, want: own},
-		{name: "only the pass of a few named tests", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, passes: []string{other + " -- -run TestA"}, want: own},
-		{name: "only the pass of a card's call", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, passes: []string{other + " --card 1"}, want: own},
-		{name: "a merge that brought parent commits", mergeBase: mergeBase, scope: "all", changed: goOnly, want: tier0Narrowed},
-		{name: "a merge that brought parent commits and a change beyond Go files and docs", mergeBase: mergeBase, scope: "all", changed: withTemplate, want: own},
-		{name: "a merge that brought parent commits with no merge base read", scope: "all", changed: goOnly, passes: []string{other}, want: own},
-		{name: "a merge that brought parent commits under a key of scope diff", mergeBase: mergeBase, scope: "diff", changed: goOnly, want: own},
-		{name: "a failed tier0-narrowed gate", mergeBase: mergeBase, scope: "all", changed: goOnly, gateFails: true, want: tier0Narrowed + "," + own},
-		{name: "a record that cannot be read", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, passes: []string{other}, noRepo: true, want: own},
-		{name: "a key of scope diff", upToDate: true, mergeBase: mergeBase, scope: "diff", changed: goOnly, passes: []string{other}, want: own},
-		{name: "a gate config that cannot be read", upToDate: true, mergeBase: mergeBase, changed: goOnly, passes: []string{other}, want: own},
-		{name: "a failed narrowed gate", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, passes: []string{other}, gateFails: true, want: narrowed + "," + own},
+		{name: "an unmoved parent", upToDate: true, mergeBase: mergeBase, scope: "all", changed: goOnly, want: narrowed},
+		{name: "a merge that brought parent commits", mergeBase: mergeBase, scope: "all", changed: goOnly, want: narrowed},
+		{name: "a change beyond Go files and docs", mergeBase: mergeBase, scope: "all", changed: withTemplate, want: own},
+		{name: "no merge base read", scope: "all", changed: goOnly, want: own},
+		{name: "a key of scope diff", mergeBase: mergeBase, scope: "diff", changed: goOnly, want: own},
+		{name: "a gate config that cannot be read", mergeBase: mergeBase, changed: goOnly, want: own},
+		{name: "a failed narrowed gate", mergeBase: mergeBase, scope: "all", changed: goOnly, gateFails: true, want: narrowed + "," + narrowed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			deps, _ := newGateScratch(t)
-			paths := verifytree.NewPaths(deps.WorktreeRoot, deps.VerifyDir)
-			for _, command := range tt.passes {
-				result, err := verifytree.Verify(context.Background(), paths, verifytree.Site{Label: "earlier"}, command)
-				if err != nil || result.Status != verifytree.StatusPassed {
-					t.Fatalf("Verify(%q) = (%+v, %v); want a pass", command, result, err)
-				}
-			}
-			if tt.noRepo {
-				deps.WorktreeRoot = t.TempDir()
-			}
-			var trusted func([]string) (bool, error)
-			deps.GateRunsWhole, trusted = gateLookupsOver(t, tt.scope)
-			wired := newVerifyGate(deps)
+			runsWhole, trusted := gateLookupsOver(t, tt.scope)
 
 			fx := newFinalizeGateFixture(t)
 			fx.fz.resolver = &countingResolver{onMerge: func(int) bool { return tt.upToDate }}
@@ -134,7 +107,7 @@ func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
 			fx.fz.deps.ChangedPaths = func(string, string) ([]string, error) { return tt.changed, nil }
 			fx.fz.deps.GateNarrowingTrusted = trusted
 			fx.fz.gate.command = func(string) (string, error) { return own, nil }
-			fx.fz.gate.treePasses, fx.fz.gate.runsWhole = wired.treePasses, wired.runsWhole
+			fx.fz.gate.runsWhole = runsWhole
 			if tt.gateFails {
 				fx.lineChange = fabriclayout.LineChange{Lines: 3, Paths: []string{"a/a.go"}}
 				fx.scriptGate(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}, verifytree.Result{Status: verifytree.StatusPassed})

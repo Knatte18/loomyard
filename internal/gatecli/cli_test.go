@@ -135,8 +135,6 @@ func TestGateTest_RefusesBeforeResolvingTheHub(t *testing.T) {
 		{name: "--copies without --gate names --gate", args: []string{"test", "--copies", "2", "./pkg"}, wantError: "name the gate key with --gate"},
 		{name: "--copies without targets names the targets", args: []string{"test", "--copies", "2", "--gate", "live"}, wantError: "name the packages to run as targets"},
 		{name: "--diff without --gate names a key of scope all", args: []string{"test", "--diff"}, wantError: "name a key of scope all with --gate"},
-		{name: "--tier0-base without --gate names a key of scope all", args: []string{"test", "--tier0-base", "main"}, wantError: "name a key of scope all with --gate"},
-		{name: "--tier0-base beside --diff keeps one", args: []string{"test", "--gate", "finalize", "--diff", "--tier0-base", "main"}, wantError: "keep one of --diff and --tier0-base"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

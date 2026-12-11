@@ -48,7 +48,7 @@ The build step's records count apart, in build_runs and build_seconds, and add n
 A record written after its call was cancelled counts apart, in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds, and adds nothing to the other totals, the build step's included.
 A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
 After the rows, calls gives each gate call's slug, gate key, start and test counts by call_id, oldest first.
-droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec, with the newest such time.
+droppable_exemptions lists each gate.package_budget_exempt package that a whole finalize or adopt call measured within gate.package_budget_sec, with the newest time.
 Inside a hub, fixers lists one row per slug of the rows and run row, such as Darn-Write, whose gate fixers that slug's runs kept.
 fixer_findings lists each fixer records file that does not decode and each fixer directory that names no run row.
 --slug keeps one slug's records, and --since YYYY-MM-DD drops the records started, and the fixers spawned, before that day.

@@ -205,7 +205,7 @@ func requireManagedPython(t *testing.T, uv string) string {
 	return strings.TrimSpace(string(out))
 }
 
-//lym:only parent-align finalize
+//lym:only parent-align finalize upkeep
 func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

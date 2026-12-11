@@ -67,8 +67,8 @@ type TidyPromptInput struct {
 	ReportPath string
 	// Parent is the name of the nearest live orch, empty when there is none.
 	Parent string
-	// UpkeepCall is the gate call of the upkeep checks the agent runs and files notes from; empty runs none.
-	UpkeepCall string
+	// UpkeepCalls are the gate calls of the upkeep checks the agent runs in turn and files notes from; none runs none.
+	UpkeepCalls []string
 	// RemoveNotes lets the agent remove a note whose work a landed task's commit already did;
 	// false has it list such a note in its report.
 	RemoveNotes bool
@@ -80,11 +80,11 @@ const removeNotesMarker = "remove_notes"
 // TidyPrompt composes the board-tidy agent's launch prompt for the engine named engine.
 // It reads the board-tidy stencil from stencilsDir at call time and fills its markers from in.
 // The parent directive names in.Parent, and the edit directive is the one of engine.
-// The upkeep step runs in.UpkeepCall, and a prompt with no call gets the step that runs no upkeep.
+// The upkeep step runs in.UpkeepCalls, and a prompt with no call gets the step that runs no upkeep.
 // The removal step stands only where in.RemoveNotes is set.
 // A stencil read or fill error is returned wrapped with the stencil's name.
 func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) {
-	upkeep, err := tidyUpkeepStep(stencilsDir, in.UpkeepCall)
+	upkeep, err := tidyUpkeepStep(stencilsDir, in.UpkeepCalls)
 	if err != nil {
 		return "", err
 	}
@@ -122,11 +122,11 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 }
 
 // tidyUpkeepStep returns the board-tidy prompt's upkeep step.
-// The step is the upkeep fragment filled with call, or the no-upkeep fragment when call is empty.
+// The step is the upkeep fragment filled with one list item per call, or the no-upkeep fragment when calls is empty.
 // A stencil read or fill error is returned wrapped with the fragment's name.
-func tidyUpkeepStep(stencilsDir, call string) (string, error) {
+func tidyUpkeepStep(stencilsDir string, calls []string) (string, error) {
 	name := tidyNoUpkeepStencilName
-	if call != "" {
+	if len(calls) > 0 {
 		name = tidyUpkeepStencilName
 	}
 	template, err := stencilstore.Read(stencilsDir, name)
@@ -134,8 +134,12 @@ func tidyUpkeepStep(stencilsDir, call string) (string, error) {
 		return "", fmt.Errorf("dobby: board-tidy prompt: read stencil %q: %w", name, err)
 	}
 	values := map[string]string{}
-	if call != "" {
-		values["upkeep_call"] = call
+	if len(calls) > 0 {
+		items := make([]string, len(calls))
+		for i, call := range calls {
+			items[i] = "   - `" + call + "`"
+		}
+		values["upkeep_calls"] = strings.Join(items, "\n")
 	}
 	filled, err := stencil.Fill(template, values)
 	if err != nil {
@@ -306,7 +310,7 @@ func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string) error {
 		return fmt.Errorf("resolve the board-tidy agent's engine: %w", err)
 	}
 	prompt, err := TidyPrompt(d.deps.StencilsDir, engine, TidyPromptInput{
-		Landed: landed, ReportPath: reportPath, Parent: orch, UpkeepCall: d.upkeepCall(), RemoveNotes: d.tidyRemovesNotes(),
+		Landed: landed, ReportPath: reportPath, Parent: orch, UpkeepCalls: d.upkeepCalls(), RemoveNotes: d.tidyRemovesNotes(),
 	})
 	if err != nil {
 		return err
@@ -343,18 +347,18 @@ func (d *daemon) tidyRemovesNotes() bool {
 	return stopclass.Decide(stopclass.ActionTidyRemoveNote, level, read) == stopclass.VerdictLym
 }
 
-// upkeepCall returns the upkeep checks' gate call for the board-tidy agent, empty when the dobby runs none.
-// A call that does not render is logged, and the tidy runs without the upkeep checks.
-func (d *daemon) upkeepCall() string {
-	if d.deps.UpkeepCall == nil {
-		return ""
+// upkeepCalls returns the upkeep checks' gate calls for the board-tidy agent, none when the dobby runs none.
+// Calls that do not render are logged, and the tidy runs without the upkeep checks.
+func (d *daemon) upkeepCalls() []string {
+	if d.deps.UpkeepCalls == nil {
+		return nil
 	}
-	call, err := d.deps.UpkeepCall()
+	calls, err := d.deps.UpkeepCalls()
 	if err != nil {
-		logger.Warn("dobbyengine: the upkeep gate call does not render; the board tidy runs no upkeep checks", "worktree", d.geom.WorktreeName, "error", err)
-		return ""
+		logger.Warn("dobbyengine: the upkeep gate calls do not render; the board tidy runs no upkeep checks", "worktree", d.geom.WorktreeName, "error", err)
+		return nil
 	}
-	return call
+	return calls
 }
 
 // settleTidy ends the agent in flight once its report exists or its deadline has passed.

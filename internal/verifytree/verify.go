@@ -243,18 +243,6 @@ func RemovePass(p Paths, command string) error {
 	return writeRecord(p.Record, record{Entries: kept})
 }
 
-// PassesOnTree returns the commands whose recorded pass names tree, in record order.
-// A record in an older format, or a malformed one, holds none.
-func PassesOnTree(p Paths, tree string) []string {
-	var commands []string
-	for _, e := range readRecord(p.Record).Entries {
-		if e.Tree == tree {
-			commands = append(commands, e.Command)
-		}
-	}
-	return commands
-}
-
 // Dir returns the verify directory under anchorRoot.
 // Every teller calls it rather than joining its own, so the Lymdirs Single-Declarer Invariant holds.
 func Dir(anchorRoot string) string {

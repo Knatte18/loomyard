@@ -459,7 +459,7 @@ type gateCall struct {
 // A call over two shared-build tiers builds once on the farm it then connects.
 // The replacement happens while a run is active.
 //
-//lym:only parent-align finalize
+//lym:only parent-align finalize upkeep
 func TestFarmListenerLifeCycle(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -673,7 +673,7 @@ var durationPattern = regexp.MustCompile(`\d+(\.\d+)?m?s\b`)
 // the listener can read a config file half rewritten as one with the farm off, and drain.
 // The flows that cut the server and kill the listener run last, the server started again between them.
 //
-//lym:only parent-align finalize
+//lym:only parent-align finalize upkeep
 func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -715,7 +715,7 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 // Every tier the flows run is declared before the listener starts:
 // the listener can read a config file half rewritten as one with the farm off, and drain.
 //
-//lym:only parent-align finalize
+//lym:only parent-align finalize upkeep
 func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

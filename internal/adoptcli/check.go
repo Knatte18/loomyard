@@ -48,7 +48,7 @@ const (
 	// checkLockName is the lock one running check holds.
 	checkLockName = "check.lock"
 	// checkGateKey is the gate.yaml key the check runs.
-	checkGateKey = "adopt"
+	checkGateKey = gateslot.AdoptGateKey
 	// checkProgram signs the check's notices to the orch.
 	checkProgram = "ADOPT"
 	// maxListedFailures caps the failed tests one tier's notice lists; suite.log and check.json hold the rest.

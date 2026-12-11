@@ -558,7 +558,6 @@ func TestTestRequestWords_MainPackages(t *testing.T) {
 		{"Copies", testRequest{gate: "live", targets: []string{"./pkg"}, copies: 2}, []string{"--gate=live", "--copies=2", "./pkg"}},
 		{"CopiesUnset", testRequest{gate: "live", targets: []string{"./pkg"}}, []string{"--gate=live", "./pkg"}},
 		{"Diff", testRequest{gate: "finalize", diff: true}, []string{"--gate=finalize", "--diff"}},
-		{"Tier0Base", testRequest{gate: "finalize", tier0Base: "abc"}, []string{"--gate=finalize", "--tier0-base=abc"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
