@@ -22,6 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -395,15 +396,13 @@ func RemoveArbiterMarker(path string) error {
 }
 
 // writeArbiterJSON creates path's directory and writes v there as indented JSON.
+// It replaces the file whole, so a kill or a full disk mid-write leaves the prior record and never a torn one.
 func writeArbiterJSON(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return fmt.Errorf("loom: encode arbiter record %q: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("loom: create arbiter record directory: %w", err)
-	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+	if err := fsx.AtomicWriteBytes(path, append(data, '\n')); err != nil {
 		return fmt.Errorf("loom: write arbiter record %q: %w", path, err)
 	}
 	return nil

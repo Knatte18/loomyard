@@ -38,6 +38,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -341,7 +342,7 @@ type decisionDeps struct {
 	recordRel string
 	// lockRecord takes the run's decision lock, waiting while another holder has it, and returns its release.
 	lockRecord func() (release func() error, err error)
-	// writeRecord writes data as the decision record's working copy.
+	// writeRecord replaces the decision record's working copy whole with data, so a reader never sees a partial record.
 	writeRecord func(data []byte) error
 	// commitReplace commits the record alone with msg and trailers; committed is false when nothing was staged.
 	commitReplace func(msg string, trailers []fabriclayout.Trailer) (committed bool, err error)
@@ -863,8 +864,7 @@ func decisionCallerRefusal(deps decisionDeps, by string) string {
 	return fmt.Sprintf("the caller %q is a task session; way forward: a design call after the Discussion is the parent's to record; ask %s to run the verb; the operator's own unnamed shell may always run it", deps.strandName, parent.Name)
 }
 
-// decisionParentUnresolved returns the refusal text for the named caller.
-// It covers the case where the orchs that may record on the run could not be resolved.
+// decisionParentUnresolved returns the refusal for caller when the orchs that may record on the run are unresolved.
 func decisionParentUnresolved(caller string, err error) string {
 	return fmt.Sprintf("the caller %q is a named session; way forward: the run's parent could not be resolved (%s); the operator's own unnamed shell may still run the verb", caller, err)
 }
@@ -891,10 +891,10 @@ func readPriorRecord(path string) ([]byte, bool, error) {
 	return data, err == nil, err
 }
 
-// restoreRecord writes prior back to path, or removes the file when it did not exist before.
+// restoreRecord replaces path whole with prior, never in place, or removes the file when it did not exist before.
 func restoreRecord(path string, prior []byte, existed bool) error {
 	if existed {
-		return os.WriteFile(path, prior, 0o644)
+		return fsx.AtomicWriteBytes(path, prior)
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -1794,7 +1794,7 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 		recordUnderLym: filepath.ToSlash(recordUnderLym),
 		recordRel:      filepath.ToSlash(record.rel),
 		lockRecord:     func() (func() error, error) { return holdDecisionLock(recordPath) },
-		writeRecord:    func(data []byte) error { return os.WriteFile(recordPath, data, 0o644) },
+		writeRecord:    func(data []byte) error { return fsx.AtomicWriteBytes(recordPath, data) },
 		commitReplace: func(msg string, trailers []fabriclayout.Trailer) (bool, error) {
 			_, committed, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(""), target, []string{record.rel}, msg, trailers, fabricengine.EnvSyncOptions())
 			return committed, err

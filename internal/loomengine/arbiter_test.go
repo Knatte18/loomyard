@@ -112,6 +112,7 @@ func TestSettleEventDraft(t *testing.T) {
 // TestArbiterAttempts pins attempt write and read, where the directory is filled in and never serialized.
 // It also pins listing in attempt order and that an absent directory lists none.
 // A subdirectory with no attempt.json is refused by name.
+// A rewrite replaces attempt.json with a new file instead of rewriting it in place.
 func TestArbiterAttempts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -147,6 +148,42 @@ func TestArbiterAttempts(t *testing.T) {
 		raw, err := os.ReadFile(filepath.Join(dir, "attempt.json"))
 		if err != nil || strings.Contains(string(raw), dir) {
 			t.Errorf("attempt.json = %q, %v; want a file that does not carry the directory", raw, err)
+		}
+	})
+
+	t.Run("a rewrite swaps in a new attempt.json and reads back the new deadline", func(t *testing.T) {
+		t.Parallel()
+		dir := filepath.Join(t.TempDir(), "attempt-1")
+		path := filepath.Join(dir, "attempt.json")
+		if err := WriteArbiterAttempt(dir, attempt(1)); err != nil {
+			t.Fatalf("WriteArbiterAttempt = %v; want nil", err)
+		}
+		// A path stat on Windows reads the file ID only when compared, after the swap,
+		// so the ID is read through a handle, closed before the swap.
+		record, err := os.Open(path)
+		if err != nil {
+			t.Fatalf("open attempt.json: %v", err)
+		}
+		before, err := record.Stat()
+		record.Close()
+		if err != nil {
+			t.Fatalf("stat attempt.json: %v", err)
+		}
+		extended := attempt(1)
+		extended.Deadline = extended.Deadline.Add(time.Hour)
+		if err := WriteArbiterAttempt(dir, extended); err != nil {
+			t.Fatalf("WriteArbiterAttempt(extended) = %v; want nil", err)
+		}
+		after, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat rewritten attempt.json: %v", err)
+		}
+		if os.SameFile(before, after) {
+			t.Errorf("WriteArbiterAttempt rewrote attempt.json in place; want a new file swapped in")
+		}
+		got, err := ReadArbiterAttempt(dir)
+		if err != nil || !got.Deadline.Equal(extended.Deadline) {
+			t.Errorf("ReadArbiterAttempt deadline = %v, %v; want %v", got.Deadline, err, extended.Deadline)
 		}
 	})
 

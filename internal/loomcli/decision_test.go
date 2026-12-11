@@ -38,6 +38,40 @@ import (
 
 const decisionPriorRecord = "# Record\n\n## Decisions\n\n### First\n\nDecision: a.\n"
 
+// TestRestoreRecordReplacesTheFileWhole pins that restoring a record swaps in a new file.
+func TestRestoreRecordReplacesTheFileWhole(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "decision-record.md")
+	if err := os.WriteFile(path, []byte("written\n"), 0o644); err != nil {
+		t.Fatalf("write record: %v", err)
+	}
+	// A path stat on Windows reads the file ID only when compared, after the swap,
+	// so the ID is read through a handle, closed before the swap.
+	record, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open record: %v", err)
+	}
+	before, err := record.Stat()
+	record.Close()
+	if err != nil {
+		t.Fatalf("stat record: %v", err)
+	}
+	if err := restoreRecord(path, []byte(decisionPriorRecord), true); err != nil {
+		t.Fatalf("restoreRecord = %v; want nil", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat restored record: %v", err)
+	}
+	if os.SameFile(before, after) {
+		t.Errorf("restoreRecord rewrote the record in place; want a new file swapped in")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != decisionPriorRecord {
+		t.Errorf("record = %q, %v; want %q", got, err, decisionPriorRecord)
+	}
+}
+
 // decisionFake is a decisionDeps over a temp record.
 // Its append writes the entry at the end of the file, and the test sets its outcomes.
 type decisionFake struct {

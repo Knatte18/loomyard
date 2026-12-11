@@ -6,7 +6,8 @@ commit: 61479d0b2
 by: bug-hunt-runs, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; arbiter-attempt-torn-record and decision-record-inplace-write are fixed,
+  the arbiter records and the decision record now written through an atomic replace.
 ```
 
 A read-only hunt for faults that break a run or lose data, in the packages that drive a run.
