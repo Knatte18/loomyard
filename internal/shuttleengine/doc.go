@@ -68,9 +68,8 @@
 // A path the session could write or redirect fails the launch, and no session starts.
 // It can redirect a path reached through a symbolic link in a directory it could write.
 // The error names each such path and the grants file to change.
-// A directory is probed at its own path alone.
-// So a write grant on a subdirectory or file beneath a guarded directory is not detected.
-// A grant on one plugin's install directory or on `hooks/pre-commit` is such a grant.
+// A directory also counts when a directory or regular file at any depth beneath it could be written,
+// so a write grant on one plugin's install directory or on `hooks/pre-commit` fails the launch too.
 // A start tenter lets go on without some layers is logged at Warn and noticed through the runner's notifier.
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
 // With the switch on and no `tenter` found, the launch logs a warning and the session starts without tenter.

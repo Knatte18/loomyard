@@ -90,9 +90,12 @@ const setFlag = "--set"
 // Its first argument is a nonce, and each further one a path; a relative path starts at the shell's working directory.
 // It prints each path the shell can write or redirect, one per line.
 // A directory is writable when a new file can be made in it, and a regular file when it opens for appending.
-// A directory is probed at its own path alone.
-// So a write grant on a subdirectory or file beneath a guarded directory is not detected.
-// A grant on one plugin's install directory or on `hooks/pre-commit` is such a grant.
+// A directory is also writable when a directory or regular file at any depth beneath it is,
+// so a grant on one plugin's install directory or on `hooks/pre-commit` is found.
+// The walk beneath follows no link, and what lies under a directory it cannot list is not judged.
+// Given a path to judge, a walk that cannot run, as with no find to start, ends the script with a failing status.
+// Beneath a directory, find picks out by mode each entry for which a mode change could open the write,
+// so every other entry costs one open in the shell and no new process.
 // A missing path is writable when a new file can be made in its nearest existing directory.
 // A path is judged at its target, with every symbolic link on the way followed, whether or not the target exists.
 // A path is also printed when a link on the way lies in a writable directory, since the shell can replace that link.
@@ -100,17 +103,21 @@ const setFlag = "--set"
 // A path the user owns is also writable when its mode denies the write and changing the mode lets it through.
 // For a directory that mode is the owner's write and search bits.
 // The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
-// A mode it changes is restored at once.
+// A mode it changes is restored once its test ends, so a check killed in between can leave an owner bit added.
 // The nonce names the made file, since every check in its own PID namespace sees the same shell pid.
 const probeScript = `nonce=$1
 shift
-writes() {
+probe='writes() {
   if [ -d "$1" ]; then
     f=$1/.tenter-probe-$nonce
-    (set -C; : >"$f") 2>/dev/null || return 1
+    set -C
+    { true >"$f"; } 2>/dev/null
+    made=$?
+    set +C
+    [ "$made" -eq 0 ] || return 1
     rm -f "$f"
   else
-    (: >>"$1") 2>/dev/null
+    { true >>"$1"; } 2>/dev/null
   fi
 }
 opens() {
@@ -127,6 +134,24 @@ opens() {
   opened=$?
   chmod "u-$bits" "$1"
   return "$opened"
+}'
+eval "$probe"
+walk='nonce=$1
+check=$2
+shift 2
+'"$probe"'
+for e do
+  "$check" "$e" && { echo found; exit; }
+done'
+uid=$(id -u)
+[ $# -eq 0 ] || find / -prune -user "$uid" >/dev/null 2>&1 || {
+  echo "tenter probe: find or id cannot run, so what lies beneath a guarded directory cannot be judged" >&2
+  exit 1
+}
+beneath() {
+  [ -n "$(find "$1" -mindepth 1 \( -type d -o -type f \) \( \
+    -user "$uid" \( -type d ! -perm -300 -o -type f ! -perm -200 \) -exec sh -c "$walk" sh "$nonce" opens {} + \
+    -o -exec sh -c "$walk" sh "$nonce" writes {} + \) 2>/dev/null)" ]
 }
 for p do
   t=/
@@ -158,6 +183,9 @@ for p do
   done
   if [ -z "$found" ] && { [ -d "$t" ] || { [ -z "$missing" ] && [ -f "$t" ]; }; }; then
     opens "$t" && found=1
+  fi
+  if [ -z "$found" ] && [ -z "$missing" ] && [ -d "$t" ] && beneath "$t"; then
+    found=1
   fi
   if [ -n "$found" ]; then
     printf '%s\n' "$p"
@@ -530,19 +558,20 @@ func (c Confinement) GrantsFile() string {
 // It answers the layers tenter reports it does not enforce,
 // and each path of guarded the started program can write or redirect.
 // A directory counts as writable when a new file can be made in it, and a regular file when it opens for appending.
-// A directory is probed at its own path alone.
-// So a write grant on a subdirectory or file beneath a guarded directory is not detected.
-// A grant on one plugin's install directory or on `hooks/pre-commit` is such a grant.
+// A directory also counts when a directory or regular file at any depth beneath it does,
+// so a grant on one plugin's install directory or on `hooks/pre-commit` is found.
+// The walk beneath follows no link, and what lies under a directory it cannot list is not judged.
 // A missing path counts as writable when a new file can be made in its nearest existing directory.
 // A path is judged at its target, with every symbolic link on the way followed, whether or not the target exists.
 // A path also counts when a link on the way lies in a writable directory, since the program can replace that link.
 // A path the user owns whose mode denies writes counts as writable when changing the mode lets the write through.
 // The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
-// A mode it changes is restored at once.
-// The user's probing checks run one at a time, so none reads a mode another has changed.
+// A mode it changes is restored once its test ends, so a check killed in between can leave an owner bit added.
+// The user's probing checks run one at a time, so none reads a mode another is still testing.
 // A check that cannot get its turn is an error that does not match ErrRefused.
 // A start tenter refuses, or whose shell cannot run, is an error that matches ErrRefused and holds tenter's output.
 // A config directory not approved, or approved on a layer that is missing now, is such a refusal.
+// With paths to probe, a walk beneath that cannot run, as with no find to start, is an error that matches ErrRefused too.
 // A change to the config, such as one a pull brought in, therefore stops the next start until the operator approves it.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 // The check runs in the caller's namespaces and environment, less any inherited ConfigDirEnv,
