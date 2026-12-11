@@ -98,6 +98,9 @@ func (r *Runner) attach(spec Spec, gate GateSpec, removeSuperseded bool) (*Run, 
 	if r.toldErr != nil {
 		return nil, false, r.toldErr
 	}
+	if r.broker != nil {
+		return r.attachBrokered(spec)
+	}
 
 	normalized, err := normalizeAttachSpec(spec, r.worktreeRoot, r.cfg)
 	if err != nil {

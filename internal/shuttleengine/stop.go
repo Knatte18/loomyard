@@ -65,6 +65,9 @@ func (run *Run) updateState(change func(rs *RunState)) error {
 // A Wait on this handle that sees the strand go finalizes with the stop mark,
 // so it records stopped unless the run's files show it done.
 func (run *Run) Stop() error {
+	if run.brokered != nil {
+		return run.runner.stopBrokeredStrand(run.state.StrandGUID)
+	}
 	run.recordMu.Lock()
 	previousState, previousMark := run.state, run.stopMarked
 	err := updateRunState(run.runDir, func(rs RunState, found bool) (RunState, error) {
@@ -180,6 +183,9 @@ func (run *Run) markedStopped() bool {
 func (r *Runner) StopStrand(guid string) error {
 	if r.toldErr != nil {
 		return r.toldErr
+	}
+	if r.broker != nil {
+		return r.stopBrokeredStrand(guid)
 	}
 	_, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
 	if err != nil {

@@ -31,8 +31,9 @@ import (
 // wait.go finalizes a live run's outcome, attach.go decides whether a persisted one is reconstructed
 // or respawned over, and stop.go records a stop over a run that has not finished.
 // apierrorretry.go ends a run on API errors, and accountrelaunch.go ends one whose relaunch under another account fails.
+// brokered.go joins a brokered run and reads its host runner's recorded result as the verdict.
 // A future file that grows a third kind of verdict belongs in this list, and the failure message says so.
-var completionSignalScannedFiles = []string{"wait.go", "attach.go", "stop.go", "apierrorretry.go", "accountrelaunch.go"}
+var completionSignalScannedFiles = []string{"wait.go", "attach.go", "stop.go", "apierrorretry.go", "accountrelaunch.go", "brokered.go"}
 
 // negativeVerdictMarkers are the identifiers whose appearance anywhere in a return statement's
 // results makes that return a negative answer to "did this run finish".
@@ -135,6 +136,17 @@ var negativeVerdictMarkers = map[string]bool{
 //     returned to relaunchUnderAccount, which ends it through endFailedRelaunch.
 //   - endStoppedRelaunch [Errorf] — the start path's ErrNotStarted return for a relaunch a stop ended.
 //     The record is the stop's own, written behind stopOutcome, and nothing is finalized here.
+//   - join [Errorf] — the three exits of a brokered run's join.
+//     They are a run absent from the listing, a run listed ended, and the cap.
+//     A brokered caller's verdict is the host runner's recorded result, which shuttle's own loop reached on the host
+//     after allOutputFilesExist, so none of the three judges the run's outputs.
+//     Each is a mechanism failure of the join, and the error names the run id and how to start or join it again.
+//   - runningMatch [Errorf] — the refusal of several running broker runs with the same output files, which picks none.
+//   - resultOfBrokered [Errorf] — the failure text the host runner recorded, returned beside the result's identity.
+//     The runner's own loop applied the output check before it recorded that text.
+//   - NoBrokerRequest [Errorf], requireBroker [Errorf], ResolveStrandGUID [Errorf], stopBrokeredStrand [Errorf]
+//     and openBrokered [Errorf] — refusals of a brokered runner's call.
+//     Each is built before any run exists or after the host runner's result, so none is a verdict on whether a run finished.
 var auditedNegativeVerdictReturns = map[string]int{
 	"attach [Errorf]":                                 5,
 	"removeSupersededStrands [Errorf]":                1,
@@ -167,6 +179,14 @@ var auditedNegativeVerdictReturns = map[string]int{
 	"relaunchSpec [Errorf]":                           1,
 	"RelaunchUnderAccount [Errorf]":                   2,
 	"endStoppedRelaunch [Errorf]":                     1,
+	"join [Errorf]":                                   3,
+	"runningMatch [Errorf]":                           1,
+	"resultOfBrokered [Errorf]":                       1,
+	"NoBrokerRequest [Errorf]":                        1,
+	"requireBroker [Errorf]":                          1,
+	"ResolveStrandGUID [Errorf]":                      1,
+	"stopBrokeredStrand [Errorf]":                     1,
+	"openBrokered [Errorf]":                           1,
 }
 
 // auditedFileContractCallSites is the audited set of allOutputFilesExist call sites, keyed by enclosing function.
