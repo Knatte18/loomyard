@@ -99,7 +99,7 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		}
 
 		for _, key := range []string{beamsetting.AccountKey, beamsetting.TaskAccountKey} {
-			if file, err := dobbyengine.OwnAccountFile(anchor, key); err != nil || file != "" {
+			if file, err := dobbyengine.OwnAccountFile(configengine.Dirs{Anchor: anchor}, key); err != nil || file != "" {
 				t.Errorf("OwnAccountFile(%s, %s) = %q, %v after the first mark; want no file of the beam's setting it", recordsMarkedPair, key, file, err)
 			}
 		}
@@ -115,7 +115,7 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		if err := deps.MarkBeam(); err != nil {
 			t.Fatalf("MarkBeam() on the marked pair error = %v; want nil", err)
 		}
-		if file, err := dobbyengine.OwnAccountFile(anchor, beamsetting.AccountKey); err != nil || file != worktreeFile {
+		if file, err := dobbyengine.OwnAccountFile(configengine.Dirs{Anchor: anchor}, beamsetting.AccountKey); err != nil || file != worktreeFile {
 			t.Errorf("OwnAccountFile(%s, %s) = %q, %v after a later mark; want %q, the beam's own setting kept", recordsMarkedPair, beamsetting.AccountKey, file, err, worktreeFile)
 		}
 

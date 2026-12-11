@@ -21,6 +21,10 @@ type Geometry struct {
 	BoardDir string
 	// WorktreePath is the caller's code worktree root, from which the walk lists the hub's code worktrees.
 	WorktreePath string
+	// PrimeAnchor is the prime's anchor.
+	// A per-worktree module's config file there makes the build stamp stale, so a walk folds it into the board's.
+	// Empty skips that check.
+	PrimeAnchor string
 }
 
 // StampPath returns the build stamp file, in the untracked scratch dir of the hub-wide config.
@@ -50,8 +54,8 @@ type Options struct {
 
 // Ensure reconciles the hub's config once per binary build, under the hub lock, and commits what it wrote.
 // A build stamp naming the running build returns nil with no lock and no git.
-// That check reads the stamp and stats each per-worktree module's repo default.
-// An absent repo default makes the stamp stale.
+// That check reads the stamp and stats each per-worktree module's repo default and its file in the prime's anchor.
+// An absent repo default or a present prime file makes the stamp stale.
 // Options.Pair selects the unconditional single-pair call instead of the stamp-gated walk over the whole hub.
 // A lock not acquired within the wait returns *LockTimeoutError; a reconcile or commit failure returns *WorktreeError.
 func Ensure(geom Geometry, opts Options) error {
@@ -93,19 +97,23 @@ type WorktreeError struct {
 	Module string
 	// Board marks a failure at the board dir, whose files are edited at the default layer from the prime worktree.
 	Board bool
+	// Prime marks a failure in the prime, whose own config files no config command writes.
+	Prime bool
 	// Err is the underlying failure.
 	Err error
 }
 
 // Error names the worktree, the file and the cause, and ends with the way forward.
 // A failing board file names the default-layer command.
-// A file that belongs to no config module names only the file and the re-run.
+// A file that belongs to no config module, or a file of the prime, names only the file to fix or delete and the re-run.
 func (e *WorktreeError) Error() string {
 	switch {
 	case e.File == "":
 		return fmt.Sprintf("hubreconcile: reconcile config in %s: %v; re-run this command", e.Worktree, e.Err)
 	case e.Module == "":
 		return fmt.Sprintf("hubreconcile: reconcile config in %s: %s: %v; fix %s, then re-run this command", e.Worktree, e.File, e.Err, e.File)
+	case e.Prime && !e.Board:
+		return fmt.Sprintf("hubreconcile: reconcile config in %s: %s: %v; fix %s or delete it, then re-run this command", e.Worktree, e.File, e.Err, e.File)
 	case e.Board:
 		return fmt.Sprintf("hubreconcile: reconcile config in %s: %s: %v; fix %s (or run \"lym config %s --layer default\" from the hub's prime worktree), then re-run this command", e.Worktree, e.File, e.Err, e.File, e.Module)
 	}

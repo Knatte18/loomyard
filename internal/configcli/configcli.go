@@ -272,7 +272,7 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		if exitCode, refused := dirs.refuseHubWrite(out); refused {
 			return exitCode
 		}
-		return setHubWide(dirs, out, mod, write, setKeys, commit)
+		return setHubWide(dirs, out, mod, write, commit)
 	case configengine.LayerMachine:
 		if exitCode, refused := dirs.refuseHubWrite(out); refused {
 			return exitCode

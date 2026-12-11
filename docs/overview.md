@@ -596,6 +596,7 @@ User-facing modules each get one `lym <module>` namespace:
   A module resolves key by key through its layers.
   The embedded template comes first, then the repo default at `<BoltDir>/_lym/config/<module>.yaml`.
   The worktree's sparse file follows, and the untracked local override at `<anchor>/.lym/config/<module>.local.yaml` is last.
+  The prime has no worktree file: the repo default is its tracked config, P0's, so `lym config <module>` in the prime writes that file.
   See [internal/configengine](../internal/configengine/doc.go).
   A module's machine keys also take a machine override.
   Examples are `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `codex.sandbox_mode` and `fabric.branch_prefix`.

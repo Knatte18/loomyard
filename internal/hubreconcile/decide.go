@@ -1,7 +1,7 @@
 // decide.go holds the walk's decisions that do no I/O.
 // They take what the walk read from disk and git and say what it does next.
 // They decide whether a walk leaves the build stamp stale and what a failed worktree commit leaves behind.
-// They also find the letters the hub's account letter list lacks and plan how the prime takes the hub's beam settings.
+// They also find the letters the hub's account letter list lacks and plan the fold of the prime's config files.
 
 package hubreconcile
 
@@ -17,9 +17,10 @@ import (
 type walkOutcome struct {
 	// hubWideSkipped reports that the board could not be brought up to date, so nothing hub-wide was written.
 	hubWideSkipped bool
-	// beamDeferred reports that the hub's beam settings wait for the prime: uncommitted changes held the move back,
-	// or the board's file keeps a setting until the prime's upstream branch holds it.
-	beamDeferred bool
+	// foldDeferred reports that a prime config file waits to be folded into the board's:
+	// uncommitted changes, a parse failure or an account number that waits for its letter held it back,
+	// or the commit of its removal failed.
+	foldDeferred bool
 	// carrySkipped reports that the board entries' run_settings were not carried,
 	// or that an entry's account number waits for its letter in the hub's list.
 	carrySkipped bool
@@ -30,7 +31,7 @@ type walkOutcome struct {
 
 // stampStale reports whether a step was skipped or held back, so the walk writes no build stamp.
 func (o walkOutcome) stampStale() bool {
-	return o.hubWideSkipped || o.beamDeferred || o.carrySkipped || o.worktreeSkipped
+	return o.hubWideSkipped || o.foldDeferred || o.carrySkipped || o.worktreeSkipped
 }
 
 // carriesRunSettings reports whether the walk carries the board entries' run_settings.
@@ -86,48 +87,45 @@ func missingAccountLetters(list dobbyengine.AccountLetterList, renamed []string)
 	return missing
 }
 
-// primeTakesBeamMove decides whether the prime can take the hub's beam settings now.
-// A prime mid-merge takes none, and its worktree step leaves the build stamp stale.
-// A prime beam.yaml with uncommitted changes takes none either.
-// The move commit thus never takes in an edit of the operator's.
-// deferred then reports that the walk leaves the stamp stale for it.
-func primeTakesBeamMove(midMerge, uncommitted bool) (takes, deferred bool) {
-	switch {
-	case midMerge:
-		return false, false
-	case uncommitted:
-		return false, true
-	}
-	return true, false
+// primeConfigFile is what the walk read of one module's config file in the prime's anchor.
+type primeConfigFile struct {
+	// module is the module's name.
+	module string
+	// rel is the file's path relative to the prime's records checkout.
+	rel string
+	// present reports that the file is on disk.
+	present bool
+	// uncommitted reports that git holds a change of the file not committed: an edit, an untracked file or a removal.
+	uncommitted bool
 }
 
-// beamMovePlan is what the walk does with the hub's beam settings once it knows which ones the prime's upstream holds.
-type beamMovePlan struct {
-	// dropsFromBoard reports that a setting leaves the board's beam.yaml.
-	dropsFromBoard bool
-	// waiting lists the keys the board's beam.yaml keeps until the prime's upstream branch holds them.
-	waiting []string
-	// reported are the settings whose line the walk's reconcile notice carries.
-	reported []dobbyengine.HubDefaultSetting
+// primeFoldPlan is what the walk does with the prime's config files.
+type primeFoldPlan struct {
+	// fold are the files laid over the board's and removed.
+	fold []primeConfigFile
+	// commitOnly are the files an earlier walk removed and left uncommitted, whose removal this walk commits.
+	commitOnly []string
+	// held are the files kept as they are because they hold an uncommitted change.
+	held []string
 }
 
-// planBeamMove plans the move of settings, the per-task beam settings the board's beam.yaml holds.
-// A setting the prime already sets that still waits is not reported, since every walk until it leaves finds it again.
-// While any setting waits, a refused value is not reported either,
-// and its line goes out on the walk where nothing waits.
-func planBeamMove(settings []dobbyengine.HubDefaultSetting) beamMovePlan {
-	var plan beamMovePlan
-	for _, setting := range settings {
-		if setting.Leaves() {
-			plan.dropsFromBoard = true
-		}
-		if setting.Waits() {
-			plan.waiting = append(plan.waiting, setting.Key)
-		}
+// planPrimeFold plans the fold of the prime's config files into the board's.
+// A prime mid-merge folds and commits nothing, and its worktree step leaves the build stamp stale.
+// A present file with an uncommitted change is held, so the removal commit never takes in an edit of the operator's.
+// An absent file with an uncommitted change is a removal left uncommitted.
+func planPrimeFold(midMerge bool, files []primeConfigFile) primeFoldPlan {
+	var plan primeFoldPlan
+	if midMerge {
+		return plan
 	}
-	for _, setting := range settings {
-		if setting.Reported() && (len(plan.waiting) == 0 || !setting.Refused) {
-			plan.reported = append(plan.reported, setting)
+	for _, file := range files {
+		switch {
+		case file.present && file.uncommitted:
+			plan.held = append(plan.held, file.rel)
+		case file.present:
+			plan.fold = append(plan.fold, file)
+		case file.uncommitted:
+			plan.commitOnly = append(plan.commitOnly, file.rel)
 		}
 	}
 	return plan

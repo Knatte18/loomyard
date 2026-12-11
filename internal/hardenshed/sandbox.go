@@ -35,7 +35,7 @@ type SandboxDeps struct {
 	Seed func(dir string) (codeBare, recordsBare string, err error)
 	// Clone clones a hub from the bares Seed made into container, with no GitHub remote, and returns the hub's path.
 	Clone func(codeBare, recordsBare, container string) (hubPath string, err error)
-	// CommitOverride commits the hub's sandbox config onto its prime records before any pair exists.
+	// CommitOverride commits the hub's sandbox config into its Bolt checkout before any pair exists.
 	CommitOverride func(hubPath string) error
 	// DevBinLym is the absolute path of the worktree's `.dev-bin` lym, the binary the sandbox hubs run.
 	DevBinLym string

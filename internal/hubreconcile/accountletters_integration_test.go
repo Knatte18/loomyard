@@ -60,11 +60,14 @@ func yamlValues(t *testing.T, data string) map[string]any {
 
 // TestEnsure_RenamesLegacyAccountValuesToListedLetters walks a hub whose committed list holds A alone.
 // The board's entries hold an older build's account number and default, one entry with no run_settings,
-// and the prime's and the pair's own beam.yaml hold them too.
+// and the pair's own beam.yaml holds them too.
+// The prime's committed beam.yaml holds a worktree-wide key and an account number.
 // An uncommitted edit of the board's list holds every letter the numbers need.
 // No number is renamed while that edit stands, and the stamp stays absent; default becomes auto all the same.
+// The prime's beam.yaml stays in the prime, unfolded.
 // With the edit discarded, a second walk adds B and C to the list in a board commit.
-// That commit is made before the prime commits its rename to C.
+// That commit is made before the pair and the prime commit their renames to C.
+// The prime's file still waits, since its fold ran before the list took C; a third walk folds it.
 // The machine file is never touched.
 // The board's slack.yaml holds a value the reinterpretation flags, and a notifier error leaves the walk done.
 func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
@@ -80,8 +83,8 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 		`{"id":0,"slug":"only-account","title":"OA","kind":"task","account":"2"},`+
 		`{"id":1,"slug":"with-settings","title":"WS","kind":"task","account":"default","run_settings":{"drift":{"scope":"full"}}}]}`,
 		"fixture: entries hold an older build's account values")
-	gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "account: 3\ntask_account: default\n", "fixture: the prime holds an older build's account values")
-	gitkit.CommitFile(t, h.PairRecordsSibling("pair-a"), beamRel, "account: default\n", "fixture: the pair holds an older build's default")
+	gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "max_runs: 4\naccount: 3\n", "fixture: the prime sets a worktree-wide key and an older build's account number")
+	gitkit.CommitFile(t, h.PairRecordsSibling("pair-a"), beamRel, "account: 3\ntask_account: default\n", "fixture: the pair holds an older build's account values")
 	const slack = "remind_after_min: 0\n"
 	gitkit.CommitFile(t, h.BoardDir(), configengine.ConfigFileRel("slack"), slack, "fixture: slack.yaml holding a value the reinterpretation flags")
 	unmarkReinterpretation(t, h.BoardDir())
@@ -111,17 +114,27 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	if want := map[string]string{"only-account": "2", "with-settings": "auto"}; !maps.Equal(accounts, want) {
 		t.Errorf("entry accounts with the list uncommitted = %v; want %v", accounts, want)
 	}
-	primeBeam := map[string]any{"account": 3, "task_account": "auto"}
-	if got := yamlValues(t, readOrEmpty(t, filepath.Join(h.PrimeRecords(), beamRel))); !maps.Equal(got, primeBeam) {
-		t.Errorf("prime beam.yaml with the list uncommitted = %v; want %v, the number held while C is uncommitted", got, primeBeam)
+	pairBeam := map[string]any{"account": 3, "task_account": "auto"}
+	if got := yamlValues(t, readOrEmpty(t, filepath.Join(h.PairRecordsSibling("pair-a"), beamRel))); !maps.Equal(got, pairBeam) {
+		t.Errorf("pair beam.yaml with the list uncommitted = %v; want %v, the number held while C is uncommitted", got, pairBeam)
+	}
+	if got := yamlValues(t, readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel))); len(got) != 0 {
+		t.Errorf("board beam.yaml with the list uncommitted = %v; want no key, the prime's file held back", got)
+	}
+	primeBeam := filepath.Join(h.PrimeRecords(), beamRel)
+	if got, want := yamlValues(t, readOrEmpty(t, primeBeam)), map[string]any{"max_runs": 4, "account": 3}; !maps.Equal(got, want) {
+		t.Errorf("prime beam.yaml with the list uncommitted = %v; want %v, held in the prime", got, want)
+	}
+	if got := primeFoldCommits(t, h.PrimeRecords()); got != 0 {
+		t.Errorf("prime commits titled with the fold subject = %d; want 0", got)
 	}
 	assertClean(t, h.PrimeRecords())
 
 	gitkit.Git(t, h.BoardDir(), "checkout", "--", claudeRel)
-	var listAtPrimeCommit string
+	var listAtPairCommit string
 	beforeCommit := func(worktreePath string) {
-		if filepath.Clean(worktreePath) == filepath.Clean(h.PrimeWorktree()) {
-			listAtPrimeCommit = gitkit.Git(t, h.BoardDir(), "show", "HEAD:"+filepath.ToSlash(claudeRel))
+		if filepath.Clean(worktreePath) == filepath.Clean(h.PairCodeWorktree("pair-a")) {
+			listAtPairCommit = gitkit.Git(t, h.BoardDir(), "show", "HEAD:"+filepath.ToSlash(claudeRel))
 		}
 	}
 	if err := hubreconcile.EnsureWithHooks(geom, hubreconcile.Options{}, nil, beforeCommit); err != nil {
@@ -131,8 +144,8 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	var claude struct {
 		AccountLetters []string `yaml:"account_letters"`
 	}
-	if err := yaml.Unmarshal([]byte(listAtPrimeCommit), &claude); err != nil || !slices.Equal(claude.AccountLetters, []string{"A", "B", "C"}) {
-		t.Errorf("board's committed claude.yaml when the prime commits = %q, %v; want account_letters [A B C]", listAtPrimeCommit, err)
+	if err := yaml.Unmarshal([]byte(listAtPairCommit), &claude); err != nil || !slices.Equal(claude.AccountLetters, []string{"A", "B", "C"}) {
+		t.Errorf("board's committed claude.yaml when the pair commits = %q, %v; want account_letters [A B C]", listAtPairCommit, err)
 	}
 	accounts, runSettings := boardAccounts(t, h)
 	// The first walk's carry already renamed with-settings, so its run_settings were kept through that rename.
@@ -142,18 +155,33 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	if got, want := runSettings["with-settings"], map[string]any{"drift": map[string]any{"scope": "full"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("run_settings of with-settings = %v; want %v, kept beside the account rename", got, want)
 	}
-	for _, tt := range []struct {
-		records string
-		want    map[string]any
-	}{
-		{h.PrimeRecords(), map[string]any{"account": "C", "task_account": "auto"}},
-		{h.PairRecordsSibling("pair-a"), map[string]any{"account": "auto"}},
-	} {
-		if got := yamlValues(t, readOrEmpty(t, filepath.Join(tt.records, beamRel))); !maps.Equal(got, tt.want) {
-			t.Errorf("%s beam.yaml = %v; want %v", tt.records, got, tt.want)
-		}
-		assertClean(t, tt.records)
+	pairRecords := h.PairRecordsSibling("pair-a")
+	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(pairRecords, beamRel))), map[string]any{"account": "C", "task_account": "auto"}; !maps.Equal(got, want) {
+		t.Errorf("%s beam.yaml = %v; want %v", pairRecords, got, want)
 	}
+	for _, records := range []string{h.PrimeRecords(), pairRecords} {
+		assertClean(t, records)
+	}
+	if got, want := yamlValues(t, readOrEmpty(t, primeBeam)), map[string]any{"max_runs": 4, "account": "C"}; !maps.Equal(got, want) {
+		t.Errorf("prime beam.yaml after the second walk = %v; want %v, renamed and still in the prime", got, want)
+	}
+	if got := primeFoldCommits(t, h.PrimeRecords()); got != 0 {
+		t.Errorf("prime commits titled with the fold subject after the second walk = %d; want 0", got)
+	}
+
+	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
+		t.Fatalf("third Ensure: %v", err)
+	}
+	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel))), map[string]any{"max_runs": 4, "account": "C"}; !maps.Equal(got, want) {
+		t.Errorf("board beam.yaml after the third walk = %v; want %v, the prime's renamed file folded in", got, want)
+	}
+	if _, err := os.Stat(primeBeam); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("prime beam.yaml after the third walk: stat error = %v; want the file folded into the board's and removed", err)
+	}
+	if got := primeFoldCommits(t, h.PrimeRecords()); got != 1 {
+		t.Errorf("prime commits titled with the fold subject after the third walk = %d; want 1", got)
+	}
+	assertClean(t, h.PrimeRecords())
 	// The board's background pusher commits the entry carry, which is a board write.
 	// Only the config files the hub-wide commit carries are therefore checked as committed.
 	if status := gitkit.Git(t, h.BoardDir(), "status", "--porcelain", "--", configengine.ConfigDir(h.BoardDir())); status != "" {
@@ -162,7 +190,7 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	if got, err := os.ReadFile(machineFile); err != nil || string(got) != machine {
 		t.Errorf("machine file = %q, %v; want it left as %q", got, err, machine)
 	}
-	assertMailed(t, h.BoardDir(), "only-account beam.account: 2 is retired; it now reads B")
+	assertMailed(t, h.BoardDir(), "only-account beam.account: 2 is retired; it now reads B", foldNotice(h, "beam"))
 	assertSlackFlagMailedOnce(t, h.BoardDir())
 	assertReinterpretationDone(t, h.BoardDir(), slack)
 }

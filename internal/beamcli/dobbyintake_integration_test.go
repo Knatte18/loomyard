@@ -45,7 +45,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	prime := h.Location
 	beam := hubforge.TemplatePairSlug
 	full := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: string(dobbyengine.AutonomyFull)}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerWorktree, full); err != nil {
+	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, full); err != nil {
 		t.Fatalf("set the prime's %s: %v", dobbyengine.AutonomyKey, err)
 	}
 

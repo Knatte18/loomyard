@@ -9,10 +9,31 @@ import (
 	"slices"
 	"strconv"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 )
+
+// layerValues returns the top-level values of beam.yaml's one layer file under dirs, nil when that file is absent.
+func layerValues(dirs configengine.Dirs, layer configengine.Layer) (map[string]any, error) {
+	layers, err := configengine.Layers(dirs, ConfigSpec())
+	if err != nil {
+		return nil, err
+	}
+	for _, doc := range layers {
+		if doc.Layer != layer {
+			continue
+		}
+		var values map[string]any
+		if err := yaml.Unmarshal(doc.Bytes, &values); err != nil {
+			return nil, configengine.MarkInvalid(fmt.Errorf("config file %s: %w", doc.Path, err))
+		}
+		return values, nil
+	}
+	return nil, nil
+}
 
 // AccountLetterList is the hub's claude.account_letters, empty while the hub sets none.
 type AccountLetterList []string

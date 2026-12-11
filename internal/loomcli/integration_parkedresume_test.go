@@ -45,7 +45,7 @@ func TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens(t *testing.T)
 	tmuxPath := tmuxBinaryPath(t)
 	exe := lymbin.Build(t)
 	a := newAwaitHub(t)
-	hubforge.SeedConfig(t, a.h, map[string]string{
+	hubforge.SeedBoltConfig(t, a.h, map[string]string{
 		"claude":  claudeConfigWithBinary(providerlessBinary),
 		"motif":   fastDeadlineMotifConfig(),
 		"reed":    reedengine.ConfigTemplate(),

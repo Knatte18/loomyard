@@ -240,7 +240,8 @@ func readBeamSetting(chain dobbyengine.TaskSettingChain, key string) boardengine
 }
 
 // readMaxRuns reads beam.max_runs through the config stack of worktree, whose board subject is own.
-// SetBy is own when the worktree's own files set the key, and empty when the hub's default file or the template decides.
+// SetBy is own when the worktree's own files set the key, the Bolt checkout's file among them for the prime.
+// It is empty when the Bolt checkout's file decides for a beam, or the template decides.
 // A failed read is marked unread with a warning.
 func readMaxRuns(worktree *lymcwd.Location, own string) boardengine.SettingValue {
 	cfg, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(worktree))
@@ -249,8 +250,7 @@ func readMaxRuns(worktree *lymcwd.Location, own string) boardengine.SettingValue
 		return boardengine.SettingValue{Unread: true}
 	}
 	setting := boardengine.SettingValue{Value: strconv.Itoa(cfg.MaxRuns)}
-	ownDirs := configengine.Dirs{Anchor: worktree.AnchorPath()}
-	_, _, set, err := configengine.TopLevelValue(ownDirs, dobbyengine.ConfigSpec(), dobbyengine.MaxRunsKey)
+	_, _, set, err := configengine.TopLevelValue(OwnSettingDirs(worktree), dobbyengine.ConfigSpec(), dobbyengine.MaxRunsKey)
 	if err != nil {
 		logger.Warn("hubgeom: the source of "+configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.MaxRunsKey)+" did not read, the board files show it as not read", "worktree", own, "error", err)
 		return boardengine.SettingValue{Unread: true}

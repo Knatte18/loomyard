@@ -145,7 +145,8 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// configs holds the pair's config files by module, written before wire.
+		// configs holds the hub's config files by module, written to the Bolt checkout before wire.
+		// The fixture's worktree is the hub's prime, which reads no worktree file of its own.
 		configs map[string]string
 		// afterWire holds the config files rewritten between wire and the Preflight check.
 		afterWire        map[string]string
@@ -163,7 +164,7 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 		{
 			name:        "RetiredActiveKeyRefusesWireWithItsOwnWayForward",
 			configs:     map[string]string{"batcher": "active: wide\n"},
-			wantWireErr: []string{"batcher.active", "which removes a key the template lacks, then re-run the verb"},
+			wantWireErr: []string{"batcher.active", `"lym config reconcile --layer default --apply" from the hub's prime worktree, which removes a key the template lacks`},
 		},
 		{
 			name:        "UnloadableWeaverConfigRefusesWire",
@@ -191,7 +192,7 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 			loc := hubLocation(t, "pair", ".")
 			write := func(configs map[string]string) {
 				for module, content := range configs {
-					path := configengine.ConfigFile(loc.AnchorPath(), module)
+					path := configengine.ConfigFile(fabriclayout.BoardDir(loc.HubPath), module)
 					if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 						t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 					}
@@ -736,10 +737,10 @@ func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
 			if tt.interactive {
-				seedLoomConfigWithInteractive(t, loc.AnchorPath(), true)
+				seedLoomConfigWithInteractive(t, fabriclayout.BoardDir(loc.HubPath), true)
 			}
 			if tt.values != nil {
-				seedLoomConfigWithKeys(t, loc.AnchorPath(), tt.values)
+				seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), tt.values)
 			}
 
 			c := &loomCLI{runID: shedrun.SelfRunID}
@@ -978,7 +979,7 @@ func TestWire_FrictionDirFillsBurlerAndWebster(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
-			seedLoomConfigWithFriction(t, loc.AnchorPath(), tt.friction)
+			seedLoomConfigWithFriction(t, fabriclayout.BoardDir(loc.HubPath), tt.friction)
 
 			c := &loomCLI{runID: shedrun.SelfRunID}
 			if err := c.wire(loc, loc.AnchorPath()); err != nil {
@@ -1071,7 +1072,7 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	t.Parallel()
 
 	loc := hubLocation(t, "pair", ".")
-	seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{
+	seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{
 		"plan.reviewer_model": "opus[effort=low]", "plan.judge": "opus[effort=high]", "review.seed": "haiku[effort=low]", "code.seed": "opus[effort=low]",
 		"plan.max_bounces": "2", "code.max_bounces": "1", "code.auto_accept": "true",
 		"plan.hard_max_bounces": "5",
@@ -1182,7 +1183,7 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	// Per-round fan lists reach each segment's Bouncer and review row, and the fixer fan lists the review rows alone.
 	// A fanned reviewer runs on its segment's own reviewer list, motif.discussion.reviewer_model here.
 	fannedLoc := hubLocation(t, "pair", ".")
-	seedLoomConfigWithKeys(t, fannedLoc.AnchorPath(), map[string]string{
+	seedLoomConfigWithKeys(t, fabriclayout.BoardDir(fannedLoc.HubPath), map[string]string{
 		"discussion.reviewer_fan":   `["", review-discussion]`,
 		"plan.reviewer_fan":         "full",
 		"discussion.fixer_fan":      "fix-discussion",
@@ -1256,7 +1257,7 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	if err := fabricengine.WriteShortname(fabriclayout.BoardDir(pairLoc.HubPath), "tst"); err != nil {
 		t.Fatalf("WriteShortname() = %v; want nil", err)
 	}
-	seedLoomConfigWithKeys(t, pairLoc.AnchorPath(), map[string]string{"review.timeout_min": "10", "review.assist_reviewer_timeout_min": "60"})
+	seedLoomConfigWithKeys(t, fabriclayout.BoardDir(pairLoc.HubPath), map[string]string{"review.timeout_min": "10", "review.assist_reviewer_timeout_min": "60"})
 	keepWarmCap := 2 * time.Minute
 	codeRoleCap := 90 * time.Second
 	bareRoleCap := time.Minute

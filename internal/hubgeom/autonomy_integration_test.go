@@ -71,7 +71,8 @@ func TestAutonomy(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// taskValue, beamValue and primeValue are the autonomy each worktree's file sets, empty meaning no file.
+		// taskValue and beamValue are the autonomy each worktree's file sets, empty meaning no file.
+		// primeValue is the autonomy the Bolt checkout's file sets, which is the prime's own file.
 		taskValue, beamValue, primeValue string
 		// slug is the worktree the reader is named.
 		slug string
@@ -81,6 +82,7 @@ func TestAutonomy(t *testing.T) {
 		{name: "a task that sets nothing under a beam halts reads halts", beamValue: "halts", slug: task, want: dobbyengine.AutonomyHalts},
 		{name: "a task off under a beam halts reads off", taskValue: "off", beamValue: "halts", slug: task, want: dobbyengine.AutonomyOff},
 		{name: "a task full under a beam halts reads full", taskValue: "full", beamValue: "halts", slug: task, want: dobbyengine.AutonomyFull},
+		{name: "a task under a beam that sets nothing reads the Bolt file's value", primeValue: "full", slug: task, want: dobbyengine.AutonomyFull},
 		{name: "the beam's own name starts at the beam, not at its parent", beamValue: "halts", primeValue: "off", slug: beamPair, want: dobbyengine.AutonomyHalts},
 		{name: "the prime's own name reads the prime's chain", primeValue: "halts", slug: l.WorktreeName, want: dobbyengine.AutonomyHalts},
 	}
@@ -88,7 +90,7 @@ func TestAutonomy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			writeAutonomy(t, taskAnchor, tt.taskValue)
 			writeAutonomy(t, beamAnchor, tt.beamValue)
-			writeAutonomy(t, l.AnchorPath(), tt.primeValue)
+			writeAutonomy(t, h.BoardDir(), tt.primeValue)
 			if got, refusal, read := hubgeom.AutonomyWithRefusal(l, tt.slug); got != tt.want || refusal != nil || !read {
 				t.Errorf("AutonomyWithRefusal(%q) = %q, %v, %v; want %q, nil, true", tt.slug, got, refusal, read, tt.want)
 			}
@@ -100,7 +102,7 @@ func TestAutonomy(t *testing.T) {
 		logs := logcapture.Capture(t)
 		writeAutonomy(t, taskAnchor, "")
 		writeAutonomy(t, beamAnchor, `"yes"`)
-		writeAutonomy(t, l.AnchorPath(), "")
+		writeAutonomy(t, h.BoardDir(), "")
 		for call := 1; call <= 2; call++ {
 			got, refusal, read := hubgeom.AutonomyWithRefusal(l, task)
 			if got != dobbyengine.AutonomyOff || read {

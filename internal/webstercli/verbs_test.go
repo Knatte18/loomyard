@@ -1729,7 +1729,7 @@ func seedPersistentPreRunFixture(t *testing.T, anchor, batcherConfig string) *hu
 // seedPersistentPreRunConfig writes the shuttle/reed/webster/batcher config into h, replacing any earlier batcher.yaml.
 func seedPersistentPreRunConfig(t *testing.T, h *hubforge.Hub, batcherConfig string) {
 	t.Helper()
-	hubforge.SeedConfig(t, h, map[string]string{
+	hubforge.SeedBoltConfig(t, h, map[string]string{
 		"shuttle": shuttleengine.ConfigTemplate(),
 		"reed":    reedengine.ConfigTemplate(),
 		"webster": websterengine.ConfigTemplate(),
@@ -1740,7 +1740,7 @@ func seedPersistentPreRunConfig(t *testing.T, h *hubforge.Hub, batcherConfig str
 // seedWebsterBatchProfile rewrites h's webster.yaml as the template with batch_profile set to profile.
 func seedWebsterBatchProfile(t *testing.T, h *hubforge.Hub, profile string) {
 	t.Helper()
-	hubforge.SeedConfig(t, h, map[string]string{
+	hubforge.SeedBoltConfig(t, h, map[string]string{
 		"webster": strings.Replace(websterengine.ConfigTemplate(), "batch_profile: wide", "batch_profile: "+profile, 1),
 	})
 }
@@ -1867,7 +1867,7 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 					seedPersistentPreRunConfig(t, h, strings.Replace(batcher.ConfigTemplate(), "orientation: 31400", "master_base: 52000", 1))
 				},
 				wantConfig:   true,
-				wantContains: []string{"batcher.yaml did not load", "master_base", `or run \"lym config reconcile --apply\", which removes a key the template lacks, then re-run the verb`},
+				wantContains: []string{"batcher.yaml did not load", "master_base", `or run \"lym config reconcile --layer default --apply\" from the hub's prime worktree, which removes a key the template lacks`},
 			},
 			{
 				name: "an unreadable batcher.yaml",
@@ -1882,7 +1882,7 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 				name: "a webster.yaml with a bad role spec",
 				seed: func(t *testing.T) {
 					seedPersistentPreRunConfig(t, h, batcher.ConfigTemplate())
-					hubforge.SeedConfig(t, h, map[string]string{"webster": badRole})
+					hubforge.SeedBoltConfig(t, h, map[string]string{"webster": badRole})
 				},
 				wantConfig:   true,
 				wantContains: []string{"webster.yaml did not load", "recovery", "way forward: fix webster.yaml under _lym/config, then re-run the verb"},
@@ -1900,7 +1900,7 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 				name: "a malformed shuttle.yaml keeps its plain refusal",
 				seed: func(t *testing.T) {
 					seedPersistentPreRunConfig(t, h, batcher.ConfigTemplate())
-					hubforge.SeedConfig(t, h, map[string]string{"shuttle": "not: [valid"})
+					hubforge.SeedBoltConfig(t, h, map[string]string{"shuttle": "not: [valid"})
 				},
 				wantNotContains: []string{"did not load", "could not be read"},
 			},
@@ -1945,12 +1945,12 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 	})
 }
 
-// makeConfigUnreadable replaces h's config file for module with a directory of the same name.
+// makeConfigUnreadable replaces h's Bolt checkout's config file for module with a directory of the same name.
 // The file still exists, but reading it fails.
 func makeConfigUnreadable(t *testing.T, h *hubforge.Hub, module string) {
 	t.Helper()
 
-	path := configengine.ConfigFile(h.Location.AnchorPath(), module)
+	path := configengine.ConfigFile(h.BoardDir(), module)
 	if err := os.Remove(path); err != nil {
 		t.Fatalf("remove %s: %v", path, err)
 	}
@@ -1964,7 +1964,7 @@ func makeConfigUnreadable(t *testing.T, h *hubforge.Hub, module string) {
 func unmakeConfigUnreadable(t *testing.T, h *hubforge.Hub, module string) {
 	t.Helper()
 
-	path := configengine.ConfigFile(h.Location.AnchorPath(), module)
+	path := configengine.ConfigFile(h.BoardDir(), module)
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		if err := os.Remove(path); err != nil {
 			t.Fatalf("remove %s: %v", path, err)

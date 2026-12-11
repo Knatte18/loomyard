@@ -1583,7 +1583,9 @@ func TestDispatchLayers(t *testing.T) {
 		// editor is the editor the call opens; nil fails the test if one opens.
 		editor configengine.EditorFunc
 		// noBoard removes the hub's board dir, so the worktree is a standalone one.
-		noBoard  bool
+		noBoard bool
+		// prime makes the worktree its repository's main worktree, the hub's prime.
+		prime    bool
 		guard    func(fx hubFixture) func() (string, error)
 		wantCode int
 		// wantErr is a substring of the error envelope; empty means a success.
@@ -1727,60 +1729,38 @@ func TestDispatchLayers(t *testing.T) {
 			},
 		},
 		{
-			name: "default layer refuses a per-task beam key naming the prime's own file and leaves the board file as it was", module: "beam", layer: "default",
-			setFlags: []string{"autonomy=halts"}, seedBoard: "max_runs: 3\n", wantCode: 1, wantErr: "lym config beam --set autonomy=<value>", wantCommits: 1,
-			check: func(t *testing.T, fx hubFixture, out string) {
-				assertJSONErrContains(t, out, "beam.autonomy")
-				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "max_runs: 3\n", false)
-			},
-		},
-		{
-			name: "default layer refuses beam.account like the other per-task beam keys", module: "beam", layer: "default",
-			setFlags: []string{"account=2"}, seedBoard: "max_runs: 3\n", wantCode: 1, wantErr: "lym config beam --set account=<value>", wantCommits: 1,
-			check: func(t *testing.T, fx hubFixture, out string) {
-				assertJSONErrContains(t, out, "beam.account")
-				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "max_runs: 3\n", false)
-			},
-		},
-		{
-			name: "default layer still writes beam.max_runs", module: "beam", layer: "default",
-			setFlags: []string{"max_runs=2"}, seedBoard: "max_runs: 3\n", wantCommits: 1,
+			name: "default layer writes a per-task beam key, which the prime reads from the board file", module: "beam", layer: "default",
+			setFlags: []string{"autonomy=halts"}, seedBoard: "max_runs: 3\n", wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, out string) {
 				data, err := os.ReadFile(configengine.ConfigFile(fx.board, "beam"))
-				if err != nil || !strings.Contains(string(data), "max_runs: 2") {
-					t.Errorf("board beam.yaml = %q, %v; want max_runs: 2", data, err)
+				if err != nil || !strings.Contains(string(data), "autonomy: halts") || !strings.Contains(string(data), "max_runs: 3") {
+					t.Errorf("board beam.yaml = %q, %v; want autonomy: halts beside max_runs: 3", data, err)
 				}
 			},
 		},
 		{
-			name: "default layer editor save setting a per-task beam key is refused and leaves the board file", module: "beam", layer: "default",
-			seedBoard: "max_runs: 3\n", editor: fakeEditor("max_runs: 3\nrun_watch: rows\n", nil), wantCode: 1, wantErr: "beam.run_watch", wantCommits: 1,
+			name: "a set with no layer in the prime writes and commits the board file", module: "loom", prime: true,
+			setFlags: []string{"review.max_bounces=2"}, seedBoard: loomTemplate(), wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				data, err := os.ReadFile(configengine.ConfigFile(fx.board, "loom"))
+				if err != nil || !strings.Contains(string(data), "max_bounces: 2") {
+					t.Errorf("board loom.yaml = %q, %v; want review.max_bounces: 2", data, err)
+				}
+				assertFile(t, configengine.ConfigFile(fx.worktree, "loom"), "", true)
+			},
+		},
+		{
+			name: "a set with no layer in the prime refuses a per-task value the beam load rejects and leaves the board file as it was", module: "beam", prime: true,
+			setFlags: []string{"autonomy=maybe"}, seedBoard: "max_runs: 3\n", wantCode: 1, wantErr: `config key "beam.autonomy"`, wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, out string) {
 				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "max_runs: 3\n", false)
 			},
 		},
 		{
-			name: "default layer refuses a per-task beam key set to the value the board file already holds", module: "beam", layer: "default",
-			setFlags: []string{"autonomy=halts"}, seedBoard: "autonomy: halts\n", wantCode: 1, wantErr: "lym config beam --set autonomy=<value>", wantCommits: 1,
+			name: "worktree layer in the prime is refused naming the default layer and writes nothing", module: "loom", layer: "worktree", prime: true,
+			setFlags: []string{"review.max_bounces=2"}, seedBoard: loomTemplate(), wantCode: 1, wantErr: "--layer default",
 			check: func(t *testing.T, fx hubFixture, out string) {
-				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "autonomy: halts\n", false)
-			},
-		},
-		{
-			name: "default layer sets another key on a board file that still holds a per-task beam key", module: "beam", layer: "default",
-			setFlags: []string{"max_runs=2"}, seedBoard: "max_runs: 3\nautonomy: halts\n", wantCommits: 1,
-			check: func(t *testing.T, fx hubFixture, out string) {
-				data, err := os.ReadFile(configengine.ConfigFile(fx.board, "beam"))
-				if err != nil || !strings.Contains(string(data), "max_runs: 2") || !strings.Contains(string(data), "autonomy: halts") {
-					t.Errorf("board beam.yaml = %q, %v; want max_runs: 2 and autonomy: halts kept", data, err)
-				}
-			},
-		},
-		{
-			name: "default layer editor save keeping an existing per-task beam key goes through", module: "beam", layer: "default",
-			seedBoard: "max_runs: 3\nautonomy: halts\n", editor: fakeEditor("max_runs: 4\nautonomy: halts\n", nil), wantCommits: 1,
-			check: func(t *testing.T, fx hubFixture, out string) {
-				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "max_runs: 4\nautonomy: halts\n", false)
+				assertFile(t, configengine.ConfigFile(fx.worktree, "loom"), "", true)
 			},
 		},
 		{
@@ -2124,6 +2104,12 @@ func TestDispatchLayers(t *testing.T) {
 			if row.noBoard {
 				if err := os.RemoveAll(fx.board); err != nil {
 					t.Fatalf("remove the board dir: %v", err)
+				}
+			}
+			if row.prime {
+				// A `.git` directory marks the main worktree.
+				if err := os.MkdirAll(filepath.Join(fx.layout.WorktreePath(), ".git"), 0o755); err != nil {
+					t.Fatalf("mark the worktree as the prime: %v", err)
 				}
 			}
 			if row.seedBoard != "" {

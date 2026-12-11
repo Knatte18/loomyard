@@ -7,6 +7,12 @@ Changing config: layers only via `configengine`; a hub base file holds only tune
 Rule: Loading config: only `configengine` reads, stacks, locates and judges layers against the template; callers use `Load` or `LoadOrTemplate`, bar `runprofile` and the per-task lookup; only `hubreconcile.Ensure` reconciles on a binary change; no step removes an unknown base-layer key but the operator's `lym config reconcile` or `lym config <module> --unset <key>`, save that every reconcile, the hub walk included, moves a key that any module's move table names, across modules too, or drops it when it is null or its new path is set.
 
 Only `internal/configengine` reads or stacks a module's layer files and forms their paths.
+The hub's prime has no worktree layer: its tracked config is the Bolt checkout's file of each module, which is P0's,
+so the prime stacks the template, the Bolt file, the machine file and its local file.
+`fabricengine.ConfigDirs` marks the prime in `configengine.Dirs.Prime`, and `lym config <module>` in the prime writes the Bolt file.
+Every other worktree stacks the same Bolt file under its own, so a worktree-wide value the Bolt file sets is every worktree's default.
+`hubreconcile`'s walk folds a config file the prime's anchor still holds into the Bolt file, the prime's value winning,
+and commits the prime file's removal once the Bolt commit lands; a prime file with uncommitted changes waits for a later walk.
 Every category but None closes a key to the local override layer.
 `configreg`'s `LocalKeys` (hub-wide modules) and `LocalDenied` (per-worktree modules) carry this closure.
 Both are derived from the module's `ConfigSpec().Categories`.
@@ -152,9 +158,8 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
   a beam whose worktree is not on this machine stops the resolution with an error naming the beam.
   Its way forward is to make the beam's worktree on this machine, and for `beam.account` also to set `account` on the task's own entry.
   A beam takes no `account` on its entry, so a beam under an absent beam sets it in its own `beam.yaml` instead.
-- P0 reads the prime's worktree files.
+- P0 reads the Bolt checkout's `beam.yaml`, the prime's tracked config, and the prime's local file.
 - With no place setting the key, the template applies.
-  The hub's default `beam.yaml` takes no part.
 - A slug the board lacks keeps the old walk through `hubgeom.ParentOf` over the worktrees on this machine.
 - A loop among project links ends at P0.
 - A task moved to another project reads the new project's chain, while `hubgeom.ParentOf` still lands it on its recorded parent.
@@ -177,22 +182,10 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
     Only `lym claude account set <letter>` run in a task worktree writes it, and `lym claude account set auto` clears it.
     A row without it, every row an older build wrote included, is read only for display.
 - Every value is checked by the same check wherever it is read from.
-- The hub's default `beam.yaml` takes none of these keys, which `configreg`'s `DefaultDenied` names for the module.
-  `lym config beam --layer default` refuses to set one, naming the prime's worktree file,
-  and a seed of that file from the prime leaves them out.
-  `hubreconcile`'s walk moves one an older build left there into the prime's own `beam.yaml`, where the prime leaves it unset,
-  committing the prime's file first.
-  The board's file drops the key only once the prime's `beam.yaml` at the upstream tip of its records branch sets it,
-  so an older build on another machine keeps the value until the prime's commit reaches it;
-  until then the walk leaves the build stamp stale.
-  A value the key does not take stays in the board's file,
-  flagged with a way forward that names the prime's file to move it to,
-  and uncommitted changes to the prime's file hold the move for a later walk.
-  A load of beam.yaml checks no per-task value the hub's default file holds, so a value left there fails no load.
-  It runs on every walk and is no `configreg.Reinterpretation`:
-  a reinterpretation rewrites only the hub base file behind a once-per-hub marker, and this step must commit the prime first.
-- `beam.max_runs` and the other worktree-wide keys still stack the hub's default file under each worktree's own file.
-  The prime's file reaches no beam's stack, so the default file is the one place that sets every worktree's value at once.
+- The Bolt checkout's `beam.yaml` is P0's file, so it takes every one of these keys.
+  `hubgeom.OwnSettingDirs` names the prime's own files, the Bolt file and the prime's local file, for a reader of one place alone.
+- `beam.max_runs` and the other worktree-wide keys stack the Bolt file under each worktree's own file,
+  so the Bolt file sets P0's value and every worktree's default at once.
 - The board files show the root's and each beam's value, and the place that set it, through the same lookup:
   `hubgeom.BeamModes` reads them with `LookupWithSource`, `beam.account` and `beam.task_account` included.
   A beam whose worktree is not on the rendering machine shows no value.
@@ -208,7 +201,7 @@ Rule: Writing a hub base file, from any package: only the units the hub tuned, n
 ## Config reinterpretation
 
 Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, moves a value the hub pinned only by holding a whole per-name entry forward to the new template default and reports each move, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`.
-A table may move a key across modules: it runs ahead of every module's own move and prune in the same reconciles, and a retired module's hub base file stays as a header-only stub until the operator's `lym config reconcile --layer default --apply`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker, and in each walked worktree's own tracked file, committed with that worktree's reconcile. The same value-rename step renames an older build's account value, `default` to `auto` and a number 1 to 26 to its letter, in each walked worktree's `beam.yaml` and in every board entry's `account` field, committed with the step's `run_settings` rename; on a hub that sets `claude.account_letters`, the hub-wide step first adds each letter those renames write, and a rename whose letter the committed list lacks waits for a later walk, as does every number rename while the board's `claude.yaml` has uncommitted changes. No machine file is touched. The per-task beam settings that the hub's default `beam.yaml` still holds are handled by `hubreconcile`'s own walk step on every walk, with no marker, as the per-task section describes.
+A table may move a key across modules: it runs ahead of every module's own move and prune in the same reconciles, and a retired module's hub base file stays as a header-only stub until the operator's `lym config reconcile --layer default --apply`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker, and in each walked worktree's own tracked file, committed with that worktree's reconcile. The same value-rename step renames an older build's account value, `default` to `auto` and a number 1 to 26 to its letter, in each walked worktree's `beam.yaml` and in every board entry's `account` field, committed with the step's `run_settings` rename; on a hub that sets `claude.account_letters`, the hub-wide step first adds each letter those renames write, and a rename whose letter the committed list lacks waits for a later walk, as does every number rename while the board's `claude.yaml` has uncommitted changes. No machine file is touched. The fold of a config file the prime's anchor still holds into the Bolt file is `hubreconcile`'s own walk step on every walk, with no marker, as the layers section describes.
 
 A hub pins a value only by holding a whole per-name entry when it tuned another key of that entry, such as a gate key's tiers.
 The entry then carries the template's old value of every other key with it, and the template's new default never reaches it.

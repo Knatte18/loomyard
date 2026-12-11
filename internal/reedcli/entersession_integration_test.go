@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestEnterSession_DrivesTheToldTmux seeds a worktree config that names one tmux path and sets watchdog to off.
+// TestEnterSession_DrivesTheToldTmux seeds the prime's config that names one tmux path and sets watchdog to off.
 // It then asserts that enterSession's engine drives a different told path and starts no name-repair loop,
 // and that the OOM watch's first read is done once the wait for the session's goroutines returns.
 func TestEnterSession_DrivesTheToldTmux(t *testing.T) {
@@ -45,7 +45,7 @@ func TestEnterSession_DrivesTheToldTmux(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal config: %v", err)
 	}
-	hubforge.SeedConfig(t, h, map[string]string{"reed": string(seeded)})
+	hubforge.SeedBoltConfig(t, h, map[string]string{"reed": string(seeded)})
 
 	// The OOM watch's first strand read creates this file under the worktree.
 	opLock := filepath.Join(location.AnchorPath(), lymdirs.DotLymDirName, "reed.lock")

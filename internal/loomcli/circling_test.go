@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
@@ -634,10 +635,10 @@ func TestPerchHardCap(t *testing.T) {
 			name: "a plan cap in arras.yaml",
 			row:  loomshed.NamePlanBouncer,
 			seed: func(t *testing.T, loc *lymcwd.Location) {
-				seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{"plan.hard_max_bounces": "6"})
+				seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"plan.hard_max_bounces": "6"})
 			},
 			wantHard:  6,
-			wantRaise: []string{"lym config arras --set plan.hard_max_bounces=<n>"},
+			wantRaise: []string{"lym config arras --layer default --set plan.hard_max_bounces=<n>"},
 		},
 		{
 			name: "a plan cap that falls back to the run-wide one routes through loom",
@@ -691,10 +692,10 @@ func TestPerchHardCap(t *testing.T) {
 			name: "a code cap, the darn recipe's perch's too",
 			row:  loomshed.NameCodeBouncer,
 			seed: func(t *testing.T, loc *lymcwd.Location) {
-				seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{"code.hard_max_bounces": "7"})
+				seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"code.hard_max_bounces": "7"})
 			},
 			wantHard:  7,
-			wantRaise: []string{"lym config loom --set code.hard_max_bounces=<n>"},
+			wantRaise: []string{"lym config loom --layer default --set code.hard_max_bounces=<n>"},
 		},
 	}
 	for _, tt := range tests {

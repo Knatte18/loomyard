@@ -297,7 +297,7 @@ func dropForkedAccounts(hub, location *lymcwd.Location, slug string) error {
 	worktreeFile := configengine.ConfigFile(anchor, beamsetting.Module)
 	var forked []string
 	for _, key := range []string{beamsetting.AccountKey, beamsetting.TaskAccountKey} {
-		file, err := dobbyengine.OwnAccountFile(anchor, key)
+		file, err := dobbyengine.OwnAccountFile(configengine.Dirs{Anchor: anchor}, key)
 		if err != nil {
 			return fmt.Errorf("read where %s is set in the beam %s: %w", configengine.KeyName(beamsetting.Module, key), slug, err)
 		}

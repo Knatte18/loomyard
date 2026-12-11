@@ -22,7 +22,8 @@ import (
 // TestEngineWorktree pins the name and kind told for each worktree of a hub.
 // It pins the account directory under the Bolt's scratch tree.
 // It pins the beam.account each worktree's Account reads and the file that set it:
-// the prime and a beam read their own beam.yaml, and a task reads the prime's, never its own.
+// the prime reads the Bolt checkout's beam.yaml, never its worktree's, and a beam reads its own beam.yaml.
+// A task reads the prime's file, never its own.
 // A pair whose board entry carries the beam flag before any origin mark reads as a beam.
 func TestEngineWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -60,9 +61,10 @@ func TestEngineWorktree(t *testing.T) {
 		}
 		return location
 	}
-	primeFile := configengine.ConfigFile(prime.AnchorPath(), "beam")
+	primeFile := configengine.ConfigFile(h.BoardDir(), "beam")
 	markedFile := configengine.ConfigFile(locate(markedSlug).AnchorPath(), "beam")
 	writeFile(t, primeFile, "account: 2\n")
+	writeFile(t, configengine.ConfigFile(prime.AnchorPath(), "beam"), "account: 4\n")
 	writeFile(t, markedFile, "account: 3\n")
 	writeFile(t, configengine.ConfigFile(locate(taskSlug).AnchorPath(), "beam"), "account: auto\n")
 	wantAccountDir := filepath.Join(fabriclayout.HubScratchDir(prime.HubPath), lymdirs.ClaudeAccountsDirName)

@@ -12,11 +12,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -42,8 +39,12 @@ type configDirs struct {
 	// location is the worktree's place in its hub, which a write that depends on the worktree's kind reads.
 	location *lymcwd.Location
 
+	// prime marks the hub's prime, whose tracked config is the board dir's file; it is false with no board dir.
+	prime bool
+
 	// layer is the --layer value: empty, or one of the four layer names.
-	// Empty selects the module's own default, the worktree file of a per-worktree module and the hub file of a hub-wide one.
+	// Empty selects the module's own default:
+	// the hub file of a hub-wide module or in the prime, else the worktree file.
 	layer string
 
 	// hubWriteGuard, when set, is called before a hub-wide write and returns a refusal message, or "" to allow it.
@@ -97,7 +98,8 @@ func (d configDirs) refuseHubWrite(out io.Writer) (exitCode int, refused bool) {
 // dirsOf returns the config base dirs for the worktree l resolves to.
 // The board is empty when the hub's board dir does not exist, as for a worktree that belongs to no hub.
 func dirsOf(l *lymcwd.Location) configDirs {
-	return configDirs{worktree: baseDirOf(l), board: fabricengine.ConfigDirs(l).Board, root: l.WorktreePath(), location: l}
+	engine := fabricengine.ConfigDirs(l)
+	return configDirs{worktree: baseDirOf(l), board: engine.Board, prime: engine.Prime, root: l.WorktreePath(), location: l}
 }
 
 // layerNames are the values --layer takes.
@@ -110,24 +112,27 @@ func validLayer(layer string) bool {
 
 // engineDirs returns the directories configengine addresses a layer file by.
 func (d configDirs) engineDirs() configengine.Dirs {
-	return configengine.Dirs{Anchor: d.worktree, Board: d.board}
+	return configengine.Dirs{Anchor: d.worktree, Board: d.board, Prime: d.prime}
 }
 
 // selectedLayer returns the layer a verb addresses for module.
 // An empty --layer selects the module's own default.
-// --layer worktree on a hub-wide module is refused with the ways forward.
+// --layer worktree on a hub-wide module, or in the prime, is refused with the ways forward.
 // A hub-wide module's default with no board is the worktree layer, the one file a standalone worktree has.
+// In the prime every module's default is the hub file, since the prime has no worktree file.
 // --layer machine is refused on a module that classifies no machine key.
 func (d configDirs) selectedLayer(module configreg.Module) (configengine.Layer, error) {
 	switch {
 	case d.layer == "" && module.HubWide && d.board == "":
 		return configengine.LayerWorktree, nil
-	case d.layer == "" && module.HubWide:
+	case d.layer == "" && (module.HubWide || d.prime):
 		return configengine.LayerDefault, nil
 	case d.layer == "":
 		return configengine.LayerWorktree, nil
 	case d.layer == string(configengine.LayerWorktree) && module.HubWide:
 		return "", fmt.Errorf("%s is a hub-wide module and has no worktree file; way forward: --layer default from the hub's prime worktree, or --layer local", module.Name)
+	case d.layer == string(configengine.LayerWorktree) && d.prime:
+		return "", fmt.Errorf("the hub's prime has no worktree file of %s, since its tracked config is the Bolt checkout's file; way forward: --layer default, or no --layer, or --layer local", module.Name)
 	case d.layer == string(configengine.LayerMachine) && !module.HubWide && !configengine.HasMachineLayer(module.Spec()):
 		return "", fmt.Errorf("%s is a per-worktree module with no machine key, so it has no machine file; way forward: --layer local", module.Name)
 	case d.layer == string(configengine.LayerMachine) && !configengine.HasMachineLayer(module.Spec()):
@@ -343,50 +348,6 @@ func rollBack(path string, snap fileSnapshot, cause error) error {
 	return cause
 }
 
-// defaultDeniedError words the refusal of a write of key, which module's board file never takes.
-// The way forward is the prime's own worktree file, whose value every worktree below the prime inherits.
-func defaultDeniedError(module configreg.Module, key string) error {
-	return fmt.Errorf("%s takes no value from the hub's default file: a task's value is read up the board's project chain to the prime, and the prime's own value is the hub's; way forward: run \"lym config %s --set %s=<value>\" from the hub's prime worktree",
-		configengine.KeyName(module.Name, key), module.Name, key)
-}
-
-// refuseDefaultDeniedSet refuses a set naming a key the module's DefaultDenied names, whatever value the file holds.
-func refuseDefaultDeniedSet(module configreg.Module, setKeys []string) error {
-	for _, key := range setKeys {
-		if slices.Contains(module.DefaultDenied, key) {
-			return defaultDeniedError(module, key)
-		}
-	}
-	return nil
-}
-
-// refuseDefaultDeniedEdit refuses an editor save that adds a key the module's DefaultDenied names, or changes its value.
-// A save that keeps such a key at its existing value passes, so a file that still holds one stays editable.
-// A document that does not parse is left to the strict load that follows.
-func refuseDefaultDeniedEdit(module configreg.Module, before, after []byte) error {
-	if len(module.DefaultDenied) == 0 {
-		return nil
-	}
-	var was, now map[string]any
-	if yaml.Unmarshal(after, &now) != nil {
-		return nil
-	}
-	if yaml.Unmarshal(before, &was) != nil {
-		was = nil
-	}
-	for _, key := range module.DefaultDenied {
-		value, set := now[key]
-		if !set {
-			continue
-		}
-		if old, held := was[key]; held && reflect.DeepEqual(old, value) {
-			continue
-		}
-		return defaultDeniedError(module, key)
-	}
-	return nil
-}
-
 // refuseMovedAwayEdit refuses an editor save holding a key the spec's MovedAway names.
 // The refusal names the first such key, in path order, and the new full key, and gives the new module as its way forward.
 // A spec with no MovedAway passes every document.
@@ -463,8 +424,7 @@ func reportHubWrite(out io.Writer, module configreg.Module, path string, commitE
 // The file is validated strictly before the commit, then loaded alone through the module's own loader.
 // Its command dirs are checked against the prime, and the file is restored on any failure.
 // The check refuses the write only with a failure the file did not already have.
-// setKeys are the keys a set names, nil for an unset; one the board file never takes is refused before the write.
-func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write layerWrite, setKeys []string, commit hubCommitFunc) int {
+func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write layerWrite, commit hubCommitFunc) int {
 	path := configengine.ConfigFile(dirs.board, module.Name)
 	boardDirs := configengine.Dirs{Board: dirs.board}
 	var preserved []string
@@ -476,9 +436,7 @@ func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write l
 		if err == nil {
 			before, snapshotted = snap, true
 			before := checkHubModule(dirs, module)
-			if err = refuseDefaultDeniedSet(module, setKeys); err == nil {
-				preserved, err = write(boardDirs, module.Spec(), configengine.LayerDefault)
-			}
+			preserved, err = write(boardDirs, module.Spec(), configengine.LayerDefault)
 			if err == nil {
 				err = validateHubFile(dirs.board, module)
 			}
@@ -572,9 +530,6 @@ func copyStagedToHub(path, staging string, base []byte, template string, dirs co
 	staged, err := os.ReadFile(staging)
 	if err != nil {
 		return fmt.Errorf("read staging copy: %w", err)
-	}
-	if err := refuseDefaultDeniedEdit(module, current, staged); err != nil {
-		return err
 	}
 	if err := refuseMovedAwayEdit(module.Spec(), staged); err != nil {
 		return fmt.Errorf("%w: %w", errHubFileLoad, err)

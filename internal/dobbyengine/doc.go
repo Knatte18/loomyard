@@ -412,9 +412,10 @@
 //     The chain's places run up the board's project links, nearest first, and the first that sets the key decides.
 //     A board entry's place reads its worktree's own files on this machine, then its run_settings' beam key.
 //     For `beam.window_placement` it reads only its run_settings, since its worktree's files are its parent's at the fork.
-//     A beam's place and the prime's read their worktree's own files; a beam not on this machine is passed over.
+//     A beam's place reads its worktree's own files; a beam not on this machine is passed over.
+//     The prime's place reads the hub's beam.yaml in the board dir, which is the prime's tracked config,
+//     and the prime's local file.
 //     With no place setting it, the template's value applies.
-//     The prime's value is the hub's, and the hub's default beam.yaml takes no part.
 //   - `beam.triage_cadence`, `beam.triage_types`, `beam.triage_batch_min` and `beam.triage_batch_count` are per-task settings
 //     read through LookupTriage, or LookupWithSource for one key.
 //     The cadence takes immediate, batch or off, and the types a comma-separated text naming at least one label.
@@ -434,14 +435,6 @@
 //     A board entry's worktree files never set either key.
 //     A beam not on this machine stops either lookup with an AccountBeamAbsentError naming the beam and the ways forward.
 //     Each lookup also names the place that set the value: the pin, a file, a board entry, or the template.
-//   - HubDefaultSettings, MoveHubDefaultsToPrime and DropHubDefaults carry a per-task value
-//     the hub's default beam.yaml still holds into the prime's own beam.yaml, where the prime leaves the key unset,
-//     and drop it from the default file.
-//     MarkPublished says which keys the prime's beam.yaml at its upstream branch sets, and only those are dropped,
-//     so a build that still reads the default file keeps the value until the prime's commit reaches its machine.
-//     A value the key does not take, an envsource marker included, stays in the default file where the prime
-//     leaves the key unset.
-//     LoadConfig checks no per-task value the default file holds, so a value left there never fails a load.
 //   - LookupAutonomy answers an AutonomyLevel: off, halts or full.
 //     An earlier binary wrote off as false and halts as true, which are refused with the level written in their place.
 //     A binary before full called that level unattended; ReinterpretAutonomyFull, ReinterpretProfileAutonomyFull,

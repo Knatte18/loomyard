@@ -112,7 +112,8 @@ func TestHubLandDeps_ReadyReads(t *testing.T) {
 	}
 
 	// The parent's origin is the fixture's local path, not on GitHub, so no rule is read.
-	layer := configengine.ConfigFile(prime.AnchorPath(), "beam")
+	// The prime's own beam.yaml is the Bolt checkout's file.
+	layer := configengine.ConfigFile(h.BoardDir(), "beam")
 	if err := os.MkdirAll(filepath.Dir(layer), 0o755); err != nil {
 		t.Fatalf("create %s: %v", filepath.Dir(layer), err)
 	}

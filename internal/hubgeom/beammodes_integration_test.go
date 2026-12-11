@@ -74,7 +74,9 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 
 // TestBeamModes pins what the board's reader answers for the root and a beam the board lists.
 // Each value comes with the worktree whose own files set it: root for the prime, empty for the template.
-// The hub's default beam.yaml takes no part in a per-task setting, so its pull_request is not read.
+// The Bolt checkout's beam.yaml is the prime's own file.
+// Its per-task keys are the root's, and they reach each beam that sets none.
+// The prime's worktree beam.yaml is never read.
 // A window placement of "" takes this machine's desktop placement, set by the machine.
 // beam.max_runs reads through the worktree's own stack, never its parent's.
 // The beam also gets its parent branch from its origin record and its pull request from its landing record.
@@ -95,8 +97,8 @@ func TestBeamModes(t *testing.T) {
 		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
 	}
 	listBeamOnBoard(t, h.BoardDir(), beam)
-	writeBeamFile(t, h.BoardDir(), "autonomy: off\npull_request: \"off\"\nmax_runs: 5\nhub_max_runs: 6\n")
-	writeBeamFile(t, l.AnchorPath(), "autonomy: halts\nwindow_placement: same\n")
+	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\ntriage_cadence: immediate\nwindow_placement: same\nmax_runs: 5\nhub_max_runs: 6\n")
+	writeBeamFile(t, l.AnchorPath(), "autonomy: off\npull_request: \"review\"\ntriage_cadence: off\nwindow_placement: next\nmax_runs: 9\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: next\n")
 	enableFarm := []yamlengine.KV{{Key: gateslot.FarmEnabledKey, Value: "true"}}
@@ -128,17 +130,17 @@ func TestBeamModes(t *testing.T) {
 		Machine: machine,
 		Root: boardengine.BeamMode{
 			Autonomy:        boardengine.SettingValue{Value: "halts", SetBy: boardengine.RootSubject},
-			TriageCadence:   boardengine.SettingValue{Value: "batch"},
+			TriageCadence:   boardengine.SettingValue{Value: "immediate", SetBy: boardengine.RootSubject},
 			TriageTypes:     boardengine.SettingValue{Value: "bug"},
-			PullRequest:     boardengine.SettingValue{Value: "review"},
+			PullRequest:     boardengine.SettingValue{Value: "off", SetBy: boardengine.RootSubject},
 			WindowPlacement: boardengine.SettingValue{Value: "same", SetBy: boardengine.RootSubject},
-			MaxRuns:         boardengine.SettingValue{Value: "5"},
+			MaxRuns:         boardengine.SettingValue{Value: "5", SetBy: boardengine.RootSubject},
 			Account:         boardengine.SettingValue{Value: "auto"},
 			TaskAccount:     boardengine.SettingValue{Value: "auto"},
 		},
 		Beams: map[string]boardengine.BeamMode{beam: {
 			Autonomy:          boardengine.SettingValue{Value: "full", SetBy: beam},
-			TriageCadence:     boardengine.SettingValue{Value: "batch"},
+			TriageCadence:     boardengine.SettingValue{Value: "immediate", SetBy: boardengine.RootSubject},
 			TriageTypes:       boardengine.SettingValue{Value: "bug"},
 			PullRequest:       boardengine.SettingValue{Value: "trail", SetBy: beam},
 			WindowPlacement:   boardengine.SettingValue{Value: "next", SetBy: boardengine.MachineSubject},
@@ -236,8 +238,8 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
 	}
 	listBeamOnBoard(t, h.BoardDir(), beam)
-	writeBeamFile(t, h.BoardDir(), "autonomy: off\npull_request: \"off\"\nmax_runs: 5\n")
-	writeBeamFile(t, l.AnchorPath(), "autonomy: halts\nwindow_placement: same\n")
+	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\nwindow_placement: same\nmax_runs: 5\n")
+	writeBeamFile(t, l.AnchorPath(), "autonomy: off\npull_request: \"review\"\nwindow_placement: next\nmax_runs: 9\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: bogus\npull_request: \"trail\"\nwindow_placement: \"\"\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: bogus\n")
 	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 0\n")
@@ -260,9 +262,9 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			Autonomy:        boardengine.SettingValue{Value: "halts", SetBy: boardengine.RootSubject},
 			TriageCadence:   boardengine.SettingValue{Value: "batch"},
 			TriageTypes:     boardengine.SettingValue{Value: "bug"},
-			PullRequest:     boardengine.SettingValue{Value: "review"},
+			PullRequest:     boardengine.SettingValue{Value: "off", SetBy: boardengine.RootSubject},
 			WindowPlacement: boardengine.SettingValue{Value: "same", SetBy: boardengine.RootSubject},
-			MaxRuns:         boardengine.SettingValue{Value: "5"},
+			MaxRuns:         boardengine.SettingValue{Value: "5", SetBy: boardengine.RootSubject},
 			Account:         boardengine.SettingValue{Value: "auto"},
 			TaskAccount:     boardengine.SettingValue{Value: "auto"},
 		},

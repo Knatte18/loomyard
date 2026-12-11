@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -22,7 +21,9 @@ import (
 )
 
 // TestOrchIntegration_Refusals runs both refusal families as steps over one hub.
-// The prime-or-beam step goes first and leaves the prime's config untouched; the permission-mode step then writes orch.yaml into the prime and relies on no earlier state.
+// The prime-or-beam step goes first and leaves the prime's config untouched.
+// The permission-mode step then writes orch.yaml into the Bolt checkout, the prime's tracked config.
+// It relies on no earlier state.
 // It calls t.Parallel as a whole and no step does, since the steps share the one hub.
 func TestOrchIntegration_Refusals(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -65,12 +66,7 @@ func TestOrchIntegration_Refusals(t *testing.T) {
 	}
 
 	t.Run("permission mode", func(t *testing.T) {
-		if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
-			t.Fatalf("mkdir config dir: %v", err)
-		}
-		if err := os.WriteFile(configengine.ConfigFile(anchor, "orch"), []byte("permission_mode: prompt\n"), 0o644); err != nil {
-			t.Fatalf("write orch.yaml: %v", err)
-		}
+		hubforge.SeedBoltConfig(t, h, map[string]string{"orch": "permission_mode: prompt\n"})
 
 		for _, verb := range []string{"status", "watch"} {
 			t.Run(verb, func(t *testing.T) {

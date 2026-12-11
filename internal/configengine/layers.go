@@ -35,6 +35,8 @@ import (
 // It is a pointer so that Dirs stays comparable.
 // NoBoard, when Board is empty, states why the hub holds no board dir and the way forward, as the caller found them.
 // A refusal over an absent base file then names it in place of the worktree reconcile.
+// Prime marks Anchor as the hub's prime worktree, whose tracked config is the board dir's file:
+// with Board set, the prime has no worktree layer, so none stacks and no write reaches one.
 // The caller sets each field, since none is derived.
 type Dirs struct {
 	Anchor    string
@@ -43,6 +45,7 @@ type Dirs struct {
 	Local     *LocalDocuments
 	OpenLayer *func(path string) (*os.File, error)
 	NoBoard   string
+	Prime     bool
 }
 
 // LocalDocuments is a local layer's documents, keyed by module name; a module it lacks has no local layer.
@@ -179,7 +182,7 @@ func MachineFile(board, module string) string {
 
 // LayerFile returns the file of a layer and whether that layer applies under dirs.
 // The default layer applies when Board is set;
-// the worktree layer when Anchor is set and the module is not hub-wide or Board is empty;
+// the worktree layer when Anchor is set and either Board is empty or the module is per-worktree and Anchor no prime's;
 // the machine layer when [HasMachineLayer] holds and both Anchor and Board are set,
 // so a load that sets only Board, as a hub-file check does, stacks none;
 // the local layer when Anchor is set.
@@ -191,7 +194,7 @@ func LayerFile(dirs Dirs, spec Spec, layer Layer) (string, bool) {
 			return ConfigFile(dirs.Board, spec.Name), true
 		}
 	case LayerWorktree:
-		if dirs.Anchor != "" && (!spec.HubWide || dirs.Board == "") {
+		if dirs.Anchor != "" && (dirs.Board == "" || (!spec.HubWide && !dirs.Prime)) {
 			return ConfigFile(dirs.Anchor, spec.Name), true
 		}
 	case LayerMachine:

@@ -29,7 +29,7 @@ func TestHubSlots(t *testing.T) {
 		name string
 		// entries are the board's entries.
 		entries string
-		// primeLayer, when set, is the prime's own beam.yaml.
+		// primeLayer, when set, is the prime's own beam.yaml, the Bolt checkout's file.
 		primeLayer string
 		// done puts the run in state done, and driverHeld holds its driver lock.
 		done, driverHeld bool
@@ -47,7 +47,7 @@ func TestHubSlots(t *testing.T) {
 			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 		{name: "AnotherDobbysRunCounts", entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
-		{name: "ThePrimesOwnLayerSetsTheCap", primeLayer: "hub_max_runs: 5\n", entries: draft,
+		{name: "TheBoltFileSetsTheCap", primeLayer: "hub_max_runs: 5\n", entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 5, OtherRuns: 1}},
 		{name: "ADoneRunHoldingItsDriverLockCounts", done: true, driverHeld: true, entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
@@ -64,7 +64,7 @@ func TestHubSlots(t *testing.T) {
 				files[shedrun.StatusFile(h.Location, "subject")] = `{"state":"done","current_producer":"Land"}`
 			}
 			if tt.primeLayer != "" {
-				files[configengine.ConfigFile(h.Location.AnchorPath(), "beam")] = tt.primeLayer
+				files[configengine.ConfigFile(h.BoardDir(), "beam")] = tt.primeLayer
 			}
 			for path, content := range files {
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

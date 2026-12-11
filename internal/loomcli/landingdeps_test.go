@@ -585,7 +585,7 @@ func TestCodeBudgetZero_ReadsTheCodePerchFromLoomYaml(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			loc := hubLocation(t, "pair", ".")
-			seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{"code.max_bounces": tt.codeBudget})
+			seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"code.max_bounces": tt.codeBudget})
 			if tt.codeReview != "" {
 				hubConfig := configengine.ConfigFile(fabriclayout.BoardDir(loc.HubPath), "sampler")
 				contents := strings.Replace(samplerengine.ConfigTemplate(), "code_review: false", "code_review: "+tt.codeReview, 1)

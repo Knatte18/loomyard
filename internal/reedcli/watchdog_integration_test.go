@@ -270,7 +270,7 @@ func TestWatchdogDaemon(t *testing.T) {
 	}
 
 	// enterSession is the function the daemon's discovery loop calls for each appeared name.
-	// It loads its config straight off disk, so the flip must be seeded into the fixture's reed.yaml.
+	// It loads its config straight off disk, so the flip must be seeded into the Bolt checkout's reed.yaml.
 	// The seed must be the whole resolved config with every key present;
 	// a partial override fails LoadConfig's strictness check.
 	t.Run("ReEntryReReadsFlippedConfig", func(t *testing.T) {
@@ -296,7 +296,7 @@ func TestWatchdogDaemon(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal flipped config: %v", err)
 		}
-		hubforge.SeedConfig(t, h, map[string]string{"reed": string(seeded)})
+		hubforge.SeedBoltConfig(t, h, map[string]string{"reed": string(seeded)})
 
 		second, err := enterSession(h.Path, tmuxPath, primeEng.SessionName(), watchdogDefaultTiming())
 		if err != nil {

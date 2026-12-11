@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -25,6 +27,23 @@ func writeBeamLayer(t *testing.T, baseDir, document string) {
 	if err := os.WriteFile(path, []byte(document), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 	}
+}
+
+// readBeamValues returns the top-level values of beam.yaml under baseDir, empty when the file is absent or empty.
+func readBeamValues(t *testing.T, baseDir string) map[string]any {
+	t.Helper()
+	values := map[string]any{}
+	data, err := os.ReadFile(configengine.ConfigFile(baseDir, "beam"))
+	if errors.Is(err, os.ErrNotExist) {
+		return values
+	}
+	if err != nil {
+		t.Fatalf("ReadFile(beam.yaml) = %v; want nil", err)
+	}
+	if err := yaml.Unmarshal(data, &values); err != nil {
+		t.Fatalf("yaml.Unmarshal(%q) = %v; want nil", data, err)
+	}
+	return values
 }
 
 // defaultsWith returns the template's resolved defaults with change applied.
@@ -62,7 +81,7 @@ func TestLoadConfig(t *testing.T) {
 		{name: "a local layer's pull_request of merge-in is refused naming the local layer's command", local: "pull_request: merge-in\n", wantErr: []string{`"beam.pull_request"`, "merge-in", "[review off trail]", "lym config beam --layer local --set pull_request="}},
 		{name: "a worktree layer's land_notice of on loads", worktree: "land_notice: \"on\"\n", want: defaultsWith(func(*Config) {})},
 		{name: "a local layer's land_notice of on loads", local: "land_notice: \"on\"\n", want: defaultsWith(func(*Config) {})},
-		{name: "a per-task value the default layer alone holds loads unchecked", board: "autonomy: unattended\nrun_watch: all\n", want: defaultsWith(func(*Config) {})},
+		{name: "a refused per-task value the default layer alone holds is refused like any other layer's", board: "autonomy: unattended\nrun_watch: all\n", wantErr: []string{`"beam.autonomy"`, "unattended", "lym config beam --layer default --set autonomy=<value>` from the hub's prime worktree"}},
 		{name: "a refused value the default layer holds is still refused once the worktree layer holds one", board: "autonomy: unattended\n", worktree: "autonomy: maybe\n", wantErr: []string{"autonomy", "maybe"}},
 		{name: "a retired pull_request of required is refused naming the key and the way forward", worktree: "pull_request: required\n", wantErr: []string{"pull_request", "required", "lym config beam --set pull_request="}},
 		{name: "a pull_request of review loads", worktree: "pull_request: review\n", want: defaultsWith(func(*Config) {})},

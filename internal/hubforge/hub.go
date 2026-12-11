@@ -241,7 +241,8 @@ func (h *Hub) PrimeWorktree() string {
 
 // PrimeRecords returns the path to the weft sibling paired with the prime warp worktree.
 // It is the un-anchored weft worktree root, not the anchor-joined path.
-// To seed config, use h.WeftBase with hubforge.SeedConfig instead.
+// To seed config the prime reads, use hubforge.SeedBoltConfig;
+// to seed the weft's own config, use h.WeftBase with hubforge.SeedConfig.
 // At a non-"." anchor, config written to this path is a file no module loader reads, and no error reports it.
 func (h *Hub) PrimeRecords() string {
 	return fabricengine.RecordsWorktree(h.Location)

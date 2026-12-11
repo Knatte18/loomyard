@@ -199,7 +199,7 @@ func TestSmokeOrch_OneFullCycle(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	// The soft threshold sits above the hard one, so the manual cycle stays the only trigger.
 	orchCfg := smokeOrchConfig("clear", "bypass", 200000000, 100000000, 300)
-	hubforge.SeedConfig(t, h, map[string]string{
+	hubforge.SeedBoltConfig(t, h, map[string]string{
 		"orch":    orchCfg,
 		"reed":    reedengine.ConfigTemplate(),
 		"shuttle": shuttleengine.ConfigTemplate(),

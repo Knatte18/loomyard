@@ -67,6 +67,7 @@ func checkNamedLetters(letters []string, named []namedLetter) error {
 
 // namedAccountLetters returns every letter, written as a letter, that the hub whose board directory is boardDir names.
 // It reads each board entry's account field, then the prime's and each beam's own beam.yaml on this machine.
+// The prime's own beam.yaml is the Bolt checkout's, its tracked config.
 func namedAccountLetters(boardDir string) ([]namedLetter, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {
@@ -91,20 +92,20 @@ func namedAccountLetters(boardDir string) ([]namedLetter, error) {
 		beams = append(beams, slug)
 	}
 	slices.Sort(beams)
-	places := []string{prime.AnchorPath()}
+	places := []configengine.Dirs{OwnSettingDirs(prime)}
 	for _, slug := range beams {
 		anchor, present, err := worktreeAnchor(prime, slug)
 		if err != nil {
 			return nil, err
 		}
 		if present {
-			places = append(places, anchor)
+			places = append(places, configengine.Dirs{Anchor: anchor})
 		}
 	}
-	for _, anchor := range places {
-		value, path, set, err := configengine.TopLevelValue(configengine.Dirs{Anchor: anchor}, dobbyengine.ConfigSpec(), dobbyengine.AccountKey)
+	for _, place := range places {
+		value, path, set, err := configengine.TopLevelValue(place, dobbyengine.ConfigSpec(), dobbyengine.AccountKey)
 		if err != nil {
-			return nil, fmt.Errorf("hubgeom: read %s's own %s: %w", anchor, dobbyengine.AccountKey, err)
+			return nil, fmt.Errorf("hubgeom: read %s's own %s: %w", place.Anchor, dobbyengine.AccountKey, err)
 		}
 		text, isText := value.(string)
 		if !set || !isText {

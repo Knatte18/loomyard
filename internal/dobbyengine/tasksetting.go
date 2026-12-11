@@ -3,8 +3,9 @@
 // The first place that sets it decides.
 // A board entry's place reads its worktree's own files, then the entry's own values.
 // Its worktree's own files never decide the account keys or beam.window_placement.
-// A beam's and the prime's place read only their worktree's own files.
-// Failing all of those, it is the template's: the prime's value is the hub's, and the hub's default layer takes no part.
+// A beam's place reads only its worktree's own files.
+// The prime's place reads the board dir's file, which is the prime's tracked config, and the prime's local file.
+// Failing all of those, it is the template's.
 // A task's account and an orch's account each have their own walk over the same chain.
 
 package dobbyengine
@@ -39,6 +40,9 @@ type TaskSettingPlace struct {
 	Name string
 	// Anchor is the anchor directory of the place's worktree on this machine, "" when it has none here.
 	Anchor string
+	// Board is the hub's board dir on the prime's place, whose tracked file is the board dir's, "" on every other place.
+	// A place with a Board reads that file in place of a worktree file.
+	Board string
 	// Entry marks the place of a task, note or plain project.
 	// Its worktree's own files never set the account keys or beam.window_placement.
 	// RunSettings and Account are its board entry's values.
@@ -185,22 +189,25 @@ func LookupOrchAccount(chain TaskSettingChain) (value, place string, err error) 
 	return value, place, err
 }
 
-// OwnTaskAccount returns the beam.task_account the own files of the prime's or a beam's worktree at anchor set, checked.
-// set is false when neither its worktree file nor its local file sets a non-empty value.
+// OwnTaskAccount returns the beam.task_account the own files of the prime or a beam set, checked.
+// dirs names those files: a beam's tells its anchor alone,
+// and the prime's tells its anchor, the board dir and Prime, since the board dir's file is the prime's tracked config.
+// set is false when neither its tracked file nor its local file sets a non-empty value.
 // The lookup reads an empty value as unset.
 // A value the key does not take is refused, naming the file that set it.
-func OwnTaskAccount(anchor string) (value string, set bool, err error) {
-	value, _, set, err = fileTaskSetting(anchor, TaskAccountKey)
+func OwnTaskAccount(dirs configengine.Dirs) (value string, set bool, err error) {
+	value, _, set, err = fileTaskSetting(dirs, TaskAccountKey)
 	return value, set && value != "", err
 }
 
-// OwnAccountFile returns the own file of the prime's or a beam's worktree at anchor that decides key.
+// OwnAccountFile returns the own file of the prime or a beam that decides key.
+// dirs names its own files as for OwnTaskAccount.
 // The key is AccountKey or TaskAccountKey.
-// The file is the local one when that holds the key, whatever the value, else the worktree file.
+// The file is the local one when that holds the key, whatever the value, else the tracked file.
 // It is "" when neither holds the key.
 // A value the key does not take still names its file, and an error is a file that does not read.
-func OwnAccountFile(anchor, key string) (string, error) {
-	_, path, _, err := fileTaskSetting(anchor, key)
+func OwnAccountFile(dirs configengine.Dirs, key string) (string, error) {
+	_, path, _, err := fileTaskSetting(dirs, key)
 	if path != "" {
 		return path, nil
 	}
@@ -238,7 +245,7 @@ func lookupAccountWithPlace(chain TaskSettingChain, forTasks bool) (value string
 			continue
 		}
 		for _, key := range keys {
-			value, path, set, err := fileTaskSetting(at.Anchor, key)
+			value, path, set, err := fileTaskSetting(at.ownDirs(), key)
 			if err != nil || (set && value != "") {
 				return value, index, path, err
 			}
@@ -277,7 +284,8 @@ const templatePlace = "beam.yaml's template"
 // It also returns the index into the chain's Places of the place that set the value, or TemplateSource.
 // The places are read in chain order, and the first that sets the key decides.
 // A place reads its worktree's own files, its worktree file and its local file, where it has a worktree here;
-// a board entry's place reads its entry's values after them, and only those for beam.window_placement.
+// the prime's place reads the board dir's file in place of its worktree file.
+// A board entry's place reads its entry's values after them, and only those for beam.window_placement.
 // With none set, the template decides.
 // beam.account answers the account LookupAccount gives, and beam.task_account the one LookupTaskAccount gives.
 // An envsource marker in a file's winning value is expanded the way a load of beam.yaml expands it.
@@ -302,7 +310,7 @@ func lookupWithPlace(chain TaskSettingChain, key string) (value string, source i
 			continue
 		}
 		if at.Anchor != "" && readsOwnFiles(at, key) {
-			value, path, set, err := fileTaskSetting(at.Anchor, key)
+			value, path, set, err := fileTaskSetting(at.ownDirs(), key)
 			if err != nil || set {
 				return value, index, path, err
 			}
@@ -332,10 +340,18 @@ func readsOwnFiles(at TaskSettingPlace, key string) bool {
 	return !at.Entry || key != WindowPlacementKey
 }
 
-// fileTaskSetting returns the checked value the own files of the worktree at anchor set for key, and the file's path.
-// set is false when neither its worktree file nor its local file sets the key.
-func fileTaskSetting(anchor, key string) (value, path string, set bool, err error) {
-	raw, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: anchor}, key)
+// ownDirs names the own files of the place.
+// On the prime's place they are the board dir's file and the local file.
+// On every other place they are the worktree file and the local file.
+func (at TaskSettingPlace) ownDirs() configengine.Dirs {
+	return configengine.Dirs{Anchor: at.Anchor, Board: at.Board, Prime: at.Board != ""}
+}
+
+// fileTaskSetting returns the checked value the own files dirs names set for key, and the file's path.
+// set is false when neither its tracked file nor its local file sets the key.
+func fileTaskSetting(dirs configengine.Dirs, key string) (value, path string, set bool, err error) {
+	anchor := dirs.Anchor
+	raw, path, set, err := ownTaskSetting(dirs, key)
 	if err != nil {
 		return "", "", false, fmt.Errorf("look up %s: %w", keyName(key), err)
 	}

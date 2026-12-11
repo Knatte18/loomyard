@@ -87,7 +87,7 @@ func newLiveFixture(t *testing.T, orchCfg string, extraCfg map[string]string) *l
 	for module, body := range extraCfg {
 		cfgs[module] = body
 	}
-	hubforge.SeedConfig(t, h, cfgs)
+	hubforge.SeedBoltConfig(t, h, cfgs)
 	prime := h.Location.AnchorPath()
 
 	reedCfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: prime}, "reed")

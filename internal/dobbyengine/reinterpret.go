@@ -100,7 +100,7 @@ const PullRequestMergeInReinterpretationID = "beam-pull-request-merge-in"
 // ReinterpretPullRequestMergeIn reports each worktree's own beam.yaml file that still sets beam.pull_request to merge-in.
 // No value stands in for merge-in, so nothing is rewritten:
 // each such file is flagged with the values the key takes and the command that sets one.
-// A merge-in in the hub file is reported by the hub reconcile's check of the per-task values that file holds.
+// A merge-in in the hub file is refused by the beam load's check of the per-task values, which covers that file.
 // A worktree whose files cannot be read is flagged too and never fails the reinterpretation.
 // The hub file's bytes come back unchanged.
 func ReinterpretPullRequestMergeIn(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {

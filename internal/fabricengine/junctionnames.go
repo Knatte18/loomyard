@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -54,6 +55,7 @@ func BoltLockPath(boltDir, name string) (string, error) {
 // and a loader then degrades or refuses under its own base-layer rule.
 // A hub of the old layout, which holds no Bolt checkout, is told as the reason for the absent board dir,
 // so a refusal names the clone that replaces it.
+// Beside a Bolt checkout, the hub's prime is marked as such, since its tracked config is the Bolt checkout's.
 func ConfigDirs(l *lymcwd.Location) configengine.Dirs {
 	dirs := configengine.Dirs{
 		Anchor:  l.AnchorPath(),
@@ -62,8 +64,18 @@ func ConfigDirs(l *lymcwd.Location) configengine.Dirs {
 	}
 	if dirs.Board == "" {
 		dirs.NoBoard = oldLayoutWayForward(l)
+	} else {
+		dirs.Prime = isMainWorktree(l.WorktreePath())
 	}
 	return dirs
+}
+
+// isMainWorktree reports whether the worktree at root is its repository's main worktree, which in a hub is the prime.
+// It reads the `.git` entry and spawns nothing.
+// A root whose `.git` entry does not read is no main worktree.
+func isMainWorktree(root string) bool {
+	geometry, err := dotgit.Read(root)
+	return err == nil && geometry.GitDir == geometry.CommonDir
 }
 
 // existingDirOrLog returns path when it exists as a directory and the empty string otherwise.

@@ -22,22 +22,23 @@ import (
 
 // chainPlace is what the test compares of one place of a chain.
 type chainPlace struct {
-	Name, Anchor, Account string
-	Entry, Absent         bool
-	MergeTask             bool
+	Name, Anchor, Board, Account string
+	Entry, Absent                bool
+	MergeTask                    bool
 }
 
 // placesOf returns the compared form of chain's places.
 func placesOf(chain dobbyengine.TaskSettingChain) []chainPlace {
 	var places []chainPlace
 	for _, place := range chain.Places {
-		places = append(places, chainPlace{Name: place.Name, Anchor: place.Anchor, Account: place.Account, Entry: place.Entry, Absent: place.Absent, MergeTask: place.MergeTask})
+		places = append(places, chainPlace{Name: place.Name, Anchor: place.Anchor, Board: place.Board, Account: place.Account, Entry: place.Entry, Absent: place.Absent, MergeTask: place.MergeTask})
 	}
 	return places
 }
 
 // TestTaskSettingChain pins the places a per-task beam setting is looked up through, nearest first:
 // up the board's project links to the root, then the prime.
+// The prime reads the Bolt checkout's file in place of its worktree's.
 // It also pins the walk through the worktree parents for a slug the board lacks,
 // and that a beam not on this machine is passed over for beam.autonomy and stops beam.account naming the beam.
 func TestTaskSettingChain(t *testing.T) {
@@ -94,7 +95,7 @@ func TestTaskSettingChain(t *testing.T) {
 		t.Fatalf("write board.json: %v", err)
 	}
 
-	prime := chainPlace{Anchor: l.AnchorPath()}
+	prime := chainPlace{Anchor: l.AnchorPath(), Board: h.BoardDir()}
 	beamPlace := chainPlace{Name: beam, Anchor: fabricengine.WorktreePath(l, beam)}
 	plainPlace := chainPlace{Name: plain, Account: "2", Entry: true}
 	tests := []struct {

@@ -25,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/loggerconfig"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -67,6 +66,11 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 		beamSlug = "beam-b"
 	)
 	hubforge.AddPairWith(t, h, beamSlug, fabricengine.AddOptions{Beam: true})
+
+	// logs: a one-day trace bound in the Bolt checkout, the tracked config layer the prime loads.
+	// It is seeded and pushed before the board steps, so its commit takes no board write along and Bolt starts level with origin.
+	hubforge.SeedBoltConfig(t, h, map[string]string{"logger": "trace_retention_count: 100\ntrace_retention_days: 1\n"})
+	gitkit.Git(t, h.BoardDir(), "push", "origin", "main")
 
 	// batten: a done run directory, committed and pushed on the records side.
 	status, err := json.Marshal(shedengine.Status{CurrentProducer: "Worktree-Teardown", State: shedengine.StateDone, History: []shedengine.HistoryEntry{}})
@@ -132,9 +136,8 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 		t.Fatalf("Chtimes: %v", err)
 	}
 
-	// logs: a trace group older than a one-day bound and younger than the default.
+	// logs: a trace group older than the seeded one-day bound and younger than the default.
 	anchor := h.Location.AnchorPath()
-	writeAged(t, loggerconfig.ConfigPath(anchor), "trace_retention_count: 100\ntrace_retention_days: 1\n", 0)
 	traceFile := filepath.Join(logger.LogsDirAt(anchor), "trace-20260101T000000Z-0123456789abcdef-2147483.log")
 	writeAged(t, traceFile, "trace", 3*24*time.Hour)
 	// logs: a gate run log past its age bound, beside a younger one.

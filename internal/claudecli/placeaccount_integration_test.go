@@ -89,12 +89,12 @@ func TestSetPlaceAccount_MovesTheOrchAndKeepsTheTasksAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve the beam: %v", err)
 	}
-	// The new pair starts from the prime's files, so the beam's own account is set and the task account it inherited removed.
-	for _, args := range [][]string{{"beam", "--set", "account=B"}, {"beam", "--unset", "task_account"}} {
-		var out bytes.Buffer
-		if code := clihelp.ExecuteIn(configcli.Command(), beam.WorktreePath(), &out, args); code != 0 {
-			t.Fatalf("lym config %v in the beam: %s", args, out.String())
-		}
+	// The prime's accounts sit in the Bolt checkout, which a new pair does not fork,
+	// so the beam's files hold no task account and its own account is set alone.
+	args := []string{"beam", "--set", "account=B"}
+	var out bytes.Buffer
+	if code := clihelp.ExecuteIn(configcli.Command(), beam.WorktreePath(), &out, args); code != 0 {
+		t.Fatalf("lym config %v in the beam: %s", args, out.String())
 	}
 	beamKeeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(beam), hubgeom.EngineWorktree(beam))
 	if !ok {

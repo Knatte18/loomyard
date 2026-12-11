@@ -9,7 +9,8 @@
 //
 // The build stamp, `.lym/config/build-stamp.json` in the Bolt checkout, holds a key for the running binary.
 // A stamp naming the running key makes Ensure return without a lock or git;
-// an absent or unreadable stamp counts as stale, as does a per-worktree module whose repo default is absent.
+// an absent or unreadable stamp counts as stale.
+// So does a per-worktree module whose repo default is absent or whose file the prime's anchor holds.
 // A lock still held after Options' wait returns *LockTimeoutError and touches nothing.
 //
 // # The walk
@@ -38,8 +39,9 @@
 // An incomplete pair, a worktree whose directory is gone and a mid-merge worktree are skipped.
 // A mid-merge skip leaves the stamp absent, so the next verb that loads a reconciled config retries.
 // So do a skipped hub-wide write and a failed carry of the board entries' run_settings.
-// So does a move of the hub's beam settings held back by uncommitted changes to the prime's beam.yaml,
-// and a moved setting the board's beam.yaml keeps until the prime's upstream branch holds it.
+// So does a fold whose removal commit in the prime failed.
+// So does a prime config file whose fold was held back.
+// Uncommitted changes, a parse failure or an account number that waits for its letter holds one back.
 // The hub-wide write is skipped, leaving the stamp absent, when the board cannot be brought up to date.
 // A board with no upstream is never skipped.
 // A hub-wide commit that landed locally writes the stamp whether or not its push has landed.
@@ -92,22 +94,22 @@
 // A step of the same kind, behind its own marker, renames beam.autonomy's false and true to off and halts in those files.
 // It matches a YAML boolean as it matches text, and flags a file it cannot rewrite with the command that sets the level.
 //
-// # The hub's beam settings
+// # The prime's config
 //
-// A per-task beam setting takes no value from the board's beam.yaml: the prime's own beam.yaml holds the hub's value.
-// Inside the hub-wide write, the walk moves each such setting the board's file still holds into the prime's own file.
-// It moves a setting only where the prime leaves the key unset, and commits that file in the prime first.
-// It drops a setting from the board's file, which the hub-wide commit carries.
-// It does so only once the prime's beam.yaml at the upstream tip of its records branch sets the key.
-// Until then a build that still reads the board's file keeps the value, and the walk leaves the stamp stale.
-// A prime with no upstream lets the setting leave once its own file sets the key.
-// Only the walk that moves a setting reports it, so a setting that waits is not mailed again on each walk.
-// Where the prime leaves a key unset, a value the key does not take stays in the board's file.
-// An envsource marker is such a value.
-// The step runs on every walk, and finds nothing once the board's file holds no such setting.
-// A prime mid-merge leaves both files as they are.
-// So does a prime beam.yaml with uncommitted changes, which the move commit would otherwise take in.
-// What it moved, dropped or kept joins the walk's `[reconcile notice]` to the hub's orch.
+// The board's file of a module is the prime's tracked config, so the prime keeps no config file of its own.
+// Inside the hub-wide write and ahead of the reconcile, the walk folds each config file the prime's anchor still holds.
+// It lays the file into the board's file of that module and removes it.
+// The prime's file is laid over the board's, so a key both set takes the prime's value, the one the prime ran on.
+// The hub-wide commit carries the board's files.
+// Once it lands, the prime commits the removal under PrimeFoldCommitSubjectPrefix.
+// A failed board write puts the prime's files back, and a failed removal commit leaves the stamp stale,
+// so the next walk commits the removal left on disk.
+// A prime mid-merge leaves its files as they are.
+// So does a prime file with uncommitted changes, which the removal commit would otherwise take in.
+// So do a prime file that does not parse and a beam.yaml whose account number waits for its letter;
+// the walk then leaves the stamp stale.
+// The step runs on every walk, and finds nothing once the prime holds no config file.
+// Each file it folded joins the walk's `[reconcile notice]` to the hub's orch.
 //
 // # Events
 //

@@ -26,7 +26,7 @@ func TestWalkOutcome_AnySkippedStepLeavesTheStampStale(t *testing.T) {
 	}{
 		{"NothingSkipped", walkOutcome{}, false, true, true},
 		{"HubWideSkipped", walkOutcome{hubWideSkipped: true}, true, false, false},
-		{"BeamDeferred", walkOutcome{beamDeferred: true}, true, true, false},
+		{"FoldDeferred", walkOutcome{foldDeferred: true}, true, true, false},
 		{"CarrySkipped", walkOutcome{carrySkipped: true}, true, true, false},
 		{"WorktreeSkipped", walkOutcome{worktreeSkipped: true}, true, true, false},
 	}
@@ -96,67 +96,38 @@ func TestMissingAccountLetters_ListsTheRenamedLettersTheListLacks(t *testing.T) 
 	}
 }
 
-func TestPrimeTakesBeamMove_HoldsTheMoveBackFromABusyPrime(t *testing.T) {
+func TestPlanPrimeFold_FoldsCleanFilesAndHoldsAnOperatorsEdit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	clean := primeConfigFile{module: "beam", rel: "_lym/config/beam.yaml", present: true}
+	edited := primeConfigFile{module: "loom", rel: "_lym/config/loom.yaml", present: true, uncommitted: true}
+	removedUncommitted := primeConfigFile{module: "orch", rel: "_lym/config/orch.yaml", uncommitted: true}
+	absent := primeConfigFile{module: "arras", rel: "_lym/config/arras.yaml"}
 	tests := []struct {
-		name         string
-		midMerge     bool
-		uncommitted  bool
-		wantTakes    bool
-		wantDeferred bool
+		name           string
+		midMerge       bool
+		files          []primeConfigFile
+		wantFold       []string
+		wantCommitOnly []string
+		wantHeld       []string
 	}{
-		{"AClearPrime", false, false, true, false},
-		{"MidMerge", true, false, false, false},
-		{"UncommittedBeamFile", false, true, false, true},
-		{"MidMergeWithAnUncommittedBeamFile", true, true, false, false},
+		{"ACleanFileFolds", false, []primeConfigFile{clean, absent}, []string{"beam"}, nil, nil},
+		{"AnEditedFileIsHeldBesideACleanOne", false, []primeConfigFile{clean, edited}, []string{"beam"}, nil, []string{edited.rel}},
+		{"ARemovalLeftUncommittedIsCommitted", false, []primeConfigFile{removedUncommitted, absent}, nil, []string{removedUncommitted.rel}, nil},
+		{"AMidMergePrimeFoldsNothing", true, []primeConfigFile{clean, edited, removedUncommitted}, nil, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			takes, deferred := primeTakesBeamMove(tt.midMerge, tt.uncommitted)
-			if takes != tt.wantTakes || deferred != tt.wantDeferred {
-				t.Errorf("primeTakesBeamMove(%v, %v) = (%v, %v); want (%v, %v)", tt.midMerge, tt.uncommitted, takes, deferred, tt.wantTakes, tt.wantDeferred)
+			plan := planPrimeFold(tt.midMerge, tt.files)
+			var folded []string
+			for _, file := range plan.fold {
+				folded = append(folded, file.module)
 			}
-		})
-	}
-}
-
-func TestPlanBeamMove_DropsPublishedSettingsAndReportsEachOnce(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	moving := dobbyengine.HubDefaultSetting{Key: "autonomy", Value: "halts"}
-	movingPublished := dobbyengine.HubDefaultSetting{Key: "autonomy", Value: "halts", Published: true}
-	primeSetsWaiting := dobbyengine.HubDefaultSetting{Key: "pull_request", Value: "trail", PrimeSets: true}
-	primeSetsPublished := dobbyengine.HubDefaultSetting{Key: "pull_request", Value: "trail", PrimeSets: true, Published: true}
-	refused := dobbyengine.HubDefaultSetting{Key: "account", Value: "maybe", Refused: true}
-	noValue := dobbyengine.HubDefaultSetting{Key: "task_account"}
-	tests := []struct {
-		name         string
-		settings     []dobbyengine.HubDefaultSetting
-		wantDrops    bool
-		wantWaiting  []string
-		wantReported []string
-	}{
-		{"AMoveWaitsForTheUpstreamAndHoldsARefusedLineBack", []dobbyengine.HubDefaultSetting{moving, refused}, false, []string{"autonomy"}, []string{"autonomy"}},
-		{"PublishedSettingsLeaveAndARefusedOneIsReported", []dobbyengine.HubDefaultSetting{movingPublished, primeSetsPublished, refused}, true, nil, []string{"autonomy", "pull_request", "account"}},
-		{"APrimeValueThatWaitsIsNotReported", []dobbyengine.HubDefaultSetting{primeSetsWaiting}, false, []string{"pull_request"}, nil},
-		{"AKeyWithNoValueLeaves", []dobbyengine.HubDefaultSetting{noValue}, true, nil, []string{"task_account"}},
-		{"RefusedAloneStays", []dobbyengine.HubDefaultSetting{refused}, false, nil, []string{"account"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			plan := planBeamMove(tt.settings)
-			var reported []string
-			for _, setting := range plan.reported {
-				reported = append(reported, setting.Key)
-			}
-			if plan.dropsFromBoard != tt.wantDrops || !slices.Equal(plan.waiting, tt.wantWaiting) || !slices.Equal(reported, tt.wantReported) {
-				t.Errorf("planBeamMove() = {drops %v, waiting %v, reported %v}; want {drops %v, waiting %v, reported %v}",
-					plan.dropsFromBoard, plan.waiting, reported, tt.wantDrops, tt.wantWaiting, tt.wantReported)
+			if !slices.Equal(folded, tt.wantFold) || !slices.Equal(plan.commitOnly, tt.wantCommitOnly) || !slices.Equal(plan.held, tt.wantHeld) {
+				t.Errorf("planPrimeFold() = {fold %v, commitOnly %v, held %v}; want {fold %v, commitOnly %v, held %v}",
+					folded, plan.commitOnly, plan.held, tt.wantFold, tt.wantCommitOnly, tt.wantHeld)
 			}
 		})
 	}

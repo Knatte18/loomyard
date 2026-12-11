@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -131,7 +132,21 @@ func primeOnlyChain(prime *lymcwd.Location) dobbyengine.TaskSettingChain {
 	return dobbyengine.TaskSettingChain{Places: []dobbyengine.TaskSettingPlace{primePlace(prime)}}
 }
 
-// primePlace is the prime's place, read from the prime's worktree files.
+// primePlace is the prime's place.
+// It is read from the Bolt checkout's file, which is the prime's tracked config, and from the prime's local file.
+// With no Bolt checkout it reads the prime's worktree file in place of the Bolt file.
 func primePlace(prime *lymcwd.Location) dobbyengine.TaskSettingPlace {
-	return dobbyengine.TaskSettingPlace{Anchor: prime.AnchorPath()}
+	return dobbyengine.TaskSettingPlace{Anchor: prime.AnchorPath(), Board: fabricengine.ConfigDirs(prime).Board}
+}
+
+// OwnSettingDirs returns the dirs that name the own setting files of the prime or beam at worktree.
+// The prime's are the Bolt checkout's file, which is its tracked config, and its local file;
+// a beam's are its worktree file and its local file.
+// A read through them never stacks a file of a place above.
+func OwnSettingDirs(worktree *lymcwd.Location) configengine.Dirs {
+	dirs := fabricengine.ConfigDirs(worktree)
+	if !dirs.Prime {
+		return configengine.Dirs{Anchor: dirs.Anchor}
+	}
+	return configengine.Dirs{Anchor: dirs.Anchor, Board: dirs.Board, Prime: true}
 }

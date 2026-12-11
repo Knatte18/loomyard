@@ -28,7 +28,8 @@ var orchAccountKeyName = configengine.KeyName(beamsetting.Module, beamsetting.Ac
 // It also refuses a worktree whose local override file holds a key it would write.
 // When the worktree's own files set no beam.task_account, the tasks keep the account they resolve to before the change.
 // It does that by writing the account there.
-// It writes both keys in the worktree's beam.yaml through the config verb, which commits and syncs them.
+// It writes both keys through the config verb, which commits and syncs them:
+// in a beam's own beam.yaml, and in the prime in the Bolt checkout's beam.yaml, the prime's tracked config.
 // It then starts the orch's relaunch detached and returns once it started; the relaunch waits for this process to exit.
 // It returns the task account it wrote, empty when it wrote none.
 func setPlaceAccount(location *lymcwd.Location, keeper shuttleengine.AccountKeeper, kind shuttleengine.WorktreeKind, value string) (string, error) {
@@ -70,7 +71,7 @@ func setPlaceAccount(location *lymcwd.Location, keeper shuttleengine.AccountKeep
 func refuseLocalAccount(location *lymcwd.Location, key string) error {
 	anchor := location.AnchorPath()
 	name := configengine.KeyName(beamsetting.Module, key)
-	file, err := dobbyengine.OwnAccountFile(anchor, key)
+	file, err := dobbyengine.OwnAccountFile(hubgeom.OwnSettingDirs(location), key)
 	if err != nil {
 		return fmt.Errorf("read where %s is set in %s: %w", name, location.WorktreeName, err)
 	}
@@ -84,7 +85,7 @@ func refuseLocalAccount(location *lymcwd.Location, key string) error {
 // tasksAccountToKeep returns the account the tasks directly below the prime or beam at location resolve to now.
 // It returns empty when the worktree's own files set beam.task_account, which keeps the tasks' account already.
 func tasksAccountToKeep(location *lymcwd.Location, kind shuttleengine.WorktreeKind) (string, error) {
-	if _, set, err := dobbyengine.OwnTaskAccount(location.AnchorPath()); err != nil || set {
+	if _, set, err := dobbyengine.OwnTaskAccount(hubgeom.OwnSettingDirs(location)); err != nil || set {
 		return "", err
 	}
 	prime, err := hubgeom.PrimeWithoutGit(location)

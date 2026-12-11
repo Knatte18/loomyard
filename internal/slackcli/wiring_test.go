@@ -70,7 +70,8 @@ func TestWireProduction_OrchAutonomousReadsFullAsOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%q) = %v", hub.PrimeWorktree(), err)
 	}
-	path := configengine.ConfigFile(prime.AnchorPath(), "beam")
+	// The prime's own beam.yaml is the Bolt checkout's file.
+	path := configengine.ConfigFile(hub.BoardDir(), "beam")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("MkdirAll = %v", err)
 	}

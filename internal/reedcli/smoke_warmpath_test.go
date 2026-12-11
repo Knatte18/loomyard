@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -27,10 +26,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// writeReedConfigWithOverride writes the reed config for worktree from the full config template.
-// Exactly one key's value is replaced, and the file lands at the path the config engine resolves for the reed module.
+// writeReedConfigWithOverride writes the reed config of h's prime from the full config template.
+// Exactly one key's value is replaced, and the file lands in h's Bolt checkout, the tracked config layer the prime loads.
 // A single-key fragment would fail LoadOrTemplate's key-completeness check, so the whole template is written.
-func writeReedConfigWithOverride(t *testing.T, worktree, key, value string) {
+func writeReedConfigWithOverride(t *testing.T, h *hubforge.Hub, key, value string) {
 	t.Helper()
 	lines := strings.Split(reedengine.ConfigTemplate(), "\n")
 	replaced := false
@@ -47,14 +46,7 @@ func writeReedConfigWithOverride(t *testing.T, worktree, key, value string) {
 		t.Fatalf("reed config template has no %q key to override", key)
 	}
 
-	configDir := configengine.ConfigDir(worktree)
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", configDir, err)
-	}
-	configFile := configengine.ConfigFile(worktree, "reed")
-	if err := os.WriteFile(configFile, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
-		t.Fatalf("write %s: %v", configFile, err)
-	}
+	hubforge.SeedBoltConfig(t, h, map[string]string{"reed": strings.Join(lines, "\n")})
 }
 
 // TestSmokeAttach runs the warm-path and terminal-handover claims of `attach` against one hub.
@@ -211,7 +203,7 @@ func TestSmokeAttach(t *testing.T) {
 	// Together the two pin that EnsureSession's early return is what skips validation, not a weakened check.
 	// It ends by bringing the session down.
 	t.Run("WarmAttachSurvivesAConfigErrorButColdStillRefuses", func(t *testing.T) {
-		writeReedConfigWithOverride(t, worktree, "mouse", "sideways")
+		writeReedConfigWithOverride(t, h, "mouse", "sideways")
 
 		warmOutput := runReedCLINoFatal(t, lymExe, worktree, 30*time.Second, "reed", "attach")
 		if strings.Contains(warmOutput, "invalid mouse value") {

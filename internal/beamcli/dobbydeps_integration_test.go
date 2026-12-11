@@ -34,7 +34,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -812,15 +811,16 @@ func TestHubDobbyDeps_LandingSeamsOverOneRig(t *testing.T) {
 	t.Run("FileTaskReleasesTheTaskAndCodeReviewCapsReadTheHubConfig", func(t *testing.T) {
 		deps := hubLandDeps(h.Location)
 		// Distinct values for the code perch, so a read of another perch or of another config source fails the caps assertion.
-		loomPath := filepath.Join(h.Location.AnchorPath(), lymdirs.LymDirName, "config", "loom.yaml")
+		// The Bolt checkout's file is the prime's own config.
+		loomPath := configengine.ConfigFile(h.BoardDir(), "loom")
 		if err := os.MkdirAll(filepath.Dir(loomPath), 0o755); err != nil {
-			t.Fatalf("create the anchor config directory: %v", err)
+			t.Fatalf("create the Bolt config directory: %v", err)
 		}
 		if err := os.WriteFile(loomPath, []byte("code: {max_bounces: 7, hard_max_bounces: 9}\n"), 0o644); err != nil {
-			t.Fatalf("write the anchor loom.yaml: %v", err)
+			t.Fatalf("write the Bolt loom.yaml: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(filepath.Dir(loomPath), "motif.yaml"), []byte(loomengine.MotifConfigTemplate()), 0o644); err != nil {
-			t.Fatalf("write the anchor motif.yaml: %v", err)
+		if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "motif"), []byte(loomengine.MotifConfigTemplate()), 0o644); err != nil {
+			t.Fatalf("write the Bolt motif.yaml: %v", err)
 		}
 
 		err := deps.FileTask(map[string]any{"slug": "b-merge-in", "title": "Merge main into the beam b", "kind": boardengine.KindTask, "project": "b", "recipe": "darn", "labels": []string{"bug"}})

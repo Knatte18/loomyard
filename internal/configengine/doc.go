@@ -45,6 +45,8 @@
 //
 // A hub-wide module stacks the template and the hub file `<Board>/_lym/config/<module>.yaml`.
 // It stacks the machine file and the local file above them.
+// So does every module in the hub's prime, which `Dirs.Prime` marks:
+// the board dir's file is the prime's tracked config, and the prime has no worktree layer.
 // The machine layer applies only to a module with a [CategoryMachine] key.
 // It applies only when `Dirs` carries both `Anchor` and `Board`.
 // A higher layer's list, scalar or open map replaces the lower one whole.

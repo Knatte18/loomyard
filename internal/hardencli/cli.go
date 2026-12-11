@@ -142,7 +142,7 @@ remote, and records it in the root's hub list. By default the hub is a
 two-repository hub cloned from two local bare repositories; with --single-repo
 it is a one-repository hub cloned from one local bare repository, which then
 holds the code on its branches and the records and board under refs/lym/. Its
-prime records commit a loom.yaml with Tier 2 self-reporting off. The worktree's
+Bolt checkout commits a loom.yaml with Tier 2 self-reporting off. The worktree's
 .dev-bin lym is rebuilt only when it is not built from the worktree's HEAD or is
 modified. It prints the hub's path, the absolute path of the .dev-bin lym and
 whether the hub is a one-repository hub.`,
@@ -233,7 +233,7 @@ prints what it ended.`,
 
 // sandboxDeps builds the seams NewSandbox needs for the worktree of target.
 // The hub is cloned over two local bares, or over one with singleRepo.
-// Its prime records commit the sandbox config override.
+// Its Bolt checkout commits the sandbox config override.
 func sandboxDeps(target sandboxTarget, deps cliDeps, singleRepo bool) hardenshed.SandboxDeps {
 	worktreeRoot := target.location.WorktreePath()
 	lymName := devBinLymName
@@ -282,17 +282,31 @@ func sandboxDeps(target sandboxTarget, deps cliDeps, singleRepo bool) hardenshed
 	return sandbox
 }
 
-// commitSandboxConfig writes the sandbox's loom.yaml override into the prime at primeCwd and commits it on its records.
+// commitSandboxConfig commits the sandbox's loom.yaml override into the Bolt checkout of the prime at primeCwd.
+// That checkout holds the prime's tracked config.
 // The override sets loom.friction.model empty, which turns Tier 2 self-reporting off in the sandbox hub.
 func commitSandboxConfig(primeCwd string) error {
 	prime, err := lymcwd.Resolve(primeCwd)
 	if err != nil {
 		return fmt.Errorf("resolve the sandbox hub's prime: %w", err)
 	}
+	boardDir := fabricengine.ConfigDirs(prime).Board
 	pairs := []yamlengine.KV{{Key: "friction.model", Value: ""}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), loomengine.ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
-		return fmt.Errorf("write the sandbox hub's loom.yaml: %w", err)
+	write := fabricengine.BoltWrite{
+		Message: "sandbox: turn Tier 2 self-reporting off",
+		Write: func() ([]string, error) {
+			if _, err := configengine.Set(configengine.Dirs{Board: boardDir}, loomengine.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+				return nil, fmt.Errorf("write the sandbox hub's loom.yaml: %w", err)
+			}
+			return []string{configengine.ConfigFileRel("loom")}, nil
+		},
 	}
-	_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), prime, []string{configengine.ConfigFileRel("loom")}, "sandbox: turn Tier 2 self-reporting off", fabricengine.EnvSyncOptions())
-	return err
+	res, err := fabricengine.NewBolt(boardDir).PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
+	if err != nil {
+		return fmt.Errorf("commit the sandbox hub's loom.yaml: %w", err)
+	}
+	if res.Skipped != "" {
+		return fmt.Errorf("commit the sandbox hub's loom.yaml: the Bolt checkout %s was not brought up to date (%s): %s", boardDir, res.Skipped, res.SkipDetail)
+	}
+	return nil
 }

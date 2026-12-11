@@ -447,34 +447,10 @@ func sparseSeed(m configreg.Module, seed []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reconcile %s: %w", m.Name, err)
 	}
-	if stripped, err = withoutDefaultDenied(m, stripped); err != nil {
-		return nil, fmt.Errorf("reconcile %s: %w", m.Name, err)
-	}
 	if len(bytes.TrimSpace(stripped)) == 0 {
 		return []byte(configengine.SparseBaseHeader), nil
 	}
 	return stripped, nil
-}
-
-// withoutDefaultDenied removes from document each key m's repo default never decides.
-func withoutDefaultDenied(m configreg.Module, document []byte) ([]byte, error) {
-	if len(m.DefaultDenied) == 0 {
-		return document, nil
-	}
-	var values map[string]any
-	if err := yaml.Unmarshal(document, &values); err != nil {
-		return nil, err
-	}
-	var held []string
-	for _, key := range m.DefaultDenied {
-		if _, set := values[key]; set {
-			held = append(held, key)
-		}
-	}
-	if len(held) == 0 {
-		return document, nil
-	}
-	return yamlengine.RemoveKeys(document, held)
 }
 
 // primeConfig reads the prime worktree's copy of a module's config under primeBaseDir.
@@ -522,7 +498,6 @@ func primeConfig(primeBaseDir, module string) []byte {
 // A seed keeps only the units that differ from the template.
 // An absent per-worktree default is seeded only under opts.SeedDefaults.
 // It comes from the prime's copy when it exists and parses, else as the header-only base.
-// A seed from the prime's copy leaves out every key the module's DefaultDenied names.
 // Without opts.SeedDefaults it stays absent.
 // A file the prune leaves with no unit is written as the header-only base, never deleted.
 // The keys that a registered module's cross-module table takes from another module's file move first of all.

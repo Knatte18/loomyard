@@ -13,18 +13,28 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/preflight"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
-// ReconcileGeometry builds the hubreconcile.Geometry for l: the hub's Bolt checkout and l's worktree root.
+// ReconcileGeometry builds the hubreconcile.Geometry for l.
+// It names the hub's Bolt checkout, l's worktree root and the prime's anchor.
 // It reports false, with the zero Geometry, when the hub has no board-level lym dir, so a standalone repository never reconciles.
+// A prime that cannot be placed from the hub's git files is logged and leaves the prime's anchor empty.
 func ReconcileGeometry(l *lymcwd.Location) (hubreconcile.Geometry, bool) {
 	if !preflight.BoardLymPresent(l) {
 		return hubreconcile.Geometry{}, false
 	}
-	return hubreconcile.Geometry{BoardDir: fabriclayout.BoltDir(l.HubPath), WorktreePath: l.WorktreePath()}, true
+	geometry := hubreconcile.Geometry{BoardDir: fabriclayout.BoltDir(l.HubPath), WorktreePath: l.WorktreePath()}
+	prime, err := PrimeWithoutGit(l)
+	if err != nil {
+		logger.Warn("hubgeom: the prime was not placed, so a config file of its own that came back waits for the next build's walk", "worktree", l.WorktreePath(), "error", err)
+		return geometry, true
+	}
+	geometry.PrimeAnchor = prime.AnchorPath()
+	return geometry, true
 }
 
 // ReconcileBeforeLoad reconciles the config of l's hub when its build stamp is stale, and does nothing outside a hub.

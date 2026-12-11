@@ -92,25 +92,20 @@ func TestSandboxVerbs(t *testing.T) {
 		if deploys != 1 {
 			t.Errorf("deploys = %d; want 1, since no .dev-bin lym was built yet", deploys)
 		}
-		overrides, err := filepath.Glob(filepath.Join(hubPath, "*", "_lym", "config", "loom.yaml"))
-		// The hub's board directory holds a loom.yaml of its own, which is not the prime's.
-		overrides = slices.DeleteFunc(overrides, func(path string) bool {
-			return strings.Contains(path, string(filepath.Separator)+lymdirs.BoltDirName+string(filepath.Separator))
-		})
-		if err != nil || len(overrides) == 0 {
-			t.Fatalf("Glob(the hub's prime loom.yaml) = %v, %v; want the committed override", overrides, err)
+		// The Bolt checkout holds the prime's tracked config, so the override is committed there.
+		bolt := filepath.Join(hubPath, lymdirs.BoltDirName)
+		loomRel := filepath.Join("_lym", "config", "loom.yaml")
+		contents, err := os.ReadFile(filepath.Join(bolt, loomRel))
+		var document struct {
+			Friction struct {
+				Model *string `yaml:"model"`
+			} `yaml:"friction"`
 		}
-		holdsOverride := slices.ContainsFunc(overrides, func(path string) bool {
-			contents, err := os.ReadFile(path)
-			var document struct {
-				Friction struct {
-					Model *string `yaml:"model"`
-				} `yaml:"friction"`
-			}
-			return err == nil && yaml.Unmarshal(contents, &document) == nil && document.Friction.Model != nil && *document.Friction.Model == ""
-		})
-		if !holdsOverride {
-			t.Errorf("none of %v holds friction.model empty; want the committed override", overrides)
+		if err != nil || yaml.Unmarshal(contents, &document) != nil || document.Friction.Model == nil || *document.Friction.Model != "" {
+			t.Errorf("the Bolt checkout's loom.yaml = %q, %v; want the override holding friction.model empty", contents, err)
+		}
+		if status := gitkit.Git(t, bolt, "status", "--porcelain", "--", filepath.ToSlash(loomRel)); status != "" {
+			t.Errorf("the Bolt checkout's loom.yaml status = %q; want it committed", status)
 		}
 		if answer["single_repo"] != false {
 			t.Errorf("single_repo = %v; want false for a hub made without --single-repo", answer["single_repo"])

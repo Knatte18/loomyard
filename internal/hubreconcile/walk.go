@@ -49,7 +49,7 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 	pairCall := opts.Pair != ""
 
 	if !pairCall {
-		if _, current := readCurrentStamp(geom.StampPath(), running.BuildKey); current && !repoDefaultAbsent(geom.BoardDir) {
+		if _, current := readCurrentStamp(geom.StampPath(), running.BuildKey); current && !configAwaitsWalk(geom) {
 			return nil
 		}
 	}
@@ -77,7 +77,7 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 	}
 
 	previous, current := readCurrentStamp(geom.StampPath(), running.BuildKey)
-	if current && !repoDefaultAbsent(geom.BoardDir) {
+	if current && !configAwaitsWalk(geom) {
 		return nil
 	}
 	logger.Info("hubreconcile: reconciling hub config for a new build", "previous_revision", previous.Revision, "running_revision", running.Revision)
@@ -87,21 +87,23 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 		return err
 	}
 	if skipped {
-		logger.Info("hubreconcile: the hub-wide config was not committed and pushed, the hub's beam settings were not moved or wait for the prime's upstream, the board's run_settings were not carried, a worktree is mid-merge or an account number's rename waits for its letter in the hub's list, so the build stamp stays stale and the next verb that loads a reconciled config retries")
+		logger.Info("hubreconcile: the hub-wide config was not committed and pushed, a prime config file was not folded into the hub's or its removal not committed, the board's run_settings were not carried, a worktree is mid-merge or an account number's rename waits for its letter in the hub's list, so the build stamp stays stale and the next verb that loads a reconciled config retries")
 		return nil
 	}
 	return writeStamp(geom.StampPath(), running)
 }
 
-// repoDefaultAbsent reports whether boardDir lacks a per-worktree module's repo default.
-// A true result marks the build stamp stale,
-// so the next verb that runs the walk reseeds a default deleted after an earlier one.
-func repoDefaultAbsent(boardDir string) bool {
-	for _, module := range configreg.Modules() {
-		if module.HubWide {
-			continue
+// configAwaitsWalk reports whether the hub's config holds work for a walk whatever the build stamp names.
+// It does when the board lacks a per-worktree module's repo default, which the walk reseeds.
+// It does too when the prime's anchor holds a per-worktree module's file, which the walk folds.
+// Such a file can come back after a walk, as when an older build's commit restores it.
+// An empty PrimeAnchor skips the prime's check.
+func configAwaitsWalk(geom Geometry) bool {
+	for _, module := range perWorktreeModules() {
+		if _, err := os.Stat(configengine.ConfigFile(geom.BoardDir, module.Name)); errors.Is(err, fs.ErrNotExist) {
+			return true
 		}
-		if _, err := os.Stat(configengine.ConfigFile(boardDir, module.Name)); errors.Is(err, fs.ErrNotExist) {
+		if geom.PrimeAnchor != "" && fileExists(configengine.ConfigFile(geom.PrimeAnchor, module.Name)) {
 			return true
 		}
 	}
@@ -124,8 +126,7 @@ func readCurrentStamp(path, key string) (s stamp, current bool) {
 // It reports whether any step was skipped.
 // The hub-wide write is skipped when the board cannot be brought up to date, and a worktree when it is mid-merge.
 // A failed carry counts as skipped too.
-// So does a move of the hub's beam settings held back by uncommitted changes to the prime's beam.yaml.
-// So does a moved setting the board's beam.yaml keeps until the prime's upstream branch holds it.
+// So does a prime config file whose fold was held back, or whose removal was not committed.
 // So does an older build's account number whose rename waits for its letter in the hub's account letter list.
 // So does one that waits for the file holding that list to be free of uncommitted changes.
 // The walk mails the lines of the old keys it moved and the renamed beam values it rewrote once it ends.
@@ -149,7 +150,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 
 	var outcome walkOutcome
 	var hubMoved []string
-	outcome.hubWideSkipped, outcome.beamDeferred, hubMoved, err = reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
+	outcome.hubWideSkipped, outcome.foldDeferred, hubMoved, err = reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
 	moved = append(moved, hubMoved...)
 	if err != nil {
 		return false, err
@@ -161,6 +162,10 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 	primeSkipped, primeMoved, err := reconcileWorktree(geom.BoardDir, prime, revision, hooks)
 	moved = append(moved, primeMoved...)
 	if err != nil {
+		var failure *WorktreeError
+		if errors.As(err, &failure) {
+			failure.Prime = true
+		}
 		return false, err
 	}
 	outcome.worktreeSkipped = primeSkipped
@@ -232,11 +237,10 @@ var spawnBoardSync = boardengine.SpawnSync
 // A seed-only module's template base that the pass wrote joins the commit beside its file.
 // A registered reinterpretation whose board marker is absent is judged against the hub's worktrees and applied.
 // Its marker joins the commit.
-// A per-task beam setting the board's beam.yaml holds moves into the prime's own beam.yaml.
-// It moves only where the prime leaves the key unset, and the prime's file is committed in the prime.
-// Each leaves the board's file once the prime's upstream branch holds a beam.yaml that sets its key,
-// and the board's file without those settings joins the commit.
-// A value its key does not take stays in the board's file.
+// Before the reconcile, each config file in the prime's own tracked layer is folded into the board's file and removed.
+// The prime's value wins on a key both set, and the board's file joins the commit.
+// Once the board's commit lands, the prime commits the removal.
+// A failed board write puts the prime's files back with the board's.
 // The files heddle shows at the board's root are rendered afresh from what heddle holds and the build's orch role,
 // and each joins the commit when its bytes changed.
 // The walk renames an older build's account numbers to letters.
@@ -252,12 +256,12 @@ var spawnBoardSync = boardengine.SpawnSync
 // The walk never waits on that push.
 // A refusal of it reaches the orch as a failed-push record; a spawn failure is only logged.
 // Once the commit lands, moved lists the lines of the old keys the board's files moved; a skipped write moves none.
-// beamDeferred reports that uncommitted changes to the prime's beam.yaml held the per-task settings back,
-// or that the board's file keeps a setting until the prime's upstream branch holds it.
-func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped, beamDeferred bool, moved []string, err error) {
+// foldDeferred reports that a prime config file was held back, or that the prime's removal commit failed.
+func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped, foldDeferred bool, moved []string, err error) {
 	bolt := fabricengine.NewBolt(boardDir)
 	var prior map[string][]byte
 	primeBefore := map[string][]byte{}
+	var fold primeFold
 	var notices, followed, movedKeys []string
 	write := fabricengine.BoltWrite{
 		Message: "lym: reconcile hub-wide config for build " + label,
@@ -272,12 +276,17 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 					return nil, err
 				}
 			}
-			_ = snapshotFile(primeBefore, configengine.ConfigFile(prime.Anchor, dobbyengine.ConfigSpec().Name))
+			if err := snapshotPrimeConfig(primeBefore, prime); err != nil {
+				return nil, err
+			}
+			if fold, err = foldPrimeConfig(boardDir, prime); err != nil {
+				return nil, err
+			}
 			results, err := configsync.ReconcileHubWideAt(boardDir, prime.Anchor, configsync.HubWideOptions{Apply: true, SeedDefaults: true})
 			if err != nil {
 				return nil, err
 			}
-			var written []string
+			written := append([]string(nil), fold.boardFiles...)
 			followed, movedKeys = nil, nil
 			for _, result := range results {
 				followed = append(followed, followedLines(result)...)
@@ -293,21 +302,13 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			if err != nil {
 				return nil, err
 			}
-			beamChanged, deferred, beamLines, err := moveBeamDefaultsToPrime(boardDir, prime, label)
-			if err != nil {
-				return nil, err
-			}
-			beamDeferred = deferred
-			if beamChanged {
-				reinterpreted = append(reinterpreted, configengine.ConfigFileRel(dobbyengine.ConfigSpec().Name))
-			}
 			lettersWritten, letterLines, err := addRenamedAccountLetters(boardDir, worktrees)
 			if err != nil {
 				return nil, err
 			}
 			reinterpreted = append(reinterpreted, lettersWritten...)
 			written = appendMissing(written, reinterpreted...)
-			notices = append(append(lines, beamLines...), letterLines...)
+			notices = append(append(lines, fold.lines...), letterLines...)
 			written = append(written, renderHeddleFiles(boardDir)...)
 			if hooks.afterHubWideWrite != nil {
 				if err := hooks.afterHubWideWrite(); err != nil {
@@ -318,15 +319,27 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 		},
 	}
 	res, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
-	// The prime's beam.yaml is committed in the prime before the board's write can fail, so its change stands either way.
-	// The events are recorded here, since the board's write lock is held for the whole write.
-	recordConfigChanges(boardDir, prime.Anchor, configengine.LayerWorktree, primeBefore)
 	if err != nil {
-		return false, false, nil, failRestoringConfig(prior, boardErrorFor(boardDir, err))
+		failure := boardErrorFor(boardDir, err)
+		if restoreErr := restoreConfig(primeBefore); restoreErr != nil {
+			failure.Err = errors.Join(failure.Err, fmt.Errorf("restore the prime's config: %w", restoreErr))
+		}
+		return false, false, nil, failRestoringConfig(prior, failure)
 	}
 	if res.Skipped != "" {
+		if restoreErr := restoreConfig(primeBefore); restoreErr != nil {
+			return false, false, nil, &WorktreeError{Worktree: prime.Path, Err: fmt.Errorf("restore the prime's config: %w", restoreErr)}
+		}
 		return true, false, nil, nil
 	}
+	foldDeferred = fold.deferred
+	if err := commitPrimeFold(prime, fold.primeFiles, label); err != nil {
+		logger.Warn("hubreconcile: the prime's folded config files are removed but not committed, so the build stamp stays stale", "worktree", prime.Path, "error", err,
+			"way_forward", "fix the cause the error names; the next verb that loads a reconciled config commits the removal")
+		foldDeferred = true
+	}
+	// The events are recorded here, since the board's write lock is held for the whole write.
+	recordConfigChanges(boardDir, prime.Anchor, configengine.LayerWorktree, primeBefore)
 	recordConfigChanges(boardDir, boardDir, configengine.LayerDefault, prior)
 	recordConfigWriter(boardDir)
 	notifyReinterpretations(boardDir, label, notices)
@@ -334,7 +347,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 	if err := spawnBoardSync(boardDir); err != nil {
 		logger.Warn("hubreconcile: the detached board sync did not start, so the board's commits wait for the board's next push", "board", boardDir, "committed", res.Committed, "error", err)
 	}
-	return false, beamDeferred, movedKeys, nil
+	return false, foldDeferred, movedKeys, nil
 }
 
 // recordConfigWriter writes the running build's identity to the config writer file of the hub at boardDir.

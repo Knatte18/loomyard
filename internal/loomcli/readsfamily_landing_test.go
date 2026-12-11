@@ -322,9 +322,10 @@ func TestReadsFamily_LandingSeamsOverABeamHub(t *testing.T) {
 	})
 
 	t.Run("ModeReadsThePerTaskLookupOfBeamPullRequest", func(t *testing.T) {
-		setMode := func(location *lymcwd.Location, mode string) {
+		// setMode writes the beam.yaml under dir, which is a worktree's anchor or the Bolt checkout.
+		setMode := func(dir, mode string) {
 			t.Helper()
-			layer := configengine.ConfigFile(location.AnchorPath(), "beam")
+			layer := configengine.ConfigFile(dir, "beam")
 			if err := os.MkdirAll(filepath.Dir(layer), 0o755); err != nil {
 				t.Fatalf("create %s: %v", filepath.Dir(layer), err)
 			}
@@ -333,10 +334,11 @@ func TestReadsFamily_LandingSeamsOverABeamHub(t *testing.T) {
 			}
 		}
 
-		prime, task, beam, member, plainBeam := h.Location, locate(t, h.PairCodeWorktree("task")), locate(t, h.PairCodeWorktree("beam")), locate(t, h.PairCodeWorktree("member")), locate(t, h.PairCodeWorktree("plainbeam"))
-		setMode(prime, "off")
-		setMode(task, "trail")
-		setMode(beam, "review")
+		task, beam, member, plainBeam := locate(t, h.PairCodeWorktree("task")), locate(t, h.PairCodeWorktree("beam")), locate(t, h.PairCodeWorktree("member")), locate(t, h.PairCodeWorktree("plainbeam"))
+		// The prime's own beam.yaml is the Bolt checkout's file.
+		setMode(h.BoardDir(), "off")
+		setMode(task.AnchorPath(), "trail")
+		setMode(beam.AnchorPath(), "review")
 
 		for _, tt := range []struct {
 			name     string

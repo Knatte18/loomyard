@@ -32,6 +32,12 @@ func TestWorktreeError_NamesTheFileAndTheWayForward(t *testing.T) {
 				`fix /hub/pair/_lym/config/loom.yaml (or run "lym config loom" on it), then re-run this command`,
 		},
 		{
+			name: "APrimeFileNamesNoConfigCommand",
+			err:  &WorktreeError{Worktree: "/hub/prime", File: "/hub/prime/_lym/config/loom.yaml", Module: "loom", Prime: true, Err: cause},
+			want: "hubreconcile: reconcile config in /hub/prime: /hub/prime/_lym/config/loom.yaml: bad yaml; " +
+				"fix /hub/prime/_lym/config/loom.yaml or delete it, then re-run this command",
+		},
+		{
 			name: "ABoardFileNamesTheDefaultLayerCommand",
 			err:  boardErrorFor("/hub/bolt", &configsync.FileError{Module: "fabric", Path: "/hub/bolt/_lym/config/fabric.yaml", Err: cause}),
 			want: `hubreconcile: reconcile config in /hub/bolt: /hub/bolt/_lym/config/fabric.yaml: bad yaml; ` +

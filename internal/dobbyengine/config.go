@@ -312,11 +312,13 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	}
 	for _, key := range TaskSettingKeys() {
 		origin := stack.Origins[key].Layer
-		if origin == configengine.LayerDefault {
-			continue
+		_, err := checkTaskSetting(key, perTask[key], "the resolved beam.yaml", origin == configengine.LayerLocal)
+		if err != nil && origin == configengine.LayerDefault {
+			// A worktree's own file would only cover the hub file's value there, so the way forward names the hub file.
+			return Config{}, fmt.Errorf("%w; the value is the hub's, in %s: set it with `lym config beam --layer default --set %s=<value>` from the hub's prime worktree",
+				err, configengine.ConfigFile(dirs.Board, ConfigSpec().Name), key)
 		}
-		local := origin == configengine.LayerLocal
-		if _, err := checkTaskSetting(key, perTask[key], "the resolved beam.yaml", local); err != nil {
+		if err != nil {
 			return Config{}, err
 		}
 	}

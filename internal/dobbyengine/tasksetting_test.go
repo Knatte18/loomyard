@@ -102,8 +102,11 @@ func TestLookupTaskSettings(t *testing.T) {
 	// Each row sets on or off at some places, empty meaning the place sets nothing, and runs under both keys.
 	tests := []struct {
 		name string
-		// task, parent and prime are the worktree files of the chain's anchors, nearest first.
+		// task, parent and prime are the files of the chain's places, nearest first:
+		// the worktree files of the task and the parent, and the board dir's file, the prime's tracked config.
 		task, parent, prime string
+		// primeWorktree is a worktree file in the prime's anchor, which the lookup never reads.
+		primeWorktree string
 		// taskLocal is the task's local file.
 		taskLocal string
 		want      string
@@ -117,13 +120,14 @@ func TestLookupTaskSettings(t *testing.T) {
 		{name: "a lower value overrides a parent's off", task: "on", parent: "off", want: "on", wantSource: 0},
 		{name: "the prime's own file applies when nothing nearer sets the key", prime: "off", want: "off", wantSource: 2},
 		{name: "the prime's on reaches a task when nothing nearer sets the key", prime: "on", want: "on", wantSource: 2},
+		{name: "the board dir's file decides for the prime over a worktree file in its anchor", prime: "off", primeWorktree: "on", want: "off", wantSource: 2},
 	}
 	for _, key := range []string{PullRequestKey, LandNoticeKey, AutonomyKey} {
 		for _, tt := range tests {
 			t.Run(key+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
-				taskDir, parentDir, primeDir := t.TempDir(), t.TempDir(), t.TempDir()
-				for dir, value := range map[string]string{taskDir: tt.task, parentDir: tt.parent, primeDir: tt.prime} {
+				taskDir, parentDir, primeDir, boardDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+				for dir, value := range map[string]string{taskDir: tt.task, parentDir: tt.parent, boardDir: tt.prime, primeDir: tt.primeWorktree} {
 					if value != "" {
 						writeBeamLayer(t, dir, settingDocument(key, value))
 					}
@@ -133,6 +137,7 @@ func TestLookupTaskSettings(t *testing.T) {
 				}
 
 				chain := anchorChain(taskDir, parentDir, primeDir)
+				chain.Places[2].Board = boardDir
 				got, err := lookupAsText(key, chain)
 				if err != nil || got != tt.want {
 					t.Errorf("lookup of %s = %q, %v; want %q", key, got, err, tt.want)

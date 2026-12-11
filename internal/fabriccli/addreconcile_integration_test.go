@@ -106,18 +106,22 @@ func TestCommand_AddAndReconcileOverOneHub(t *testing.T) {
 
 	// merge-in reconciles a hub whose build stamp is stale before it merges.
 	// The merge conflicts, so the prime's old key moves only when the reconcile ran first.
+	// The reconcile folds the prime's loom.yaml into the Bolt checkout's, the prime's own file, and nests the key there.
 	t.Run("MergeInReconcilesBeforeItMerges", func(t *testing.T) {
 		gitkit.CommitFile(t, h.PrimeRecords(), configengine.ConfigFileRel("loom"), "code_max_bounces: 2\n", "fixture: old loom key")
 		divergeConflicting(t, h, "stale-feature", "stale-conflict.txt")
 
 		mergeInExpectingConflict(t, h, "stale-feature")
 
-		got, err := os.ReadFile(configengine.ConfigFile(h.PrimeWorktree(), "loom"))
+		got, err := os.ReadFile(configengine.ConfigFile(h.BoardDir(), "loom"))
 		if err != nil {
-			t.Fatalf("read the prime's loom.yaml: %v", err)
+			t.Fatalf("read the Bolt checkout's loom.yaml: %v", err)
 		}
 		if !strings.Contains(string(got), "max_bounces: 2") || strings.Contains(string(got), "code_max_bounces") {
-			t.Errorf("prime loom.yaml = %q; want the old key nested", got)
+			t.Errorf("Bolt loom.yaml = %q; want the old key nested", got)
+		}
+		if _, err := os.Stat(configengine.ConfigFile(h.PrimeWorktree(), "loom")); !os.IsNotExist(err) {
+			t.Errorf("Stat(the prime's loom.yaml) error = %v; want it removed by the fold", err)
 		}
 	})
 }
