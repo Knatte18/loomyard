@@ -59,6 +59,8 @@ and leaves the rest of the report as it was.
 
 - [bug-hunt-fabric](bug-hunt-fabric.md) — faults read in the fabric, board, push and hub reconcile packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; nothing has yet acted on the study.
+- [bug-hunt-gate](bug-hunt-gate.md) — faults read in the gate, gate slot, cold fixer, farm and drift packages, with the eleven filed as bug notes, those left unfiled and the places found sound.
+  Outcome: open; nothing has yet acted on the study.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — faults read in the session, mail, orch, autonomy, dobby and beam packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; nothing has yet acted on the study.
 
