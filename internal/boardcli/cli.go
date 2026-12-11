@@ -528,7 +528,7 @@ A task a dependency, an owner or a hold keeps waiting keeps its place, and start
 "before" or "after" names the task to stand next to, by slug, handle or id, from the same queue; "to" is "first" or "last".
 The move rewrites release stamps alone, so no entry's scope or dates change, and a move that changes nothing writes nothing.
 Refused for an entry that is not released, a front task, an anchor outside the task's queue,
-and every agent session but the orch's: only the operator, or the orch on the operator's word, orders the queue.
+and every agent session but the orch's: only the operator orders the queue, or the orch: on the operator's word, or where the autonomy table gives it the move.
 
 Fields:
   "slug"   string        — task slug (one of slug, id or handle)

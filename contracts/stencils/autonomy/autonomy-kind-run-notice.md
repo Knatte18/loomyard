@@ -2,9 +2,10 @@ A notice about a run the dobby drives, such as a halt.
 Settle the halt as your own role text gives it.
 A halt is a knock-off when it is one of these classes, and no other:
 
-1. An owner halt or any takeover of a run onto this machine.
-2. A scope change: work the task's board entry rules out or lacks, or a new task you would have to file.
-3. Giving a run up with `lym batten cancel`.
+1. An owner halt or any takeover of a run onto this machine, where the adopt row of the table `lym beam autonomy` prints reads `operator` at the level it prints.
+2. A scope change: work the task's board entry rules out or lacks, or a new task you would have to file,
+   where the row of that table for filing a scope change as a board note reads `operator` at that level.
+3. Giving a run up with `lym batten cancel`, where the cancel row of that table reads `operator` at that level.
 4. A step only the operator can take outside lym: on GitHub or on the machine.
 5. A repeating stop: a halt at a row of a run whose status history already holds two earlier halts at that row.
 6. A halt you find no settling action for.

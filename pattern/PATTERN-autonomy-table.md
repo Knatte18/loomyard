@@ -1,7 +1,7 @@
 # PATTERN-autonomy-table
 
 Deciding what an autonomy level lets lym or the orch do without the operator: only `stopclass`'s settlement table;
-Go asks it, and the overview renders it.
+Go asks it, the overview renders it, and the orch reads it through `lym beam autonomy`.
 
 ## One table answers per action and level
 
@@ -19,11 +19,22 @@ A level a site could not read answers the row's unread column, never a compariso
 
 Rule: Go asks the table, the autonomy module and `internal/orchroute` included, and the overview's autonomy block is rendered from it, never written by hand.
 
-The orch's role text does not render the table.
-`stopclass.RenderActions` renders the rows, and `orchengine.AutonomyTable` names each config key in full.
+`stopclass.RenderActions` renders the rows, and `beamcli`'s table renderer names each config key in full.
 The overview's autonomy subsection holds that rendering between its markers.
 
-Held by `TestOverviewAutonomyTable_MatchesTheRenderer` in `internal/orchengine`.
+Held by `TestOverviewAutonomyTable_MatchesTheRenderer` in `internal/beamcli`.
+
+## The orch reads the table, and no prose restates it
+
+Rule: The orch's role text and the board-policy skill restate no cell of the table;
+a rule of theirs that leaves a step to the operator names the levels it holds at and points at `lym beam autonomy`.
+
+`lym beam autonomy` prints the worktree's level, read when it runs, and the same rendering of the rows.
+The role text stays the same at every level, so a level change reaches the orch at its next read and no prompt goes stale.
+A role or skill rule that says "only on the operator's word" with no level is a second copy of the table's off column,
+and at `full` it overrides the table the orch was meant to follow.
+
+Review holds this rule.
 
 ## Go compares no level
 

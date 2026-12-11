@@ -9,6 +9,8 @@
 //     and from a host shell over a hub whose area is on starts the area and runs inside it;
 //   - `lym beam stop [slug] [--all]` brings them down, and with `--all` the whole hub on this machine;
 //   - `lym beam status` shows every local dobby and orch;
+//   - `lym beam autonomy` prints the worktree's `beam.autonomy` level and the settlement table's action rows,
+//     which say what each level lets the orch decide, so the orch reads its powers from the table at the level in force;
 //   - the hidden `lym beam dobby` is the dobby process itself;
 //   - the hidden `lym beam autonomy-set <button>`, which a click on one of reed's autonomy buttons runs,
 //     sets the orch's `beam.autonomy` level to the clicked button's.

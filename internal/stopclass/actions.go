@@ -54,27 +54,47 @@ const (
 	// ActionMotifFromNote is bundling a note that needs a Discussion into a motif task.
 	// Where lym takes it, the note goes to the triage agent on a sweep line.
 	ActionMotifFromNote Action = "motif-from-note"
+	// ActionTaskFromNote is the orch's own triage of notes.
+	// It bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note.
+	ActionTaskFromNote Action = "task-from-note"
+	// ActionNoteRemoveMerge is removing a note, or merging notes into one entry.
+	ActionNoteRemoveMerge Action = "note-remove-merge"
 	// ActionProjectOrWide is making a project, or setting profile wide.
 	ActionProjectOrWide Action = "project-or-wide"
 	// ActionProfileOrProject is giving an entry a profile or a project, or taking it out of a project.
-	// It counts only when the profile's block or the project's chain sets autonomy or a triage key.
+	// It counts only when the profile's block or the project's chain sets autonomy.
 	ActionProfileOrProject Action = "profile-or-project"
+	// ActionProfileTriageKeys is giving an entry a profile or a project, or taking it out of a project.
+	// It counts only when the profile's block or the project's chain sets a triage key.
+	ActionProfileTriageKeys Action = "profile-triage-keys"
 	// ActionSetAutonomy is setting the autonomy key, in a worktree's beam.yaml or a task's run_settings.
 	ActionSetAutonomy Action = "set-autonomy"
 	// ActionSetTriageKeys is setting a triage key, in a worktree's beam.yaml or a task's run_settings.
 	ActionSetTriageKeys Action = "set-triage-keys"
 	// ActionSetOtherKey is setting any other per-worktree config key or run_settings key.
 	ActionSetOtherKey Action = "set-other-key"
-	// ActionSetHubWideKey is setting a hub-wide config key.
+	// ActionSetCapacity is setting a key that bounds how much work runs at once or where gate runs go.
+	ActionSetCapacity Action = "set-capacity"
+	// ActionSetHubWideKey is setting any other hub-wide config key.
 	ActionSetHubWideKey Action = "set-hub-wide-key"
+	// ActionHeddleRule is setting or removing one of the hub's heddle instruction entries.
+	ActionHeddleRule Action = "heddle-rule"
 	// ActionEndReview is ending a pull request's review, or landing a beam.
 	ActionEndReview Action = "end-review"
+	// ActionDeploy is deploying a landed commit with `lym area deploy`.
+	ActionDeploy Action = "deploy"
+	// ActionAdopt is taking runs over from another machine with `lym adopt`, never with `--take-hold`.
+	ActionAdopt Action = "adopt"
+	// ActionOtherHub is setting up another hub, writing its board, or asking its orch by mail to start work.
+	ActionOtherHub Action = "other-hub"
 	// ActionChase is chasing the orch over an unsettled stall.
 	ActionChase Action = "chase"
 	// ActionKnockOff is posting a stall still standing after its chase to Slack as a knock-off.
 	ActionKnockOff Action = "knock-off"
 	// ActionIntake is listing the hub's open issues and starting the intake agent on a timer.
 	ActionIntake Action = "intake"
+	// ActionIntakeByOrch is the orch starting the intake agent over the hub repository's open issues.
+	ActionIntakeByOrch Action = "intake-by-orch"
 	// ActionDriftJudge is a Drift judge ruling with the run's parent and never an operator interview.
 	ActionDriftJudge Action = "drift-judge"
 	// ActionBeamDrained is posting `[beam drained]` to the orch once a beam's work is done.
@@ -147,7 +167,14 @@ const (
 	KeyOrchWakeBatched SettingKey = "orch-wake-batched"
 	// KeyReportBatchMin is the key for the minutes between two batched reports.
 	KeyReportBatchMin SettingKey = "report-batch-min"
+	// KeyMaxRuns is the key for how many runs a dobby drives at once.
+	KeyMaxRuns SettingKey = "max-runs"
+	// KeyGateHost is the key for where a task's gate tier runs go.
+	KeyGateHost SettingKey = "gate-host"
 )
+
+// reportsCell is how a rendered cell reads where the orch takes the action and then reports it to the operator.
+const reportsCell = string(VerdictOrch) + ", reports"
 
 // actionRow is one action row.
 // It holds the row's text, the keys the text names and a verdict per level.
@@ -159,6 +186,9 @@ type actionRow struct {
 	keys []SettingKey
 	// off, halts and full are the row's verdicts at each level.
 	off, halts, full Verdict
+	// reports has the orch report the action to the operator after it takes it, at each level whose verdict is the orch:
+	// the operator stays told of what the orch decided in their place.
+	reports bool
 	// settingKey is the key a VerdictSetting cell names; empty when no cell is a setting.
 	settingKey SettingKey
 	// unread is the level the row answers at when the level did not read: its most restrictive column.
@@ -170,8 +200,9 @@ var actionOrder = []Action{
 	ActionResume, ActionDecisionAdd, ActionDesignQuestion, ActionAcceptClean, ActionAcceptHeld, ActionBudgetAccept,
 	ActionScopeNote, ActionCancel, ActionHold, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
 	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal,
-	ActionMotifFromNote, ActionProjectOrWide, ActionProfileOrProject, ActionSetAutonomy, ActionSetTriageKeys,
-	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionKnockOff, ActionIntake,
+	ActionMotifFromNote, ActionTaskFromNote, ActionNoteRemoveMerge, ActionProjectOrWide, ActionProfileOrProject,
+	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionHeddleRule,
+	ActionEndReview, ActionDeploy, ActionAdopt, ActionOtherHub, ActionChase, ActionKnockOff, ActionIntake, ActionIntakeByOrch,
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionNudgeAwait, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
@@ -206,11 +237,11 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionScopeNote: {
 		text: "file a scope change as a board note and let the run finish",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionCancel: {
 		text: "give a run up with `lym batten cancel`",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionHold: {
 		text: "hold a run with `lym tender pause --hold`",
@@ -226,11 +257,11 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionReleaseDraft: {
 		text: "release a draft task the autonomy module offers, when its body records no operator hold",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionQueueMove: {
 		text: "move a task in the start queue",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionPromoteSketch: {
 		text: "promote a motif run's Sketch to its raddle run",
@@ -250,15 +281,29 @@ var actionTable = map[Action]actionRow{
 		text: "hand a note that needs a Discussion to the triage agent, to bundle into a motif task",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
 	},
+	ActionTaskFromNote: {
+		text: "the orch triages notes itself: bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+	},
+	ActionNoteRemoveMerge: {
+		text: "remove a note, or merge notes into one entry",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+	},
 	ActionProjectOrWide: {
 		text: "make a project, or set profile `wide`",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionProfileOrProject: {
 		text: "give an entry, when making it or later, a profile or a project, or take it out of a project, " +
-			"whose block or project chain sets %s or a triage key (%s, %s, %s or %s)",
-		keys: []SettingKey{KeyAutonomy, KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount},
+			"whose block or project chain sets %s",
+		keys: []SettingKey{KeyAutonomy},
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionProfileTriageKeys: {
+		text: "give an entry, when making it or later, a profile or a project, or take it out of a project, " +
+			"whose block or project chain sets %s, %s, %s or %s",
+		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount},
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionSetAutonomy: {
 		text: "set %s, in a worktree's beam.yaml or a task's `run_settings`",
@@ -268,19 +313,40 @@ var actionTable = map[Action]actionRow{
 	ActionSetTriageKeys: {
 		text: "set %s, %s, %s or %s, in a worktree's beam.yaml or a task's `run_settings`, or %s or %s in a worktree's beam.yaml",
 		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount, KeyOrchWakeBatched, KeyReportBatchMin},
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionSetOtherKey: {
 		text: "set any other per-worktree config key or `run_settings` key",
 		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
 	},
+	ActionSetCapacity: {
+		text: "set a capacity key, such as %s or %s",
+		keys: []SettingKey{KeyMaxRuns, KeyGateHost},
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: LevelOff,
+	},
 	ActionSetHubWideKey: {
-		text: "set a hub-wide config key",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+		text: "set any other hub-wide config key",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+	},
+	ActionHeddleRule: {
+		text: "set or remove a heddle instruction entry",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionEndReview: {
 		text: "end a pull request's review, or land a beam",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionDeploy: {
+		text: "deploy a landed commit with `lym area deploy`",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+	},
+	ActionAdopt: {
+		text: "take runs over from another machine with `lym adopt`, never `--take-hold`",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+	},
+	ActionOtherHub: {
+		text: "set up another hub, write its board, or ask its orch by mail to start work",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionChase: {
 		text: "chase the orch over an unsettled stall",
@@ -293,6 +359,10 @@ var actionTable = map[Action]actionRow{
 	ActionIntake: {
 		text: "list the hub's open issues and start the intake agent on a timer",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionIntakeByOrch: {
+		text: "the orch starts the intake agent over the hub's open issues",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
 	},
 	ActionDriftJudge: {
 		text: "a Drift judge rules with the run's parent and never an operator interview; %s decides at the level off",
@@ -411,8 +481,9 @@ func Decide(action Action, level Level, read bool) Verdict {
 
 // RenderActions renders the action rows as one markdown table, in the order of the table's rows.
 // The header reads `| Action | off | halts | full |`, and each row holds its text and its verdict at each level.
-// Each %s of a row's text is filled with the display name keys maps its setting key to,
-// and a setting verdict reads `setting: <key name>`.
+// Each %s of a row's text is filled with the display name keys maps its setting key to.
+// A setting verdict reads `setting: <key name>`.
+// An orch verdict the orch reports to the operator afterwards reads `orch, reports`.
 // It panics when keys lacks a key a row names, which only a caller's own bug produces.
 func RenderActions(keys map[SettingKey]string) string {
 	names := rowNames{keys: keys}
@@ -450,10 +521,15 @@ func (n rowNames) text(row actionRow) string {
 	return fmt.Sprintf(row.text, names...)
 }
 
-// cell returns verdict as a cell of row: a setting verdict reads `setting: <key name>`, any other its own string.
+// cell returns verdict as a cell of row.
+// A setting verdict reads `setting: <key name>`, and an orch verdict of a reporting row `orch, reports`.
+// Any other verdict reads as its own string.
 func (n rowNames) cell(row actionRow, verdict Verdict) string {
-	if verdict == VerdictSetting {
+	switch {
+	case verdict == VerdictSetting:
 		return "setting: " + n.name(row.settingKey)
+	case verdict == VerdictOrch && row.reports:
+		return reportsCell
 	}
 	return string(verdict)
 }

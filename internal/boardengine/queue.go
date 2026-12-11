@@ -126,7 +126,7 @@ type QueueSlot struct {
 func (b *Board) MoveInQueue(selector any, place QueuePlace) ([]QueueSlot, error) {
 	result, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		if !isOperatorOrOrchSession(b.strandName) {
-			return nil, fmt.Errorf("the agent session %s cannot move a task in the release queue: only the operator, or the orch on the operator's word, orders the queue; "+
+			return nil, fmt.Errorf("the agent session %s cannot move a task in the release queue: only the operator orders the queue, or the orch: on the operator's word, or where the autonomy table gives it the move; "+
 				"way forward: name the move to the orch", b.strandName)
 		}
 		moved, found := store.GetTask(selector)

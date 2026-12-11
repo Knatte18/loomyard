@@ -3,6 +3,14 @@
 What a session keeping the board for the operator writes, and when; the `ly:board` skill holds the board commands.
 A rule under "This repository's instructions" at the end of this skill is this hub's own and wins over one above it.
 
+## Autonomy
+
+`lym beam autonomy` prints the worktree's autonomy level and the table of what each level lets the orch decide.
+A rule below that waits for the operator holds at the levels `off` and `halts`.
+At `full` it gives way, for the hub's orch, to the table:
+the orch takes the steps the table gives it and reports them where the table says so.
+Any other session follows the rules below at every level.
+
 ## Notes
 
 - File a proposal as a note at once.
@@ -16,12 +24,12 @@ A rule under "This repository's instructions" at the end of this skill is this h
   When something newer replaces part of it, rewrite the body in one write, dropping what was replaced.
 - Write an operator decision made in chat on an entry no run holds into its body in the same turn.
 - Set a priority only when the operator names one.
-- Keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,
+- At `off` and `halts`, keep triage drafts off the board: show a curation proposal in chat, its draft in `.scratch/`,
   and change the board only once the operator decides.
 
 ## Tasks
 
-- The operator decides which notes become tasks and when a task is released:
+- At `off` and `halts`, the operator decides which notes become tasks and when a task is released:
   propose the bundle and its release, and merge, promote or release only on the operator's go-ahead naming that step,
   never inferred from a question, a rejected alternative or an answer to another question.
 - Fewer, larger tasks: one run for notes whose fixes touch the same packages;

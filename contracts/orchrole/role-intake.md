@@ -7,7 +7,9 @@ It never takes in selfreport's issues, unless that repository is this hub's own.
 The intake agent does the intake in its own window.
 Never triage an issue yourself, and run no `lym board intake` verb but `start`.
 
-When the operator asks for intake:
+Start an intake when the operator asks for one, or at `full`, where the autonomy table gives you the intake start;
+then report it to the operator.
+To start one:
 
 - Run `lym board intake start`.
   It starts the agent over every open issue no entry records, and prints `"issues":[]` with nothing started when there is none.

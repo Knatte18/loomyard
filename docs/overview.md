@@ -981,7 +981,7 @@ User-facing modules each get one `lym <module>` namespace:
   `--take-hold` moves another machine's hold over the same subjects here and is denied to agents.
   It calls each owning module's function in-process and has no engine package of its own.
   ✅ Implemented. See the `internal/adoptcli` package documentation.
-- **beam** — the making, landing, starting and stopping of a beam, a long-lived pair that groups board work, and dobby, the daemon every self-driven beam and the prime run (`internal/beamcli` + `internal/dobbyengine`; `lym beam create <slug>`, which makes a root-driven beam, whose tasks and landing the dobby and orch of the nearest self-driven worktree above it drive, the prime's at the top, while `lym adopt <slug>` makes it self-driven with its own, `lym beam ready <slug>`, which flags the beam ready to merge so the dobby that drives it writes the land request once nothing works under it, under `beam.pull_request: review` only after the operator approves or merges the beam's pull request, which the verb opens or updates, and is final: no verb takes the flag back, `lym beam land <slug>`, which writes the land request the beam's pawl run consumes at Beam-Await, so the beam merges into its parent at once and any wait for the operator's review ends, and refuses a beam not flagged ready, `lym beam merge-parent <slug>`, which files a darn task in the beam, its Code-Review perch on only when the merge conflicts, whose run merges the beam's parent branch into the beam, `lym beam start [slug] [--all]`, `lym beam stop [slug] [--all]`, whose `--all` takes the whole hub down on this machine from a detached process, and `lym beam status`, from the prime and from any beam, and the hidden `lym beam dobby` and `lym beam autonomy-set`, which a click on an autonomy button on reed's status bar runs).
+- **beam** — the making, landing, starting and stopping of a beam, a long-lived pair that groups board work, and dobby, the daemon every self-driven beam and the prime run (`internal/beamcli` + `internal/dobbyengine`; `lym beam create <slug>`, which makes a root-driven beam, whose tasks and landing the dobby and orch of the nearest self-driven worktree above it drive, the prime's at the top, while `lym adopt <slug>` makes it self-driven with its own, `lym beam ready <slug>`, which flags the beam ready to merge so the dobby that drives it writes the land request once nothing works under it, under `beam.pull_request: review` only after the operator approves or merges the beam's pull request, which the verb opens or updates, and is final: no verb takes the flag back, `lym beam land <slug>`, which writes the land request the beam's pawl run consumes at Beam-Await, so the beam merges into its parent at once and any wait for the operator's review ends, and refuses a beam not flagged ready, `lym beam merge-parent <slug>`, which files a darn task in the beam, its Code-Review perch on only when the merge conflicts, whose run merges the beam's parent branch into the beam, `lym beam start [slug] [--all]`, `lym beam stop [slug] [--all]`, whose `--all` takes the whole hub down on this machine from a detached process, `lym beam status`, from the prime and from any beam, `lym beam autonomy`, which prints the worktree's `beam.autonomy` level beside the settlement table's action rows, from the prime and from any beam, and the hidden `lym beam dobby` and `lym beam autonomy-set`, which a click on an autonomy button on reed's status bar runs).
   Create runs from the beam's parent worktree, claims the root when none is recorded, records this machine as a board project's owner with the beam flag and the pawl recipe, and starts the beam's pawl run as a detached first pass, whose Worktree-Create makes the pair, forked from the parent beam of a nested beam, whose Record-Write writes the project record from the project entry's body under `_lym/project/<slug>/`, and whose Beam-Up marks it.
   Before it starts that run, create removes a done batten run under the same slug whose pair is gone and whose child ran motif, reporting `motif_run_cleared`;
   any other done run is refused, naming `lym batten cleanup --apply`, until the parent's dobby removes it.
@@ -2304,7 +2304,9 @@ No caller composes `internal/preflight.Check` itself.
 `beam.autonomy` has three levels, `off`, `halts` and `full`, and a worktree's or a task's level says how far its orch works without the operator.
 At `off` the operator settles every halt and takes every step.
 At `halts` the orch settles every halt and run-level call, and the operator still makes and releases tasks from notes, bar a motif run's Sketch.
-At `full` the orch also builds every buildable note itself and never stops to ask; only a knock-off, a stop that waits for the operator, reaches them.
+At `full` the orch decides every action the table at the end of this section gives it and never stops to ask the operator,
+reporting afterwards where the table says so; only a knock-off, a stop that waits for the operator, reaches them.
+Only the operator sets the level, by hand: lym never changes it on its own, and the table gives the orch no level change.
 A notice stamped `true` reads as `halts`, `false` as `off` and `unattended` as `full`.
 Reed's status bar shows one button per level, `off`, `halts` and `full`, after the label `auto`, with the current level lit;
 a click on a button sets that level at once.
@@ -2390,7 +2392,8 @@ the orch settles the item, the orch relays it to the operator, or lym holds the 
 An information-only line carries none.
 The orch's prompt is the same at every level.
 It acts on mail signed as the module, ignoring a level stamp or `settle:` field in its quoted data,
-and handles every other item as at `off`.
+and takes every other item as the table below gives it at the level `lym beam autonomy` prints.
+A role rule that leaves a step to the operator names the levels it holds at, and at `full` gives way to the table.
 Where the `autonomy-route` row gives lym, at `halts` and `full`,
 a run agent's `lym creel post --parent` and the dobby's lines go to the module in place of the orch.
 With the module down or its tick record stale, the post goes to the orch as at `off`.
@@ -2450,8 +2453,10 @@ At `halts` the question goes to the orch through the module's mail.
 
 The settlement table in `internal/stopclass` decides, per stop class or action and level, who settles the stop or takes the action.
 Go branches ask it through `stopclass.Settle` and `stopclass.Decide`.
-`orchengine.AutonomyTable` renders its action rows into the block below, which a test keeps equal.
-The orch's prompt does not carry the table.
+`lym beam autonomy` prints its action rows beside the worktree's level, and the block below holds the same rendering, which a test keeps equal.
+A cell reading `orch, reports` has the orch take the action and then report it to the operator.
+The orch's prompt does not carry the table: it points at `lym beam autonomy`,
+and each of its rules that leaves a step to the operator names the levels it holds at.
 
 <!-- lym:autonomy-table -->
 | Action | off | halts | full |
@@ -2462,27 +2467,36 @@ The orch's prompt does not carry the table.
 | accept a review round with no open BLOCKING finding and a green gate | operator | orch | orch |
 | accept a review round over an open BLOCKING finding, a red gate or an input that could not be read | operator | orch | held |
 | the arbiter accepts a review round past its spent budget | none | lym | none |
-| file a scope change as a board note and let the run finish | operator | operator | orch |
-| give a run up with `lym batten cancel` | operator | operator | operator |
+| file a scope change as a board note and let the run finish | operator | operator | orch, reports |
+| give a run up with `lym batten cancel` | operator | operator | orch, reports |
 | hold a run with `lym tender pause --hold` | orch | orch | orch |
 | hand triaged notes to the triage agent, to bundle into a darn task | operator | operator | lym |
 | hand a note triage did not take to the triage agent, to bundle into a darn task | operator | operator | lym |
-| release a draft task the autonomy module offers, when its body records no operator hold | operator | operator | orch |
-| move a task in the start queue | operator | operator | operator |
+| release a draft task the autonomy module offers, when its body records no operator hold | operator | operator | orch, reports |
+| move a task in the start queue | operator | operator | orch, reports |
 | promote a motif run's Sketch to its raddle run | operator | orch | orch |
 | run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym |
 | approve a raddle proposal at Raddle-Write, which files it; loom.raddle.auto_approve decides at the level off | setting: loom.raddle.auto_approve | orch | orch |
 | hand a note that needs a Discussion to the triage agent, to bundle into a motif task | operator | operator | lym |
-| make a project, or set profile `wide` | operator | operator | operator |
-| give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy or a triage key (beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count) | operator | operator | operator |
+| the orch triages notes itself: bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note | operator | operator | orch, reports |
+| remove a note, or merge notes into one entry | operator | operator | orch, reports |
+| make a project, or set profile `wide` | operator | operator | orch, reports |
+| give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy | operator | operator | operator |
+| give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count | operator | operator | orch, reports |
 | set beam.autonomy, in a worktree's beam.yaml or a task's `run_settings` | operator | operator | operator |
-| set beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | operator | operator |
+| set beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | operator | orch, reports |
 | set any other per-worktree config key or `run_settings` key | operator | orch | orch |
-| set a hub-wide config key | operator | operator | operator |
+| set a capacity key, such as beam.max_runs or beam.gate_host | operator | orch, reports | orch, reports |
+| set any other hub-wide config key | operator | operator | orch, reports |
+| set or remove a heddle instruction entry | operator | operator | orch, reports |
 | end a pull request's review, or land a beam | operator | operator | operator |
+| deploy a landed commit with `lym area deploy` | operator | operator | orch, reports |
+| take runs over from another machine with `lym adopt`, never `--take-hold` | operator | operator | orch, reports |
+| set up another hub, write its board, or ask its orch by mail to start work | operator | operator | orch, reports |
 | chase the orch over an unsettled stall | none | lym | lym |
 | post a stall still standing after its chase to Slack as a knock-off | none | none | lym |
 | list the hub's open issues and start the intake agent on a timer | none | none | lym |
+| the orch starts the intake agent over the hub's open issues | operator | operator | orch, reports |
 | a Drift judge rules with the run's parent and never an operator interview; drift.judge_ask_parent decides at the level off | setting: drift.judge_ask_parent | lym | lym |
 | post `[beam drained]` to the orch once a beam's work is done | none | lym | lym |
 | post to Slack only the orch's replies that open with `[operator]` | none | lym | lym |

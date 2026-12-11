@@ -63,10 +63,6 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/proc.MemoryCapCoversTree", Why: "reads the package's memory scope probe for the scope-only tests of internal/proc, internal/gatecli and internal/reedengine"},
 	{Key: "internal/proc.memoryCapCoversTreePlatform", Why: "the per-platform half of internal/proc.MemoryCapCoversTree, for the same tests"},
 	{Key: "internal/gitrepo.SetRemoteRefsWaitHook", Why: "installs gitrepo's own remote-refs lock wait hook for internal/fabricengine's lock interleaving tests"},
-	{Key: "internal/stopclass.RenderActions", Why: "renders the package's own settlement table for internal/orchengine's test of the overview's copy"},
-	{Key: "internal/stopclass.rowNames.name", Why: "fills a row's text and cells for internal/stopclass.RenderActions, for the same test"},
-	{Key: "internal/stopclass.rowNames.text", Why: "fills a row's text and cells for internal/stopclass.RenderActions, for the same test"},
-	{Key: "internal/stopclass.rowNames.cell", Why: "fills a row's text and cells for internal/stopclass.RenderActions, for the same test"},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.

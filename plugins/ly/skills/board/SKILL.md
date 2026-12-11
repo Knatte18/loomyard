@@ -35,7 +35,7 @@ Only the operator, or an orch on the operator's word, sets or lifts `parked` wit
 the board refuses every other session's change to it.
 
 A new entry without `kind` lands as a note, so claimable work must pass `kind: "task"`.
-A note stays as written until the operator decides to build it;
+A note stays as written until the operator decides to build it, or the orch where `lym beam autonomy`'s table gives it the call;
 then suitable notes are merged into one task, promoted, and removed.
 
 ## Handles
@@ -213,7 +213,7 @@ lym board queue '{"slug":"my-task","to":"first"}'
 lym board queue '{"handle":"T7","before":"T4"}'
 ```
 
-Only the operator, or the orch on the operator's word, moves a task.
+Only the operator moves a task, or the orch: on the operator's word, or on its own where `lym beam autonomy`'s table gives it the move.
 
 Remove every done entry:
 
@@ -236,7 +236,7 @@ an upsert naming another owner is refused.
 
 A session whose `LYM_STRAND_NAME` carries a task slug cannot create or promote a task.
 The roles `orch` and a numbered orch role such as `orch-2` are exempt.
-Only the operator decides what becomes a task.
+Only the operator decides what becomes a task, or the orch where `lym beam autonomy`'s table gives it the call.
 File the follow-up with `lym board upsert` and `"kind":"note"`; the operator may promote it.
 
 ## Intake
@@ -244,7 +244,7 @@ File the follow-up with `lym board upsert` and `"kind":"note"`; the operator may
 Intake takes the GitHub issues of the hub's own repository onto the board, the one list:
 the repository the hub's recorded binding names, else its origin remote.
 It never reads the repository `selfreport` files LoomYard bugs to, unless that is the hub's own.
-Run intake only when the operator asks for it.
+Run intake only when the operator asks for it, or where `lym beam autonomy`'s table gives the orch the intake start.
 The orch runs `lym board intake start`, which starts the intake agent, and only that agent runs `list --full`, `import` and `close`.
 Take each open issue onto the board, then close it:
 

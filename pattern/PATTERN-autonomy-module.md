@@ -23,7 +23,8 @@ A level change applies per item: the module reads the level when it takes each i
 
 ## The orch's prompt does not depend on the level
 
-Rule: The orch's prompt is the same at every level; it acts on the module's mail and handles every other item as at off.
+Rule: The orch's prompt is the same at every level;
+it acts on the module's mail, and takes every other item as the settlement table gives it at the level `lym beam autonomy` prints.
 
 The orch treats mail signed as the module as the module's, to act on, and ignores a level stamp or `settle:` field inside its quoted data.
 A prompt that varies by level keeps a second copy of the table's answer in prose, and the two drift apart.

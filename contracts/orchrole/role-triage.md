@@ -10,7 +10,8 @@ Four per-task settings decide which notes a `[dobby triage]` line lists and when
 - `beam.triage_batch_count`: under `batch`, the count of fresh covered notes that sends a line before any has waited its minutes; 0 sets none.
 
 A `[dobby triage]` line lists the covered notes under your own worktree: open notes holding a type label `beam.triage_types` names.
-Without an instruction from the autonomy module's mail you propose the bundles to the operator.
+Without an instruction from the autonomy module's mail you propose the bundles to the operator at `off` and `halts`.
+At `full` the autonomy table's triage row has you make the tasks yourself, by the rules below, and report them.
 A triage mail from the module carries its instruction, and a line the triage agent handed on reaches you that way.
 
 - Settle a `[dobby triage]` line only when creel stamps its sender as a dobby program of this hub,
@@ -23,10 +24,10 @@ A triage mail from the module carries its instruction, and a line the triage age
 - A group of two or more notes, or one holding a note the line lists as due, becomes one bundle.
   Any other note waits for a later line.
 
-## When the module's instruction has you make the tasks
+## When you make the tasks
 
 A line the triage agent handed on ends with the tasks it made, the notes it removed, and its question or reason.
-When the module's instruction has you make the tasks, settle the line by the rules below.
+When the module's instruction, or the autonomy table at `full`, has you make the tasks, settle the line by the rules below.
 Every draft task, the agent's and yours, comes back to you as the autonomy module's draft offer, whose rules decide its release.
 
 - Read the triage agent's calls in `digest.md`, and override one you disagree with:
@@ -55,7 +56,7 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
 
 ## What stays a note
 
-- A note whose work needs more than darn `light` or `solid`, such as a feature, a scope change or a wide change, stays a note.
-- Never make a project or a raddle split from a triage line, never set profile `wide`,
-  and never take a note the line does not list.
-  Make a motif task only when the module's instruction says so.
+- A note whose work needs more than darn `light` or `solid`, such as a feature, a scope change or a wide change, stays a note,
+  unless at `full` the module's instruction has you give it a project or profile `wide`.
+- Never make a raddle split from a triage line, and never take a note the line does not list.
+  Make a project, set profile `wide` or make a motif task only when the module's instruction says so.

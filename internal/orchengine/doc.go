@@ -46,8 +46,9 @@
 // Each render reads what the orch's worktree has active through the Paths seams, so each orch reads only that:
 // the role points to a request mail's on-demand file only while Paths.Requests reports the mail can reach the orch,
 // and otherwise says what to read for a mail from a run released after the render.
-// The render is the same at every autonomy level: the role carries no level text,
-// and the autonomy module's mail to the orch carries the instruction a level asks for.
+// The render is the same at every autonomy level: the role carries no level's answer;
+// the orch reads its level and the table through `lym beam autonomy`,
+// and the autonomy module's mail carries the instruction a level asks for.
 // RenderRoleFile deletes a copy of an on-demand file an earlier release rendered and this one no longer does.
 // HubRole renders the role for a reader of the whole hub, and it points to every request mail's on-demand file.
 // It also lists the on-demand files the role names, each with the event that sends the orch to it.

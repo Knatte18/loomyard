@@ -26,6 +26,7 @@
 // The table decides actions as well as stop classes.
 // Each action row gives one verdict per autonomy level, and Decide is the one reader of a row's verdict for a branch.
 // A level that did not read answers the row's unread column, its most restrictive one.
+// A row may mark its orch cells as reported: the orch takes the action and then reports it to the operator.
 // RenderActions renders the action rows as one markdown table, taking each config key's display name from its caller.
 //
 // The package imports only the standard library and does no I/O,

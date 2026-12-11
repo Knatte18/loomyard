@@ -333,7 +333,7 @@
 // MoveInQueue, behind `lym board queue`, rewrites stamps to move a task within its queue.
 // The task goes before or after another of that queue, or to an end;
 // it refuses every agent session but the orch's.
-// Only the operator, or the orch on the operator's word, orders the queue.
+// Only the operator orders the queue, or the orch: on the operator's word, or where the autonomy table gives it the move.
 // A stamp is no scope, so a move revises no entry, and a payload naming `released` is refused as an unknown field.
 // QueuePositions gives each queued task's place, which `lym board list` and the view show.
 // The board files' Queue cell holds a queued task's start number within its parent, and nothing else.
