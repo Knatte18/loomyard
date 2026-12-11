@@ -234,7 +234,7 @@ func prepareStart(hubPath string, file areaengine.File, grants map[string]areaen
 	if err := removeSockets(geom.HubCreelDir); err != nil {
 		return fmt.Errorf("area: empty the creel directory %s: %w; %s", geom.HubCreelDir, err, creelWayForward)
 	}
-	for _, dir := range []string{geom.TokenDir, geom.SlackDir, geom.HubDir} {
+	for _, dir := range []string{geom.TokenDir, geom.SlackDir, geom.HubDir, geom.StrandIdentityDir} {
 		if err := os.MkdirAll(dir, privateDirMode); err != nil {
 			return fmt.Errorf("area: create the directory %s: %w", dir, err)
 		}

@@ -233,6 +233,7 @@ func hostGeometryOf(hubPath string, file areaengine.File, grants map[string]area
 		HubDir:            hubregistry.HubDir(p.userStateDir),
 		TokenDir:          p.tokenDir(),
 		SlackDir:          filepath.Join(p.stateDir, lymdirs.SlackDirName),
+		StrandIdentityDir: filepath.Join(p.userStateDir, lymdirs.ReedIdentityDirName),
 		ClaudeAccountsDir: claudeAccountsDir,
 		SSHAgentSocket:    m.sshAgentSocket,
 		Home:              m.home,
@@ -348,7 +349,7 @@ func singleFiles(file areaengine.File) []string {
 func hostInputs(geom areaengine.Geometry, file areaengine.File, p places, m machine, hubs []hubregistry.Entry) ([]string, error) {
 	inputs := []string{
 		"/proc", "/sys", "/dev", "/run",
-		geom.HubDir, geom.TokenDir, geom.SlackDir, p.areaFile(), p.grantsFile(), p.stateDir, geom.HostTempRoot, hostTmuxDir(),
+		geom.HubDir, geom.TokenDir, geom.SlackDir, geom.StrandIdentityDir, p.areaFile(), p.grantsFile(), p.stateDir, geom.HostTempRoot, hostTmuxDir(),
 		m.lymDir, m.toolchain.Root, m.toolchain.BuildCache, m.toolchain.ModCache,
 	}
 	for _, grant := range geom.Grants {

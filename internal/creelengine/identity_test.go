@@ -97,6 +97,49 @@ func TestResolveSender(t *testing.T) {
 		})
 	}
 
+	t.Run("TentedPeerIsPlacedByTheIdentityRecords", func(t *testing.T) {
+		t.Parallel()
+		placed := func(pid int, names ...string) []PlacedPane {
+			var panes []PlacedPane
+			for _, name := range names {
+				panes = append(panes, PlacedPane{PID: pid, Strand: name})
+			}
+			return panes
+		}
+		tests := []struct {
+			name    string
+			peer    int
+			strands []Strand
+			placed  []PlacedPane
+			// wantErr is part of the refusal, empty when the peer passes.
+			wantErr string
+		}{
+			{"AStrandTheRecordsPlaceAsItselfPasses", 1001, strands, placed(100, alpha), ""},
+			{"AStrandWhosePaneOneOfSeveralRecordsNamesPasses", 1001, strands, placed(100, beta, alpha), ""},
+			{"APeerNeitherPlacesInAnyPanePasses", 5000, strands, placed(100, alpha), ""},
+			{"AStrandReedsStateRenamedIsRefused", 1001, []Strand{live(orch, 100), live(beta, 200)}, placed(100, alpha),
+				"pane of " + alpha + " by the strand identity records, but reed's state gives that pane to " + orch},
+			{"APaneReedsStateNoLongerListsIsRefused", 1001, []Strand{live(beta, 200)}, placed(100, alpha),
+				"pane of " + alpha + " by the strand identity records, but reed's state lists no strand in that pane"},
+			{"APaneNoRecordBindsIsRefused", 1001, strands, placed(200, beta), "no strand identity record binds that pane"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				err := checkTentedPlacement(tt.peer, tt.strands, tt.placed, parentPID)
+				if tt.wantErr == "" {
+					if err != nil {
+						t.Errorf("checkTentedPlacement() = %v; want nil", err)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("checkTentedPlacement() = %v; want an error containing %q", err, tt.wantErr)
+				}
+			})
+		}
+	})
+
 	t.Run("InvalidShortnameCannotNameAnExternalSender", func(t *testing.T) {
 		t.Parallel()
 		for _, goos := range []string{linux, mac} {

@@ -307,8 +307,36 @@ func (d *daemon) serve(conn *net.UnixConn) {
 	}
 }
 
+// placementChecked reports whether sender's pane is checked against the strand identity records.
+// A tented sender is checked.
+// So is a program or EXTERNAL sender judged untented when reed's state finds it in no strand pane.
+// That holds while the hub's tenting switch is on or cannot be read.
+// A tented session can strip its own strand from reed's state and sign as a program.
+// No pane is then found for it, so only the records tell where it runs.
+// A sender in a strand's pane is judged by that strand's launch record, so an untented strand without a record posts on.
+// A daemon with no tenting seam checks nobody.
+func (d *daemon) placementChecked(peer peerProcess, sender Sender, strands []Strand, strandsErr error) bool {
+	if d.opts.Tenting == nil {
+		return false
+	}
+	if sender.Tented {
+		return true
+	}
+	if sender.Kind == KindStrand {
+		return false
+	}
+	if pane, _ := paneOfPeer(peer.pid, strands, strandsErr, d.opts.ParentPID); pane != nil {
+		return false
+	}
+	on, err := d.opts.Tenting.HubTenting()
+	return on || err != nil
+}
+
 // resolve decides who sent the request from the connecting peer and its claim, and whether it runs inside a tent.
 // It refuses a peer inside another hub's area and one whose process cannot be read.
+// It refuses a placementChecked peer whose pane reed's state places otherwise than the strand identity records.
+// It refuses such a peer whose records cannot be read too.
+// The placement refusal covers every verb that resolve serves, reads included.
 // It also refuses one whose process exited before the daemon read it, reaped or not.
 // The exit is polled after every read of the peer's process, so a pid reused since never stands for the peer.
 func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
@@ -326,6 +354,15 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 		return Sender{}, err
 	}
 	sender.Tented = d.senderTented(peer, sender, strands, strandsErr)
+	if d.placementChecked(peer, sender, strands, strandsErr) {
+		placed, err := d.opts.Tenting.PlacedPanes()
+		if err != nil {
+			return Sender{}, fmt.Errorf("creel: the strand identity records that place the calling process cannot be read (%w); nothing was done", err)
+		}
+		if err := checkTentedPlacement(peer.pid, strands, placed, d.opts.ParentPID); err != nil {
+			return Sender{}, err
+		}
+	}
 	gone, err := peer.gone()
 	if err != nil {
 		return Sender{}, fmt.Errorf("creel: the calling process %d cannot be told alive (%w), so only %s and %s are served to it; nothing was done", peer.pid, err, VerbDeliver, VerbConfirm)

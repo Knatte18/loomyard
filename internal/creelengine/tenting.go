@@ -18,6 +18,7 @@ import (
 // A nil Tenting reads the hub's switch off and every launch untented, and spends no Slack budget.
 type Tenting interface {
 	// HubTenting reports whether this hub has the tenting switch on, under which each strand it launches runs in a tent.
+	// A program or EXTERNAL sender found in no strand pane is placed by the identity records while it is on.
 	HubTenting() (bool, error)
 	// StrandTented reports whether the record of the last launch of strand's session says it ran inside tenter.
 	// An orch is read from the run directory its orch state names.
@@ -29,6 +30,9 @@ type Tenting interface {
 	SlackBudgetPath() string
 	// RelaunchWayForward names what brings receiver under tenter: the hub's switch and a relaunch of its session.
 	RelaunchWayForward(receiver string) string
+	// PlacedPanes lists the live panes of the hub's reed server that a strand identity record binds, by pane id and pid.
+	// The records lie under the per-user state directory, where no tent writes.
+	PlacedPanes() ([]PlacedPane, error)
 }
 
 // ErrTentedSlackBudget marks the refusal of a tented sender's post to Slack that would pass the day's byte budget.

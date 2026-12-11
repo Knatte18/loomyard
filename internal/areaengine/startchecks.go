@@ -37,6 +37,9 @@ type Geometry struct {
 	TokenDir string
 	// SlackDir is the area's Slack directory under its state directory.
 	SlackDir string
+	// StrandIdentityDir is the per-user directory of reed's strand identity records.
+	// The hub's creel daemon, which runs inside the area, reads them to place a caller.
+	StrandIdentityDir string
 	// ClaudeAccountsDir is lym's machine-wide Claude account directory under the per-user lym state directory.
 	// Every session launch reserves its account in it.
 	ClaudeAccountsDir string

@@ -102,6 +102,9 @@
 // It reads whether a strand's last launch ran inside tenter from its shuttle run record.
 // For an orch it reads the run directory its orch state names.
 // It places the hub's Slack budget file under the per-user state directory, outside every tent.
+// It lists the live panes of the hub's reed server that a strand identity record binds by pane id and pid.
+// The daemon places a tented sender by them,
+// and a program or EXTERNAL sender it finds in no strand pane while the hub's switch is on or cannot be read.
 //
 // The daemon also mounts the strand broker, built over each worktree's reed and shuttle read per call.
 // The broker places a caller by its kernel credentials and its pane's strand identity record, never by a name it sends.
