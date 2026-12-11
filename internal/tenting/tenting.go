@@ -2,12 +2,14 @@
 // It finds tenter on PATH and renders the shell line or the argument list that runs a program under `tenter run`.
 // It resolves the config directory and placeholder values an agent of a hub starts with.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
+// The check also probes, from inside tenter, which of the paths it is given the started program can write.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
 package tenting
 
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -23,8 +25,10 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/shell"
 )
 
@@ -69,11 +73,89 @@ var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // setFlag is `tenter run`'s flag that gives a placeholder its value for one start.
 const setFlag = "--set"
 
-// checkLine is the shell line a check runs inside tenter: the empty command, which starts nothing more.
-const checkLine = ":"
+// probeScript is the POSIX shell script a check runs inside tenter.
+// Its first argument is a nonce, and each further one a path; a relative path starts at the shell's working directory.
+// It prints each path the shell can write or redirect, one per line.
+// A directory is writable when a new file can be made in it, and a regular file when it opens for appending.
+// A directory is probed at its own path alone.
+// So a write grant on a subdirectory or file beneath a guarded directory is not detected.
+// A grant on one plugin's install directory or on `hooks/pre-commit` is such a grant.
+// A missing path is writable when a new file can be made in its nearest existing directory.
+// A path is judged at its target, with every symbolic link on the way followed, whether or not the target exists.
+// A path is also printed when a link on the way lies in a writable directory, since the shell can replace that link.
+// A link that cannot be read ends the script with a failing status, since its target cannot be judged.
+// A path the user owns is also writable when its mode denies the write and changing the mode lets it through.
+// For a directory that mode is the owner's write and search bits.
+// The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
+// A mode it changes is restored at once.
+// The nonce names the made file, since every check in its own PID namespace sees the same shell pid.
+const probeScript = `nonce=$1
+shift
+writes() {
+  if [ -d "$1" ]; then
+    f=$1/.tenter-probe-$nonce
+    (set -C; : >"$f") 2>/dev/null || return 1
+    rm -f "$f"
+  else
+    (: >>"$1") 2>/dev/null
+  fi
+}
+opens() {
+  writes "$1" && return 0
+  [ -O "$1" ] || return 1
+  case $(ls -ldL "$1" 2>/dev/null) in
+    d?-[-S]*) bits=wx ;;
+    d??[-S]*) bits=x ;;
+    ??-*) bits=w ;;
+    *) return 1 ;;
+  esac
+  chmod "u+$bits" "$1" 2>/dev/null || return 1
+  writes "$1"
+  opened=$?
+  chmod "u-$bits" "$1"
+  return "$opened"
+}
+for p do
+  t=/
+  case $p in /*) rest=$p ;; *) rest=$PWD/$p ;; esac
+  links=0
+  found=
+  missing=
+  while [ -n "$rest" ]; do
+    name=${rest%%/*}
+    case $rest in */*) rest=${rest#*/} ;; *) rest= ;; esac
+    case $name in
+      ''|.) continue ;;
+      ..) t=${t%/*}; t=${t:-/}; continue ;;
+    esac
+    next=${t%/}/$name
+    if [ -L "$next" ]; then
+      opens "$t" && found=1
+      links=$((links + 1))
+      [ "$links" -le 40 ] || { missing=1; break; }
+      to=$(readlink "$next") || exit
+      case $to in /*) t=/ ;; esac
+      rest=$to${rest:+/$rest}
+    elif [ -e "$next" ]; then
+      t=$next
+    else
+      missing=1
+      break
+    fi
+  done
+  if [ -z "$found" ] && { [ -d "$t" ] || { [ -z "$missing" ] && [ -f "$t" ]; }; }; then
+    opens "$t" && found=1
+  fi
+  if [ -n "$found" ]; then
+    printf '%s\n' "$p"
+  fi
+done`
 
-// checkTimeout bounds a check's tenter start, which ends as soon as its empty shell line does.
+// checkTimeout bounds a check's tenter start, which ends once the probe script has tested every guarded path.
 const checkTimeout = 30 * time.Second
+
+// probeLockName is the lock file, in the user's temp root, that one probing check holds at a time.
+const probeLockName = "tenter-probe.lock"
 
 // refusedStatus is tenter's exit status for a start it refuses, such as one on a config not approved.
 const refusedStatus = 125
@@ -96,11 +178,14 @@ type Confinement struct {
 	Values map[string]string
 }
 
-// Check is what tenter reports of a start it lets go on.
+// Check is what tenter reports of a start it lets go on, and what the started program could write.
 type Check struct {
 	// NotEnforced names each layer the machine lacks, as tenter lists them, such as `namespaces (...)`;
 	// empty when every layer is enforced.
 	NotEnforced string
+	// Writable holds each probed path the started program can write or redirect, in the order the paths were given;
+	// empty when there is none.
+	Writable []string
 }
 
 // Look answers the path of tenter on PATH, and "" when none is installed or the host cannot run it.
@@ -281,16 +366,64 @@ func (c Confinement) ApproveLine() string {
 	return "`" + ConfigDirEnv + "=" + c.ConfigDir + " " + Program + " approve`"
 }
 
-// Check starts tenter under c once from dir, running an empty shell line, as a session's start from dir would.
-// It answers the layers tenter reports it does not enforce.
+// GrantsFile names the grants file a start under c reads its policy from:
+// the one in ConfigDir, or with ConfigDir empty the one in the config directory tenter finds from the start's worktree.
+func (c Confinement) GrantsFile() string {
+	if c.ConfigDir == "" {
+		return "the " + grantsFileName + " " + Program + " finds from the start's worktree"
+	}
+	return filepath.Join(c.ConfigDir, grantsFileName)
+}
+
+// Check starts tenter under c once from dir, as a session's start from dir would, and probes guarded from inside it.
+// A relative path of guarded starts at dir.
+// It answers the layers tenter reports it does not enforce,
+// and each path of guarded the started program can write or redirect.
+// A directory counts as writable when a new file can be made in it, and a regular file when it opens for appending.
+// A directory is probed at its own path alone.
+// So a write grant on a subdirectory or file beneath a guarded directory is not detected.
+// A grant on one plugin's install directory or on `hooks/pre-commit` is such a grant.
+// A missing path counts as writable when a new file can be made in its nearest existing directory.
+// A path is judged at its target, with every symbolic link on the way followed, whether or not the target exists.
+// A path also counts when a link on the way lies in a writable directory, since the program can replace that link.
+// A path the user owns whose mode denies writes counts as writable when changing the mode lets the write through.
+// The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
+// A mode it changes is restored at once.
+// The user's probing checks run one at a time, so none reads a mode another has changed.
+// A check that cannot get its turn is an error that does not match ErrRefused.
 // A start tenter refuses, or whose shell cannot run, is an error that matches ErrRefused and holds tenter's output.
 // A config directory not approved, or approved on a layer that is missing now, is such a refusal.
 // A change to the config, such as one a pull brought in, therefore stops the next start until the operator approves it.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 // The check runs in the caller's namespaces and environment, less any inherited ConfigDirEnv,
 // so it predicts a pane's start only when the caller runs outside tenter and the pane inherits no ConfigDirEnv.
-func (c Confinement) Check(dir string) (Check, error) {
-	return c.CheckLine(dir, checkLine)
+// The zero Confinement probes guarded outside tenter.
+func (c Confinement) Check(dir string, guarded []string) (Check, error) {
+	if len(guarded) > 0 {
+		root, err := lymtemp.ProcessRoot()
+		if err != nil {
+			return Check{}, fmt.Errorf("tenting: open the temp root for the probe's lock: %w", err)
+		}
+		lockPath := filepath.Join(root.Path(), probeLockName)
+		turn, held, err := lock.AcquireWriteLockWithin(lockPath, checkTimeout)
+		if err != nil {
+			return Check{}, fmt.Errorf("tenting: take the probe's lock: %w", err)
+		}
+		if !held {
+			return Check{}, fmt.Errorf("tenting: another check held %s for %s", lockPath, checkTimeout)
+		}
+		defer func() {
+			if err := turn.Release(); err != nil {
+				logger.Warn("tenting: release the probe's lock failed", "path", lockPath, "error", err)
+			}
+		}()
+	}
+	report, stdout, err := c.runShellCheck(dir, append([]string{innerFlag, probeScript, innerShell, rand.Text()}, guarded...))
+	if err != nil {
+		return Check{}, err
+	}
+	report.Writable = writableOf(stdout, guarded)
+	return report, nil
 }
 
 // CheckLine starts tenter under c once from dir, running line through a POSIX shell.
@@ -300,9 +433,19 @@ func (c Confinement) Check(dir string) (Check, error) {
 // That error holds the start's standard error.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 func (c Confinement) CheckLine(dir, line string) (Check, error) {
+	report, _, err := c.runShellCheck(dir, []string{innerFlag, line})
+	return report, err
+}
+
+// runShellCheck starts tenter under c once from dir, running a POSIX shell with shellArgs, within checkTimeout.
+// It answers the layers tenter reports it does not enforce, and the shell's standard output.
+// A start tenter refuses, or whose shell exits non-zero, is an error that matches ErrRefused and holds tenter's output.
+// A tenter that cannot be started at all is an error that does not match ErrRefused.
+// The start runs in the caller's environment less any inherited ConfigDirEnv, with c's ConfigDir set in its place.
+func (c Confinement) runShellCheck(dir string, shellArgs []string) (Check, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
-	program, args := c.Argv(innerShell, []string{innerFlag, line}, nil)
+	program, args := c.Argv(innerShell, shellArgs, nil)
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
 	// An inherited config directory would steer tenter away from the one c names, or the one dir leads it to.
@@ -310,7 +453,8 @@ func (c Confinement) CheckLine(dir, line string) (Check, error) {
 	if c.ConfigDir != "" {
 		cmd.Env = append(cmd.Env, ConfigDirEnv+"="+c.ConfigDir)
 	}
-	var stderr bytes.Buffer
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	logger.Info("tenting: spawning a check of a tenter start", "exe", program, "args", args, "dir", dir, "configDir", c.ConfigDir)
 	err := cmd.Run()
@@ -318,11 +462,29 @@ func (c Confinement) CheckLine(dir, line string) (Check, error) {
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
-		return checkOf(0, stderr.String())
+		report, err := checkOf(0, stderr.String())
+		return report, stdout.String(), err
 	case errors.As(err, &exitErr) && exitErr.ExitCode() > 0:
-		return checkOf(exitErr.ExitCode(), stderr.String())
+		report, err := checkOf(exitErr.ExitCode(), stderr.String())
+		return report, "", err
 	}
-	return Check{}, fmt.Errorf("tenting: start %s for a check from %s: %w", program, dir, err)
+	return Check{}, "", fmt.Errorf("tenting: start %s for a check from %s: %w", program, dir, err)
+}
+
+// writableOf answers each path of guarded that the probe's output names on a line of its own, in guarded's order.
+func writableOf(output string, guarded []string) []string {
+	named := map[string]bool{}
+	for line := range strings.Lines(output) {
+		named[strings.TrimSuffix(line, "\n")] = true
+	}
+	var writable []string
+	for _, path := range guarded {
+		if named[path] {
+			writable = append(writable, path)
+			delete(named, path)
+		}
+	}
+	return writable
 }
 
 // LayerNames answers the names of the layers in notEnforced, as Check reports them, without their reasons:

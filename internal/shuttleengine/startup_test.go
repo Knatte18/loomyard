@@ -75,7 +75,7 @@ func seedStartupFakes(reed *fakeReed, engine *fakeEngine) {
 	if reflect.DeepEqual(reed.AddStrandResult, reedengine.Strand{}) {
 		reed.AddStrandResult = reedengine.Strand{GUID: "strand-1"}
 	}
-	if engine.PrepareLaunch == (Launch{}) {
+	if reflect.DeepEqual(engine.PrepareLaunch, Launch{}) {
 		engine.PrepareLaunch = Launch{Cmd: "cmd", SessionID: "session-1"}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -41,6 +42,46 @@ func linkedWorktree(t *testing.T, dir, gitdirLine, adminDir, commondirLine strin
 	writeFile(t, filepath.Join(dir, ".git"), "gitdir: "+gitdirLine+"\n")
 	writeFile(t, filepath.Join(adminDir, "HEAD"), "ref: refs/heads/task\n")
 	writeFile(t, filepath.Join(adminDir, "commondir"), commondirLine+"\n")
+}
+
+// TestGeometry_ProgramPaths pins which worktree configs are named: an existing one always,
+// and a missing one only once the repository's config turns `extensions.worktreeConfig` on.
+func TestGeometry_ProgramPaths(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		config string
+		want   []string
+	}{
+		{"extension off", "[core]\n\tbare = false\n", []string{"config", "hooks", "worktrees/present/config.worktree"}},
+		{"extension on", "[extensions]\n\tworktreeConfig = true\n", []string{
+			"config", "config.worktree", "hooks", "worktrees/absent/config.worktree", "worktrees/present/config.worktree",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			common := t.TempDir()
+			writeFile(t, filepath.Join(common, "config"), tt.config)
+			writeFile(t, filepath.Join(common, "worktrees", "present", "config.worktree"), "")
+			mkdirs(t, filepath.Join(common, "worktrees", "absent"))
+
+			got, err := Geometry{GitDir: common, CommonDir: common}.RepositoryProgramPaths()
+			if err != nil {
+				t.Fatalf("RepositoryProgramPaths() error = %v", err)
+			}
+
+			var want []string
+			for _, rel := range tt.want {
+				want = append(want, filepath.Join(common, filepath.FromSlash(rel)))
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("RepositoryProgramPaths() = %q; want %q", got, want)
+			}
+		})
+	}
 }
 
 func TestRead(t *testing.T) {

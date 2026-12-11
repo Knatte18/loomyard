@@ -57,6 +57,19 @@
 // A start tenter refuses fails the launch with `tenter approve` as the operator's way forward, and no session starts.
 // A policy not approved, or approved on a layer missing now, is refused.
 // A policy changed by a pull therefore stops the next launch until the operator approves it.
+// The check start also probes, from inside tenter, the paths lym runs or trusts outside every tent.
+// They are the files of the engine's account, such as a Claude account's plugin tree, settings and credentials;
+// Bolt's `_lym/config/` and `.lym/config/`; lym's install directory, which the daemons execute again;
+// the gate's prebuilt `lym` binaries, which other sessions' gate runs execute;
+// and the git config and hooks of the worktree's repository and of the records store, which Bolt is a checkout of.
+// So are the worktree configs of the worktree's checkout and of every checkout of the records store.
+// A missing worktree config is probed only where its repository's config turns `extensions.worktreeConfig` on.
+// A path the session could write or redirect fails the launch, and no session starts.
+// It can redirect a path reached through a symbolic link in a directory it could write.
+// The error names each such path and the grants file to change.
+// A directory is probed at its own path alone.
+// So a write grant on a subdirectory or file beneath a guarded directory is not detected.
+// A grant on one plugin's install directory or on `hooks/pre-commit` is such a grant.
 // A start tenter lets go on without some layers is logged at Warn and noticed through the runner's notifier.
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
 // With the switch on and no `tenter` found, the launch logs a warning and the session starts without tenter.
@@ -65,8 +78,11 @@
 // A waiting run compares that with the switch at most once per half minute.
 // When they differ, it resumes the session in its strand once the session is idle, under the switch's new value;
 // Runner.TentingChanged answers the same comparison for the orch's watcher.
-// A restart into tenter gets a check start of tenter before anything is stopped,
-// and a refusal leaves the session running as it is and is noticed through the runner's notifier.
+// A restart into tenter gets a check start of tenter before anything is stopped.
+// It probes the engine's paths the session's latest launch recorded beside lym's own.
+// A refusal, or a guarded path the session could write or redirect, leaves the session running as it is.
+// Either is noticed through the runner's notifier.
+// An account the worktree resolves to since that launch is first probed at the restart's launch.
 // A session opened with no run record is not compared.
 // A session whose record names no session, or whose engine resumes none, is never restarted.
 //

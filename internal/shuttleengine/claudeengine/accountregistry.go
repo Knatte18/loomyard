@@ -28,9 +28,12 @@ type accountRegistry struct {
 	Numbers []int `json:"numbers"`
 }
 
+// accountSettingsFileName is the settings file of a Claude account's config directory.
+const accountSettingsFileName = "settings.json"
+
 // sharedAccountEntries are the entries of the default config directory that a newly made account directory links,
 // so every account runs with the operator's own settings, plugins and global instructions.
-var sharedAccountEntries = []string{"settings.json", "plugins", "CLAUDE.md"}
+var sharedAccountEntries = []string{accountSettingsFileName, pluginsDirName, instructionFileName}
 
 // accountRegisterCommand is the verb that registers an account number, with `%d` standing for the number.
 const accountRegisterCommand = "lym claude account register %d"

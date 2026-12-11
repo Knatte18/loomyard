@@ -259,7 +259,9 @@
 // An idle watcher told a `WatchRestart` also asks Session.TentingChanged, at most once per half minute.
 // It calls OrchRestart.Resume when the orch's session runs inside tenter where a launch now would not, or the other way.
 // It waits until Session.SessionIdle reads the session idle, so a turn in progress ends first.
-// A move into tenter that tenter refuses comes back as a failed comparison, which is logged and restarts nothing.
+// A move into tenter can fail: tenter refuses it, or its session could write or redirect a guarded path.
+// Such a move comes back as a failed comparison.
+// That is logged and restarts nothing.
 //
 // # A session ended in its pane
 //

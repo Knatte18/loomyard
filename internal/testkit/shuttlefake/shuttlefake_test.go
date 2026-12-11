@@ -111,7 +111,7 @@ func TestEngine_Overrides(t *testing.T) {
 
 	t.Run("PrepareLaunch", func(t *testing.T) {
 		e := &Engine{PrepareLaunch: scripted}
-		if got, _ := e.Prepare("r", shuttleengine.Spec{}, shuttleengine.Config{}); got != *scripted {
+		if got, _ := e.Prepare("r", shuttleengine.Spec{}, shuttleengine.Config{}); !reflect.DeepEqual(got, *scripted) {
 			t.Errorf("Prepare = %+v, want %+v", got, *scripted)
 		}
 	})

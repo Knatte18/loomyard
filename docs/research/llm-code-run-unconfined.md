@@ -20,7 +20,13 @@ outcome: >-
   `_tenter-gate/` is gone, and a step tenter cannot start fails instead of running unconfined;
   proposed changes 10 and 11 are made: a hub worktree's tracked config file refuses executable and sourced-file keys,
   on load and on write, and `shuttle.tenting` is set only in the hub's default layer;
-  path 9's read-only session policy for the repositories' config and hooks and the other proposed changes are not made.
+  for paths 9, 12, 13 and 14, a session launch under tenter is refused when its policy lets it write
+  the repositories' git config, worktree config or hooks, the Claude plugin tree,
+  a Claude session's account settings or credentials, Bolt's config directories, lym's install directory or the gate's prebuilt `lym` binaries;
+  a write grant on a subdirectory or file beneath one of those directories,
+  such as one plugin's install directory or `hooks/pre-commit`,
+  is not detected, since a directory is probed at its own path alone;
+  lym writes no policy, and the other proposed changes are not made.
 ```
 
 The operator's question: lym itself counts as safe, and a tented LLM is not enough

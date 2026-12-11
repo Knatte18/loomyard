@@ -940,7 +940,8 @@ func TestPrepare_AdvisorAndContextCapReachSettings(t *testing.T) {
 }
 
 // TestPrepare_WritesArtifactsAndReturnsConsistentLaunch pins the artifacts Prepare leaves on disk.
-// It also pins that the launch and resume lines agree with them.
+// It also pins that the launch and resume lines agree with them,
+// and that the launch guards the account's plugin tree, settings and credentials.
 //
 //testtiming:keep pins the prompt.md, settings.json and bash-env.sh contents and the env-file lead on both lines, which its covering test does not assert
 func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
@@ -988,6 +989,11 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	}
 	if !launch.RecordsSessionStarts {
 		t.Error("Launch.RecordsSessionStarts = false; want true, since the settings record every session start")
+	}
+	accountDir := numberedConfigDir(c.home, 1)
+	wantGuarded := []string{filepath.Join(accountDir, "plugins"), filepath.Join(accountDir, "settings.json"), filepath.Join(accountDir, ".credentials.json")}
+	if !reflect.DeepEqual(launch.GuardedPaths, wantGuarded) {
+		t.Errorf("Launch.GuardedPaths = %q; want the account's plugin tree, settings and credentials %q", launch.GuardedPaths, wantGuarded)
 	}
 	if !strings.Contains(launch.Cmd, launch.SessionID) {
 		t.Errorf("Launch.Cmd = %q; want it to embed SessionID %q", launch.Cmd, launch.SessionID)

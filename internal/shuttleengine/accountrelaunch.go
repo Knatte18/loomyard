@@ -275,6 +275,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 		rs.Started = false
 		rs.RecordsSessionStarts = launched.RecordsSessionStarts
 		rs.Tented = launched.Tented
+		rs.GuardedPaths = launched.GuardedPaths
 		rs.TranscriptCopied = copied
 		rs.PromptOffset, rs.LaunchOffset = eventsOffset, eventsOffset
 	})

@@ -1,16 +1,22 @@
 // tenter.go starts every session a runner launches inside tenter, the standalone confinement program.
+// It refuses a launch whose tent could write or redirect a path lym runs or trusts outside every tent.
 // It also resolves the tenter lym's own programs run a worktree's code inside.
-// The shuttle config's tenting switch turns both on.
+// The shuttle config's tenting switch turns the sessions' tenter and the code's tenter on alike.
 
 package shuttleengine
 
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dotgit"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
@@ -65,7 +71,7 @@ func codeRunConfinement(on bool, boltDir, worktreeRoot string, seams tenterSeams
 	if err != nil {
 		return tenting.Confinement{}, fmt.Errorf("shuttle: resolve the tenter a worktree's code runs in: %w", err)
 	}
-	report, err := checkStart(confinement, worktreeRoot, seams.check, codeRunRefused)
+	report, err := checkStart(confinement, worktreeRoot, nil, seams.check, codeRunRefused)
 	if err != nil {
 		return tenting.Confinement{}, err
 	}
@@ -76,14 +82,15 @@ func codeRunConfinement(on bool, boltDir, worktreeRoot string, seams tenterSeams
 }
 
 // checkStart makes a check start of tenter under confinement from dir through check, nil meaning the real one.
+// The start probes guarded from inside, and its report names each of them it could write or redirect.
 // A start tenter refuses is an error matching tenting.ErrRefused that names the operator's approval as the way forward;
 // stopped names what the refusal stops.
 // A check that cannot start tenter is an error too.
-func checkStart(confinement tenting.Confinement, dir string, check func(tenting.Confinement, string) (tenting.Check, error), stopped string) (tenting.Check, error) {
+func checkStart(confinement tenting.Confinement, dir string, guarded []string, check func(tenting.Confinement, string, []string) (tenting.Check, error), stopped string) (tenting.Check, error) {
 	if check == nil {
 		check = tenting.Confinement.Check
 	}
-	report, err := check(confinement, dir)
+	report, err := check(confinement, dir, guarded)
 	if errors.Is(err, tenting.ErrRefused) {
 		return tenting.Check{}, fmt.Errorf("shuttle: %w, so %s; way forward: for a config not approved or a layer missing since its approval, review and approve it with %s from your own terminal, outside tenter; for any other refusal, fix what tenter names", err, stopped, confinement.ApproveLine())
 	}
@@ -93,12 +100,15 @@ func checkStart(confinement tenting.Confinement, dir string, check func(tenting.
 	return report, nil
 }
 
-// tenterSeams replaces how a runner finds tenter and checks a start in it; a nil field keeps the real one.
+// tenterSeams replaces how a runner finds tenter, checks a start in it and finds lym's own binary;
+// a nil field keeps the real one.
 type tenterSeams struct {
 	// find answers the path of tenter, "" for none.
 	find func() string
-	// check makes a check start of tenter under a confinement from a directory.
-	check func(tenting.Confinement, string) (tenting.Check, error)
+	// check makes a check start of tenter under a confinement from a directory, probing the guarded paths.
+	check func(tenting.Confinement, string, []string) (tenting.Check, error)
+	// lymBinary answers the path of the running lym binary, whose directory is lym's install directory.
+	lymBinary func() (string, error)
 }
 
 // prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while the tenting switch is on.
@@ -121,6 +131,8 @@ func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch,
 // The session reads the policy in the hub's Bolt checkout, with this machine's paths as its placeholders' values.
 // A check start of tenter comes first.
 // A start it refuses, such as one on a config not approved, is an error naming the operator's approval.
+// So is a start whose program could write or redirect a path lym runs or trusts outside every tent.
+// That error names each such path.
 // No session starts then.
 // A start tenter lets go on without some layers is logged at Warn and noticed to the run's parent.
 // The strand's status bar button then names the missing layers.
@@ -142,7 +154,7 @@ func (r *Runner) launchWithTenter(role string, launch Launch) (Launch, error) {
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the session starts without tenter", "key", TentingKey, "program", tenting.Program)
 		return launch, nil
 	}
-	confinement, report, err := r.checkTenterStart(tenterPath)
+	confinement, report, err := r.checkSessionStart(tenterPath, launch)
 	if err != nil {
 		return Launch{}, err
 	}
@@ -155,18 +167,87 @@ func (r *Runner) launchWithTenter(role string, launch Launch) (Launch, error) {
 	return launch, nil
 }
 
+// checkSessionStart makes the check start of tenter at tenterPath for the session of launch.
+// It probes the paths that session must not write, and answers the confinement and what the check reported.
+// A path the session could write or redirect is an error, as is every error of checkTenterStart.
+// The former names each such path, the grants file to change and the operator's approval.
+func (r *Runner) checkSessionStart(tenterPath string, launch Launch) (tenting.Confinement, tenting.Check, error) {
+	guarded, err := r.guardedPaths(launch)
+	if err != nil {
+		return tenting.Confinement{}, tenting.Check{}, err
+	}
+	confinement, report, err := r.checkTenterStart(tenterPath, guarded)
+	if err != nil {
+		return tenting.Confinement{}, tenting.Check{}, err
+	}
+	if len(report.Writable) > 0 {
+		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: the session's %s policy lets it write or redirect %s, which lym runs or trusts outside every tent, so no session starts under it; way forward: list each under read_only in %s, creating first any that does not exist, or narrow the grant that reaches it; a link in a directory the policy writes cannot be made read-only, so narrow the write grant over that directory, or replace the link with the file or directory it names and list that under read_only; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(report.Writable, ", "), confinement.GrantsFile(), confinement.ApproveLine())
+	}
+	return confinement, report, nil
+}
+
+// guardedPaths answers, sorted, the paths lym runs or trusts outside every tent.
+// The session of launch must not write them.
+// They hold the engine's own, such as its account's plugin tree, settings and credentials.
+// They hold lym's install directory, which the daemons execute again.
+// In a hub they hold Bolt's tracked and untracked config directories.
+// They also hold the gate's prebuilt lym binaries, which other sessions' gate runs execute.
+// A git checkout at the worktree root adds the config, worktree config and hooks of its git data.
+// Bolt is a checkout of the records store.
+// It adds that store's config and hooks, with the worktree config of every checkout of the store.
+// A missing worktree config counts only where its repository's config turns worktree configs on.
+// A directory that holds no git checkout adds no git path.
+// It fails when lym's binary cannot be resolved, or a checkout's git data cannot be read.
+func (r *Runner) guardedPaths(launch Launch) ([]string, error) {
+	lymBinary := r.tenter.lymBinary
+	if lymBinary == nil {
+		lymBinary = selfexec.LymBinary
+	}
+	lymPath, err := lymBinary()
+	if err != nil {
+		return nil, fmt.Errorf("shuttle: resolve lym's install directory, which a session inside %s must not write: %w", tenting.Program, err)
+	}
+	paths := append(slices.Clone(launch.GuardedPaths), filepath.Dir(lymPath))
+	checkouts := []string{r.worktreeRoot}
+	if r.cfg.BoltDir != "" {
+		gatePool := gateslot.Pool{Dir: gateslot.Dir(r.cfg.BoltDir)}
+		paths = append(paths, configengine.ConfigDir(r.cfg.BoltDir), configengine.ScratchDir(r.cfg.BoltDir), gatePool.PrebuiltDir())
+		checkouts = append(checkouts, r.cfg.BoltDir)
+	}
+	for _, dir := range checkouts {
+		geometry, err := dotgit.Read(dir)
+		if errors.Is(err, dotgit.ErrNotRepository) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("shuttle: read the git data of %s, whose config and hooks a session inside %s must not write: %w", dir, tenting.Program, err)
+		}
+		programPaths := geometry.ProgramPaths
+		if dir == r.cfg.BoltDir {
+			programPaths = geometry.RepositoryProgramPaths
+		}
+		gitPaths, err := programPaths()
+		if err != nil {
+			return nil, fmt.Errorf("shuttle: read the git data of %s, whose config and hooks a session inside %s must not write: %w", dir, tenting.Program, err)
+		}
+		paths = append(paths, gitPaths...)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
+}
+
 // checkTenterStart resolves the confinement a session started now runs in under the tenter at tenterPath.
-// It then makes a check start of tenter under it from the pane's working directory.
+// It then makes a check start of tenter under it from the pane's working directory, probing guarded from inside.
 // It answers the confinement and what the check reported.
 // A start tenter refuses, such as one on a config not approved, is an error matching tenting.ErrRefused.
 // That error names the operator's approval as the way forward.
 // A confinement that cannot be resolved, or a check that cannot start tenter, is an error too.
-func (r *Runner) checkTenterStart(tenterPath string) (tenting.Confinement, tenting.Check, error) {
+func (r *Runner) checkTenterStart(tenterPath string, guarded []string) (tenting.Confinement, tenting.Check, error) {
 	confinement, err := tenting.ForAgent(tenterPath, r.cfg.BoltDir, r.worktreeRoot)
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: resolve the tenter the session starts in: %w", err)
 	}
-	report, err := checkStart(confinement, r.paneCwd, r.tenter.check, sessionStartRefused)
+	report, err := checkStart(confinement, r.paneCwd, guarded, r.tenter.check, sessionStartRefused)
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, err
 	}

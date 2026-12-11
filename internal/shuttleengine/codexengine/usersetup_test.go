@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ func (f *fakeUserSetupSource) UserSetup(req shuttleengine.UserSetupRequest) (shu
 // The request carries the launch's facts, and the items follow the creel head in the source's order.
 // A source warning and an omitted hook reach the warnings, and a source error refuses the launch.
 // An item that takes the setting over the argument cap refuses it, naming the item and its way forward.
+// The setup's plugin tree is the one path the launch guards.
 func TestPrepare_UserSetup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -59,6 +61,7 @@ func TestPrepare_UserSetup(t *testing.T) {
 				InstructionFiles: []shuttleengine.InstructionItem{{Name: global, Text: "global rules", WayForward: "shorten " + global}},
 				SkillListing:     "listing of skills",
 				PluginContexts:   []shuttleengine.InstructionItem{{Name: "plugin p@m SessionStart hook", Text: "plugin context", WayForward: "turn the plugin off"}},
+				PluginTree:       "/home/user/.claude/plugins",
 			},
 		},
 		{
@@ -149,6 +152,13 @@ func TestPrepare_UserSetup(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("Prepare() error: %v", err)
+			}
+			var wantGuarded []string
+			if tt.setup.PluginTree != "" {
+				wantGuarded = []string{tt.setup.PluginTree}
+			}
+			if !slices.Equal(launch.GuardedPaths, wantGuarded) {
+				t.Errorf("Prepare() GuardedPaths = %q; want %q", launch.GuardedPaths, wantGuarded)
 			}
 			texts := []string{wantCreelHead(installedGuards(nil, guardInputs{}), guardInputs{})}
 			for _, item := range append(tt.setup.InstructionFiles, tt.setup.PluginContexts...) {

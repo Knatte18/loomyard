@@ -168,6 +168,9 @@ type RunState struct {
 	// Tented records that the session's latest launch ran inside tenter.
 	// A session whose record no longer matches the tenting switch is restarted under it once idle.
 	Tented bool `json:"tented,omitempty"`
+	// GuardedPaths names the provider account's files that the session's latest launch said it must not write.
+	// A restart into tenter probes them before anything is stopped.
+	GuardedPaths []string `json:"guardedPaths,omitempty"`
 	// ForkSubagents records whether the spawning Spec authorized forking subagents, copied at spawn.
 	ForkSubagents bool `json:"forkSubagents,omitempty"`
 	// Engine is the name of the engine the run was started with.

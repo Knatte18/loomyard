@@ -83,6 +83,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	run.state.PromptLine = ""
 	run.state.RecordsSessionStarts = launch.RecordsSessionStarts
 	run.state.Tented = launch.Tented
+	run.state.GuardedPaths = launch.GuardedPaths
 	run.state.TranscriptCopied = transcriptCopied
 	run.state.LaunchOffset = startupEventsOffset
 	saveErr := run.saveState()

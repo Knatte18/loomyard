@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -45,7 +46,7 @@ func TestLaunchInTenter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := launchInTenter(shell.Posix(), confinement, tt.launch); got != tt.want {
+			if got := launchInTenter(shell.Posix(), confinement, tt.launch); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("launchInTenter(%+v) = %+v; want %+v", tt.launch, got, tt.want)
 			}
 		})
@@ -59,20 +60,34 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		t.Skip("tenter runs on Linux alone, and the pane lines here are the POSIX dialect's")
 	}
 	const tenter = "/opt/bin/tenter"
-	launch := Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1"}
+	const pluginTree = "/home/u/.claude/plugins"
+	launch := Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1", GuardedPaths: []string{pluginTree}}
 	wrappedCmd := `'/opt/bin/tenter' run -- 'sh' -c 'launch-cmd'`
 	wrappedResumeCmd := `'/opt/bin/tenter' run -- 'sh' -c 'resume-cmd'`
 	tentingCfg := fastConfig
 	tentingCfg.Tenting = true
 
+	// Bolt is a linked worktree of the records store, whose main git dir and one other worktree hold a worktree config.
 	bolt := t.TempDir()
+	store := t.TempDir()
 	configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("create the config directory: %v", err)
+	boltGitDir := filepath.Join(store, "worktrees", "bolt")
+	taskGitDir := filepath.Join(store, "worktrees", "task")
+	for _, dir := range []string{configDir, boltGitDir, taskGitDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("create %s: %v", dir, err)
+		}
 	}
-	grants := "placeholders:\n  worktree: {kind: dir}\n  bolt: {kind: dir}\ngrants: {}\n"
-	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte(grants), 0o644); err != nil {
-		t.Fatalf("write the grants file: %v", err)
+	for path, content := range map[string]string{
+		filepath.Join(configDir, "grants.yaml"):      "placeholders:\n  worktree: {kind: dir}\n  bolt: {kind: dir}\ngrants: {}\n",
+		filepath.Join(bolt, ".git"):                  "gitdir: " + boltGitDir + "\n",
+		filepath.Join(boltGitDir, "commondir"):       "../..\n",
+		filepath.Join(store, "config.worktree"):      "",
+		filepath.Join(taskGitDir, "config.worktree"): "",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
 	}
 	inHub := tentingCfg
 	inHub.BoltDir = bolt
@@ -90,19 +105,41 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		checkErr      error
 		wantCmd       func(worktree string) string
 		wantResumeCmd func(worktree string) string
-		wantErr       error
-		wantNotices   []string
-		wantWarning   string
+		// wantGuarded answers the paths the check start probes, sorted; nil asserts none.
+		wantGuarded func(worktree string) []string
+		wantErr     error
+		// wantErrText holds the texts a refusal names; empty means the session starts.
+		wantErrText []string
+		wantNotices []string
+		wantWarning string
 	}{
 		{name: "SwitchOffStartsOutsideAnInstalledTenter", cfg: fastConfig, tenter: tenter, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
 		{name: "SwitchOnStartsInTenter", cfg: tentingCfg, tenter: tenter, wantCmd: fixed(wrappedCmd), wantResumeCmd: fixed(wrappedResumeCmd)},
 		{name: "SwitchOnWithNoTenterStartsOutside", cfg: tentingCfg, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
 		{
-			name:          "InAHubReadsBoltsConfigWithThisMachinesPaths",
+			name:          "InAHubReadsBoltsConfigWithThisMachinesPathsAndProbesTheGuardedPaths",
 			cfg:           inHub,
 			tenter:        tenter,
 			wantCmd:       func(worktree string) string { return hubLine(worktree, "launch-cmd") },
 			wantResumeCmd: func(worktree string) string { return hubLine(worktree, "resume-cmd") },
+			wantGuarded: func(worktree string) []string {
+				want := []string{
+					pluginTree,
+					"/opt/lym/bin",
+					filepath.Join(bolt, "_lym", "config"),
+					filepath.Join(bolt, ".lym", "config"),
+					filepath.Join(bolt, ".lym", "gate", "prebuilt"),
+					filepath.Join(store, "config"),
+					filepath.Join(store, "config.worktree"),
+					filepath.Join(store, "hooks"),
+					filepath.Join(taskGitDir, "config.worktree"),
+					// The worktree has no worktree config and its repository turns none on, so none is probed.
+					filepath.Join(worktree, ".git", "config"),
+					filepath.Join(worktree, ".git", "hooks"),
+				}
+				slices.Sort(want)
+				return want
+			},
 		},
 		{
 			name:          "MissingLayersAreNoticed",
@@ -114,14 +151,29 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			wantNotices:   []string{`[tenter] the "writer" session starts under tenter, which does not enforce: terminal (dev.tty.legacy_tiocsti is 1)`},
 			wantWarning:   "tenter lacks terminal",
 		},
-		{name: "ARefusedStartStartsNoSession", cfg: inHub, tenter: tenter, checkErr: refusal, wantErr: tenting.ErrRefused},
+		{name: "ARefusedStartStartsNoSession", cfg: inHub, tenter: tenter, checkErr: refusal, wantErr: tenting.ErrRefused, wantErrText: []string{"tenter approve"}},
+		{
+			name:        "AWritableGuardedPathStartsNoSession",
+			cfg:         inHub,
+			tenter:      tenter,
+			check:       tenting.Check{Writable: []string{"/opt/lym/bin", pluginTree}},
+			wantErrText: []string{"/opt/lym/bin, " + pluginTree, filepath.Join(configDir, "grants.yaml"), "read_only", "tenter approve"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
 			engine := &fakeEngine{PrepareLaunch: launch}
-			fx := newFixture(t, reed, engine, withConfig(tt.cfg), withTenter(tt.tenter), withTenterCheck(tt.check, tt.checkErr))
+			fx := newFixture(t, reed, engine, withConfig(tt.cfg), withTenter(tt.tenter))
+			if err := os.Mkdir(filepath.Join(fx.Worktree, ".git"), 0o755); err != nil {
+				t.Fatalf("create the worktree's git directory: %v", err)
+			}
+			var guarded []string
+			fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths []string) (tenting.Check, error) {
+				guarded = paths
+				return tt.check, tt.checkErr
+			}
 			var notices []string
 			fx.Runner.SetNotifier(func(line string) error {
 				notices = append(notices, line)
@@ -130,9 +182,14 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			readyStart(reed, engine)
 
 			_, err := fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}})
-			if tt.wantErr != nil {
-				if !errors.Is(err, tt.wantErr) || !strings.Contains(err.Error(), "tenter approve") {
-					t.Errorf("Start() error = %v; want one matching %v that names tenter approve", err, tt.wantErr)
+			if len(tt.wantErrText) > 0 {
+				if err == nil || (tt.wantErr != nil && !errors.Is(err, tt.wantErr)) {
+					t.Fatalf("Start() error = %v; want a refusal matching %v", err, tt.wantErr)
+				}
+				for _, want := range tt.wantErrText {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("Start() error = %q; want it to name %q", err, want)
+					}
 				}
 				if len(reed.AddStrandCalls) != 0 {
 					t.Errorf("AddStrand calls = %d; want 0", len(reed.AddStrandCalls))
@@ -150,11 +207,20 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			if got.Cmd != wantCmd || got.ResumeCmd != wantResumeCmd {
 				t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want %q and %q", got.Cmd, got.ResumeCmd, wantCmd, wantResumeCmd)
 			}
+			state, _, err := FindRun(fx.Runner.cfg, fx.Anchor, "strand-1")
+			if err != nil || !slices.Equal(state.GuardedPaths, launch.GuardedPaths) {
+				t.Errorf("record GuardedPaths = %q, %v; want %q", state.GuardedPaths, err, launch.GuardedPaths)
+			}
 			if got.Warning != tt.wantWarning {
 				t.Errorf("AddStrand Warning = %q; want %q", got.Warning, tt.wantWarning)
 			}
 			if !slices.Equal(notices, tt.wantNotices) {
 				t.Errorf("notices = %q; want %q", notices, tt.wantNotices)
+			}
+			if tt.wantGuarded != nil {
+				if want := tt.wantGuarded(fx.Worktree); !slices.Equal(guarded, want) {
+					t.Errorf("guarded paths = %q; want %q", guarded, want)
+				}
 			}
 		})
 	}
@@ -206,7 +272,7 @@ func TestCodeRunConfinement(t *testing.T) {
 			checkedFrom := ""
 			seams := tenterSeams{
 				find: func() string { return tt.tenter },
-				check: func(_ tenting.Confinement, dir string) (tenting.Check, error) {
+				check: func(_ tenting.Confinement, dir string, _ []string) (tenting.Check, error) {
 					checkedFrom = dir
 					return tenting.Check{}, tt.checkErr
 				},

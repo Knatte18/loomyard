@@ -60,6 +60,10 @@ type Launch struct {
 	// the tool-boundary claim, the turn-end Stop delivery and the idle waiter.
 	// That allows creel to ring the strand's bell.
 	CreelHooks bool
+	// GuardedPaths names the files of the provider's account that lym runs or trusts outside every tent, absolute.
+	// A plugin tree whose hooks lym runs is one; a session inside tenter must be unable to write them.
+	// The engine sets it; empty names none.
+	GuardedPaths []string
 	// Warning is a short note the status bar shows on the session's strand button, empty for none.
 	// shuttle sets it, never an engine.
 	Warning string

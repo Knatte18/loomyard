@@ -11,6 +11,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
+// fixtureLymBinary is the lym binary a fixture's Runner resolves, whose directory stands for lym's install directory.
+const fixtureLymBinary = "/opt/lym/bin/lym"
+
 // defaultConfig is the Config most tests that never poll use.
 var defaultConfig = Config{StartupTimeoutS: 30, RunTimeoutMin: 5}
 
@@ -120,8 +123,11 @@ func newFixture(t *testing.T, reed ReedOps, engine Engine, opts ...fixtureOpt) *
 	fx.Runner = NewRunner(reed, engines, fx.Anchor, fx.Worktree, s.cfg)
 	fx.Runner.SetClock(s.clk)
 	fx.Runner.tenter = tenterSeams{
-		find:  func() string { return s.tenter },
-		check: func(tenting.Confinement, string) (tenting.Check, error) { return s.tenterCheck, s.tenterCheckErr },
+		find: func() string { return s.tenter },
+		check: func(tenting.Confinement, string, []string) (tenting.Check, error) {
+			return s.tenterCheck, s.tenterCheckErr
+		},
+		lymBinary: func() (string, error) { return fixtureLymBinary, nil },
 	}
 	fx.DotLym = filepath.Join(fx.Anchor, lymdirs.DotLymDirName)
 	fx.RunRoot = runDirRoot(s.cfg, fx.Anchor)

@@ -1,4 +1,5 @@
 // dotgit.go reads a `.git` entry into a Geometry, checks it is a usable repository, and walks to a worktree root.
+// It also names the paths of a Geometry whose content makes git run a program.
 
 package dotgit
 
@@ -7,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -17,6 +19,67 @@ import (
 type Geometry struct {
 	GitDir    string
 	CommonDir string
+}
+
+// The entries of git data whose content makes git run a program, such as a hook, a filter driver or an ssh command.
+const (
+	// configFileName is the repository's config file in the common dir.
+	configFileName = "config"
+	// worktreeConfigFileName is a worktree's own config file in its git dir.
+	worktreeConfigFileName = "config.worktree"
+	// hooksDirName is the repository's hooks directory in the common dir.
+	hooksDirName = "hooks"
+)
+
+// worktreesDirName is the common dir's directory of the linked worktrees' git dirs.
+const worktreesDirName = "worktrees"
+
+// ProgramPaths answers the paths of g whose content makes git run a program:
+// the common dir's config and hooks directory, and the worktree's own config in the git dir.
+// The config and the hooks directory are answered whether or not they exist.
+// A missing worktree config is left out unless the common dir's config turns `extensions.worktreeConfig` on.
+// Git reads no such file until then.
+// It fails when the common dir's config exists and cannot be read.
+func (g Geometry) ProgramPaths() ([]string, error) {
+	config, err := readRepositoryConfig(g.CommonDir)
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{filepath.Join(g.CommonDir, configFileName), filepath.Join(g.CommonDir, hooksDirName)}
+	worktreeConfig := filepath.Join(g.GitDir, worktreeConfigFileName)
+	if _, err := os.Lstat(worktreeConfig); config.worktreeConfig || !errors.Is(err, os.ErrNotExist) {
+		paths = append(paths, worktreeConfig)
+	}
+	return paths, nil
+}
+
+// RepositoryProgramPaths answers, sorted, the program-running paths of every worktree of g's repository.
+// They are the common dir's config and hooks directory,
+// and the worktree config of the main git dir and of each linked worktree's git dir.
+// A missing worktree config is left out unless the common dir's config turns `extensions.worktreeConfig` on.
+// It fails when the common dir's config or its list of linked worktrees cannot be read.
+func (g Geometry) RepositoryProgramPaths() ([]string, error) {
+	adminRoot := filepath.Join(g.CommonDir, worktreesDirName)
+	entries, err := os.ReadDir(adminRoot)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("dotgit: read %s: %w", adminRoot, err)
+	}
+	gitDirs := []string{g.CommonDir}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			gitDirs = append(gitDirs, filepath.Join(adminRoot, entry.Name()))
+		}
+	}
+	var paths []string
+	for _, gitDir := range gitDirs {
+		own, err := Geometry{GitDir: gitDir, CommonDir: g.CommonDir}.ProgramPaths()
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, own...)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
 }
 
 // ErrNotRepository is returned, wrapped with the offending path, when a directory has no usable `.git` entry.

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -24,8 +26,10 @@ func TestRunner_TentingChanged(t *testing.T) {
 		tenter                    string
 		// checkErr is what the check start of tenter fails with.
 		checkErr error
-		want     bool
-		wantErr  error
+		// writablePath is a guarded path the run's record names, which the check reports writable once handed it.
+		writablePath string
+		want         bool
+		wantErr      error
 	}{
 		{name: "ASwitchTurnedOnAfterTheLoadIsRead", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/tenter", want: true},
 		{name: "AnUnchangedSwitchOffMatchesASessionOutsideTenter", defaultBefore: "tenting: false\n", defaultNow: "tenting: false\n", tenter: "/opt/bin/tenter"},
@@ -33,6 +37,10 @@ func TestRunner_TentingChanged(t *testing.T) {
 		{
 			name: "ASwitchTurnedOnOverARefusingTenterIsTheRefusal", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/tenter",
 			checkErr: refusal, wantErr: tenting.ErrRefused,
+		},
+		{
+			name: "ARecordedPathTheSessionCouldWriteIsAnError", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/tenter",
+			writablePath: "/home/u/.claude/settings.json",
 		},
 	}
 	for _, tt := range tests {
@@ -55,7 +63,26 @@ func TestRunner_TentingChanged(t *testing.T) {
 				t.Fatalf("rewrite the default layer: %v", err)
 			}
 
+			if tt.writablePath != "" {
+				state := RunState{RunID: "run-1", StrandGUID: "strand-1", EventsPath: fx.EventsPath, GuardedPaths: []string{tt.writablePath}}
+				if err := saveRunState(filepath.Join(fx.RunRoot, "run-1"), state); err != nil {
+					t.Fatalf("saveRunState: %v", err)
+				}
+				fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths []string) (tenting.Check, error) {
+					if slices.Contains(paths, tt.writablePath) {
+						return tenting.Check{Writable: []string{tt.writablePath}}, nil
+					}
+					return tenting.Check{}, nil
+				}
+			}
+
 			got, err := fx.Runner.TentingChanged("strand-1")
+			if tt.writablePath != "" {
+				if got || err == nil || !strings.Contains(err.Error(), tt.writablePath) {
+					t.Errorf("TentingChanged() = %v, %v; want false and an error naming %q", got, err, tt.writablePath)
+				}
+				return
+			}
 			if !errors.Is(err, tt.wantErr) || got != tt.want {
 				t.Errorf("TentingChanged() = %v, %v; want %v and error %v", got, err, tt.want, tt.wantErr)
 			}

@@ -49,8 +49,12 @@ func (r *Runner) tentingTenter() (string, error) {
 // TentingChanged reports whether the session of the strand guid runs inside tenter where a launch now would not.
 // It also reports a session outside tenter where a launch now would run inside.
 // It reads the run's record and the tenting switch as the config's layers hold it now.
-// A session that would move inside tenter first gets a check start of tenter;
-// a refusal is returned as the error, so nothing is stopped for a restart tenter would refuse.
+// A session that would move inside tenter first gets a check start of tenter.
+// It probes the paths lym guards, with the engine's paths the session's latest launch recorded.
+// A refusal, or a guarded path the session could write or redirect, is returned as the error.
+// Nothing is stopped for it.
+// An account the record does not name is first probed at the restart's launch:
+// one the worktree resolves to since the latest launch, or any account when the record holds no paths.
 func (r *Runner) TentingChanged(guid string) (bool, error) {
 	if r.toldErr != nil {
 		return false, r.toldErr
@@ -68,7 +72,7 @@ func (r *Runner) TentingChanged(guid string) (bool, error) {
 		return false, nil
 	}
 	if want {
-		if _, _, err := r.checkTenterStart(tenterPath); err != nil {
+		if _, _, err := r.checkSessionStart(tenterPath, Launch{GuardedPaths: state.GuardedPaths}); err != nil {
 			return false, err
 		}
 	}
@@ -81,7 +85,8 @@ func (r *Runner) TentingChanged(guid string) (bool, error) {
 // A session the run cannot resume, with no recorded session or on an engine that resumes none, is never restarted.
 // A failed read of the switch or of the session's idleness restarts nothing; the read failure is logged once per episode.
 // A restart into tenter first gets a check start of tenter, before anything is stopped:
-// a refusal leaves the session running as it is, and the comparison runs again after tentingCheckEvery.
+// a refusal, or a guarded path the session could write or redirect, leaves the session running as it is,
+// and the comparison runs again after tentingCheckEvery.
 // The restart's first turn tells the session that nothing else changed.
 // finished is true when the restart ended the run, and the Result and error are Wait's own.
 func (run *Run) restartOnTentingChange() (Result, bool, error) {
@@ -144,11 +149,16 @@ func (run *Run) resumable(sessionID string) bool {
 }
 
 // tenterAcceptsRestart reports whether the tenter at tenterPath lets the restarted session start, through a check start.
-// A refusal is logged once per episode and noticed through the runner's notifier once per episode.
+// The check probes the paths lym guards, with the engine's paths the session's latest launch recorded.
+// A refusal, or a guarded path the session could write or redirect, is logged once per episode.
+// It is noticed through the runner's notifier once per episode too.
 // A notice that fails to send is logged.
 func (run *Run) tenterAcceptsRestart(tenterPath string) bool {
 	watch := &run.tentingWatch
-	_, _, err := run.runner.checkTenterStart(tenterPath)
+	run.recordMu.Lock()
+	guarded := run.state.GuardedPaths
+	run.recordMu.Unlock()
+	_, _, err := run.runner.checkSessionStart(tenterPath, Launch{GuardedPaths: guarded})
 	if err == nil {
 		watch.refusals.Recover("shuttle: tenter accepts the restart of the session again", "strandGUID", run.state.StrandGUID)
 		watch.refusalNoticed = false

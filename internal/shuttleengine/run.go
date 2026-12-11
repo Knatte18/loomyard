@@ -759,8 +759,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 	// A process killed between AddStrand returning and saveRunState completing leaves a live pane in reed's strand table.
 	// No run.json names its StrandGUID.
 	// collectAttachCandidates scans run.json files, not reed's strand table, so Attach cannot find that pane.
-	// The orphan sweep removes run directories whose strand is no longer live.
-	// It never looks for a live strand with no owning directory.
+	// The orphan sweep removes run directories of dead strands and never looks for a live strand with no owning directory.
 	// The next start for the same step therefore launches a second pane beside the orphan.
 	// That is the duplicate-agent hazard the package otherwise guards against.
 	// Reordering the two writes does not close the window;
@@ -785,6 +784,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 
 		RecordsSessionStarts: launch.RecordsSessionStarts,
 		Tented:               launch.Tented,
+		GuardedPaths:         launch.GuardedPaths,
 		PromptLine:           launch.PromptLine,
 		Step:                 r.step,
 		ForkSubagents:        spec.ForkSubagents,

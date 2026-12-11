@@ -44,6 +44,9 @@ type UserSetup struct {
 	PluginContexts []InstructionItem
 	// Omitted lists each plugin hook whose context is left out, with the reason.
 	Omitted []OmittedHook
+	// PluginTree is the directory the user's Claude plugins are installed under, whose session-start hooks the setup runs;
+	// empty when the Claude config directory cannot be resolved.
+	PluginTree string
 	// Warnings name what the resolution went on despite.
 	Warnings []string
 }

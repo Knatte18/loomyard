@@ -67,6 +67,7 @@ func NewUserSetupSource(dirs configengine.Dirs) *UserSetupSource {
 // Those are the scope's plugins' skills, the user's skills and the project's.
 // PluginContexts holds the context of each `SessionStart` command hook of a plugin the scope turns on.
 // The hooks run through req.RunHook.
+// PluginTree names the config directory's plugin tree, which holds those hooks.
 // A hook that errors, times out or is not run because req.RunHook is nil is listed in Omitted.
 // So is a hooks file that cannot be read.
 // A config directory that cannot be resolved leaves out the parts that need it and adds a warning naming the cause.
@@ -96,6 +97,7 @@ func (s *UserSetupSource) UserSetup(req shuttleengine.UserSetupRequest) (shuttle
 
 	var plugins map[string]string
 	if configDir != "" {
+		setup.PluginTree = filepath.Join(configDir, pluginsDirName)
 		plugins, warnings = installedPluginRoots(configDir, req.RepoRoot)
 		setup.Warnings = append(setup.Warnings, warnings...)
 	}

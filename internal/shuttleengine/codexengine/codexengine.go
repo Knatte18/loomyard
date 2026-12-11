@@ -172,6 +172,7 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 // Last, it writes the launch manifest into runDir, read back from the launch line it built.
 // It returns the prompt pointer as Launch.PromptLine, for shuttle to send once the skills load.
 // The launch records session starts and names no session id, since Codex mints its own at the first turn.
+// It names the user's Claude plugin tree, whose session-start hooks the setup ran, as a path its session must not write.
 func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
 	if err := shuttleengine.CheckPromptEngine(spec, engineName); err != nil {
 		return shuttleengine.Launch{}, err
@@ -325,12 +326,17 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
+	var guarded []string
+	if setup.PluginTree != "" {
+		guarded = []string{setup.PluginTree}
+	}
 	return shuttleengine.Launch{
 		Cmd:                  launchCmd,
 		ResumeCmd:            buildResumeCmd(sh),
 		PromptLine:           promptLine,
 		RecordsSessionStarts: true,
 		CreelHooks:           creel.flagDir != "",
+		GuardedPaths:         guarded,
 	}, nil
 }
 

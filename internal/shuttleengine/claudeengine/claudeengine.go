@@ -197,6 +197,7 @@ func validateSessionID(id string) error {
 // It names the session's kind, from spec.Role else spec.ConfigRole.
 // It also names the model key, the launch id, and the run's activity stamp, which its hooks touch.
 // The launch id is the taken reservation's id, so the first activity stamp drops it, and otherwise the session id.
+// The launch names the account's plugin tree, settings and credentials as paths its session must not write.
 // Last it writes the launch manifest, read back from the artifacts above and the launch line.
 // It refuses the launch when that write fails.
 func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
@@ -422,12 +423,27 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 
 		RecordsSessionStarts: true,
 		// The settings carry the PostToolUse, Stop and waiter hooks exactly when a creel flag directory was passed.
-		CreelHooks: creelFlagDirForHook != "",
+		CreelHooks:   creelFlagDirForHook != "",
+		GuardedPaths: accountGuardedPaths(launched.ConfigDir),
 	}, nil
 }
 
 // settingsFileName is the settings document a launch writes and names with --settings.
 const settingsFileName = "settings.json"
+
+// accountGuardedPaths answers the files of the account directory configDir that lym trusts outside every tent:
+// its plugin tree, its settings and its credentials.
+// An empty configDir answers none.
+func accountGuardedPaths(configDir string) []string {
+	if configDir == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(configDir, pluginsDirName),
+		filepath.Join(configDir, accountSettingsFileName),
+		filepath.Join(configDir, credentialsFileName),
+	}
+}
 
 // creelFlagDirForHook returns the creel flag directory a session's hooks test, empty for an engine told no hub board directory.
 // On Windows it takes the git-bash POSIX conversion the hook commands need.

@@ -456,9 +456,10 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				h.reed.Screen = "IDLE"
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/tenter" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
 					return tenting.Check{NotEnforced: "namespaces (user namespaces are restricted)"}, nil
 				}
+				h.engine.PrepareLaunch.GuardedPaths = []string{"/home/u/.claude/settings.json"}
 			},
 			check: func(t *testing.T, h *waitRelaunchHarness) {
 				h.checkRelaunched(t)
@@ -475,6 +476,30 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				if !h.record.Tented {
 					t.Error("the record reads the session outside tenter; want it inside after the restart")
 				}
+				if want := []string{"/home/u/.claude/settings.json"}; !slices.Equal(h.record.GuardedPaths, want) {
+					t.Errorf("record GuardedPaths = %q; want the restart's launch's %q", h.record.GuardedPaths, want)
+				}
+			},
+		},
+		{
+			name: "ATentingSwitchTurnedOnOverAWritableRecordedPathKeepsTheSessionRunning", timeout: 2 * time.Minute,
+			events: "START\nSTOP:held\n",
+			setup: func(h *waitRelaunchHarness) {
+				h.reed.Screen = "IDLE"
+				h.run.state.GuardedPaths = []string{"/home/u/.claude/settings.json"}
+				h.fx.Runner.cfg.Tenting = true
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/tenter" }
+				h.fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths []string) (tenting.Check, error) {
+					if slices.Contains(paths, "/home/u/.claude/settings.json") {
+						return tenting.Check{Writable: []string{"/home/u/.claude/settings.json"}}, nil
+					}
+					return tenting.Check{}, nil
+				}
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if got := callsOf(h.reed.CallLog, "EndStrandProcess") + callsOf(h.reed.CallLog, "RelaunchStrand"); got != 0 {
+					t.Errorf("reed calls = %v; want the session neither ended nor relaunched", h.reed.CallLog)
+				}
 			},
 		},
 		{
@@ -484,7 +509,7 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				h.reed.Screen = "IDLE"
 				h.fx.Runner.cfg.Tenting = true
 				h.fx.Runner.tenter.find = func() string { return "/opt/bin/tenter" }
-				h.fx.Runner.tenter.check = func(tenting.Confinement, string) (tenting.Check, error) {
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
 					return tenting.Check{}, fmt.Errorf("%w: config directory not approved", tenting.ErrRefused)
 				}
 			},

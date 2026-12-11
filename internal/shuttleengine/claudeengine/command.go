@@ -467,6 +467,7 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // A non-empty spec.Skills puts their load message on the fresh line as the session's first turn.
 // A message past the launch limit refuses the open before anything is written, and the resume line carries none.
 // The session takes no other turn until the operator or creel sends text to its pane, each bounded by its own rules.
+// The launch names the account's plugin tree, settings and credentials as paths its session must not write.
 // The ResumeCmd line resumes the session and falls back to a fresh start under the same id:
 // Claude Code keeps no transcript for a session that never took a turn, so resuming it fails.
 // The fresh line runs whenever the resume line exits nonzero, even after a working life.
@@ -562,10 +563,11 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	exportSubagentTTL := sh.ExportEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL)
 	accountStatement := account.statement(sh)
 	return shuttleengine.Launch{
-		Cmd:        sh.Chain(exportTTL, exportSubagentTTL, accountStatement, fresh),
-		ResumeCmd:  sh.Chain(exportTTL, exportSubagentTTL, accountStatement, sh.OrElse(resumeLine, fresh)),
-		SessionID:  sessionID,
-		CreelHooks: creelFlagDirForHook != "",
+		Cmd:          sh.Chain(exportTTL, exportSubagentTTL, accountStatement, fresh),
+		ResumeCmd:    sh.Chain(exportTTL, exportSubagentTTL, accountStatement, sh.OrElse(resumeLine, fresh)),
+		SessionID:    sessionID,
+		CreelHooks:   creelFlagDirForHook != "",
+		GuardedPaths: accountGuardedPaths(launched.ConfigDir),
 	}, nil
 }
 

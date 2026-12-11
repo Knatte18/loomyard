@@ -110,6 +110,7 @@ func newUserSetupFixture(t *testing.T, claudeYAML string) userSetupFixture {
 // An absent file adds nothing, and an unreadable global file is an error.
 // An unreadable file above the root is left out with a warning.
 // Both unreadable rows stand a directory at the file's path, which fails to read for every user, root included.
+// The setup also names the config directory's plugin tree.
 func TestUserSetup_InstructionFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -173,6 +174,9 @@ func TestUserSetup_InstructionFiles(t *testing.T) {
 			if err != nil {
 				t.Fatalf("UserSetup() error: %v", err)
 			}
+			if want := filepath.Join(f.configDir, "plugins"); setup.PluginTree != want {
+				t.Errorf("PluginTree = %q; want %q", setup.PluginTree, want)
+			}
 			var gotTexts []string
 			for _, item := range setup.InstructionFiles {
 				if strings.HasPrefix(item.Name, f.base+string(filepath.Separator)) {
@@ -190,7 +194,7 @@ func TestUserSetup_InstructionFiles(t *testing.T) {
 }
 
 // TestUserSetup_UnresolvableConfigDir pins a Claude config directory that cannot be resolved.
-// The parts that need it are left out: the global file and every plugin skill and context.
+// The parts that need it are left out: the global file, every plugin skill and context, and the plugin tree.
 // The project's skills and a CLAUDE.md above the repository root are kept.
 // It returns no error and one warning naming the environment variable.
 // It clears CLAUDE_CONFIG_DIR, HOME and USERPROFILE, so it does not run in parallel.
@@ -226,6 +230,9 @@ func TestUserSetup_UnresolvableConfigDir(t *testing.T) {
 	}
 	if len(setup.PluginContexts) != 0 || len(setup.Omitted) != 0 {
 		t.Errorf("PluginContexts = %+v, Omitted = %+v; want none", setup.PluginContexts, setup.Omitted)
+	}
+	if setup.PluginTree != "" {
+		t.Errorf("PluginTree = %q; want none", setup.PluginTree)
 	}
 }
 

@@ -107,7 +107,7 @@ func readMainWorktree(commonDir string, refs *refReader) (Worktree, error) {
 
 // readLinkedWorktrees reads each linked worktree from its admin entry under the common dir's `worktrees`, unsorted.
 func readLinkedWorktrees(commonDir string, refs *refReader) ([]Worktree, error) {
-	adminRoot := filepath.Join(commonDir, "worktrees")
+	adminRoot := filepath.Join(commonDir, worktreesDirName)
 	entries, err := os.ReadDir(adminRoot)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -317,12 +317,14 @@ func parsePackedRefs(path string) (map[string]string, error) {
 	return packed, nil
 }
 
-// repositoryConfig holds the settings of a repository's `config` file that decide how its worktrees are read.
+// repositoryConfig holds the settings of a repository's `config` file that bear on its worktrees.
+// They decide how the worktrees are read and which config files git reads for them.
 type repositoryConfig struct {
-	bare         bool
-	ignoreCase   bool
-	refStorage   string
-	objectFormat string
+	bare           bool
+	ignoreCase     bool
+	refStorage     string
+	objectFormat   string
+	worktreeConfig bool
 }
 
 // zeroSHA returns the all-zero commit of the repository's object format.
@@ -374,6 +376,8 @@ func readRepositoryConfig(commonDir string) (repositoryConfig, error) {
 			config.refStorage = value
 		case "extensions.objectformat":
 			config.objectFormat = value
+		case "extensions.worktreeconfig":
+			config.worktreeConfig = configBool(value, hasValue)
 		}
 	}
 	return config, nil
