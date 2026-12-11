@@ -148,6 +148,8 @@ type record struct {
 	RemoteID int64 `json:"remote_id,omitempty"`
 	// Trusted marks an inbound message from the orch of a hub this hub trusts.
 	Trusted bool `json:"trusted,omitempty"`
+	// Tented marks an outbound or machine-outbound message whose sender ran inside a tent.
+	Tented bool `json:"tented,omitempty"`
 	// RemotePosted is when the sending hub posted an inbound message.
 	RemotePosted time.Time `json:"remote_posted,omitzero"`
 	// DeliveredTo is the receiver the delivery of an inbound message named; it never changes.

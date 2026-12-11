@@ -8,6 +8,7 @@
 // The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
 // It marks an agent session's start, so a lym verb the session runs can tell it runs inside the tent.
 // It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
+// It reads the path of the events file the policy's proxy appends to.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
 package tenting
 
@@ -530,6 +531,54 @@ func DeclaredPlaceholders(configDir string) (map[string]bool, error) {
 		declared[name] = true
 	}
 	return declared, nil
+}
+
+// homeOpening is the opening of an events path that stands for the user's home directory.
+const homeOpening = "~"
+
+// EventsPath answers the file tenter's proxy appends its events to, as the grants file in configDir names it.
+// The file is named under `network.proxy.events`, and an opening `~` stands for the user's home directory.
+// It reads that key alone and leaves every other check of the file to tenter.
+// A missing config directory, grants file or events key answers "", since no proxy then writes events.
+func EventsPath(configDir string) (string, error) {
+	return eventsPath(configDir, os.UserHomeDir)
+}
+
+// eventsPath answers EventsPath's file, reading the user's home directory through home.
+func eventsPath(configDir string, home func() (string, error)) (string, error) {
+	path := filepath.Join(configDir, grantsFileName)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("tenting: read %s: %w; way forward: make the file readable", path, err)
+	}
+	var file struct {
+		Network struct {
+			Proxy struct {
+				Events string `yaml:"events"`
+			} `yaml:"proxy"`
+		} `yaml:"network"`
+	}
+	if err := yaml.Unmarshal(data, &file); err != nil {
+		return "", fmt.Errorf("tenting: parse the events path of %s: %w; way forward: fix the file, then approve it with %s", path, err, Confinement{ConfigDir: configDir}.ApproveLine())
+	}
+	events := file.Network.Proxy.Events
+	if events == "" {
+		return "", nil
+	}
+	if opening, rest, _ := strings.Cut(events, "/"); opening == homeOpening {
+		dir, err := home()
+		if err != nil {
+			return "", fmt.Errorf("tenting: find the home directory the events path %s of %s opens with: %w", events, path, err)
+		}
+		return filepath.Join(dir, rest), nil
+	}
+	if !filepath.IsAbs(events) {
+		return "", fmt.Errorf("tenting: %s names the events path %s, which is neither absolute nor opens with %s; way forward: fix the file, then approve it with %s", path, events, homeOpening, Confinement{ConfigDir: configDir}.ApproveLine())
+	}
+	return filepath.Clean(events), nil
 }
 
 // Line returns the line, in sh's dialect, that runs line through a POSIX shell inside c.

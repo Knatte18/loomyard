@@ -96,6 +96,7 @@ func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot, hubKey stri
 		Delivery: NewHubDelivery(hubPath, reedengine.Outside{}),
 		Hubs:     daemonHubs(geometry, tempRoot),
 		Bridge:   newSlackBridge(hubPath),
+		Tenting:  newHubTenting(geometry, hubPath),
 		RecordEvent: func(draft hubevents.Draft) {
 			boardengine.RecordEvents(fabriclayout.BoardDir(hubPath), draft)
 		},

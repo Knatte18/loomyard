@@ -36,6 +36,7 @@ var allowedNonHermetic = []scankit.Entry{
 	{Key: "internal/reedengine/attachgeometry_integration_test.go", Why: "spawns a real tmux/pty client process via exec.Command to prove the attach handover — a real non-git process, not a git spawn"},
 	{Key: "internal/termwindow/termwindow_integration_test.go", Why: "spawns bash over the window's shell line with a stub executable standing in for lym — a real non-git process, not a git spawn"},
 	{Key: "internal/creelengine/peer_linux_test.go", Why: "spawns its own test binary as the connecting-peer helper via exec.Command — a real non-git process, not a git spawn"},
+	{Key: "internal/creelengine/peer_netns_linux_test.go", Why: "spawns sleep in a network namespace of its own via exec.Command to pin the peer namespace read — a real non-git process, not a git spawn"},
 	{Key: "internal/battenshed/seamchild_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},
 	{Key: "internal/parentlock/processalive_linux_test.go", Why: "spawns sleep via exec.Command and leaves it exited but unreaped as a zombie lock holder — a real non-git process, not a git spawn"},
 	{Key: "internal/shedadapters/circling_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},

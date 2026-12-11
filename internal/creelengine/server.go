@@ -61,6 +61,9 @@ type Options struct {
 	Bridge MachineBridge
 	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program; nil records none.
 	RecordEvent func(hubevents.Draft)
+	// Tenting tells the daemon the hub's tenting switch, each launch's tenting and the tented senders' Slack budget.
+	// When nil, every launch is untented and no Slack budget is spent.
+	Tenting Tenting
 	// FallbackAfter is how long a program may leave mail that carries a fallback untended.
 	// The sweep then moves the mail to that strand.
 	// Zero moves none.
@@ -111,6 +114,7 @@ func Run(ctx context.Context, opts Options) error {
 	store.SetHubs(opts.Hubs, opts.GOOS)
 	store.SetMachineBridge(opts.Bridge)
 	store.SetEventRecorder(opts.RecordEvent)
+	store.SetTenting(opts.Tenting)
 	store.SetFallbackAfter(opts.FallbackAfter)
 	srv.store = store
 	if err := store.ReconcileFlags(); err != nil {
@@ -293,7 +297,7 @@ func (d *daemon) serve(conn *net.UnixConn) {
 	}
 }
 
-// resolve decides who sent the request from the connecting peer and its claim.
+// resolve decides who sent the request from the connecting peer and its claim, and whether it runs inside a tent.
 // It refuses a peer inside another hub's area and one whose process cannot be read.
 // It also refuses one whose process exited before the daemon read it, reaped or not.
 // The exit is polled after every read of the peer's process, so a pid reused since never stands for the peer.
@@ -311,6 +315,7 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 	if err != nil {
 		return Sender{}, err
 	}
+	sender.Tented = d.senderTented(peer, sender, strands, strandsErr)
 	gone, err := peer.gone()
 	if err != nil {
 		return Sender{}, fmt.Errorf("creel: the calling process %d cannot be told alive (%w), so only %s and %s are served to it; nothing was done", peer.pid, err, VerbDeliver, VerbConfirm)
@@ -355,6 +360,10 @@ func (d *daemon) fail(conn net.Conn, err error) {
 		resp.Code = CodeStrandClaimOutsidePane
 	} else if errors.Is(err, ErrProgramClaimInStrandPane) {
 		resp.Code = CodeProgramClaimInStrandPane
+	} else if errors.Is(err, ErrTentedSlackBudgetRepeat) {
+		resp.Code = CodeTentedSlackBudgetRepeat
+	} else if errors.Is(err, ErrTentedSlackBudget) {
+		resp.Code = CodeTentedSlackBudget
 	}
 	_ = d.write(conn, resp)
 }

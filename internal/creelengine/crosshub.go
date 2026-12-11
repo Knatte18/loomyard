@@ -61,6 +61,7 @@ func validateStampedLine(from, body string) error {
 }
 
 // postOtherHub journals a strand's post to a strand of the hub shortname as an outbound message in this hub's journal.
+// The message carries whether the sender runs inside a tent, which the receiving hub judges.
 // It answers the id of that message.
 // It refuses a non-strand sender or receiver, a shortname that does not resolve to one hub, and a line over the cap.
 // Nothing is delivered here.
@@ -86,7 +87,7 @@ func (s *Store) postOtherHub(sender Sender, receiver, shortname, body string, op
 		id = s.state.newID()
 		if err := s.writer.append(record{
 			Event: eventOutbound, ID: id, From: sender.Name, To: receiver, ReceivingHub: hubPath,
-			Kind: kindMail, Body: body, ExpectReply: opts.ExpectReply || opts.Wait,
+			Kind: kindMail, Body: body, ExpectReply: opts.ExpectReply || opts.Wait, Tented: sender.Tented,
 		}); err != nil {
 			return err
 		}
@@ -117,7 +118,7 @@ func (s *Store) replyOtherHubLocked(sender Sender, original *Message, answers in
 	id := s.state.newID()
 	if err := s.writer.append(record{
 		Event: eventOutbound, ID: id, From: sender.Name, To: original.From, ReceivingHub: original.SendingHub,
-		Kind: kindReply, Body: text, ReplyTo: original.SendingID, Answers: answers, DeliveredTo: deliveredTo,
+		Kind: kindReply, Body: text, ReplyTo: original.SendingID, Answers: answers, DeliveredTo: deliveredTo, Tented: sender.Tented,
 	}); err != nil {
 		return 0, err
 	}

@@ -1,0 +1,257 @@
+// tenting.go judges whether a sender or a receiver of mail runs inside a tent.
+// It refuses mail from a tented sender to an untented strand.
+// It holds the body bytes a hub's tented senders post to Slack to a daily budget.
+
+package creelengine
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/creelconfig"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/state"
+)
+
+// Tenting is the seam through which the daemon learns what it cannot read itself about tenting.
+// A nil Tenting reads the hub's switch off and every launch untented, and spends no Slack budget.
+type Tenting interface {
+	// HubTenting reports whether this hub has the tenting switch on, under which each strand it launches runs in a tent.
+	HubTenting() (bool, error)
+	// StrandTented reports whether the record of the last launch of strand's session says it ran inside tenter.
+	// An orch is read from the run directory its orch state names.
+	// A strand whose launch left no record reads untented.
+	StrandTented(strand Strand) (bool, error)
+	// SlackDailyBytes reads how many body bytes the hub's tented senders may post to Slack in one UTC day.
+	SlackDailyBytes() (int64, error)
+	// SlackBudgetPath is the state file, outside every tent, that counts those bytes.
+	SlackBudgetPath() string
+	// RelaunchWayForward names what brings receiver under tenter: the hub's switch and a relaunch of its session.
+	RelaunchWayForward(receiver string) string
+}
+
+// ErrTentedSlackBudget marks the refusal of a tented sender's post to Slack that would pass the day's byte budget.
+// errors.Is matches the refusal against it.
+// The Go client returns it for that refusal, with the daemon's message as its text.
+var ErrTentedSlackBudget = errors.New("creel: the tented senders' Slack budget of the day is spent")
+
+// ErrTentedSlackBudgetRepeat marks such a refusal after the first of its UTC day; it matches ErrTentedSlackBudget too.
+var ErrTentedSlackBudgetRepeat = fmt.Errorf("%w, and a post was refused on it before", ErrTentedSlackBudget)
+
+// codeTentedReceiver is the reason a receiving hub answers for mail a tented strand sent to an untented one.
+// The sending daemon reads it and tells its sender the way forward.
+const codeTentedReceiver = "tented-receiver"
+
+// tentedDropReason is the journaled reason of mail from another hub or machine dropped by the tented-mail rule.
+// A tented sender sent it to an untented strand.
+const tentedDropReason = "the sender ran inside a tent and the receiver does not, and creel carries no mail from a tented sender to an untented strand"
+
+// slackBudget is the state file's count of the body bytes the hub's tented senders posted to Slack on Day, a UTC day.
+type slackBudget struct {
+	Day   string `json:"day"`
+	Bytes int64  `json:"bytes"`
+	// Refused reports whether a post was refused on Day.
+	Refused bool `json:"refused,omitempty"`
+}
+
+// SetTenting sets the seam to what the daemon learns about tenting.
+// It is called once, before the scheduler starts, and a nil seam judges every launch untented.
+func (s *Store) SetTenting(tenting Tenting) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tenting = tenting
+}
+
+// senderTented judges whether sender, resolved from peer, runs inside a tent.
+// Off Linux no sender is tented.
+// A sender whose process lives in another network namespace than the daemon is tented.
+// A strand is also tented while this hub has the tenting switch on.
+// A program or EXTERNAL sender in a strand's pane is tented when that strand's last launch was;
+// one in no pane is judged by its namespace alone.
+// strands and strandsErr are the hub's strand listing and the error that came with it.
+// A namespace, switch or launch record that cannot be read counts as tented.
+func (d *daemon) senderTented(peer peerProcess, sender Sender, strands []Strand, strandsErr error) bool {
+	if d.opts.GOOS != "linux" {
+		return false
+	}
+	other, err := peer.otherNetNamespace()
+	if err != nil {
+		logger.Warn("creel daemon: the network namespace of a caller cannot be read, so it counts as tented", "pid", peer.pid, "sender", sender.Name, "error", err)
+		return true
+	}
+	if other {
+		return true
+	}
+	tenting := d.opts.Tenting
+	if sender.Kind == KindStrand {
+		if tenting == nil {
+			return false
+		}
+		on, err := tenting.HubTenting()
+		if err != nil {
+			logger.Warn("creel daemon: the hub's tenting switch cannot be read, so its strands count as tented", "sender", sender.Name, "error", err)
+			return true
+		}
+		return on
+	}
+	pane, unreadable := paneOfPeer(peer.pid, strands, strandsErr, d.opts.ParentPID)
+	if pane == nil {
+		return unreadable != ""
+	}
+	if tenting == nil {
+		return false
+	}
+	tented, err := tenting.StrandTented(*pane)
+	if err != nil {
+		logger.Warn("creel daemon: the launch record of the pane a caller runs in cannot be read, so it counts as tented", "pane", pane.Name, "sender", sender.Name, "error", err)
+		return true
+	}
+	return tented
+}
+
+// judgeReceiver reports whether receiver is a strand of this hub, and whether the record of its last launch says tented.
+// A listed strand is one, and so is an orch of this hub that no strand lists; a program's name is none.
+// A record that cannot be read reads untented.
+func (s *Store) judgeReceiver(strands []Strand, receiver string) (isStrand, tented bool) {
+	strand, listed := findStrand(strands, receiver)
+	if !listed {
+		if !s.isHubOrchName(receiver) {
+			return false, false
+		}
+		strand = Strand{Name: receiver}
+	}
+	if s.tenting == nil {
+		return true, false
+	}
+	tented, err := s.tenting.StrandTented(strand)
+	if err != nil {
+		logger.Warn("creel: the launch record of a receiver cannot be read, so it counts as untented", "receiver", receiver, "error", err)
+		return true, false
+	}
+	return true, tented
+}
+
+// relaunchWayForward names what brings receiver under tenter.
+func (s *Store) relaunchWayForward(receiver string) string {
+	if s.tenting == nil {
+		return fmt.Sprintf("relaunch %s under tenter, with tenter on its PATH", receiver)
+	}
+	return s.tenting.RelaunchWayForward(receiver)
+}
+
+// refuseTentedReceiver refuses mail from a tented sender to receiver when receiver is an untented strand of this hub.
+// A program of the hub is no strand, so mail to it passes.
+func (s *Store) refuseTentedReceiver(sender Sender, receiver string) error {
+	if !sender.Tented {
+		return nil
+	}
+	strands, err := s.readStrands()
+	if err != nil {
+		return err
+	}
+	if isStrand, tented := s.judgeReceiver(strands, receiver); !isStrand || tented {
+		return nil
+	}
+	return fmt.Errorf("creel: %s runs inside a tent and %s does not, and creel carries no mail from a tented sender to an untented strand; nothing was posted; way forward: %s",
+		sender.Name, receiver, s.relaunchWayForward(receiver))
+}
+
+// checkLocalSend runs the checks of a post or reply from sender to receiver, a name of this hub.
+// They run before anything is stored.
+// It refuses a tented sender's mail to an untented strand and runs the Slack relay check.
+// Last it counts a tented sender's mail to the relay's program against the hub's daily Slack budget;
+// a caller whose mail is then not stored gives the count back.
+// It answers the relay's state as the relay check does.
+func (s *Store) checkLocalSend(sender Sender, receiver, body string) (*bool, error) {
+	if err := s.refuseTentedReceiver(sender, receiver); err != nil {
+		return nil, err
+	}
+	relayLive, err := s.slackRelayCheck(sender, receiver)
+	if err != nil {
+		return nil, err
+	}
+	if s.isSlackRelay(receiver) {
+		if err := s.spendSlackBudget(sender, body); err != nil {
+			return nil, err
+		}
+	}
+	return relayLive, nil
+}
+
+// isSlackRelay reports whether receiver is the program of this hub's Slack relay.
+func (s *Store) isSlackRelay(receiver string) bool {
+	relay, err := agentname.FormatProgram(s.geom.Shortname, BridgeProgram)
+	return err == nil && receiver == relay
+}
+
+// refundRelayPost gives back what was counted for body, a send to receiver that was refused or failed unstored.
+// Only a send to this hub's Slack relay program was counted.
+func (s *Store) refundRelayPost(sender Sender, receiver, body string) {
+	if s.isSlackRelay(receiver) {
+		s.refundSlackBudget(sender, body)
+	}
+}
+
+// refundSlackBudget takes body, which was counted and then not stored, off the budget's count of the current UTC day.
+// A count of an earlier day stays as it is.
+// A refund that cannot be written is logged at Warn and leaves the bytes counted.
+func (s *Store) refundSlackBudget(sender Sender, body string) {
+	if !sender.Tented || s.tenting == nil {
+		return
+	}
+	path := s.tenting.SlackBudgetPath()
+	day := journalDay(s.clock.Now())
+	err := state.UpdateJSON(path, path+".lock", func(budget slackBudget, _ bool) (slackBudget, error) {
+		if budget.Day == day {
+			budget.Bytes = max(budget.Bytes-int64(len(body)), 0)
+		}
+		return budget, nil
+	})
+	if err != nil {
+		logger.Warn("creel: the bytes of a post that was not stored could not be taken off the tented senders' Slack budget", "sender", sender.Name, "path", path, "error", err)
+	}
+}
+
+// spendSlackBudget counts body, which a tented sender posts to Slack, against the hub's budget of the UTC day.
+// It refuses a post that would pass the budget, counting none of it.
+// The first refusal of a day matches ErrTentedSlackBudget, and each later one ErrTentedSlackBudgetRepeat.
+// An untented sender, and a store without the tenting seam, count nothing.
+func (s *Store) spendSlackBudget(sender Sender, body string) error {
+	if !sender.Tented || s.tenting == nil {
+		return nil
+	}
+	key := creelconfig.KeyName(creelconfig.TentedSlackDailyBytesKey)
+	limit, err := s.tenting.SlackDailyBytes()
+	if err != nil {
+		return fmt.Errorf("creel: read %s: %w; nothing was posted", key, err)
+	}
+	path := s.tenting.SlackBudgetPath()
+	day := journalDay(s.clock.Now())
+	size := int64(len(body))
+	var refusal error
+	err = state.UpdateJSON(path, path+".lock", func(budget slackBudget, _ bool) (slackBudget, error) {
+		if budget.Day != day {
+			budget = slackBudget{Day: day}
+		}
+		if budget.Bytes+size <= limit {
+			budget.Bytes += size
+			return budget, nil
+		}
+		sentinel := ErrTentedSlackBudget
+		if budget.Refused {
+			sentinel = ErrTentedSlackBudgetRepeat
+		}
+		budget.Refused = true
+		refusal = &codedRefusal{
+			message: fmt.Sprintf("creel: this post's %d bytes would bring the hub's tented senders past the %d bytes %s lets them post to Slack on %s, of which %d are spent; nothing was posted; way forward: the operator raises %s, or the hub waits for the next UTC day",
+				size, limit, key, day, budget.Bytes, key),
+			sentinel: sentinel,
+		}
+		return budget, nil
+	})
+	if err != nil {
+		return fmt.Errorf("creel: count the post against the tented senders' Slack budget in %s: %w; nothing was posted", path, err)
+	}
+	return refusal
+}

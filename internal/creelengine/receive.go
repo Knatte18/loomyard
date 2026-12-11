@@ -60,6 +60,10 @@ type HubMail struct {
 	DeliveredTo string `json:"delivered_to,omitempty"`
 	// ExpectReply marks a message whose sender expects a reply.
 	ExpectReply bool `json:"expect_reply,omitempty"`
+	// Tented marks a message whose sender ran inside a tent.
+	// A receiving hub that does not know the field confirms without it,
+	// so the sending hub answers no for tented mail and it is dropped.
+	Tented bool `json:"tented,omitempty"`
 	// Posted is when the sending hub posted the message.
 	Posted time.Time `json:"posted"`
 	// Body is the message body, and BodyHash its SHA-256 in hex.
@@ -119,7 +123,8 @@ func (s *Store) Confirm(mail HubMail) bool {
 	_ = s.do(func() error {
 		sent := s.state.outbound[mail.SendingID]
 		confirmed = sent != nil && sent.State == outboundPending && sent.From == mail.Sender && sent.To == mail.Receiver &&
-			sent.ReplyTo == mail.ReplyTo && sent.DeliveredTo == mail.DeliveredTo && sent.ExpectReply == mail.ExpectReply && sent.Posted.Equal(mail.Posted) && bodyHash(sent.Body) == mail.BodyHash
+			sent.ReplyTo == mail.ReplyTo && sent.DeliveredTo == mail.DeliveredTo && sent.ExpectReply == mail.ExpectReply && sent.Tented == mail.Tented &&
+			sent.Posted.Equal(mail.Posted) && bodyHash(sent.Body) == mail.BodyHash
 		return nil
 	})
 	return confirmed
@@ -134,6 +139,8 @@ func (s *Store) Confirm(mail HubMail) bool {
 // A sending hub that does not know the field confirms without it;
 // there only its rule that the replier holds the message bounds the holder.
 // Mail it does not confirm is journaled as a drop.
+// Confirmed mail a tented sender sent to an untented strand is journaled as a drop too, a confirm that answers no.
+// Its refusal answers codeTentedReceiver, from which the sending daemon tells its sender the way forward.
 // A refusal is an answer; an error is transient, so the sending daemon retries.
 func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
 	mail.BodyHash = bodyHash(mail.Body)
@@ -183,6 +190,11 @@ func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
 	if err != nil {
 		return DeliverAnswer{}, err
 	}
+	refuseTented := false
+	if mail.Tented {
+		isStrand, tented := s.judgeReceiver(strands, mail.Receiver)
+		refuseTented = isStrand && !tented
+	}
 	var repository string
 	if confirmed {
 		repository = s.sendingRepository(sendingHub)
@@ -195,6 +207,11 @@ func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
 			answer = &DeliverAnswer{Delivery: deliveryRefused, Reason: clash}
 		case held != nil:
 			answer = &DeliverAnswer{Delivery: deliveryAccepted, ID: held.ID}
+		case confirmed && refuseTented:
+			if err := s.dropLocked(senderName.Shortname, sendingHub, mail, tentedDropReason); err != nil {
+				return err
+			}
+			answer = &DeliverAnswer{Delivery: deliveryRefused, Reason: codeTentedReceiver}
 		case confirmed:
 			id, err := s.storeInboundLocked(sendingHub, repository, mail, trusted)
 			if err != nil {

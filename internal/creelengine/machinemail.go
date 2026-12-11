@@ -54,6 +54,8 @@ type MachineOutbound struct {
 	ReplyTo     int64     `json:"reply_to,omitempty"`
 	ExpectReply bool      `json:"expect_reply,omitempty"`
 	Posted      time.Time `json:"posted"`
+	// Tented marks a message whose sender ran inside a tent, which the envelope carries to the receiving machine.
+	Tented bool `json:"tented,omitempty"`
 }
 
 // requireBridgeProgram refuses a sender other than this hub's relay program, `<shortname>:SLACK`.
@@ -127,7 +129,7 @@ func (s *Store) TakeMachineOutbound(sender Sender) ([]MachineOutbound, error) {
 		for _, entry := range remaining {
 			taken = append(taken, MachineOutbound{
 				ID: entry.ID, From: entry.From, To: entry.To, ReceivingMachine: entry.ReceivingMachine, Body: entry.Body,
-				ReplyTo: entry.ReplyTo, ExpectReply: entry.ExpectReply, Posted: entry.Posted,
+				ReplyTo: entry.ReplyTo, ExpectReply: entry.ExpectReply, Posted: entry.Posted, Tented: entry.Tented,
 			})
 		}
 		return nil

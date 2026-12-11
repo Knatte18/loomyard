@@ -1,7 +1,12 @@
 // export_test.go exposes to the external tests the reading of a check start's exit status and output,
-// and the resolving of an agent's confinement under a temp root of the test's own.
+// and the resolving of an agent's confinement and of the events path under a temp root and a home of the test's own.
 
 package tenting
+
+// EventsPathUnder answers EventsPath's file with the user's home directory at home.
+func EventsPathUnder(configDir, home string) (string, error) {
+	return eventsPath(configDir, func() (string, error) { return home, nil })
+}
 
 // CheckOf reads a check start's exit status and standard error.
 var CheckOf = checkOf

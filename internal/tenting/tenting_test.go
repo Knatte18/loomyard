@@ -440,6 +440,41 @@ func TestForAgent(t *testing.T) {
 	}
 }
 
+func TestEventsPath(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// grants is the grants file's content, and noGrants leaves the config directory without one.
+		grants   string
+		noGrants bool
+		want     string
+		wantErr  bool
+	}{
+		{name: "NoGrantsFileNamesNone", noGrants: true},
+		{name: "NoProxyNamesNone", grants: "network:\n  access: none\n"},
+		{name: "AnAbsolutePathIsNamed", grants: "network:\n  proxy:\n    events: /var/tenter/hub-events.jsonl\n", want: "/var/tenter/hub-events.jsonl"},
+		{name: "AnOpeningTildeIsTheHome", grants: "network:\n  proxy:\n    events: ~/.local/state/tenter/hub-events.jsonl\n", want: "/home/u/.local/state/tenter/hub-events.jsonl"},
+		{name: "ARelativePathFails", grants: "network:\n  proxy:\n    events: events.jsonl\n", wantErr: true},
+		{name: "AnUnparsableGrantsFileFails", grants: "network: [\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			configDir := t.TempDir()
+			if !tt.noGrants {
+				if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte(tt.grants), 0o644); err != nil {
+					t.Fatalf("write the grants file: %v", err)
+				}
+			}
+			got, err := tenting.EventsPathUnder(configDir, "/home/u")
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("EventsPath() = %q, %v; want %q and an error: %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
 // linkToCommonDir makes dir a worktree of a repository in a directory of its own, through a .git file.
 // It returns that repository's git common directory.
 func linkToCommonDir(t *testing.T, dir string) string {

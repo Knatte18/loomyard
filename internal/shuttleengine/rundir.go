@@ -277,6 +277,13 @@ func updateRunState(runDir string, mutate func(rs RunState, found bool) (RunStat
 	return err
 }
 
+// LaunchTented reports whether the run record in runDir says its session's latest launch ran inside tenter.
+// A directory with no record reads untented; a record that cannot be read is an error.
+func LaunchTented(runDir string) (bool, error) {
+	rs, _, err := loadRunState(runDir)
+	return rs.Tented, err
+}
+
 // loadRunState reads the RunState persisted at <runDir>/run.json.
 // Returns (zero, false, nil) if the file is absent.
 // Scans over many run directories skip an unreadable or absent record rather than abort on it,

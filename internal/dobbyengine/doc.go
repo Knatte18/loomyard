@@ -621,9 +621,26 @@
 //     the line names the operator's approval.
 //     Without it the next launch or restart stops, unless this machine already approved that content.
 //
+// The tenter budget alerts:
+//
+//   - Only the dobby wired with Deps.TenterBudget.EventsPath, the prime's, runs them, right after the tenter policy watch.
+//   - They read the events file the hub's tenter policy names under network.proxy.events at most once every ten seconds.
+//     A read while sessions start outside tenter, or under a policy that names no events file, alerts on nothing.
+//   - Each budget event sends one line to the orch through Deps.Notice,
+//     and one to Slack through Deps.KnockOff.Slack while Deps.KnockOff.Reach reads the orch's slack button on.
+//     The line names the budget, its limit, the amount, the host when the event has one, whether tenter enforced it,
+//     and the event's time; the host is text the tented program chose, so it is cut to 253 bytes.
+//   - A destination gets one line for each session_bytes and daily_bytes event,
+//     and at most one line of host_bytes and of new_hosts each UTC day.
+//     It counts the later events of such a kind in the dobby's log, and the kind's next line names that count.
+//   - State.TenterBudget keeps each destination's offset, advanced only past what it got,
+//     so a failed send is retried for that destination alone and a restarted dobby sends nothing twice.
+//     The first read, and one after the events path changes, start at the file's end;
+//     a file shorter than an offset is read from its start, and a last line without its newline waits.
+//
 // The login keep:
 //
-//   - Only the dobby wired with Deps.Logins.Accounts, the prime's, runs it, right after the tenter policy watch,
+//   - Only the dobby wired with Deps.Logins.Accounts, the prime's, runs it, right after the tenter budget alerts,
 //     at most once a minute.
 //   - Deps.Logins.Renew renews, from the dobby outside every tent, the login whose access token expires first.
 //     It renews one account per keep, and only one whose token expires within fifteen minutes.

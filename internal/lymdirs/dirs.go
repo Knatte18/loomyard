@@ -248,6 +248,11 @@ const ClaudeStatusLineDirName = "statusline"
 // It sits under the machine-wide Claude account directory, which no tented session writes.
 const ClaudeLoginRenewalDirName = "login-renewal"
 
+// CreelSlackBudgetDirName is the directory under the per-user lym state directory that holds creel's Slack budgets.
+// It holds one record per hub, with its lock, counting the bytes the hub's tented senders posted to Slack that UTC day.
+// It sits outside every tent, so no tented sender resets its own count.
+const CreelSlackBudgetDirName = "creel-slack-budget"
+
 // HostWaitDirName is the machine-wide directory of host waits under the per-user lym state directory.
 // It holds one wait record per remote host, which a network failure against the host starts.
 // Every git network call of the machine to that host waits it out.

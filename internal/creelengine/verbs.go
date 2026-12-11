@@ -1,5 +1,5 @@
 // verbs.go implements the pool's verbs and the privilege rules that gate them.
-// The verbs are post, reply, read, inbox, inject, interrupt, hold, release, withdraw and drop-run.
+// The verbs are post, read, inbox, inject, interrupt, hold, release, withdraw and drop-run.
 
 package creelengine
 
@@ -199,7 +199,7 @@ func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (Po
 	if err := validateLine(sender.Name, body); err != nil {
 		return PostResult{}, err
 	}
-	relayLive, err := s.slackRelayCheck(sender, receiver)
+	relayLive, err := s.checkLocalSend(sender, receiver, body)
 	if err != nil {
 		return PostResult{}, err
 	}
@@ -207,6 +207,7 @@ func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (Po
 	if opts.Interrupt {
 		interrupted, err = s.interruptBeforePost(sender, receiver)
 		if err != nil && !interrupted {
+			s.refundRelayPost(sender, receiver, body)
 			return PostResult{}, err
 		}
 		if err != nil {
@@ -214,6 +215,9 @@ func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (Po
 		}
 	}
 	posted, err := s.storePost(sender, receiver, body, opts.Wait, opts.ExpectReply || opts.Wait, opts.Tags)
+	if err != nil && posted.ID == 0 {
+		s.refundRelayPost(sender, receiver, body)
+	}
 	if err != nil && interrupted {
 		return PostResult{Interrupted: true}, storedAfterInterrupt(receiver, err)
 	}
@@ -236,6 +240,7 @@ func storedAfterInterrupt(receiver string, cause error) error {
 // With wait, it also registers the wait for the reply.
 // The new message supersedes the sender's unread mail to receiver under the same topic.
 // A stored post answers its receiver's liveness from the same strand listing the receiver check read.
+// A failure answers a zero ID when the message was not journaled.
 func (s *Store) storePost(sender Sender, receiver, body string, wait, expect bool, tags PostTags) (PostResult, error) {
 	strands, err := s.readStrands()
 	if err != nil {
@@ -246,14 +251,15 @@ func (s *Store) storePost(sender Sender, receiver, body string, wait, expect boo
 		if err := s.checkReceiverLocked(strands, receiver); err != nil {
 			return err
 		}
-		var err error
 		rec := record{
 			To: receiver, Kind: kindMail, Body: body, ExpectReply: expect,
 			Topic: tags.Topic, Run: tags.Run, Fallback: storedFallback(receiver, tags.Fallback),
 		}
-		if posted.ID, err = s.appendPostedLocked(sender, rec); err != nil {
+		id, err := s.appendPostedLocked(sender, rec)
+		if err != nil {
 			return err
 		}
+		posted.ID = id
 		if err := s.supersedeLocked(sender.Name, receiver, tags.Topic, posted.ID); err != nil {
 			return err
 		}
@@ -322,105 +328,6 @@ func notLiveWarning(receiver, worktree string) string {
 		start = "lym beam start " + cmp.Or(name.Slug, primeBeamSlug)
 	}
 	return fmt.Sprintf("%s is not live, so the message waits in its mail until it runs again; way forward: start it with %s", receiver, start)
-}
-
-// ReplyWith posts text as an answer to message id, addressed to the original sender, and answers what the reply did.
-// The caller must hold or have read the message.
-// A reply to an EXTERNAL sender is handed to the wait registered on id, and journaled undelivered when none is.
-// A reply to a chase answers the message the chase chases, and only from that message's holder.
-// A reply to a message from another hub posts nothing here;
-// it is journaled as an outbound message to the sending strand.
-// A reply from a strand the message was forwarded to also names the strand the message was delivered to.
-// A reply to a message from another machine runs the checks of a post to another machine first.
-// It is journaled as a machine-outbound message to the sending orch.
-// The line is validated with the longer stamped length, and the original message is marked replied.
-// A sender notice from creel takes no reply, since creel holds no mailbox.
-// A reply to mail from this hub's Slack relay program runs the check of a post to that program,
-// so it is refused with nothing stored when the relay would drop it, and its result carries the relay's state.
-func (s *Store) ReplyWith(sender Sender, id int64, text string) (PostResult, error) {
-	repliedTo, relayLive, err := s.relayReplyCheck(sender, id)
-	if err != nil {
-		return PostResult{}, err
-	}
-	var replyID int64
-	err = s.do(func() error {
-		original := s.state.messages[id]
-		if original == nil {
-			return fmt.Errorf("creel: message #%d is no longer in the pool", id)
-		}
-		if original.Holder != sender.Name {
-			return fmt.Errorf("creel: message #%d is not yours to reply to: you neither hold nor have read it", id)
-		}
-		if original.ChaseOf != 0 {
-			chased := s.state.messages[original.ChaseOf]
-			if chased == nil {
-				return fmt.Errorf("creel: message #%d chases #%d, which is no longer in the pool", id, original.ChaseOf)
-			}
-			if chased.Holder != sender.Name {
-				return fmt.Errorf("creel: message #%d chases #%d, which %s holds now; way forward: the strand that holds #%d answers it, as lym creel log --id %d shows", id, chased.ID, chased.Holder, chased.ID, chased.ID)
-			}
-			original, id = chased, chased.ID
-		} else if isChaserName(original.From) {
-			return fmt.Errorf("creel: message #%d is a creel notice and takes no reply; way forward: post to the strand it names with lym creel post <strand> \"<text>\"", id)
-		}
-		if original.SendingHub != "" {
-			var err error
-			replyID, err = s.replyOtherHubLocked(sender, original, id, text)
-			return err
-		}
-		if original.SendingMachine != "" {
-			var err error
-			replyID, err = s.replyAcrossMachinesLocked(sender, original, id, text)
-			return err
-		}
-		validate := validateBody
-		if !isExternalName(original.From) {
-			validate = func(text string) error { return validateLine(sender.Name, text) }
-		}
-		if err := validate(text); err != nil {
-			return err
-		}
-		var err error
-		if replyID, err = s.appendPostedLocked(sender, record{To: original.From, Kind: kindReply, Body: text, ReplyTo: id}); err != nil {
-			return err
-		}
-		reply := *s.state.messages[replyID]
-		if !isExternalName(original.From) {
-			// A strand's or program's wait ends with the reply, which still reaches it as mail.
-			s.answerLocked(waitKey{kind: waitReply, id: id}, Outcome{Kind: OutcomeReply, Message: reply})
-			return s.deliverMailLocked(replyID, original.From)
-		}
-		if s.answerLocked(waitKey{kind: waitReply, id: id}, Outcome{Kind: OutcomeReply, Message: reply}) > 0 {
-			return s.writer.append(record{Event: eventDelivered, ID: replyID})
-		}
-		return s.writer.append(record{Event: eventUndelivered, ID: replyID})
-	})
-	replied := PostResult{ID: replyID}
-	if err == nil && relayLive != nil {
-		replied.noteRelay(repliedTo, *relayLive)
-	}
-	return replied, err
-}
-
-// relayReplyCheck runs the Slack relay check for a reply by sender to message id.
-// It runs before the reply takes the store's lock.
-// The bridge reads files, so the check runs with no lock held.
-// It answers the receiver the reply goes to and the relay's state, nil unless that receiver is this hub's relay program.
-// The receiver is the original sender, or for a chase the sender of the message the chase chases.
-// A message already gone, or one from another hub or machine, answers nil, and the reply itself refuses or routes it.
-func (s *Store) relayReplyCheck(sender Sender, id int64) (string, *bool, error) {
-	s.mu.Lock()
-	original := s.state.messages[id]
-	if original != nil && original.ChaseOf != 0 {
-		original = s.state.messages[original.ChaseOf]
-	}
-	receiver := ""
-	if original != nil && original.SendingHub == "" && original.SendingMachine == "" {
-		receiver = original.From
-	}
-	s.mu.Unlock()
-	live, err := s.slackRelayCheck(sender, receiver)
-	return receiver, live, err
 }
 
 // EchoHeading is the line hook-read puts above the echoed lines.
@@ -1107,6 +1014,7 @@ type InjectResult struct {
 
 // Inject queues text to be typed into receiver's pane at its next idle, behind earlier injects.
 // A zero ttl takes the default; interrupt first sends the guarded interrupt and queues the text at the head.
+// A tented sender's inject into an untented strand is refused, its own included.
 func (s *Store) Inject(sender Sender, receiver, text string, ttl time.Duration, interrupt bool) (InjectResult, error) {
 	result, _, err := s.inject(sender, receiver, text, Command{}, ttl, interrupt, false)
 	return result, err
@@ -1119,7 +1027,8 @@ func (s *Store) InjectWait(sender Sender, receiver, text string, ttl time.Durati
 }
 
 // InjectCommand queues a command to run in a strand's session at its next idle, behind earlier injects.
-// It follows every rule that applies to a text inject.
+// It follows every rule that applies to a text inject,
+// but a strand's command into its own session is not refused for the sender being tented.
 // A program sender may queue any command into an orch strand, and the remote-control command into any strand.
 // A strand sender may queue the remote-control command into its own session alone.
 // Any other sender, any other receiver and an invalid command are refused.
@@ -1158,6 +1067,13 @@ func (s *Store) inject(sender Sender, receiver, text string, command Command, tt
 	}
 	if err := s.checkMayAct(sender, target.Name, "inject into"); err != nil {
 		return InjectResult{}, nil, err
+	}
+	// A strand's command into its own session carries no text of the sender's choosing into the session's turns.
+	// Its text inject there is checked: a tented process the session started bears the session's own name.
+	if sender.Name != target.Name || command.Name == "" {
+		if err := s.refuseTentedReceiver(sender, target.Name); err != nil {
+			return InjectResult{}, nil, err
+		}
 	}
 	var result InjectResult
 	if interrupt {

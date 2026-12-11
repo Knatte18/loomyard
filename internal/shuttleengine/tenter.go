@@ -221,47 +221,112 @@ func (s tenterSeams) look() string {
 // A check start of tenter from paneDir comes first, and a start tenter lets go on without some layers is logged at Warn.
 // With the switch off, or on with no lym binary to run tenter, the line runs without tenter, as a fresh launch's does.
 // A config that does not load, or a start tenter refuses, is an error with the way forward, and nothing is replayed.
+// The revival also records in the strand's run record whether the session it starts runs inside tenter.
+// A strand with no run record records nothing, and a record that cannot be found is logged at Warn.
+// A record that cannot be written is an error with the way forward when the session starts without tenter,
+// so a stale tented mark never lets a tented sender's mail reach an unconfined session;
+// when the session starts inside tenter it is logged at Warn and the revival goes on.
 func RevivalWrap(dirs configengine.Dirs, worktreeRoot, paneDir string, filter func(line string) string, accounts TentAccountReader) func(strandGUID, line string) (string, error) {
 	return func(strandGUID, line string) (string, error) {
 		cfg, err := loadTentingConfig(dirs)
 		if err != nil {
 			return "", err
 		}
-		account := revivalTentAccount(accounts, runDirRoot(cfg, paneDir), paneDir, strandGUID)
-		return revivalLine(shell.ForGOOS(), cfg, worktreeRoot, paneDir, line, filter, accounts, account, tenterSeams{})
+		runRoot := runDirRoot(cfg, paneDir)
+		account := revivalTentAccount(accounts, runRoot, paneDir, strandGUID)
+		return reviveRecordingTented(shell.ForGOOS(), cfg, worktreeRoot, paneDir, line, filter, accounts, account, tenterSeams{}, runRoot, strandGUID)
 	}
 }
 
-// revivalLine answers RevivalWrap's rewrite of line in sh's dialect.
+// reviveRecordingTented answers reviveLine's rewrite of line.
+// It then records whether the session the line starts runs inside tenter.
+// The record is the run record of the strand strandGUID, found among the run records under runRoot.
+// A line that starts no session, and a strand whose run record is not found, record nothing.
+// A record that cannot be written is an error with the way forward when the session starts without tenter.
+// It is a warning when the session starts inside tenter.
+func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams, runRoot, strandGUID string) (string, error) {
+	revived, outcome, err := reviveLine(sh, cfg, worktreeRoot, paneDir, line, filter, reader, account, seams)
+	if err != nil || outcome == revivalStartsNothing {
+		return revived, err
+	}
+	tented := outcome == revivalTented
+	if err := recordRevivalTented(runRoot, strandGUID, tented); err != nil {
+		if tented {
+			logger.Warn("shuttle: the run record of the revived strand could not be marked tented", "strand", strandGUID, "error", err)
+			return revived, nil
+		}
+		return "", fmt.Errorf("shuttle: mark the run record of strand %s untented, so no mail of a tented sender reaches its unconfined session: %w; way forward: fix the run record the error names, or remove its run directory, and revive the strand again", strandGUID, err)
+	}
+	return revived, nil
+}
+
+// recordRevivalTented sets Tented in the run record of the strand strandGUID, found among the run records under runRoot.
+// A strand with no run record records nothing and is no error.
+// So is a lookup that fails, such as one that meets an unreadable record, which is logged at Warn:
+// a strand whose own record cannot be read counts as untented.
+func recordRevivalTented(runRoot, strandGUID string, tented bool) error {
+	_, runDir, err := findRunByStrand(runRoot, strandGUID)
+	if errors.Is(err, ErrNoRunRecord) {
+		return nil
+	}
+	if err != nil {
+		logger.Warn("shuttle: the run record of the revived strand could not be found to mark its tenting", "strand", strandGUID, "error", err)
+		return nil
+	}
+	return updateRunState(runDir, func(rs RunState, found bool) (RunState, error) {
+		if !found || rs.Tented == tented {
+			return rs, errLeaveRunRecord
+		}
+		rs.Tented = tented
+		return rs, nil
+	})
+}
+
+// revivalOutcome tells what a revival's line starts.
+type revivalOutcome int
+
+const (
+	// revivalStartsNothing is a line that starts no session.
+	revivalStartsNothing revivalOutcome = iota
+	// revivalUntented is a line whose session starts outside tenter.
+	revivalUntented
+	// revivalTented is a line whose session starts inside tenter.
+	revivalTented
+)
+
+// reviveLine answers RevivalWrap's rewrite of line in sh's dialect, and what the rewritten line starts.
 // cfg holds the switch's value, the Bolt checkout that holds the policy and the records worktree.
 // The session runs on the account account names, nil for none, with the variables reader's engine gives every start.
 // seams replace how tenter is found and a start checked; a nil field keeps the real one.
-func revivalLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (string, error) {
+func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (string, revivalOutcome, error) {
 	unwrapped, _ := tenting.Unwrap(line)
 	// The filter reads the unwrapped line: inside a wrap the line is quoted, and an edit there can break the quoting.
 	if filter != nil {
 		unwrapped = filter(unwrapped)
 	}
-	if !cfg.Tenting || unwrapped == "" || unwrapped == sh.Exit() {
-		return unwrapped, nil
+	if unwrapped == "" || unwrapped == sh.Exit() {
+		return unwrapped, revivalStartsNothing, nil
+	}
+	if !cfg.Tenting {
+		return unwrapped, revivalUntented, nil
 	}
 	tenterPath := seams.look()
 	if tenterPath == "" {
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the revived session starts without tenter", "key", TentingKey, "program", tenting.Program)
-		return unwrapped, nil
+		return unwrapped, revivalUntented, nil
 	}
 	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, reader, account)
 	if err != nil {
-		return "", fmt.Errorf("shuttle: resolve the tenter a revived session starts in: %w", err)
+		return "", revivalStartsNothing, fmt.Errorf("shuttle: resolve the tenter a revived session starts in: %w", err)
 	}
 	report, err := checkStart(confinement, paneDir, nil, seams.check, sessionStartRefused)
 	if err != nil {
-		return "", err
+		return "", revivalStartsNothing, err
 	}
 	if report.NotEnforced != "" {
 		logger.Warn("shuttle: a revived session starts under "+tenting.Program+", which does not enforce: "+report.NotEnforced, "worktree", worktreeRoot, "layers", report.NotEnforced)
 	}
-	return lineInTenter(sh, confinement, unwrapped), nil
+	return lineInTenter(sh, confinement, unwrapped), revivalTented, nil
 }
 
 // prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while the tenting switch is on.

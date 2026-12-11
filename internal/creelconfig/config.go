@@ -24,11 +24,21 @@ const configModule = "creel"
 // trustedHubsKey is the creel.yaml key listing the hubs whose orch this hub obeys.
 const trustedHubsKey = "trusted_hubs"
 
+// TentedSlackDailyBytesKey is the creel.yaml key of the body bytes a hub's tented senders may post to Slack in a UTC day.
+const TentedSlackDailyBytesKey = "tented_slack_daily_bytes"
+
+// KeyName renders key, a key of creel.yaml, in full, as a message names it.
+func KeyName(key string) string {
+	return configengine.KeyName(configModule, key)
+}
+
 // Config represents the resolved creel.yaml configuration.
 type Config struct {
 	// TrustedHubs lists the repository names, owner/repo, of the hubs whose orch this hub obeys.
 	// No entry is validated: a malformed one matches no sender.
 	TrustedHubs []string `yaml:"trusted_hubs"`
+	// TentedSlackDailyBytes is how many body bytes the hub's tented senders may post to Slack in one UTC day.
+	TentedSlackDailyBytes int64 `yaml:"tented_slack_daily_bytes"`
 }
 
 // ConfigSpec returns the creel module's layered-load spec.
@@ -39,7 +49,8 @@ func ConfigSpec() configengine.Spec {
 		Template: []byte(ConfigTemplate()),
 		HubWide:  true,
 		Categories: map[string]configengine.Category{
-			trustedHubsKey: configengine.CategoryGuard,
+			trustedHubsKey:           configengine.CategoryGuard,
+			TentedSlackDailyBytesKey: configengine.CategoryConfinement,
 		},
 	}
 }

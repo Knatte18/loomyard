@@ -59,6 +59,12 @@ const CodeStrandClaimOutsidePane = "strand-claim-outside-pane"
 // CodeProgramClaimInStrandPane is the Response.Code of a program claim refused from a non-orch strand's pane.
 const CodeProgramClaimInStrandPane = "program-claim-in-strand-pane"
 
+// CodeTentedSlackBudget is the Response.Code of a tented sender's Slack post refused first on the day's spent budget.
+const CodeTentedSlackBudget = "tented-slack-budget"
+
+// CodeTentedSlackBudgetRepeat is the Response.Code of each later such refusal of the same UTC day.
+const CodeTentedSlackBudgetRepeat = "tented-slack-budget-repeat"
+
 // maxRequestBytes bounds one request line: a 64 KiB body whose every byte is escaped fits.
 const maxRequestBytes = 1 << 20
 

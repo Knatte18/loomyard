@@ -17,5 +17,8 @@ func readPeer(*net.UnixConn) (peerProcess, error) { return peerProcess{}, nil }
 // gone reports no exit, since the platform cannot tell one.
 func (peerProcess) gone() (bool, error) { return false, nil }
 
+// otherNetNamespace reports no other namespace, since the platform cannot tell one.
+func (peerProcess) otherNetNamespace() (bool, error) { return false, nil }
+
 // close has nothing to release.
 func (peerProcess) close() {}

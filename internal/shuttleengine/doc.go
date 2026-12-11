@@ -120,6 +120,11 @@
 // While the switch is on, the whole replayed line runs inside tenter.
 // That includes the lines that end an opened session's strand; only a trailing exit of the pane's shell stays outside.
 // A shuttle config that does not load, or a check start tenter refuses, replays nothing.
+// A revival that starts a session also records in the strand's run record whether that session runs inside tenter.
+// A strand with no run record records nothing.
+// A record that cannot be found is logged at Warn and the revival goes on.
+// A record that cannot be written fails the revival when the session starts without tenter.
+// It is logged at Warn when the session starts inside tenter.
 //
 // A policy may declare the `account_dir` placeholder.
 // A start inside tenter then fills it with the config directory of the account it runs on.

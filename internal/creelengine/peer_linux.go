@@ -1,4 +1,5 @@
 // peer_linux.go reads the process of a unix-socket peer with SO_PEERCRED and holds it by its SO_PEERPIDFD.
+// It also reads whether the peer lives in another network namespace than the daemon.
 
 package creelengine
 
@@ -6,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"strconv"
 
 	"golang.org/x/sys/unix"
 )
@@ -76,6 +80,25 @@ func (p peerProcess) gone() (bool, error) {
 		}
 		return fds[0].Revents&(unix.POLLIN|unix.POLLHUP) != 0, nil
 	}
+}
+
+// otherNetNamespace reports whether the peer's process lives in another network namespace than this process.
+// It compares the two namespace links under /proc; a link that cannot be read is an error.
+func (p peerProcess) otherNetNamespace() (bool, error) {
+	own, err := os.Readlink(netNamespaceLink("self"))
+	if err != nil {
+		return false, fmt.Errorf("creel: read the daemon's network namespace: %w", err)
+	}
+	peer, err := os.Readlink(netNamespaceLink(strconv.Itoa(p.pid)))
+	if err != nil {
+		return false, fmt.Errorf("creel: read the network namespace of process %d: %w", p.pid, err)
+	}
+	return peer != own, nil
+}
+
+// netNamespaceLink returns the /proc link that names the network namespace of the process process names.
+func netNamespaceLink(process string) string {
+	return filepath.Join("/proc", process, "ns", "net")
 }
 
 // close releases the peer's pidfd.

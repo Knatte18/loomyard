@@ -33,6 +33,8 @@ type MachineMail struct {
 	Body    string `json:"body"`
 	// Posted is when the sending machine posted the message.
 	Posted time.Time `json:"posted"`
+	// Tented marks a message whose envelope says its sender ran inside a tent.
+	Tented bool `json:"tented,omitempty"`
 }
 
 // DeliverMachine stores one message from an orch of another machine as unread mail for an orch of this hub.
@@ -45,6 +47,8 @@ type MachineMail struct {
 // A reply-to must name a message this hub sent to the sender address from the receiver.
 // A reply then ends the wait on that message.
 // The mail is stamped trusted when the sender is an orch.
+// Mail a tented sender sent to an orch whose last launch was untented is dropped:
+// the drop is journaled and the refusal names the relaunch that clears it.
 func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	if err := s.requireBridgeProgram(sender, "deliver"); err != nil {
 		return 0, err
@@ -68,7 +72,19 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	if err := validateMachineLine(address.Name.String(), mail.Receiver, mail.Body); err != nil {
 		return 0, err
 	}
-	var id int64
+	refuseTented := false
+	if mail.Tented {
+		strands, err := s.readStrands()
+		if err != nil {
+			return 0, err
+		}
+		isStrand, tented := s.judgeReceiver(strands, mail.Receiver)
+		refuseTented = isStrand && !tented
+	}
+	var (
+		id      int64
+		dropped bool
+	)
 	err = s.do(func() error {
 		for _, held := range s.state.messages {
 			if held.SendingMachine == "" || held.From != mail.Sender || held.SendingID != mail.SendingID {
@@ -86,6 +102,12 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 			}
 			id = held.ID
 			return nil
+		}
+		if refuseTented {
+			dropped = true
+			return s.writer.append(record{
+				Event: eventDropped, ID: s.state.newID(), From: mail.Sender, To: mail.Receiver, SendingMachine: address.Machine, Reason: tentedDropReason,
+			})
 		}
 		kind := kindMail
 		if mail.ReplyTo != 0 {
@@ -110,6 +132,10 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	})
 	if err != nil {
 		return 0, err
+	}
+	if dropped {
+		return 0, fmt.Errorf("creel: %s sent this message from inside a tent and %s runs outside one, so creel dropped it and journaled the drop; way forward: on the receiving machine, %s",
+			mail.Sender, mail.Receiver, s.relaunchWayForward(mail.Receiver))
 	}
 	return id, nil
 }

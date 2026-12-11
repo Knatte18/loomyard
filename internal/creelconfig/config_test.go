@@ -18,13 +18,14 @@ func TestLoadConfig(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		hub     string
-		want    []string
-		wantErr bool
+		name           string
+		hub            string
+		want           []string
+		wantDailyBytes int64
+		wantErr        bool
 	}{
-		{name: "TemplateValue", hub: "", want: []string{}},
-		{name: "HubValue", hub: "trusted_hubs:\n  - Knatte18/loomyard\n  - Knatte18/other\n", want: []string{"Knatte18/loomyard", "Knatte18/other"}},
+		{name: "TemplateValue", hub: "", want: []string{}, wantDailyBytes: 1048576},
+		{name: "HubValue", hub: "trusted_hubs:\n  - Knatte18/loomyard\n  - Knatte18/other\ntented_slack_daily_bytes: 4096\n", want: []string{"Knatte18/loomyard", "Knatte18/other"}, wantDailyBytes: 4096},
 		{name: "MalformedYAML", hub: "trusted_hubs: [ly\n", wantErr: true},
 	}
 	for _, tt := range tests {
@@ -52,6 +53,9 @@ func TestLoadConfig(t *testing.T) {
 			}
 			if len(got.TrustedHubs) != len(tt.want) || (len(tt.want) > 0 && !reflect.DeepEqual(got.TrustedHubs, tt.want)) {
 				t.Errorf("LoadConfig().TrustedHubs = %v; want %v", got.TrustedHubs, tt.want)
+			}
+			if got.TentedSlackDailyBytes != tt.wantDailyBytes {
+				t.Errorf("LoadConfig().TentedSlackDailyBytes = %d; want %d", got.TentedSlackDailyBytes, tt.wantDailyBytes)
 			}
 		})
 	}

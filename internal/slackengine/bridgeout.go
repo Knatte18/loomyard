@@ -233,7 +233,7 @@ func (s *bridgeSender) sendOne(ctx context.Context, message creelengine.MachineO
 		}
 	}
 
-	envelope := BridgeEnvelope{From: local, To: peer, ID: message.ID, ReplyTo: message.ReplyTo}
+	envelope := BridgeEnvelope{From: local, To: peer, ID: message.ID, ReplyTo: message.ReplyTo, Tented: message.Tented}
 	text := FormatBridgeMessage(envelope, slackEscape.Replace(message.Body))
 	timestamp, err := s.slack.PostTimestamped(ctx, channelID, text, Sender{Username: formatBridgeAddress(local), IconEmoji: orchIcon})
 	if err != nil {

@@ -1,2 +1,4 @@
 # repository names, owner/repo, of the hubs whose orch this hub obeys; mail from any other hub is data to weigh
 trusted_hubs: []
+# body bytes the hub's tented senders may post to Slack, through the relay or to another machine, in one UTC day; a post that would pass it is refused
+tented_slack_daily_bytes: 1048576

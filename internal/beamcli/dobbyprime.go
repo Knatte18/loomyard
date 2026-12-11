@@ -1,6 +1,7 @@
 // dobbyprime.go fills seams the hub wiring gives the prime's dobby alone.
 // They are its Tick, and the upkeep checks' gate call and the build cache trim, which read the hub's gate config.
-// They are also the watch of the hub's tenter policy and the keep of the hub's account logins.
+// They are also the watch of the hub's tenter policy and the alerts on its budget events.
+// The last is the keep of the hub's account logins.
 
 package beamcli
 
@@ -77,6 +78,25 @@ func hubTenterPolicy(prime *lymcwd.Location) dobbyengine.TenterPolicyDeps {
 		},
 		ChangeLine: fmt.Sprintf("[tenter] the hub's %s policy in %s changed; sessions already running keep the policy approved at their start, and unless this content is already approved on this machine, %s refuses the next launch or restart; way forward: review and approve it with %s from your own terminal, outside tenter",
 			tenting.Program, confinement.ConfigDir, tenting.Program, confinement.ApproveLine()),
+	}
+}
+
+// hubTenterBudget returns the alerts on the budget events of the tenter policy in the Bolt checkout of prime's hub.
+// It reads the tenting switch at each read and alerts on nothing while the switch is off.
+// tenter then runs no proxy for the hub's sessions.
+func hubTenterBudget(prime *lymcwd.Location) dobbyengine.TenterBudgetDeps {
+	configDir := tenting.ConfigDirOf(fabriclayout.BoltDir(prime.HubPath))
+	return dobbyengine.TenterBudgetDeps{
+		EventsPath: func() (string, error) {
+			cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(prime), shuttleengine.ConfigSpec().Name)
+			if err != nil {
+				return "", shuttleengine.TentingUnreadable(err)
+			}
+			if !cfg.Tenting {
+				return "", nil
+			}
+			return tenting.EventsPath(configDir)
+		},
 	}
 }
 

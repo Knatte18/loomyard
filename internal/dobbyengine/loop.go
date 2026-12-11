@@ -267,6 +267,9 @@ type Deps struct {
 	// TenterPolicy watches the hub's tenter policy and posts the operator's approval once it changed.
 	// The hub wiring gives it to the prime's dobby alone; a nil TenterPolicy.Fingerprint watches nothing.
 	TenterPolicy TenterPolicyDeps
+	// TenterBudget reads tenter's events file and alerts the orch and Slack on each budget event.
+	// The hub wiring gives it to the prime's dobby alone; a nil TenterBudget.EventsPath alerts on nothing.
+	TenterBudget TenterBudgetDeps
 	// Logins renews the hub's logins that run out soon and reads when each account needs a new login.
 	// The hub wiring gives it to the prime's dobby alone; a nil Logins.Accounts keeps nothing.
 	Logins LoginDeps
@@ -605,6 +608,9 @@ type daemon struct {
 	// lastTenterPolicyRead is when the tenter policy was last read, and tenterPolicyFailures guards that step.
 	lastTenterPolicyRead time.Time
 	tenterPolicyFailures logger.Episode
+	// lastTenterBudgetRead is when tenter's events file was last read, and tenterBudgetFailures guards that step.
+	lastTenterBudgetRead time.Time
+	tenterBudgetFailures logger.Episode
 	// lastLoginKeep is when the hub's logins were last kept, and loginKeepFailures guards that step.
 	lastLoginKeep     time.Time
 	loginKeepFailures logger.Episode
@@ -926,6 +932,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	}
 	stepFailed(&d.cacheTrimFailures, d.geom.WorktreeName, "trim the build cache", d.trimBuildCache(ctx, now))
 	stepFailed(&d.tenterPolicyFailures, d.geom.WorktreeName, "watch the tenter policy", d.watchTenterPolicy(ctx, now))
+	stepFailed(&d.tenterBudgetFailures, d.geom.WorktreeName, "alert on tenter's budget events", d.alertTenterBudgets(ctx, now))
 	stepFailed(&d.loginKeepFailures, d.geom.WorktreeName, "keep the hub's logins", d.keepLogins(ctx, now))
 	if scheduling {
 		d.clearDoneRuns(now)

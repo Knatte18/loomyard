@@ -137,6 +137,8 @@ type Sender struct {
 	Terminal      string
 	ParentProcess string
 	WorkingDir    string
+	// Tented reports whether the daemon judged the sender to run inside a tent; only a daemon on Linux sets it.
+	Tented bool
 }
 
 // StrandSender returns the sender for the strand with the given full name.

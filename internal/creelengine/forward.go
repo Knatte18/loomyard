@@ -8,8 +8,12 @@ import "fmt"
 // The holder changes, From stays, and the caller joins the message's path.
 // A message from another hub or machine is forwarded only to a strand of this hub.
 // A receiver that is a name of another machine is refused.
+// So is a tented caller's forward to an untented strand, whoever wrote the message.
 func (s *Store) Forward(sender Sender, id int64, receiver string) error {
 	if err := refuseMachineAddress(receiver, "forward"); err != nil {
+		return err
+	}
+	if err := s.refuseTentedReceiver(sender, receiver); err != nil {
 		return err
 	}
 	strands, err := s.readStrands()

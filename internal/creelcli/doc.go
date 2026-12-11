@@ -96,4 +96,9 @@
 // The strand listing reads every strand's liveness from one listing of the hub's tmux server.
 // It lists no server when no worktree persists a strand.
 // The strand listing skips a worktree that no longer resolves, so its strands get no delivery until it does.
+//
+// The daemon is also wired with the engine's tenting seam, which reads the hub's shuttle.tenting switch at each call.
+// It reads whether a strand's last launch ran inside tenter from its shuttle run record.
+// For an orch it reads the run directory its orch state names.
+// It places the hub's Slack budget file under the per-user state directory, outside every tent.
 package creelcli

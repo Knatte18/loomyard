@@ -349,6 +349,13 @@ func TestRevivalLine(t *testing.T) {
 		startsNothing bool
 		// wantErr is a part of the error's text, which names its way forward; empty wants no error.
 		wantErr string
+		// record seeds the strand's run record, whose Tented starts as startTented; without it the strand has none.
+		record      bool
+		startTented bool
+		// wantTented is the Tented the seeded record ends with.
+		wantTented bool
+		// damagedSibling adds a run directory whose record does not parse.
+		damagedSibling bool
 	}{
 		{
 			name:   "TheFilterReadsTheLineInsideTheStoredWrap",
@@ -360,6 +367,9 @@ func TestRevivalLine(t *testing.T) {
 		},
 		{name: "ALineThatStartsNothingNeedsNoStart", on: true, tenter: tenter, checkErr: refusal, line: "exit", want: "exit", startsNothing: true},
 		{name: "AStoredLineWithItsWrapDroppedRunsInTenter", on: true, tenter: tenter, line: "claude --resume s1", want: wrapped},
+		{name: "AWrappedLineMarksTheRunTented", on: true, tenter: tenter, line: "claude --resume s1", want: wrapped, record: true, wantTented: true},
+		{name: "ALineThatStartsNothingLeavesTheRunRecord", on: true, tenter: tenter, line: "exit", want: "exit", startsNothing: true, record: true, startTented: true, wantTented: true},
+		{name: "AStrandWithNoRunRecordRecordsNothing", on: true, tenter: tenter, line: "claude --resume s1", want: wrapped},
 		{
 			name:   "AStoredWrapIsReplacedNotNested",
 			on:     true,
@@ -383,7 +393,10 @@ func TestRevivalLine(t *testing.T) {
 			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'sh' -c 'claude --resume s1'",
 		},
 		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
+		{name: "SwitchOffMarksTheTentedRunUntented", tenter: tenter, line: wrapped, want: "claude --resume s1", record: true, startTented: true},
+		{name: "SwitchOffRevivesBesideAnUnreadableRunRecord", tenter: tenter, line: wrapped, want: "claude --resume s1", damagedSibling: true},
 		{name: "SwitchOnWithNoTenterRunsTheLineWithoutItsWrap", on: true, line: wrapped, want: "claude --resume s1"},
+		{name: "SwitchOnWithNoTenterMarksTheTentedRunUntented", on: true, line: wrapped, want: "claude --resume s1", record: true, startTented: true},
 		{name: "ARefusedStartReplaysNothing", on: true, tenter: tenter, checkErr: refusal, line: wrapped, wantErr: "tenter approve"},
 	}
 	for _, tt := range tests {
@@ -402,22 +415,46 @@ func TestRevivalLine(t *testing.T) {
 			if tt.inHub {
 				cfg.BoltDir, cfg.RecordsDir = bolt, records
 			}
-			got, err := revivalLine(shell.Posix(), cfg, paneDir, paneDir, tt.line, tt.filter, nil, nil, seams)
+			runRoot := t.TempDir()
+			runDir := filepath.Join(runRoot, "run-1")
+			if tt.record {
+				if err := os.MkdirAll(runDir, 0o755); err != nil {
+					t.Fatalf("create %s: %v", runDir, err)
+				}
+				if err := saveRunState(runDir, RunState{StrandGUID: "strand-1", Tented: tt.startTented}); err != nil {
+					t.Fatalf("save the run record: %v", err)
+				}
+			}
+			if tt.damagedSibling {
+				damaged := filepath.Join(runRoot, "run-2")
+				if err := os.MkdirAll(damaged, 0o755); err != nil {
+					t.Fatalf("create %s: %v", damaged, err)
+				}
+				if err := os.WriteFile(filepath.Join(damaged, runStateFileName), []byte("{"), 0o644); err != nil {
+					t.Fatalf("write the damaged run record: %v", err)
+				}
+			}
+			got, err := reviveRecordingTented(shell.Posix(), cfg, paneDir, paneDir, tt.line, tt.filter, nil, nil, seams, runRoot, "strand-1")
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got != "" {
-					t.Errorf("revivalLine(%q) = %q, %v; want no line and an error holding %q", tt.line, got, err, tt.wantErr)
+					t.Errorf("reviveRecordingTented(%q) = %q, %v; want no line and an error holding %q", tt.line, got, err, tt.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("revivalLine(%q) error = %v", tt.line, err)
+				t.Fatalf("reviveRecordingTented(%q) error = %v", tt.line, err)
 			}
 			if got != tt.want {
-				t.Errorf("revivalLine(%q) = %q; want %q", tt.line, got, tt.want)
+				t.Errorf("reviveRecordingTented(%q) = %q; want %q", tt.line, got, tt.want)
 			}
 			if wantChecked := tt.on && tt.tenter != "" && !tt.startsNothing; wantChecked != (checkedFrom == paneDir) {
-				t.Errorf("revivalLine(%q) checked a start from %q; want a check from %q: %v", tt.line, checkedFrom, paneDir, wantChecked)
+				t.Errorf("reviveRecordingTented(%q) checked a start from %q; want a check from %q: %v", tt.line, checkedFrom, paneDir, wantChecked)
+			}
+			if tt.record {
+				if tented, err := LaunchTented(runDir); err != nil || tented != tt.wantTented {
+					t.Errorf("reviveRecordingTented(%q) left the run record's Tented = %v, %v; want %v", tt.line, tented, err, tt.wantTented)
+				}
 			}
 		})
 	}
@@ -621,7 +658,7 @@ func TestTentAccount(t *testing.T) {
 			case session:
 				got, err = startTentSession(t, cfg, tenter, tt.accounts)
 			case revival:
-				got, err = revivalLine(shell.Posix(), cfg, root, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
+				got, _, err = reviveLine(shell.Posix(), cfg, root, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
 			case codeRun:
 				var confinement tenting.Confinement
 				confinement, err = codeRunConfinement(cfg, root, reader, codeRunTentAccount(reader, root, anchor, tt.strand), seams)

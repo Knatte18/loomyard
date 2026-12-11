@@ -49,13 +49,16 @@ const (
 // MachineEnvelopeLead opens the envelope line the Slack relay posts for a message to another machine.
 const MachineEnvelopeLead = "[lym-bridge]"
 
+// MachineEnvelopeTented is the field that ends the envelope line of a message whose sender ran inside a tent.
+const MachineEnvelopeTented = "tented=1"
+
 // MachineEnvelopeWidth returns the byte length of the longest envelope line a post from the local orch from to to takes.
-// The line is "[lym-bridge] from=<machine>::<from> to=<to> id=<id> reply-to=<id>".
+// The line is "[lym-bridge] from=<machine>::<from> to=<to> id=<id> reply-to=<id> tented=1".
 // It takes a machine name of the longest length and the widest ids.
 func MachineEnvelopeWidth(from, to string) int {
 	machine := strings.Repeat("m", machinename.MaxNameLength)
-	line := fmt.Sprintf("%s from=%s to=%s id=%d reply-to=%d",
-		MachineEnvelopeLead, agentname.FormatMachineAddress(machine, from), to, int64(math.MaxInt64), int64(math.MaxInt64))
+	line := fmt.Sprintf("%s from=%s to=%s id=%d reply-to=%d %s",
+		MachineEnvelopeLead, agentname.FormatMachineAddress(machine, from), to, int64(math.MaxInt64), int64(math.MaxInt64), MachineEnvelopeTented)
 	return len(line)
 }
 
@@ -79,7 +82,8 @@ func widestMachineLine(from, to, body string) string {
 // It refuses a sender the bridge finds not ready to send.
 // It refuses an empty body.
 // It refuses a line over the cap once the bridge envelope and stamp are counted.
-// Nothing is delivered here: the Slack relay alone carries the message.
+// It refuses a tented sender's post that would pass the hub's daily Slack budget, and counts one it journals.
+// Nothing is delivered here: the Slack relay alone carries the message, with whether its sender ran inside a tent.
 // The post arms the machine hour timer.
 func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptions) (int64, *Waiter, error) {
 	bridge := s.bridge
@@ -108,6 +112,9 @@ func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptio
 	if err := validateMachineLine(sender.Name, address.Name.String(), body); err != nil {
 		return 0, nil, err
 	}
+	if err := s.spendSlackBudget(sender, body); err != nil {
+		return 0, nil, err
+	}
 	var (
 		id     int64
 		waiter *Waiter
@@ -116,8 +123,9 @@ func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptio
 		id = s.state.newID()
 		if err := s.writer.append(record{
 			Event: eventMachineOutbound, ID: id, From: sender.Name, To: receiver, ReceivingMachine: address.Machine,
-			Kind: kindMail, Body: body, ExpectReply: opts.ExpectReply || opts.Wait,
+			Kind: kindMail, Body: body, ExpectReply: opts.ExpectReply || opts.Wait, Tented: sender.Tented,
 		}); err != nil {
+			s.refundSlackBudget(sender, body)
 			return err
 		}
 		s.machineWake = true
@@ -163,6 +171,7 @@ func errNoBridge() error {
 // original is a message from another machine.
 // answers is the local id the reply answers.
 // It runs the sender checks of a post to another machine first, and journals nothing when one refuses.
+// The daily Slack budget of tented senders is among them.
 // It arms the machine hour timer and answers the id of the new message.
 func (s *Store) replyAcrossMachinesLocked(sender Sender, original *Message, answers int64, text string) (int64, error) {
 	bridge := s.bridge
@@ -182,11 +191,15 @@ func (s *Store) replyAcrossMachinesLocked(sender Sender, original *Message, answ
 	if err := validateMachineLine(sender.Name, address.Name.String(), text); err != nil {
 		return 0, err
 	}
+	if err := s.spendSlackBudget(sender, text); err != nil {
+		return 0, err
+	}
 	id := s.state.newID()
 	if err := s.writer.append(record{
 		Event: eventMachineOutbound, ID: id, From: sender.Name, To: original.From, ReceivingMachine: original.SendingMachine,
-		Kind: kindReply, Body: text, ReplyTo: original.SendingID, Answers: answers,
+		Kind: kindReply, Body: text, ReplyTo: original.SendingID, Answers: answers, Tented: sender.Tented,
 	}); err != nil {
+		s.refundSlackBudget(sender, text)
 		return 0, err
 	}
 	s.machineWake = true

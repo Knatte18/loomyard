@@ -51,6 +51,8 @@ type rig struct {
 	goos string
 	// otherArea, when set before start, is the daemon's answer to whether a peer is inside another hub's area.
 	otherArea func(pid int) (bool, error)
+	// tenting, when set before start, is the daemon's seam to the hub's tenting; nil judges every launch untented.
+	tenting creelengine.Tenting
 }
 
 // newRig returns a rig over a socket in the process run directory.
@@ -107,6 +109,9 @@ func (r *rig) options(ready func()) creelengine.Options {
 	}
 	if r.otherArea != nil {
 		opts.OtherArea = r.otherArea
+	}
+	if r.tenting != nil {
+		opts.Tenting = r.tenting
 	}
 	return opts
 }

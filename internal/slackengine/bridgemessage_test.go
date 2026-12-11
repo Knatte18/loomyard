@@ -43,6 +43,18 @@ func TestBridgeMessage(t *testing.T) {
 			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=13 reply-to=7",
 		},
 		{
+			"TentedMailEndsWithTented",
+			slackengine.BridgeEnvelope{From: from, To: to, ID: 15, Tented: true},
+			"from a tent",
+			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=15 tented=1",
+		},
+		{
+			"TentedReplyPutsTentedAfterReplyTo",
+			slackengine.BridgeEnvelope{From: from, To: to, ID: 16, ReplyTo: 9, Tented: true},
+			"answer from a tent",
+			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=16 reply-to=9 tented=1",
+		},
+		{
 			"SeveralLineBodyComesBackWhole",
 			slackengine.BridgeEnvelope{From: from, To: to, ID: 14},
 			"first\n\nthird line\n",
@@ -77,6 +89,10 @@ func TestBridgeMessage(t *testing.T) {
 		{"FromWithoutMachinePart", "[lym-bridge] from=ly:orch to=neve::zz:orch id=3\nbody"},
 		{"ToWithAMachineFailingTheRule", "[lym-bridge] from=osl::ly:orch to=Neve_1::zz:orch id=3\nbody"},
 		{"FromNamingAProgram", "[lym-bridge] from=osl::ly:SLACK to=neve::zz:orch id=3\nbody"},
+		{"TentedBeforeReplyTo", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 tented=1 reply-to=2\nbody"},
+		{"TentedBeforeID", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch tented=1 id=3\nbody"},
+		{"TentedWithAnotherValue", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 tented=0\nbody"},
+		{"FieldAfterTented", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 tented=1 more=1\nbody"},
 		{"ExtraField", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 reply-to=2 more=1\nbody"},
 	}
 	for _, tt := range refused {
@@ -92,7 +108,7 @@ func TestBridgeMessage(t *testing.T) {
 		t.Parallel()
 		sender := bridgeAddress(strings.Repeat("m", 63), "ly", "", "orch")
 		receiver := bridgeAddress("osl", "zz", "", "orch")
-		text := slackengine.FormatBridgeMessage(slackengine.BridgeEnvelope{From: sender, To: receiver, ID: math.MaxInt64, ReplyTo: math.MaxInt64}, "body")
+		text := slackengine.FormatBridgeMessage(slackengine.BridgeEnvelope{From: sender, To: receiver, ID: math.MaxInt64, ReplyTo: math.MaxInt64, Tented: true}, "body")
 		line, _, _ := strings.Cut(text, "\n")
 		if bound := creelengine.MachineEnvelopeWidth("ly:orch", "osl::zz:orch"); len(line) > bound {
 			t.Errorf("the widest envelope line is %d bytes; want at most creel's bound of %d", len(line), bound)

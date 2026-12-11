@@ -19,6 +19,22 @@ Rule: Messaging an orch of another machine: only an orch with a slack button pos
 
 Held by the tests in `internal/creelengine` and `internal/slackengine`.
 
+## Tented to untented
+
+Rule: Mail from a tented strand to an untented one: creel carries none, as a post, a reply, an inject or a forward, in one hub, across hubs or across machines;
+a sender is tented when its hub has `shuttle.tenting` on or its process lives in another network namespace than creel's daemon, read beside `SO_PEERCRED`,
+and a program or EXTERNAL sender is tented when its peer process is or it runs in a pane whose session's last launch was tented, so a program claim exempts nothing;
+a sender whose tenting cannot be read counts as tented, and a receiver whose launch record cannot be read counts as untented.
+
+- In one hub: the send is refused at once, naming the relaunch of the receiver under tenter as the way forward;
+  a strand's remote-control command into its own session passes.
+- Across hubs: the sending daemon stamps the sender's tenting, the receiving daemon refuses it at the confirm and journals the refusal,
+  and the sending daemon posts the refusal back to the sender.
+- Across machines: the envelope carries the sender's tenting, and the receiving creel drops the mail and journals the drop.
+
+Held by `TestDaemon_TentedSenderMail`, `TestStore_TentedSenderMail`, `TestDaemon_CrossHubTentedMail` and `TestStore_TentedMachineMail` in `internal/creelengine/tenting_test.go`,
+and `TestPeerProcess_OtherNetNamespace` in `internal/creelengine/peer_netns_linux_test.go`.
+
 ## Agent name
 
 Rule: Forming, parsing or matching an agent name: only `internal/agentname`, a strand's full name formed once by reed; a spawned role is its module's constant.
