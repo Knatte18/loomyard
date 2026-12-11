@@ -567,10 +567,11 @@ func (c Confinement) GrantsFile() string {
 // A path the user owns whose mode denies writes counts as writable when changing the mode lets the write through.
 // The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
 // A mode it changes is restored once its test ends, so a check killed in between can leave an owner bit added.
-// The user's probing checks run one at a time, so none reads a mode another has changed.
+// The user's probing checks run one at a time, so none reads a mode another is still testing.
 // A check that cannot get its turn is an error that does not match ErrRefused.
 // A start tenter refuses, or whose shell cannot run, is an error that matches ErrRefused and holds tenter's output.
 // A config directory not approved, or approved on a layer that is missing now, is such a refusal.
+// With paths to probe, a walk beneath that cannot run, as with no find to start, is an error that matches ErrRefused too.
 // A change to the config, such as one a pull brought in, therefore stops the next start until the operator approves it.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 // The check runs in the caller's namespaces and environment, less any inherited ConfigDirEnv,
