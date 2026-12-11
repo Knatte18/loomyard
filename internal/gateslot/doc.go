@@ -93,9 +93,11 @@
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
 // The run waits on the earlier finish, the farm on a tie,
 // and a run that already waits moves only when the other machine's finish is earlier by at least a tenth.
+// A farm-first run goes to the farm whatever the finishes while the farm's report shows free slots enough for it.
+// A hold, or a request of its priority or above queued ahead, leaves it to wait on the earlier finish too.
 // A run pinned to a machine waits there whatever the finishes.
 // A run pinned to the farm while no farm is a candidate waits locally.
-// Placement.Record keeps a weighing for the run record's PlacementRecord.
+// Placement.Record keeps a weighing for the run record's PlacementRecord, which says when farm-first decided.
 // It holds both queues it read, the machine the run waited on and the run's priority.
 //
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.

@@ -200,6 +200,7 @@ func (e *execution) choiceEvery() time.Duration {
 // Before the run waits, an unreadable pool sends it to the farm.
 // A farm that is no longer up is no candidate.
 // A call whose host is farm pins the run to the farm while it is up.
+// A tier run of tier1 or above under a call whose host is farm-first goes to the farm while it has free slots for it.
 func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, host string, view farmView, farmUp bool, current *machineWait) (gateslot.Choice, gateslot.ChoiceRecord, bool) {
 	local, err := e.localQueue()
 	if err != nil {
@@ -223,6 +224,8 @@ func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, hos
 	if e.placeOn == beamsetting.GateHostFarm {
 		placement.Pinned = gateslot.MachineFarm
 	}
+	// A tier0 run weighs as under auto, so the farm takes the longer tiers and this machine's slots stay free for tier0.
+	placement.FarmFirst = e.placeOn == beamsetting.GateHostFarmFirst && run.number > 0
 	choice := gateslot.ChooseMachine(placement)
 	return choice, placement.Record(choice), true
 }
@@ -392,6 +395,7 @@ func (e *execution) placed(grant machineGrant, view farmView, choice *gateslot.C
 // moveLine renders the line that says a tier run's wait moves to the machine choice names.
 // farmUp false says the move is the farm's going down, which weighed no finish.
 // pinned says the call's host is the farm, so a move to the farm weighed no finish either.
+// Nor does a move a farm-first run makes to the farm's free slots.
 func moveLine(run tierRun, choice gateslot.Choice, farmMachine string, farmUp, pinned bool) string {
 	if !farmUp {
 		return fmt.Sprintf("gate test: %s moves its wait to this machine, since the farm %s is no longer up", tierName(run.number), farmMachine)
@@ -399,6 +403,10 @@ func moveLine(run tierRun, choice gateslot.Choice, farmMachine string, farmUp, p
 	if pinned && choice.Machine == gateslot.MachineFarm {
 		return fmt.Sprintf("gate test: %s moves its wait from this machine back to the farm %s, which is up again, since the call's host is farm",
 			tierName(run.number), farmMachine)
+	}
+	if choice.FarmFirst {
+		return fmt.Sprintf("gate test: %s moves its wait from this machine to the farm %s, which has free slots for it, since the call's host is %s",
+			tierName(run.number), farmMachine, beamsetting.GateHostFarmFirst)
 	}
 	to, from, finish, left := "this machine", "the farm "+farmMachine, choice.LocalFinish, choice.FarmFinish
 	if choice.Machine == gateslot.MachineFarm {

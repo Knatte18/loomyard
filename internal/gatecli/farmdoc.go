@@ -150,6 +150,10 @@
 // `beam.gate_host`, read up the board's project chain from the call's worktree, or the call's `--host`, narrows that.
 // auto weighs the two machines, and local never asks the farm nor starts its listener.
 // farm waits on the farm alone while it is up, and moves the wait to this machine once it is not.
+// farm-first sends a run of tier1 or above to the farm with no weighing while the farm has free slots for it.
+// Its queue report then shows those slots free, no hold and no request queued ahead of the run.
+// Otherwise, and for tier0, farm-first weighs the two machines as auto does.
+// A farm-first run waiting here moves to the farm at the first weighing that finds such free slots.
 // A call of the `gateslot.UpkeepGateKey` key with no `--host` places as farm does, whatever `beam.gate_host` says,
 // so the upkeep checks leave this machine to the hub's working runs.
 // A tier run of such a call still runs here while no farm is up, or when a bar or a failed farm attempt keeps it here.

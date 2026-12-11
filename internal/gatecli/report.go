@@ -43,6 +43,7 @@ func reportCmd() *cobra.Command {
 A run that ended with no verdict counts apart, in no_verdict_runs, and adds nothing to the other totals.
 A row holds the tier runs, the carried tiers, the partly carried tiers, the summed slot wait, the summed wall time, and the launch time with its share of the package time.
 A partly carried tier ran only what no earlier pass covered; it counts in partly_carried and not in tier_runs.
+farm_first_runs counts the tier runs farm-first sent to a free farm slot without weighing.
 The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
 A record written after its call was cancelled counts apart, in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds, and adds nothing to the other totals, the build step's included.
 A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
@@ -179,6 +180,8 @@ type reportGroup struct {
 	toolchainCrashes int
 	// partlyCarried counts the runs of what was left of a tier an earlier pass covered in part.
 	partlyCarried int
+	// farmFirstRuns counts the runs that farm-first placed on the farm for its free slots.
+	farmFirstRuns int
 	waitSeconds   float64
 	wallSeconds   float64
 	// buildRuns and buildSeconds total the build step's records apart from the tier runs.
@@ -214,6 +217,7 @@ func recordLabel(record gateslot.RunRecord) string {
 // A row carries the tier runs, the carried tiers and the partly carried tiers.
 // A partly carried tier is a run that names earlier passes it reuses.
 // It counts apart from the tier runs.
+// farm_first_runs counts the tier runs that farm-first placed on the farm for its free slots.
 // A row also carries the summed slot wait and wall time in seconds.
 // It carries the build step's runs and seconds and the records of cancelled calls too, each counted apart;
 // when a record holds a launch list, the row adds the launch time and its share of the packages' summed time.
@@ -278,6 +282,9 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		default:
 			group.runs++
 		}
+		if placement := record.Placement; placement != nil && placement.Machine == gateslot.MachineFarm.String() && placement.Choice != nil && placement.Choice.FarmFirst {
+			group.farmFirstRuns++
+		}
 		group.waitSeconds += record.SlotWaitSeconds()
 		group.wallSeconds += record.WallSec
 		for _, launch := range record.Launches {
@@ -318,8 +325,8 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		row := map[string]any{
 			"slug": group.slug, "gate_key": group.label, "host": group.host,
 			"tier_runs": group.runs, "carried": group.carried, "partly_carried": group.partlyCarried, "no_verdict_runs": group.noVerdictRuns,
-			"toolchain_crashes": group.toolchainCrashes,
-			"wait_seconds":      group.waitSeconds, "wall_seconds": group.wallSeconds,
+			"toolchain_crashes": group.toolchainCrashes, "farm_first_runs": group.farmFirstRuns,
+			"wait_seconds": group.waitSeconds, "wall_seconds": group.wallSeconds,
 			"build_runs": group.buildRuns, "build_seconds": group.buildSeconds,
 			"abandoned_runs": group.abandonedRuns, "abandoned_wait_seconds": group.abandonedWaitSeconds, "abandoned_wall_seconds": group.abandonedWallSeconds,
 		}

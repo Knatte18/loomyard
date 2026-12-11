@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
@@ -27,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // errBeamWorktreeAbsent marks a beam whose worktree is not on this machine, which a hub that spans machines expects.
@@ -38,7 +40,7 @@ func BoardSettingKeys() map[string][]string {
 	return map[string][]string{
 		dobbyengine.ConfigSpec().Name: {
 			dobbyengine.AutonomyKey, dobbyengine.PullRequestKey, dobbyengine.WindowPlacementKey, dobbyengine.MaxRunsKey,
-			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey, dobbyengine.TaskAccountKey,
+			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey, dobbyengine.TaskAccountKey, dobbyengine.GateHostKey,
 			dobbyengine.IntakeIntervalMinKey, dobbyengine.TriageWaitHKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey,
 		},
 		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
@@ -71,7 +73,7 @@ func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 		Machine: readMachineName(),
 		Root:    readRootMode(prime, desktop),
 		Beams:   make(map[string]boardengine.BeamMode, len(beams)),
-		Hub:     readHubSettings(primeDirs),
+		Hub:     readHubSettings(prime, primeDirs),
 	}
 	modes.Accounts = readEntryAccounts(prime, boardDir)
 	for _, slug := range beams {
@@ -273,9 +275,9 @@ func readDesktopPlacement(dirs configengine.Dirs) boardengine.SettingValue {
 }
 
 // readHubSettings reads the gate slots, the farm, beam.hub_max_runs, the intake's two keys and the default run profiles.
-// It reads them through the prime's stack dirs.
+// It reads them through dirs, the prime's stack dirs, and the farm's beam.gate_host up the prime's chain.
 // Each that does not read is marked unread with a warning.
-func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
+func readHubSettings(prime *lymcwd.Location, dirs configengine.Dirs) boardengine.HubSettings {
 	var hub boardengine.HubSettings
 	if cfg, err := gateslot.LoadConfig(dirs); err != nil {
 		logger.Warn("hubgeom: the gate config did not read, the board files show its gate slots and farm as not read", "error", err)
@@ -283,7 +285,7 @@ func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
 		hub.Farm.Unread = true
 	} else {
 		hub.GateSlots.Value = strconv.Itoa(cfg.Slots)
-		hub.Farm.Value = farmText(cfg.Farm)
+		hub.Farm = readFarmSetting(prime, dirs, cfg.Farm)
 	}
 	if cfg, err := dobbyengine.LoadConfig(dirs); err != nil {
 		logger.Warn("hubgeom: the prime's beam.yaml did not read, the board files show its hub max runs and intake as not read", "error", err)
@@ -303,13 +305,49 @@ func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
 	return hub
 }
 
-// farmText is the board files' text of the hub's farm setting: on or off.
+// farmOffText is the board files' farm value while gate.farm.enabled is false.
+const farmOffText = "off"
+
+// readFarmSetting reads where the hub's tier runs go, as the board files show it, with the place that set it.
+// It is off, set where gate.farm.enabled is set, while the farm is disabled.
+// Otherwise it is the root's beam.gate_host, read up the prime's chain.
 // It leaves out this machine's listener address, since the board files are pushed to a remote that may be public.
-func farmText(farm gateslot.FarmConfig) string {
+// A read that fails is marked unread with a warning.
+func readFarmSetting(prime *lymcwd.Location, dirs configengine.Dirs, farm gateslot.FarmConfig) boardengine.SettingValue {
 	if farm.Enabled {
-		return "on"
+		return readBeamSetting(primeOnlyChain(prime), dobbyengine.GateHostKey)
 	}
-	return "off"
+	setBy, err := farmEnabledSetBy(dirs)
+	if err != nil {
+		logger.Warn("hubgeom: the source of "+configengine.KeyName(gateslot.ConfigSpec().Name, gateslot.FarmEnabledKey)+" did not read, the board files show the farm as not read", "error", err)
+		return boardengine.SettingValue{Unread: true}
+	}
+	return boardengine.SettingValue{Value: farmOffText, SetBy: setBy}
+}
+
+// farmEnabledSetBy returns the board subject of the highest file layer under dirs that sets gate.farm.enabled.
+// The machine layer is this machine's config, and every other file layer is the prime's own.
+// It is empty when no file sets the key, so the template decides.
+func farmEnabledSetBy(dirs configengine.Dirs) (string, error) {
+	spec := gateslot.ConfigSpec()
+	layers, err := configengine.Layers(dirs, spec)
+	if err != nil {
+		return "", err
+	}
+	for i := len(layers) - 1; i >= 0; i-- {
+		units, err := yamlengine.LeafPaths(layers[i].Bytes, spec.OpenMaps, spec.WholeEntries)
+		if err != nil {
+			return "", err
+		}
+		if !slices.Contains(units, gateslot.FarmEnabledKey) {
+			continue
+		}
+		if layers[i].Layer == configengine.LayerMachine {
+			return boardengine.MachineSubject, nil
+		}
+		return boardengine.RootSubject, nil
+	}
+	return "", nil
 }
 
 // ReadAccountOverview reads the accounts an engine keeps for the hub of prime on this machine, through the prime's dirs:

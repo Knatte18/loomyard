@@ -82,7 +82,7 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 // The beam also gets its parent branch from its origin record and its pull request from its landing record.
 // The hub's gate slots, with this machine's override, its beam.hub_max_runs and its default run profiles are read once.
 // A beam named with no worktree on this machine is left out.
-// A farm the hub enables reads as on, with no trace of this machine's listener address.
+// A farm the hub enables reads as the root's beam.gate_host, with no trace of this machine's listener address.
 // It sets HOME and XDG_STATE_HOME, so it does not run in parallel.
 func TestBeamModes(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -97,7 +97,7 @@ func TestBeamModes(t *testing.T) {
 		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
 	}
 	listBeamOnBoard(t, h.BoardDir(), beam)
-	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\ntriage_cadence: immediate\nwindow_placement: same\nmax_runs: 5\nhub_max_runs: 6\n")
+	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\ntriage_cadence: immediate\nwindow_placement: same\nmax_runs: 5\nhub_max_runs: 6\ngate_host: farm-first\n")
 	writeBeamFile(t, l.AnchorPath(), "autonomy: off\npull_request: \"review\"\ntriage_cadence: off\nwindow_placement: next\nmax_runs: 9\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: next\n")
@@ -155,7 +155,7 @@ func TestBeamModes(t *testing.T) {
 			GateSlots:         boardengine.SettingValue{Value: "4"},
 			MaxRuns:           boardengine.SettingValue{Value: "6"},
 			DefaultProfiles:   map[string]string{"darn": "lean"},
-			Farm:              boardengine.SettingValue{Value: "on"},
+			Farm:              boardengine.SettingValue{Value: "farm-first", SetBy: boardengine.RootSubject},
 			IntakeIntervalMin: boardengine.SettingValue{Value: "60"},
 			TriageWaitH:       boardengine.SettingValue{Value: "24"},
 		},

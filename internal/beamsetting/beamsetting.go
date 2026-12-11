@@ -35,7 +35,8 @@ const (
 	// PlanAheadKey decides whether dobby may start a task ahead of unlanded dependencies whose plans are approved.
 	PlanAheadKey = "plan_ahead"
 	// GateHostKey decides where the gate's tier runs of a task's worktree go.
-	// The choices are this machine, the farm, or whichever is expected to finish the run first.
+	// The choices are this machine, the farm, whichever is expected to finish the run first,
+	// or the farm whenever it has a free slot.
 	GateHostKey = "gate_host"
 	// AccountKey decides the Claude account a worktree's sessions run under.
 	// The prime's and a beam's beam.yaml set it.
@@ -121,11 +122,14 @@ const (
 	// GateHostFarm waits for the farm's slots alone.
 	// A tier run still runs on this machine while no farm is connected, or when its tier cannot go to a farm.
 	GateHostFarm = "farm"
+	// GateHostFarmFirst sends a tier run of tier1 or above to the farm whenever the farm has free slots for it.
+	// Otherwise, and for tier0, it places as GateHostAuto does, so this machine's pool is the reserve.
+	GateHostFarmFirst = "farm-first"
 )
 
 // GateHostValues returns every value beam.gate_host takes.
 func GateHostValues() []string {
-	return []string{GateHostAuto, GateHostLocal, GateHostFarm}
+	return []string{GateHostAuto, GateHostLocal, GateHostFarm, GateHostFarmFirst}
 }
 
 // The named values beam.account and an entry's account take besides an account letter.

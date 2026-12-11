@@ -199,7 +199,8 @@
 // It also shows whether intake runs on its own.
 // Intake runs on its own where the settlement table lets lym take the intake at the root's autonomy level.
 // It has a row too for each recipe's default run profile.
-// The farm row says on or off alone.
+// The farm row says where tier runs go: off while gate.farm.enabled is false, else the root's beam.gate_host.
+// It shows the place that set the value, as the beams' table does.
 // The table holds no farm address and no account usage:
 // they describe one machine, and the README is pushed to the Bolt remote, which may be public.
 // AccountUsageLines renders an account's usage as plain lines for a reader that stays on the machine.

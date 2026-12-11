@@ -239,7 +239,7 @@ func ConfigSpec() configengine.Spec {
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes off, halts or full.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
-// beam.gate_host takes auto, local or farm, and beam.account takes auto or a letter A to Z.
+// beam.gate_host takes auto, local, farm or farm-first, and beam.account takes auto or a letter A to Z.
 // beam.account also takes an older build's default, which reads as auto.
 // An older build's account number 1 to 26 reads as the letter at that position.
 // beam.task_account takes what beam.account takes, or "" to leave the tasks on beam.account.

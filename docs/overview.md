@@ -537,7 +537,8 @@ User-facing modules each get one `lym <module>` namespace:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
   beside each the hub's max runs across the prime and every beam on that machine,
   and under them a hub settings table with a row each for the gate slots, the farm, the intake and the default recipe and profiles.
-  The farm row reads on or off alone, and the table holds no farm address and no account usage,
+  The farm row reads `off` while `gate.farm.enabled` is false, else the root's `beam.gate_host`, each with the place that set it.
+  The table holds no farm address and no account usage,
   since the README may be pushed to a public remote; account usage shows in a beam's window and `lym beam status`.
   A hub names its accounts by letter, and each machine maps the letters to its own account numbers.
   `beam.account` is a letter or `auto`, and `beam.task_account` sets it for a project's tasks.

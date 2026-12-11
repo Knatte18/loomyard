@@ -154,7 +154,7 @@ Examples:
 	testCmd.Flags().BoolVar(&diff, gateslot.DiffFlag, false, "with --gate naming a key of scope all, run its tiers over the diff from the merge base with the parent branch instead of the whole tree")
 	testCmd.Flags().StringVar(&tier0Base, gateslot.Tier0BaseFlag, "", "with --gate naming a key of scope all, run tier0 over the diff from this revision to the working tree and the key's other tiers whole")
 	testCmd.Flags().IntVar(&copies, "copies", 0, "with --gate and explicit targets, run this many copies of the key's one tier side by side inside one slot lease; 0 is off")
-	testCmd.Flags().StringVar(&host, hostFlag, "", "where the call's tier runs go, auto, local or farm, in place of "+gateHostKeyName())
+	testCmd.Flags().StringVar(&host, hostFlag, "", "where the call's tier runs go, auto, local, farm or farm-first, in place of "+gateHostKeyName())
 	testCmd.Flags().BoolVar(&wait, "wait", false, "run the tiers in this process and block until they end, instead of in the detached runner an agent call starts or joins")
 	testCmd.Flags().BoolVar(&restart, gatecore.RestartFlag, false, "abandon the detached run an earlier agent call of the same command started when HEAD's tree or the dirty paths changed since, and start a fresh one over the current tree; without it the call joins that run while it goes on")
 	cmd.AddCommand(testCmd)
@@ -232,7 +232,7 @@ type testRequest struct {
 	tier0Base string
 	// copies is the --copies value: how many copies of the gate key's one tier run side by side; 0 is off.
 	copies int
-	// host is the --host value: auto, local or farm.
+	// host is the --host value: auto, local, farm or farm-first.
 	// In the hub's own worktree with the farm on, empty places an upkeep call as farm and reads beam.gate_host for any other.
 	// Elsewhere empty places as auto.
 	host string

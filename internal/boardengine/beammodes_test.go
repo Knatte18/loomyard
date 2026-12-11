@@ -98,20 +98,27 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	}
 }
 
-// TestRenderToDisk_ShowsTheIntakeRow pins the hub settings table's intake row:
-// the interval and the triage wait as the prime resolves them, and whether intake runs on its own.
+// TestRenderToDisk_ShowsTheHubSettingsRows pins the hub settings table's intake and farm rows.
+// The intake row shows the interval and the triage wait as the prime resolves them, and whether intake runs on its own.
 // It runs on its own only while the root's autonomy is full.
-func TestRenderToDisk_ShowsTheIntakeRow(t *testing.T) {
+// The farm row shows off or the root's beam.gate_host, with the place that set it.
+func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name     string
 		autonomy string
+		farm     boardengine.SettingValue
 		want     string
 	}{
-		{"UnderFull", "full", "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |"},
-		{"UnderHalts", "halts", "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
-		{"UnderNoLevel", "on", "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{"IntakeUnderFull", "full", boardengine.SettingValue{}, "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |"},
+		{"IntakeUnderHalts", "halts", boardengine.SettingValue{}, "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{"IntakeUnderNoLevel", "on", boardengine.SettingValue{}, "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{"FarmDisabledByDefault", "off", boardengine.SettingValue{Value: "off"}, "| Farm | _off_ (default) |"},
+		{"FarmDisabledOnThisMachine", "off", boardengine.SettingValue{Value: "off", SetBy: boardengine.MachineSubject}, "| Farm | _off_ (machine) |"},
+		{"FarmEnabledShowsTheRootsGateHost", "off", boardengine.SettingValue{Value: "farm-first", SetBy: boardengine.RootSubject}, "| Farm | **farm-first** |"},
+		{"FarmEnabledShowsTheTemplatesGateHost", "off", boardengine.SettingValue{Value: "auto"}, "| Farm | _auto_ (default) |"},
+		{"FarmNotRead", "off", boardengine.SettingValue{Unread: true}, "| Farm | not read |"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -120,6 +127,7 @@ func TestRenderToDisk_ShowsTheIntakeRow(t *testing.T) {
 				return boardengine.BeamModes{
 					Root: boardengine.BeamMode{Autonomy: boardengine.SettingValue{Value: tt.autonomy, SetBy: boardengine.RootSubject}},
 					Hub: boardengine.HubSettings{
+						Farm:              tt.farm,
 						IntakeIntervalMin: boardengine.SettingValue{Value: "60"},
 						TriageWaitH:       boardengine.SettingValue{Value: "24"},
 					},

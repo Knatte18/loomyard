@@ -81,7 +81,7 @@ type HubSettings struct {
 	DefaultProfiles map[string]string
 	// DefaultProfilesUnread reports that the run profiles did not read.
 	DefaultProfilesUnread bool
-	// Farm is whether the hub sends gate tier runs to a farm: on or off.
+	// Farm is where the hub's gate tier runs go: off while the hub's farm is disabled, else the root's beam.gate_host.
 	Farm SettingValue
 	// IntakeIntervalMin is beam.intake_interval_min and TriageWaitH is beam.triage_wait_h, as the prime resolves them.
 	IntakeIntervalMin SettingValue
@@ -318,6 +318,7 @@ func (b boardView) settingCells(project Task) []string {
 
 // hubSettingsTable is the hub settings table under the beams' table, and the blank line after it.
 // Its rows are the gate slots, the farm, the intake, the default recipe and each recipe's default run profile.
+// The farm row shows its value with the place that set it, as the beams' table does.
 // It holds no farm address and no account usage:
 // they describe one machine, and the README is pushed to the Bolt remote, which may be public.
 func (b boardView) hubSettingsTable() []string {
@@ -326,13 +327,9 @@ func (b boardView) hubSettingsTable() []string {
 	if !hub.GateSlots.Unread {
 		slots = codeSpan(hub.GateSlots.Value)
 	}
-	farm := unreadText
-	if !hub.Farm.Unread {
-		farm = cellText(hub.Farm.Value)
-	}
 	rows := [][]string{
 		{gateSlotsLabel, slots},
-		{farmLabel, farm},
+		{farmLabel, b.settingText(hub.Farm, RootSubject)},
 		{intakeLabel, b.intakeText()},
 		{defaultRecipeLabel, codeSpan(b.out.DefaultRecipe)},
 		{defaultProfilesLabel, b.defaultProfilesText()},

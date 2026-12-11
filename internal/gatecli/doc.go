@@ -917,6 +917,7 @@
 // One in which a Go toolchain program crashed counts in `toolchain_crashes` too, so repeated faults of one machine show.
 // A tier is partly carried when its record names earlier passes and it ran the rest.
 // Such a tier counts in `partly_carried` and not among the tier runs.
+// `farm_first_runs` counts the tier runs that farm-first placed on the farm for its free slots.
 // A record marked abandoned counts only in the row's `abandoned_*` fields and adds nothing to the other totals.
 // After the rows, `calls` gives each gate call's discovered, passed, failed and skipped tests, keyed by call id.
 // Inside a hub the run records live in the hub's gate run directory, so a landed task's counts outlive its worktree.

@@ -145,7 +145,7 @@ func LookupPlanAhead(chain TaskSettingChain) (bool, error) {
 	return value == strconv.FormatBool(true), err
 }
 
-// LookupGateHost returns the beam.gate_host of the task at the chain's head: auto, local or farm.
+// LookupGateHost returns the beam.gate_host of the task at the chain's head: auto, local, farm or farm-first.
 // It decides where the gate's tier runs of the task's worktree go.
 // A value the key does not take is refused, naming the place that set it.
 func LookupGateHost(chain TaskSettingChain) (string, error) {

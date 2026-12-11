@@ -50,8 +50,11 @@ func TestGateReport(t *testing.T) {
 			CallID: "c2", Discovered: 2, Passed: 2},
 		{Slug: "s3", GateKey: "batch", TierList: []int{0}, ScopeForm: "build", Build: true, WaitStart: at.Add(-time.Second), Start: at, WallSec: 2, Abandoned: true, CallID: "c3"},
 		// One slug and key on two hosts, and a farm attempt with no verdict, which is in no call either.
-		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 2},
-		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 3, Host: "septim"},
+		// Only the farm run that farm-first placed counts in farm_first_runs, not the weighed local one.
+		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 2,
+			Placement: &gateslot.PlacementRecord{Machine: "local", Choice: &gateslot.ChoiceRecord{Machine: "local"}}},
+		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 3, Host: "septim",
+			Placement: &gateslot.PlacementRecord{Machine: "farm", Choice: &gateslot.ChoiceRecord{Machine: "farm", FarmFirst: true}}},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 9, Host: "septim", Outcome: gateslot.OutcomeNoVerdict,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 1, ElapsedSeconds: 1}}, CallID: "c5", Discovered: 4, Passed: 4},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 4, Host: "septim", ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, ToolchainCrash: true},
@@ -71,6 +74,7 @@ func TestGateReport(t *testing.T) {
 		TierRuns         int      `json:"tier_runs"`
 		Carried          int      `json:"carried"`
 		PartlyCarried    int      `json:"partly_carried"`
+		FarmFirstRuns    int      `json:"farm_first_runs"`
 		WaitSeconds      float64  `json:"wait_seconds"`
 		WallSeconds      float64  `json:"wall_seconds"`
 		LaunchSeconds    *float64 `json:"launch_seconds"`
@@ -90,7 +94,7 @@ func TestGateReport(t *testing.T) {
 	// A record naming no host is the caller's, and a no-verdict record counts in no_verdict_runs alone.
 	// One in which a Go toolchain program crashed counts in toolchain_crashes too, on the host that faulted.
 	local := row{Slug: "s4", GateKey: "card", Host: "neve", TierRuns: 4, WallSeconds: 2}
-	farm := row{Slug: "s4", GateKey: "card", Host: "septim", TierRuns: 1, WallSeconds: 3, NoVerdictRuns: 2, ToolchainCrashes: 1}
+	farm := row{Slug: "s4", GateKey: "card", Host: "septim", TierRuns: 1, FarmFirstRuns: 1, WallSeconds: 3, NoVerdictRuns: 2, ToolchainCrashes: 1}
 
 	type droppable struct {
 		Package   string  `json:"package"`

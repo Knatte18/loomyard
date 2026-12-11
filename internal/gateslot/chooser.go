@@ -64,6 +64,8 @@ type Placement struct {
 	Waiting Machine
 	// Pinned is the machine the caller pins the run to, MachineNone to wait where it is expected to finish first.
 	Pinned Machine
+	// FarmFirst sends the run to the farm with no weighing while the farm has free slots for it.
+	FarmFirst bool
 }
 
 // LocalQueue is the state of this machine's pool.
@@ -106,6 +108,8 @@ type Choice struct {
 	FarmRunTime time.Duration
 	// LocalWait and FarmWait are the run's expected waits for slots on this machine and on the farm.
 	LocalWait, FarmWait time.Duration
+	// FarmFirst says a farm-first run went to the farm for its free slots, so the finishes did not decide.
+	FarmFirst bool
 }
 
 // PlacementRecord is how a tier run's machine was decided, as its run record keeps it for a later read.
@@ -124,6 +128,8 @@ type ChoiceRecord struct {
 	Machine string `json:"machine"`
 	// Pinned says the caller pinned the run to a machine, so the finishes did not decide.
 	Pinned bool `json:"pinned,omitempty"`
+	// FarmFirst says the run's host is farm-first and the farm had free slots for it, so the finishes did not decide.
+	FarmFirst bool `json:"farm_first,omitempty"`
 	// The expected finishes, run times and waits, in seconds from the weighing.
 	LocalFinishSec float64 `json:"local_finish_seconds"`
 	FarmFinishSec  float64 `json:"farm_finish_seconds"`
@@ -164,7 +170,7 @@ type QueueEntry struct {
 // It marks the waiter that is the run's own.
 func (p Placement) Record(choice Choice) ChoiceRecord {
 	record := ChoiceRecord{
-		Machine: choice.Machine.String(), Pinned: p.Pinned != MachineNone,
+		Machine: choice.Machine.String(), Pinned: p.Pinned != MachineNone, FarmFirst: choice.FarmFirst,
 		LocalFinishSec: choice.LocalFinish.Seconds(), FarmFinishSec: choice.FarmFinish.Seconds(),
 		LocalRunSec: choice.LocalRunTime.Seconds(), FarmRunSec: choice.FarmRunTime.Seconds(),
 		LocalWaitSec: choice.LocalWait.Seconds(), FarmWaitSec: choice.FarmWait.Seconds(),
@@ -194,6 +200,9 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 // ChooseMachine returns the machine a tier run waits on: the one with the earlier expected finish, the farm on a tie.
 // A run that already waits on one machine moves only when the other's finish is earlier by at least a tenth of its own.
 // A run with no farm candidate waits locally.
+// A farm-first run goes to the farm whatever the finishes while the farm has free slots for it.
+// The farm's report then shows as many free slots as the run asks for, no hold,
+// and no request of the run's priority or above queued ahead of it.
 // A run pinned to a machine waits there whatever the finishes.
 // The one exception is a run pinned to the farm while no farm is a candidate, which waits locally.
 //
@@ -228,10 +237,34 @@ func ChooseMachine(p Placement) Choice {
 		LocalRunTime: localRun, FarmRunTime: farmRun, LocalWait: localWait, FarmWait: farmWait,
 	}
 	choice.Machine = pickMachine(p.Waiting, choice.LocalFinish, choice.FarmFinish)
+	if p.FarmFirst && p.farmHasFreeSlots() {
+		choice.Machine, choice.FarmFirst = MachineFarm, true
+	}
 	if p.Pinned != MachineNone {
 		choice.Machine = p.Pinned
 	}
 	return choice
+}
+
+// farmHasFreeSlots reports whether the farm's report shows as many free slots as the run asks for.
+// A hold, or a request of the run's priority or above queued ahead of it, leaves none free.
+func (p Placement) farmHasFreeSlots() bool {
+	report := p.Farm.Report
+	if report.Hold != "" {
+		return false
+	}
+	for _, queued := range report.Queued {
+		own := queued.Worktree == p.Worktree && queued.Tier == p.Tier
+		if !own && queued.Priority >= int(p.Priority) {
+			return false
+		}
+	}
+	queue := newSlotQueue(report.Slots)
+	for _, holder := range report.Holders {
+		// A holder past its expected end still holds its slots, so any run time marks them busy now.
+		queue.take(holder.Slots, time.Second)
+	}
+	return queue.startOf(p.Slots) == 0
 }
 
 // pickMachine returns the machine a run waiting on waiting goes to, given the two expected finishes.

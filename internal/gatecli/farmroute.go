@@ -280,7 +280,7 @@ func (e *execution) notePlacement(run tierRun, placement gateslot.PlacementRecor
 	e.placement = &placement
 	fields := []any{"tier", runLabel(run), "machine", placement.Machine, "cause", placement.Cause}
 	if choice := placement.Choice; choice != nil {
-		fields = append(fields, "pick", choice.Machine, "pinned", choice.Pinned,
+		fields = append(fields, "pick", choice.Machine, "pinned", choice.Pinned, "farm_first", choice.FarmFirst,
 			"local_finish_s", choice.LocalFinishSec, "farm_finish_s", choice.FarmFinishSec,
 			"local_run_s", choice.LocalRunSec, "farm_run_s", choice.FarmRunSec,
 			"local_wait_s", choice.LocalWaitSec, "farm_wait_s", choice.FarmWaitSec,
@@ -305,7 +305,7 @@ func gateHostKeyName() string {
 	return configengine.KeyName(beamsetting.Module, beamsetting.GateHostKey)
 }
 
-// gateHost returns where the tier runs of request go: auto, local or farm.
+// gateHost returns where the tier runs of request go: auto, local, farm or farm-first.
 // The --host value decides when the call gives one.
 // An upkeep call with no --host goes to the farm, whatever beam.gate_host says.
 // Otherwise beam.gate_host of the worktree at location decides, read up the board's project chain to the prime.
