@@ -38,7 +38,8 @@ type LiveRun struct {
 	Passed bool
 	// Output is the call's output, its started lines included.
 	Output string
-	// Refused is the refusal text when the call refused before running any tier, empty otherwise.
+	// Refused is the error text of a call that halted with an ok-false envelope and printed no started line.
+	// It is empty for every other call.
 	Refused string
 }
 
@@ -57,7 +58,9 @@ type LiveDeps struct {
 	// Concurrency is the copies the copies call asks for; one or less runs none.
 	Concurrency int
 	// Run makes one `lym gate test` call of the gate key with the copies and packages, as a call taking its own slots.
-	// A spawn or wait failure is its error; a refusal before any tier ran is LiveRun.Refused.
+	// A spawn or wait failure is its error.
+	// A call that halted with an ok-false envelope and printed no started line is LiveRun.Refused.
+	// On a hub that builds Go, such a call halted before any tier run reported its outcome.
 	Run func(key string, copies int, packages []string) (LiveRun, error)
 }
 
@@ -71,7 +74,7 @@ type LiveRunReport struct {
 	FailingLines []string `json:"failing_lines,omitempty"`
 	// Clamp is the line the call printed when the pool held fewer copies than were asked for.
 	Clamp string `json:"clamp,omitempty"`
-	// Refused is the refusal text of a call that refused before running any tier.
+	// Refused is the error text of a call that halted with an ok-false envelope and printed no started line.
 	Refused string `json:"refused,omitempty"`
 }
 

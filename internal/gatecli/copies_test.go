@@ -89,6 +89,7 @@ func TestRunTierCopies(t *testing.T) {
 				out: &out,
 				request: testRequest{
 					root: dir, stderr: &stderr, copies: tt.copies, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay,
+					goNotices: true,
 				},
 				location:  &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "work"},
 				pool:      pool,

@@ -174,7 +174,7 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			}
 			request := testRequest{
 				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},
-				timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute,
+				timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute, goNotices: true,
 			}
 
 			got := runFarmAttempt(t.Context(), &out, run, tt.env, request, farmBuildStep{}, tt.lease, tree)

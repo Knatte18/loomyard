@@ -43,6 +43,7 @@
 // In a hub it reads the policy in `_tenter/` in the Bolt checkout that every agent of the hub reads.
 // This machine's paths fill the placeholders that policy declares.
 // A policy lym cannot read or resolve refuses the start.
+// So does a shuttle config that does not load, since the switch may be on in the hub's default layer.
 // Under tenter, Claude is looked up on the operator's PATH,
 // and its account's variables are set through `env`, which the policy must let the session run.
 // Given no account, either verb lists the registered accounts and their hub letters on standard error.

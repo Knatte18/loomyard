@@ -121,6 +121,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.root = root
 	request.busyQuit = cfg.Limits().BusyQuit
 	request.memoryQuit = cfg.MemoryQuit()
+	request.goNotices = cfg.GoExtras()
 	request.hubEnv = hubEnv
 	if refusal := request.resolveConfinement("gate test", location, inHub, root); refusal != "" {
 		return output.Err(out, refusal)
@@ -779,7 +780,8 @@ func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesR
 }
 
 // report writes the tier's run record and log, and prints its summary line to stderr.
-// It also prints the tier's `-trimpath` line when it has one, and a started line for the tier run, or for each copy.
+// It also prints the tier's `-trimpath` line when it has one.
+// On a hub whose language row takes Go's extras, it prints a started line for the tier run, or for each copy.
 // A run whose tests skipped for a missing program or host capability names them in a line after its summary line.
 // It returns the tier's exit code.
 // A refusal is answered instead, so its stdout stays one JSON envelope, and it halts the call.
@@ -818,7 +820,9 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	if len(result.toolSkips) > 0 {
 		printLine(e.request.stderr, toolSkipLine(runLabel(run), result.toolSkipHost(), record.ExitCode, result.toolSkips))
 	}
-	e.printStartedLines(run, result)
+	if e.request.goNotices {
+		e.printStartedLines(run, result)
+	}
 	if record.ExitCode != 0 {
 		e.addFailedRuns(run, result, logPath)
 	}

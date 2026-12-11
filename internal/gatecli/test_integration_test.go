@@ -1646,6 +1646,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 // TestGateTest_UnsetDirFollowsTheAnchor runs a shared build and three tiers over a hub anchored below its root.
 // It shows the build and each tier start their shell in the directory their dir resolves to.
 // It does so in the hub's worktree and in a plain git worktree of the hub's repository.
+// The hub's language is Go, so each tier run prints its started line.
 func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1678,6 +1679,14 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 	if want := []string{anchor, anchor, filepath.Join(prime, "sub"), prime}; !slices.Equal(cwdsOf(g), want) {
 		t.Errorf("build, tier0, tier2 and tier6 ran in %q; want the build and tier0, which set no dir, in the anchor, tier2, whose dir is sub, in sub under the worktree root, and tier6, whose dir is ., in the worktree root: %q", cwdsOf(g), want)
 	}
+	var startedRuns []string
+	// The helper process writes the call's stdout and stderr to the one stdout.
+	for _, started := range gateslot.ParseStartedLines(g.stdout.String()) {
+		startedRuns = append(startedRuns, started.Run)
+	}
+	if want := []string{"tier0", "tier2", "tier6"}; !slices.Equal(startedRuns, want) {
+		t.Errorf("started lines name the runs %q; want one per tier run: %q", startedRuns, want)
+	}
 
 	// A plain git worktree of the hub's repository, outside the hub, runs the same tiers under the hub's config.
 	// Each tier runs in its dir under the plain worktree's root.
@@ -1702,6 +1711,7 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 // TestGateTest_CheckoutRootMovesTheBuildAndTierDirs pins that a request's checkout root moves the shared build's dir.
 // It moves the tiers' dirs too, since both resolve against the root.
 // The hub's language is dotnet, whose row runs the shared build in a checkout.
+// That row takes no Go extras, so the tiers print neither the `-trimpath` line nor a started line.
 // It runs in this process, whose environment sets the stand-in's role and record file, so it is not parallel.
 func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -1748,6 +1758,12 @@ func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 	want := []string{filepath.Join(checkout, "sub"), filepath.Join(checkout, "backend"), filepath.Join(checkout, "sub")}
 	if !slices.Equal(cwds, want) {
 		t.Errorf("the build, tier0 and tier2 ran in %q; want the checkout's sub, backend and sub: %q", cwds, want)
+	}
+	if started := gateslot.ParseStartedLines(stderr.String()); len(started) != 0 {
+		t.Errorf("started lines = %+v on a dotnet hub; want none", started)
+	}
+	if strings.Contains(stderr.String(), "-trimpath makes runtime.Caller") {
+		t.Errorf("stderr = %q on a dotnet hub; want no -trimpath line", stderr.String())
 	}
 }
 

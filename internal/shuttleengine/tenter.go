@@ -38,20 +38,29 @@ const codeRunRefused = "lym runs no code of the worktree under it"
 // and a check start of tenter from worktreeRoot comes first.
 // With it on and no tenter to run, or a check start tenter refuses, it fails with the way forward;
 // the code then does not run, and never runs outside tenter in its place.
+// A switch that cannot be read fails the same way.
 // A start tenter lets go on without some layers is logged at Warn.
 // Without tenter's namespaces layer, tenter starts the program in a process group of its own,
 // so a timeout or cancel that kills the caller's shell leaves that group running.
 func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot string) (tenting.Confinement, error) {
 	cfg, err := LoadConfig(dirs, ConfigSpec().Name)
 	if err != nil {
-		wayForward := ""
-		// Some config errors name their own step, which a second one would compete with.
-		if !strings.Contains(err.Error(), "way forward:") {
-			wayForward = "; way forward: fix the config file the error names"
-		}
-		return tenting.Confinement{}, fmt.Errorf("shuttle: read %s: %w%s", keyName(TentingKey), err, wayForward)
+		return tenting.Confinement{}, TentingUnreadable(err)
 	}
 	return codeRunConfinement(cfg.Tenting, cfg.BoltDir, worktreeRoot, tenterSeams{})
+}
+
+// TentingUnreadable returns the error saying the tenting switch cannot be read, wrapping err, the config load's failure.
+// The switch may be on in the hub's default layer however an upper layer fails,
+// so a caller that gets this error starts nothing it would start inside tenter.
+// The error ends with the way forward, fixing the config file err names, unless err names its own.
+func TentingUnreadable(err error) error {
+	wayForward := ""
+	// Some config errors name their own step, which a second one would compete with.
+	if !strings.Contains(err.Error(), "way forward:") {
+		wayForward = "; way forward: fix the config file the error names"
+	}
+	return fmt.Errorf("shuttle: read %s: %w%s", keyName(TentingKey), err, wayForward)
 }
 
 // codeRunConfinement resolves CodeRunConfinement's answer for the switch's value on and the Bolt checkout at boltDir.

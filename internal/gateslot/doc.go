@@ -40,7 +40,8 @@
 //
 // A `lym gate test --copies` call takes one lease of its copies' slots together through AcquireSlots.
 // It never runs BilledTier, the tier that drives a billed LLM session.
-// Every tier run prints a started line built by FormatStartedLine, which ParseStartedLines alone reads back.
+// On a hub whose language row takes Go's extras, every tier run prints a started line built by FormatStartedLine.
+// ParseStartedLines alone reads it back.
 //
 // An OS lock is released by process death, so a crashed holder never leaks a slot.
 // Its holder record stays on disk, but Holders trusts a record only while its lock is held.

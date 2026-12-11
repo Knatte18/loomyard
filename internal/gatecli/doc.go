@@ -91,8 +91,9 @@
 // A failed copy is labelled `copy <i>` in the report.
 // A copy is a tier run of its own, never a raw test binary, and the green record carries none.
 //
-// Every tier run prints one started line, built by `gateslot.FormatStartedLine`;
-// `gateslot.ParseStartedLines` is its sole parser.
+// On a hub whose language row takes Go's extras, every tier run prints one started line.
+// `gateslot.FormatStartedLine` builds it, and `gateslot.ParseStartedLines` is its sole parser.
+// The line counts Go test binaries, so a hub of another language prints none.
 //
 // Under the `--card` scope form, when no run failed, the verb closes with a stderr line.
 // The line names each declared tier that no tier run of the call is or covers, manual tiers included;
@@ -683,6 +684,7 @@
 // When a tier's last GOFLAGS entry enables it, the verb prints a line naming the tier and its GOFLAGS value.
 // The line gives the way forward, locating the repository from the working directory or `go.mod`.
 // The line opens the tier's log and goes to stderr just before the tier's summary line.
+// Only a hub whose language row takes Go's extras gets the line, though every hub's tiers get the flag.
 //
 // # Test result cache
 //

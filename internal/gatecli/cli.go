@@ -282,6 +282,9 @@ type testRequest struct {
 	memoryQuit int64
 	// memoryGuarding is whether the memory guard applies to this run.
 	memoryGuarding bool
+	// goNotices is set when the hub's language row takes Go's extras.
+	// Only then does a tier run log and print its `-trimpath` line, and print its started line.
+	goNotices bool
 	// held are the sorted names of the `//lym:only` tests whose marker does not name the call's --gate key.
 	// Every listed tier run skips them and the guard step leaves them out; empty without --gate or under another scoper.
 	held []string

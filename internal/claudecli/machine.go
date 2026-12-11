@@ -316,8 +316,9 @@ func stdinIsTerminal(in io.Reader) bool {
 // The switch is read through the worktree's config layers.
 // A nil location has no layers to turn the switch on, so it keeps its default, off, and launch is returned unchanged.
 // Inside tenter the launch's variables are set again, since tenter passes on only the variables its policy keeps.
-// With the switch on and no tenter to run, or a switch that cannot be read, it prints a warning to stderr.
+// With the switch on and no tenter to run, it prints a warning to stderr.
 // It then returns launch unchanged, so the session starts without tenter.
+// A switch that cannot be read is an error naming the way forward, and no session starts, since the switch may be on.
 // With the switch on and tenter found, a policy that cannot be read or resolved is an error, and no session starts.
 func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcwd.Location, stderr io.Writer) (shuttleengine.OperatorLaunch, error) {
 	if location == nil {
@@ -326,8 +327,7 @@ func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcw
 	switchName := configengine.KeyName(shuttleengine.ConfigSpec().Name, shuttleengine.TentingKey)
 	cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(location), shuttleengine.ConfigSpec().Name)
 	if err != nil {
-		warnOperatorUnconfined(stderr, fmt.Sprintf("%s could not be read (%v)", switchName, err))
-		return launch, nil
+		return shuttleengine.OperatorLaunch{}, fmt.Errorf("the session does not start: %w", shuttleengine.TentingUnreadable(err))
 	}
 	if !cfg.Tenting {
 		return launch, nil

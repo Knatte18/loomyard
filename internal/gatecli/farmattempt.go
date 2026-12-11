@@ -590,7 +590,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	envLine, trimpathNote := "", ""
 	if len(run.invocations) > 0 {
 		envLine = envOverrideLine(tierName(run.number), renderTierEnv(run.tier), request.sessionEnv)
-		trimpathNote = trimpathLine(tierName(run.number), tierEnv)
+		if request.goNotices {
+			trimpathNote = trimpathLine(tierName(run.number), tierEnv)
+		}
 	}
 	if envLine != "" {
 		printLine(request.stderr, envLine)

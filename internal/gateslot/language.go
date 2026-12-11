@@ -26,6 +26,7 @@ func (c Config) RedFirstMode() langtable.RedFirstKind {
 // goExtrasByKind holds, for each gate extras kind, whether the gate takes Go's extras.
 // They are the guard step, the `//lym:only` markers and the comment lint.
 // They also hold the carry-over of a green package entry and the tmux tier's prebuild.
+// A tier run's `-trimpath` line and started line come with them too.
 var goExtrasByKind = map[langtable.ExtrasKind]bool{
 	langtable.ExtrasNone: false,
 	langtable.ExtrasGo:   true,
