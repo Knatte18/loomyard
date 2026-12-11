@@ -1,4 +1,5 @@
 // land.go implements the land row, which lands a finished child run into the prime.
+// It first hands the run's friction notes on (landfriction.go).
 // It pulls the prime, runs the hub-wide deploy command once origin holds the landed tip, and prunes the board.
 // Inside an area it records the landed commit as a pending deploy, which the operator runs with `lym area deploy`.
 // When the pull's records side stopped, or a deploy was recorded inside an area, the row tells the orch.
@@ -95,6 +96,9 @@ type LandDeps struct {
 	PruneBoard func() error
 	// LandLock is the hub-level lock one landing holds for its whole body, acquired without blocking.
 	LandLock PrimeLock
+	// FrictionHandOff carries the seams that hand the run's friction notes on before the landing.
+	// A nil FrictionHandOff.Copy hands nothing on.
+	FrictionHandOff FrictionHandOff
 	// PauseRequested reports a pending `lym batten pause`; nil reads as never paused.
 	PauseRequested func() (bool, error)
 	// Sleep is the pause between two polls; a test replaces it to keep the waits out of real time.
@@ -189,14 +193,23 @@ func (p *landProducer) pausedReason(what string) string {
 }
 
 // Call implements shedengine.ShedProducer.
-// It runs, under the land lock, the prime check, the pull, the deploy, the board prune and the records-stop notice.
+// It first hands the run's friction notes on, outside the land lock, whether or not the child landed code.
+// It then runs, under the land lock, the prime check, the pull, the deploy, the board prune and the records-stop notice.
 // Each step is idempotent, so a resume re-runs the row from the top.
 // A child that landed nothing skips all but the board prune.
-// Every failed step, a seam read error included, is Stuck naming the step.
+// Every failed step, a seam read error included, is Stuck naming the step; a failed hand-off only warns.
 // A cancelled context and a pull error carrying a transient class are the hard errors.
 func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
+	}
+
+	pauseReason, err := p.handOffFriction(ctx)
+	if err != nil {
+		return "", shedengine.OutputPointer{}, err
+	}
+	if pauseReason != "" {
+		return p.pause(ctx, pauseReason)
 	}
 
 	release, reason, paused, err := p.acquireLandLock(ctx)
@@ -434,37 +447,50 @@ func (p *landProducer) waitLandedOnOrigin(ctx context.Context, parent string) (s
 }
 
 // acquireLandLock takes the land lock, polling a contended one with no time limit.
+// Its results are those of acquirePolled.
+func (p *landProducer) acquireLandLock(ctx context.Context) (release func() error, stuckReason string, paused bool, err error) {
+	return p.acquirePolled(ctx, p.deps.LandLock, "land lock", 0)
+}
+
+// acquirePolled takes lock, polling a contended one until bound is spent; a zero bound polls with no time limit.
 // The poll interval starts at a base, doubles on each attempt, and stops growing at a ceiling.
+// label names the lock in the log line and in every reason.
 // A non-nil release means the lock is held and the caller must call it exactly once.
-// A non-empty stuckReason is a pause honoured between two polls, or a failure to read the pause flag or to acquire.
+// A non-empty stuckReason is a pause honoured between two polls, a failed pause-flag read or acquire, or the bound spent.
 // paused tells the pause from the failures.
 // A non-nil err is the cancelled-during-run diagnosis.
-func (p *landProducer) acquireLandLock(ctx context.Context) (release func() error, stuckReason string, paused bool, err error) {
-	lock := p.deps.LandLock
+func (p *landProducer) acquirePolled(ctx context.Context, lock PrimeLock, label string, bound time.Duration) (release func() error, stuckReason string, paused bool, err error) {
 	poll := landLockPollBase
+	var deadline time.Time
+	if bound > 0 {
+		deadline = p.deps.Now().Add(bound)
+	}
 	for attempt := 0; ; attempt++ {
 		rel, ok, acquireErr := lock.Acquire()
 		if cerr := cancelErr(ctx, p.name); cerr != nil {
 			return nil, "", false, cerr
 		}
 		if acquireErr != nil {
-			return nil, fmt.Sprintf("land lock failed: acquire %q: %s", lock.Path, acquireErr.Error()), false, nil
+			return nil, fmt.Sprintf("%s failed: acquire %q: %s", label, lock.Path, acquireErr.Error()), false, nil
 		}
 		if ok {
 			return rel, "", false, nil
 		}
 		if attempt == 0 {
-			logger.Info("battenshed: land lock contended, waiting", "producer", p.name, "path", lock.Path, "slug", p.slug)
+			logger.Info("battenshed: "+label+" contended, waiting", "producer", p.name, "path", lock.Path, "slug", p.slug)
+		}
+		if bound > 0 && !p.deps.Now().Before(deadline) {
+			return nil, fmt.Sprintf("%s failed: %q still held after %s", label, lock.Path, bound), false, nil
 		}
 		pauseRequested, pauseErr := p.deps.PauseRequested()
 		if cerr := cancelErr(ctx, p.name); cerr != nil {
 			return nil, "", false, cerr
 		}
 		if pauseErr != nil {
-			return nil, fmt.Sprintf("land lock failed: read the pause flag: %s", pauseErr.Error()), false, nil
+			return nil, fmt.Sprintf("%s failed: read the pause flag: %s", label, pauseErr.Error()), false, nil
 		}
 		if pauseRequested {
-			return nil, p.pausedReason("the land lock"), true, nil
+			return nil, p.pausedReason("the " + label), true, nil
 		}
 		p.deps.Sleep(ctx, poll)
 		if cerr := cancelErr(ctx, p.name); cerr != nil {

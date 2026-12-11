@@ -47,7 +47,7 @@ var requiredSubcommands = []string{
 	"kill-server",
 }
 
-// optionalSubcommands names the tmux subcommands the key bindings depend on.
+// optionalSubcommands names the tmux subcommands the key bindings and the detach verb depend on.
 // A multiplexer lacking one still boots, since a required subcommand that psmux lacks would take every reed verb down;
 // the probe logs a warning for each missing one.
 var optionalSubcommands = []string{
@@ -55,6 +55,7 @@ var optionalSubcommands = []string{
 	"run-shell",
 	"if-shell",
 	"switch-client",
+	"detach-client",
 }
 
 // probeCapability checks the version floor and the required subcommands, and warns about missing optional ones.
@@ -89,7 +90,7 @@ func probeCapability(run func(args ...string) (string, error)) error {
 	}
 	for _, optional := range optionalSubcommands {
 		if !available[optional] {
-			logger.Warn("reed: multiplexer lacks an optional subcommand, the key bindings that need it are not pinned", "subcommand", optional)
+			logger.Warn("reed: multiplexer lacks an optional subcommand; the key bindings and verbs that need it do not work", "subcommand", optional)
 		}
 	}
 	return nil

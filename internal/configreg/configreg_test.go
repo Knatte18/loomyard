@@ -247,7 +247,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 		"slack":    {"remind_after_min"},
 	}
 	wantLocalDenied := map[string][]string{
-		"batten":  {"open_ide_command", "open_window_command", "seed_ide_command"},
+		"batten":  {"close_window_command", "open_ide_command", "open_window_command", "seed_ide_command"},
 		"beam":    {"hub_max_runs"},
 		"claude":  {"account_letters", "account_numbers", "binary", "deny_ask_user_question", "pacing"},
 		"codex":   {"binary", "sandbox_mode", "writable_roots"},

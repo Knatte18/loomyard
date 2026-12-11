@@ -122,7 +122,7 @@ func wireForHub(t *testing.T, h *hubforge.Hub, slug string, readStatus func(stat
 }
 
 // commandRowKeys are the command keys of batten.yaml's Command rows, in row order.
-var commandRowKeys = []string{"open_window_command", "seed_ide_command", "open_ide_command"}
+var commandRowKeys = []string{"open_window_command", "seed_ide_command", "open_ide_command", "close_window_command"}
 
 // writeBoardBattenCommands writes the hub's board default batten.yaml from battenshed's config template.
 // Each Command row's command key is set to commands[key], or to an empty string when commands lacks the key.
@@ -672,6 +672,12 @@ func fourRowRunForRecipe(t *testing.T, h *hubforge.Hub, recipe string) {
 	runStatus := boardengine.RunStatus("running", "Run-Shed")
 	if err := board.SetStatus(slug, &runStatus); err != nil {
 		t.Fatalf("hold the board entry at a run status: %v", err)
+	}
+
+	// batten.close_window is on by default, so Close-Window runs between Run-Shed and Land.
+	closeStep, err := shed.Step(ctx)
+	if err != nil || closeStep.Producer != battenrecipe.NameCloseWindow || closeStep.Outcome != shedengine.Done {
+		t.Fatalf("Step (%s) = producer %q outcome %q, %v; want %q Done", battenrecipe.NameCloseWindow, closeStep.Producer, closeStep.Outcome, err, battenrecipe.NameCloseWindow)
 	}
 
 	// Land runs over a prime at its remote head with an empty landing deploy command, and leaves the pair for the teardown.
@@ -1355,8 +1361,9 @@ func stepCommandRow(t *testing.T, c *battenCLI, row string) {
 	}
 }
 
-// stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn steps the three command rows with their switches on.
+// stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn steps the command rows with their switches on.
 // Each row must write its own marker.
+// Close-Window follows Run-Shed, so it is stepped from a resume at that row.
 func stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn(t *testing.T, h *hubforge.Hub) {
 	const slug = "batten-command-rows"
 	c, markers, pair := newCommandRowFixture(t, h, slug)
@@ -1373,6 +1380,7 @@ func stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn(t *testing.T, h
 			t.Fatalf("Step (%s) = producer %q outcome %q, %v; want %q Done", row, step.Producer, step.Outcome, err, row)
 		}
 	}
+	stepCommandRow(t, c, battenrecipe.NameCloseWindow)
 	for _, key := range commandRowKeys {
 		if got, found := readCommandMarker(t, markers[key]); !found || got != slug {
 			t.Errorf("marker of %s = %q (found %v); want %q", key, got, found, slug)

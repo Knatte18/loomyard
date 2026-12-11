@@ -5,6 +5,7 @@
 // It pins the client check across a session with no client, one with a client and one that is gone.
 // It also pins the window the attach selects beside a client of another size.
 // It also pins the exit status of a client whose session ends.
+// A detached client exits 0 and leaves the session and its strand standing.
 // The clients are attached through the pty harness that attachgeometry_integration_test.go defines.
 
 package reedengine
@@ -28,6 +29,8 @@ import (
 // ClientPIDs then lists that client's process alone.
 // AttachArgv reads the real window listing: it selects the agent's window with no other client.
 // Beside another client it selects while follow is unset and not while follow reads off.
+// DetachClients detaches that client: it exits 0, and the session and the agent's pane stay up.
+// A second call with no client detaches none.
 // A client attached to a session that is killed while the server lives on exits 0.
 // ClientAttached then reads false for the missing session, and ClientPIDs lists none.
 // A client attached to a session whose server is killed exits non-zero.
@@ -78,12 +81,12 @@ func TestAttach_RealTmux(t *testing.T) {
 	assertAttachArgv(0, 0, selecting)
 
 	const cols, rows = 100, 30
-	endedSession := startInPTY(t, append([]string{e.cfg.Tmux}, e.AttachArgv(0, 0)...), cols, rows)
+	detached := startInPTY(t, append([]string{e.cfg.Tmux}, e.AttachArgv(0, 0)...), cols, rows)
 	waitForClientAttached(t, e, 15*time.Second)
-	if !proc.IsAlive(endedSession.cmd.Process.Pid) {
-		t.Fatalf("attach-session process (pid %d) is not alive after attach was confirmed via list-clients", endedSession.cmd.Process.Pid)
+	if !proc.IsAlive(detached.cmd.Process.Pid) {
+		t.Fatalf("attach-session process (pid %d) is not alive after attach was confirmed via list-clients", detached.cmd.Process.Pid)
 	}
-	assertAttached(true, []int{endedSession.cmd.Process.Pid})
+	assertAttached(true, []int{detached.cmd.Process.Pid})
 
 	if err := e.tmux.run("set-option", "-u", "-t", session, followSessionOption); err != nil {
 		t.Fatalf("unset follow: %v", err)
@@ -93,12 +96,6 @@ func TestAttach_RealTmux(t *testing.T) {
 		t.Fatalf("set follow off: %v", err)
 	}
 	assertAttachArgv(80, 24, wantBareAttachArgv(e))
-
-	otherClient := startInPTY(t, append([]string{e.cfg.Tmux}, bareAttachArgv(e.Socket(), otherSession)...), cols, rows)
-	waitUntil(t, 15*time.Second, "no tmux client ever attached to the second session", func() bool {
-		out, err := e.tmux.output("list-clients", "-t", exactSessionTarget(otherSession))
-		return err == nil && strings.TrimSpace(out) != ""
-	})
 
 	exitCodeOf := func(client *attachGeometryPTY) int {
 		t.Helper()
@@ -120,6 +117,34 @@ func TestAttach_RealTmux(t *testing.T) {
 		}
 		return -1
 	}
+
+	if n, err := e.DetachClients(); n != 1 || err != nil {
+		t.Fatalf("DetachClients() = (%d, %v); want (1, nil)", n, err)
+	}
+	if code := exitCodeOf(detached); code != 0 {
+		t.Errorf("client exit status after it was detached = %d; want 0", code)
+	}
+	assertAttached(false, nil)
+	if up, err := e.tmux.hasSession(e.SessionName()); err != nil || !up {
+		t.Errorf("hasSession after the detach = (%v, %v); want (true, nil)", up, err)
+	}
+	panes, err := e.tmux.output("list-panes", "-a", "-F", "#{pane_id}")
+	if err != nil || !slices.Contains(strings.Fields(panes), agent.PaneID) {
+		t.Errorf("panes after the detach = %q, %v; want %s listed", panes, err, agent.PaneID)
+	}
+	if n, err := e.DetachClients(); n != 0 || err != nil {
+		t.Errorf("DetachClients() with no client = (%d, %v); want (0, nil)", n, err)
+	}
+
+	endedSession := startInPTY(t, append([]string{e.cfg.Tmux}, e.AttachArgv(0, 0)...), cols, rows)
+	waitForClientAttached(t, e, 15*time.Second)
+	assertAttached(true, []int{endedSession.cmd.Process.Pid})
+
+	otherClient := startInPTY(t, append([]string{e.cfg.Tmux}, bareAttachArgv(e.Socket(), otherSession)...), cols, rows)
+	waitUntil(t, 15*time.Second, "no tmux client ever attached to the second session", func() bool {
+		out, err := e.tmux.output("list-clients", "-t", exactSessionTarget(otherSession))
+		return err == nil && strings.TrimSpace(out) != ""
+	})
 
 	if err := e.tmux.run("kill-session", "-t", exactSessionTarget(e.SessionName())); err != nil {
 		t.Fatalf("kill-session: %v", err)

@@ -41,7 +41,7 @@ func TestNew_RowNamesMatchTheDurableIdentityConstants(t *testing.T) {
 		t.Fatalf("New() error = %v, want nil", err)
 	}
 
-	wantNames := []string{NameWorktreeCreate, NameSeedChild, NameOpenWindow, NameSeedIDE, NameOpenIDE, NameRunShed, NameLand, NameWorktreeTeardown}
+	wantNames := []string{NameWorktreeCreate, NameSeedChild, NameOpenWindow, NameSeedIDE, NameOpenIDE, NameRunShed, NameCloseWindow, NameLand, NameWorktreeTeardown}
 	if len(shed.Producers) != len(wantNames) {
 		t.Fatalf("New() row count = %d, want %d", len(shed.Producers), len(wantNames))
 	}
@@ -52,10 +52,11 @@ func TestNew_RowNamesMatchTheDurableIdentityConstants(t *testing.T) {
 	}
 }
 
-// TestNew_OnDoneChainAndLoadBearingEdges asserts the OnDone chain of the batten rows:
-// Worktree-Create -> Seed-Child -> Open-Window -> Seed-IDE -> Open-IDE -> Run-Shed -> Land -> Worktree-Teardown.
+// TestNew_OnDoneChainAndLoadBearingEdges asserts the OnDone chain of the batten rows.
+// The chain runs Worktree-Create, Seed-Child, Open-Window, Seed-IDE, Open-IDE, Run-Shed and Close-Window.
+// Close-Window goes on to Land, and Land to Worktree-Teardown.
 // It also asserts Run-Shed's OnStuck self-route, Land's empty OnStuck, and Worktree-Teardown's empty OnDone.
-// No row declares a Segment, and the Open-Window, Seed-IDE and Open-IDE entry gates follow their batten setting.
+// No row declares a Segment, and the Open-Window, Seed-IDE, Open-IDE and Close-Window entry gates follow their setting.
 func TestNew_OnDoneChainAndLoadBearingEdges(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)
@@ -75,10 +76,11 @@ func TestNew_OnDoneChainAndLoadBearingEdges(t *testing.T) {
 	}
 
 	for row, wantOnDone := range map[string]string{
-		NameSeedChild:  NameOpenWindow,
-		NameOpenWindow: NameSeedIDE,
-		NameSeedIDE:    NameOpenIDE,
-		NameOpenIDE:    NameRunShed,
+		NameSeedChild:   NameOpenWindow,
+		NameOpenWindow:  NameSeedIDE,
+		NameSeedIDE:     NameOpenIDE,
+		NameOpenIDE:     NameRunShed,
+		NameCloseWindow: NameLand,
 	} {
 		if got := shed.Producers[byName[row]].OnDone; got != wantOnDone {
 			t.Errorf("%s OnDone = %q; want %q", row, got, wantOnDone)
@@ -86,8 +88,8 @@ func TestNew_OnDoneChainAndLoadBearingEdges(t *testing.T) {
 	}
 
 	runShed := shed.Producers[byName[NameRunShed]]
-	if runShed.OnDone != NameLand {
-		t.Errorf("Run-Shed OnDone = %q; want %q", runShed.OnDone, NameLand)
+	if runShed.OnDone != NameCloseWindow {
+		t.Errorf("Run-Shed OnDone = %q; want %q", runShed.OnDone, NameCloseWindow)
 	}
 	if runShed.OnStuck != NameRunShed {
 		t.Errorf("Run-Shed OnStuck = %q; want %q -- a static self-route, not the empty escalate-to-human edge", runShed.OnStuck, NameRunShed)
@@ -113,9 +115,10 @@ func TestNew_OnDoneChainAndLoadBearingEdges(t *testing.T) {
 	}
 
 	for row, setting := range map[string]string{
-		NameOpenWindow: "open_window",
-		NameSeedIDE:    "seed_ide",
-		NameOpenIDE:    "open_ide",
+		NameOpenWindow:  "open_window",
+		NameSeedIDE:     "seed_ide",
+		NameOpenIDE:     "open_ide",
+		NameCloseWindow: "close_window",
 	} {
 		for _, answer := range []bool{false, true} {
 			gatedEnv := env

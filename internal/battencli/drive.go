@@ -62,7 +62,8 @@ const battenArbiterRecipe = "batten: a task worktree's whole lifecycle run from 
 	"Seed-Child writes the child's seed and run settings; " +
 	"Open-Window, Seed-IDE and Open-IDE run the optional window and IDE commands; " +
 	"Run-Shed watches the child's own run; " +
-	"Land pulls the prime, deploys and prunes the board; " +
+	"Close-Window runs the optional command that closes the task's window; " +
+	"Land hands the child's friction notes on, pulls the prime, deploys and prunes the board; " +
 	"Worktree-Teardown ends the session and removes the pair. " +
 	"While the task worktree exists, the arbiter may make one fix of its own in it and commit it there; " +
 	"otherwise, and after any fix, it re-launches, goes to the halted row or hands on."

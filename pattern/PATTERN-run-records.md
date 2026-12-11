@@ -16,6 +16,9 @@ Held by review alone; no test enforces it.
 Rule: Halting or crash-resuming a run, or refusing in webster:
 Go writes a note via `internal/friction`; none is archived before a reflection covers it. (test)
 
+A copy of a run's notes, such as those batten's Land row hands on to the hub friction directory,
+is written only by `internal/friction`'s `CopyNotes`, so the notes keep their one writer.
+
 ## Run usage record
 
 Rule: Recording an agent session's tokens and cost per session under a run's `_lym/usage`:

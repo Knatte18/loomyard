@@ -25,6 +25,7 @@
 // PusherDirName holds the locks of the background pushers, one per push target.
 // PushLedgerDirName holds the ledger of owed pushes, one entry per push target.
 // IgnoreCheckDirName holds the scratch repositories that ignore rules are checked in.
+// HubFrictionDirName holds the friction notes runs handed on, one directory per run under HubFrictionRunsDirName.
 // HardenSandboxDirName names the directory under a worktree's `.lym` that holds a run's throwaway sandbox hubs.
 // UsageDirName, KeptDirName, RaddleDirName, WeaverDirName and HardenDirName are the exceptions:
 // they sit under a worktree's tracked LymDirName.

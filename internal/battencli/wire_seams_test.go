@@ -273,6 +273,7 @@ var intentionallyNil = map[string]string{
 }
 
 //lym:seam internal/agentconfig#Config
+//lym:seam internal/battenshed#FrictionHandOff
 //lym:seam internal/battenshed#InnerRunDeps
 //lym:seam internal/battenshed#LandDeps
 //lym:seam internal/battenshed#PrimeLock

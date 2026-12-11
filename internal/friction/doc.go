@@ -1,5 +1,6 @@
 // Package friction composes the Tier 2 friction-note directive that prompt-composing engines inject into a prompt.
 // It also composes the non-clobbering path the agent writes its optional note to.
+// It copies a run's notes on to another directory too.
 //
 // # Why the leaf exists
 //
@@ -27,6 +28,13 @@
 // No code path archives or deletes a note before a reflection has covered it.
 // The reflection files issues through `lym selfreport create` only.
 // It files them only when the notes, the reason or the trace show a lym problem behind the event.
+//
+// # Note copies
+//
+// CopyNotes copies a directory's notes into another directory its caller names, and is the one writer of such copies.
+// It writes each note under a temp name that IsCopyTempName recognises and renames it into place,
+// so a reader of the destination skips a copy an interrupted call left partial.
+// It does file work alone: a lock over the destination is its callers' to hold.
 //
 // # Why four roles
 //

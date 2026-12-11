@@ -30,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -785,7 +784,7 @@ func (c *battenCLI) pausedExtras() map[string]any {
 // After the owner pre-flight lets a found status resume, startPusher starts the run's pushers.
 // It does so with or without --no-reopen.
 // reopenWindow then reopens the terminal window;
-// it does so when no client is attached, unless --no-reopen is set.
+// it does so when no client is attached and the window is not closed for good, unless --no-reopen is set.
 // Under --continue-pass, admitContinuePass runs first,
 // and a run it lets through skips the catch-up, the act rule, the owner pre-flight and the reopening:
 // the run is one dobby already drives, and the pass is not a resume.
@@ -921,71 +920,6 @@ func (c *battenCLI) preDriveCheck() error {
 		return fmt.Errorf("battencli: %s has no seed, so its run was cancelled or never started; way forward: run %s and \"lym batten run %s\" for a fresh start", c.slug, releaseCommand(c.slug), c.slug)
 	}
 	return nil
-}
-
-// openWindowTimeout is the time the reopened Open-Window command may run, the default of any Command row.
-const openWindowTimeout = 30 * time.Second
-
-// reopenWindow runs the Open-Window row's command once for a resumed run past the row.
-// It does so only when no client is attached to the task worktree's reed session:
-// the window the first run opened is gone with that client.
-// It opens nothing when batten.open_window is off, read through Env.Setting as the row's entry gate reads it;
-// a forced run and a task's batten.open_window: false apply as in the row.
-// Otherwise it runs the batten.open_window_command command through a command producer.
-// A status whose history holds no Open-Window entry opens nothing;
-// so does one whose current producer is still at or before the row, and so does an attached client.
-// A failed client check is warned about and opens nothing;
-// the command's own failure is returned as an error.
-func (c *battenCLI) reopenWindow(ctx context.Context, status shedengine.Status) error {
-	if c.clientAttached == nil || !pastOpenWindow(status) {
-		return nil
-	}
-	attached, err := c.clientAttached()
-	if err != nil {
-		logger.Warn("battencli: cannot tell whether a client is attached, not reopening the window", "slug", c.slug, "cause", err)
-		return nil
-	}
-	if attached {
-		return nil
-	}
-	value, err := c.env.Setting("batten", "open_window")
-	if err != nil {
-		return fmt.Errorf("battencli: reopen the window: read batten.open_window: %w; way forward: correct it, then %s", err, c.env.Resume)
-	}
-	enabled, isBool := value.(bool)
-	if !isBool {
-		return fmt.Errorf("battencli: reopen the window: batten.open_window holds %v, not a bool; way forward: correct it, then %s", value, c.env.Resume)
-	}
-	if !enabled {
-		return nil
-	}
-	deps := c.env.Command
-	deps.Setting = c.env.Setting
-	deps.ExecutableSetting = c.env.ExecutableSetting
-	row := shedadapters.CommandRow{
-		CommandModule: "batten",
-		CommandKey:    "open_window_command",
-		Timeout:       openWindowTimeout,
-	}
-	if _, _, err := shedadapters.NewCommandProducer(battenrecipe.NameOpenWindow, row, deps).Call(ctx); err != nil {
-		return fmt.Errorf("battencli: reopen the window: %w", err)
-	}
-	return nil
-}
-
-// pastOpenWindow reports whether status is past Open-Window.
-// It holds an Open-Window history entry, and its current producer is a row after Open-Window.
-func pastOpenWindow(status shedengine.Status) bool {
-	switch status.CurrentProducer {
-	case battenrecipe.NameWorktreeCreate, battenrecipe.NameSeedChild, battenrecipe.NameOpenWindow:
-		return false
-	}
-	for _, entry := range status.History {
-		if entry.Producer == battenrecipe.NameOpenWindow {
-			return true
-		}
-	}
-	return false
 }
 
 // doneSlugRefusal is the refusal of every start of a slug whose run has already completed.

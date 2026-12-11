@@ -950,7 +950,7 @@ func childReachedParent(batten shedengine.Status, battenFound bool, child sheden
 			return true
 		}
 	}
-	pastRunShed := battenFound && (batten.CurrentProducer == battenrecipe.NameLand || batten.CurrentProducer == battenrecipe.NameWorktreeTeardown)
+	pastRunShed := battenFound && (batten.CurrentProducer == battenrecipe.NameCloseWindow || batten.CurrentProducer == battenrecipe.NameLand || batten.CurrentProducer == battenrecipe.NameWorktreeTeardown)
 	return pastRunShed && child.State == shedengine.StateDone
 }
 

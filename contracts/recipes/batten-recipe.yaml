@@ -24,7 +24,14 @@
 # skipped by its entry gate. They follow Seed-Child because that row writes the task's run_settings
 # into the pair's local config layer, which their entry gates are read from.
 #
-# Land runs after Run-Shed's Done: under the hub's land lock it pulls the prime, runs the hub-wide
+# Close-Window is a Command row between Run-Shed and Land, gated by batten.close_window: once the
+# child's run is done it runs batten.close_window_command, by default `lym reed detach`, which detaches
+# every client of the task worktree's reed session so the task window closes while Land still runs.
+# It is Done whether its command succeeds or not. No Close-IDE row exists: VS Code's command line
+# offers no way to close a window.
+#
+# Land runs after Close-Window: it first hands the child's friction notes on to the hub friction
+# directory, a failure only warning. Then, under the hub's land lock, it pulls the prime, runs the hub-wide
 # deploy command and prunes the board; a records stop of the pull is the one notice of a successful
 # landing. It carries no on_stuck and no max_bounces: a failed Land step, or a pause honoured during its waits, halts
 # batten blocked at Land with the pair present, so Worktree-Teardown stays the only terminal and
@@ -69,13 +76,20 @@ producers:
 
   - name: Run-Shed
     engine: InnerRun
-    on_done: Land
+    on_done: Close-Window
     on_stuck: Run-Shed
     config:
       poll_interval_s: 2
       notice_probe_s: 30
       driver_exit_grace_s: 900
       notice_quiet_min: 30
+
+  - name: Close-Window
+    engine: Command
+    on_done: Land
+    entry_gate: batten.close_window
+    config:
+      command: batten.close_window_command
 
   - name: Land
     engine: Land

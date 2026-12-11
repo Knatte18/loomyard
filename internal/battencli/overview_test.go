@@ -67,7 +67,7 @@ func TestOverviewRunCells(t *testing.T) {
 		{
 			name: "a batten stage is numbered from the run's recipe and timed from its last entry",
 			run:  overviewRun{StartedAt: minutesAgo(120), Recipe: shedrun.RecipeBatten, Batten: foundStatus(shedengine.StateRunning, "Land", shedengine.HistoryEntry{At: stamp(minutesAgo(45))})},
-			want: RunCells{State: "running", Stage: "7. Land", InStage: "45m"},
+			want: RunCells{State: "running", Stage: "8. Land", InStage: "45m"},
 		},
 		{
 			name: "an entry's last_at wins over its at",

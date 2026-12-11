@@ -394,13 +394,14 @@ first holds the driver lock.
 
 An omitted run-id refuses by name rather than defaulting to "self".
 
-The Open-Window, Seed-IDE and Open-IDE rows are Command rows: each runs its
-command (` + battenKeyName("open_window_command") + `, ` + battenKeyName("seed_ide_command") + `, ` + battenKeyName("open_ide_command") + `)
-only when its gate (` + battenKeyName("open_window") + `, ` + battenKeyName("seed_ide") + ` or ` + battenKeyName("open_ide") + `) is on.
-Open-Window's default command opens one desktop terminal window attached to the
-task worktree's reed session; Seed-IDE's writes the worktree's VS Code config,
-and Open-IDE's opens VS Code. A run resumed past that row opens a window again
-when no client is attached to that session and ` + battenKeyName("open_window") + ` is on.
+The Open-Window, Seed-IDE, Open-IDE and Close-Window rows are Command rows,
+each run only when its gate is on. Close-Window runs once the task's own run is
+done, before Land, and by default detaches every terminal from the task
+worktree's reed session; ` + battenKeyName("close_window") + ` gates it. Land first copies the
+task's friction notes into the hub's friction directory when the task's
+` + frictionModelName() + ` is set. No Close-IDE row exists, since VS Code's
+command line offers no way to close a window. The battenshed package doc covers
+the rows' settings and window reopening.
 
 Example:
   lym batten run some-slug`,

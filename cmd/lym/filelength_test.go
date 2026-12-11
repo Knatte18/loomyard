@@ -25,7 +25,7 @@ var fileLengthRoots = []string{"internal", "cmd"}
 // A listed file may only shrink: its entry is lowered to its new count as it does,
 // and the entry goes once the file is at or under the cap, or the file is gone.
 var fileLengthRatchet = map[string]int{
-	"internal/battencli/arm.go":               1223,
+	"internal/battencli/arm.go":               1157,
 	"internal/battencli/wire.go":              1778,
 	"internal/battenshed/innerrun.go":         1275,
 	"internal/beamcli/dobbydeps.go":           1329,

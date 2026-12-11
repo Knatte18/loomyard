@@ -62,13 +62,15 @@ func ConfigSpec() configengine.Spec {
 		Name:     "batten",
 		Template: []byte(ConfigTemplate()),
 		Categories: map[string]configengine.Category{
-			"open_window": configengine.CategoryNone,
-			"seed_ide":    configengine.CategoryNone,
-			"open_ide":    configengine.CategoryNone,
+			"open_window":  configengine.CategoryNone,
+			"seed_ide":     configengine.CategoryNone,
+			"open_ide":     configengine.CategoryNone,
+			"close_window": configengine.CategoryNone,
 
-			"open_window_command": configengine.CategoryExecutable,
-			"seed_ide_command":    configengine.CategoryExecutable,
-			"open_ide_command":    configengine.CategoryExecutable,
+			"open_window_command":  configengine.CategoryExecutable,
+			"seed_ide_command":     configengine.CategoryExecutable,
+			"open_ide_command":     configengine.CategoryExecutable,
+			"close_window_command": configengine.CategoryExecutable,
 
 			"tackler":             configengine.CategoryNone,
 			"tackler_timeout_min": configengine.CategoryNone,

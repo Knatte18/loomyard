@@ -1,5 +1,6 @@
 // land.go wires the Land row's seams.
 // They are the prime pull, the landing config, the push of the landed tip, the deploy command and the board prune.
+// They also hand the run's friction notes on to the hub friction directory.
 // Inside an area they also record the pending deploy through the area's supervisor.
 // Every seam resolves what it touches when it runs, never at wiring time.
 
@@ -21,11 +22,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -178,24 +183,58 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 			logger.Info("battencli: land board prune", "slug", slug, "removed", pruned.Removed, "raddle_stores", pruned.RaddleStores)
 			return err
 		},
-		LandLock: battenshed.PrimeLock{
-			Path: landLockPath,
-			Acquire: func() (release func() error, ok bool, err error) {
-				if err := os.MkdirAll(filepath.Dir(landLockPath), 0o755); err != nil {
-					return nil, false, err
-				}
-				fl, acquired, err := lock.TryAcquireWriteLock(landLockPath)
-				if err != nil {
-					return nil, false, err
-				}
-				if !acquired {
-					return nil, false, nil
-				}
-				return fl.Release, true, nil
-			},
+		LandLock:        battenshed.PrimeLock{Path: landLockPath, Acquire: tryWriteLock(landLockPath)},
+		FrictionHandOff: frictionHandOff(location, slug, locateTask),
+		PauseRequested:  pauseRequested(location, slug),
+		Notices:         rowNotices(location, slug),
+	}
+}
+
+// tryWriteLock returns the closure that takes the write lock at lockPath without blocking, creating its directory.
+// It answers a nil release and false for a lock held elsewhere.
+func tryWriteLock(lockPath string) func() (release func() error, ok bool, err error) {
+	return func() (func() error, bool, error) {
+		if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+			return nil, false, err
+		}
+		fl, acquired, err := lock.TryAcquireWriteLock(lockPath)
+		if err != nil {
+			return nil, false, err
+		}
+		if !acquired {
+			return nil, false, nil
+		}
+		return fl.Release, true, nil
+	}
+}
+
+// frictionHandOff returns the Land row's seams that hand the run's friction notes on to the hub friction directory.
+// The notes are those of the task worktree's live friction directory, copied into the hub's subdirectory for slug.
+// The hand-off is on when the task worktree's loom.friction.model is set.
+func frictionHandOff(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) battenshed.FrictionHandOff {
+	hubFrictionDir := filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.HubFrictionDirName)
+	lockPath := filepath.Join(hubFrictionDir, lymdirs.HubFrictionLockName)
+	return battenshed.FrictionHandOff{
+		Enabled: func() (bool, error) {
+			taskLocation, err := locateTask()
+			if err != nil {
+				return false, err
+			}
+			cfg, err := loomengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "loom")
+			if err != nil {
+				return false, err
+			}
+			return cfg.Friction.Model != "", nil
 		},
-		PauseRequested: pauseRequested(location, slug),
-		Notices:        rowNotices(location, slug),
+		Copy: func(skip []string, handed func(name string)) error {
+			taskLocation, err := locateTask()
+			if err != nil {
+				return err
+			}
+			runDir := filepath.Join(hubFrictionDir, lymdirs.HubFrictionRunsDirName, slug)
+			return friction.CopyNotes(loomengine.LoomFrictionDir(taskLocation), runDir, skip, handed)
+		},
+		Lock: battenshed.PrimeLock{Path: lockPath, Acquire: tryWriteLock(lockPath)},
 	}
 }
 

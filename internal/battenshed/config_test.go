@@ -47,16 +47,17 @@ func TestLoadConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("the template holds the three row commands, and a layer setting only a switch key still loads", func(t *testing.T) {
+	t.Run("the template holds the row commands, and a layer setting only a switch key still loads", func(t *testing.T) {
 		t.Parallel()
 		var keys map[string]any
 		if err := yaml.Unmarshal([]byte(ConfigTemplate()), &keys); err != nil {
 			t.Fatalf("yaml.Unmarshal(template) = %v; want nil", err)
 		}
 		wantCommands := map[string]string{
-			"open_window_command": "{lym} reed window {task_dir} --title {title}",
-			"seed_ide_command":    "{lym} ide seed {slug}",
-			"open_ide_command":    "{lym} ide open {slug}",
+			"open_window_command":  "{lym} reed window {task_dir} --title {title}",
+			"seed_ide_command":     "{lym} ide seed {slug}",
+			"open_ide_command":     "{lym} ide open {slug}",
+			"close_window_command": "{lym} reed detach {task_dir}",
 		}
 		for key, want := range wantCommands {
 			if got := keys[key]; got != want {

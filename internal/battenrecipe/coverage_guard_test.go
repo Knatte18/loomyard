@@ -25,6 +25,7 @@ var battenRowEngines = map[string]string{
 	NameSeedIDE:          "Command",
 	NameOpenIDE:          "Command",
 	NameRunShed:          "InnerRun",
+	NameCloseWindow:      "Command",
 	NameLand:             "Land",
 	NameWorktreeTeardown: "WorktreeTeardown",
 }

@@ -520,7 +520,7 @@ func TestReadRun_RowNamesMatchTheBattenRecipe(t *testing.T) {
 			started = append(started, row.Name)
 		}
 	}
-	want := []string{runShedRow, landRow, worktreeTeardownRow}
+	want := []string{runShedRow, closeWindowRow, landRow, worktreeTeardownRow}
 	slices.Sort(started)
 	slices.Sort(want)
 	if !slices.Equal(started, want) {

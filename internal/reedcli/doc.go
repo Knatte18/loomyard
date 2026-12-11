@@ -44,6 +44,8 @@
 // It asks the area's supervisor for a window on the worktree holding the directory.
 // That worktree must lie directly under the hub root.
 //
+// `detach` takes a worktree directory and detaches every client of that worktree's reed session, ending nothing.
+//
 // `window`, `follow` and `button` are run by launchers and tmux bindings, not by hand.
 // The verbs that open a window run the hidden `arm-window` before the launch and wait for it:
 // it plans the window's desktop and loads the KWin script that puts the window there as KWin adds it.

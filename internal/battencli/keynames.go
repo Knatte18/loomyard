@@ -23,6 +23,11 @@ func battenKeyName(path string) string {
 	return configengine.KeyName("batten", path)
 }
 
+// frictionModelName returns the full name of the loom key whose set value turns the friction reflection on.
+func frictionModelName() string {
+	return configengine.KeyName("loom", "friction.model")
+}
+
 // childDriverFallback names, for a text, the settings a child run's driver comes from when no flag sets it.
 func childDriverFallback() string {
 	return "the child recipe's driver_kind, then " + configengine.KeyName("shed", "driver_kind")

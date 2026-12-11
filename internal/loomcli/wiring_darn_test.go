@@ -41,6 +41,7 @@ const wantDarnLandingCall = "lym gate test --wait --gate finalize"
 const wantDarnWriteCall = "lym gate test --wait --gate darn-write --stop-on-fail"
 
 //lym:seam internal/agentconfig#Config
+//lym:seam internal/battenshed#FrictionHandOff
 //lym:seam internal/battenshed#InnerRunDeps
 //lym:seam internal/battenshed#LandDeps
 //lym:seam internal/battenshed#PrimeLock

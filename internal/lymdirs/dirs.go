@@ -136,6 +136,18 @@ const ReviewPairDirName = "review-pair"
 // Each such directory also holds at most one move mark and at most one gate mark.
 const LandingQueueDirName = "landing-queue"
 
+// HubFrictionDirName is the directory under the hub's board-level `.lym` that holds the friction notes runs handed on.
+// It is machine-local, and a cache: every note in it is also in its run's tracked records archive.
+const HubFrictionDirName = "friction"
+
+// HubFrictionRunsDirName is the directory under the hub friction directory that holds one directory per run slug.
+// Each of those holds the copies of that run's friction notes.
+const HubFrictionRunsDirName = "runs"
+
+// HubFrictionLockName is the lock file under the hub friction directory, beside its runs directory.
+// Every writer of the directory holds it for its file work.
+const HubFrictionLockName = "friction.lock"
+
 // DetachMarkerName is the file under a worktree's `.lym` that names the task branch the worktree is detached from.
 // It is a never-tracked cache, and an absent one reads as none.
 const DetachMarkerName = "detach-marker"

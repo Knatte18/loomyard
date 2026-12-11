@@ -149,6 +149,9 @@ var intentionallyNil = map[string]string{
 	"Land.ChildLanded":                    "batten-only seam, filled by battencli",
 	"Land.PruneBoard":                     "batten-only seam, filled by battencli",
 	"Land.LandLock.Acquire":               "batten-only seam, filled by battencli",
+	"Land.FrictionHandOff.Enabled":        "batten-only seam, filled by battencli",
+	"Land.FrictionHandOff.Copy":           "batten-only seam, filled by battencli",
+	"Land.FrictionHandOff.Lock.Acquire":   "batten-only seam, filled by battencli",
 	"Land.PauseRequested":                 "batten-only seam, filled by battencli",
 	"Land.Notices.OrchStrandRecorded":     "batten-only seam, filled by battencli",
 	"Land.Notices.BattenHistoryLen":       "batten-only seam, filled by battencli",
@@ -178,6 +181,7 @@ var intentionallyNil = map[string]string{
 // The batten-only seams are the exception.
 //
 //lym:seam internal/agentconfig#Config
+//lym:seam internal/battenshed#FrictionHandOff
 //lym:seam internal/battenshed#InnerRunDeps
 //lym:seam internal/battenshed#LandDeps
 //lym:seam internal/battenshed#PrimeLock

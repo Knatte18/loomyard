@@ -32,6 +32,7 @@ const rowNoticeHandBackPrefix = "handback "
 var runMarkerSuffixes = []string{
 	rowNoticeFileSuffix,
 	innerRunMemoryFileSuffix,
+	frictionHandedFileSuffix,
 }
 
 // ClearRunMarkers removes the run markers from scratchDir, so a fresh batten run starts without them.

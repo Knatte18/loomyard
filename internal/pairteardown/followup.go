@@ -22,6 +22,7 @@ import (
 // It pins the rows ReadRun counts as started against the recipe too.
 const (
 	runShedRow          = "Run-Shed"
+	closeWindowRow      = "Close-Window"
 	landRow             = "Land"
 	worktreeTeardownRow = "Worktree-Teardown"
 )

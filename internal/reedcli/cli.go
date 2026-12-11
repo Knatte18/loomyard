@@ -1,6 +1,6 @@
 // cli.go builds the cobra command tree for the reed module.
 // The group's pre-run resolves the Engine once per invocation, and the verbs that need it read it from reedCLI.
-// These verbs skip it: watchdog, switch, follow, button, window, arm-window, place-window and retile.
+// These verbs skip it: watchdog, switch, follow, button, window, detach, arm-window, place-window and retile.
 // None of them but retile resolves anything from the cwd;
 // arm-window and place-window resolve their worktrees from their flags.
 // So does the host form of attach, which skips it by its flags.
@@ -174,7 +174,7 @@ rather than booting substrate it cannot reach.`,
 		RunE: clihelp.GroupRunE,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			// The group command skips the resolution.
-			// So do the watchdog, switch, follow, button, window, arm-window, place-window and retile verbs.
+			// So do the watchdog, switch, follow, button, window, detach, arm-window, place-window and retile verbs.
 			// arm-window and place-window are told their hub on a flag and resolve their worktrees from it.
 			// The watchdog daemon is told its hub path on its own flags, and it must never use c.eng.
 			// Running the normal pre-run would make it refuse to start outside a worktree and hold a geometry it must not use.
@@ -182,7 +182,8 @@ rather than booting substrate it cannot reach.`,
 			// They load no config, so a reed.yaml that fails to load cannot abort a click.
 			// window is told a worktree directory that may lie outside the hub's worktrees, so a location lookup would refuse it.
 			// retile resolves its own location and moves windows only, so a reed.yaml that fails to load cannot stop it.
-			if cmd.Name() == areacli.HostAttachCommand || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName {
+			// detach is told a worktree directory and resolves its own location from it.
+			if cmd.Name() == areacli.HostAttachCommand || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName {
 				return nil
 			}
 
@@ -244,7 +245,7 @@ rather than booting substrate it cannot reach.`,
 		},
 	}
 
-	parent.AddCommand(c.upCmd(), c.downCmd(), c.addCmd(), c.removeCmd(), c.statusCmd(), c.resumeCmd(), c.attachCmd(), c.windowCmd(), c.watchdogCmd(), c.listCmd(), c.switchCmd(), c.followCmd(), c.buttonCmd(), c.armWindowCmd(), c.placeWindowCmd(), c.retileCmd())
+	parent.AddCommand(c.upCmd(), c.downCmd(), c.addCmd(), c.removeCmd(), c.statusCmd(), c.resumeCmd(), c.attachCmd(), c.windowCmd(), c.detachCmd(), c.watchdogCmd(), c.listCmd(), c.switchCmd(), c.followCmd(), c.buttonCmd(), c.armWindowCmd(), c.placeWindowCmd(), c.retileCmd())
 
 	return parent
 }

@@ -38,11 +38,17 @@
 // Each runs only when its setting (batten.open_window, batten.seed_ide, batten.open_ide) is on, and is Done either way;
 // a failed command only warns.
 // The settings are read from the pair's own config stack, so a task's run_settings sets them per task.
-// The batten.open_window_command, batten.seed_ide_command and batten.open_ide_command keys are read from two layers only:
-// the template and the board default layer.
+// Close-Window is a Command row too, between Run-Shed and Land, run only when batten.close_window is on.
+// Its default command, `lym reed detach`, detaches every client of the task worktree's reed session,
+// so the task's window closes once the task's own run is done, while Land still runs.
+// No row closes an IDE window, since VS Code's command line offers no way to close one.
+// The Command rows' command keys are read from two layers only: the template and the board default layer.
+// They are batten.open_window_command, batten.seed_ide_command, batten.open_ide_command and batten.close_window_command.
 // Another layer's value is ignored with a warning.
 // A command may hold the placeholders {lym}, {slug}, {task_dir} and {title}.
 // A run resumed past Open-Window runs that command again when batten.open_window is on and no client is attached.
+// It does not while batten.close_window is on and the run stands at Close-Window or a later row;
+// a goto back to Run-Shed or earlier opens the window again.
 //
 // The InnerRun row checks its child once per Call and never waits inside one:
 // a Call is one pass, which the scheduling dobby runs again and again.
@@ -137,6 +143,14 @@
 //
 // The Land row lands a child whose Run-Shed returned Done.
 // Each step is idempotent, so a resume re-runs the row from the top.
+// It first hands the run's friction notes on, before the land lock, whether or not the child landed code.
+// The hand-off runs only when the pair's loom.friction.model is set.
+// It copies each live note of the task worktree into the run's subdirectory of the hub friction directory.
+// That directory is a machine-local cache that a reflection outside the run reads.
+// It copies and never moves, so the run's records archive keeps every note.
+// A per-row mark lists the notes handed on, so a resume, or a goto back to Run-Shed, hands each note on once.
+// It waits for the hub friction lock as for the land lock, for at most ten minutes.
+// A wait given up or a failed copy only warns, since the reflection never changes a run's outcome.
 // It takes the hub-level land lock for its whole body and pulls the prime.
 // It runs the hub-wide `landing.deploy` command for a parent branch in `landing.deploy_branches`.
 // It then prunes the board.

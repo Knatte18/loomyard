@@ -38,8 +38,14 @@ const (
 	// Renaming the constant alone leaves resume unaffected.
 	// recipe_test.go pins the value against a rename, so a changed value fails that test.
 	NameRunShed = "Run-Shed"
+	// NameCloseWindow is the row that closes the task's terminal window once Run-Shed is done.
+	// It runs only when batten.close_window is on.
+	// It runs between Run-Shed and Land; its default command detaches every client of the task worktree's reed session.
+	NameCloseWindow = "Close-Window"
 	// NameLand is the row that lands a finished child into the prime: pull, deploy, board prune and the ready notice.
-	// It runs between Run-Shed and Worktree-Teardown and carries no on_stuck, so a failed step halts batten blocked there.
+	// It first hands the child's friction notes on.
+	// It runs between Close-Window and Worktree-Teardown.
+	// It carries no on_stuck, so a failed step halts batten blocked there.
 	NameLand = "Land"
 	// NameWorktreeTeardown is the row that tears the task worktree down.
 	NameWorktreeTeardown = "Worktree-Teardown"

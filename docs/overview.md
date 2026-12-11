@@ -2061,6 +2061,13 @@ User-facing modules each get one `lym <module>` namespace:
   `motif` is for a Discussion-only child that lands no code.
   `raddle` is for a child that files a Sketch's split on the board, each part under `arras` or `darn`.
   `darn` is for a darn child, and `sampler` for a sampler child.
+  Once the child's run is done, the `Close-Window` row runs `batten.close_window_command`, by default `lym reed detach` on the task worktree,
+  so the task window closes while `Land` still runs.
+  A run at `Close-Window` or a later row opens no window again while `batten.close_window` is on.
+  No `Close-IDE` row exists, since VS Code's command line offers no way to close a window.
+  A run's place under `beam.max_runs` frees when its board entry ends, so the next start does not wait for a window to close.
+  `Land` first copies the child's friction notes into the hub friction directory under the Bolt checkout's `.lym`,
+  when the task's `loom.friction.model` is set; a failed copy only warns.
   The code is `internal/battenshed`, `internal/battenrecipe` and `internal/battencli`.
   Its verbs are `lym batten run|step|status|pause|goto|cancel <run-id>` and `lym batten cleanup [--apply]`.
   `lym batten lock list|release` lists and releases the hub's parent locks.
@@ -2079,7 +2086,7 @@ User-facing modules each get one `lym <module>` namespace:
   with the tokens they used, then each batch with its state, time, card count, tokens and cards,
   and under it each agent that worked on it with its state, time and tokens.
   It draws each released task it has not started with what the task waits on.
-  The stage cell carries the stage's entry number, such as `7. Land`.
+  The stage cell carries the stage's entry number, such as `8. Land`.
   A child stage under Run-Shed carries one like `6.5 Plan-Write`.
   A run a live pause covers shows `paused <minutes>` in its state cell.
   Below the dobby come the hub's Claude accounts registered on the machine, each by its letters and number with its windows' use, reset, reading age and forecast, an absent window, a stale reading and a block named; below them the orch lines of the worktree's own orch and of every beam below it.
@@ -2192,6 +2199,7 @@ User-facing modules each get one `lym <module>` namespace:
   VS Code opens only when `batten.open_ide` is on or the operator runs `lym ide`.
   A run resumed past `Open-Window` runs that command again when no client is attached to the pair's reed session.
   The re-run needs `batten.open_window` on, and a resume with a client attached opens none.
+  A run at `Close-Window` or a later row opens none while `batten.close_window` is on.
   That window closes when the run's session ends or its worktree is removed.
   It closes at once when the attach exits 0, which includes an operator detach and an ended pair session.
   After any other exit it closes as soon as the worktree is gone within thirty seconds;

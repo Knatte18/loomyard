@@ -4,6 +4,8 @@ seed_ide: true  # the Seed-IDE row's entry gate: the row runs batten.seed_ide_co
 seed_ide_command: "{lym} ide seed {slug}"  # the Seed-IDE row's command, writing the task worktree's VS Code title, colours and .vscode/ config and the user's key bindings; placeholders {lym}, {slug}, {task_dir} and {title}; change it with `lym config batten --layer default --set seed_ide_command=<value>` from the prime
 open_ide: false  # the Open-IDE row's entry gate: the row runs batten.open_ide_command when this is on
 open_ide_command: "{lym} ide open {slug}"  # the Open-IDE row's command, opening VS Code on the task worktree; placeholders {lym}, {slug}, {task_dir} and {title}; change it with `lym config batten --layer default --set open_ide_command=<value>` from the prime
+close_window: true  # the Close-Window row's entry gate: once the task's own run is done, the row runs batten.close_window_command when this is on, and a resumed run at Close-Window or a later row then opens no window again
+close_window_command: "{lym} reed detach {task_dir}"  # the Close-Window row's command, detaching every terminal attached to the task worktree's reed session so the task window closes; placeholders {lym}, {slug}, {task_dir} and {title}; change it with `lym config batten --layer default --set close_window_command=<value>` from the prime
 tackler: ""  # overrides shed.tackler, the tackler's model-spec, for a batten run (see contracts/specs/llm-model-spec.md); empty inherits shed.tackler
 tackler_timeout_min: 0  # overrides shed.tackler_timeout_min for a batten run; 0 inherits shed.tackler_timeout_min
 tackler_max_spawns: ~  # overrides shed.tackler_max_spawns for a batten run; null inherits shed.tackler_max_spawns, and a set 0 turns the tackler off for batten

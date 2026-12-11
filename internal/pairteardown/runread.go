@@ -268,7 +268,7 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	if records.BattenFound {
 		row := records.Batten.CurrentProducer
 		battenAtLanding = row == landRow || row == worktreeTeardownRow
-		records.BattenStarted = row == runShedRow || battenAtLanding
+		records.BattenStarted = row == runShedRow || row == closeWindowRow || battenAtLanding
 		if records.Batten.State == shedengine.StateCancelled {
 			if records.TaskBranchOnOrigin, err = r.taskBranchOnOrigin(slug); err != nil {
 				return fail("the task branch on origin", err)

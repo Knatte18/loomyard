@@ -6,6 +6,7 @@
 // The attach pre-flight in internal/reedcli boots the session before this builder runs,
 // so the session check in AttachArgv ordinarily finds it up.
 // This builder boots nothing itself, returns no error by contract, and stays read-only with respect to .lym/reed.json.
+// DetachClients detaches every client of the session and ends nothing.
 
 package reedengine
 
@@ -218,4 +219,30 @@ func (e *Engine) ClientAttached() (bool, error) {
 		return false, fmt.Errorf("list clients: %w", err)
 	}
 	return len(parseClientList(out)) > 0, nil
+}
+
+// DetachClients detaches every client attached to this worktree's reed session and returns how many it detached.
+// A missing session or one with no client detaches none, with no error.
+// It takes no lock, and it ends no session, pane or server and types nothing into a pane.
+// A multiplexer lacking detach-client returns the failed call's error.
+func (e *Engine) DetachClients() (int, error) {
+	up, err := e.tmux.hasSession(e.SessionName())
+	if err != nil {
+		return 0, fmt.Errorf("check session: %w", err)
+	}
+	if !up {
+		return 0, nil
+	}
+	out, err := e.tmux.output("list-clients", "-t", exactSessionTarget(e.SessionName()), "-F", "#{client_name} #{client_width} #{client_height}")
+	if err != nil {
+		return 0, fmt.Errorf("list clients: %w", err)
+	}
+	clients := parseClientList(out)
+	if len(clients) == 0 {
+		return 0, nil
+	}
+	if err := e.tmux.run("detach-client", "-s", exactSessionTarget(e.SessionName())); err != nil {
+		return 0, fmt.Errorf("detach clients: %w", err)
+	}
+	return len(clients), nil
 }

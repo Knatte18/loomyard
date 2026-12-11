@@ -164,7 +164,7 @@ func escapeWindowsTerminal(argument string) string {
 
 // OpenAttach opens one window titled title that runs "<lymPath> reed attach" in dir.
 // On Linux and WSL the window closes when the attach exits 0.
-// That includes an operator detach and an ended pair session.
+// A client detached by tmux's detach-client exits 0, as does a client whose session is killed while the server lives on.
 // After any other attach exit, it closes as soon as dir is removed within pairGoneWaitSeconds seconds;
 // otherwise it stays open as a shell.
 // On native Windows the Windows Terminal profile decides whether the window closes when the attach exits.
