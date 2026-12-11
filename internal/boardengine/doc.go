@@ -475,7 +475,10 @@
 // FileRaddle files a Sketch's approved entries.
 // It writes nothing when its done marker is present.
 // Otherwise it re-checks the entries and the store, wrapping a refusal in ErrRaddleRecheck.
-// The parts are filed draft, so a release stays the operator's, and the run's own entry stays open.
+// It releases every part that stands under no park, so the parent's dobby starts each once its waits have landed;
+// a parked part stays draft, and the run's own entry stays open.
+// A filing whose project is still to be made a beam files its parts draft.
+// ReleaseRaddleParts releases them once the beam exists.
 // Every filing moves each open entry's dependency on the run's entry onto the filed parts no other part depends on,
 // and a refusal of that move is wrapped in ErrRaddleRepointRefused.
 // EndRaddleEntry marks the run's entry done.

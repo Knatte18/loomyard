@@ -63,7 +63,9 @@
 // Tick also offers the orch the releasable draft tasks under the module's worktree.
 // It does so where the release-draft row gives the orch the release.
 // The module writes no release itself: the orch judges each offer and releases the draft or leaves it.
-// It skips a parked draft.
+// It skips a parked draft, and a draft the raddle store lists as filed.
+// A project offered through its members is thus held back while such a draft is one of them.
+// Releasing the project would release that draft.
 // A task of a done project or a beam is offered on its own, as is one of the project board.bundled_fixes_project names.
 // A task of any other project is offered only through its project.
 // That takes every draft member qualifying, and the row giving the orch the release at the project's own level too.

@@ -88,6 +88,8 @@ type RaddleFileDeps struct {
 	File func(boardengine.RaddleFiling) error
 	// CreateBeam makes the filed project a beam; it is passed the project's slug.
 	CreateBeam func(project string) error
+	// ReleaseParts releases the filed draft tasks among slugs that stand under no park, in one write.
+	ReleaseParts func(slugs []string) error
 	// Notify tells the run's parent what was filed.
 	Notify func(line string) error
 	// EndEntry ends the run's own board entry.
@@ -126,8 +128,10 @@ func NewRaddleFile(name string, deps RaddleFileDeps) shedengine.ShedProducer {
 // A board refusal of step 3's move of the dependencies on the run's entry is Stuck with Halt naming the refusing entry.
 // A step whose outputs carry the hash of the proposal now approved is skipped,
 // so a retry after a crash finishes the steps it missed.
-// Every filed task is draft, so a release stays the operator's.
-// Step 4 makes the project a beam for the beam shape;
+// The filing releases every task it files, bar one standing under a park,
+// so the parent's dobby starts each once the tasks it depends on have landed.
+// The beam shape files its tasks draft.
+// Its step 4 makes the project a beam and then releases them, so none starts under the parent before its beam exists;
 // step 5 notifies the parent once, and step 6 ends the run's entry, leaving the row Done.
 // A failure of steps 4 to 6 is Stuck with Halt naming the step and the resume that re-runs the row.
 func (p *raddleFile) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -201,7 +205,7 @@ func (p *raddleFile) Call(ctx context.Context) (shedengine.Outcome, shedengine.O
 			return p.sendBack(ctx, current, reason)
 		}
 	}
-	return p.finish(ctx, current, proposal, landed)
+	return p.finish(ctx, current, proposal, hash, landed)
 }
 
 // haltOverProject is the Stuck verdict with Halt for a run whose entry is a project the current proposal did not file.
@@ -436,6 +440,7 @@ func (p *raddleFile) filing(proposal raddleparser.Proposal, hash string, entry R
 		Proposal:     staged[stageProposalFile],
 		ColdProposal: staged[stageColdFile],
 		SketchRecord: staged[stageRecordFile],
+		ReleaseParts: proposal.Shape != raddleparser.ShapeBeam,
 		Check: func(tasks []boardengine.Task, store boardengine.RaddleStore) error {
 			board := raddleparser.BoardContext{
 				Sketch:       entry.Slug,
@@ -549,12 +554,26 @@ func dependencyOrder(parts []raddleparser.Part) []raddleparser.Part {
 
 // finish runs steps 4 to 6 over the filed entries.
 // Each is skipped when its result is there:
-// the beam is an idempotent call, the notice is marked in the state,
+// the beam is an idempotent call, the release of its tasks and the notice are marked in the state,
 // and the entry's end is the last write.
-func (p *raddleFile) finish(ctx context.Context, current RaddleState, proposal raddleparser.Proposal, landed []string) (shedengine.Outcome, shedengine.OutputPointer, error) {
+// The release's mark holds the proposal's hash:
+// a retry releases no task set back to draft since, and another proposal's tasks are still released.
+func (p *raddleFile) finish(ctx context.Context, current RaddleState, proposal raddleparser.Proposal, hash string, landed []string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if proposal.Shape == raddleparser.ShapeBeam {
 		if err := p.deps.CreateBeam(proposal.Project.Slug); err != nil {
 			return p.halt(ctx, "make the project a beam", err)
+		}
+		if current.PartsReleasedHash != hash {
+			slugs := make([]string, len(proposal.Parts))
+			for i, part := range proposal.Parts {
+				slugs[i] = part.Slug
+			}
+			if err := p.deps.ReleaseParts(slugs); err != nil {
+				return p.halt(ctx, "release the filed tasks", err)
+			}
+			if _, err := UpdateRaddleState(p.deps.StatePath, p.deps.StateLockPath, func(stored *RaddleState) { stored.PartsReleasedHash = hash }); err != nil {
+				return "", shedengine.OutputPointer{}, p.fail("record the release", err)
+			}
 		}
 	}
 
@@ -589,11 +608,11 @@ func raddleFiledSlugs(proposal raddleparser.Proposal) []string {
 }
 
 // raddleFiledNotice renders the line that tells the parent what the run filed:
-// the slugs of the filed entries, and that its tasks wait as drafts for the operator's release.
+// the slugs of the filed entries, and that its tasks are released and start once the tasks they depend on have landed.
 // When any entries the proposal weighed landed meanwhile, it names them too.
 func raddleFiledNotice(proposal raddleparser.Proposal, landed []string) string {
 	slugs := raddleFiledSlugs(proposal)
-	line := fmt.Sprintf("raddle: filed %d entries from the Sketch %s as the %s shape: %s; every filed task is draft until the operator releases it with lym board set-status", len(slugs), proposal.Sketch, proposal.Shape, strings.Join(slugs, ", "))
+	line := fmt.Sprintf("raddle: filed %d entries from the Sketch %s as the %s shape: %s; every filed task is released, bar one under a park, and starts once the tasks it depends on have landed", len(slugs), proposal.Sketch, proposal.Shape, strings.Join(slugs, ", "))
 	if len(landed) > 0 {
 		line += "; entries the proposal weighed that landed meanwhile: " + strings.Join(landed, ", ")
 	}

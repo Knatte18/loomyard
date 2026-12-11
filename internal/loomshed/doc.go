@@ -187,7 +187,8 @@
 // The run's first call records its mode, and every later call and Raddle-File read it from the state.
 // The Raddle-File row's producer (NewRaddleFile) is a Go row with no agent.
 // A proposal that fails its checks goes back to Raddle-Write, and the failure after two returns halts the run.
-// Every filed task is draft, so a release stays the operator's.
+// It releases every task it files, bar one under a park, so the parent's dobby starts each once its waits have landed;
+// the beam shape releases its tasks once the project is a beam.
 // A step whose outputs carry the hash of the proposal now approved is skipped,
 // so a retry after a crash finishes the steps it missed.
 //

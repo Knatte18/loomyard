@@ -71,6 +71,8 @@ type raddleFileFixture struct {
 	filings  []boardengine.RaddleFiling
 	notices  []string
 	claimed  []string
+	// releasedSlugs holds the slugs of the last ReleaseParts call.
+	releasedSlugs []string
 
 	// entry is the run's board entry the Entry seam reads.
 	entry loomshed.RaddleRunEntry
@@ -123,6 +125,10 @@ func newRaddleFileFixture(t *testing.T, proposal raddleparser.Proposal, mode loo
 			return nil
 		},
 		CreateBeam: func(string) error { return f.seam("create_beam") },
+		ReleaseParts: func(slugs []string) error {
+			f.releasedSlugs = slugs
+			return f.seam("release_parts")
+		},
 		Notify: func(line string) error {
 			if err := f.seam("notify"); err != nil {
 				return err
@@ -263,7 +269,7 @@ func TestRaddleFile(t *testing.T) {
 	t.Run("EachShapeFilesOnceWithItsStepsInOrder", func(t *testing.T) {
 		t.Parallel()
 		inOrder := []string{"commit", "file", "notify", "end_entry"}
-		beamOrder := []string{"commit", "file", "create_beam", "notify", "end_entry"}
+		beamOrder := []string{"commit", "file", "create_beam", "release_parts", "notify", "end_entry"}
 		for _, tt := range []struct {
 			shape string
 			want  []string
@@ -276,6 +282,8 @@ func TestRaddleFile(t *testing.T) {
 			t.Run(tt.shape, func(t *testing.T) {
 				t.Parallel()
 				f := newRaddleFileFixture(t, raddleFileProposal(tt.shape), loomengine.RaddleModeAuto, false)
+				// The release mark of another proposal's filing holds back no release of this one.
+				f.updateState(func(stored *loomshed.RaddleState) { stored.PartsReleasedHash = "an earlier proposal's hash" })
 				outcome, _, err := f.call()
 				requireDone(t, outcome, err)
 
@@ -286,8 +294,15 @@ func TestRaddleFile(t *testing.T) {
 				if filing.Project != "grouping" || filing.RunEntry != "sketch-x" || filing.Hash != raddleparser.Hash(marshalRaddleProposal(t, f.proposal)) {
 					t.Errorf("filing project/run entry/hash = %q/%q/%q; want the Sketch's project, the run's entry and the proposal's hash", filing.Project, filing.RunEntry, filing.Hash)
 				}
-				if len(f.notices) != 1 || !strings.Contains(f.notices[0], "every filed task is draft until the operator releases it") {
-					t.Errorf("notices = %q; want one saying the filed tasks wait as drafts for the operator", f.notices)
+				if len(f.notices) != 1 || !strings.Contains(f.notices[0], "every filed task is released") {
+					t.Errorf("notices = %q; want one saying the filed tasks are released", f.notices)
+				}
+				isBeam := tt.shape == raddleparser.ShapeBeam
+				if filing.ReleaseParts == isBeam {
+					t.Errorf("filing ReleaseParts = %t; want %t, the beam shape alone holding its tasks draft until the beam exists", filing.ReleaseParts, !isBeam)
+				}
+				if wantReleased := []string{"part-a", "part-b"}; isBeam && !slices.Equal(f.releasedSlugs, wantReleased) {
+					t.Errorf("ReleaseParts slugs = %v; want %v, every part of the beam", f.releasedSlugs, wantReleased)
 				}
 				if got := f.state(); !got.NoticeSent {
 					t.Errorf("state = %+v; want the notice marked sent", got)
@@ -441,13 +456,15 @@ func TestRaddleFile(t *testing.T) {
 	t.Run("AFailureAfterTheFilingHaltsAndTheRetryFinishesWithoutTheChecks", func(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct {
-			seam       string
-			wantStep   string
-			wantNotify int
+			seam        string
+			wantStep    string
+			wantRelease int
+			wantNotify  int
 		}{
-			{"create_beam", "make the project a beam", 1},
-			{"notify", "notify the parent", 2},
-			{"end_entry", "end the run's board entry", 1},
+			{"create_beam", "make the project a beam", 1, 1},
+			{"release_parts", "release the filed tasks", 2, 1},
+			{"notify", "notify the parent", 1, 2},
+			{"end_entry", "end the run's board entry", 1, 1},
 		} {
 			t.Run(tt.seam, func(t *testing.T) {
 				t.Parallel()
@@ -472,6 +489,9 @@ func TestRaddleFile(t *testing.T) {
 				requireDone(t, outcome, err)
 				if f.count("file") != 1 || f.count("check") != 1 || f.count("recheck") != 1 || f.count("commit") != 1 {
 					t.Errorf("calls = %v; want one check, re-check, commit and filing across both calls", f.calls)
+				}
+				if f.count("release_parts") != tt.wantRelease {
+					t.Errorf("calls = %v; want %d release_parts calls, since a release that landed is not repeated", f.calls, tt.wantRelease)
 				}
 				if f.count("notify") != tt.wantNotify || f.count("end_entry") != 1+btoi(tt.seam == "end_entry") {
 					t.Errorf("calls = %v; want %d notify calls and the entry ended once the seam works", f.calls, tt.wantNotify)

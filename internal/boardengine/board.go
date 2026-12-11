@@ -102,7 +102,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // boardCriticalSectionRollingBack runs the locked write scaffolding shared by every mutating Board method.
 // It takes the write lock and loads the store.
 // A board made by Expecting then checks its entry's revision and refuses a stale one before anything is written.
-// It then calls fn to mutate the store, and it gives a new task the draft status except a promoted raddle task.
+// It then calls fn to mutate the store,
+// and it gives a new task the draft status except a promoted raddle task and a task a raddle filing releases.
 // It stamps the release of each task the write releases and the entry dates.
 // It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
@@ -186,6 +187,10 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 			released = []string{p.task.Slug}
 		}
 		result = p.task
+	}
+	if r, ok := result.(raddleFiled); ok {
+		released = r.released
+		result = nil
 	}
 	// A renamed slug is the same entry, so the loaded entries are judged under the new slug.
 	renamedFrom, renamedTo := "", ""

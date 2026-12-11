@@ -72,7 +72,18 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		`{"id":10,"slug":"fixes","title":"Fixes","kind":"project","labels":["bug"],"depends_on":[]}`,
 		`{"id":11,"slug":"lone","title":"Lone","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"fixes"}`,
 		`{"id":12,"slug":"slow","title":"Slow","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"fixes"}`,
+		// The raddle store lists split and piece as filed, so neither split nor pieces is offered.
+		`{"id":13,"slug":"split","title":"Split","kind":"task","labels":["bug"],"depends_on":[],"status":"draft"}`,
+		`{"id":14,"slug":"pieces","title":"Pieces","kind":"project","labels":["bug"],"depends_on":[]}`,
+		`{"id":15,"slug":"piece","title":"Piece","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"pieces"}`,
 	)
+	storeDir := boardengine.RaddleStoreDir(boardDir, "sketch")
+	if err := os.MkdirAll(storeDir, 0o755); err != nil {
+		t.Fatalf("os.MkdirAll(%s) = %v; want nil", storeDir, err)
+	}
+	if err := os.WriteFile(filepath.Join(storeDir, "store.json"), []byte(`{"hash":"h","filed":["split","piece"]}`), 0o644); err != nil {
+		t.Fatalf("os.WriteFile(store.json) = %v; want nil", err)
+	}
 	config := boardengine.Config{
 		Path: boardDir, Readme: "Home.md", DesignPrefix: "proposal-", BundledFixesProject: "fixes", SkipGit: true, StrandName: moduleSender,
 		Types:  []boardengine.Label{{Name: "feature"}, {Name: "bug"}},

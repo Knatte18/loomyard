@@ -66,14 +66,15 @@ const raddlePresentRules = "Show the parts as a table with a column of each part
 	"and a column of its dependencies, by part slug, so what each part runs as and the order read from the table alone. " +
 	"In the text around the table, give only the reasons for each recipe and profile and the alternatives you set aside, never the recipe or profile again. " +
 	"Name each order departure the proposal lists, with its cost. " +
-	"Say that every task lands on the board as a draft, which the operator releases with `lym board set-status`, so a project can be made a beam before any of its tasks starts. "
+	"Say that every task lands on the board released and starts once the tasks it depends on have landed, " +
+	"and that a beam's tasks are released once its project is made a beam. "
 
 // raddleModeRules returns the {{.mode_rules}} block of the raddle agent.
 // In auto mode the agent ends on the complete proposal file with no operator present.
 // In interactive mode it checks the proposal and puts it to the operator in the pane;
 // in parent mode it puts it to its parent in a creel post that expects a reply.
 // Either way it shows a table of the parts with their recipes, profiles and dependencies.
-// It names the order departures with their costs, and says that the tasks land as drafts.
+// It names the order departures with their costs, and says that the tasks land released.
 // The prose around the table keeps only the reasons for each recipe and profile and the alternatives set aside.
 // It then records the approval.
 func raddleModeRules(mode RaddleMode, proposalPath string) string {

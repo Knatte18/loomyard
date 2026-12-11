@@ -54,7 +54,7 @@ type offerUnit struct {
 
 // planOffers returns the releases of the draft tasks of tasks that beam drives that the orch is offered, in store order.
 // The empty beam is the prime, and a beam drives the tasks under it and under each root-driven beam it drives.
-// A draft task qualifies when it stands under no park and offered answers true for it.
+// A draft task qualifies when it stands under no park, raddleFiled answers false for it and offered answers true for it.
 // A task in no project, in a done project, in a beam project or in a project the reading lacks is offered on its own.
 // So is a task in the project bundledFixes names.
 // A task in any other project is offered only through its project:
@@ -63,7 +63,7 @@ type offerUnit struct {
 // Each offered task's waits name every task that shares a module label with it and runs or stands released.
 // A task that waits on it already is left out, since the board refuses a cycle.
 // It waits directly or through other entries, a project waiting on its member tasks and projects.
-func planOffers(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bundledFixes, beam string, offered func(slug string) bool) []offerUnit {
+func planOffers(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []offerUnit {
 	bySlug := make(map[string]boardengine.Task, len(tasks))
 	for _, task := range tasks {
 		bySlug[task.Slug] = task
@@ -74,7 +74,7 @@ func planOffers(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bun
 		return parkedBy == ""
 	}
 	qualifies := func(task boardengine.Task) bool {
-		return boardengine.DrivingBeam(tasks, task.Slug) == beam && unparked(task.Slug) && offered(task.Slug)
+		return boardengine.DrivingBeam(tasks, task.Slug) == beam && unparked(task.Slug) && !raddleFiled(task.Slug) && offered(task.Slug)
 	}
 
 	var units []offerUnit
@@ -183,6 +183,8 @@ func reaches(waitsOn map[string][]string, from, to string) bool {
 
 // offerDrafts mails the orch, at now, one draft offer listing every due releasable draft under the module's worktree.
 // A task qualifies where the release-draft row gives the orch the release at the task's level.
+// A draft task the raddle store lists as filed is not offered:
+// a raddle filing releases its own tasks, and one it holds draft is not the orch's to release on an offer.
 // The module writes no release: the orch judges each offer.
 // Every waiting offer falls due together once none has changed for offerQuietWindow, as the module's ticks read them.
 // A write within the window starts its offer's wait again and mails nothing,
@@ -197,7 +199,7 @@ func reaches(waitsOn map[string][]string, from, to string) bool {
 // A park drops the wait of a draft it holds, itself or a project member, so an unpark starts the wait afresh.
 // An offer naming a task released while the plan was made is left out as the offer is mailed, and not recorded,
 // so the next tick plans what is left of it.
-// A board that does not open or read fails the step, and the next tick tries again.
+// A board or raddle store that does not open or read fails the step, and the next tick tries again.
 // An offer that does not reach the orch is not recorded, so the next tick makes it again with no new wait.
 func (m *Module) offerDrafts(now time.Time) error {
 	if m.deps.Board == nil {
@@ -210,6 +212,14 @@ func (m *Module) offerDrafts(now time.Time) error {
 	tasks, err := board.ListTasksFull()
 	if err != nil {
 		return fmt.Errorf("read the board: %w", err)
+	}
+	store, err := boardengine.ReadRaddleStore(config.Path)
+	if err != nil {
+		return err
+	}
+	raddleFiled := func(slug string) bool {
+		entry, held := store.Holds(slug)
+		return held && slices.Contains(entry.Filed, slug)
 	}
 	record, err := m.readRecord()
 	if err != nil {
@@ -229,7 +239,7 @@ func (m *Module) offerDrafts(now time.Time) error {
 	planned := map[string]bool{}
 	var unoffered []offerUnit
 	var failures []error
-	for _, unit := range planOffers(tasks, config.Vocabulary(), config.BundledFixesProject, m.deps.Beam, offered) {
+	for _, unit := range planOffers(tasks, config.Vocabulary(), config.BundledFixesProject, m.deps.Beam, raddleFiled, offered) {
 		planned[unit.Slug] = true
 		fingerprint, err := offerFingerprint(unit, bySlug)
 		if err != nil {

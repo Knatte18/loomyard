@@ -1,5 +1,5 @@
 // raddlefile.go holds the board writes of a raddle run.
-// It files a Sketch's approved entries, its tasks as drafts, with the raddle store, and can end the run's entry.
+// It files a Sketch's approved entries with the raddle store, releases its tasks, and can end the run's entry.
 // Every filing moves the dependencies on the run's entry onto the filed parts.
 
 package boardengine
@@ -80,6 +80,14 @@ type RaddleFiling struct {
 	SketchRecord []byte
 	// Check is the re-check run inside the write over the entries and the store as they stand; a refusal stops the write.
 	Check func(tasks []Task, store RaddleStore) error
+	// ReleaseParts has the write release every part that stands under no park.
+	// False files every part draft, for a caller that releases them later.
+	ReleaseParts bool
+}
+
+// raddleFiled is the result of a raddle filing that releases the tasks it files; released lists their slugs.
+type raddleFiled struct {
+	released []string
 }
 
 // FileRaddle files the entries of f and its raddle store in one write under the board lock.
@@ -95,7 +103,9 @@ type RaddleFiling struct {
 // Each entry's decision-<slug>.md is written before board.json is saved.
 // When the write fails, those record files are removed.
 // After the save it writes the store directory, store.json last, so the write leaves its own done marker.
-// The parts are filed draft, so a release stays the operator's; the run's entry stays open.
+// With f.ReleaseParts the write releases every part that stands under no park, and a parked part stays draft;
+// without it every part is filed draft.
+// The run's entry stays open.
 // It returns the steps warning of the filing, one line per filed task whose body names a step a run's session is refused.
 // A retry that finds every entry filed returns it too, so a failed store write does not lose it;
 // a filing whose done marker is present returns none.
@@ -142,6 +152,9 @@ func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 			return nil, err
 		}
 		stepsWarning = b.filedStepsWarning(store, filed)
+		if f.ReleaseParts {
+			return raddleFiled{released: unparkedParts(store, f.Parts)}, nil
+		}
 		return nil, nil
 	}, func() error {
 		saved = true
@@ -206,6 +219,44 @@ func (b *Board) filedStepsWarning(store *Store, filed []string) string {
 		}
 	}
 	return addedStepsWarnings(nil, tasks, b.RecipeOf)
+}
+
+// unparkedParts returns, in filed order, the slug of every part of parts that stands under no park in store.
+func unparkedParts(store *Store, parts []RaddleEntry) []string {
+	parks := NewParks(store.tasks)
+	var slugs []string
+	for _, part := range parts {
+		if _, parkedBy := parks.Of(part.Slug); parkedBy == "" {
+			slugs = append(slugs, part.Slug)
+		}
+	}
+	return slugs
+}
+
+// ReleaseRaddleParts releases, in one write, every draft task among slugs that stands under no park.
+// A raddle filing that holds its tasks draft until its project is made a beam releases them through it.
+// It writes nothing when no such task is left, so a retry after a landed release is a no-op.
+func (b *Board) ReleaseRaddleParts(slugs []string) error {
+	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+		parks := NewParks(store.tasks)
+		released := false
+		for _, slug := range slugs {
+			i, found := store.index(slug)
+			if !found || !isDraft(store.tasks[i]) {
+				continue
+			}
+			if _, parkedBy := parks.Of(slug); parkedBy != "" {
+				continue
+			}
+			store.tasks[i].Status = nil
+			released = true
+		}
+		if !released {
+			return noWrite{}, nil
+		}
+		return nil, nil
+	}, nil)
+	return err
 }
 
 // raddleSinkParts returns, in filed order, the slug of every part no other part depends on.

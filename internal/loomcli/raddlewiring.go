@@ -246,7 +246,8 @@ func raddleFileDeps(location *lymcwd.Location, slug string) loomshed.RaddleFileD
 			if err != nil {
 				return err
 			}
-			// The parent releases the filed drafts, so it is the one to move the steps a filed body names before their runs start.
+			// A filing other than a beam's releases its unparked tasks in the filing write,
+			// so a filed task's run may already have started when the parent reads this warning.
 			// A failed notice fails nothing: the filing landed, and a retry of the row files nothing again.
 			for _, line := range strings.Split(warning, "\n") {
 				if line == "" {
@@ -259,6 +260,13 @@ func raddleFileDeps(location *lymcwd.Location, slug string) loomshed.RaddleFileD
 			return nil
 		},
 		CreateBeam: func(project string) error { return createBeamFromParent(location, project, runLymChild) },
+		ReleaseParts: func(slugs []string) error {
+			board, err := openHubBoard(location)
+			if err != nil {
+				return err
+			}
+			return board.ReleaseRaddleParts(slugs)
+		},
 		// Notify names the run first, since the orch reads the notices of every run of the hub.
 		Notify: func(line string) error {
 			_, err := orchcli.NotifyParent(location, loomProgram, fmt.Sprintf("loom %s: %s", slug, line))

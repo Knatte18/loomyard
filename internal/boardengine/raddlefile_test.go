@@ -106,13 +106,17 @@ func TestFileRaddle(t *testing.T) {
 		setup func(t *testing.T, b *Board)
 		// wantStepsWarning is the steps warning the filing returns, "" for none.
 		wantStepsWarning string
+		// holdParts files the parts without ReleaseParts.
+		holdParts bool
+		// wantDraft lists the filed tasks left draft; every other filed task is released.
+		wantDraft []string
 	}{
 		{
-			name: "TapestryShapeFilesOneDraftTask", parts: []RaddleEntry{raddlePart("plan-t")},
+			name: "TapestryShapeFilesOneReleasedTask", parts: []RaddleEntry{raddlePart("plan-t")},
 			wantProjectOf: map[string]string{"plan-t": ""},
 		},
 		{
-			name:          "TasksShapeFilesDraftPartsAndDropsAGoneDependency",
+			name:          "TasksShapeFilesReleasedPartsAndDropsAGoneDependency",
 			parts:         []RaddleEntry{raddlePart("plan-a"), raddlePart("plan-b", "plan-a", "gone", "plan")},
 			wantProjectOf: map[string]string{"plan-a": "", "plan-b": ""},
 			wantDependsOn: map[string][]string{"plan-b": {"plan-a"}},
@@ -133,10 +137,28 @@ func TestFileRaddle(t *testing.T) {
 			},
 		},
 		{
-			name:          "ProjectShapeFilesTheProjectAndDraftParts",
+			name:          "ProjectShapeFilesTheProjectAndReleasedParts",
 			projectEntry:  raddleProject("plan-proj"),
 			parts:         []RaddleEntry{raddlePart("plan-a"), raddlePart("plan-b")},
 			wantProjectOf: map[string]string{"plan-proj": "", "plan-a": "plan-proj", "plan-b": "plan-proj"},
+		},
+		{
+			name:          "AFilingWithoutReleasePartsFilesThePartsDraft",
+			projectEntry:  raddleProject("plan-proj"),
+			parts:         []RaddleEntry{raddlePart("plan-a"), raddlePart("plan-b", "plan-a")},
+			wantProjectOf: map[string]string{"plan-proj": "", "plan-a": "plan-proj", "plan-b": "plan-proj"},
+			holdParts:     true,
+			wantDraft:     []string{"plan-a", "plan-b"},
+		},
+		{
+			name:            "APartUnderAParkedProjectStaysDraft",
+			groupingProject: "grouping",
+			parts:           []RaddleEntry{raddlePart("plan-a")},
+			wantProjectOf:   map[string]string{"plan-a": "grouping"},
+			setup: func(t *testing.T, b *Board) {
+				upsertForRaddle(t, b, map[string]any{"slug": "grouping", "parked": "waits for the release"})
+			},
+			wantDraft: []string{"plan-a"},
 		},
 		{
 			name:            "SketchInAGroupingProjectFilesTasksInThatProject",
@@ -179,7 +201,8 @@ func TestFileRaddle(t *testing.T) {
 				Sketch: "plan", Created: run.Created, Project: tt.groupingProject, Hash: "hash-1", RunEntry: "plan",
 				ProjectEntry: tt.projectEntry, Parts: tt.parts,
 				Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
-				Check: func([]Task, RaddleStore) error { checks++; return nil },
+				Check:        func([]Task, RaddleStore) error { checks++; return nil },
+				ReleaseParts: !tt.holdParts,
 			}
 
 			stepsWarning, err := b.FileRaddle(filing)
@@ -216,8 +239,14 @@ func TestFileRaddle(t *testing.T) {
 				if entry.Kind == KindProject && !slices.Contains(entry.Labels, "enhancement") {
 					t.Errorf("project %q labels = %v; want the proposal's type label enhancement", slug, entry.Labels)
 				}
-				if entry.Kind == KindTask && (entry.Status == nil || *entry.Status != StatusDraft) {
-					t.Errorf("entry %q status = %v; want draft", slug, entry.Status)
+				switch {
+				case entry.Kind != KindTask:
+				case slices.Contains(tt.wantDraft, slug):
+					if !isDraft(entry) || !entry.Released.IsZero() {
+						t.Errorf("entry %q status, released = %v, %v; want draft and no release stamp", slug, entry.Status, entry.Released)
+					}
+				case !IsEmptyStatus(entry.Status) || entry.Released.IsZero():
+					t.Errorf("entry %q status, released = %v, %v; want released, with no status and a release stamp", slug, entry.Status, entry.Released)
 				}
 			}
 			for slug, wantDeps := range tt.wantDependsOn {
@@ -395,6 +424,42 @@ func TestFileRaddle(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(boardPath, DecisionFileName("plan-a"))); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("Stat(decision record of plan-a) error = %v; want it absent", err)
+		}
+	})
+
+	t.Run("ReleaseRaddlePartsReleasesTheDraftsUnderNoPark", func(t *testing.T) {
+		t.Parallel()
+		b, boardPath := newRaddleTestBoard(t)
+		run := startRaddleRun(t, b, "plan", "")
+		filing := RaddleFiling{
+			Sketch: "plan", Created: run.Created, Hash: "hash-1", RunEntry: "plan",
+			Parts:    []RaddleEntry{raddlePart("plan-a"), raddlePart("plan-b", "plan-a"), raddlePart("plan-c")},
+			Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
+		}
+		if _, err := b.FileRaddle(filing); err != nil {
+			t.Fatalf("FileRaddle() error = %v; want nil", err)
+		}
+		upsertForRaddle(t, b, map[string]any{"slug": "plan-c", "parked": "waits for the release"})
+
+		if err := b.ReleaseRaddleParts([]string{"plan-a", "plan-b", "plan-c", "gone"}); err != nil {
+			t.Fatalf("ReleaseRaddleParts() error = %v; want nil", err)
+		}
+
+		for _, slug := range []string{"plan-a", "plan-b"} {
+			if entry := entryForRaddle(t, b, slug); !IsEmptyStatus(entry.Status) || entry.Released.IsZero() {
+				t.Errorf("entry %q status, released = %v, %v; want released, with no status and a release stamp", slug, entry.Status, entry.Released)
+			}
+		}
+		if entry := entryForRaddle(t, b, "plan-c"); !isDraft(entry) {
+			t.Errorf("entry plan-c status = %v; want draft, since it is parked", entry.Status)
+		}
+
+		old := backdateBoardFile(t, boardPath)
+		if err := b.ReleaseRaddleParts([]string{"plan-a", "plan-b", "plan-c"}); err != nil {
+			t.Fatalf("second ReleaseRaddleParts() error = %v; want nil", err)
+		}
+		if boardFileWritten(t, boardPath, old) {
+			t.Errorf("second ReleaseRaddleParts wrote board.json; want no write, since nothing is left to release")
 		}
 	})
 

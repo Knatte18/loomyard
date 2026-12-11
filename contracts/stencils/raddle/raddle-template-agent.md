@@ -95,7 +95,7 @@ Put no design question to the operator before the proposal passes the spec's che
   A part that only runs things, such as a trial, walk or test drive against a real hub, takes `driver`.
 - Order the parts by what each takes from the others, and keep two parts with no order between them off the same package.
 - Compare each part's packages with the changed paths of every run in flight, with every released task,
-  and with the packages of every draft task another raddle run filed, which `lym board raddle <slug>` prints.
+  and with the packages of every open task another raddle run filed, which `lym board raddle <slug>` prints.
   Give the part `depends_on` on each one that changes a package the part changes,
   changes behaviour the part reads, or builds what an open risk of the record names.
   A part that renames or moves names across the repository depends on every released task that is not done.

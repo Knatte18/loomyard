@@ -2407,6 +2407,7 @@ It goes to the orch, ahead of the question, only when the answerer hands the que
 A relayed answer drops it, as does an answerer ended with no hand-on or a post or question of the agent's own.
 
 At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
+bar one the raddle store lists as filed,
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
 A task of a project other than a done project, a beam or the project `board.bundled_fixes_project` names
 is offered only through its project, once every draft member qualifies and the project's own level reads `full`.
