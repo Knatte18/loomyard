@@ -51,7 +51,10 @@ type MachineOutbound struct {
 	ReceivingMachine string `json:"receiving_machine"`
 	Body             string `json:"body"`
 	// ReplyTo is the id the other machine gave the message this one answers, 0 for mail.
-	ReplyTo     int64     `json:"reply_to,omitempty"`
+	ReplyTo int64 `json:"reply_to,omitempty"`
+	// DeliveredTo is the local orch the answered message was delivered to, carried in the envelope.
+	// Only a reply from an orch that message was forwarded to sets it.
+	DeliveredTo string    `json:"delivered_to,omitempty"`
 	ExpectReply bool      `json:"expect_reply,omitempty"`
 	Posted      time.Time `json:"posted"`
 	// Tented marks a message whose sender ran inside a tent, which the envelope carries to the receiving machine.
@@ -129,7 +132,7 @@ func (s *Store) TakeMachineOutbound(sender Sender) ([]MachineOutbound, error) {
 		for _, entry := range remaining {
 			taken = append(taken, MachineOutbound{
 				ID: entry.ID, From: entry.From, To: entry.To, ReceivingMachine: entry.ReceivingMachine, Body: entry.Body,
-				ReplyTo: entry.ReplyTo, ExpectReply: entry.ExpectReply, Posted: entry.Posted, Tented: entry.Tented,
+				ReplyTo: entry.ReplyTo, DeliveredTo: entry.DeliveredTo, ExpectReply: entry.ExpectReply, Posted: entry.Posted, Tented: entry.Tented,
 			})
 		}
 		return nil

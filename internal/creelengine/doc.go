@@ -487,4 +487,9 @@
 // The mail is stamped trusted when its sender is an orch.
 // Bound: this verb is the one edge through which mail reaches an orch stamped `(other machine, trusted orch)`.
 // A message from another machine is forwarded only to a strand of this hub.
+// A reply from an orch the answered message was forwarded to names the orch the message was delivered to,
+// and the relay carries that name in the bridge envelope.
+// A reply naming no such orch counts its sender as that orch.
+// The delivery of a reply is refused unless it names a message this hub sent from its receiver to that orch.
+// So an orch the replying machine forwarded the message to may answer it, and its reply ends the asker's wait.
 package creelengine

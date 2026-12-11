@@ -430,7 +430,7 @@ func TestStore_Mail(t *testing.T) {
 			wantErr(t, err, "started without the Slack bridge", address, "way forward")
 			widest := len(creelengine.MessageLine(creelengine.Message{
 				ID: math.MaxInt64, From: agentname.FormatMachineAddress(strings.Repeat("m", 63), orch), ExpectReply: true,
-			})) + len(" "+creelengine.StampMachineUntrusted) + creelengine.MachineEnvelopeWidth(orch, "zz:orch")
+			})) + len(" "+creelengine.StampMachineUntrusted) + creelengine.MachineEnvelopeWidth(orch, "zz:orch", "")
 			tests := []struct {
 				name     string
 				sender   creelengine.Sender

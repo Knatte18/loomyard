@@ -347,13 +347,14 @@ func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, ent
 // Any other error, a lost connection included, holds the cursor for the next poll.
 func (r *bridgeReader) deliver(ctx context.Context, channelID string, entry BridgeEntry, envelope BridgeEnvelope, body string, posted time.Time) (bool, bool, error) {
 	_, err := r.mailbox.DeliverMachine(creelengine.MachineMail{
-		Sender:    formatBridgeAddress(envelope.From),
-		Receiver:  entry.LocalOrch,
-		SendingID: envelope.ID,
-		ReplyTo:   envelope.ReplyTo,
-		Tented:    envelope.Tented,
-		Body:      body,
-		Posted:    posted,
+		Sender:      formatBridgeAddress(envelope.From),
+		Receiver:    entry.LocalOrch,
+		SendingID:   envelope.ID,
+		ReplyTo:     envelope.ReplyTo,
+		DeliveredTo: envelope.DeliveredTo,
+		Tented:      envelope.Tented,
+		Body:        body,
+		Posted:      posted,
 	})
 	switch {
 	case creelengine.IsDaemonRefusal(err):

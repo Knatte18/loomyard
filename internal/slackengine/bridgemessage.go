@@ -14,11 +14,12 @@ import (
 const (
 	// bridgeEnvelopePrefix opens the first line of every bridge message.
 	bridgeEnvelopePrefix = creelengine.MachineEnvelopeLead
-	// bridgeFromKey, bridgeToKey, bridgeIDKey and bridgeReplyToKey open the fields of the envelope line, in that order.
-	bridgeFromKey    = "from="
-	bridgeToKey      = "to="
-	bridgeIDKey      = "id="
-	bridgeReplyToKey = "reply-to="
+	// bridgeFromKey to bridgeDeliveredToKey open the fields of the envelope line, in the order listed.
+	bridgeFromKey        = "from="
+	bridgeToKey          = "to="
+	bridgeIDKey          = "id="
+	bridgeReplyToKey     = "reply-to="
+	bridgeDeliveredToKey = creelengine.MachineEnvelopeDeliveredToKey
 	// bridgeChannelPrefix opens the name of every bridge channel.
 	bridgeChannelPrefix = "bridge-"
 	// bridgeEndSeparator joins the two ends of a bridge channel's name.
@@ -33,6 +34,9 @@ type BridgeEnvelope struct {
 	ID int64
 	// ReplyTo is the id the receiving machine gave the message this one answers, 0 for mail.
 	ReplyTo int64
+	// DeliveredTo is the name, on the sending machine, of the orch the answered message was delivered to.
+	// Only a reply from an orch that message was forwarded to sets it, so the receiving machine accepts that reply.
+	DeliveredTo string
 	// Tented reports whether the sender ran inside a tent.
 	Tented bool
 }
@@ -40,7 +44,8 @@ type BridgeEnvelope struct {
 // FormatBridgeMessage returns the text of a bridge message: the envelope line, a newline and body as given.
 // The line reads `[lym-bridge] from=<machine>::<name> to=<machine>::<name> id=<id>`.
 // When ReplyTo is set, ` reply-to=<id>` follows the id.
-// When Tented is set, ` tented=1` ends the line, after any reply-to.
+// When DeliveredTo is set as well, ` delivered-to=<name>` follows the reply-to.
+// When Tented is set, ` tented=1` ends the line.
 // The caller escapes body for Slack.
 func FormatBridgeMessage(envelope BridgeEnvelope, body string) string {
 	line := strings.Join([]string{
@@ -51,6 +56,9 @@ func FormatBridgeMessage(envelope BridgeEnvelope, body string) string {
 	}, " ")
 	if envelope.ReplyTo != 0 {
 		line += " " + bridgeReplyToKey + strconv.FormatInt(envelope.ReplyTo, 10)
+		if envelope.DeliveredTo != "" {
+			line += " " + bridgeDeliveredToKey + envelope.DeliveredTo
+		}
 	}
 	if envelope.Tented {
 		line += " " + creelengine.MachineEnvelopeTented
@@ -67,12 +75,14 @@ func formatBridgeAddress(address agentname.MachineAddress) string {
 // It answers the envelope, the body after the first line and true.
 // It answers false for a first line that is not exactly the envelope FormatBridgeMessage writes:
 // the prefix, then `from=`, `to=` and `id=` in that order, an optional `reply-to=`, and an optional `tented=1` last.
+// An optional `delivered-to=` may follow a reply-to and no other field.
 // Each id is a positive integer, and each address parses as a cross-machine address under the machine name rule.
+// A delivered-to name parses as an agent name.
 // It judges no machine as this one's.
 func ParseBridgeMessage(text string) (BridgeEnvelope, string, bool) {
 	line, body, _ := strings.Cut(text, "\n")
 	fields := strings.Split(line, " ")
-	if len(fields) < 4 || len(fields) > 6 || fields[0] != bridgeEnvelopePrefix {
+	if len(fields) < 4 || len(fields) > 7 || fields[0] != bridgeEnvelopePrefix {
 		return BridgeEnvelope{}, "", false
 	}
 	from, fromOK := parseBridgeAddress(fields[1], bridgeFromKey)
@@ -90,6 +100,14 @@ func ParseBridgeMessage(text string) (BridgeEnvelope, string, bool) {
 		}
 		envelope.ReplyTo = replyTo
 		optional = optional[1:]
+		if len(optional) > 0 && strings.HasPrefix(optional[0], bridgeDeliveredToKey) {
+			deliveredTo := strings.TrimPrefix(optional[0], bridgeDeliveredToKey)
+			if _, err := agentname.Parse(deliveredTo); err != nil {
+				return BridgeEnvelope{}, "", false
+			}
+			envelope.DeliveredTo = deliveredTo
+			optional = optional[1:]
+		}
 	}
 	if len(optional) > 0 {
 		if optional[0] != creelengine.MachineEnvelopeTented {

@@ -38,6 +38,8 @@
 // A bridge message is mail between the orchs of two machines, posted in a bridge channel.
 // Its first line is the envelope: `[lym-bridge] from=<machine>::<name> to=<machine>::<name> id=<id>`.
 // A reply has ` reply-to=<id>` added, and the body follows.
+// A reply from an orch the answered message was forwarded to also has ` delivered-to=<name>` after the reply-to.
+// It names the orch of the replying machine the message was delivered to.
 // `FormatBridgeMessage` writes the envelope, and `ParseBridgeMessage` is its sole parser.
 //
 // # The relay

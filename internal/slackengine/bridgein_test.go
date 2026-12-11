@@ -244,16 +244,19 @@ func TestBridgeReceive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("AMessageOfThePinnedAppIsDeliveredOnceFromItsSenderAndARereadDeliversNothingNew", func(t *testing.T) {
+	t.Run("AReplyOfThePinnedAppIsDeliveredOnceWithItsReplyToAndDeliveredToAndARereadDeliversNothingNew", func(t *testing.T) {
 		t.Parallel()
 		r := newReceiveRun(t, testMachine)
 		posted := r.minutesAgo(10)
-		r.peerSays(posted, 7, 0, "hello &lt;there&gt;")
+		text := "[lym-bridge] from=" + peerOrch + " to=" + homeOrch + " id=7 reply-to=3 delivered-to=ly:orch-2\nhello &lt;there&gt;"
+		r.slack.add(bridgeChannelID, slackengine.Message{TS: posted, User: peerBot, BotID: peerBotID, Text: text})
 		if !r.mustRead() {
 			t.Fatalf("Read reported no delivery")
 		}
 		postedAt := time.Unix(r.clock.Now().Add(-10*time.Minute).Unix(), int64(time.Microsecond)).UTC()
-		want := []creelengine.MachineMail{{Sender: peerOrch, Receiver: primeOrch, SendingID: 7, Body: "hello <there>", Posted: postedAt}}
+		want := []creelengine.MachineMail{{
+			Sender: peerOrch, Receiver: primeOrch, SendingID: 7, ReplyTo: 3, DeliveredTo: "ly:orch-2", Body: "hello <there>", Posted: postedAt,
+		}}
 		if diff := cmp.Diff(want, r.deliveredMail()); diff != "" {
 			t.Errorf("delivered mail mismatch (-want +got):\n%s", diff)
 		}

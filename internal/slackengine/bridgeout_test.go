@@ -222,18 +222,20 @@ func TestBridgeSend(t *testing.T) {
 		}
 	})
 
-	t.Run("OrchWhoseButtonIsOffIsReportedButtonOffAndAnotherOrchsMailStillPosts", func(t *testing.T) {
+	t.Run("OrchWhoseButtonIsOffIsReportedButtonOffAndAnotherOrchsReplyStillPostsWithItsReplyToAndDeliveredTo", func(t *testing.T) {
 		t.Parallel()
 		b := newBridgeRun(t)
 		b.approve()
 		b.setButton(primeOrch, false)
-		other := creelengine.MachineOutbound{ID: 2, From: paymentsOrch, To: peerOrch, ReceivingMachine: "osl", Body: "x", Posted: b.clock.Now()}
+		other := creelengine.MachineOutbound{
+			ID: 2, From: paymentsOrch, To: peerOrch, ReceivingMachine: "osl", ReplyTo: 4, DeliveredTo: primeOrch, Body: "x", Posted: b.clock.Now(),
+		}
 		b.mailbox.setPending(b.message(1, "a"), other)
 		if !b.mustSend() {
 			t.Fatalf("Send reported no post for the orch whose button is on")
 		}
 		b.wantReports(1, "button-off")
-		want := fmt.Sprintf("[lym-bridge] from=%s::%s to=%s id=2\nx", testMachine, paymentsOrch, peerOrch)
+		want := fmt.Sprintf("[lym-bridge] from=%s::%s to=%s id=2 reply-to=4 delivered-to=%s\nx", testMachine, paymentsOrch, peerOrch, primeOrch)
 		if posts := b.posts(); len(posts) != 1 || posts[0].Arg != want {
 			t.Errorf("posts = %+v; want only %q", posts, want)
 		}

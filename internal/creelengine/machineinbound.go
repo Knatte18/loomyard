@@ -29,8 +29,11 @@ type MachineMail struct {
 	// SendingID is the id the sending machine gave the message.
 	SendingID int64 `json:"sending_id"`
 	// ReplyTo is the id of the message of this hub the message answers, 0 for mail.
-	ReplyTo int64  `json:"reply_to,omitempty"`
-	Body    string `json:"body"`
+	ReplyTo int64 `json:"reply_to,omitempty"`
+	// DeliveredTo is the name, on the sending machine, of the orch the answered message was delivered to.
+	// Only a reply from an orch that message was forwarded to sets it.
+	DeliveredTo string `json:"delivered_to,omitempty"`
+	Body        string `json:"body"`
 	// Posted is when the sending machine posted the message.
 	Posted time.Time `json:"posted"`
 	// Tented marks a message whose envelope says its sender ran inside a tent.
@@ -44,7 +47,9 @@ type MachineMail struct {
 // It refuses a sender other than the relay's program.
 // It refuses a sender address that does not parse or names this machine.
 // It refuses a receiver that is no orch of this hub, an empty body and a line over the cap.
-// A reply-to must name a message this hub sent to the sender address from the receiver.
+// A reply-to must name a message this hub sent from the receiver to the orch the message was delivered to:
+// the delivered-to orch on the sender's machine when the mail names one, and the sender address otherwise.
+// So an orch the other machine forwarded the message to may answer it.
 // A reply then ends the wait on that message.
 // The mail is stamped trusted when the sender is an orch.
 // Mail a tented sender sent to an orch whose last launch was untented is dropped:
@@ -69,7 +74,7 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 		return 0, fmt.Errorf("creel: %s is no orch of this hub, and only an orch takes mail from another machine; way forward: post anew with lym creel post %s \"<text>\"",
 			mail.Receiver, agentname.FormatMachineAddress(current, s.geom.Shortname+":orch"))
 	}
-	if err := validateMachineLine(address.Name.String(), mail.Receiver, mail.Body); err != nil {
+	if err := validateMachineLine(address.Name.String(), mail.Receiver, mail.DeliveredTo, mail.Body); err != nil {
 		return 0, err
 	}
 	refuseTented := false
@@ -112,9 +117,13 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 		kind := kindMail
 		if mail.ReplyTo != 0 {
 			kind = kindReply
-			if sent := s.state.machineOutbound[mail.ReplyTo]; sent == nil || sent.To != mail.Sender || sent.From != mail.Receiver {
+			holder := mail.Sender
+			if mail.DeliveredTo != "" {
+				holder = agentname.FormatMachineAddress(address.Machine, mail.DeliveredTo)
+			}
+			if sent := s.state.machineOutbound[mail.ReplyTo]; sent == nil || sent.To != holder || sent.From != mail.Receiver {
 				return fmt.Errorf("creel: the reply names message #%d, which %s never sent to %s or which is no longer kept; way forward: post anew with lym creel post %s \"<text>\"",
-					mail.ReplyTo, mail.Receiver, mail.Sender, agentname.FormatMachineAddress(current, mail.Receiver))
+					mail.ReplyTo, mail.Receiver, holder, agentname.FormatMachineAddress(current, mail.Receiver))
 			}
 		}
 		id = s.state.newID()

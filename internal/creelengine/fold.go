@@ -198,6 +198,9 @@ type machineOutboundEntry struct {
 	ExpectReply bool
 	Posted      time.Time
 	State       outboundState
+	// DeliveredTo is the local orch the answered message was delivered to.
+	// Only a reply from an orch that message was forwarded to sets it.
+	DeliveredTo string
 	// HoldReason is the last reason the relay held the message, empty while none.
 	HoldReason string
 	// Tented says the sender ran inside a tent.
@@ -585,7 +588,7 @@ func (p *pool) applyMachineOutbound(rec record, day string) {
 		entry = &machineOutboundEntry{
 			ID: rec.ID, From: rec.From, To: rec.To, ReceivingMachine: rec.ReceivingMachine, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
 			ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.At, State: outboundPending,
-			Tented: rec.Tented, origin: day,
+			DeliveredTo: rec.DeliveredTo, Tented: rec.Tented, origin: day,
 		}
 		p.machineOutbound[rec.ID] = entry
 	}
@@ -679,7 +682,7 @@ func (p *pool) applyCarried(rec record, day string) bool {
 			entry = &machineOutboundEntry{
 				ID: rec.ID, From: rec.From, To: rec.To, ReceivingMachine: rec.ReceivingMachine, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
 				ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.OrigAt, State: outboundPending,
-				HoldReason: rec.Reason, Tented: rec.Tented, origin: day,
+				DeliveredTo: rec.DeliveredTo, HoldReason: rec.Reason, Tented: rec.Tented, origin: day,
 			}
 			p.machineOutbound[rec.ID] = entry
 		}
@@ -842,7 +845,7 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 			carried = append(carried, record{
 				Event: eventCarried, At: now, Of: eventMachineOutbound, ID: entry.ID, From: entry.From, To: entry.To, ReceivingMachine: entry.ReceivingMachine,
 				Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
-				Reason: entry.HoldReason, Tented: entry.Tented,
+				DeliveredTo: entry.DeliveredTo, Reason: entry.HoldReason, Tented: entry.Tented,
 			})
 		}
 	}

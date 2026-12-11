@@ -418,7 +418,8 @@ func TestStore_MachineInbound(t *testing.T) {
 				t.Errorf("unread mail = %+v; want one untrusted message", unread)
 			}
 		}},
-		{"AReplyToANeverSentIdIsRefusedAndAValidOneEndsTheWaitAndStillArrivesAsMail", func(t *testing.T, e *env) {
+		{"AReplyNotFromTheOrchAskedOrItsForwardeeIsRefusedAndAValidOneEndsTheWaitAndStillArrivesAsMail", func(t *testing.T, e *env) {
+			const forwardee = "osl::zz:pay:orch"
 			asked, waiter, err := e.store.PostWait(strand(orch), remoteOrch, "question")
 			must(t, err)
 			bad := machineMail(remoteOrch, 3, "stray")
@@ -429,6 +430,10 @@ func TestStore_MachineInbound(t *testing.T) {
 			stranger.ReplyTo = asked
 			_, err = e.store.DeliverMachine(program(slack), stranger)
 			wantErr(t, err, "never sent to osl::yy:orch")
+			wrongHolder := machineMail(forwardee, 4, "forwarded from an orch not asked")
+			wrongHolder.ReplyTo, wrongHolder.DeliveredTo = asked, "zz:other:orch"
+			_, err = e.store.DeliverMachine(program(slack), wrongHolder)
+			wantErr(t, err, "never sent to osl::zz:other:orch")
 			reply := machineMail(remoteOrch, 5, "the answer")
 			reply.ReplyTo = asked
 			replyID := e.deliverMachine(t, reply)
@@ -440,8 +445,18 @@ func TestStore_MachineInbound(t *testing.T) {
 			if outcome := awaitOutcome(t, late); outcome.Kind != creelengine.OutcomeReply || outcome.Message.Body != "the answer" {
 				t.Errorf("a wait registered after the reply ended with %+v; want the reply at once", outcome)
 			}
-			if unread := e.unreadOf(t, orch); len(unread) != 1 || unread[0].Kind != "reply" || unread[0].ReplyTo != asked {
-				t.Errorf("unread mail = %+v; want the reply to #%d as mail", unread, asked)
+			forwarded, forwardedWaiter, err := e.store.PostWait(strand(orch), remoteOrch, "a question the other machine forwards")
+			must(t, err)
+			fromForwardee := machineMail(forwardee, 5, "the forwardee's answer")
+			fromForwardee.ReplyTo, fromForwardee.DeliveredTo = forwarded, "zz:orch"
+			forwardeeID := e.deliverMachine(t, fromForwardee)
+			if outcome := awaitOutcome(t, forwardedWaiter); outcome.Kind != creelengine.OutcomeReply || outcome.Message.ID != forwardeeID {
+				t.Errorf("the wait on the forwarded question ended with %+v; want the forwardee's reply #%d", outcome, forwardeeID)
+			}
+			unread := e.unreadOf(t, orch)
+			if len(unread) != 2 || unread[0].Kind != "reply" || unread[0].ReplyTo != asked ||
+				unread[1].From != forwardee || unread[1].ReplyTo != forwarded {
+				t.Errorf("unread mail = %+v; want the reply to #%d and the forwardee's reply to #%d as mail", unread, asked, forwarded)
 			}
 		}},
 		{"AReplyToMachineMailJournalsMachineOutboundWhoseTakeAnswersTheSendingIdAndStartsNoHub", func(t *testing.T, e *env) {
@@ -449,10 +464,18 @@ func TestStore_MachineInbound(t *testing.T) {
 			id := e.deliverMachine(t, machineMail(remoteOrch, 7, "question"))
 			replyID, err := e.store.Reply(strand(orch), id, "answer")
 			must(t, err)
+			forwarded := e.deliverMachine(t, machineMail(remoteOrch, 8, "a question for the other orch"))
+			must(t, e.store.Forward(strand(orch), forwarded, orch2))
+			forwardeeID, err := e.store.Reply(strand(orch2), forwarded, "the other orch's answer")
+			must(t, err)
 			taken, err := e.store.TakeMachineOutbound(program(slack))
 			must(t, err)
-			if len(taken) != 1 || taken[0].ID != replyID || taken[0].ReplyTo != 7 || taken[0].To != remoteOrch || taken[0].ReceivingMachine != "osl" {
-				t.Errorf("take answered %+v; want the reply #%d to %s answering sending id 7", taken, replyID, remoteOrch)
+			if len(taken) != 2 || taken[0].ID != replyID || taken[0].ReplyTo != 7 || taken[0].To != remoteOrch || taken[0].ReceivingMachine != "osl" ||
+				taken[0].DeliveredTo != "" {
+				t.Errorf("take answered %+v; want first the reply #%d to %s answering sending id 7 with no delivered-to", taken, replyID, remoteOrch)
+			}
+			if len(taken) == 2 && (taken[1].ID != forwardeeID || taken[1].From != orch2 || taken[1].ReplyTo != 8 || taken[1].DeliveredTo != orch) {
+				t.Errorf("take answered %+v; want second the reply #%d from %s answering sending id 8 delivered to %s", taken, forwardeeID, orch2, orch)
 			}
 			if slices.Contains(eventsOf(e.store.Log(creelengine.LogFilter{})), "outbound") {
 				t.Error("the reply wrote a per-hub outbound record; want a machine-outbound one alone")
