@@ -104,9 +104,14 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		// reconcileApplyPersistLocked ends in SaveState.
 		// A nil applyErr therefore means the new strand's record was persisted after all, so its launch script stays.
 		// When the post-add save failed and the tail failed too, no save carrying the new strand ever succeeded,
-		// so its script is deleted.
+		// so its script and identity record are deleted.
+		// The removal is persisted when the add's own save succeeded, which leaves addErr nil, or when the tail's save did.
+		if addErr == nil || applyErr == nil {
+			e.deleteStrandIdentitiesLocked(removed.guids())
+		}
 		if postAddSaveFailed && applyErr != nil {
 			e.removeLaunchScripts([]string{strand.GUID})
+			e.deleteStrandIdentitiesLocked([]string{strand.GUID})
 		}
 		if addErr != nil {
 			return addErr

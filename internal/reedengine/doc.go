@@ -97,6 +97,19 @@
 // RelaunchStrand, ReleaseStrandHold and RemoveStrand are the only ways to end the hold;
 // reed never clears one on its own.
 //
+// Reed keeps a strand identity record (identity.go) under the per-user lym state directory, outside every worktree.
+// It is filed as `<anchor hash>/<guid>` and holds the strand's GUID, name, worktree anchor, starter and server socket.
+// It also holds the strand's pane binding: the pane id and the pid of the pane's process.
+// The add writes it, and no resume, replay or relaunch creates one.
+// launchStrandLocked binds it, so every path that binds the strand's pane binds the record too.
+// Reconcile clearing a gone pane, a kill of the strand's pane, a hold and a server rebirth clear the binding.
+// The removal of the strand deletes the record once the removal is saved.
+// Down deletes the anchor's whole record directory.
+// Reed touches only a record whose worktree is its own anchor and whose socket is its own server,
+// so a GUID a confined session writes into reed.json reaches no record of another worktree.
+// The repair of a conflicting binding in reed.json leaves the record as it is.
+// A record is rewritten atomically under the op lock and its own lock beside it; a reader reads it with no lock.
+//
 // Strand liveness (StrandStatus.Live) holds only for a pane that is listed in this session and is not dead.
 // The pane must also not show only the shell it was started with.
 // engineAliveIDs is the one predicate.

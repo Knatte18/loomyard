@@ -150,7 +150,7 @@ func (e *Engine) adoptPaneGenerationLocked(st *ReedState) error {
 		"socket", e.Socket(), "session", e.SessionName(),
 		"recordedSession", recorded.SessionName, "recordedTmuxSession", recorded.TmuxSessionID, "recordedServerPID", recorded.ServerPID,
 		"liveTmuxSession", live.TmuxSessionID, "liveServerPID", live.ServerPID)
-	clearAllPaneBindings(st)
+	e.clearAllPaneBindingsLocked(st)
 	clearSelvagePaneBinding(st)
 	st.PaneGeneration = live
 	return nil

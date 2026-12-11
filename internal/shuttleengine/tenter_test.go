@@ -108,8 +108,9 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		checkErr      error
 		wantCmd       func(worktree string) string
 		wantResumeCmd func(worktree string) string
-		// wantGuarded answers the paths the check start probes, sorted; nil asserts none.
-		wantGuarded func(worktree string) []string
+		// wantGuarded answers the paths the check start probes, sorted, beside the user's tmux socket directories;
+		// nil asserts none.
+		wantGuarded func(worktree string, tmuxDirs []string) []string
 		wantErr     error
 		// wantErrText holds the texts a refusal names; empty means the session starts.
 		wantErrText []string
@@ -125,11 +126,14 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			tenter:        tenter,
 			wantCmd:       func(worktree string) string { return hubLine(worktree, "launch-cmd") },
 			wantResumeCmd: func(worktree string) string { return hubLine(worktree, "resume-cmd") },
-			wantGuarded: func(worktree string) []string {
-				want := []string{
+			wantGuarded: func(worktree string, tmuxDirs []string) []string {
+				// The reed server's socket lies in the first tmux socket directory.
+				want := append(slices.Clone(tmuxDirs),
 					pluginTree,
 					"/opt/lym/bin",
 					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym"),
+					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym", lymdirs.ReedIdentityDirName),
+					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym", lymdirs.BrokerRunDirName),
 					filepath.Join(bolt, "_lym", "config"),
 					filepath.Join(bolt, ".lym", "config"),
 					filepath.Join(bolt, ".lym", "gate", "prebuilt"),
@@ -140,7 +144,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 					// The worktree has no worktree config and its repository turns none on, so none is probed.
 					filepath.Join(worktree, ".git", "config"),
 					filepath.Join(worktree, ".git", "hooks"),
-				}
+				)
 				slices.Sort(want)
 				return want
 			},
@@ -222,7 +226,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 				t.Errorf("notices = %q; want %q", notices, tt.wantNotices)
 			}
 			if tt.wantGuarded != nil {
-				if want := tt.wantGuarded(fx.Worktree); !slices.Equal(guarded, want) {
+				tmuxDirs, _ := fx.Runner.tenter.tmuxSockets("")
+				if want := tt.wantGuarded(fx.Worktree, tmuxDirs); !slices.Equal(guarded, want) {
 					t.Errorf("guarded paths = %q; want %q", guarded, want)
 				}
 			}
@@ -288,13 +293,13 @@ func TestCodeRunConfinement(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			checkedFrom := ""
-			seams := tenterSeams{
+			seams := quietTentSockets(t, tenterSeams{
 				find: func() string { return tt.tenter },
 				check: func(_ tenting.Confinement, dir string, _, _ []string) (tenting.Check, error) {
 					checkedFrom = dir
 					return tenting.Check{}, tt.checkErr
 				},
-			}
+			})
 
 			got, err := codeRunConfinement(Config{Tenting: tt.on, BoltDir: bolt, RecordsDir: records}, worktree, nil, nil, seams)
 
@@ -403,13 +408,13 @@ func TestRevivalLine(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			checkedFrom := ""
-			seams := tenterSeams{
+			seams := quietTentSockets(t, tenterSeams{
 				find: func() string { return tt.tenter },
 				check: func(_ tenting.Confinement, dir string, _, _ []string) (tenting.Check, error) {
 					checkedFrom = dir
 					return tenting.Check{}, tt.checkErr
 				},
-			}
+			})
 
 			cfg := Config{Tenting: tt.on}
 			if tt.inHub {
@@ -645,12 +650,12 @@ func TestTentAccount(t *testing.T) {
 			if tt.accounts != nil {
 				reader = *tt.accounts
 			}
-			seams := tenterSeams{
+			seams := quietTentSockets(t, tenterSeams{
 				find: func() string { return tenter },
 				check: func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, nil
 				},
-			}
+			})
 
 			var got string
 			var err error

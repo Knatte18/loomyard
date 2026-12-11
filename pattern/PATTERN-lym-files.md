@@ -94,6 +94,12 @@ and its start is refused when a write grant covers the directory that holds that
   They are a worktree's state a confined session must not reach, since a pane shell sources them outside any confinement.
   A launch script is no record: it is a plain-text script replaced atomically by rename.
   It takes no lock, since one locked engine writes each anchor's directory.
+- The reed identity directory `lymdirs.ReedIdentityDirName` holds the strand identity records of each anchor, one per strand.
+  They place a strand for a process outside every tent, so a confined session must not forge them.
+  Reed rewrites a record under its op lock and the record's own lock, and a reader reads it with no lock.
+- The broker run directory `lymdirs.BrokerRunDirName` holds one directory per run the strand broker starts:
+  the run's prompt and its recorded result, which a confined session must neither swap nor forge.
+  It is no worktree's state, so it holds no directory per anchor, and `shuttleengine` guards it like the others.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
   Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
 - Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.

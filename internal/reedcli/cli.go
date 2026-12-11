@@ -1,6 +1,7 @@
 // cli.go builds the cobra command tree for the reed module.
 // The group's pre-run resolves the Engine once per invocation, and the verbs that need it read it from reedCLI.
 // These verbs skip it: watchdog, switch, follow, button, window, detach, arm-window, place-window and retile.
+// The hidden socket probe skips it too.
 // None of them but retile resolves anything from the cwd;
 // arm-window and place-window resolve their worktrees from their flags.
 // So does the host form of attach, which skips it by its flags.
@@ -26,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -183,7 +185,8 @@ rather than booting substrate it cannot reach.`,
 			// window is told a worktree directory that may lie outside the hub's worktrees, so a location lookup would refuse it.
 			// retile resolves its own location and moves windows only, so a reed.yaml that fails to load cannot stop it.
 			// detach is told a worktree directory and resolves its own location from it.
-			if cmd.Name() == areacli.HostAttachCommand || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName {
+			// The socket probe runs inside a tent from any directory and is told every path it probes.
+			if cmd.Name() == areacli.HostAttachCommand || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName || cmd.Name() == tenting.SocketProbeVerb {
 				return nil
 			}
 
@@ -245,7 +248,7 @@ rather than booting substrate it cannot reach.`,
 		},
 	}
 
-	parent.AddCommand(c.upCmd(), c.downCmd(), c.addCmd(), c.removeCmd(), c.statusCmd(), c.resumeCmd(), c.attachCmd(), c.windowCmd(), c.detachCmd(), c.watchdogCmd(), c.listCmd(), c.switchCmd(), c.followCmd(), c.buttonCmd(), c.armWindowCmd(), c.placeWindowCmd(), c.retileCmd())
+	parent.AddCommand(c.upCmd(), c.downCmd(), c.addCmd(), c.removeCmd(), c.statusCmd(), c.resumeCmd(), c.attachCmd(), c.windowCmd(), c.detachCmd(), c.watchdogCmd(), c.listCmd(), c.switchCmd(), c.followCmd(), c.buttonCmd(), c.armWindowCmd(), c.placeWindowCmd(), c.retileCmd(), c.socketProbeCmd())
 
 	return parent
 }

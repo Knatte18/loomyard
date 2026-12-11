@@ -21,12 +21,32 @@ func socketBaseFromEnv() string {
 	if base := os.Getenv("TMUX_TMPDIR"); base != "" {
 		return base
 	}
-	return "/tmp"
+	return defaultSocketBase
 }
 
 // socketDirUnder is the per-user socket directory `tmux-<uid>` under base.
 func socketDirUnder(base string) string {
 	return filepath.Join(base, "tmux-"+strconv.Itoa(os.Getuid()))
+}
+
+// defaultSocketBase is the directory tmux puts its per-user socket directory in when `$TMUX_TMPDIR` is unset.
+const defaultSocketBase = "/tmp"
+
+// TmuxSocketDirs answers the per-user socket directories a tmux server of this user binds its `-L` sockets in:
+// `tmux-<uid>` under `$TMUX_TMPDIR` as this process sees it, and under /tmp, once each.
+// Every server the user starts with no `-S` path, reed's own and the user's default included, binds in one of them.
+func TmuxSocketDirs() []string {
+	dirs := []string{socketDirFromEnv()}
+	if fallback := socketDirUnder(defaultSocketBase); fallback != dirs[0] {
+		dirs = append(dirs, fallback)
+	}
+	return dirs
+}
+
+// ServerSocketPath answers the socket path of the reed tmux server whose `-L` key is socketKey.
+// The socket lies in the per-user socket directory under `$TMUX_TMPDIR` as this process sees it.
+func ServerSocketPath(socketKey string) string {
+	return filepath.Join(socketDirFromEnv(), socketKey)
 }
 
 // resolvedSocketDir returns the per-user socket directory under the socket base, with its symlinks resolved.

@@ -144,7 +144,7 @@ func TestCheckStart_RefusesATentThatCanReadCredentials(t *testing.T) {
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
 			if tt.revive {
 				paneDir := t.TempDir()
-				seams := tenterSeams{find: func() string { return tenter }, check: probeWithOwnReach}
+				seams := quietTentSockets(t, tenterSeams{find: func() string { return tenter }, check: probeWithOwnReach})
 				line, _, err = reviveLine(shell.Posix(), Config{Tenting: true}, paneDir, paneDir, "claude --resume s1", nil, nil, nil, seams)
 			} else {
 				engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1"}}

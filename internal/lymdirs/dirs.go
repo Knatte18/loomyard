@@ -232,6 +232,18 @@ const GitHooksDirName = "git-hooks"
 // A confined session can write its own worktree, so the scripts sit outside every worktree.
 const ReedLaunchDirName = "reed-launch"
 
+// ReedIdentityDirName is the directory under the per-user lym state directory that holds reed's strand identity records.
+// It holds one directory per anchor, named by the anchor's hash.
+// Each holds one record per strand added from that anchor, named by the strand's GUID, with its lock beside it.
+// A record places its strand: its name, worktree, starter and server, and the pane it is bound to.
+// A confined session can write its own worktree, so the records sit outside every worktree.
+const ReedIdentityDirName = "reed-identity"
+
+// BrokerRunDirName is the directory under the per-user lym state directory that holds the strand broker's runs.
+// It holds one directory per run the broker starts for a confined caller: the run's prompt and its recorded result.
+// A confined session must neither swap a prompt nor forge a result, so the runs sit outside every worktree.
+const BrokerRunDirName = "broker-runs"
+
 // ClaudeRegistryDirName is the machine-wide Claude account directory under the per-user lym state directory.
 // It is a sibling of the hub directory.
 // It holds the registry of Claude account numbers, the usage records, the session ledger and the sample logs.

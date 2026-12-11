@@ -22,7 +22,7 @@ type RelaunchSpec struct {
 }
 
 // EndStrandProcess marks guid held, then ends its pane and its pane's process tree, keeping the record.
-// The record keeps its GUID and its commands, and its pane binding is cleared.
+// The record keeps its GUID and its commands, and its pane binding is cleared, its identity record's binding too.
 // The mark is saved before any pane is touched, so a failure after it returns the error with the strand still held.
 // The caller then ends the hold with ReleaseStrandHold or RelaunchStrand.
 // It requires a live session and refuses an unknown strand.
@@ -51,6 +51,7 @@ func (e *Engine) EndStrandProcess(guid string) error {
 		}
 		reapPIDs, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
 		st.Strands[idx].PaneID = ""
+		e.clearIdentityBindingsLocked([]string{guid})
 		if warning := e.relayoutSharedWindowsLocked(leftWindows); warning != "" {
 			logger.Warn("reed: ending a strand's process skipped the shared-window layout",
 				"socket", e.Socket(), "session", e.SessionName(), "cause", warning)

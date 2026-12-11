@@ -96,6 +96,34 @@ func withTenterCheck(check tenting.Check, err error) fixtureOpt {
 	return func(s *fixtureSettings) { s.tenterCheck, s.tenterCheckErr = check, err }
 }
 
+// quietTentSockets fills each of seams' nil fields that a check start reaches past its tenter.
+// lym's binary is fixtureLymBinary, and the user's tmux socket directories lie under a fresh temp directory.
+// The socket check reaches nothing, and this process runs outside every tent.
+// The reed server's socket lies in the first tmux socket directory.
+func quietTentSockets(t *testing.T, seams tenterSeams) tenterSeams {
+	t.Helper()
+	if seams.lymBinary == nil {
+		seams.lymBinary = func() string { return fixtureLymBinary }
+	}
+	if seams.tmuxSockets == nil {
+		base := t.TempDir()
+		dirs := []string{filepath.Join(base, "tmux-a"), filepath.Join(base, "tmux-b")}
+		seams.tmuxSockets = func(socketKey string) ([]string, string) {
+			if socketKey == "" {
+				return dirs, ""
+			}
+			return dirs, filepath.Join(dirs[0], socketKey)
+		}
+	}
+	if seams.reach == nil {
+		seams.reach = func(tenting.Confinement, string, tenting.SocketProbe) ([]string, error) { return nil, nil }
+	}
+	if seams.inside == nil {
+		seams.inside = func() bool { return false }
+	}
+	return seams
+}
+
 // withSeparateRunDir points the run-dir root at its own temp directory through Config.RunDir,
 // so a test can seed run.json files without reasoning about the anchor-relative default layout.
 func withSeparateRunDir() fixtureOpt {
@@ -122,13 +150,12 @@ func newFixture(t *testing.T, reed ReedOps, engine Engine, opts ...fixtureOpt) *
 	}
 	fx.Runner = NewRunner(reed, engines, fx.Anchor, fx.Worktree, s.cfg)
 	fx.Runner.SetClock(s.clk)
-	fx.Runner.tenter = tenterSeams{
+	fx.Runner.tenter = quietTentSockets(t, tenterSeams{
 		find: func() string { return s.tenter },
 		check: func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 			return s.tenterCheck, s.tenterCheckErr
 		},
-		lymBinary: func() (string, error) { return fixtureLymBinary, nil },
-	}
+	})
 	fx.DotLym = filepath.Join(fx.Anchor, lymdirs.DotLymDirName)
 	fx.RunRoot = runDirRoot(s.cfg, fx.Anchor)
 	if s.guid != "" {

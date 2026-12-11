@@ -33,16 +33,17 @@ func paneMemoryMax(cfg Config) int64 {
 // A pane the cap cannot reach still launches: the cause is logged at Warn and the launch goes on uncapped.
 // On a host with no user bus the cause is logged at Info, since such a host never caps a pane,
 // and a warning on stderr would land in the output of a verb whose caller reads it as JSON.
-func (e *Engine) capPaneMemoryLocked(paneID string, s *Strand) {
+// It answers the pid of the pane's shell, the pane's process tmux reports; 0 when tmux named none.
+func (e *Engine) capPaneMemoryLocked(paneID string, s *Strand) int {
 	out, err := e.tmux.output("display-message", "-p", "-t", paneID, "#{pane_pid}")
 	if err != nil {
 		logger.Warn("reed: the pane runs with no memory cap, since its shell's pid could not be read", "strand", s.GUID, "pane", paneID, "err", err)
-		return
+		return 0
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(out))
 	if err != nil || pid <= 0 {
 		logger.Warn("reed: the pane runs with no memory cap, since tmux named no shell pid for it", "strand", s.GUID, "pane", paneID, "answer", strings.TrimSpace(out))
-		return
+		return 0
 	}
 	limit := paneMemoryMax(e.cfg)
 	unit := fmt.Sprintf("%s%d.scope", PaneScopeUnitPrefix, pid)
@@ -51,10 +52,11 @@ func (e *Engine) capPaneMemoryLocked(paneID string, s *Strand) {
 	if err != nil {
 		if errors.Is(err, proc.ErrNoUserBus) {
 			logger.Info("reed: the pane runs with no memory cap", "strand", s.GUID, "name", s.Name, "pane", paneID, "pid", pid, "cause", err)
-			return
+			return pid
 		}
 		logger.Warn("reed: the pane runs with no memory cap", "strand", s.GUID, "name", s.Name, "pane", paneID, "pid", pid, "cause", err)
-		return
+		return pid
 	}
 	logger.Info("reed: the pane runs in a memory-capped scope", "strand", s.GUID, "pane", paneID, "cgroup", cgroup, "bytes", limit)
+	return pid
 }

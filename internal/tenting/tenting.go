@@ -6,6 +6,7 @@
 // It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
+// A socket check probes which unix sockets the started program can connect to and which directories it can bind in.
 // It marks an agent session's start, so a lym verb the session runs can tell it runs inside the tent.
 // It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
 // It reads the path of the events file the policy's proxy appends to.
@@ -855,7 +856,7 @@ func (c Confinement) Check(dir string, guarded, readGuarded []string) (Check, er
 	}
 	reads := readTargets(readGuarded)
 	args := append([]string{innerFlag, probeScript, innerShell, rand.Text(), strconv.Itoa(len(reads))}, guarded...)
-	report, stdout, err := c.runShellCheck(dir, append(args, reads...))
+	report, stdout, err := c.runCheck(dir, innerShell, append(args, reads...))
 	if err != nil {
 		return Check{}, err
 	}
@@ -871,19 +872,19 @@ func (c Confinement) Check(dir string, guarded, readGuarded []string) (Check, er
 // That error holds the start's standard error.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 func (c Confinement) CheckLine(dir, line string) (Check, error) {
-	report, _, err := c.runShellCheck(dir, []string{innerFlag, line})
+	report, _, err := c.runCheck(dir, innerShell, []string{innerFlag, line})
 	return report, err
 }
 
-// runShellCheck starts tenter under c once from dir, running a POSIX shell with shellArgs, within checkTimeout.
-// It answers the layers tenter reports it does not enforce, and the shell's standard output.
-// A start tenter refuses, or whose shell exits non-zero, is an error that matches ErrRefused and holds tenter's output.
+// runCheck starts tenter under c once from dir, running checker with checkerArgs, within checkTimeout.
+// It answers the layers tenter reports it does not enforce, and the checker's standard output.
+// A start tenter refuses, or whose checker exits non-zero, is an error that matches ErrRefused and holds tenter's output.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 // The start runs in the caller's environment less any inherited ConfigDirEnv, with c's ConfigDir set in its place.
-func (c Confinement) runShellCheck(dir string, shellArgs []string) (Check, string, error) {
+func (c Confinement) runCheck(dir, checker string, checkerArgs []string) (Check, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
-	program, args := c.Argv(innerShell, shellArgs, nil)
+	program, args := c.Argv(checker, checkerArgs, nil)
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
 	// An inherited config directory would steer tenter away from the one c names, or the one dir leads it to.
@@ -903,7 +904,7 @@ func (c Confinement) runShellCheck(dir string, shellArgs []string) (Check, strin
 		report, err := checkOf(0, stderr.String())
 		return report, stdout.String(), err
 	case errors.As(err, &exitErr) && exitErr.ExitCode() > 0:
-		report, err := checkOf(exitErr.ExitCode(), stderr.String())
+		report, err := checkOf(exitErr.ExitCode(), stderr.String()+stdout.String())
 		return report, "", err
 	}
 	return Check{}, "", fmt.Errorf("tenting: start %s for a check from %s: %w", program, dir, err)
@@ -954,7 +955,7 @@ func checkOf(status int, stderr string) (Check, error) {
 	output := strings.TrimSpace(stderr)
 	if status != 0 {
 		if status != refusedStatus {
-			output = fmt.Sprintf("the start's shell exited %d: %s", status, output)
+			output = fmt.Sprintf("the start's program exited %d: %s", status, output)
 		}
 		return Check{}, fmt.Errorf("%w: %s", ErrRefused, output)
 	}

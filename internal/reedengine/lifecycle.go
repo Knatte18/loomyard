@@ -686,7 +686,7 @@ func (e *Engine) upLocked() (UpResult, bool, error) {
 	// The Selvage pane id is cleared for the same reason, since a reused id would look like the live Selvage pane;
 	// ensureSelvagePaneLocked then rebuilds it fresh.
 	if booted {
-		clearAllPaneBindings(st)
+		e.clearAllPaneBindingsLocked(st)
 		st.StrippedEnv = stripped
 		clearSelvagePaneBinding(st)
 	}
@@ -794,7 +794,7 @@ func (e *Engine) Resume() (ResumeResult, error) {
 		// Selvage is not a strand binding, so the strand clear does not reach it.
 		// ensureSelvagePaneLocked then rebuilds it before any strand replay runs.
 		if booted {
-			clearAllPaneBindings(st)
+			e.clearAllPaneBindingsLocked(st)
 			st.StrippedEnv = stripped
 			clearSelvagePaneBinding(st)
 		}
@@ -948,10 +948,10 @@ func (e *Engine) Down() (DownResult, error) {
 			return fmt.Errorf("delete state: %w", err)
 		}
 
-		// With reed.json gone nothing can relaunch a strand, so no launch script has a strand left to belong to.
+		// With reed.json gone nothing can relaunch a strand, so no launch script or identity record has a strand left.
 		// Best-effort: Down stays idempotent.
-		if err := RemoveLaunchScriptDir(e.geom.AnchorPath); err != nil {
-			logger.Warn("reed: could not delete launch script directory", "err", err)
+		if err := errors.Join(RemoveLaunchScriptDir(e.geom.AnchorPath), RemoveStrandIdentityDir(e.geom.AnchorPath)); err != nil {
+			logger.Warn("reed: could not delete the launch script or strand identity directory", "err", err)
 		}
 
 		result.Session = e.SessionName()

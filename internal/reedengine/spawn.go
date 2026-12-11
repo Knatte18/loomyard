@@ -41,6 +41,8 @@ func sendKeysLiteralArg(text string) string {
 // The launch then sets the title lock and the pane options.
 // It then types the prelude, the launch script and the send-keys into the pane.
 // It sets only s.PaneID; Live is derived from pane binding downstream.
+// It also binds the strand's identity record, when this engine owns one, to the new pane and its shell's pid.
+// Every add, resume, replay and relaunch therefore binds it.
 //
 // Reconciling here, rather than trusting the caller's last reconcile, makes "reap before allocate" hold on every
 // strand-realizing path by construction.
@@ -100,7 +102,8 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 	s.PaneID = paneID
 	e.killReplacedOwnWindowPaneLocked(previousPaneID, paneID)
 	// The cap comes before anything is typed into the pane, so every process the launch starts runs under it.
-	e.capPaneMemoryLocked(paneID, s)
+	panePID := e.capPaneMemoryLocked(paneID, s)
+	e.bindStrandIdentityLocked(s.GUID, paneID, panePID)
 	// Both title commands only mirror the display: allow-set-title off stops the agent inside from overwriting the name.
 	// No lookup or delivery resolves through a title, so a failure of either costs display only and never fails the launch.
 	// A tmux that predates allow-set-title skips the option, and the version probe has already logged that fallback once.

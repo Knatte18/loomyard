@@ -71,6 +71,9 @@
 // the gate's prebuilt `lym` binaries, which other sessions' gate runs execute;
 // lym's per-user state directory, whose git hooks and launch scripts lym's unconfined programs and a pane's shell run;
 // and the git config and hooks of the worktree's repository and of the records store, which Bolt is a checkout of.
+// They also include the strand identity directory and the broker run directory under lym's per-user state directory.
+// The user's tmux socket directories and reed's socket directory are included too.
+// In a hub that records a shortname they include creel's hub socket directory.
 // So are the worktree configs of the worktree's checkout and of every checkout of the records store.
 // A missing worktree config is probed only where its repository's config turns `extensions.worktreeConfig` on.
 // A path the session could write or redirect fails the launch, and no session starts.
@@ -78,6 +81,13 @@
 // The error names each such path and the grants file to change.
 // A directory also counts when a directory or regular file at any depth beneath it could be written,
 // so a write grant on one plugin's install directory or on `hooks/pre-commit` fails the launch too.
+// A check start made outside every tent then runs a second start from inside tenter.
+// It connects to a canary socket it makes in each tmux socket directory and in reed's.
+// It connects too to each socket listed there and to reed's server socket,
+// and it binds a socket in each guarded socket and state directory.
+// A start that reaches any of them is refused, naming it and the grants file to narrow.
+// A revival and a code run resolved outside a tent are checked and refused the same way;
+// one resolved inside a tent makes no such check, since it reaches no more than the outer tent.
 // A start tenter lets go on without some layers is logged at Warn and noticed through the runner's notifier.
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
 // With the switch on and no lym binary to run tenter, as off Linux, the session starts without tenter after a warning.
@@ -88,8 +98,9 @@
 // Runner.TentingChanged answers the same comparison for the orch's watcher.
 // A restart into tenter gets a check start of tenter before anything is stopped.
 // It probes the engine's paths the session's latest launch recorded beside lym's own.
-// A refusal, or a guarded path the session could write or redirect, leaves the session running as it is.
-// Either is noticed through the runner's notifier.
+// A refusal leaves the session running as it is.
+// So does a guarded path the session could write or redirect, or a socket it could reach.
+// Any of these is noticed through the runner's notifier.
 // An account the worktree resolves to since that launch is first probed at the restart's launch.
 // A session opened with no run record is not compared.
 // A session whose record names no session, or whose engine resumes none, is never restarted.

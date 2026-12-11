@@ -206,7 +206,9 @@ func clearConflictingPaneBindings(st *ReedState) []string {
 }
 
 // reconcileLocked reconciles the persisted table against live panes.
-// It kills the panes the plan schedules and clears bindings for gone panes.
+// It kills the panes the plan schedules and clears bindings for gone panes, the identity records' bindings included.
+// A conflicting binding the state load repairs leaves the identity record's binding as it is.
+// The state file is the confined session's to write.
 // It also ends the own windows no strand holds.
 // A viewer on one of those windows is first moved to the relevant window.
 // That window is the newest live agent, else the lowest-index overview, and never the shell.
@@ -278,6 +280,7 @@ func (e *Engine) reconcileLocked(st *ReedState, live []LivePane, windows []windo
 			st.Strands[i].PaneID = ""
 		}
 	}
+	e.clearIdentityBindingsLocked(plan.clearedGUIDs)
 
 	return killed, nil
 }

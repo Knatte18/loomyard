@@ -58,6 +58,15 @@ type Removed struct {
 	ConfigWarning string
 }
 
+// guids answers the GUID of each removed strand, in removal order.
+func (r Removed) guids() []string {
+	guids := make([]string, 0, len(r.Strands))
+	for _, s := range r.Strands {
+		guids = append(guids, s.GUID)
+	}
+	return guids
+}
+
 // validateDisplay rejects an invalid Display at the op boundary, before any pane is launched or state persisted.
 // The anchor must be hidden, own-window or overview, and render must accept the whole display.
 // The retired below-parent and top anchors are refused with the way forward.
@@ -255,8 +264,10 @@ func (e *Engine) strandNameLocked(st *ReedState, spec AddSpec) (string, error) {
 // It also keeps the name when its engine reads live, a launch grace included.
 // Otherwise it is removed as the ordinary removal does, its pane killed only when this session lists it,
 // and the removal reaches the state file with the add's own save.
+// It answers the GUIDs it removed, none when the name is kept.
+// Their identity records stay until the caller deletes them once that save has succeeded.
 // A failed pane listing is returned, since the add lists panes again to launch and would fail the same way.
-func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName string) error {
+func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName string) ([]string, error) {
 	name := explicitName
 	if spec.NameOverride == "" {
 		role := spec.Role
@@ -265,32 +276,32 @@ func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName
 		}
 		var err error
 		if name, err = agentname.Format(e.geom.NameShortname, e.geom.NameSlug, role); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	idx := strandNamed(st.Strands, name)
 	if idx == -1 {
-		return nil
+		return nil, nil
 	}
 	holder := st.Strands[idx]
 	if holder.Display.Anchor == render.AnchorHidden || e.pairPaused() || len(directChildren(st.Strands, holder.GUID)) > 0 {
-		return nil
+		return nil, nil
 	}
 	live, windows, err := e.listStrandAndWindowPanes(st)
 	if err != nil {
-		return fmt.Errorf("list panes: %w", err)
+		return nil, fmt.Errorf("list panes: %w", err)
 	}
 	if e.engineAliveIDSet(presentPanes(st.Strands, live, windows))[holder.PaneID] {
-		return nil
+		return nil, nil
 	}
-	_, paneIDs, err := e.removeStrandLocked(st, holder.GUID, false)
+	removed, paneIDs, err := e.removeStrandLocked(st, holder.GUID, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	reapPIDs, _, _ := e.killStrandPanes(st, paneIDs, false)
 	reapPaneChildren(reapPIDs, e.reapTimeout)
 	logger.Info("reed: reclaimed a dead strand's name", "socket", e.Socket(), "session", e.SessionName(), "name", name, "guid", holder.GUID)
-	return nil
+	return removed.guids(), nil
 }
 
 // ifAbsentDecision is the closed set of outcomes the --if-absent path takes for a name against the persisted strands.
@@ -379,7 +390,8 @@ func needsLaunchOnSurface(wasHidden bool, display render.Display) bool {
 }
 
 // addStrandLocked builds and registers a new Strand from spec.
-// It validates the parent chain and realizes each non-hidden strand into a live pane.
+// It validates the parent chain and writes the strand's identity record.
+// It realizes each non-hidden strand into a live pane.
 func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 	if err := validateDisplay(spec.Display); err != nil {
 		return Strand{}, err
@@ -420,11 +432,14 @@ func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 		Warning:    spec.Warning,
 	})
 	strand := &st.Strands[len(st.Strands)-1]
+	// The identity record exists before the launch, which binds it to the pane.
+	e.writeStrandIdentityLocked(*strand)
 
 	if needsLaunchOnAdd(spec.Display) {
 		if err := e.launchStrandLocked(st, strand, strand.Cmd); err != nil {
-			// The record is never persisted, so a script the launch already wrote has no owner.
+			// The record is never persisted, so a script or identity record the add already wrote has no owner.
 			e.removeLaunchScripts([]string{guid})
+			e.deleteStrandIdentitiesLocked([]string{guid})
 			return Strand{}, fmt.Errorf("launch strand: %w", err)
 		}
 	}
@@ -469,6 +484,8 @@ func (e *Engine) updateStrandLocked(st *ReedState, guid string, display render.D
 // Without recursive it rejects a strand that has children.
 // It returns the pane IDs of every removed strand that held a live binding.
 // It also deletes the launch script of every removed strand, so surviving strands keep theirs.
+// It leaves their identity records, which the caller deletes once a save has persisted the removal.
+// A record deleted before that save leaves a saved strand with no record, which nothing later recreates.
 func (e *Engine) removeStrandLocked(st *ReedState, guid string, recursive bool) (Removed, []string, error) {
 	if _, ok := strandByGUID(st.Strands, guid); !ok {
 		return Removed{}, nil, fmt.Errorf("%w %q", ErrUnknownStrand, guid)
@@ -646,7 +663,8 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 			// ifAbsentAdd: no matching strand at all — fall through to the ordinary add path below.
 		}
 
-		if err := e.reclaimDeadNameLocked(st, spec, explicitName); err != nil {
+		reclaimed, err := e.reclaimDeadNameLocked(st, spec, explicitName)
+		if err != nil {
 			return err
 		}
 
@@ -661,8 +679,11 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 		// The launched pane thereby never becomes an untracked orphan that the next select-layout would silently reap.
 		if err := SaveState(e.stateDir(), st); err != nil {
 			e.removeLaunchScripts([]string{strand.GUID})
+			e.deleteStrandIdentitiesLocked([]string{strand.GUID})
 			return fmt.Errorf("persist strand: %w", err)
 		}
+		// The save persisted the reclaimed holders' removal, so their records have no strand left to serve.
+		e.deleteStrandIdentitiesLocked(reclaimed)
 
 		if _, err := e.reconcileApplyPersistLocked(st); err != nil {
 			return err
@@ -808,6 +829,7 @@ func sessionReapRoots(live []LivePane) []int {
 // A viewer on any other window is never moved.
 // A strand leaving a shared window that stays open ends no window and switches nothing.
 // leftWindows names the own windows that lose a pane but keep at least one, for the caller to lay out again.
+// The identity record of each strand in st bound to a killed pane loses its binding.
 func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bool) (reapPIDs []int, leftWindows []string, endedCurrent bool) {
 	var killPaneIDs []string
 	if len(paneIDs) > 0 {
@@ -835,6 +857,7 @@ func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bo
 	for _, id := range killPaneIDs {
 		_ = e.tmux.run("kill-pane", "-t", id)
 	}
+	e.clearIdentityBindingsLocked(strandGUIDsBoundTo(st.Strands, killPaneIDs))
 	return reapPIDs, leftWindows, endedCurrent
 }
 
@@ -910,12 +933,15 @@ func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 				if err := SaveState(e.stateDir(), st); err != nil {
 					return fmt.Errorf("save state after emptying session: %w", err)
 				}
+				e.deleteStrandIdentitiesLocked(removed.guids())
 				result = removed
 				return nil
 			}
 			return applyErr
 		}
 
+		// reconcileApplyPersistLocked ended in a successful save, so the removal is persisted.
+		e.deleteStrandIdentitiesLocked(removed.guids())
 		result = removed
 		return nil
 	})
