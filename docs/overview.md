@@ -413,7 +413,7 @@ github.com/Knatte18/loomyard/
 ├── internal/gitrepo/             typed Repo over one local git checkout: go-git for local reads, gitexec for remote-auth/mutation
 ├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, and the token's own login — no other per-operation wrappers
 ├── internal/lock/                shared file locking
-├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a leaf over the standard library and `internal/lock`
+├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a per-key session directory, which no sweep takes, for a process that outlives its starter, a leaf over the standard library and `internal/lock`
 ├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records
 ├── internal/cardverify/          the runner of a plan card's `**Verify:**` lines, shared by webster's record-batch re-run and `lym gate card-verify`: a gate call runs unslotted, any other line takes one slot under a timeout
 ├── internal/parentlock/          the per-branch parent lock: one record valid while its owner process lives, a ticket queue and compare-and-release
@@ -760,7 +760,11 @@ User-facing modules each get one `lym <module>` namespace:
   The worktree its pane runs in is tenter's start root.
   In a hub every session reads the one policy in `_tenter/` in the Bolt checkout,
   which the operator edits, commits and approves with `lym tenter approve` from outside tenter, and no lym program writes;
-  this machine's worktree and Bolt checkout paths, and the git common directories of both, fill the placeholders that policy declares.
+  this machine's paths fill the placeholders that policy declares:
+  the worktree, its records worktree and the Bolt checkout, their git directories, the lym binary's directory,
+  and lym's temp root with creel's socket root and the worktree's session directory under it, which the session takes as `TMPDIR`.
+  lym creates each of those temp directories, and the Bolt directories a policy names read-only, before the start.
+  The launch is refused when the session could write lym's per-user state directory, which holds lym's git hooks and launch scripts.
   A check start of tenter comes before each launch:
   a start tenter refuses, such as one on a policy a pull changed and no one approved yet, fails the launch with `lym tenter approve` as its way forward,
   and one tenter lets go on without some layers warns, tells the run's parent where the launching program sends it notices,

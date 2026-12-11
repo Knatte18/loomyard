@@ -19,6 +19,11 @@
 // Root.NewRun makes a run directory under it and holds the lock for the process's life.
 // A process whose system temp directory is a run directory under an area root of its uid takes that root as its own.
 //
+// A session directory is `s` plus the first four bytes of the SHA-256 of a caller's key, hex-encoded, created 0700.
+// SessionDir makes it, for a process that outlives its starter and so holds no run directory's lock.
+// No sweep takes it, and it stays until the root is cleared.
+// A process whose system temp directory is a session directory takes the root above it as its own.
+//
 // Dir, MkdirTemp, CreateTemp and Remove are the process API.
 //
 // Root.Sweep removes the run directories of dead owners.

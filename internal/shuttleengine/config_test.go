@@ -109,9 +109,13 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 		seedLymConfig(t, board, "shuttle", strings.Replace(shuttleengine.ConfigTemplate(), "run_timeout_min: 30", "run_timeout_min: 45", 1))
 		seedLymConfig(t, anchor, "shuttle", "startup_timeout_s: 120\n")
 
-		cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "shuttle")
+		records := t.TempDir()
+		cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: anchor, Board: board, Records: records}, "shuttle")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.RecordsDir != records {
+			t.Errorf("RecordsDir = %q, want %q (the records checkout of the dirs)", cfg.RecordsDir, records)
 		}
 		if cfg.RunTimeoutMin != 45 {
 			t.Errorf("RunTimeoutMin = %d, want 45 (repo default)", cfg.RunTimeoutMin)

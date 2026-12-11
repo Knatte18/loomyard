@@ -203,6 +203,7 @@ func TestResolveRootPath(t *testing.T) {
 		{"inherited run directory under a root", filepath.Join(root, runPrefix+"123456"), root},
 		{"run-prefixed directory whose parent is not a root", filepath.Join(base, "elsewhere", runPrefix+"123456"), filepath.Join(base, "elsewhere", runPrefix+"123456", name)},
 		{"directory under a root without the run prefix", filepath.Join(root, "x123456"), filepath.Join(root, "x123456", name)},
+		{"inherited session directory under a root", filepath.Join(root, sessionPrefix+"0a1b2c3d"), root},
 		{"run directory under an area root of this uid", filepath.Join(areaRoot, runPrefix+"abcd"), areaRoot},
 		{"run directory under an area root of another uid", filepath.Join(otherAreaRoot, runPrefix+"abcd"), filepath.Join(otherAreaRoot, runPrefix+"abcd", name)},
 	}

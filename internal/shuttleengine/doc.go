@@ -50,9 +50,16 @@
 // The session's launch and resume lines run as `lym tenter run -- sh -c '<line>'` from the pane's working directory.
 // In a hub every session reads the one policy in `_tenter/` in the hub's Bolt checkout, named by `TENTER_CONFIG_DIR`,
 // so a `_tenter/` in a worktree is never read.
-// The worktree root, the Bolt checkout and the git common directory of each differ between machines.
+// The paths a policy names by placeholder differ between machines.
 // So each is passed by `--set` as the value of its placeholder, for the placeholders the policy declares alone:
-// `worktree`, `bolt`, `git_common_dir` and `bolt_git_common_dir`.
+// `worktree`, `records` (the records worktree paired with it) and `bolt`;
+// `git_dir` and `records_git_dir`, the git directories of the worktree and the records worktree;
+// `git_common_dir` and `bolt_git_common_dir`; `lym_bin_dir` and `tenter_bin_dir`, both the lym binary's directory;
+// `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
+// and `tmpdir`, the worktree's session directory under it, which the session takes as `TMPDIR`.
+// Each directory under the temp root is created when absent.
+// So are Bolt's `.lym/config/`, the gate's prebuilt binaries and the farm listener's directory.
+// A policy names those read-only, and tenter refuses a start without them.
 // A check start of tenter from the same directory comes before each launch.
 // A start tenter refuses fails the launch with `lym tenter approve` as the operator's way forward, and no session starts.
 // A policy not approved, or approved on a layer missing now, is refused.
@@ -61,7 +68,7 @@
 // They are the files of the engine's account, such as a Claude account's plugin tree, settings and credentials;
 // Bolt's `_lym/config/` and `.lym/config/`; lym's install directory, which the daemons execute again;
 // the gate's prebuilt `lym` binaries, which other sessions' gate runs execute;
-// the directory of the launch scripts under the per-user state directory, which a pane's shell sources;
+// lym's per-user state directory, whose git hooks and launch scripts lym's unconfined programs and a pane's shell run;
 // and the git config and hooks of the worktree's repository and of the records store, which Bolt is a checkout of.
 // So are the worktree configs of the worktree's checkout and of every checkout of the records store.
 // A missing worktree config is probed only where its repository's config turns `extensions.worktreeConfig` on.

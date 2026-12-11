@@ -115,6 +115,11 @@ type Config struct {
 	// No shuttle.yaml key sets it.
 	BoltDir string `yaml:"-"`
 
+	// RecordsDir is the records checkout paired with the worktree the config was loaded for, empty outside a hub.
+	// A session under tenter takes it as the value of its policy's records placeholders.
+	// No shuttle.yaml key sets it.
+	RecordsDir string `yaml:"-"`
+
 	// source is where the config was loaded from, the zero value for a config built in code.
 	// A long-lived runner reads the tenting switch from it again at each launch.
 	source configSource
@@ -233,6 +238,7 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	}
 	cfg.Agents = agents
 	cfg.BoltDir = dirs.Board
+	cfg.RecordsDir = dirs.Records
 	cfg.source = configSource{dirs: dirs, module: module}
 
 	return cfg, nil

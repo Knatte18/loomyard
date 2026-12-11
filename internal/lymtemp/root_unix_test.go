@@ -1,4 +1,4 @@
-// root_unix_test.go — tests for MkdirPrivate, whose 0700 mode and owner check Windows does not carry.
+// root_unix_test.go — tests for MkdirPrivate and SessionDir, whose 0700 mode and owner check Windows does not carry.
 
 //go:build !windows
 
@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -70,4 +71,31 @@ func TestMkdirPrivate(t *testing.T) {
 			t.Errorf("MkdirPrivate(%q) = %v; want an error naming the path", path, err)
 		}
 	})
+}
+
+func TestSessionDir(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	root := t.TempDir()
+	// The first four bytes of the SHA-256 of "/hubs/one/task", hex-encoded.
+	want := filepath.Join(root, "se1273428")
+
+	for range 2 {
+		got, err := SessionDir(root, "/hubs/one/task")
+		if err != nil || got != want {
+			t.Fatalf("SessionDir(%q) = %q, %v; want %q", "/hubs/one/task", got, err, want)
+		}
+	}
+	info, err := os.Lstat(want)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Errorf("Lstat(%q) = (%v, %v); want a directory of mode 0700", want, info, err)
+	}
+	if other, err := SessionDir(root, "/hubs/one/other"); err != nil || other == want || filepath.Dir(other) != root {
+		t.Errorf("SessionDir(%q) = %q, %v; want another directory under %s", "/hubs/one/other", other, err, root)
+	}
+	// A clock past the creation grace makes every lockless run directory a candidate.
+	later := func() time.Time { return time.Now().Add(time.Hour) }
+	if report := (&Root{path: root, now: later}).Sweep(false); len(report.Candidates) != 0 {
+		t.Errorf("Sweep() candidates = %q; want none, since a session directory is never swept", report.Candidates)
+	}
 }

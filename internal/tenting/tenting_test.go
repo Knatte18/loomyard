@@ -130,6 +130,13 @@ func TestConfinement_Line(t *testing.T) {
 		},
 		{"MarksASessionInsideTenter", tenting.Confinement{Tenter: "/opt/bin/lym", Session: true}, "claude", nil, `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'claude'`},
 		{
+			"SetsTheTempDirInsideTenter",
+			tenting.Confinement{Tenter: "/opt/bin/lym", Session: true, TempDir: "/t/s1"},
+			"claude",
+			nil,
+			`'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'TMPDIR=/t/s1' 'sh' -c 'claude'`,
+		},
+		{
 			"MarksASessionBeforeItsEntries",
 			tenting.Confinement{Tenter: "/opt/bin/lym", Session: true},
 			"claude",
@@ -168,6 +175,12 @@ func TestUnwrap(t *testing.T) {
 		{
 			"SkipsTheConfigDirAndThePlaceholdersWithoutTheVerb",
 			`TENTER_CONFIG_DIR='/srv/policy' '/opt/bin/tenter' run --set 'bolt=/h' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
+			"claude",
+			true,
+		},
+		{
+			"ReadsPastTheVariablesSetInside",
+			`'/opt/bin/lym' tenter run --set 'tmpdir=/t/s1' -- 'env' 'LYM_TENTED=1' 'TMPDIR=/t/s1' 'sh' -c 'claude'`,
 			"claude",
 			true,
 		},
@@ -235,6 +248,13 @@ func TestConfinement_Argv(t *testing.T) {
 			"/opt/bin/lym",
 			[]string{"tenter", "run", "--", "env", "-u", "X", "LYM_TENTED=1", "/usr/bin/claude", "--continue"},
 		},
+		{
+			"SetsTheTempDir",
+			tenting.Confinement{Tenter: "/opt/bin/lym", TempDir: "/t/s1"},
+			nil,
+			"/opt/bin/lym",
+			[]string{"tenter", "run", "--", "env", "TMPDIR=/t/s1", "/usr/bin/claude", "--continue"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -254,6 +274,8 @@ func TestForAgent(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(worktree, ".git"), 0o755); err != nil {
 		t.Fatalf("create the worktree's git directory: %v", err)
 	}
+	records := t.TempDir()
+	recordsGitDir := filepath.Join(linkToCommonDir(t, records), "worktrees", "linked")
 	// boltWith returns a Bolt checkout whose config directory holds grants, or none when grants is empty.
 	boltWith := func(t *testing.T, grants string) string {
 		t.Helper()
@@ -276,8 +298,11 @@ func TestForAgent(t *testing.T) {
 		outsideHub bool
 		// boltLinked makes the Bolt checkout a worktree of a repository whose git common directory lies elsewhere.
 		boltLinked bool
+		// noRecords starts an agent whose worktree has no records worktree.
+		noRecords bool
 		// wantValues maps each placeholder to its value.
-		// "bolt", "worktree" and "bolt/common" stand for the start's paths.
+		// "bolt", "worktree", "records", "temp" and the paths under each stand for the start's paths;
+		// "temp/session" stands for the session directory, and any other value is the path itself.
 		wantValues map[string]string
 		wantErr    bool
 	}{
@@ -294,6 +319,22 @@ func TestForAgent(t *testing.T) {
 			name: "SetsTheBoltsGitCommonDir", grants: "placeholders:\n  bolt_git_common_dir: {kind: dir}\n", boltLinked: true,
 			wantValues: map[string]string{"bolt_git_common_dir": "bolt/common"},
 		},
+		{
+			name:       "SetsTheGitDirsOfTheWorktreeAndItsRecords",
+			grants:     "placeholders:\n  git_dir: {kind: dir}\n  records: {kind: dir}\n  records_git_dir: {kind: dir}\n",
+			wantValues: map[string]string{"git_dir": "worktree/.git", "records": "records", "records_git_dir": "records/gitdir"},
+		},
+		{
+			name:       "SetsTheDirOfTheBinaryThatRunsTenter",
+			grants:     "placeholders:\n  lym_bin_dir: {kind: dir}\n  tenter_bin_dir: {kind: dir}\n",
+			wantValues: map[string]string{"lym_bin_dir": "/opt/bin", "tenter_bin_dir": "/opt/bin"},
+		},
+		{
+			name:       "CreatesTheDirsUnderTheTempRoot",
+			grants:     "placeholders:\n  lym_temp: {kind: dir}\n  creel_dir: {kind: dir}\n  tmpdir: {kind: dir}\n",
+			wantValues: map[string]string{"lym_temp": "temp", "creel_dir": "temp/creel", "tmpdir": "temp/session"},
+		},
+		{name: "ADeclaredRecordsWorktreeThatIsMissingFails", grants: "placeholders:\n  records: {kind: dir}\n", noRecords: true, wantErr: true},
 		{name: "AnUnparsableGrantsFileFails", grants: "placeholders: [\n", wantErr: true},
 	}
 	for _, tt := range tests {
@@ -307,7 +348,12 @@ func TestForAgent(t *testing.T) {
 			if tt.outsideHub {
 				bolt = ""
 			}
-			got, err := tenting.ForAgent("/opt/bin/lym", bolt, worktree)
+			recordsRoot := records
+			if tt.noRecords {
+				recordsRoot = ""
+			}
+			tempRoot := t.TempDir()
+			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, tempRoot)
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("ForAgent() = %+v; want an error", got)
@@ -321,15 +367,36 @@ func TestForAgent(t *testing.T) {
 			if bolt != "" {
 				wantConfigDir = filepath.Join(bolt, lymdirs.TenterConfigDirName)
 			}
+			// The session directory's name is lymtemp's to pin; here it is a directory of its own under the temp root.
+			wantTempDir := ""
+			if session := got.Values["tmpdir"]; session != "" {
+				if info, err := os.Stat(session); err != nil || !info.IsDir() || filepath.Dir(session) != tempRoot {
+					t.Errorf("tmpdir = %q, stat error %v; want a directory created under %s", session, err, tempRoot)
+				}
+				wantTempDir = session
+			}
+			stands := map[string]string{
+				"bolt": bolt, "bolt/common": boltCommon, "worktree": worktree, "worktree/.git": filepath.Join(worktree, ".git"),
+				"records": records, "records/gitdir": recordsGitDir,
+				"temp": tempRoot, "temp/creel": filepath.Join(tempRoot, "creel"), "temp/session": wantTempDir,
+			}
 			var wantValues map[string]string
 			for name, stand := range tt.wantValues {
 				if wantValues == nil {
 					wantValues = map[string]string{}
 				}
-				wantValues[name] = map[string]string{"bolt": bolt, "worktree": worktree, "worktree/.git": filepath.Join(worktree, ".git"), "bolt/common": boltCommon}[stand]
+				wantValues[name] = stand
+				if path, found := stands[stand]; found {
+					wantValues[name] = path
+				}
 			}
-			if got.Tenter != "/opt/bin/lym" || got.ConfigDir != wantConfigDir || !maps.Equal(got.Values, wantValues) {
-				t.Errorf("ForAgent() = %+v; want tenter /opt/bin/lym, config dir %q and values %v", got, wantConfigDir, wantValues)
+			if got.Tenter != "/opt/bin/lym" || got.ConfigDir != wantConfigDir || !maps.Equal(got.Values, wantValues) || got.TempDir != wantTempDir {
+				t.Errorf("ForAgent() = %+v; want tenter /opt/bin/lym, config dir %q, values %v and temp dir %q", got, wantConfigDir, wantValues, wantTempDir)
+			}
+			if creel := wantValues["creel_dir"]; creel != "" {
+				if info, err := os.Stat(creel); err != nil || !info.IsDir() {
+					t.Errorf("creel_dir %s: stat error %v; want a directory created", creel, err)
+				}
 			}
 		})
 	}

@@ -73,13 +73,15 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
 	boltGitDir := filepath.Join(store, "worktrees", "bolt")
 	taskGitDir := filepath.Join(store, "worktrees", "task")
-	for _, dir := range []string{configDir, boltGitDir, taskGitDir} {
+	records := t.TempDir()
+	recordsGitDir := filepath.Join(records, ".git")
+	for _, dir := range []string{configDir, boltGitDir, taskGitDir, recordsGitDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("create %s: %v", dir, err)
 		}
 	}
 	for path, content := range map[string]string{
-		filepath.Join(configDir, "grants.yaml"):      "placeholders:\n  worktree: {kind: dir}\n  bolt: {kind: dir}\ngrants: {}\n",
+		filepath.Join(configDir, "grants.yaml"):      "placeholders:\n  worktree: {kind: dir}\n  bolt: {kind: dir}\n  records: {kind: dir}\n  records_git_dir: {kind: dir}\ngrants: {}\n",
 		filepath.Join(bolt, ".git"):                  "gitdir: " + boltGitDir + "\n",
 		filepath.Join(boltGitDir, "commondir"):       "../..\n",
 		filepath.Join(store, "config.worktree"):      "",
@@ -91,9 +93,10 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	}
 	inHub := tentingCfg
 	inHub.BoltDir = bolt
+	inHub.RecordsDir = records
 	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
 	hubLine := func(worktree, line string) string {
-		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'"
+		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'"
 	}
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 
@@ -126,7 +129,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 				want := []string{
 					pluginTree,
 					"/opt/lym/bin",
-					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym", lymdirs.ReedLaunchDirName),
+					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym"),
 					filepath.Join(bolt, "_lym", "config"),
 					filepath.Join(bolt, ".lym", "config"),
 					filepath.Join(bolt, ".lym", "gate", "prebuilt"),
@@ -223,6 +226,14 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 					t.Errorf("guarded paths = %q; want %q", guarded, want)
 				}
 			}
+			if tt.cfg.BoltDir != "" {
+				// A policy names these read-only, and tenter refuses a start on a missing one.
+				for _, dir := range []string{filepath.Join(bolt, ".lym", "config"), filepath.Join(bolt, ".lym", "gate", "prebuilt"), filepath.Join(bolt, ".lym", "farm")} {
+					if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+						t.Errorf("%s: stat error %v; want a directory the start created", dir, err)
+					}
+				}
+			}
 		})
 	}
 
@@ -249,7 +260,8 @@ func TestCodeRunConfinement(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const tenter = "/opt/bin/lym"
-	bolt := t.TempDir()
+	bolt := boltDeclaringRecords(t)
+	records := t.TempDir()
 	worktree := t.TempDir()
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
@@ -279,7 +291,7 @@ func TestCodeRunConfinement(t *testing.T) {
 				},
 			}
 
-			got, err := codeRunConfinement(tt.on, bolt, worktree, seams)
+			got, err := codeRunConfinement(Config{Tenting: tt.on, BoltDir: bolt, RecordsDir: records}, worktree, seams)
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got.Tenter != "" {
@@ -299,6 +311,9 @@ func TestCodeRunConfinement(t *testing.T) {
 			if got.Tenter != tt.tenter || got.ConfigDir != tt.wantConfigDir || checkedFrom != worktree {
 				t.Errorf("codeRunConfinement() = %+v, checked from %q; want tenter %s, config dir %s, checked from %s", got, checkedFrom, tt.tenter, tt.wantConfigDir, worktree)
 			}
+			if got.Values["records"] != records {
+				t.Errorf("codeRunConfinement() records = %q; want %q", got.Values["records"], records)
+			}
 		})
 	}
 }
@@ -312,10 +327,14 @@ func TestRevivalLine(t *testing.T) {
 	const tenter = "/opt/bin/lym"
 	const wrapped = `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1'`
 	paneDir := t.TempDir()
+	bolt := boltDeclaringRecords(t)
+	records := t.TempDir()
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
-		name     string
-		on       bool
+		name string
+		on   bool
+		// inHub revives under the policy of a Bolt checkout, beside a records worktree.
+		inHub    bool
 		tenter   string
 		checkErr error
 		line     string
@@ -350,6 +369,14 @@ func TestRevivalLine(t *testing.T) {
 			line:   wrapped + "; touch ~/escaped; exit",
 			want:   `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1; touch ~/escaped'; exit`,
 		},
+		{
+			name:   "InAHubFillsTheRecordsWorktree",
+			on:     true,
+			inHub:  true,
+			tenter: tenter,
+			line:   "claude --resume s1",
+			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'sh' -c 'claude --resume s1'",
+		},
 		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
 		{name: "SwitchOnWithNoTenterRunsTheLineWithoutItsWrap", on: true, line: wrapped, want: "claude --resume s1"},
 		{name: "ARefusedStartReplaysNothing", on: true, tenter: tenter, checkErr: refusal, line: wrapped, wantErr: "tenter approve"},
@@ -366,7 +393,11 @@ func TestRevivalLine(t *testing.T) {
 				},
 			}
 
-			got, err := revivalLine(shell.Posix(), tt.on, "", paneDir, paneDir, tt.line, tt.filter, seams)
+			cfg := Config{Tenting: tt.on}
+			if tt.inHub {
+				cfg.BoltDir, cfg.RecordsDir = bolt, records
+			}
+			got, err := revivalLine(shell.Posix(), cfg, paneDir, paneDir, tt.line, tt.filter, seams)
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got != "" {
@@ -385,6 +416,20 @@ func TestRevivalLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// boltDeclaringRecords returns a Bolt checkout whose policy declares the records placeholder alone.
+func boltDeclaringRecords(t *testing.T) string {
+	t.Helper()
+	bolt := t.TempDir()
+	configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
+	if err := os.Mkdir(configDir, 0o755); err != nil {
+		t.Fatalf("create the config directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  records: {kind: dir}\n"), 0o644); err != nil {
+		t.Fatalf("write the grants file: %v", err)
+	}
+	return bolt
 }
 
 // fixed returns a pane line that does not depend on the session's worktree.

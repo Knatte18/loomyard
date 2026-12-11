@@ -2,6 +2,7 @@
 // It finds that binary and renders the shell line or the argument list that runs a program under `lym tenter run`.
 // It reads such a shell line back to the line it runs, so a stored line can be wrapped again.
 // It resolves the config directory and placeholder values an agent of a hub starts with.
+// It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write.
 // It marks an agent session's start, so a lym verb the session runs can tell it runs inside the tent.
@@ -72,7 +73,26 @@ const (
 	// PlaceholderBoltGitCommonDir is the git common directory of the hub's Bolt checkout.
 	// It holds that checkout's hooks and git config.
 	PlaceholderBoltGitCommonDir = "bolt_git_common_dir"
+	// PlaceholderGitDir is the git directory of the agent's worktree, its own admin directory when the worktree is linked.
+	PlaceholderGitDir = "git_dir"
+	// PlaceholderRecords is the records worktree paired with the agent's worktree.
+	PlaceholderRecords = "records"
+	// PlaceholderRecordsGitDir is the git directory of the records worktree.
+	PlaceholderRecordsGitDir = "records_git_dir"
+	// PlaceholderLymBinDir is the directory of the lym binary the agent's start runs.
+	PlaceholderLymBinDir = "lym_bin_dir"
+	// PlaceholderTenterBinDir is the directory of the binary that runs tenter, which is the lym binary.
+	PlaceholderTenterBinDir = "tenter_bin_dir"
+	// PlaceholderLymTemp is lym's per-user temp root, which holds every lym process's run directory.
+	PlaceholderLymTemp = "lym_temp"
+	// PlaceholderCreelDir is creel's socket root under the temp root, which holds one directory per hub.
+	PlaceholderCreelDir = "creel_dir"
+	// PlaceholderTmpdir is the agent's session directory under the temp root, which it takes as TMPDIR.
+	PlaceholderTmpdir = "tmpdir"
 )
+
+// tempDirEnv is the environment variable that names a program's temp directory.
+const tempDirEnv = "TMPDIR"
 
 // hostOS is the one operating system tenter runs on.
 const hostOS = "linux"
@@ -225,6 +245,9 @@ type Confinement struct {
 	Values map[string]string
 	// Session marks a start that runs an agent's session: the program inside the confinement carries InsideEnv.
 	Session bool
+	// TempDir is the directory the program inside the confinement takes as TMPDIR;
+	// empty leaves TMPDIR as tenter's policy passes it on.
+	TempDir string
 }
 
 // Inside reports whether this process runs inside a tent an agent session was started in.
@@ -320,12 +343,34 @@ func PolicyFingerprint(configDir string) (string, error) {
 // ForAgent returns the Confinement an agent of a hub starts in, under the tenter at tenterPath.
 // Every agent of the hub reads the one config directory in the hub's Bolt checkout at boltDir.
 // No worktree, task or role has a policy of its own, and a config directory in a worktree is never read.
-// The worktree root, the Bolt checkout and the git common directory of each differ between machines,
-// so each is passed as the value of its placeholder, and only for a placeholder the config directory declares:
-// a value fills what the policy names and grants nothing of its own.
+// The agent works in the worktree at worktreeRoot, beside the records worktree at recordsRoot, empty when it has none.
+// Each path a placeholder names differs between machines, so it is passed as the value of its placeholder.
+// It is passed only for a placeholder the config directory declares: it fills what the policy names and grants nothing.
+// The values are the worktree, the records worktree and the Bolt checkout, and the git directory of each.
+// They also hold the git common directories of the worktree and of Bolt, and the directory of the binary at tenterPath.
+// The rest are lym's per-user temp root, creel's socket root under it, and the agent's session directory there.
+// The session directory is one per worktree root, shared by every start from that worktree,
+// and the program inside the confinement takes it as TMPDIR.
+// Each directory under the temp root is created when absent, so no grant names a missing path.
 // An empty boltDir, for a start outside a hub, leaves tenter to find its own config directory.
-// It fails when the grants file cannot be read or parsed, or when a declared git common directory cannot be found.
-func ForAgent(tenterPath, boltDir, worktreeRoot string) (Confinement, error) {
+// It fails when the grants file cannot be read or parsed, or when a declared git directory cannot be found.
+// It fails when a records placeholder is declared and recordsRoot is empty.
+// It also fails when a declared directory under the temp root cannot be created or is not the user's private one.
+func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string) (Confinement, error) {
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, processTempRoot)
+}
+
+// processTempRoot answers the path of lym's per-user temp root, creating it when absent.
+func processTempRoot() (string, error) {
+	root, err := lymtemp.ProcessRoot()
+	if err != nil {
+		return "", err
+	}
+	return root.Path(), nil
+}
+
+// forAgent answers ForAgent's Confinement, reading lym's per-user temp root through tempRoot.
+func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, tempRoot func() (string, error)) (Confinement, error) {
 	confinement := Confinement{Tenter: tenterPath}
 	if boltDir == "" {
 		return confinement, nil
@@ -335,26 +380,70 @@ func ForAgent(tenterPath, boltDir, worktreeRoot string) (Confinement, error) {
 	if err != nil {
 		return Confinement{}, err
 	}
+	// An empty root is no path to grant, and its git data would be read from this process's working directory.
+	for _, name := range []string{PlaceholderRecords, PlaceholderRecordsGitDir} {
+		if recordsRoot == "" && declared[name] {
+			return Confinement{}, fmt.Errorf("tenting: the policy declares the placeholder %s, and %s has no records worktree; way forward: start from a code worktree of the hub, restoring its records worktree if that is gone", name, worktreeRoot)
+		}
+	}
 	values := map[string]string{}
-	if declared[PlaceholderWorktree] {
-		values[PlaceholderWorktree] = worktreeRoot
-	}
-	if declared[PlaceholderBolt] {
-		values[PlaceholderBolt] = boltDir
-	}
-	if declared[PlaceholderGitCommonDir] {
-		geometry, err := dotgit.Read(worktreeRoot)
-		if err != nil {
-			return Confinement{}, fmt.Errorf("tenting: find the git common directory of %s for the placeholder %s: %w; way forward: repair the .git entry of %s", worktreeRoot, PlaceholderGitCommonDir, err, worktreeRoot)
+	for name, path := range map[string]string{
+		PlaceholderWorktree:     worktreeRoot,
+		PlaceholderBolt:         boltDir,
+		PlaceholderRecords:      recordsRoot,
+		PlaceholderLymBinDir:    filepath.Dir(tenterPath),
+		PlaceholderTenterBinDir: filepath.Dir(tenterPath),
+	} {
+		if declared[name] {
+			values[name] = path
 		}
-		values[PlaceholderGitCommonDir] = geometry.CommonDir
 	}
-	if declared[PlaceholderBoltGitCommonDir] {
-		geometry, err := dotgit.Read(boltDir)
-		if err != nil {
-			return Confinement{}, fmt.Errorf("tenting: find the git common directory of %s for the placeholder %s: %w; way forward: repair the .git entry of %s", boltDir, PlaceholderBoltGitCommonDir, err, boltDir)
+	gitDirs := []struct {
+		placeholder, checkout string
+		// common takes the checkout's git common directory, where false takes its own git directory.
+		common bool
+	}{
+		{PlaceholderGitCommonDir, worktreeRoot, true},
+		{PlaceholderGitDir, worktreeRoot, false},
+		{PlaceholderBoltGitCommonDir, boltDir, true},
+		{PlaceholderRecordsGitDir, recordsRoot, false},
+	}
+	for _, gitDir := range gitDirs {
+		if !declared[gitDir.placeholder] {
+			continue
 		}
-		values[PlaceholderBoltGitCommonDir] = geometry.CommonDir
+		geometry, err := dotgit.Read(gitDir.checkout)
+		if err != nil {
+			return Confinement{}, fmt.Errorf("tenting: find the git data of %s for the placeholder %s: %w; way forward: repair the .git entry of %s", gitDir.checkout, gitDir.placeholder, err, gitDir.checkout)
+		}
+		values[gitDir.placeholder] = geometry.GitDir
+		if gitDir.common {
+			values[gitDir.placeholder] = geometry.CommonDir
+		}
+	}
+	if declared[PlaceholderLymTemp] || declared[PlaceholderCreelDir] || declared[PlaceholderTmpdir] {
+		root, err := tempRoot()
+		if err != nil {
+			return Confinement{}, fmt.Errorf("tenting: open lym's temp root, which the policy's placeholders name: %w", err)
+		}
+		if declared[PlaceholderLymTemp] {
+			values[PlaceholderLymTemp] = root
+		}
+		if declared[PlaceholderCreelDir] {
+			creelRoot := filepath.Join(root, lymdirs.CreelSocketRootName)
+			if err := lymtemp.MkdirPrivate(creelRoot); err != nil {
+				return Confinement{}, fmt.Errorf("tenting: create creel's socket root for the placeholder %s: %w", PlaceholderCreelDir, err)
+			}
+			values[PlaceholderCreelDir] = creelRoot
+		}
+		if declared[PlaceholderTmpdir] {
+			sessionDir, err := lymtemp.SessionDir(root, worktreeRoot)
+			if err != nil {
+				return Confinement{}, fmt.Errorf("tenting: create the session directory for the placeholder %s: %w", PlaceholderTmpdir, err)
+			}
+			values[PlaceholderTmpdir] = sessionDir
+			confinement.TempDir = sessionDir
+		}
 	}
 	if len(values) > 0 {
 		confinement.Values = values
@@ -400,7 +489,7 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 // The returned line holds each name alone, so a log of it shows no value:
 // the value is the one the outer shell holds, which the caller sets in that shell's environment.
 // A name the shell cannot expand is left out.
-// A Session start also sets InsideEnv inside the confinement.
+// A Session start also sets InsideEnv inside the confinement, and a non-empty TempDir sets TMPDIR there.
 // A non-empty ConfigDir is set for tenter alone.
 // The zero Confinement returns line unchanged.
 func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
@@ -412,10 +501,13 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
 	words = append(words, "--")
-	if len(env) > 0 || c.Session {
+	if len(env) > 0 || c.Session || c.TempDir != "" {
 		words = append(words, sh.Quote(envProgram))
 		if c.Session {
 			words = append(words, sh.Quote(InsideEnv+"="+insideValue))
+		}
+		if c.TempDir != "" {
+			words = append(words, sh.Quote(tempDirEnv+"="+c.TempDir))
 		}
 		for _, entry := range env {
 			// The name is checked before it goes into the line unquoted.
@@ -436,7 +528,7 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 // It also reports whether line opens with a tenter start.
 // It reads the start in the shape Line writes in the POSIX dialect.
 // It also reads that shape without the Program verb, as a line stored when tenter was a program of its own holds it.
-// Any binary path, config directory and placeholders are read past.
+// Any binary path, config directory, placeholders and quoted variables set inside the confinement are read past.
 // A line that does not open with either shape comes back unchanged, with false.
 // The answer starts no tenter: a caller that must keep it confined wraps it again.
 func Unwrap(line string) (string, bool) {
@@ -456,7 +548,18 @@ func Unwrap(line string) (string, bool) {
 		rest, ok = skipQuoted(strings.TrimPrefix(rest, setWord), "")
 	}
 	if ok {
-		rest, ok = strings.CutPrefix(rest, " -- "+shell.Posix().Quote(innerShell)+" "+innerFlag+" ")
+		rest, ok = strings.CutPrefix(rest, " -- ")
+	}
+	posix := shell.Posix()
+	shellWords := posix.Quote(innerShell) + " " + innerFlag + " "
+	if after, found := strings.CutPrefix(rest, posix.Quote(envProgram)+" "); ok && found {
+		rest = after
+		for ok && !strings.HasPrefix(rest, shellWords) {
+			rest, ok = skipQuoted(rest, " ")
+		}
+	}
+	if ok {
+		rest, ok = strings.CutPrefix(rest, shellWords)
 	}
 	if !ok {
 		return line, false
@@ -523,7 +626,7 @@ func Absence() string {
 // tenter passes on only the variables its policy keeps,
 // so a non-empty env is set inside the confinement by starting program through env:
 // an empty value removes its variable, and any other sets it.
-// A Session start also sets InsideEnv inside the confinement.
+// A Session start also sets InsideEnv inside the confinement, and a non-empty TempDir sets TMPDIR there.
 // The zero Confinement returns program and args unchanged and leaves env to the caller.
 // A ConfigDir is not set, since an argument list sets the program's environment, not tenter's:
 // the caller sets ConfigDirEnv in tenter's own environment.
@@ -531,12 +634,17 @@ func (c Confinement) Argv(program string, args []string, env map[string]string) 
 	if c.Tenter == "" {
 		return program, args
 	}
-	if c.Session {
+	if c.Session || c.TempDir != "" {
 		env = maps.Clone(env)
 		if env == nil {
 			env = map[string]string{}
 		}
-		env[InsideEnv] = insideValue
+		if c.Session {
+			env[InsideEnv] = insideValue
+		}
+		if c.TempDir != "" {
+			env[tempDirEnv] = c.TempDir
+		}
 	}
 	argv := append(c.runArgs(), "--")
 	if len(env) > 0 {

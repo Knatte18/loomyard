@@ -100,9 +100,10 @@ and its start is refused when a write grant covers the directory that holds that
 
 ## Temp root
 
-Rule: Creating temp file or dir: under `internal/lymtemp`'s run dir, never `os.TempDir()`. (test)
+Rule: Creating temp file or dir: under `internal/lymtemp`'s run dir, or its session dir for a process that outlives its starter; never `os.TempDir()`. (test)
 
-A temp file or directory that lym or its tests create lives in the process run directory of `internal/lymtemp`.
+A temp file or directory that lym or its tests create lives in the process run directory of `internal/lymtemp`,
+or in a session directory when its process outlives its starter.
 It never lives directly in the system temp directory.
 
 - The root is `<system temp>/lym-<uid>` off Windows and `<system temp>\lym` on Windows.
@@ -114,13 +115,19 @@ It never lives directly in the system temp directory.
   It is created 0700 with `os.Mkdir`; a taken name is retried up to a bound and then refused, naming the root.
   The directory holds a lock file its process holds until it removes the directory.
   `lymtemp.MkdirTemp` and `lymtemp.CreateTemp` create below it.
-- A process whose system temp directory is already a run directory under a lym root takes that root as its own.
+- A session directory is named `s` plus the first four bytes of the SHA-256 of a caller's key, hex-encoded.
+  `lymtemp.SessionDir` makes it below the root, created 0700 and refused unless it is the user's private directory.
+  It is for a process that outlives its starter and so holds no run directory's lock,
+  such as a confined agent session, which takes it as `TMPDIR`.
+  It stays until the root is cleared.
+- A process takes a lym root as its own when its system temp directory is already a run or session directory under it.
   It makes its run directory beside the parent's, so nesting never pushes a tmux socket path past the `sun_path` limit.
-  No code hands a child a `TMPDIR` that is not a run directory.
+  No code hands a child a `TMPDIR` that is not a run directory or a session directory.
 - `tmuxkit.Main` removes the run directory after a test binary's run, and `lym`'s `main` removes it on normal exit.
 - `Root.Sweep` removes the run directories of dead owners.
   It removes a directory past the creation grace of 10 minutes whose lock the sweep can take, or that has none.
   It never reads inside a live run directory and never touches an unprefixed entry, a file or a link.
+  It takes only `r`-prefixed entries, so it never takes a session directory.
 - Creel's per-hub socket is `creel/<shortname>-<h>/creel.sock` under the root, alone in its hub's directory.
   The creel root `creel` and each hub's directory are created 0700 and refused unless they are real directories owned by the user.
   `creel` is an unprefixed entry, which `Root.Sweep` never touches, so it never removes a socket.

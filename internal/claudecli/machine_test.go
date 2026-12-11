@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,15 +14,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestOperatorLaunchInTenter_AShuttleConfigThatFailsToLoadRefusesTheStart pins a refusal in place of an unconfined start.
-// The hub's default layer turns tenting on, and a local file the load refuses sits above it.
-func TestOperatorLaunchInTenter_AShuttleConfigThatFailsToLoadRefusesTheStart(t *testing.T) {
+// TestOperatorLaunchInTenter pins the records worktree a confined start fills in a hub,
+// and a refusal in place of an unconfined start once the config fails to load.
+// It is not parallel: it puts a stand-in for tenter on PATH.
+func TestOperatorLaunchInTenter(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	stubDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stubDir, tenting.Program), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	dirs := fabricengine.ConfigDirs(h.Location)
@@ -29,6 +36,18 @@ func TestOperatorLaunchInTenter_AShuttleConfigThatFailsToLoadRefusesTheStart(t *
 	if _, err := configengine.Set(dirs, shuttleengine.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
 		t.Fatal(err)
 	}
+	configDir := tenting.ConfigDirOf(dirs.Board)
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  records: {kind: dir}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	confined, err := operatorLaunchInTenter(shuttleengine.OperatorLaunch{Binary: "claude"}, h.Location, &bytes.Buffer{})
+	if want := "records=" + fabricengine.RecordsWorktree(h.Location); err != nil || !slices.Contains(confined.Args, want) {
+		t.Errorf("operatorLaunchInTenter() = %+v, %v; want the argument %q", confined, err, want)
+	}
+
 	// Only the hub's default layer may set the switch, so the load refuses a local file that turns it off.
 	local := configengine.LocalFile(dirs.Anchor, shuttleengine.ConfigSpec().Name)
 	if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
