@@ -66,6 +66,9 @@ type Options struct {
 	Tenting Tenting
 	// Broker serves the strand broker's verbs; nil means a daemon that carries no broker, which refuses them.
 	Broker Broker
+	// ParentReceiver resolves the receiver and fallback of a post to its sender's parent.
+	// A nil one refuses such a post, since the daemon's wiring always fills it.
+	ParentReceiver func(sender Sender) (receiver, fallback string, err error)
 	// FallbackAfter is how long a program may leave mail that carries a fallback untended.
 	// The sweep then moves the mail to that strand.
 	// Zero moves none.
@@ -410,15 +413,26 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 	ok := Response{OK: true, Sender: sender.Name}
 	switch req.Verb {
 	case VerbPost:
-		posted, err := store.PostWith(sender, req.Receiver, req.Text, PostOptions{
+		receiver, fallback := req.Receiver, req.Fallback
+		if req.ToParent {
+			if d.opts.ParentReceiver == nil {
+				return errors.New("creel: the daemon has no parent wiring, so it cannot resolve a post to the sender's parent")
+			}
+			var err error
+			if receiver, fallback, err = d.opts.ParentReceiver(sender); err != nil {
+				return err
+			}
+			ok.Receiver = receiver
+		}
+		posted, err := store.PostWith(sender, receiver, req.Text, PostOptions{
 			Wait: req.Wait, Interrupt: req.Interrupt, ExpectReply: req.ExpectReply,
-			Tags: PostTags{Topic: req.Topic, Run: req.Run, Fallback: req.Fallback, TurnReply: req.TurnReply},
+			Tags: PostTags{Topic: req.Topic, Run: req.Run, Fallback: fallback, TurnReply: req.TurnReply},
 		})
 		if err != nil {
 			return err
 		}
 		if req.Wait {
-			stamp := postStamp{interrupted: posted.Interrupted, receiverLive: posted.ReceiverLive, delivered: posted.Delivered, warning: posted.Warning}
+			stamp := postStamp{interrupted: posted.Interrupted, receiverLive: posted.ReceiverLive, delivered: posted.Delivered, warning: posted.Warning, receiver: ok.Receiver}
 			return d.awaitOutcome(conn, reader, posted.Waiter, posted.ID, sender, stamp)
 		}
 		ok.ID, ok.Interrupted = posted.ID, posted.Interrupted
@@ -585,6 +599,7 @@ type postStamp struct {
 	receiverLive *bool
 	delivered    *bool
 	warning      string
+	receiver     string
 }
 
 // awaitOutcome answers a waiting verb with an interim response that carries the id at once.
@@ -596,7 +611,7 @@ type postStamp struct {
 // A client that closes its connection, or a daemon that shuts down, ends the wait with no answer.
 func (d *daemon) awaitOutcome(conn net.Conn, reader *bufio.Reader, waiter *Waiter, id int64, sender Sender, stamp postStamp) error {
 	defer waiter.Cancel()
-	if err := d.write(conn, Response{OK: true, Pending: true, ID: id, Sender: sender.Name, Interrupted: stamp.interrupted, ReceiverLive: stamp.receiverLive, Delivered: stamp.delivered}); err != nil {
+	if err := d.write(conn, Response{OK: true, Pending: true, ID: id, Sender: sender.Name, Interrupted: stamp.interrupted, ReceiverLive: stamp.receiverLive, Delivered: stamp.delivered, Receiver: stamp.receiver}); err != nil {
 		return nil
 	}
 	if stamp.warning != "" {
@@ -633,7 +648,7 @@ func (d *daemon) awaitOutcome(conn net.Conn, reader *bufio.Reader, waiter *Waite
 			}
 			resp := Response{
 				OK: true, ID: id, Sender: sender.Name, Interrupted: stamp.interrupted, ReceiverLive: stamp.receiverLive,
-				Delivered: stamp.delivered, Outcome: outcome.Kind, Stall: outcome.Stall, StallAt: outcome.StallAt,
+				Delivered: stamp.delivered, Receiver: stamp.receiver, Outcome: outcome.Kind, Stall: outcome.Stall, StallAt: outcome.StallAt,
 			}
 			if outcome.Kind == OutcomeReply || outcome.Kind == OutcomeReturned || outcome.Kind == OutcomeUnanswered {
 				resp.Message = &outcome.Message

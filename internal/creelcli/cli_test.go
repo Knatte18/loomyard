@@ -49,6 +49,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -320,6 +321,8 @@ type rig struct {
 	short string
 	// bridge is the daemon's told bridge to Slack; a rig made by addHub has none.
 	bridge creelengine.MachineBridge
+	// parentLive is the liveness reading the daemon resolves a tented post's parent with; a row that posts so sets it.
+	parentLive func(worktree *lymcwd.Location) (bool, error)
 }
 
 // readySlackBridge returns the bridge of a hub with shortname short whose orch may post to another machine:
@@ -420,6 +423,7 @@ func (r *rig) startDaemon(t *testing.T) {
 		done <- creelengine.Run(ctx, creelengine.Options{
 			Geometry: r.geometry, Delivery: r.delivery, Clock: r.clock, PollClock: creelfake.NewClock(epoch),
 			ParentPID: proc.ParentPID, GOOS: runtime.GOOS, Hubs: hubs, Bridge: r.bridge, Ready: func() { close(ready) },
+			ParentReceiver: daemonParentReceiver(r.hub.Path, func(worktree *lymcwd.Location) (bool, error) { return r.parentLive(worktree) }),
 		})
 	}()
 	t.Cleanup(func() {
@@ -851,6 +855,35 @@ func TestCreelCLI(t *testing.T) {
 		}
 		if !reflect.DeepEqual(holders, []any{beamOrch}) {
 			t.Errorf("creel log posted receivers = %v; want only %q", holders, beamOrch)
+		}
+	})
+
+	// Not parallel: it sets LYM_TENTED.
+	t.Run("a tented post --parent is resolved by the daemon and the client reads no liveness", func(t *testing.T) {
+		r := newRig(t)
+		hubforge.AddPairWith(t, r.hub, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+		beam, err := lymcwd.ResolveWorktree(r.hub.PairCodeWorktree("b"))
+		if err != nil {
+			t.Fatalf("ResolveWorktree(b) = %v", err)
+		}
+		beamOrch := r.name("b:orch")
+		r.delivery.SetStrands(creelfake.LiveStrand(beamOrch))
+		if err := orchengine.SaveState(orchroute.Paths(beam), orchengine.State{Phase: orchengine.PhaseIdle, Strand: "beam-guid"}); err != nil {
+			t.Fatalf("SaveState(b) = %v", err)
+		}
+		r.parentLive = func(worktree *lymcwd.Location) (bool, error) { return worktree.WorktreeName == "b", nil }
+		r.startDaemon(t)
+		previous := seam.live
+		t.Cleanup(func() { seam.live = previous })
+		seam.live = func(*lymcwd.Location) (bool, error) {
+			t.Error("the tented client read a worktree's liveness; want the daemon alone to")
+			return false, nil
+		}
+		t.Setenv(tenting.InsideEnv, "1")
+
+		post := runCreel(r.hub.PairCodeWorktree("b"), "post", "--parent", "which schema?")
+		if id, _ := post.fields["id"].(float64); post.code != 0 || id < 1 || post.fields["receiver"] != beamOrch {
+			t.Errorf("creel post --parent inside a tent = (%d, %q); want exit 0 with receiver %q", post.code, post.raw, beamOrch)
 		}
 	})
 

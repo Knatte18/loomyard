@@ -324,6 +324,14 @@
 // A daemon that exited mid-request may already have started a run, and a second send could start another.
 // The way forward is the run's id from a list of the runs, or `lym shuttle join <id>`.
 //
+// # Post to the parent
+//
+// A post request with `ToParent` set names no receiver.
+// The daemon resolves the receiver and fallback through Options.ParentReceiver from the sender it placed.
+// It posts to them as any post, and answers the receiver in the response's `receiver`.
+// A tented client sends it, so it reads no reed.
+// A nil ParentReceiver refuses such a post, since the daemon's wiring always fills it.
+//
 // # Refusal code
 //
 // A refusal carries a code in the response's `code` in two cases.

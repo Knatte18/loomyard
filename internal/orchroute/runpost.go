@@ -4,9 +4,11 @@
 package orchroute
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -25,6 +27,26 @@ type Receiver struct {
 	Recorded bool
 	// Fallback is the orch strand a rerouted post would have reached, empty when the post is not rerouted.
 	Fallback string
+}
+
+// ParentOf answers the receiver of a post to the parent of location, sent by strand at now.
+// That is the orch the agents of location reach as their parent,
+// or the autonomy module of the run's dobby while the module tends the run's posts.
+// The run is the task slug of strand, and the worktree's name when strand is empty.
+// A worktree whose orch state records no strand is refused with the way forward.
+func ParentOf(location *lymcwd.Location, strand string, live func(worktree *lymcwd.Location) (bool, error), now time.Time) (Receiver, error) {
+	name, recorded, err := Asker(location, live)
+	if err != nil {
+		return Receiver{}, err
+	}
+	if !recorded {
+		return Receiver{}, errors.New("creel: post --parent found no orch strand recorded for this worktree's parent; way forward: post to a strand by name, as lym reed list lists them")
+	}
+	run := location.WorktreeName
+	if strand != "" {
+		run = agentname.TaskSlug(strand)
+	}
+	return RunPostReceiver(location, run, Receiver{Name: name, Recorded: true}, now), nil
 }
 
 // RunPostReceiver answers the receiver of a post that names the run, given orch, the receiver the orch walk resolved.

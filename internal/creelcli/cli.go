@@ -422,22 +422,24 @@ Example:
 					addReceiverState(fields, resp)
 					return result{fields: fields, done: fmt.Sprintf("message #%d was posted", resp.ID)}, nil
 				}
-				receiver, fallback, text := "", "", args[len(args)-1]
+				receiver, fallback, text, daemonResolves := "", "", args[len(args)-1], false
 				if toParent {
-					routed, err := parentReceiver(cmd.Context())
-					if err != nil {
+					var err error
+					if receiver, fallback, daemonResolves, err = parentPostRouting(cmd.Context()); err != nil {
 						return result{}, err
 					}
-					receiver, fallback = routed.Name, routed.Fallback
 				} else {
 					receiver = args[0]
 				}
-				req := creelengine.Request{Verb: creelengine.VerbPost, Receiver: receiver, Text: text, Wait: waitReply, Interrupt: interrupt, ExpectReply: expectReply, Fallback: fallback}
+				req := creelengine.Request{Verb: creelengine.VerbPost, Receiver: receiver, Text: text, Wait: waitReply, Interrupt: interrupt, ExpectReply: expectReply, Fallback: fallback, ToParent: daemonResolves}
 				resp, err := client.CallWatching(req, timeoutWhenWaiting(waitReply, timeout), nil, warn)
 				if err != nil {
 					return result{}, err
 				}
 				warn(resp)
+				if daemonResolves {
+					receiver = resp.Receiver
+				}
 				fields := map[string]any{"id": resp.ID, "sender": resp.Sender}
 				if toParent {
 					fields["receiver"] = receiver

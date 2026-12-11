@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // The causes an orch reads as down for that lie outside its strand's own reed reading.
@@ -39,7 +40,12 @@ type Reading struct {
 // Live reports whether the orch of worktree is live: its orch state records a strand that reed tracks and reports live.
 // A worktree whose orch never started, whose reed session is gone, or whose recorded strand reed no longer tracks, is not live.
 // Every down reading is logged with its cause, at Debug for an orch that never started and at Info otherwise.
+// Inside a tent it reads no reed server:
+// an orch is live when its state records a strand that the worktree's reed state still holds, and down otherwise.
 func Live(worktree *lymcwd.Location) (bool, error) {
+	if tenting.Inside() {
+		return holdsOrchStrand(worktree)
+	}
 	st, err := orchengine.LoadState(Paths(worktree))
 	if err != nil {
 		return false, err

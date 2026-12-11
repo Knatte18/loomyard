@@ -154,6 +154,8 @@ type Request struct {
 	SlackTS   string `json:"slack_ts,omitempty"`
 	// Broker is the body of a broker verb, which the daemon hands to its Broker unread; no other verb reads it.
 	Broker json.RawMessage `json:"broker,omitempty"`
+	// ToParent makes a post go to the receiver the daemon resolves as its sender's parent; Receiver and Fallback are ignored.
+	ToParent bool `json:"toParent,omitempty"`
 }
 
 // Response is what the daemon answers on a connection; every one carries the hub path.
@@ -202,6 +204,8 @@ type Response struct {
 	// False means the mail waits for the relay to start.
 	// It is absent for every other receiver.
 	Delivered *bool `json:"delivered,omitempty"`
+	// Receiver names the receiver a post to the sender's parent resolved to; absent for every other post.
+	Receiver string `json:"receiver,omitempty"`
 	// Warning names the receiver of a post or reply that is not live or running and the command that starts it.
 	// A waiting post carries it in a progress response right after its pending one.
 	Warning string `json:"warning,omitempty"`

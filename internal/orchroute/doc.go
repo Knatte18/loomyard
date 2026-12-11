@@ -16,6 +16,15 @@
 // Creel delivers it once the orch is live.
 // A start whose orch never started or was stopped passes the notice to the nearest live orch above it, else the prime's.
 //
+// ParentOf is the one rule of a post to the caller's parent.
+// It asks Asker for the orch, refuses a worktree that records none, and applies RunPostReceiver to the run.
+// Creel's daemon applies it for a tented post, so the tented client reads no reed.
+//
+// Live reads reed's status outside a tent.
+// Inside a tent it reads no reed server and answers from files:
+// live when the orch state records a strand that the worktree's reed state still holds, and down otherwise.
+// So a walk from a tent may stop at a held orch where the host would pass a down one.
+//
 // RunPostReceiver is the one rule over the receiver of a run's post, applied to the orch a walk resolved.
 // It reroutes the post to the autonomy module of the dobby that drives the run.
 // The reroute needs the conditions RunPostReceiver lists.
