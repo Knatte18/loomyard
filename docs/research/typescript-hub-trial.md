@@ -16,6 +16,8 @@ outcome: >-
   to clone a hub, write hub-wide config or file tasks on another hub now warns that those steps are taken before the run;
   the `ts-farm-node-toolchain` finding was acted on (`ts-farm-node-toolchain`), since the hub was paired
   and its vitest tier passed on the farm with fnm's Node, with no change to lym;
+  the `ts-language-skills-missing` finding was acted on, since the scribe plugin now ships TypeScript comment,
+  testing and build skills and `lym config preset typescript` names them in `language.skills`;
   the other findings wait on their own notes.
 ```
 

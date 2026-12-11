@@ -12,7 +12,7 @@ Another package manager, or another test runner, is outside this setup.
 
 `lym config preset typescript`, run from the hub's prime, writes this guide's setup into the hub's config:
 `gate.scoper`, the build step, the `tier0` tier, `gate.gates.webster` at scope `diff`, `gate.inert_paths`,
-`gate.refuse_raw` and `lenses.lens_set`.
+`gate.refuse_raw`, `lenses.lens_set` and `language.skills`.
 The other gate keys keep the template's tiers and scopes.
 Those are the ones [below](#inert-paths-and-gate-keys) recommends.
 Each key the preset names replaces the value the hub file held, and each module's write is committed as a `--set` is.
@@ -230,6 +230,18 @@ refuse_raw: ["vitest", "npx vitest"]
 
 With `gate.refuse_raw` listing them, the shell guard refuses an agent's raw vitest run.
 It steers the agent to `lym gate test`.
+
+## Skills
+
+A TypeScript hub's code-writing and reviewing roles load the TypeScript skills through `language.skills`,
+after the skills their own roles name:
+
+```yaml
+skills: [scribe:typescript-comments, scribe:typescript-testing, scribe:typescript-build]
+```
+
+The scribe plugin ships them, beside its Go, Python and C# sets:
+TSDoc and inline comments, vitest tests, and the type check, lint, build and test commands.
 
 ## Lenses and rename tools
 

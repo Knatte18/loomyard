@@ -15,13 +15,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/lenses"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestApplyPreset pins the preset verb.
 // A shipped preset writes each of its modules into the hub file and commits each,
-// so the gate runs under the preset's row with its build and tier, and the lenses take the language's set.
+// so the gate runs under the preset's row with its build and tier, the lenses take the language's set,
+// and the code roles load the language's skills.
 // A language with no preset, a worktree of no hub and a guard refusal write nothing.
 // A write left uncommitted stops the preset at that module.
 // A failed push after a commit does not, and the notice reports it.
@@ -45,22 +47,26 @@ func TestApplyPreset(t *testing.T) {
 		wantNotice string
 		// wantBuild and wantTier0 are the hub's build and tier0 commands after a success; empty skips the config check.
 		wantBuild, wantTier0 string
+		// wantSkills is the hub's language.skills after a success.
+		wantSkills []string
 	}{
 		{
-			name:        "the typescript preset sets the vitest gate and the typescript lenses",
+			name:        "the typescript preset sets the vitest gate, the typescript lenses and the typescript skills",
 			language:    "typescript",
-			wantCommits: 2,
-			wantWritten: []string{"gate", "lenses"},
+			wantCommits: 3,
+			wantWritten: []string{"gate", "lenses", "language"},
 			wantBuild:   "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit",
 			wantTier0:   "npx vitest run {targets} {args}",
+			wantSkills:  []string{"scribe:typescript-comments", "scribe:typescript-testing", "scribe:typescript-build"},
 		},
 		{
-			name:        "the python preset sets the pytest gate, the python lenses, rope and the python guard",
+			name:        "the python preset sets the pytest gate, the python lenses, the python skills, rope and the python guard",
 			language:    "python",
 			wantCommits: 4,
 			wantWritten: []string{"gate", "lenses", "language", "shuttle"},
 			wantBuild:   "uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt",
 			wantTier0:   `.venv/bin/python -m pytest {targets} -m "not slow" {args}`,
+			wantSkills:  []string{"scribe:python-comments", "scribe:python-testing", "scribe:python-build"},
 		},
 		{name: "a row with no preset is refused naming the languages that have one", language: "go", wantCode: 1, wantErr: "one of python, typescript"},
 		{name: "a language the table lacks is refused", language: "rust", wantCode: 1, wantErr: `the language "rust" has no preset`},
@@ -85,8 +91,8 @@ func TestApplyPreset(t *testing.T) {
 			name:        "a failed push after a commit does not stop the preset",
 			language:    "typescript",
 			commitErr:   &fabricengine.PushFailedError{Err: errors.New("push rejected")},
-			wantCommits: 2,
-			wantWritten: []string{"gate", "lenses"},
+			wantCommits: 3,
+			wantWritten: []string{"gate", "lenses", "language"},
 			wantNotice:  "the lenses config is committed in " + fabriclayout.BoltDirName + " but not pushed: push rejected",
 		},
 	}
@@ -154,6 +160,13 @@ func TestApplyPreset(t *testing.T) {
 			}
 			if lensConfig.LensSet != tt.language {
 				t.Errorf("lens set = %q; want %q", lensConfig.LensSet, tt.language)
+			}
+			languageConfig, err := languageconfig.Load(board)
+			if err != nil {
+				t.Fatalf("languageconfig.Load() error = %v; want nil", err)
+			}
+			if !slices.Equal(languageConfig.Skills, tt.wantSkills) {
+				t.Errorf("language skills = %v; want %v", languageConfig.Skills, tt.wantSkills)
 			}
 		})
 	}

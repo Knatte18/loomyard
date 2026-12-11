@@ -259,7 +259,8 @@ languages:
       prebuilds: false
       system_packages: []
       dependencies: npm-lock
-    # docs/typescript-hub.md's setup: node_modules installed from package-lock.json and type checked, and one vitest tier.
+    # docs/typescript-hub.md's setup: node_modules installed from package-lock.json and type checked, one vitest tier,
+    # and the TypeScript skills.
     preset:
       gate:
         scoper: typescript
@@ -281,3 +282,5 @@ languages:
         refuse_raw: [vitest, npx vitest]
       lenses:
         lens_set: typescript
+      language:
+        skills: [scribe:typescript-comments, scribe:typescript-testing, scribe:typescript-build]
