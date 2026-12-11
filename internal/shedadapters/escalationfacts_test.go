@@ -247,7 +247,7 @@ func TestReadEscalationFacts(t *testing.T) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{awaitsOperator: true})
 			},
 			wantFound: true,
-			want:      standard(func(f *EscalationFacts) { f.AwaitsOperator = true }),
+			want:      standard(func(f *EscalationFacts) { f.AtHardCap, f.AwaitsOperator = true, true }),
 		},
 		{
 			name: "a grant recorded over the round's escalation is granted here",

@@ -24,8 +24,7 @@ func (d *goDriver) landingRerunDue(stop Stop, status shedengine.Status, found bo
 	if !found || StopKeyOf(status) != key || !d.deps.TransientLandingHalt(status.HaltKind) {
 		return false
 	}
-	level, read := d.autonomy()
-	if stopclass.Decide(stopclass.ActionLandingRerun, level, read) != stopclass.VerdictLym {
+	if stopclass.Decide(stopclass.ActionLandingRerun, d.autonomy()) != stopclass.VerdictLym {
 		return false
 	}
 	if rerunInVisit(status.History, records, key) {

@@ -41,6 +41,12 @@
 // A print, a worktree write and a local write never consult the guard.
 // The guard stops a mistaken write, not a determined agent.
 //
+// A worktree-layer `--set` or `--unset` of `beam.autonomy_cells` is refused from a task strand:
+// a `LYM_STRAND_NAME` that carries a slug and is no orch strand.
+// A beam's orch passes, and so does a session with no strand name.
+// The refusal names the operator or the beam's orch writing it in the beam's worktree.
+// A bare `lym config beam` editor save at that layer is unguarded, since it needs a terminal a run's agents do not hold.
+//
 // With a module name, `lym config <module>` opens the file in the editor through `configengine.Edit`.
 // An empty or whitespace-only result aborts the edit and leaves the file unchanged.
 // With no module and neither `--print` nor `--set`, it prints its help and resolves no cwd.
@@ -76,6 +82,11 @@
 // A hub-wide write of a module that `hubgeom.HubConfigChecks` names also runs that check over the hub's places.
 // One such check compares the account letter list with every letter a board entry or a beam.yaml names.
 // A write is refused only when the load after it fails with a different error than the load before it.
+// A module that sets `configreg.Module.CheckResult` has the stack a write leaves checked too,
+// and the write is refused whenever that check errs, whatever the stack gave before it.
+// The beam module's check refuses an override of `beam.autonomy_cells` outside what its row allows,
+// so a `--set` or `--unset` over a file already holding one is refused until the entry is fixed or unset.
+// An editor save, a hand edit and the machine layer's editor run no such check.
 // A refused hub-wide editor save keeps the staging copy, and its refusal names the copy's path.
 //
 // A module name a registered module took over, such as `tapestry`, is refused (`configreg.CheckModuleName`).

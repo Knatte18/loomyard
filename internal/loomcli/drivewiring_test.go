@@ -153,8 +153,8 @@ func TestLoomArbiterSeam_AwaitsOperator(t *testing.T) {
 	reading := func(facts shedadapters.EscalationFacts, found bool) func(string) (shedadapters.EscalationFacts, bool, error) {
 		return func(string) (shedadapters.EscalationFacts, bool, error) { return facts, found, nil }
 	}
-	marked := shedadapters.EscalationFacts{AwaitsOperator: true}
-	decided := shedadapters.EscalationFacts{AwaitsOperator: true, Decision: shedadapters.CirclingAccept}
+	marked := shedadapters.EscalationFacts{AtHardCap: true, AwaitsOperator: true}
+	decided := shedadapters.EscalationFacts{AtHardCap: true, AwaitsOperator: true, Decision: shedadapters.CirclingAccept}
 	tests := []struct {
 		name    string
 		reading func(string) (shedadapters.EscalationFacts, bool, error)
@@ -165,7 +165,7 @@ func TestLoomArbiterSeam_AwaitsOperator(t *testing.T) {
 		{name: "a marked round with no decision", reading: reading(marked, true), want: true},
 		{
 			name:     "a marked round at full with an open BLOCKING finding and no grant has its extra round open",
-			reading:  reading(shedadapters.EscalationFacts{AwaitsOperator: true, OpenBlocking: []string{"F1"}}, true),
+			reading:  reading(shedadapters.EscalationFacts{AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"F1"}}, true),
 			autonomy: dobbyengine.AutonomyFull,
 		},
 		{name: "a marked round with a recorded decision", reading: reading(decided, true)},

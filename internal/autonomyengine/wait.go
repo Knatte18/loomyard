@@ -109,8 +109,7 @@ func (m *Module) batchHeldNotice(item Item, orch string, now time.Time) (bool, e
 	}
 	questionID, answering := answeredQuestionOf(record, agent)
 	wait, waiting := record.Waits[agent]
-	level, read := m.deps.Level(item.Slug)
-	routed := stopclass.Decide(stopclass.ActionAutonomyRoute, level, read) == stopclass.VerdictLym
+	routed := stopclass.Decide(stopclass.ActionAutonomyRoute, m.deps.Level(item.Slug)) == stopclass.VerdictLym
 	if !routed || !(answering || waiting && now.Sub(wait.AnsweredAt) < heldWaitBound) {
 		// The caller mails this newer notice, so an older one must not follow it.
 		return false, m.endWait(agent)

@@ -65,13 +65,12 @@ An accept answered ok with `settled` names a round that is already settled, so n
   Before you continue over a finding deferred again, record the decision its reason asks for.
 - **A review loop out of rounds:**
   `lym loom circling continue <slug>` grants one more round only below the perch's hard cap.
-  At `full` the arbiter may grant one extra round past the hard cap with `lym loom circling continue <slug> --extra-round`,
-  once per segment per run.
+  Where the `hard-cap-extend` row gives it, the arbiter may grant one extra round past the hard cap
+  with `lym loom circling continue <slug> --extra-round`, once per segment per run.
   At or past it, or at a `hard-cap` escalation, take the work as it stands with `lym loom circling accept <slug>`,
   or raise the hard cap by the command the refusal names for the layer its value comes from.
-  Under full autonomy an accept is refused over an open BLOCKING entry, so drop the task to halts around it:
-  `env -C <wt> lym config beam --layer local --set autonomy=halts`, `lym loom circling accept <slug>`,
-  `env -C <wt> lym config beam --layer local --unset autonomy`, then `env -C <wt> lym loom resume`.
+  An accept over an open BLOCKING entry follows the `accept-held` row:
+  where it reads held, hold the run and post the `[operator] held` line, as the refusal's way forward names.
   Before Code-Review, prefer recording the blocking fixes, then `lym loom circling accept <slug>`.
   Grant a round only for findings no decision settles.
 - **An exhausted bounce budget at a producer:** `lym loom resume` in the task worktree grants the row one more budget.

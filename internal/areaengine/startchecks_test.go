@@ -26,6 +26,7 @@ func geometryOfHub() areaengine.Geometry {
 		HubDir:            "/s/hubs",
 		TokenDir:          "/c/lym/area-token-lym-hub-0123abcd",
 		SlackDir:          "/s/area/lym-hub-0123abcd/slack",
+		StrandIdentityDir: "/s/reed-identity",
 		ClaudeAccountsDir: "/s/claude-accounts",
 		SSHAgentSocket:    "/run/user/1000/gcr/ssh",
 		Home:              "/home/u",

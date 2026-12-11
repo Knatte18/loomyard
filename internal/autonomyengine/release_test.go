@@ -100,11 +100,11 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		Creel:  storeCreel{store: store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: new(bool)},
 		Sender: moduleSender,
 		Orch:   func() (string, bool) { return orchStrand, true },
-		Level: func(slug string) (stopclass.Level, bool) {
+		Level: func(slug string) stopclass.Reading {
 			if level, set := levels[slug]; set {
-				return level, true
+				return stopclass.Reading{Level: level, Read: true}
 			}
-			return stopclass.LevelFull, true
+			return stopclass.Reading{Level: stopclass.LevelFull, Read: true}
 		},
 		StencilsDir: stencilsDir,
 		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),

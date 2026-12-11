@@ -6,6 +6,7 @@ package hubgeom
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -13,10 +14,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // autonomyFailures keeps one episode per worktree whose autonomy read failed, so a failure that repeats warns once.
 var autonomyFailures logger.EpisodeSet
+
+// cellFailures keeps one episode per worktree whose cell overrides hold a refused entry or an unread place.
+var cellFailures logger.EpisodeSet
 
 // Autonomy returns the beam.autonomy level of the worktree slug, read at the moment of the call.
 // A run's reader passes the run's own pair slug.
@@ -29,16 +34,19 @@ var autonomyFailures logger.EpisodeSet
 // A value the key does not take is one of these failures.
 // AutonomyOff falls back to asking the operator and never to skipping one.
 func Autonomy(location *lymcwd.Location, slug string) dobbyengine.AutonomyLevel {
-	level, _, _ := AutonomyWithRefusal(location, slug)
-	return level
+	reading, _ := AutonomyWithRefusal(location, slug)
+	return reading.Level
 }
 
-// AutonomyWithRefusal returns the level Autonomy returns, read and warned the same way.
+// AutonomyWithRefusal returns the reading of the worktree slug.
+// It holds the level Autonomy returns, read and warned the same way, and whether it read.
+// It also holds the cell overrides, read over the same chain.
+// An override a row does not allow, and a place that may hold overrides but did not read, warn once per episode.
+// A level that did not read reads off with Read false, and holds no override.
 // When the read fails on a value the key does not take, it also returns that refusal.
 // The refusal names the file that set the value, the values the key takes and the way forward.
 // Every other failure comes back with a nil refusal.
-// read reports that the read succeeded, which a caller needs to tell a good value from a failure with no refusal.
-func AutonomyWithRefusal(location *lymcwd.Location, slug string) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
+func AutonomyWithRefusal(location *lymcwd.Location, slug string) (reading stopclass.Reading, refusal error) {
 	return autonomyWithRefusal(location, slug, TaskSettingChain, autonomyReadFailed)
 }
 
@@ -47,17 +55,17 @@ func AutonomyWithRefusal(location *lymcwd.Location, slug string) (level dobbyeng
 // It serves a caller for which a failed read is no warning:
 // one that only displays the level, or one that does nothing on a level it could not read.
 func AutonomyQuietly(location *lymcwd.Location, slug string) (level dobbyengine.AutonomyLevel, read bool) {
-	level, _, read = autonomyWithRefusal(location, slug, TaskSettingChain, func(name string, cause error) dobbyengine.AutonomyLevel {
+	reading, _ := autonomyWithRefusal(location, slug, TaskSettingChain, func(name string, cause error) dobbyengine.AutonomyLevel {
 		logger.Debug("hubgeom: read autonomy failed, reading off", "worktree", name, "cause", cause)
 		return dobbyengine.AutonomyOff
 	})
-	return level, read
+	return reading.Level, reading.Read
 }
 
 // AutonomyWithRefusalFromBoard returns what AutonomyWithRefusal returns, with the board's entries from readTasks.
 // It serves a caller that keeps one reading of the board across many reads.
 // readTasks is called only for a worktree that is not the prime, and its failure reads as a failed read.
-func AutonomyWithRefusalFromBoard(location *lymcwd.Location, slug string, readTasks func() ([]boardengine.Task, error)) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
+func AutonomyWithRefusalFromBoard(location *lymcwd.Location, slug string, readTasks func() ([]boardengine.Task, error)) (reading stopclass.Reading, refusal error) {
 	return autonomyWithRefusal(location, slug, func(prime *lymcwd.Location, slug string) (dobbyengine.TaskSettingChain, error) {
 		if slug == "" {
 			return primeOnlyChain(prime), nil
@@ -70,16 +78,16 @@ func AutonomyWithRefusalFromBoard(location *lymcwd.Location, slug string, readTa
 	}, autonomyReadFailed)
 }
 
-// autonomyWithRefusal reads the level of slug through the chain chainOf builds, as AutonomyWithRefusal describes.
+// autonomyWithRefusal reads the reading of slug through the chain chainOf builds, as AutonomyWithRefusal describes.
 // A failed read is handed to failed, which logs it and answers the level it reads as.
-func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*lymcwd.Location, string) (dobbyengine.TaskSettingChain, error), failed func(name string, cause error) dobbyengine.AutonomyLevel) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
+func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*lymcwd.Location, string) (dobbyengine.TaskSettingChain, error), failed func(name string, cause error) dobbyengine.AutonomyLevel) (reading stopclass.Reading, refusal error) {
 	name := slug
 	if name == "" {
 		name = location.WorktreeName
 	}
 	prime, err := PrimeWithoutGit(location)
 	if err != nil {
-		return failed(name, err), nil, false
+		return stopclass.Reading{Level: failed(name, err)}, nil
 	}
 	if slug == prime.WorktreeName {
 		slug = ""
@@ -89,17 +97,19 @@ func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*l
 	}
 	chain, err := chainOf(prime, slug)
 	if err != nil {
-		return failed(name, err), nil, false
+		return stopclass.Reading{Level: failed(name, err)}, nil
 	}
-	level, err = dobbyengine.LookupAutonomy(chain)
+	level, err := dobbyengine.LookupAutonomy(chain)
 	if err != nil {
 		if errors.Is(err, configengine.ErrInvalid) {
 			refusal = err
 		}
-		return failed(name, err), refusal, false
+		return stopclass.Reading{Level: failed(name, err)}, refusal
 	}
 	autonomyFailures.Recover(name, "hubgeom: read autonomy recovered", "worktree", name)
-	return level, nil, true
+	reading = dobbyengine.LookupAutonomyCells(chain).Reading(level, true)
+	warnOfCellFailures(name, reading)
+	return reading, nil
 }
 
 // autonomyReadFailed warns of a failed read of the worktree name's autonomy, once per episode.
@@ -107,6 +117,25 @@ func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*l
 func autonomyReadFailed(name string, cause error) dobbyengine.AutonomyLevel {
 	autonomyFailures.Fail(name, "hubgeom: read autonomy failed, reading off", "worktree", name, "cause", cause)
 	return dobbyengine.AutonomyOff
+}
+
+// warnOfCellFailures warns of each override reading refused and each place unread.
+// It warns once per episode of the worktree name.
+// Each is named with its way forward.
+// A reading with neither ends the episode.
+func warnOfCellFailures(name string, reading stopclass.Reading) {
+	var problems []string
+	for _, refused := range reading.Refused {
+		problems = append(problems, fmt.Sprintf("the override %s of %s is read as unset: %s", refused.Name, refused.Source, refused.WayForward))
+	}
+	for _, unread := range reading.Unread {
+		problems = append(problems, fmt.Sprintf("%s did not read, so its overrides narrow every cell: %s", unread.Place, unread.WayForward))
+	}
+	if len(problems) == 0 {
+		cellFailures.Recover(name, "hubgeom: read autonomy cells recovered", "worktree", name)
+		return
+	}
+	cellFailures.Fail(name, "hubgeom: autonomy cells did not read cleanly", "worktree", name, "problems", strings.Join(problems, "; "))
 }
 
 // PrimeWithoutGit returns the Location of the hub's main worktree, the prime, from the hub's git files.

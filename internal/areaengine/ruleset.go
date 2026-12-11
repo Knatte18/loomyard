@@ -51,7 +51,7 @@ func Ruleset(geom Geometry, file File) []tenter.Rule {
 	for _, dir := range systemReadDirs {
 		builder.add(dir, readAccess, SourceDerived, true)
 	}
-	for _, dir := range []string{geom.HubDir, geom.TokenDir, geom.SlackDir} {
+	for _, dir := range []string{geom.HubDir, geom.TokenDir, geom.SlackDir, geom.StrandIdentityDir} {
 		builder.add(dir, readAccess, SourceDerived, true)
 	}
 	for _, path := range file.Read {

@@ -1,38 +1,45 @@
 # PATTERN-autonomy-table
 
-Deciding what an autonomy level lets lym or the orch do without the operator: only `stopclass`'s settlement table;
-Go asks it, the overview renders it, and the orch reads it through `lym beam autonomy`.
+Deciding what an autonomy level lets lym or the orch do without the operator: only `stopclass`'s settlement table and the cell overrides it allows;
+Go asks the resolved cell, the overviews render it, and the orch reads it through `lym beam autonomy`.
 
 ## One table answers per action and level
 
-Rule: What a level lets lym or the orch do without the operator is decided only by `internal/stopclass`'s settlement table.
+Rule: What a level lets lym or the orch do without the operator is decided only by `internal/stopclass`'s settlement table
+and the cell overrides it allows.
 
-The table has one row per action and one verdict per level, and `stopclass.Decide` answers a row at a level.
+The table has one row per action and one verdict per level, and `stopclass.Decide` answers a row at a reading.
+The reading holds the level, whether it read, the overrides read with it, the refused overrides and the places that did not read.
+`stopclass` resolves and allows the overrides per row, and `stopclass.AllowedOverrides` is the one statement of the allowed verdicts:
+the config check, the lookup and `Decide` all ask it.
+No caller applies an override itself.
 A branch that compares a level itself keeps a second copy of the table's answer, and the two drift apart.
 A site that acts on an action asks `Decide` and maps the verdict to its behaviour:
 `operator` acts on the operator's word, `held` refuses, `lym` is lym acting alone.
 A site whose action the table lacks gets a row with today's behaviour in the same change.
 A refusal that a verdict causes names that verdict and its way forward.
-A level a site could not read answers the row's unread column, never a comparison against an empty level.
+A level a site could not read answers the row's unread verdict, never a comparison against an empty level.
 
-## Go asks the table and the overview renders it
+## Go asks the resolved cell and the overviews render it
 
-Rule: Go asks the table, the autonomy module and `internal/orchroute` included, and the overview's autonomy block is rendered from it, never written by hand.
+Rule: Go asks the table, the autonomy module and `internal/orchroute` included, and the overview's autonomy block, `lym beam autonomy` and `AUTONOMY.md` are rendered from the resolved table, never written by hand.
 
-`stopclass.RenderActions` renders the rows, and `beamcli`'s table renderer names each config key in full.
-The overview's autonomy subsection holds that rendering between its markers.
+`stopclass.RenderActions` renders the resolved rows with each row's enforcement, and `beamcli`'s table renderer names each config key in full through `hubgeom`'s key map,
+which `lym beam autonomy` and `AUTONOMY.md` share.
+The overview's autonomy subsection holds the shipped rendering, with no override, between its markers.
 
-Held by `TestOverviewAutonomyTable_MatchesTheRenderer` in `internal/beamcli`.
+Held by `TestOverviewAutonomyTable_MatchesTheRenderer` in `internal/beamcli` and `TestAutonomyLevels_ComparedOnlyInStopclass` in `internal/stopclass`.
 
 ## The orch reads the table, and no prose restates it
 
 Rule: The orch's role text and the board-policy skill restate no cell of the table;
-a rule of theirs that leaves a step to the operator names the levels it holds at and points at `lym beam autonomy`.
+a rule of theirs that leaves a step to the operator names the row by id and points at `lym beam autonomy`, never the levels it holds at.
 
-`lym beam autonomy` prints the worktree's level, read when it runs, and the same rendering of the rows.
-The role text stays the same at every level, so a level change reaches the orch at its next read and no prompt goes stale.
-A role or skill rule that says "only on the operator's word" with no level is a second copy of the table's off column,
+`lym beam autonomy` prints the worktree's resolved table, read when it runs.
+The prompt stays the same at every level and under every override, so a level or override change reaches the orch at its next read and no prompt goes stale.
+A role or skill rule that says "only on the operator's word" with no row is a second copy of the table's off column,
 and at `full` it overrides the table the orch was meant to follow.
+A rule that names the levels it holds at is a copy of the table's cells, which an override changes.
 
 Review holds this rule.
 

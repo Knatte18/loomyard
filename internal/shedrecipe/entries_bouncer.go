@@ -365,12 +365,13 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		AmendAllowance:    segment.AmendMaxBounces,
 		ReviewInputs:      reviewInputs,
 
-		BlockingEscalates: blockingEscalates,
-		FullAutonomy:      env.FullAutonomy,
-		EscalateDecisions: escalateDecisions,
-		ScopeClosed:       scopeClosed,
-		ColorSegment:      colorSegment,
-		RolePrefix:        rolePrefix,
+		BlockingEscalates:    blockingEscalates,
+		EscalateDecisions:    escalateDecisions,
+		SpentBudgetEscalates: env.SpentBudgetEscalates,
+		HardCapOperatorAlone: env.HardCapOperatorAlone,
+		ScopeClosed:          scopeClosed,
+		ColorSegment:         colorSegment,
+		RolePrefix:           rolePrefix,
 
 		DecisionRecordPath: env.DecisionRecordPath,
 

@@ -60,6 +60,8 @@ func writeConfigFile(t *testing.T, path, content string) {
 // With beam.autonomy halts or full for the beam, every reader of a forced key reads the forced value,
 // and a raddle run's mode is parent, whatever loom.raddle.auto_approve holds.
 // With it off, every reader reads its layered value, and the mode follows that key.
+// The Bouncer's spent-budget hook answers true only at full.
+// Its hard-cap hook answers true only under an accept-held@full override.
 // The steps rewrite the one hub's beam file, so they run in order and none is parallel.
 func TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -87,10 +89,16 @@ func TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub(t *testing.T) {
 		beamFile string
 		// forced says each key reads its forced value; unset, each reads its layered value.
 		forced bool
+		// wantEscalates and wantOperatorAlone are what the Bouncer's spent-budget and hard-cap hooks answer.
+		wantEscalates, wantOperatorAlone bool
 	}{
 		{name: "TheBeamsAutonomyHaltsForcesTheTasksKeys", beamFile: "autonomy: halts\n", forced: true},
-		{name: "TheBeamsAutonomyFullForcesTheTasksKeys", beamFile: "autonomy: full\n", forced: true},
+		{name: "TheBeamsAutonomyFullForcesTheTasksKeys", beamFile: "autonomy: full\n", forced: true, wantEscalates: true},
 		{name: "TheBeamsAutonomyOffReadsTheLayeredValues", beamFile: "autonomy: off\n"},
+		{
+			name: "TheBeamsAcceptHeldOverrideAtFullHoldsTheHardCapRound", beamFile: "autonomy: full\nautonomy_cells: {accept-held@full: held}\n",
+			forced: true, wantEscalates: true, wantOperatorAlone: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,6 +112,12 @@ func TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub(t *testing.T) {
 			c := &loomCLI{runID: shedrun.SelfRunID}
 			if err := c.wire(taskLocation, taskLocation.AnchorPath()); err != nil {
 				t.Fatalf("wire() = %v; want nil", err)
+			}
+			if got := c.env.SpentBudgetEscalates(); got != tt.wantEscalates {
+				t.Errorf("SpentBudgetEscalates() = %t; want %t", got, tt.wantEscalates)
+			}
+			if got := c.env.HardCapOperatorAlone(); got != tt.wantOperatorAlone {
+				t.Errorf("HardCapOperatorAlone() = %t; want %t", got, tt.wantOperatorAlone)
 			}
 			seedStencilCopies(t, c.runDeps.Geom.StencilsDir)
 			table, err := c.env.DiscussionTable()

@@ -86,8 +86,9 @@
 // It answers the level for the worktree it is named, through TaskSettingChain and the per-task lookup.
 // The level is off, halts or full, read at the moment of the call.
 // A failed read answers off and warns once per episode.
-// AutonomyWithRefusal also hands back a refused value's refusal, for a caller that tells the orch of it.
-// It reports whether the read succeeded too.
+// AutonomyWithRefusal hands back the reading: the level, whether it read, and the cell overrides of the chain.
+// It also hands back a refused value's refusal, for a caller that tells the orch of it.
+// AutonomyTableKeys names the config keys the settlement table's rows cite, for every renderer of the resolved table.
 //
 // TaskSettingChain builds the chain the per-task lookup reads, from one read of the board:
 // up the board's project links from the entry to the root, then the prime.
@@ -100,6 +101,7 @@
 // For the root and each beam it reads beam.autonomy, beam.triage_cadence and beam.triage_types.
 // It reads beam.pull_request and beam.window_placement for them too.
 // It reads beam.account and beam.task_account for them too.
+// It also holds the prime's autonomy reading and AutonomyTableKeys, from which the board renders AUTONOMY.md.
 // It also reads the account each open task runs on, through ListedAccounts:
 // the account number its worktree's row on this machine names, with the hub letter that maps to it now.
 // It reads them the way their runs do.
@@ -125,7 +127,8 @@
 // A parent branch or pull request whose record does not read stays empty.
 // A beam is left out only when its worktree is not on this machine or cannot be looked up,
 // so the board files never show its parent's values as its own runs' values.
-// BoardSettingKeys names the config keys those settings come from.
+// BoardSettingKeys names the config keys those settings come from, `beam.autonomy_cells` among them,
+// so a write of an override in the prime re-renders the board.
 // HubConfigChecks names, by module, the check a hub-wide config write runs over the hub's places.
 // The account letter list's check refuses a list that lacks a letter a board entry's account field names,
 // or that the prime's or a beam's own beam.yaml on this machine names; it reads the list through the account keeper.

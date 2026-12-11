@@ -344,8 +344,9 @@ func (b *Bouncer) answerRoute(round int) string {
 
 // decideVerbs renders the verb lines that record the segment's outcome for round.
 // Below the hard cap it offers continue and accept; at or past it, only accept.
-// A round at or past the hard cap that awaits the operator is offered no verb at full autonomy.
-// Its lines offer accept only once the level reads lower.
+// A round at or past the hard cap that awaits the operator is offered no verb.
+// That holds while the settlement table's accept-held cell reads held.
+// Its lines offer accept only once the operator has settled what holds that cell.
 // On a segment whose scope is closed the continue line names its --in-scope flag.
 func (b *Bouncer) decideVerbs(round int) string {
 	verbSuffix := ""
@@ -353,8 +354,8 @@ func (b *Bouncer) decideVerbs(round int) string {
 		verbSuffix = " " + b.cfg.Slug
 	}
 	if b.atHardCap(round) && b.awaitsOperator(round, b.escalationState(round, false)) {
-		return fmt.Sprintf("- none while `%s` is full or cannot be read: only the operator settles this round, so report back to your parent session\n"+
-			"- `lym loom circling accept%s`, once that level reads lower than full", autonomyKeyName, verbSuffix)
+		return fmt.Sprintf("- none while the settlement table's `accept-held` cell for this run reads held: only the operator settles this round, so report back to your parent session\n"+
+			"- `lym loom circling accept%s`, which the operator runs themselves once the operator has settled what holds that cell: an `accept-held` override, a beam.yaml that does not read or a %s value that does not read", verbSuffix, autonomyLevelKeyName)
 	}
 	accept := fmt.Sprintf("- `lym loom circling accept%s` to proceed", verbSuffix)
 	if b.atHardCap(round) {

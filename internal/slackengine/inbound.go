@@ -141,10 +141,6 @@ type Hub struct {
 	// MentionWindow reads `slack.remind_after_min`, within which a repeat of one knock-off mentions the operator no more.
 	// A nil MentionWindow reads no window, so every knock-off post mentions the operator.
 	MentionWindow func() (time.Duration, error)
-	// OrchAutonomous reports whether the autonomy of the orch named orch is halts or full.
-	// There the relay posts from an orch strand only a knock-off and the turn-end hook's marked reply.
-	// A nil OrchAutonomous reads every orch's autonomy as off.
-	OrchAutonomous func(orch string) (bool, error)
 	// OpenKnockOffs lists the knock-offs the hub's dobbies hold open until their end events.
 	// The relay reads the thread of each, and of its reminder lines, past threadRetention while it stays open.
 	// A nil OpenKnockOffs lists none.

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -110,28 +112,56 @@ func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 		autonomy string
 		farm     boardengine.SettingValue
 		want     string
+		// cells is the root's autonomy reading, rendered onto AUTONOMY.md when wantPage is set.
+		cells stopclass.Reading
+		// wantPage is text AUTONOMY.md must hold; empty when the row passes no table keys, so no page is written.
+		wantPage string
 	}{
-		{"IntakeUnderFull", "full", boardengine.SettingValue{}, "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |"},
-		{"IntakeUnderHalts", "halts", boardengine.SettingValue{}, "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
-		{"IntakeUnderNoLevel", "on", boardengine.SettingValue{}, "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
-		{"FarmDisabledByDefault", "off", boardengine.SettingValue{Value: "off"}, "| Farm | _off_ (default) |"},
-		{"FarmDisabledOnThisMachine", "off", boardengine.SettingValue{Value: "off", SetBy: boardengine.MachineSubject}, "| Farm | _off_ (machine) |"},
-		{"FarmEnabledShowsTheRootsGateHost", "off", boardengine.SettingValue{Value: "farm-first", SetBy: boardengine.RootSubject}, "| Farm | **farm-first** |"},
-		{"FarmEnabledShowsTheTemplatesGateHost", "off", boardengine.SettingValue{Value: "auto"}, "| Farm | _auto_ (default) |"},
-		{"FarmNotRead", "off", boardengine.SettingValue{Unread: true}, "| Farm | not read |"},
+		{name: "IntakeUnderFull", autonomy: "full", want: "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |"},
+		{name: "IntakeUnderHalts", autonomy: "halts", want: "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{name: "IntakeUnderNoLevel", autonomy: "on", want: "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{name: "FarmDisabledByDefault", autonomy: "off", farm: boardengine.SettingValue{Value: "off"}, want: "| Farm | _off_ (default) |"},
+		{name: "FarmDisabledOnThisMachine", autonomy: "off", farm: boardengine.SettingValue{Value: "off", SetBy: boardengine.MachineSubject}, want: "| Farm | _off_ (machine) |"},
+		{name: "FarmEnabledShowsTheRootsGateHost", autonomy: "off", farm: boardengine.SettingValue{Value: "farm-first", SetBy: boardengine.RootSubject}, want: "| Farm | **farm-first** |"},
+		{name: "FarmEnabledShowsTheTemplatesGateHost", autonomy: "off", farm: boardengine.SettingValue{Value: "auto"}, want: "| Farm | _auto_ (default) |"},
+		{name: "FarmNotRead", autonomy: "off", farm: boardengine.SettingValue{Unread: true}, want: "| Farm | not read |"},
+		{
+			name:     "AutonomyPageShowsTheRootsOverrideAndTheReadmeLinksIt",
+			autonomy: "full",
+			want:     "**full** · [table](AUTONOMY.md) |",
+			cells: stopclass.Reading{
+				Level: stopclass.LevelFull, Read: true,
+				Overrides: map[stopclass.Cell]stopclass.Override{
+					{Action: stopclass.ActionAcceptHeld, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictHeld, Source: "/bolt/beam.yaml"},
+				},
+			},
+			wantPage: "| held (set in /bolt/beam.yaml; shipped orch) |",
+		},
+		{
+			name:     "AutonomyPageSaysTheRootsLevelDidNotRead",
+			autonomy: "full",
+			want:     "**full** · [table](AUTONOMY.md) |",
+			cells:    stopclass.Reading{},
+			wantPage: "The root's autonomy level did not read, so the table below is the shipped one.",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			reader := func(string, []string) (boardengine.BeamModes, error) {
-				return boardengine.BeamModes{
+				modes := boardengine.BeamModes{
 					Root: boardengine.BeamMode{Autonomy: boardengine.SettingValue{Value: tt.autonomy, SetBy: boardengine.RootSubject}},
 					Hub: boardengine.HubSettings{
 						Farm:              tt.farm,
 						IntakeIntervalMin: boardengine.SettingValue{Value: "60"},
 						TriageWaitH:       boardengine.SettingValue{Value: "24"},
 					},
-				}, nil
+				}
+				if tt.wantPage != "" {
+					modes.RootCells = tt.cells
+					modes.TableKeys = hubgeom.AutonomyTableKeys()
+				}
+				return modes, nil
 			}
 			dir := t.TempDir()
 			out := boardengine.Outputs{Readme: "README.md", DesignPrefix: "proposal-", BeamModes: reader}
@@ -144,6 +174,16 @@ func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 			}
 			if !strings.Contains(string(readme), tt.want) {
 				t.Errorf("README.md = %q; want it to hold %q", readme, tt.want)
+			}
+			page, err := os.ReadFile(filepath.Join(dir, boardengine.AutonomyPageFile))
+			if tt.wantPage == "" {
+				if err == nil {
+					t.Errorf("%s was written; want none without table keys", boardengine.AutonomyPageFile)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(string(page), tt.wantPage) {
+				t.Errorf("%s = %q (read error %v); want it to hold %q", boardengine.AutonomyPageFile, page, err, tt.wantPage)
 			}
 		})
 	}

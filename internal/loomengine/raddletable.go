@@ -47,7 +47,7 @@ func (m RaddleMode) AwaitsApproval() bool {
 // Elsewhere autoApprove, the loom.raddle.auto_approve setting, gives auto when true and interactive when false;
 // its error is returned as is.
 func RaddleModeAt(level stopclass.Level, autoApprove func() (bool, error)) (RaddleMode, error) {
-	if stopclass.Decide(stopclass.ActionRaddleProposal, level, true) == stopclass.VerdictOrch {
+	if stopclass.Decide(stopclass.ActionRaddleProposal, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictOrch {
 		return RaddleModeParent, nil
 	}
 	auto, err := autoApprove()

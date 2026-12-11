@@ -50,6 +50,7 @@ func TestRuleset(t *testing.T) {
 		{"/s/hubs", read, "derived", true},
 		{"/c/lym/area-token-lym-hub-0123abcd", read, "derived", true},
 		{"/s/area/lym-hub-0123abcd/slack", read, "derived", true},
+		{"/s/reed-identity", read, "derived", true},
 		{"/usr/share", read, "file", true},
 		{"/usr/bin/tmux", execFile, "file", false},
 		{"/home/u/Code/hub", writeExec, "derived", true},

@@ -380,9 +380,9 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		StopRecord: sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, slug), LockPath: shedrun.StopRecordLock(location, slug)},
 		// A landing halt names its kind on the status, and landingshed names which kinds a re-run can pass.
 		TransientLandingHalt: landingshed.TransientHalt,
-		Autonomy: func() (stopclass.Level, bool) {
-			level, _, read := hubgeom.AutonomyWithRefusal(location, slug)
-			return level, read
+		Autonomy: func() stopclass.Reading {
+			reading, _ := hubgeom.AutonomyWithRefusal(location, slug)
+			return reading
 		},
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)

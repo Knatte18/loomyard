@@ -42,6 +42,7 @@ func BoardSettingKeys() map[string][]string {
 			dobbyengine.AutonomyKey, dobbyengine.PullRequestKey, dobbyengine.WindowPlacementKey, dobbyengine.MaxRunsKey,
 			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey, dobbyengine.TaskAccountKey, dobbyengine.GateHostKey,
 			dobbyengine.IntakeIntervalMinKey, dobbyengine.TriageWaitHKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey,
+			beamsetting.AutonomyCellsKey,
 		},
 		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
 		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey, gateslot.FarmKey},
@@ -69,11 +70,14 @@ func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 	}
 	primeDirs := fabricengine.ConfigDirs(prime)
 	desktop := readDesktopPlacement(primeDirs)
+	rootCells, _ := AutonomyWithRefusal(prime, prime.WorktreeName)
 	modes := boardengine.BeamModes{
-		Machine: readMachineName(),
-		Root:    readRootMode(prime, desktop),
-		Beams:   make(map[string]boardengine.BeamMode, len(beams)),
-		Hub:     readHubSettings(prime, primeDirs),
+		Machine:   readMachineName(),
+		Root:      readRootMode(prime, desktop),
+		Beams:     make(map[string]boardengine.BeamMode, len(beams)),
+		Hub:       readHubSettings(prime, primeDirs),
+		RootCells: rootCells,
+		TableKeys: AutonomyTableKeys(),
 	}
 	modes.Accounts = readEntryAccounts(prime, boardDir)
 	modes.Hub.Logins, modes.Hub.LoginsUnread = readAccountLogins(prime)

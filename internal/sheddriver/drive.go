@@ -177,8 +177,8 @@ type Deps struct {
 	// A record that cannot be read gives the found stop the identity the settle records last name at its key,
 	// and a new one when none names it.
 	StopRecord StopRecordPaths
-	// Autonomy reads the run's beam.autonomy level at a hand-back and whether it read; nil reads the level off, read.
-	Autonomy func() (level stopclass.Level, read bool)
+	// Autonomy reads the run's autonomy level, its overrides and whether it read at a hand-back; nil reads off, read.
+	Autonomy func() stopclass.Reading
 	// RecordHalt writes a hand-back's halt facts on the halt entry at index of the run's status, an entry at row;
 	// nil writes them on the stop record alone.
 	RecordHalt func(index int, row string, facts shedengine.HaltFacts) error

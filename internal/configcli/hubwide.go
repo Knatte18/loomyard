@@ -16,10 +16,12 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
+	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
@@ -76,6 +78,41 @@ func hubWriteRefusal(l *lymcwd.Location, strandName string) (string, error) {
 		return fmt.Sprintf("a hub-wide config write is refused from the task worktree %s; way forward: the operator or the hub orch runs the write from the hub's prime worktree", l.WorktreeName), nil
 	}
 	return "", nil
+}
+
+// refuseTaskStrandCellWrite refuses a worktree-layer write of beam.autonomy_cells from a task strand.
+// The beam's tracked beam.yaml decides cells for the runs below it,
+// so a run's agents must not widen their own calls there.
+// It refuses when module is beam and a written key is beam.autonomy_cells or an entry under it.
+// The write must also land in the worktree layer,
+// and the strand name in the environment must carry a slug and be no orch strand.
+// A beam's orch passes, as does a session with no strand name.
+// The refusal guards a mistaken write, not a determined agent: it reads the strand name the environment holds.
+func refuseTaskStrandCellWrite(dirs configDirs, module string, keys []string) error {
+	if module != beamsetting.Module {
+		return nil
+	}
+	touchesCells := slices.ContainsFunc(keys, func(key string) bool {
+		return key == beamsetting.AutonomyCellsKey || strings.HasPrefix(key, beamsetting.AutonomyCellsKey+".")
+	})
+	if !touchesCells {
+		return nil
+	}
+	mod, ok := configreg.Lookup(module)
+	if !ok {
+		return nil
+	}
+	// A layer that does not resolve is refused by the write itself, with its own way forward.
+	_, layer, err := dirs.layerFile(mod)
+	if err != nil || layer != configengine.LayerWorktree {
+		return nil
+	}
+	strandName := os.Getenv(agentname.StrandNameEnv)
+	if agentname.TaskSlug(strandName) == "" || creelengine.IsOrchStrand(strandName) {
+		return nil
+	}
+	return fmt.Errorf("a worktree-layer write of %s is refused from the task session %s; way forward: the operator or the beam's orch runs the write in the beam's worktree",
+		configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey), strandName)
 }
 
 // refuseHubWrite runs the hub-wide write guard.
@@ -462,6 +499,9 @@ func writeHubWide(dirs configDirs, module configreg.Module, write layerWrite, co
 			}
 			if err == nil {
 				err = newLoadFailure(module, before, checkHubModule(dirs, module))
+			}
+			if err == nil {
+				err = resultRefusal(module, boardDirs)
 			}
 			if err != nil {
 				err = rollBack(result.path, snap, err)

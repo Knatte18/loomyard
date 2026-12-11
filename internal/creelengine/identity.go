@@ -1,10 +1,13 @@
 // identity.go resolves who is calling a request from the connecting peer's process ancestry and what the client claims.
+// It also checks the pane of a tented peer against the strand identity records.
 
 package creelengine
 
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 )
@@ -165,10 +168,18 @@ func paneOfPeer(peerPID int, strands []Strand, strandsErr error, parentPID func(
 		}
 		panes[strand.PanePID] = strand
 	}
-	pid := peerPID
+	if pid, found := firstAncestor(peerPID, parentPID, func(pid int) bool { return panes[pid] != nil }); found {
+		return panes[pid], ""
+	}
+	return nil, unreadable
+}
+
+// firstAncestor walks pid's ancestry, pid itself first, and answers the first process that matches.
+// The walk ends at a process whose parent cannot be read, one that is its own parent, or maxAncestryDepth.
+func firstAncestor(pid int, parentPID func(int) (int, bool), matches func(pid int) bool) (int, bool) {
 	for depth := 0; pid > 0 && depth < maxAncestryDepth; depth++ {
-		if strand, ok := panes[pid]; ok {
-			return strand, ""
+		if matches(pid) {
+			return pid, true
 		}
 		parent, ok := parentPID(pid)
 		if !ok || parent == pid {
@@ -176,5 +187,48 @@ func paneOfPeer(peerPID int, strands []Strand, strandsErr error, parentPID func(
 		}
 		pid = parent
 	}
-	return nil, unreadable
+	return 0, false
+}
+
+// PlacedPane is a live pane of the hub's reed server and the strand whose identity record binds it.
+type PlacedPane struct {
+	// PID is the pid of the pane's process.
+	PID int
+	// Strand is the full name of the strand the record names.
+	Strand string
+}
+
+// checkTentedPlacement refuses a peer whose pane reed's state places otherwise than the strand identity records.
+// A tented session can rewrite reed's state to take another strand's name or to leave its own pane unnamed.
+// The records lie where no tent writes.
+// strands are the hub's strands by reed's state, and placed the panes the records bind.
+// parentPID reads a process's parent.
+// The peer passes when a record that binds its pane names the strand reed's state gives that pane.
+// It also passes when neither places it in any pane.
+func checkTentedPlacement(peerPID int, strands []Strand, placed []PlacedPane, parentPID func(int) (int, bool)) error {
+	recorded := map[int][]string{}
+	for _, pane := range placed {
+		recorded[pane.PID] = append(recorded[pane.PID], pane.Strand)
+	}
+	var names []string
+	if pid, found := firstAncestor(peerPID, parentPID, func(pid int) bool { return len(recorded[pid]) > 0 }); found {
+		names = recorded[pid]
+	}
+	stated := ""
+	if pane, _ := paneOfPeer(peerPID, strands, nil, parentPID); pane != nil {
+		stated = pane.Name
+	}
+	switch {
+	case stated == "" && len(names) == 0, slices.Contains(names, stated):
+		return nil
+	case len(names) == 0:
+		return fmt.Errorf("creel: the calling process sits in the pane reed's state gives %s, and no strand identity record binds that pane, so it cannot be told from another strand; nothing was done; way forward: remove %s and add it anew, since only the add writes its record",
+			stated, stated)
+	case stated == "":
+		return fmt.Errorf("creel: the calling process sits in the pane of %s by the strand identity records, but reed's state lists no strand in that pane; nothing was done",
+			strings.Join(names, " and "))
+	default:
+		return fmt.Errorf("creel: the calling process sits in the pane of %s by the strand identity records, but reed's state gives that pane to %s; nothing was done",
+			strings.Join(names, " and "), stated)
+	}
 }

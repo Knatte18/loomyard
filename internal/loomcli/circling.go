@@ -15,7 +15,8 @@
 // The one exception is a late `accept` on a round already accepted, whose run has left it:
 // that call answers ok, naming the round settled and needing nothing.
 // `accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
-// That is the verdict at `full` and at a level that does not read.
+// That is the verdict under an accept-held override.
+// It is also the verdict while a place that may hold overrides did not read at `full`, and at a level that does not read.
 // There it refuses a round with an open BLOCKING finding, a red live gate or an unread input,
 // and a Finalize halt whose fix reviews left findings open.
 // `continue --extra-round` first grants the segment its one extra round past the hard cap.
@@ -71,8 +72,13 @@ const (
 	circlingWayRecipe    = `way forward: the embedded tapestry recipe failed to parse, so this lym build is broken; rebuild or reinstall lym, then re-run the verb`
 	circlingWayFinalize  = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or run "lym loom circling accept %s" to land the change as it stands`
 	circlingWayInScope   = `way forward: "--in-scope" answers a decision escalation, or one whose segment holds its extra round past the hard cap; run "lym loom circling continue %s" without it, or read the brief's decision findings and name only their ids`
-	// circlingWayExtraRound takes the slug.
-	circlingWayExtraRound = `way forward: without an open extra round the round at the hard cap is the operator's, so hand the stop on; below the hard cap run "lym loom circling continue %s" without "--extra-round"`
+	// circlingWayExtraRound takes the slug (%[1]s) and what the caller does at the hard cap (%[2]s).
+	circlingWayExtraRound = `way forward: without an open extra round, %[2]s; below the hard cap run "lym loom circling continue %[1]s" without "--extra-round"`
+	// circlingExtraRoundAccept is what the caller does at the hard cap where the accept-held row lets it accept.
+	// It takes the slug.
+	circlingExtraRoundAccept = `run "lym loom circling accept %s" to settle the round`
+	// circlingExtraRoundHandOn is what the caller does at the hard cap where the accept-held row reads held.
+	circlingExtraRoundHandOn = `hand the stop on`
 	// circlingWayArbiterDone answers the arbiter when another caller holds the stop.
 	circlingWayArbiterDone = `way forward: hand the stop on in your verdict, quoting this refusal`
 	// circlingWayArbiterUnended answers the parent whose decision is recorded but whose end of the arbiter's attempt failed.
@@ -86,27 +92,61 @@ const (
 	circlingWayOverrideGone = `way forward: "lym loom status %[2]s" shows whether the run moved on; while it still awaits at the Bouncer row, record the decision again with "lym loom circling %[1]s %[2]s", then run "lym loom resume" in the task worktree`
 	// circlingWayOverrideUnread answers the parent who cannot tell whether its decision outlived the arbiter's conclusion.
 	circlingWayOverrideUnread = `way forward: re-run the verb, which is refused while the decision stands and records it again once it is gone; then run "lym loom resume" in the task worktree`
-	// circlingWayFull and circlingWayFinalizeFull take the slug (%[1]s) and the autonomy key's name (%[2]s).
+	// circlingWayFull and circlingWayFinalizeFull take the slug (%[1]s) and the operator's fix (%[2]s).
 	// A held accept waits for the operator's word, so each names holding the run until then.
-	circlingWayFull         = `way forward: run "lym loom circling continue %[1]s" for another round below the perch's hard cap; at or past it the round waits for the operator, so hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; an accept passes once %[2]s reads a level whose verdict for it is not held`
-	circlingWayFinalizeFull = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; an accept passes once %[2]s reads a level whose verdict for it is not held`
+	circlingWayFull         = `way forward: run "lym loom circling continue %[1]s" for another round below the perch's hard cap; at or past it the round waits for the operator, so hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; the accept passes once the operator %[2]s`
+	circlingWayFinalizeFull = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; the accept passes once the operator %[2]s`
 )
 
 // autonomyKeyName is the full name of the autonomy level's config key, as the refusals name it.
 var autonomyKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
 
-// acceptHeld reports whether the settlement table holds an accept at the run's autonomy level, an unread level included.
-// reading names that level for a refusal: the level itself, or why it did not read.
-func acceptHeld(deps circlingDeps) (held bool, reading string) {
-	level, refusal, read := deps.autonomy()
-	held = stopclass.Decide(stopclass.ActionAcceptHeld, level, read) == stopclass.VerdictHeld
-	switch {
-	case read:
-		return held, string(level)
-	case refusal != nil:
-		return held, fmt.Sprintf("that does not read (%s)", refusal)
+// acceptHeld reports whether the settlement table holds an accept at the run's autonomy reading.
+// It also returns what holds it and the operator's fix, each worded to read inside a refusal.
+// The accept is held in three ways:
+// the level did not read, a place that may hold overrides did not read, or an accept-held override holds it.
+// The cause and fix are empty where the accept is not held.
+func acceptHeld(deps circlingDeps) (held bool, cause, fix string) {
+	reading, refusal := deps.autonomy()
+	if stopclass.Decide(stopclass.ActionAcceptHeld, reading) != stopclass.VerdictHeld {
+		return false, "", ""
 	}
-	return held, "that does not read (the lym log names the cause)"
+	switch {
+	case !reading.Read && refusal != nil:
+		return true, fmt.Sprintf("the run's %s does not read (%s)", autonomyKeyName, refusal), unreadLevelFix
+	case !reading.Read:
+		return true, fmt.Sprintf("the run's %s does not read (the lym log names the cause)", autonomyKeyName), unreadLevelFix
+	case len(reading.Unread) > 0:
+		places := make([]string, len(reading.Unread))
+		ways := make([]string, len(reading.Unread))
+		for i, place := range reading.Unread {
+			places[i], ways[i] = place.Place, place.WayForward
+		}
+		return true, fmt.Sprintf("%s did not read, so the accept-held cell answers its narrowest verdict", strings.Join(places, ", ")),
+			fmt.Sprintf("makes what did not read readable: %s", strings.Join(ways, "; "))
+	}
+	cell := stopclass.Cell{Action: stopclass.ActionAcceptHeld, Level: reading.Level}
+	entry := beamsetting.AutonomyCellsKey + "." + cell.Name()
+	source := reading.Overrides[cell].Source
+	unset := "lym config beam --unset " + entry + ", run in the beam's worktree"
+	if source == deps.primeBeamFile {
+		unset = "lym config beam --layer default --unset " + entry + ", run from the prime worktree"
+	}
+	return true, fmt.Sprintf("the override %s in %s holds it", configengine.KeyName(beamsetting.Module, entry), source),
+		fmt.Sprintf("unsets or changes that override with `%s`", unset)
+}
+
+// unreadLevelFix is the operator's fix of a held accept whose cause is a level that did not read.
+const unreadLevelFix = "fixes the beam.autonomy value the cause names"
+
+// extraRoundWay returns the way forward of a refused extra round: the accept where the reading lets the caller accept,
+// and the hand-on where the accept-held row reads held.
+func extraRoundWay(reading stopclass.Reading, slug string) string {
+	atHardCap := fmt.Sprintf(circlingExtraRoundAccept, slug)
+	if stopclass.Decide(stopclass.ActionAcceptHeld, reading) == stopclass.VerdictHeld {
+		atHardCap = circlingExtraRoundHandOn
+	}
+	return fmt.Sprintf(circlingWayExtraRound, slug, atHardCap)
 }
 
 // circlingDeps holds every side effect of a circling verb, injected so tests can supply fakes.
@@ -132,9 +172,11 @@ type circlingDeps struct {
 	extraRound bool
 	// acceptFinalize records the fixer change as accepted from history index entry on, and commits the change description.
 	acceptFinalize func(entry int) error
-	// autonomy reads the run's beam.autonomy level, the refusal of a value that does not read, and whether the level read.
-	// An unread level is answered as the accept-held row's unread column.
-	autonomy func() (level stopclass.Level, refusal error, read bool)
+	// autonomy reads the run's autonomy reading and the refusal of a beam.autonomy value that does not read.
+	// An unread level is answered as the accept-held row's unread verdict.
+	autonomy func() (reading stopclass.Reading, refusal error)
+	// primeBeamFile is the path of the prime's Bolt beam.yaml, the source of an override the prime's Bolt file holds.
+	primeBeamFile string
 	// escalationFacts reads the facts of the latest escalated round of the Bouncer run directory named by subdir.
 	escalationFacts func(subdir string) (facts shedadapters.EscalationFacts, found bool, err error)
 	// fixReviewFindings returns the findings Finalize's fix reviews left open at history index entry.
@@ -233,7 +275,7 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	}
 
 	if decision == shedadapters.CirclingAccept {
-		if isHeld, reading := acceptHeld(deps); isHeld {
+		if isHeld, cause, fix := acceptHeld(deps); isHeld {
 			facts, found, err := deps.escalationFacts(subdir)
 			if err != nil && !errors.Is(err, shedadapters.ErrEscalationMalformed) {
 				return refuse("%s; %s", err, circlingWayRetry)
@@ -241,8 +283,8 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 			// A round with no escalation, or a malformed one, falls through to record, whose refusal names the way forward.
 			if found && err == nil {
 				if held := fullAutonomyAcceptHold(facts); held != "" {
-					return refuse("round %d at %s %s, and the settlement table's verdict for this accept at the run's %s %s is held, so no accept passes it; %s",
-						facts.Round, st.CurrentProducer, held, autonomyKeyName, reading, fmt.Sprintf(circlingWayFull, slug, autonomyKeyName))
+					return refuse("round %d at %s %s, and the settlement table's verdict for this accept is held because %s, so no accept passes it; %s",
+						facts.Round, st.CurrentProducer, held, cause, fmt.Sprintf(circlingWayFull, slug, fix))
 				}
 			}
 		}
@@ -402,9 +444,9 @@ func answerSettledAccept(out io.Writer, slug string, deps circlingDeps, decision
 // and the level still grants the round:
 // nothing is recorded and no refusal returns, so the continue goes on under it.
 func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, recorded bool, refusal string) {
-	level, _, read := deps.autonomy()
-	if !read {
-		return 0, false, fmt.Sprintf("the run's %s does not read, so no extra round past the hard cap opens at %s; %s", autonomyKeyName, row, fmt.Sprintf(circlingWayExtraRound, slug))
+	reading, _ := deps.autonomy()
+	if !reading.Read {
+		return 0, false, fmt.Sprintf("the run's %s does not read, so no extra round past the hard cap opens at %s; %s", autonomyKeyName, row, extraRoundWay(reading, slug))
 	}
 	facts, found, err := deps.escalationFacts(subdir)
 	switch {
@@ -415,11 +457,11 @@ func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, re
 	case !found:
 		return 0, false, fmt.Sprintf("the latest judged round at %s is not escalated; %s", row, circlingWayNot)
 	}
-	if facts.GrantedHere() && facts.Decision == "" && stopclass.Decide(stopclass.ActionHardCapExtend, level, true) == stopclass.VerdictLym {
+	if facts.GrantedHere() && facts.Decision == "" && stopclass.Decide(stopclass.ActionHardCapExtend, reading) == stopclass.VerdictLym {
 		return 0, false, ""
 	}
-	if open, closed := arbiterstop.ExtraRoundOpen(level, facts); !open {
-		return 0, false, fmt.Sprintf("no extra round past the hard cap is open at %s: %s; %s", row, closed, fmt.Sprintf(circlingWayExtraRound, slug))
+	if open, closed := arbiterstop.ExtraRoundOpen(reading.Level, facts); !open {
+		return 0, false, fmt.Sprintf("no extra round past the hard cap is open at %s: %s; %s", row, closed, extraRoundWay(reading, slug))
 	}
 	round, err = deps.grantExtraRound(subdir)
 	if err != nil {
@@ -433,7 +475,8 @@ func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, re
 // it commits the change description with the open findings appended, and the resume lands the change as it stands.
 // continue is refused, since a resume already runs the fix reviews afresh.
 // A rejecting fix review's findings block the change.
-// The settlement table holds an accept at `full` and at a level that does not read.
+// The settlement table holds an accept under an accept-held override.
+// It also holds an accept while an override place did not read at `full`, and at a level that does not read.
 // Where it holds, accept is therefore refused while the fix reviews left findings open.
 // A halt at Finalize on any other cause refuses both verbs.
 func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, st shedengine.Status, refuse func(format string, args ...any) int) int {
@@ -442,12 +485,12 @@ func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decisio
 	}
 	entry := rowEntry(st.History, st.CurrentProducer)
 	var err error
-	if isHeld, reading := acceptHeld(deps); isHeld {
+	if isHeld, cause, fix := acceptHeld(deps); isHeld {
 		var findings []string
 		findings, err = deps.fixReviewFindings(entry)
 		if err == nil && len(findings) > 0 {
-			return refuse("the fix reviews at %s left findings open (%s), and the settlement table's verdict for this accept at the run's %s %s is held, so no accept lands them; %s",
-				st.CurrentProducer, strings.Join(findings, "; "), autonomyKeyName, reading, fmt.Sprintf(circlingWayFinalizeFull, slug, autonomyKeyName))
+			return refuse("the fix reviews at %s left findings open (%s), and the settlement table's verdict for this accept is held because %s, so no accept lands them; %s",
+				st.CurrentProducer, strings.Join(findings, "; "), cause, fmt.Sprintf(circlingWayFinalizeFull, slug, fix))
 		}
 	}
 	if err == nil {
@@ -645,9 +688,10 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), target, []string{description}, fmt.Sprintf("loom: accept the fixer change Finalize's fix reviews did not approve, for %s", seedSlug(target.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
-		autonomy: func() (stopclass.Level, error, bool) {
+		autonomy: func() (stopclass.Reading, error) {
 			return hubgeom.AutonomyWithRefusal(target, target.WorktreeName)
 		},
+		primeBeamFile: configengine.ConfigFile(fabricengine.ConfigDirs(target).Board, beamsetting.Module),
 		escalationFacts: func(subdir string) (shedadapters.EscalationFacts, bool, error) {
 			return shedadapters.ReadEscalationFacts(filepath.Join(reviewsDir, subdir))
 		},

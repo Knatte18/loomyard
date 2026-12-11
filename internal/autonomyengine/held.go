@@ -141,8 +141,7 @@ func (m *Module) holdHeldRound(ctx context.Context, item Item) bool {
 
 // holdsAt reports whether the held-round-hold row gives lym the hold at the level of the run slug.
 func (m *Module) holdsAt(slug string) bool {
-	level, read := m.deps.Level(slug)
-	return stopclass.Decide(stopclass.ActionHeldRoundHold, level, read) == stopclass.VerdictLym
+	return stopclass.Decide(stopclass.ActionHeldRoundHold, m.deps.Level(slug)) == stopclass.VerdictLym
 }
 
 // putHeld records halt under key.

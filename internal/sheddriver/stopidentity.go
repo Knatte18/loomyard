@@ -244,27 +244,26 @@ func (d *goDriver) stamped(record SettleRecord) SettleRecord {
 	return record
 }
 
-// autonomy returns the run's autonomy level and whether it read; an unwired Autonomy reads the level off, read.
-func (d *goDriver) autonomy() (level stopclass.Level, read bool) {
+// autonomy returns the run's autonomy reading; an unwired Autonomy reads the level off, read.
+func (d *goDriver) autonomy() stopclass.Reading {
 	if d.deps.Autonomy == nil {
-		return stopclass.LevelOff, true
+		return stopclass.Reading{Level: stopclass.LevelOff, Read: true}
 	}
 	return d.deps.Autonomy()
 }
 
 // level returns the run's autonomy level, off when it did not read.
 func (d *goDriver) level() stopclass.Level {
-	if level, read := d.autonomy(); read {
-		return level
+	if reading := d.autonomy(); reading.Read {
+		return reading.Level
 	}
 	return stopclass.LevelOff
 }
 
-// acceptHeld reports whether the settlement table holds an accept over an escalated round at the run's level.
-// An unread level answers the row's unread column, which holds it.
+// acceptHeld reports whether the settlement table holds an accept over an escalated round at the run's reading.
+// An unread level answers the row's unread verdict, which holds it.
 func (d *goDriver) acceptHeld() bool {
-	level, read := d.autonomy()
-	return stopclass.Decide(stopclass.ActionAcceptHeld, level, read) == stopclass.VerdictHeld
+	return stopclass.Decide(stopclass.ActionAcceptHeld, d.autonomy()) == stopclass.VerdictHeld
 }
 
 // recordHalt works out the halt facts of the hand-back at stop and records them.

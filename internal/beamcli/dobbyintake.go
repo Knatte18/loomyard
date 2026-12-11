@@ -58,11 +58,12 @@ func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeD
 // A failed read is an error, never a level.
 func autonomyReader(prime *lymcwd.Location, slug string) func() (dobbyengine.AutonomyLevel, error) {
 	return func() (dobbyengine.AutonomyLevel, error) {
-		level, refusal, read := hubgeom.AutonomyWithRefusal(prime, slug)
+		reading, refusal := hubgeom.AutonomyWithRefusal(prime, slug)
+		level := reading.Level
 		switch {
 		case refusal != nil:
 			return level, refusal
-		case !read:
+		case !reading.Read:
 			subject := "the prime"
 			if slug != "" {
 				subject = "beam " + slug

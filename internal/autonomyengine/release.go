@@ -232,8 +232,7 @@ func (m *Module) offerDrafts(now time.Time) error {
 		bySlug[task.Slug] = task
 	}
 	offered := func(slug string) bool {
-		level, read := m.deps.Level(slug)
-		return stopclass.Decide(stopclass.ActionReleaseDraft, level, read) == stopclass.VerdictOrch
+		return stopclass.Decide(stopclass.ActionReleaseDraft, m.deps.Level(slug)) == stopclass.VerdictOrch
 	}
 
 	standing := map[string]string{}

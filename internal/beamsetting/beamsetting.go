@@ -5,6 +5,7 @@
 // They are beam.triage_cadence, beam.triage_types, beam.triage_batch_min and beam.triage_batch_count.
 // It also names the two worktree-wide keys of the dobby's batched report.
 // They are beam.orch_wake_batched and beam.report_batch_min.
+// It names beam.autonomy_cells too, the key that holds the settlement table's cell overrides.
 // Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
 // It also reads the forms an account value is written in.
 // Every validator of beam.account and of a board entry's account field takes those same forms.
@@ -63,6 +64,15 @@ const (
 	OrchWakeBatchedKey = "orch_wake_batched"
 	// ReportBatchMinKey is the minutes between two batched reports of a worktree's dobby.
 	ReportBatchMinKey = "report_batch_min"
+)
+
+// The worktree-wide key of the settlement table's cell overrides.
+// The tracked beam.yaml of each beam on a task's chain and the prime's Bolt beam.yaml set it,
+// and no board entry's run_settings does.
+const (
+	// AutonomyCellsKey is the map of per-cell verdict overrides, each entry named <action>@<level>.
+	// It is no per-task setting, so TaskKeys does not list it.
+	AutonomyCellsKey = "autonomy_cells"
 )
 
 // The worktree-wide keys of the dobby's piecer, which a worktree's beam.yaml sets and no run's run_settings does.

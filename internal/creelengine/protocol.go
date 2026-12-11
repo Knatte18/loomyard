@@ -93,7 +93,6 @@ type PostTags struct {
 	// It grants the poster nothing, since it names a strand the poster could have mailed directly.
 	Fallback string
 	// TurnReply marks an orch turn's final text that the Slack turn-end hook posts as its reply to the operator.
-	// The Slack relay posts an orch strand's message at halts and full only when it carries the mark or opens a knock-off.
 	TurnReply bool
 }
 

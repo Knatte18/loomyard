@@ -1,4 +1,4 @@
-// held_test.go pins the module's hold of a run the settlement table holds at full, over a real creel store.
+// held_test.go pins the module's hold of a run held under an accept-held@full override, over a real creel store.
 
 package autonomyengine_test
 
@@ -36,6 +36,14 @@ func TestModule_HoldsARoundTheTableHoldsAtFull(t *testing.T) {
 	stencilsDir := filepath.Join(root, "stencils")
 	stencilkit.SeedInto(t, stencilsDir)
 	level := stopclass.LevelFull
+	reading := func() stopclass.Reading {
+		return stopclass.Reading{
+			Level: level, Read: true,
+			Overrides: map[stopclass.Cell]stopclass.Override{
+				{Action: stopclass.ActionAcceptHeld, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictHeld},
+			},
+		}
+	}
 	facts := shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, ContinueSpent: true, OpenBlocking: []string{"F1"}}
 	var holds []heldHold
 	var slackLines []string
@@ -45,7 +53,7 @@ func TestModule_HoldsARoundTheTableHoldsAtFull(t *testing.T) {
 		Creel:       storeCreel{store: store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: new(bool)},
 		Sender:      moduleSender,
 		Orch:        func() (string, bool) { return orchStrand, true },
-		Level:       func(string) (stopclass.Level, bool) { return level, true },
+		Level:       func(string) stopclass.Reading { return reading() },
 		Runs:        func() ([]string, bool) { return []string{runSlug}, true },
 		StencilsDir: stencilsDir,
 		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),
@@ -62,7 +70,7 @@ func TestModule_HoldsARoundTheTableHoldsAtFull(t *testing.T) {
 			return nil
 		},
 		HeldRound: func(string) (string, bool, error) {
-			note, held := arbiterstop.RoundHeld(level, facts)
+			note, held := arbiterstop.RoundHeld(reading(), facts)
 			return note, held, nil
 		},
 	})
@@ -96,11 +104,11 @@ func TestModule_HoldsARoundTheTableHoldsAtFull(t *testing.T) {
 	}
 
 	// Every notice of a held halt reaches the orch for information only.
-	reading, err := store.Read(creelengine.StrandSender(orchStrand), "")
+	orchMail, err := store.Read(creelengine.StrandSender(orchStrand), "")
 	if err != nil {
 		t.Fatalf("Read(orch) = %v; want nil", err)
 	}
-	for _, message := range reading.Messages {
+	for _, message := range orchMail.Messages {
 		path := message.Body[strings.LastIndex(message.Body, ": ")+2:]
 		raw, err := os.ReadFile(path)
 		if err != nil {

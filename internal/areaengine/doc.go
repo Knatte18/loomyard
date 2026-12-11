@@ -35,6 +35,7 @@
 // Ruleset is that list as tenter's rules.
 // It is a pure function of the hub's geometry and its area file, which the caller gathers.
 // Besides the area file's rows and the grant list it derives read on /proc, /sys, /dev and /run.
+// It derives read on reed's strand identity records, by which the hub's creel daemon inside the area places a caller.
 // It derives write on the hub, the area root and its Go caches.
 // It also derives write on lym's machine-wide Claude account directory, where a session reserves its account.
 // It derives connect on the supervisor's socket and on the ssh agent's socket.

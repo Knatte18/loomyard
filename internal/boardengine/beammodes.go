@@ -33,6 +33,11 @@ type BeamModes struct {
 	// Accounts holds the account each running task runs on, by slug, as its account cell shows it.
 	// An entry it lacks shows no account.
 	Accounts map[string]ListedAccount
+	// RootCells is the reading of the prime's autonomy, with the cell overrides read over its chain.
+	RootCells stopclass.Reading
+	// TableKeys maps each setting key of the autonomy table to the name it renders as.
+	// The render writes the autonomy page only when it holds keys.
+	TableKeys map[stopclass.SettingKey]string
 }
 
 // BeamMode is how one beam, or the root, runs its members.
@@ -330,6 +335,9 @@ func (b boardView) settingCells(project Task) []string {
 	for _, setting := range mode.settings() {
 		cells = append(cells, b.settingText(setting, own))
 	}
+	if project.Slug == "" && len(b.modes.TableKeys) > 0 {
+		cells[0] += autonomyLinkText
+	}
 	return cells
 }
 
@@ -377,7 +385,7 @@ func (b boardView) intakeText() string {
 	case root.Unread:
 		mode = "automatic intake " + unreadText
 	case slices.Contains(stopclass.Levels(), stopclass.Level(root.Value)) &&
-		stopclass.Decide(stopclass.ActionIntake, stopclass.Level(root.Value), true) == stopclass.VerdictLym:
+		stopclass.Decide(stopclass.ActionIntake, stopclass.Reading{Level: stopclass.Level(root.Value), Read: true}) == stopclass.VerdictLym:
 		mode = intakeAutomaticText
 	}
 	return interval + ", " + wait + "; " + mode

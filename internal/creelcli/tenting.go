@@ -1,5 +1,6 @@
 // tenting.go implements creelengine's Tenting seam over the hub's shuttle and creel configs and its run records.
 // It reads the hub's tenting switch, a strand's last launch record and the tented senders' Slack budget settings.
+// It also lists the reed server's panes that the strand identity records bind.
 
 package creelcli
 
@@ -19,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/orchroute"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
@@ -133,6 +135,41 @@ func (t *hubTenting) SlackDailyBytes() (int64, error) {
 // It is empty when that directory is unreadable.
 func (t *hubTenting) SlackBudgetPath() string {
 	return t.budgetPath
+}
+
+// PlacedPanes lists the live panes of the hub's reed server that a strand identity record binds, each with its strand.
+// It lists the server through the prime's reed engine, and scans the records of that server's socket.
+func (t *hubTenting) PlacedPanes() ([]creelengine.PlacedPane, error) {
+	prime, err := lymcwd.NamedWorktree(t.hubPath, t.primeName())
+	if err != nil {
+		return nil, err
+	}
+	reed, _, err := wireReed(prime, reedengine.Outside{})
+	if err != nil {
+		return nil, err
+	}
+	panes, err := reed.ListServerPanes()
+	if err != nil {
+		return nil, fmt.Errorf("creel: list the panes of the hub's reed server: %w", err)
+	}
+	records, err := reedengine.ScanStrandIdentities(reedengine.ServerSocketPath(reed.Socket()))
+	if err != nil {
+		return nil, err
+	}
+	return placedPanes(panes.Bindings(), records), nil
+}
+
+// placedPanes pairs each live pane of bindings with the strand of every record that binds the same pane id and pid.
+func placedPanes(bindings []reedengine.PaneBinding, records []reedengine.StrandIdentity) []creelengine.PlacedPane {
+	var placed []creelengine.PlacedPane
+	for _, binding := range bindings {
+		for _, record := range records {
+			if record.Binding != nil && *record.Binding == binding {
+				placed = append(placed, creelengine.PlacedPane{PID: binding.PanePID, Strand: record.Name})
+			}
+		}
+	}
+	return placed
 }
 
 // RelaunchWayForward names the hub's tenting switch and the relaunch of receiver that bring it under tenter.

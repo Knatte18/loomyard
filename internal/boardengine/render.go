@@ -7,6 +7,7 @@ package boardengine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -141,9 +142,8 @@ func renderFiles(stored, rendered []Task, primeOwner string, holds []Hold, out O
 		}
 	}
 
-	for name, content := range renderDesigns(rendered, out.DesignPrefix) {
-		result[name] = content
-	}
+	maps.Copy(result, renderDesigns(rendered, out.DesignPrefix))
+	addAutonomyPage(result, modes)
 
 	view, err := buildView(stored, rendered, primeOwner, out, now, modes)
 	if err != nil {

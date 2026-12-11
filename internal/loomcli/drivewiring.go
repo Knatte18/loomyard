@@ -406,9 +406,9 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		// The shed loom drives restores the task branch before any row, and a failed restore halts with the history unchanged.
 		PreconditionHaltsLeaveNoEntry: true,
 		StopRecord:                    sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, c.runID), LockPath: shedrun.StopRecordLock(location, c.runID)},
-		Autonomy: func() (stopclass.Level, bool) {
-			level, _, read := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
-			return level, read
+		Autonomy: func() stopclass.Reading {
+			reading, _ := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
+			return reading
 		},
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)

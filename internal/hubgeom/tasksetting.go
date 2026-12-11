@@ -41,7 +41,7 @@ func TaskSettingChain(prime *lymcwd.Location, slug string) (dobbyengine.TaskSett
 // A beam, open or done, is a place of its worktree's own files, marked absent when its worktree is not on this machine.
 // A project link to a slug the board lacks, or a loop among the links, ends the walk at the prime.
 // A slug the board lacks keeps the walk through ParentOf, its worktree and each parent's on this machine;
-// a worktree absent here is left out of that walk.
+// a worktree absent here is left out of that walk and named in the chain's AbsentParents.
 // An empty slug names the prime alone.
 // A present worktree whose anchor does not resolve, or a parent that does not read, is an error naming it.
 func TaskSettingChainFromBoard(prime *lymcwd.Location, tasks []boardengine.Task, slug string) (dobbyengine.TaskSettingChain, error) {
@@ -99,6 +99,8 @@ func parentOfChain(prime *lymcwd.Location, slug string) (dobbyengine.TaskSetting
 		}
 		if present || head {
 			chain.Places = append(chain.Places, dobbyengine.TaskSettingPlace{Name: slug, Anchor: anchor, Entry: head})
+		} else {
+			chain.AbsentParents = append(chain.AbsentParents, slug)
 		}
 		head = false
 		if slug, err = ParentOf(prime, slug); err != nil {

@@ -135,8 +135,10 @@ Where your rulings are closed, you list none: a resume that carries rulings is h
 
 The segment's extra round is {{.extra_round}}.
 
-Where it is open, the round stands at its perch's hard cap with a BLOCKING finding open, and it goes to the operator unless you grant the segment one more round.
-The escalation brief's decide step and the parent notice name the round as the operator's alone, because the Bouncer writes them before any grant.
+Where it is open, the round stands at its perch's hard cap with a BLOCKING finding open, and it goes to the orch unless you grant the segment one more round.
+It goes to the operator alone only where the `accept-held` row reads held.
+The escalation brief's decide step and the parent notice name the round as the operator's alone only in that held case,
+because the Bouncer writes them before any grant.
 Where the extra round is open, you run the verb below in their place; their way forward stands only once you hand on.
 Judge whether that round is worth it: whether the open BLOCKING findings look one fixer round short of closing.
 

@@ -1,5 +1,5 @@
 // autonomytable.go implements `lym beam autonomy`.
-// It prints a worktree's autonomy level beside the settlement table's action rows.
+// It prints a worktree's autonomy level beside the settlement table's action rows as the worktree resolves them.
 
 package beamcli
 
@@ -8,17 +8,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// autonomyView is the result of `beam autonomy`: the worktree it read, the level it reads, and the table.
+// autonomyView is the result of `beam autonomy`: the worktree it read, the level it reads, and the resolved table.
 type autonomyView struct {
 	// Worktree names the worktree whose level was read.
 	Worktree string `json:"worktree"`
@@ -26,22 +22,68 @@ type autonomyView struct {
 	Level string `json:"level"`
 	// Read reports whether the level read; when it did not, every row is taken as at off.
 	Read bool `json:"read"`
-	// Table is the settlement table's action rows as one markdown table, every config key named in full.
+	// Table is the settlement table's resolved action rows as one markdown table, every config key named in full.
 	Table string `json:"table"`
+	// Cells holds every row's resolved cell at every level, in the order of the table.
+	Cells []autonomyCellView `json:"cells"`
+	// Refused holds each override read as unset, with its way forward.
+	Refused []autonomyRefusedView `json:"refused"`
+	// Unread holds each place that may hold overrides but did not read, with its way forward.
+	Unread []autonomyUnreadView `json:"unread_places"`
+}
+
+// autonomyCellView is one resolved cell of the table in the JSON output.
+type autonomyCellView struct {
+	// Row is the id of the cell's action row.
+	Row string `json:"row"`
+	// Level is the cell's autonomy level.
+	Level string `json:"level"`
+	// Verdict is who takes the action at the level, as the worktree resolves it.
+	Verdict string `json:"verdict"`
+	// Shipped is the verdict the table ships for the cell.
+	Shipped string `json:"shipped"`
+	// Source names the place of the override that decided the cell; empty when none did.
+	Source string `json:"source,omitempty"`
+	// UnreadPlace names the unread place that narrowed the cell; empty when none did.
+	UnreadPlace string `json:"unread_place,omitempty"`
+}
+
+// autonomyRefusedView is a refused override in the JSON output.
+type autonomyRefusedView struct {
+	// Name is the cell's name as written in the place that set it.
+	Name string `json:"name"`
+	// Value is the verdict text the place gave the cell.
+	Value string `json:"value"`
+	// Source names the place that set it.
+	Source string `json:"source"`
+	// WayForward names the verdicts the cell allows, or says it takes no override.
+	WayForward string `json:"way_forward"`
+}
+
+// autonomyUnreadView is an unread place in the JSON output.
+type autonomyUnreadView struct {
+	// Place names the file or place that did not read.
+	Place string `json:"place"`
+	// WayForward names how to make the place read.
+	WayForward string `json:"way_forward"`
 }
 
 // autonomyCmd returns the `beam autonomy` verb.
 func autonomyCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "autonomy",
-		Short:       "print this worktree's autonomy level and the table of what each level lets the orch decide",
+		Short:       "print this worktree's autonomy level and the resolved table of what each level lets the orch decide",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Prints the worktree's ` + autonomyName() + ` level, read as a run reads it, and the
-settlement table's action rows: one row per kind of decision, one column per
+resolved settlement table's action rows: one row per kind of decision, one column per
 level. A cell names who takes the action: the operator, the orch, lym, held
 (nobody, the run is held) or none, or the setting that decides. A cell reading
 "orch, reports" has the orch take the action and report it to the operator
-afterwards. A level that did not read prints off with read false.
+afterwards. A cell an override set names the place that set it and its shipped
+verdict, and a cell narrowed because a place did not read names that place.
+A refused override and an unread place are listed after the table with their ways
+forward. The last column names what enforces each row: code, or the text that
+holds it. A level that did not read prints off with read false.
 It writes nothing.
 
 It runs from the prime or a beam.
@@ -57,33 +99,44 @@ Example:
 	}
 }
 
-// readAutonomy reads the level of the worktree named acting in the hub of prime and pairs it with the table.
+// readAutonomy reads the reading of the worktree named acting in the hub of prime and pairs it with the resolved table.
 // A level that did not read reads as off; a value the key does not take is also returned as the refusal naming its fix.
 func readAutonomy(prime *lymcwd.Location, acting string) (*autonomyView, error) {
-	level, refusal, read := hubgeom.AutonomyWithRefusal(prime, acting)
-	return &autonomyView{Worktree: acting, Level: string(level), Read: read, Table: autonomyTable()}, refusal
+	reading, refusal := hubgeom.AutonomyWithRefusal(prime, acting)
+	return autonomyViewOf(acting, reading), refusal
 }
 
-// autonomyTable returns the settlement table's action rows as one markdown table, every config key named in full.
-func autonomyTable() string {
-	return stopclass.RenderActions(autonomyTableKeys())
-}
-
-// autonomyTableKeys maps each setting key an action row names to its display name.
-func autonomyTableKeys() map[stopclass.SettingKey]string {
-	beamKey := func(key string) string { return configengine.KeyName(beamsetting.Module, key) }
-	return map[stopclass.SettingKey]string{
-		stopclass.KeyAutonomy:              autonomyName(),
-		stopclass.KeyTriageCadence:         beamKey(beamsetting.TriageCadenceKey),
-		stopclass.KeyTriageTypes:           beamKey(beamsetting.TriageTypesKey),
-		stopclass.KeyTriageBatchMin:        beamKey(beamsetting.TriageBatchMinKey),
-		stopclass.KeyTriageBatchCount:      beamKey(beamsetting.TriageBatchCountKey),
-		stopclass.KeyDiscussionInteractive: loomengine.FullKeyName(loomengine.DiscussionInteractiveKey),
-		stopclass.KeyRaddleAutoApprove:     loomengine.FullKeyName(loomengine.RaddleAutoApproveKey),
-		stopclass.KeyDriftJudgeAskParent:   configengine.KeyName(driftengine.ConfigModule, driftengine.KeyJudgeAskParent),
-		stopclass.KeyOrchWakeBatched:       beamKey(beamsetting.OrchWakeBatchedKey),
-		stopclass.KeyReportBatchMin:        beamKey(beamsetting.ReportBatchMinKey),
-		stopclass.KeyMaxRuns:               maxRunsName(),
-		stopclass.KeyGateHost:              beamKey(beamsetting.GateHostKey),
+// autonomyViewOf builds the view of the worktree named acting from its reading.
+func autonomyViewOf(acting string, reading stopclass.Reading) *autonomyView {
+	view := &autonomyView{
+		Worktree: acting,
+		Level:    string(reading.Level),
+		Read:     reading.Read,
+		Table:    autonomyTable(reading),
 	}
+	for _, cell := range stopclass.ResolveCells(reading) {
+		view.Cells = append(view.Cells, autonomyCellView{
+			Row:         string(cell.Action),
+			Level:       string(cell.Level),
+			Verdict:     string(cell.Verdict),
+			Shipped:     string(cell.Shipped),
+			Source:      cell.Source,
+			UnreadPlace: cell.UnreadPlace,
+		})
+	}
+	for _, refused := range reading.Refused {
+		view.Refused = append(view.Refused, autonomyRefusedView{
+			Name: refused.Name, Value: refused.Value, Source: refused.Source, WayForward: refused.WayForward,
+		})
+	}
+	for _, unread := range reading.Unread {
+		view.Unread = append(view.Unread, autonomyUnreadView{Place: unread.Place, WayForward: unread.WayForward})
+	}
+	return view
+}
+
+// autonomyTable returns the settlement table's action rows, resolved by the reading, as one markdown table.
+// Every config key is named in full.
+func autonomyTable(reading stopclass.Reading) string {
+	return stopclass.RenderActions(hubgeom.AutonomyTableKeys(), reading)
 }

@@ -118,7 +118,7 @@ const (
 // so the judge asks the run's parent and never waits on an operator.
 // It rewrites no layer file, so autonomy off restores each key's layered value at the next load.
 func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
-	cfg.Autonomous = stopclass.Decide(stopclass.ActionDriftJudge, level, true) == stopclass.VerdictLym
+	cfg.Autonomous = stopclass.Decide(stopclass.ActionDriftJudge, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym
 	if cfg.Autonomous {
 		cfg.JudgeAskParent, cfg.JudgeInteractive = true, false
 	}

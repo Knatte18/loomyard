@@ -25,9 +25,21 @@
 //
 // The table decides actions as well as stop classes.
 // Each action row gives one verdict per autonomy level, and Decide is the one reader of a row's verdict for a branch.
-// A level that did not read answers the row's unread column, its most restrictive one.
+// Decide takes a Reading: the level, whether it read, the overrides read with it and the places that did not read.
+// A level that did not read answers the row's unread verdict, whatever overrides the reading holds.
+// An operator may override a cell, but only to a verdict AllowedOverrides lists for it:
+// a cell with a verdict of lym, none or setting, and the rows that name the level or end a review, take none.
+// While a place that may hold overrides did not read, an overridable cell answers the narrowest verdict it allows,
+// so an override that did not read is never lost.
+// A disallowed override leaves the shipped cell.
+// Each row declares its enforcement: "code" where production Go outside the package asks Decide for the row,
+// or the shipped file whose rule points the orch or an agent at the table.
+// A table renderer shows the declaration beside the row's cells.
 // A row may mark its orch cells as reported: the orch takes the action and then reports it to the operator.
-// RenderActions renders the action rows as one markdown table, taking each config key's display name from its caller.
+// ResolveCells answers each cell as a reading resolves it, with the place of the override or unread place behind it.
+// RenderActions renders the resolved action rows as one markdown table.
+// It has a column for what enforces each row, and each config key's display name is taken from its caller.
+// An overridden cell names the place that set it, and a cell an unread place narrowed names that place.
 //
 // The package imports only the standard library and does no I/O,
 // so every reader of a stop's verdict reads the same table.

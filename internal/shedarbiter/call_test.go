@@ -505,7 +505,7 @@ func TestCall_SpawnPath(t *testing.T) {
 		{
 			name: "awaiting at a budget escalation whose extra round was granted and continue recorded says so", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyFull, shedadapters.EscalationFacts{Round: 4, Decision: shedadapters.CirclingContinue, AwaitsOperator: true, OpenBlocking: []string{"k1"}, GrantRound: 4})
+				f.escalateOverBudget(dobbyengine.AutonomyFull, shedadapters.EscalationFacts{Round: 4, Decision: shedadapters.CirclingContinue, AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"k1"}, GrantRound: 4})
 			},
 			wantPromptHas: []string{"granted at round 4, this round, and its continue is recorded"},
 		},
@@ -1462,7 +1462,7 @@ func TestSeam_JudgeRulings(t *testing.T) {
 			name: "at full a budget escalation at the hard cap whose segment holds a grant continues below the raised cap", level: dobbyengine.AutonomyFull,
 			facts: shedadapters.EscalationFacts{
 				Round: 4, Cause: shedadapters.EscalationBudget, Decision: shedadapters.CirclingContinue,
-				AwaitsOperator: true, OpenBlocking: []string{"k1"}, ContinueSpent: true, GrantRound: 4,
+				AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"k1"}, ContinueSpent: true, GrantRound: 4,
 			},
 			verdict: rulingVerdict("continue operator-surface-task --extra-round --in-scope D1"),
 		},

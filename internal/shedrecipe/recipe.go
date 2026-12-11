@@ -92,10 +92,16 @@ type Env struct {
 	PreflightHarden func() error
 	// AnchorPath is the told anchor path, read by Webster, Bouncer and the gate resolver's "plan" gate.
 	AnchorPath string
-	// FullAutonomy reports whether the run's autonomy level is full or cannot be read.
+	// SpentBudgetEscalates reports whether a spent budget escalates to the run's parent.
+	// It escalates over an open BLOCKING entry, a red gate or an unreadable ledger.
 	// Every Bouncer reads it at each settle.
 	// Nil reads false.
-	FullAutonomy func() bool
+	SpentBudgetEscalates func() bool
+	// HardCapOperatorAlone reports whether a round is the operator's alone.
+	// A round at or past the hard cap that holds what no accept passes is.
+	// Every Bouncer reads it at each settle.
+	// Nil reads false.
+	HardCapOperatorAlone func() bool
 	// AmendmentPath is the told plan amendment record path, read by the Plan-Burler-Review row alone.
 	AmendmentPath string
 	// HaltConflictDir is the told conflict directory holding the plan executor's halt reason.

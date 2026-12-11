@@ -81,6 +81,17 @@
 // A program or EXTERNAL sender is tented when it runs in a strand's pane whose last launch was tented.
 // One in no pane is judged by its namespace alone, so a program claim exempts nothing.
 // What cannot be read counts as tented, and off Linux no sender is.
+// A tented session can rewrite its worktree's reed state.
+// So a tented sender is also placed by the strand identity records, which lie where no tent writes.
+// Options.Tenting lists the live panes they bind.
+// A program or EXTERNAL sender judged untented is placed the same way when reed's state finds it in no strand pane.
+// That holds while the hub's switch is on or cannot be read.
+// A tented session that strips its own strand from reed's state finds no pane by it.
+// A sender in a strand's pane is judged by that strand's launch record, so an untented strand without a record posts on.
+// The sender is refused when reed's state gives its pane another strand than the records do, or no strand.
+// It is also refused when no record binds the pane reed's state gives a strand.
+// The refusal covers every verb but deliver, confirm and the broker's, its own inbox reads included,
+// so a tented strand with no record reads no mail until it has one.
 // A receiver strand is tented when the record of its session's last launch says so, an orch by its orch state's run.
 // A receiver whose record cannot be read counts as untented.
 //

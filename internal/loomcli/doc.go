@@ -165,7 +165,7 @@
 // An attempt that concluded on its own first may have withdrawn the decision.
 // The call then reports whether it stands.
 // `circling accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
-// That verdict holds at `full` and at a level that does not read.
+// That verdict holds under an `accept-held` override, an unread override place or a level that does not read.
 // A late `circling accept` on a round already accepted, whose run has left it, records nothing.
 // It answers ok with `settled` in place of the refusal of a run not awaiting at a Bouncer row.
 //

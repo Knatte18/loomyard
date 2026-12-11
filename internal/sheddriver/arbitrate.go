@@ -91,8 +91,7 @@ func (d *goDriver) arbiterTakesHandBack() bool {
 	if d.deps.Arbiter == nil || !d.deps.Arbiter.TakesHandBack {
 		return false
 	}
-	level, read := d.autonomy()
-	return stopclass.Decide(stopclass.ActionTacklerHandBack, level, read) == stopclass.VerdictLym
+	return stopclass.Decide(stopclass.ActionTacklerHandBack, d.autonomy()) == stopclass.VerdictLym
 }
 
 // withoutHandBackClause returns text without its clause that sends the reader to the run's parent.

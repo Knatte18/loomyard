@@ -113,7 +113,7 @@ func moduleOfRun(location *lymcwd.Location, run string, now time.Time) (module s
 	}
 
 	level, read := hubgeom.AutonomyQuietly(prime, run)
-	if stopclass.Decide(stopclass.ActionAutonomyRoute, level, read) != stopclass.VerdictLym {
+	if stopclass.Decide(stopclass.ActionAutonomyRoute, stopclass.Reading{Level: level, Read: read}) != stopclass.VerdictLym {
 		return "", false, nil
 	}
 

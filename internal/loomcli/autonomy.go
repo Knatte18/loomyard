@@ -25,7 +25,7 @@ func autonomySettingLookup(lookup func(module, key string) (any, error), level f
 			value, forced = driftengine.AutonomyForcedSetting(key)
 			action = stopclass.ActionDriftJudge
 		}
-		if forced && stopclass.Decide(action, level(), true) == stopclass.VerdictLym {
+		if forced && stopclass.Decide(action, stopclass.Reading{Level: level(), Read: true}) == stopclass.VerdictLym {
 			return value, nil
 		}
 		return lookup(module, key)

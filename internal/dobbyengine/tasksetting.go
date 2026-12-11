@@ -32,6 +32,9 @@ type TaskSettingChain struct {
 	// Pin is the account the head task's worktree is pinned to on this machine, "" when it is not pinned.
 	// A pin wins over every place of the chain for the task's account, and is no setting of the orch's.
 	Pin string
+	// AbsentParents are the slugs of the parents a ParentOf walk left out because their worktrees are not on this machine.
+	// Only LookupAutonomyCells reads them, as unread places.
+	AbsentParents []string
 }
 
 // TaskSettingPlace is one place of a TaskSettingChain: a board entry, a beam or the prime.

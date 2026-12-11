@@ -898,7 +898,7 @@ func (fz *Finalize) readConfigBeforeMerge() {
 // The changes and their base are read before the call's first merge of the parent, the parent values again here.
 // It names each key whose tip value differs from both the fork point and the parent, with all three values.
 // A file the parent came to hold, a comments-only change and a key the parent already holds are not named.
-// Nor are beam.autonomy, beam.orch_wake_batched and beam.report_batch_min.
+// Nor are beam.autonomy, beam.orch_wake_batched, beam.report_batch_min and any beam.autonomy_cells entry.
 // Nor are the beam.triage_, beam.piecer and beam.answerer keys.
 // Each is the worktree's own setting, so a child's value is never meant for its parent.
 // A beam's landing also leaves out beam.account and beam.task_account, which a new beam drops before its first mark,
@@ -946,7 +946,7 @@ func (fz *Finalize) configChangeNotice() string {
 		}
 		var named []string
 		for _, key := range keys {
-			ownKey := module == beamsetting.Module && slices.Contains(unnamedBeamKeys, key.Key)
+			ownKey := module == beamsetting.Module && (slices.Contains(unnamedBeamKeys, key.Key) || key.Key == beamsetting.AutonomyCellsKey || strings.HasPrefix(key.Key, beamsetting.AutonomyCellsKey+"."))
 			if ownKey || beamLanding && key.Base == configengine.AbsentValue && key.Parent == configengine.AbsentValue {
 				continue
 			}

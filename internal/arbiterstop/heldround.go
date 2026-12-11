@@ -11,19 +11,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// RoundHeld reports whether the escalated round facts describe leaves no accept and no continue open at level.
+// RoundHeld reports whether the escalated round facts describe leaves no accept and no continue open at reading.
 // It returns the hold note naming why and the way forward.
-// It holds only where the settlement table's accept-held row reads held at level.
+// It holds only where the settlement table's accept-held row reads held at reading.
 // A round a decision answers is never held.
 // A round escalated over an input that could not be read is held.
 // So is a budget round whose one continue is spent and not granted again.
 // Such a round is held only while a BLOCKING finding is open or the gate is red.
 // No accept passes such a round, and its continue is gone.
-func RoundHeld(level stopclass.Level, facts shedadapters.EscalationFacts) (note string, held bool) {
-	if facts.Decision != "" || stopclass.Decide(stopclass.ActionAcceptHeld, level, true) != stopclass.VerdictHeld {
+func RoundHeld(reading stopclass.Reading, facts shedadapters.EscalationFacts) (note string, held bool) {
+	if facts.Decision != "" || stopclass.Decide(stopclass.ActionAcceptHeld, reading) != stopclass.VerdictHeld {
 		return "", false
 	}
-	const wayForward = "way forward: the operator settles the round, then lifts the hold with `lym tender resume <slug>`"
+	const wayForward = "way forward: the operator changes what holds the accept-held cell, the override, the place or the " +
+		"beam.autonomy value `lym beam autonomy` names, then settles the round and lifts the hold with `lym tender resume <slug>`"
 	if facts.Unreadable != "" {
 		return fmt.Sprintf("review round %d was escalated over an input that could not be read (%s), so no accept passes it; %s",
 			facts.Round, facts.Unreadable, wayForward), true

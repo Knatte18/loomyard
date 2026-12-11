@@ -218,6 +218,13 @@
 // Otherwise it is italic with the place it inherits from: a project, P0, a default or this machine's config.
 // P0's own value of a per-task setting is the hub's, and a default is the template's or the hub's default beam.max_runs.
 // A failed read renders the board with no Settings section and no mode line, and logs a warning.
+// The modes also carry the root's autonomy reading and the key names the autonomy table renders with.
+// With those keys, every render writes AutonomyPageFile, `AUTONOMY.md`, holding the root's resolved autonomy table,
+// and the root's Autonomy cell in the README's Settings table links it.
+// The page lists each override read as unset and each place that did not read, with its way forward.
+// An override set under `beam.autonomy_cells` in the prime shows at the render a write of that key causes,
+// and a hand edit of the file shows at the next board write.
+// The replay claims the page as an overview, so a replayed push of it names no entry change.
 // board-data.js is the board's view projection as `window.BOARD = <JSON>;`.
 // Each entry in it carries a revision, the SHA-256 of its stored encoding, which Board.View and the render both take.
 // BoardRevision is the SHA-256 of board.json, and "" while the file is absent.

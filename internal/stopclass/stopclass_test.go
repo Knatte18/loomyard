@@ -1,5 +1,6 @@
 // stopclass_test.go pins each class's verdicts and bound per autonomy level and halt count, and Settle's reading order.
-// It also pins the strings of the levels and verdicts, which levels are on, and the stamps that read as a level.
+// It also pins every action row's verdicts, overrides and unread verdict.
+// It pins the strings of the levels and verdicts, which levels are on, and the stamps that read as a level.
 
 package stopclass_test
 
@@ -117,7 +118,8 @@ func TestSettle_TableRows(t *testing.T) {
 	}
 }
 
-// TestDecide_ActionRows pins every action row's verdict at each level and the verdict of an unread level.
+// TestDecide_ActionRows pins every action row's verdict at each level and the verdicts an override may give each cell.
+// It also pins how overrides and unread places change the answer, and the verdict of an unread level.
 // It fails on an action the table holds that tests lacks, and on one tests lists that the table lacks.
 func TestDecide_ActionRows(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -128,88 +130,163 @@ func TestDecide_ActionRows(t *testing.T) {
 		setting = stopclass.VerdictSetting
 		none    = stopclass.VerdictNone
 	)
+	var (
+		// closedCells are cells no level lets an override move.
+		closedCells = map[stopclass.Level][]stopclass.Verdict{}
+		// openCells are cells each level lets an override move to the operator or the orch.
+		openCells = map[stopclass.Level][]stopclass.Verdict{
+			stopclass.LevelOff:   {operator, orch},
+			stopclass.LevelHalts: {operator, orch},
+			stopclass.LevelFull:  {operator, orch},
+		}
+		// acceptHeldCells are openCells where the level full also lets an override hold the action.
+		acceptHeldCells = map[stopclass.Level][]stopclass.Verdict{
+			stopclass.LevelOff:   {operator, orch},
+			stopclass.LevelHalts: {operator, orch},
+			stopclass.LevelFull:  {held, operator, orch},
+		}
+	)
 	tests := []struct {
 		action           stopclass.Action
 		off, halts, full stopclass.Verdict
 		unread           stopclass.Verdict
+		allowed          map[stopclass.Level][]stopclass.Verdict
+		// reports is whether the orch reports the action to the operator once it takes it.
+		reports bool
 	}{
-		{stopclass.ActionResume, operator, orch, orch, operator},
-		{stopclass.ActionDecisionAdd, operator, orch, orch, operator},
-		{stopclass.ActionDesignQuestion, operator, orch, orch, operator},
-		{stopclass.ActionAcceptClean, operator, orch, orch, operator},
-		{stopclass.ActionAcceptHeld, operator, orch, held, held},
-		{stopclass.ActionBudgetAccept, none, lym, none, none},
-		{stopclass.ActionScopeNote, operator, operator, orch, operator},
-		{stopclass.ActionCancel, operator, operator, orch, operator},
-		{stopclass.ActionHold, orch, orch, orch, orch},
-		{stopclass.ActionDarnFromTriage, operator, operator, lym, operator},
-		{stopclass.ActionDarnFromNote, operator, operator, lym, operator},
-		{stopclass.ActionReleaseDraft, operator, operator, orch, operator},
-		{stopclass.ActionQueueMove, operator, operator, orch, operator},
-		{stopclass.ActionPromoteSketch, operator, orch, orch, operator},
-		{stopclass.ActionDiscussion, setting, lym, lym, setting},
-		{stopclass.ActionRaddleProposal, setting, orch, orch, setting},
-		{stopclass.ActionMotifFromNote, operator, operator, lym, operator},
-		{stopclass.ActionTaskFromNote, operator, operator, orch, operator},
-		{stopclass.ActionNoteRemoveMerge, operator, operator, orch, operator},
-		{stopclass.ActionProjectOrWide, operator, operator, orch, operator},
-		{stopclass.ActionProfileOrProject, operator, operator, operator, operator},
-		{stopclass.ActionProfileTriageKeys, operator, operator, orch, operator},
-		{stopclass.ActionSetAutonomy, operator, operator, operator, operator},
-		{stopclass.ActionSetTriageKeys, operator, operator, orch, operator},
-		{stopclass.ActionSetOtherKey, operator, orch, orch, operator},
-		{stopclass.ActionSetCapacity, operator, orch, orch, operator},
-		{stopclass.ActionSetHubWideKey, operator, operator, orch, operator},
-		{stopclass.ActionHeddleRule, operator, operator, orch, operator},
-		{stopclass.ActionEndReview, operator, operator, operator, operator},
-		{stopclass.ActionDeploy, operator, operator, orch, operator},
-		{stopclass.ActionAdopt, operator, operator, orch, operator},
-		{stopclass.ActionOtherHub, operator, operator, orch, operator},
-		{stopclass.ActionChase, none, lym, lym, none},
-		{stopclass.ActionKnockOff, none, none, lym, none},
-		{stopclass.ActionIntake, none, none, lym, none},
-		{stopclass.ActionIntakeByOrch, operator, operator, orch, operator},
-		{stopclass.ActionDriftJudge, setting, lym, lym, setting},
-		{stopclass.ActionBeamDrained, none, lym, lym, none},
-		{stopclass.ActionSlackOperatorOnly, none, lym, lym, none},
-		{stopclass.ActionOrchWake, orch, orch, setting, orch},
-		{stopclass.ActionArbiterRuling, none, none, lym, none},
-		{stopclass.ActionHardCapExtend, none, none, lym, none},
-		{stopclass.ActionTacklerHandBack, none, none, lym, none},
-		{stopclass.ActionLandingRerun, none, none, lym, none},
-		{stopclass.ActionNudgeAwait, none, none, lym, none},
-		{stopclass.ActionPiecerStart, none, none, lym, none},
-		{stopclass.ActionPiecerResume, none, none, lym, none},
-		{stopclass.ActionPiecerRespawn, none, none, lym, none},
-		{stopclass.ActionPiecerNudge, none, none, lym, none},
-		{stopclass.ActionPiecerGoto, none, none, lym, none},
-		{stopclass.ActionPiecerHold, none, none, lym, none},
-		{stopclass.ActionTriageAgentStart, none, none, lym, none},
-		{stopclass.ActionTriageAgentDarn, none, none, lym, none},
-		{stopclass.ActionTriageAgentSkip, none, none, lym, none},
-		{stopclass.ActionAutonomyRoute, none, lym, lym, lym},
-		{stopclass.ActionTidyRemoveNote, operator, operator, lym, operator},
-		{stopclass.ActionHeldRoundHold, none, none, lym, none},
-		{stopclass.ActionAnswererStart, none, none, lym, none},
+		{stopclass.ActionResume, operator, orch, orch, operator, openCells, true},
+		{stopclass.ActionDecisionAdd, operator, orch, orch, operator, openCells, false},
+		{stopclass.ActionDesignQuestion, operator, orch, orch, operator, openCells, true},
+		{stopclass.ActionAcceptClean, operator, orch, orch, operator, openCells, false},
+		{stopclass.ActionAcceptHeld, operator, orch, orch, held, acceptHeldCells, true},
+		{stopclass.ActionBudgetAccept, none, lym, none, none, closedCells, false},
+		{stopclass.ActionBlockingEscalate, none, none, lym, lym, closedCells, false},
+		{stopclass.ActionScopeNote, operator, orch, orch, operator, openCells, true},
+		{stopclass.ActionCancel, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionHold, orch, orch, orch, orch, openCells, false},
+		{stopclass.ActionDarnFromTriage, operator, operator, lym, operator, closedCells, false},
+		{stopclass.ActionDarnFromNote, operator, operator, lym, operator, closedCells, false},
+		{stopclass.ActionReleaseDraft, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionQueueMove, operator, orch, orch, operator, openCells, true},
+		{stopclass.ActionPromoteSketch, operator, orch, orch, operator, openCells, false},
+		{stopclass.ActionDiscussion, setting, lym, lym, setting, closedCells, false},
+		{stopclass.ActionRaddleProposal, setting, orch, orch, setting, closedCells, false},
+		{stopclass.ActionMotifFromNote, operator, operator, lym, operator, closedCells, false},
+		{stopclass.ActionTaskFromNote, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionNoteRemoveMerge, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionProjectOrWide, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionProfileOrProject, operator, operator, operator, operator, closedCells, false},
+		{stopclass.ActionProfileTriageKeys, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionSetAutonomy, operator, operator, operator, operator, closedCells, false},
+		{stopclass.ActionSetTriageKeys, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionSetOtherKey, operator, orch, orch, operator, openCells, false},
+		{stopclass.ActionSetCapacity, operator, orch, orch, operator, openCells, true},
+		{stopclass.ActionSetHubWideKey, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionHeddleRule, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionEndReview, operator, operator, operator, operator, closedCells, false},
+		{stopclass.ActionDeploy, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionAdopt, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionOtherHub, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionChase, none, lym, lym, none, closedCells, false},
+		{stopclass.ActionKnockOff, none, none, lym, none, closedCells, false},
+		{stopclass.ActionIntake, none, none, lym, none, closedCells, false},
+		{stopclass.ActionIntakeByOrch, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionDriftJudge, setting, lym, lym, setting, closedCells, false},
+		{stopclass.ActionBeamDrained, none, lym, lym, none, closedCells, false},
+		{stopclass.ActionOrchWake, orch, orch, setting, orch, closedCells, false},
+		{stopclass.ActionArbiterRuling, none, none, lym, none, closedCells, false},
+		{stopclass.ActionHardCapExtend, none, none, lym, none, closedCells, false},
+		{stopclass.ActionTacklerHandBack, none, none, lym, none, closedCells, false},
+		{stopclass.ActionLandingRerun, none, none, lym, none, closedCells, false},
+		{stopclass.ActionNudgeAwait, none, none, lym, none, closedCells, false},
+		{stopclass.ActionPiecerStart, none, none, lym, none, closedCells, false},
+		{stopclass.ActionPiecerResume, none, none, lym, none, closedCells, false},
+		{stopclass.ActionPiecerRespawn, none, none, lym, none, closedCells, false},
+		{stopclass.ActionPiecerNudge, none, none, lym, none, closedCells, false},
+		{stopclass.ActionPiecerGoto, none, none, lym, none, closedCells, false},
+		{stopclass.ActionPiecerHold, none, none, lym, none, closedCells, false},
+		{stopclass.ActionTriageAgentStart, none, none, lym, none, closedCells, false},
+		{stopclass.ActionTriageAgentDarn, none, none, lym, none, closedCells, false},
+		{stopclass.ActionTriageAgentSkip, none, none, lym, none, closedCells, false},
+		{stopclass.ActionAutonomyRoute, none, lym, lym, lym, closedCells, false},
+		{stopclass.ActionTidyRemoveNote, operator, operator, lym, operator, closedCells, false},
+		{stopclass.ActionHeldRoundHold, none, none, lym, none, closedCells, false},
+		{stopclass.ActionAnswererStart, none, none, lym, none, closedCells, false},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.action), func(t *testing.T) {
 			t.Parallel()
+			if got := stopclass.RowReports(tt.action); got != tt.reports {
+				t.Errorf("RowReports(%s) = %t; want %t", tt.action, got, tt.reports)
+			}
 			byLevel := map[stopclass.Level]stopclass.Verdict{
 				stopclass.LevelOff:   tt.off,
 				stopclass.LevelHalts: tt.halts,
 				stopclass.LevelFull:  tt.full,
 			}
-			for level, want := range byLevel {
-				if got := stopclass.Decide(tt.action, level, true); got != want {
-					t.Errorf("Decide(%s, %s, true) = %s; want %s", tt.action, level, got, want)
+			for level, shipped := range byLevel {
+				cell := stopclass.Cell{Action: tt.action, Level: level}
+				allowed := tt.allowed[level]
+				if got := stopclass.AllowedOverrides(cell); !slices.Equal(got, allowed) {
+					t.Errorf("AllowedOverrides(%s) = %v; want %v", cell.Name(), got, allowed)
 				}
-				if got := stopclass.Decide(tt.action, level, false); got != tt.unread {
-					t.Errorf("Decide(%s, %s, false) = %s; want %s", tt.action, level, got, tt.unread)
+				if got := stopclass.Decide(tt.action, stopclass.Reading{Level: level, Read: true}); got != shipped {
+					t.Errorf("Decide(%s, %s read) = %s; want %s", tt.action, level, got, shipped)
+				}
+				for _, overridden := range []stopclass.Verdict{held, operator, orch, lym} {
+					want := shipped
+					if slices.Contains(allowed, overridden) {
+						want = overridden
+					}
+					reading := stopclass.Reading{
+						Level: level, Read: true,
+						Overrides: map[stopclass.Cell]stopclass.Override{cell: {Verdict: overridden, Source: "test"}},
+					}
+					if got := stopclass.Decide(tt.action, reading); got != want {
+						t.Errorf("Decide(%s, %s read, override %s) = %s; want %s", tt.action, level, overridden, got, want)
+					}
+				}
+				wantUnreadPlace := shipped
+				if len(allowed) > 0 {
+					wantUnreadPlace = allowed[0]
+				}
+				withUnreadPlace := stopclass.Reading{
+					Level: level, Read: true,
+					Unread: []stopclass.UnreadPlace{{Place: "beam.yaml", WayForward: "fix the file"}},
+				}
+				if got := stopclass.Decide(tt.action, withUnreadPlace); got != wantUnreadPlace {
+					t.Errorf("Decide(%s, %s read, unread place) = %s; want %s", tt.action, level, got, wantUnreadPlace)
+				}
+				unreadLevel := stopclass.Reading{
+					Level: level,
+					Overrides: map[stopclass.Cell]stopclass.Override{
+						cell: {Verdict: orch, Source: "test"},
+					},
+					Unread: []stopclass.UnreadPlace{{Place: "beam.yaml", WayForward: "fix the file"}},
+				}
+				if got := stopclass.Decide(tt.action, unreadLevel); got != tt.unread {
+					t.Errorf("Decide(%s, %s unread) = %s; want %s", tt.action, level, got, tt.unread)
 				}
 			}
 		})
 	}
+
+	t.Run("CellNames", func(t *testing.T) {
+		t.Parallel()
+		for _, action := range stopclass.Actions() {
+			for _, level := range stopclass.Levels() {
+				cell := stopclass.Cell{Action: action, Level: level}
+				if got, ok := stopclass.ParseCell(cell.Name()); !ok || got != cell {
+					t.Errorf("ParseCell(%q) = %v, %v; want %v, true", cell.Name(), got, ok, cell)
+				}
+			}
+		}
+		for _, name := range []string{"accept-held", "nope@full", "accept-held@on"} {
+			if got, ok := stopclass.ParseCell(name); ok {
+				t.Errorf("ParseCell(%q) = %v, true; want false", name, got)
+			}
+		}
+	})
 
 	listed := make(map[stopclass.Action]bool, len(tests))
 	for _, tt := range tests {

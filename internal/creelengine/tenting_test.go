@@ -25,6 +25,16 @@ type tentingFake struct {
 	tented, unreadable map[string]bool
 	dailyBytes         int64
 	budgetPath         string
+	// placed and placedErr are what the strand identity records answer of the live panes they bind.
+	placed    []creelengine.PlacedPane
+	placedErr error
+}
+
+func (f *tentingFake) PlacedPanes() ([]creelengine.PlacedPane, error) { return f.placed, f.placedErr }
+
+// placedAs returns the panes the strand identity records bind when they place the test process's pane as strand.
+func placedAs(strand string) []creelengine.PlacedPane {
+	return []creelengine.PlacedPane{{PID: os.Getpid(), Strand: strand}}
 }
 
 func (f *tentingFake) HubTenting() (bool, error) { return f.hubOn, f.hubErr }
@@ -53,25 +63,40 @@ func tented(sender creelengine.Sender) creelengine.Sender {
 func TestDaemon_TentedSenderMail(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	relaunchBeta := "relaunch " + beta + " under tenter"
+	betaTented := map[string]bool{beta: true}
 	tests := []struct {
 		name string
-		// pane is the strand whose pane the test process sits in, empty for none.
-		pane        string
-		claim       creelengine.Claim
-		tenting     *tentingFake
-		wantRefused bool
+		// pane is the strand reed's state gives the pane the test process sits in, empty for none.
+		pane  string
+		claim creelengine.Claim
+		// tenting places the test process's pane as pane by the strand identity records, unless it sets placed itself.
+		tenting *tentingFake
+		// wantErr is part of the refusal, empty when the post is delivered.
+		wantErr string
 	}{
-		{"AStrandOfATentedHubIsRefusedMailToAnUntentedStrand", alpha, strandClaim(alpha), &tentingFake{hubOn: true}, true},
-		{"AStrandOfATentedHubReachesATentedStrand", alpha, strandClaim(alpha), &tentingFake{hubOn: true, tented: map[string]bool{beta: true}}, false},
-		{"AStrandWhoseHubSwitchCannotBeReadCountsAsTented", alpha, strandClaim(alpha), &tentingFake{hubErr: errors.New("shuttle.yaml does not parse")}, true},
-		{"AStrandOfAnUntentedHubReachesAnUntentedStrand", alpha, strandClaim(alpha), &tentingFake{}, false},
-		{"GuardsTheGoal_AProgramClaimFromATentedOrchsPaneIsRefusedMailToAnUntentedRun", orch, programClaim("ly:LOOM"), &tentingFake{tented: map[string]bool{orch: true}}, true},
-		{"AProgramClaimFromAPaneWhoseLaunchRecordCannotBeReadCountsAsTented", orch, programClaim("ly:LOOM"), &tentingFake{unreadable: map[string]bool{orch: true}}, true},
-		{"AProgramSenderInNoPaneOutsideEveryTentIsDelivered", "", programClaim("ly:LOOM"), &tentingFake{hubOn: true}, false},
+		{"AStrandOfATentedHubIsRefusedMailToAnUntentedStrand", alpha, strandClaim(alpha), &tentingFake{hubOn: true}, relaunchBeta},
+		{"AStrandOfATentedHubReachesATentedStrand", alpha, strandClaim(alpha), &tentingFake{hubOn: true, tented: betaTented}, ""},
+		{"AStrandWhoseHubSwitchCannotBeReadCountsAsTented", alpha, strandClaim(alpha), &tentingFake{hubErr: errors.New("shuttle.yaml does not parse")}, relaunchBeta},
+		{"AStrandOfAnUntentedHubReachesAnUntentedStrand", alpha, strandClaim(alpha), &tentingFake{}, ""},
+		{"GuardsTheGoal_AProgramClaimFromATentedOrchsPaneIsRefusedMailToAnUntentedRun", orch, programClaim("ly:LOOM"), &tentingFake{tented: map[string]bool{orch: true}}, relaunchBeta},
+		{"AProgramClaimFromAPaneWhoseLaunchRecordCannotBeReadCountsAsTented", orch, programClaim("ly:LOOM"), &tentingFake{unreadable: map[string]bool{orch: true}}, relaunchBeta},
+		{"AProgramSenderInNoPaneOutsideEveryTentIsDelivered", "", programClaim("ly:LOOM"), &tentingFake{hubOn: true}, ""},
+		{"GuardsTheGoal_ATentedSessionPostingUnderAnotherStrandsNameIsRefused", orch, strandClaim(orch),
+			&tentingFake{hubOn: true, tented: betaTented, placed: placedAs(alpha)}, "reed's state gives that pane to " + orch},
+		{"GuardsTheGoal_AProgramClaimFromAPaneReedsStateNoLongerListsIsRefused", "", programClaim("ly:LOOM"),
+			&tentingFake{hubOn: true, placed: placedAs(alpha)}, "reed's state lists no strand in that pane"},
+		{"AnUntentedOrchsProgramClaimWithNoIdentityRecordIsDelivered", orch, programClaim("ly:LOOM"),
+			&tentingFake{hubOn: true, placed: []creelengine.PlacedPane{}}, ""},
+		{"ATentedSenderWhoseIdentityRecordsCannotBeReadIsRefused", alpha, strandClaim(alpha),
+			&tentingFake{hubOn: true, tented: betaTented, placedErr: errors.New("the records directory cannot be listed")}, "the records directory cannot be listed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if tt.tenting.placed == nil && tt.pane != "" {
+				tt.tenting.placed = placedAs(tt.pane)
+			}
 			r := newRig(t, false)
 			var strands []creelengine.Strand
 			for _, name := range []string{alpha, beta, orch, orch2} {
@@ -83,23 +108,29 @@ func TestDaemon_TentedSenderMail(t *testing.T) {
 			}
 			r.del.SetStrands(strands...)
 			r.tenting = tt.tenting
-			r.start()
+			daemon := r.start()
 			client := r.client(tt.claim, nil, creelfake.NewClock(epoch))
 			got := result(t, callAsync(client, creelengine.Request{Verb: creelengine.VerbPost, Receiver: beta, Text: "push the tree"}, 0))
-			if tt.wantRefused {
-				if got.err == nil || !strings.Contains(got.err.Error(), "relaunch "+beta+" under tenter") {
-					t.Errorf("post to %s error = %v; want a refusal naming the relaunch of %s", beta, got.err, beta)
+			// A sender refused at placement is refused every verb, so the journal is read once the daemon ends.
+			must(t, daemon.stop())
+			store, err := creelengine.OpenStore(r.geom, r.del, r.clock)
+			must(t, err)
+			t.Cleanup(func() { _ = store.Close() })
+			refused := tt.wantErr != ""
+			if refused {
+				if got.err == nil || !strings.Contains(got.err.Error(), tt.wantErr) {
+					t.Errorf("post to %s error = %v; want a refusal containing %q", beta, got.err, tt.wantErr)
 				}
 			} else if got.err != nil {
 				t.Errorf("post to %s error = %v; want it delivered", beta, got.err)
 			}
 			posted := 0
-			for _, entry := range mustCall(t, client, creelengine.Request{Verb: creelengine.VerbLog, Receiver: beta}).Log {
+			for _, entry := range store.Log(creelengine.LogFilter{To: beta}) {
 				if entry.Event == "posted" {
 					posted++
 				}
 			}
-			if want := map[bool]int{true: 0, false: 1}[tt.wantRefused]; posted != want {
+			if want := map[bool]int{true: 0, false: 1}[refused]; posted != want {
 				t.Errorf("posts journaled to %s = %d; want %d", beta, posted, want)
 			}
 		})
@@ -183,7 +214,7 @@ func TestDaemon_CrossHubTentedMail(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p := newHubPair(t)
-			p.sending.tenting = &tentingFake{hubOn: true}
+			p.sending.tenting = &tentingFake{hubOn: true, placed: placedAs(alpha)}
 			p.receiving.tenting = &tentingFake{tented: map[string]bool{rcvAlpha: receiverTented}}
 			p.unpark()
 			p.startSending()

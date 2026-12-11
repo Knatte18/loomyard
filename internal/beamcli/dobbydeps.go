@@ -169,9 +169,8 @@ func (s *runAutonomyStamps) level(slug string) dobbyengine.AutonomyLevel {
 // readLevel returns what level returns and whether the read succeeded.
 // A failed read answers the level that asks the operator, which is not the run's own.
 func (s *runAutonomyStamps) readLevel(slug string) (dobbyengine.AutonomyLevel, bool) {
-	level, refusal, read := hubgeom.AutonomyWithRefusal(s.worktree, slug)
-	s.tellRefusal(slug, refusal, read)
-	return level, read
+	reading := s.reading(slug)
+	return reading.Level, reading.Read
 }
 
 // levelInTick reads the autonomy level of the run slug as level does, from the tick's board reading.
@@ -183,11 +182,11 @@ func (s *runAutonomyStamps) levelInTick(slug string) dobbyengine.AutonomyLevel {
 
 // readLevelInTick returns what levelInTick returns and whether the read succeeded.
 func (s *runAutonomyStamps) readLevelInTick(slug string) (dobbyengine.AutonomyLevel, bool) {
-	level, refusal, read := hubgeom.AutonomyWithRefusalFromBoard(s.worktree, slug, func() ([]boardengine.Task, error) {
+	reading, refusal := hubgeom.AutonomyWithRefusalFromBoard(s.worktree, slug, func() ([]boardengine.Task, error) {
 		return s.tick.readTasks(slug)
 	})
-	s.tellRefusal(slug, refusal, read)
-	return level, read
+	s.tellRefusal(slug, refusal, reading.Read)
+	return reading.Level, reading.Read
 }
 
 // tellRefusal posts the run slug's refusal unless the open episode already has.

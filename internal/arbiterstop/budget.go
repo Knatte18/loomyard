@@ -38,7 +38,7 @@ func RuleBudget(level stopclass.Level, facts shedadapters.EscalationFacts) Budge
 		return BudgetRuling{Closed: []string{fmt.Sprintf("an input could not be read (%s), so neither accept nor continue is open", facts.Unreadable)}}
 	}
 	nothingToFix := !facts.LiveRed && len(facts.OpenBlocking) == 0
-	acceptVerdict := stopclass.Decide(stopclass.ActionBudgetAccept, level, true)
+	acceptVerdict := stopclass.Decide(stopclass.ActionBudgetAccept, stopclass.Reading{Level: level, Read: true})
 	var ruling BudgetRuling
 	switch {
 	case facts.LiveRed:

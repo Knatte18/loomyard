@@ -83,7 +83,7 @@ func (note NoteView) covered() bool {
 		return false
 	}
 	types := note.Triage.Types
-	if stopclass.Decide(stopclass.ActionDarnFromTriage, note.Level, true) == stopclass.VerdictLym {
+	if stopclass.Decide(stopclass.ActionDarnFromTriage, stopclass.Reading{Level: note.Level, Read: true}) == stopclass.VerdictLym {
 		if note.TriageSkip != "" {
 			return false
 		}
@@ -470,7 +470,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 // Then the line asks the orch to bundle the notes into draft tasks and release none; otherwise it asks for proposals.
 func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
 	ask := "notes to propose to the operator as darn-task bundles, releasing none until they approve: "
-	if stopclass.Decide(stopclass.ActionDarnFromTriage, level, true) == stopclass.VerdictLym {
+	if stopclass.Decide(stopclass.ActionDarnFromTriage, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym {
 		ask = "notes to bundle into draft darn tasks, releasing none, since each comes back as the autonomy module's draft offer: "
 	}
 	return triageLinePrefix + ask + strings.Join(triageItems(listed, fresh, due, now), "; ")

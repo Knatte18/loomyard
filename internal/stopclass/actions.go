@@ -4,6 +4,7 @@ package stopclass
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -28,6 +29,9 @@ const (
 	ActionAcceptHeld Action = "accept-held"
 	// ActionBudgetAccept is the arbiter accepting a review round past its spent budget.
 	ActionBudgetAccept Action = "budget-accept"
+	// ActionBlockingEscalate is the Bouncer handing a round past its spent budget to the run's parent.
+	// The round is not accepted.
+	ActionBlockingEscalate Action = "blocking-escalate"
 	// ActionScopeNote is filing a scope change as a board note and letting the run finish.
 	ActionScopeNote Action = "scope-note"
 	// ActionCancel is giving a run up with `lym batten cancel`.
@@ -99,8 +103,6 @@ const (
 	ActionDriftJudge Action = "drift-judge"
 	// ActionBeamDrained is posting `[beam drained]` to the orch once a beam's work is done.
 	ActionBeamDrained Action = "beam-drained"
-	// ActionSlackOperatorOnly is posting to Slack only knock-offs, their reminders and the orch's replies to the operator.
-	ActionSlackOperatorOnly Action = "slack-operator-only"
 	// ActionOrchWake is how a run event of a batchable class reaches the orch:
 	// a wake at once, or a line of the batched report its setting key lists the class for.
 	ActionOrchWake Action = "orch-wake"
@@ -149,6 +151,8 @@ const (
 const (
 	// KeyAutonomy is the autonomy level key.
 	KeyAutonomy SettingKey = "autonomy"
+	// KeyAutonomyCells is the key that holds the operator's overrides of single cells of the table.
+	KeyAutonomyCells SettingKey = "autonomy-cells"
 	// KeyTriageCadence is the key for how often triage runs.
 	KeyTriageCadence SettingKey = "triage-cadence"
 	// KeyTriageTypes is the key for which note types triage takes.
@@ -176,10 +180,34 @@ const (
 // reportsCell is how a rendered cell reads where the orch takes the action and then reports it to the operator.
 const reportsCell = string(VerdictOrch) + ", reports"
 
+// enforcement says what holds a row's cells.
+// It is the code that asks Decide, or the shipped file whose rule points at the table.
+// The empty value is no enforcement, which a row must never carry.
+type enforcement string
+
+// The values of enforcement.
+const (
+	// enforcedByCode is a row whose every cell production Go outside this package acts on after asking Decide.
+	enforcedByCode enforcement = "code"
+	// enforcedByOrchRole is a row the orch honours by reading the table, through the orch's role text.
+	enforcedByOrchRole enforcement = "contracts/orchrole/orch-role.md"
+	// enforcedByRoleTriage is a row the orch honours through the triage role text.
+	enforcedByRoleTriage enforcement = "contracts/orchrole/role-triage.md"
+	// enforcedByRoleIntake is a row the orch honours through the intake role text.
+	enforcedByRoleIntake enforcement = "contracts/orchrole/role-intake.md"
+	// enforcedByRoleBeams is a row the orch honours through the beams role text.
+	enforcedByRoleBeams enforcement = "contracts/orchrole/role-beams.md"
+	// enforcedByBoardPolicy is a row an agent honours through the board policy instructions.
+	enforcedByBoardPolicy enforcement = "internal/heddleengine/board-policy.md"
+)
+
 // actionRow is one action row.
 // It holds the row's text, the keys the text names and a verdict per level.
-// It also holds the key a setting verdict names and the level read when the level does not read.
+// It also holds the key a setting verdict names and the verdict given when the level does not read it.
+// Last, it holds what enforces the row.
 type actionRow struct {
+	// enforcedBy is what holds the row's cells: enforcedByCode, or the shipped file whose rule points at the table.
+	enforcedBy enforcement
 	// text describes the action; each %s is filled by the display name of the next key in keys.
 	text string
 	// keys are the setting keys text names, in placeholder order.
@@ -191,19 +219,22 @@ type actionRow struct {
 	reports bool
 	// settingKey is the key a VerdictSetting cell names; empty when no cell is a setting.
 	settingKey SettingKey
-	// unread is the level the row answers at when the level did not read: its most restrictive column.
-	unread Level
+	// unread is the verdict the row answers when the level did not read, whatever overrides were read.
+	unread Verdict
+	// noOverride closes every cell of the row to overrides, though each verdict is one an override could give.
+	noOverride bool
 }
 
 // actionOrder lists the actions in the order of the table's rows.
 var actionOrder = []Action{
 	ActionResume, ActionDecisionAdd, ActionDesignQuestion, ActionAcceptClean, ActionAcceptHeld, ActionBudgetAccept,
+	ActionBlockingEscalate,
 	ActionScopeNote, ActionCancel, ActionHold, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
 	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal,
 	ActionMotifFromNote, ActionTaskFromNote, ActionNoteRemoveMerge, ActionProjectOrWide, ActionProfileOrProject,
 	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionHeddleRule,
 	ActionEndReview, ActionDeploy, ActionAdopt, ActionOtherHub, ActionChase, ActionKnockOff, ActionIntake, ActionIntakeByOrch,
-	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
+	ActionDriftJudge, ActionBeamDrained, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionNudgeAwait, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
 	ActionAutonomyRoute, ActionTidyRemoveNote, ActionHeldRoundHold, ActionAnswererStart,
@@ -213,286 +244,385 @@ var actionOrder = []Action{
 var actionTable = map[Action]actionRow{
 	ActionResume: {
 		text: "resume a halted run, rule a circling stop, run a goto",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionDecisionAdd: {
 		text: "record a design choice with `lym loom decision add`",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionDesignQuestion: {
 		text: "answer an agent's design question",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionAcceptClean: {
 		text: "accept a review round with no open BLOCKING finding and a green gate",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionAcceptHeld: {
 		text: "accept a review round over an open BLOCKING finding, a red gate or an input that could not be read",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictHeld, unread: LevelFull,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictHeld,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionBudgetAccept: {
 		text: "the arbiter accepts a review round past its spent budget",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictNone, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictLym, full: VerdictNone, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
+	},
+	ActionBlockingEscalate: {
+		text: "hand a round past its spent budget with an open BLOCKING finding, a red gate or an unreadable input " +
+			"to the run's parent instead of accepting it",
+		off: VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictLym,
+		enforcedBy: enforcedByCode,
 	},
 	ActionScopeNote: {
 		text: "file a scope change as a board note and let the run finish",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionCancel: {
 		text: "give a run up with `lym batten cancel`",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionHold: {
 		text: "hold a run with `lym tender pause --hold`",
-		off:  VerdictOrch, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOrch, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOrch,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionDarnFromTriage: {
 		text: "hand triaged notes to the triage agent, to bundle into a darn task",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: VerdictOperator,
+		enforcedBy: enforcedByRoleTriage,
 	},
 	ActionDarnFromNote: {
 		text: "hand a note triage did not take to the triage agent, to bundle into a darn task",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: VerdictOperator,
+		enforcedBy: enforcedByRoleTriage,
 	},
 	ActionReleaseDraft: {
 		text: "release a draft task the autonomy module offers, when its body records no operator hold",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByBoardPolicy,
 	},
 	ActionQueueMove: {
 		text: "move a task in the start queue",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionPromoteSketch: {
 		text: "promote a motif run's Sketch to its raddle run",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionDiscussion: {
 		text: "run a Discussion with no operator interview; %s decides at the level off",
 		keys: []SettingKey{KeyDiscussionInteractive},
-		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDiscussionInteractive, unread: LevelOff,
+		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDiscussionInteractive, unread: VerdictSetting,
+		enforcedBy: enforcedByCode,
 	},
 	ActionRaddleProposal: {
 		text: "approve a raddle proposal at Raddle-Write, which files it; %s decides at the level off",
 		keys: []SettingKey{KeyRaddleAutoApprove},
-		off:  VerdictSetting, halts: VerdictOrch, full: VerdictOrch, settingKey: KeyRaddleAutoApprove, unread: LevelOff,
+		off:  VerdictSetting, halts: VerdictOrch, full: VerdictOrch, settingKey: KeyRaddleAutoApprove, unread: VerdictSetting,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionMotifFromNote: {
 		text: "hand a note that needs a Discussion to the triage agent, to bundle into a motif task",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: VerdictOperator,
+		enforcedBy: enforcedByRoleTriage,
 	},
 	ActionTaskFromNote: {
 		text: "the orch triages notes itself: bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByRoleTriage,
 	},
 	ActionNoteRemoveMerge: {
 		text: "remove a note, or merge notes into one entry",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByBoardPolicy,
 	},
 	ActionProjectOrWide: {
 		text: "make a project, or set profile `wide`",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionProfileOrProject: {
 		text: "give an entry, when making it or later, a profile or a project, or take it out of a project, " +
 			"whose block or project chain sets %s",
 		keys: []SettingKey{KeyAutonomy},
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: VerdictOperator, noOverride: true,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionProfileTriageKeys: {
 		text: "give an entry, when making it or later, a profile or a project, or take it out of a project, " +
 			"whose block or project chain sets %s, %s, %s or %s",
 		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount},
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetAutonomy: {
-		text: "set %s, in a worktree's beam.yaml or a task's `run_settings`",
-		keys: []SettingKey{KeyAutonomy},
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+		text: "set %s in a worktree's beam.yaml or a task's `run_settings`, or %s in a beam's or the prime's beam.yaml",
+		keys: []SettingKey{KeyAutonomy, KeyAutonomyCells},
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: VerdictOperator, noOverride: true,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetTriageKeys: {
 		text: "set %s, %s, %s or %s, in a worktree's beam.yaml or a task's `run_settings`, or %s or %s in a worktree's beam.yaml",
 		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount, KeyOrchWakeBatched, KeyReportBatchMin},
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetOtherKey: {
 		text: "set any other per-worktree config key or `run_settings` key",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetCapacity: {
 		text: "set a capacity key, such as %s or %s",
 		keys: []SettingKey{KeyMaxRuns, KeyGateHost},
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetHubWideKey: {
 		text: "set any other hub-wide config key",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionHeddleRule: {
 		text: "set or remove a heddle instruction entry",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionEndReview: {
 		text: "end a pull request's review, or land a beam",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: VerdictOperator, noOverride: true,
+		enforcedBy: enforcedByRoleBeams,
 	},
 	ActionDeploy: {
 		text: "deploy a landed commit with `lym area deploy`",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionAdopt: {
 		text: "take runs over from another machine with `lym adopt`, never `--take-hold`",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionOtherHub: {
 		text: "set up another hub, write its board, or ask its orch by mail to start work",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
 	},
 	ActionChase: {
 		text: "chase the orch over an unsettled stall",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionKnockOff: {
 		text: "post a stall still standing after its chase to Slack as a knock-off",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionIntake: {
 		text: "list the hub's open issues and start the intake agent on a timer",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionIntakeByOrch: {
 		text: "the orch starts the intake agent over the hub's open issues",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByRoleIntake,
 	},
 	ActionDriftJudge: {
 		text: "a Drift judge rules with the run's parent and never an operator interview; %s decides at the level off",
 		keys: []SettingKey{KeyDriftJudgeAskParent},
-		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDriftJudgeAskParent, unread: LevelOff,
+		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDriftJudgeAskParent, unread: VerdictSetting,
+		enforcedBy: enforcedByCode,
 	},
 	ActionBeamDrained: {
 		text: "post `[beam drained]` to the orch once a beam's work is done",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
-	},
-	ActionSlackOperatorOnly: {
-		text: "post to Slack only knock-offs, their reminders and the orch's replies to the operator's own Slack messages",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionOrchWake: {
 		text: "deliver a run event of a batchable class to the orch: at once, or in the batched report when %s lists its class",
 		keys: []SettingKey{KeyOrchWakeBatched},
-		off:  VerdictOrch, halts: VerdictOrch, full: VerdictSetting, settingKey: KeyOrchWakeBatched, unread: LevelOff,
+		off:  VerdictOrch, halts: VerdictOrch, full: VerdictSetting, settingKey: KeyOrchWakeBatched, unread: VerdictOrch,
+		enforcedBy: enforcedByCode,
 	},
 	ActionArbiterRuling: {
 		text: "the arbiter rules a decision finding the record does not settle, after the scope closed",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionHardCapExtend: {
 		text: "grant one extra review round at the hard cap with an open BLOCKING finding",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionTacklerHandBack: {
 		text: "the arbiter takes a tackler's hand-back before the orch: it records its call and resumes the run, or hands the stop on",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionLandingRerun: {
 		text: "re-run a landing halted on transient failures only",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionNudgeAwait: {
 		text: "nudge the agent holding an idle or overrun row through creel and read its reply, before a piecer or the orch takes the stall",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionPiecerStart: {
 		text: "start a cold piecer for a run notice or a chase in place of the orch's wake; what it cannot settle goes on to the orch",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionPiecerResume: {
 		text: "a piecer resumes a run with `lym loom resume`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionPiecerRespawn: {
 		text: "a piecer brings a dead driver back with `lym loom start`, or a session stalled on an API error with `lym tender revive`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionPiecerNudge: {
 		text: "a piecer nudges an agent of a run through creel",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionPiecerGoto: {
 		text: "a piecer moves a run back onto a row with `lym loom goto`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionPiecerHold: {
 		text: "a piecer holds a run with `lym tender pause --hold`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionTriageAgentStart: {
 		text: "start a cold triage agent for a `[dobby triage]` line in place of the orch; what it cannot settle goes on to the orch",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionTriageAgentDarn: {
 		text: "a triage agent makes draft darn or motif tasks from its line's notes, releasing none",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionTriageAgentSkip: {
 		text: "a triage agent sets `triage_skip` with its reason on a note of its line",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionAutonomyRoute: {
 		text: "route a run's post or a dobby line to the autonomy module of the run's dobby, which mails the orch the item's instruction",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelFull,
+		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: VerdictLym,
+		enforcedBy: enforcedByCode,
 	},
 	ActionTidyRemoveNote: {
 		text: "the board-tidy agent removes a note whose work a landed task's commit already did, with a why naming the commit",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: LevelOff,
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: VerdictOperator,
+		enforcedBy: enforcedByBoardPolicy,
 	},
 	ActionHeldRoundHold: {
 		text: "hold a run with `lym tender pause --hold` over a round no accept or continue passes, or a halt that reads `settle: operator`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 	ActionAnswererStart: {
 		text: "start a cold answerer for a run agent's question in place of the orch; it answers within the run's records or hands the question on to the orch",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		enforcedBy: enforcedByCode,
 	},
 }
 
-// Decide answers the verdict of action's row at level.
-// When read is false the level did not read, and the row answers at its unread level:
-// the most restrictive column, so an unread level never grants more than a read one.
-// It panics on an action or level outside its constants, which only a caller's own bug produces.
-func Decide(action Action, level Level, read bool) Verdict {
+// Decide answers the verdict of action's row for the reading, in this order:
+// the row's unread verdict when the level did not read, whatever the reading holds;
+// the shipped cell when the cell is closed to overrides;
+// the narrowest verdict an override may give the cell while the reading holds an unread place;
+// the override's verdict when the reading holds one for the cell and the cell allows it;
+// the shipped cell otherwise, a disallowed override included.
+// It panics on an action outside its constants, or a read level outside them, which only a caller's own bug produces.
+func Decide(action Action, reading Reading) Verdict {
 	row, ok := actionTable[action]
 	if !ok {
 		panic(fmt.Sprintf("stopclass: unknown action %q", action))
 	}
-	if !read {
-		level = row.unread
+	if !reading.Read {
+		return row.unread
 	}
-	switch level {
+	var shipped Verdict
+	switch reading.Level {
 	case LevelOff:
-		return row.off
+		shipped = row.off
 	case LevelHalts:
-		return row.halts
+		shipped = row.halts
 	case LevelFull:
-		return row.full
+		shipped = row.full
+	default:
+		panic(fmt.Sprintf("stopclass: unknown level %q", reading.Level))
 	}
-	panic(fmt.Sprintf("stopclass: unknown level %q", level))
+	cell := Cell{Action: action, Level: reading.Level}
+	allowed := AllowedOverrides(cell)
+	if allowed == nil {
+		return shipped
+	}
+	if len(reading.Unread) > 0 {
+		return allowed[0]
+	}
+	if override, ok := reading.Overrides[cell]; ok && slices.Contains(allowed, override.Verdict) {
+		return override.Verdict
+	}
+	return shipped
 }
 
 // RenderActions renders the action rows as one markdown table, in the order of the table's rows.
-// The header reads `| Action | off | halts | full |`, and each row holds its text and its verdict at each level.
+// The header reads `| Row | Action | off | halts | full | Enforcement |`.
+// Each row holds its id in a code span, its text, its resolved verdict at each level and what enforces it:
+// `code`, or `text: <path>` of the shipped file that holds it.
 // Each %s of a row's text is filled with the display name keys maps its setting key to.
 // A setting verdict reads `setting: <key name>`.
 // An orch verdict the orch reports to the operator afterwards reads `orch, reports`.
+// A cell an override decided also names the place that set it and its shipped verdict,
+// and a cell narrowed by an unread place names that place and its shipped verdict.
+// A reading holding no override and no unread place renders the shipped table, whatever its level.
 // It panics when keys lacks a key a row names, which only a caller's own bug produces.
-func RenderActions(keys map[SettingKey]string) string {
+func RenderActions(keys map[SettingKey]string, reading Reading) string {
 	names := rowNames{keys: keys}
-	lines := []string{"| Action | off | halts | full |", "| --- | --- | --- | --- |"}
-	for _, action := range actionOrder {
+	lines := []string{
+		"| Row | Action | off | halts | full | Enforcement |",
+		"| --- | --- | --- | --- | --- | --- |",
+	}
+	resolved := ResolveCells(reading)
+	levels := len(Levels())
+	for i, action := range actionOrder {
 		row := actionTable[action]
-		lines = append(lines, "| "+names.text(row)+" | "+names.cell(row, row.off)+" | "+names.cell(row, row.halts)+" | "+names.cell(row, row.full)+" |")
+		cells := resolved[i*levels : (i+1)*levels]
+		line := "| `" + string(action) + "` | " + names.text(row)
+		for _, cell := range cells {
+			line += " | " + names.cell(row, cell)
+		}
+		lines = append(lines, line+" | "+row.enforcedBy.render()+" |")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// render returns the enforcement as a table cell: `code`, or `text: <path>` for a shipped file.
+func (e enforcement) render() string {
+	if e == enforcedByCode {
+		return string(e)
+	}
+	return "text: " + string(e)
 }
 
 // rowNames fills an action row's text and cells with the display names of its setting keys.
@@ -521,15 +651,24 @@ func (n rowNames) text(row actionRow) string {
 	return fmt.Sprintf(row.text, names...)
 }
 
-// cell returns verdict as a cell of row.
+// cell returns resolved as a cell of row.
 // A setting verdict reads `setting: <key name>`, and an orch verdict of a reporting row `orch, reports`.
 // Any other verdict reads as its own string.
-func (n rowNames) cell(row actionRow, verdict Verdict) string {
+// An overridden cell is followed by `(set in <source>; shipped <verdict>)`,
+// and a narrowed one by `(narrowest while <place> does not read; shipped <verdict>)`.
+func (n rowNames) cell(row actionRow, resolved ResolvedCell) string {
+	text := string(resolved.Verdict)
 	switch {
-	case verdict == VerdictSetting:
-		return "setting: " + n.name(row.settingKey)
-	case verdict == VerdictOrch && row.reports:
-		return reportsCell
+	case resolved.Verdict == VerdictSetting:
+		text = "setting: " + n.name(row.settingKey)
+	case resolved.Verdict == VerdictOrch && row.reports:
+		text = reportsCell
 	}
-	return string(verdict)
+	switch {
+	case resolved.Source != "":
+		text += " (set in " + resolved.Source + "; shipped " + string(resolved.Shipped) + ")"
+	case resolved.UnreadPlace != "":
+		text += " (narrowest while " + resolved.UnreadPlace + " does not read; shipped " + string(resolved.Shipped) + ")"
+	}
+	return text
 }
