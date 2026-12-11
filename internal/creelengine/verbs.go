@@ -330,6 +330,7 @@ func notLiveWarning(receiver, worktree string) string {
 // A reply to a chase answers the message the chase chases, and only from that message's holder.
 // A reply to a message from another hub posts nothing here;
 // it is journaled as an outbound message to the sending strand.
+// A reply from a strand the message was forwarded to also names the strand the message was delivered to.
 // A reply to a message from another machine runs the checks of a post to another machine first.
 // It is journaled as a machine-outbound message to the sending orch.
 // The line is validated with the longer stamped length, and the original message is marked replied.
@@ -363,19 +364,9 @@ func (s *Store) ReplyWith(sender Sender, id int64, text string) (PostResult, err
 			return fmt.Errorf("creel: message #%d is a creel notice and takes no reply; way forward: post to the strand it names with lym creel post <strand> \"<text>\"", id)
 		}
 		if original.SendingHub != "" {
-			if err := validateStampedLine(sender.Name, text); err != nil {
-				return err
-			}
-			answerID := s.state.newID()
-			if err := s.writer.append(record{
-				Event: eventOutbound, ID: answerID, From: sender.Name, To: original.From, ReceivingHub: original.SendingHub,
-				Kind: kindReply, Body: text, ReplyTo: original.SendingID, Answers: id,
-			}); err != nil {
-				return err
-			}
-			replyID = answerID
-			s.wakeOutboundLocked(original.SendingHub)
-			return nil
+			var err error
+			replyID, err = s.replyOtherHubLocked(sender, original, id, text)
+			return err
 		}
 		if original.SendingMachine != "" {
 			var err error

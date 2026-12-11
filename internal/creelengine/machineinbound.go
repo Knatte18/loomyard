@@ -92,7 +92,7 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 			kind = kindReply
 			if sent := s.state.machineOutbound[mail.ReplyTo]; sent == nil || sent.To != mail.Sender || sent.From != mail.Receiver {
 				return fmt.Errorf("creel: the reply names message #%d, which %s never sent to %s or which is no longer kept; way forward: post anew with lym creel post %s \"<text>\"",
-					mail.ReplyTo, mail.Receiver, mail.Sender, mail.Sender)
+					mail.ReplyTo, mail.Receiver, mail.Sender, agentname.FormatMachineAddress(current, mail.Receiver))
 			}
 		}
 		id = s.state.newID()

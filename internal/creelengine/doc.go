@@ -407,8 +407,11 @@
 // A denied one is journaled as a drop and never reaches an agent.
 // A confirm that fails, times out or answers neither word is an error.
 // The sending daemon retries it, and journals no drop.
-// A reply is refused unless it names a message this hub sent from its receiver to its sender.
-// A reply from a strand the replying hub forwarded the message to is refused, so that strand answers by posting anew.
+// A reply from a strand the answered message was forwarded to carries the strand the message was delivered to,
+// and the confirm covers it too.
+// A reply naming no such strand counts its sender as that strand.
+// The reply is refused unless it names a message this hub sent from its receiver to that strand.
+// So a strand the replying hub forwarded the message to may answer it, and its reply ends the asker's wait.
 //
 // The Scheduler delivers an outbound message with one worker per receiving hub.
 // The worker starts the receiving hub's daemon through the HubDirectory when none answers.

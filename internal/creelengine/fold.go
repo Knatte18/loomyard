@@ -150,6 +150,9 @@ type outboundEntry struct {
 	ExpectReply bool
 	Posted      time.Time
 	State       outboundState
+	// DeliveredTo is the strand of this hub the answered message was delivered to.
+	// Only a reply from a strand that message was forwarded to sets it.
+	DeliveredTo string
 	// RemoteID is the id the receiving hub gave the message once delivered.
 	RemoteID int64
 	// Reason is why the message returned.
@@ -534,7 +537,7 @@ func (p *pool) applyOutbound(rec record, day string) {
 	if entry == nil {
 		entry = &outboundEntry{
 			ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
-			ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.At, State: outboundPending, origin: day,
+			ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.At, State: outboundPending, DeliveredTo: rec.DeliveredTo, origin: day,
 		}
 		p.outbound[rec.ID] = entry
 	}
@@ -659,7 +662,7 @@ func (p *pool) applyCarried(rec record, day string) bool {
 		if p.outbound[rec.ID] == nil {
 			p.outbound[rec.ID] = &outboundEntry{
 				ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
-				ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.OrigAt, State: outboundPending, origin: day,
+				ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.OrigAt, State: outboundPending, DeliveredTo: rec.DeliveredTo, origin: day,
 			}
 		}
 		p.markAnswered(p.outbound[rec.ID])
@@ -823,6 +826,7 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 			carried = append(carried, record{
 				Event: eventCarried, At: now, Of: eventOutbound, ID: entry.ID, From: entry.From, To: entry.To, ReceivingHub: entry.ReceivingHub,
 				Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
+				DeliveredTo: entry.DeliveredTo,
 			})
 		}
 	}

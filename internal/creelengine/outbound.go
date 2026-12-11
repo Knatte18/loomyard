@@ -354,7 +354,7 @@ func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	}
 	mail := HubMail{
 		SendingID: entry.ID, Sender: entry.From, Receiver: entry.To, ReplyTo: entry.ReplyTo,
-		ExpectReply: entry.ExpectReply, Posted: entry.Posted, Body: entry.Body,
+		ExpectReply: entry.ExpectReply, Posted: entry.Posted, Body: entry.Body, DeliveredTo: entry.DeliveredTo,
 	}
 	resp, err := NewClient(geometry, Claim{}, spawn, scheduler.clock).Call(Request{Verb: VerbDeliver, Mail: &mail}, outboundCallTimeout, nil)
 	var (

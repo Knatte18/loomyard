@@ -316,6 +316,7 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 				{"Sender", func(mail *creelengine.HubMail) { mail.Sender = "ly:beta:driver" }},
 				{"Receiver", func(mail *creelengine.HubMail) { mail.Receiver = rcvBeta }},
 				{"ReplyTo", func(mail *creelengine.HubMail) { mail.ReplyTo = 3 }},
+				{"DeliveredTo", func(mail *creelengine.HubMail) { mail.DeliveredTo = beta }},
 				{"Mark", func(mail *creelengine.HubMail) { mail.ExpectReply = true }},
 				{"PostTime", func(mail *creelengine.HubMail) { mail.Posted = epoch.Add(time.Second) }},
 				{"BodyWithTheTrueHashSupplied", func(mail *creelengine.HubMail) {
@@ -359,7 +360,7 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 				t.Errorf("the asked strand's reply stored %d messages; want 1", got)
 			}
 		}},
-		{"AReplyFromTheStrandTheAnsweredMessageWasForwardedToIsRefusedAndLeavesTheWaitOpen", func(t *testing.T, p *hubPair) {
+		{"AReplyFromTheStrandTheAnsweredMessageWasForwardedToIsAcceptedAndEndsTheWait", func(t *testing.T, p *hubPair) {
 			p.unpark()
 			p.startSending()
 			p.startReceiving()
@@ -375,17 +376,13 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 			p.sending.del.SetStrands(creelfake.LiveStrand(alpha), inPane(beta), creelfake.LiveStrand(orch), creelfake.LiveStrand(orch2))
 			mustCall(t, p.sending.client(strandClaim(beta), nil, creelfake.NewClock(epoch)), creelengine.Request{Verb: creelengine.VerbReply, ID: asked.ID, Text: "from the forwardee"})
 			p.sending.del.SetStrands(inPane(alpha), creelfake.LiveStrand(beta), creelfake.LiveStrand(orch), creelfake.LiveStrand(orch2))
-			returned := p.awaitEvents(p.sending, "outbound-returned", 1)
-			if !strings.Contains(returned[0].Reason, "never sent to "+beta) {
-				t.Errorf("the forwardee's reply returned with %q; want the refusal naming %s", returned[0].Reason, beta)
+			got := result(t, waiting)
+			if got.err != nil || got.resp.Outcome != creelengine.OutcomeReply || got.resp.Message == nil ||
+				got.resp.Message.From != beta || got.resp.Message.Body != "from the forwardee" {
+				t.Errorf("the asking post's wait ended with %+v, %v; want the reply from %s", got.resp, got.err, beta)
 			}
-			if got := p.count(p.receiving, "inbound"); got != 0 {
-				t.Errorf("the forwardee's reply stored %d messages; want none", got)
-			}
-			select {
-			case got := <-waiting:
-				t.Errorf("the asking post's wait ended with %+v; want it still open", got)
-			default:
+			if got := p.count(p.receiving, "inbound"); got != 1 {
+				t.Errorf("the forwardee's reply stored %d messages; want 1", got)
 			}
 		}},
 		{"AFloodFromOneHubPostsFiveNoticesAndTheFirstDropPastTheHourCountsTheRest", func(t *testing.T, p *hubPair) {

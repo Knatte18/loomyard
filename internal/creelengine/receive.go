@@ -4,6 +4,7 @@
 package creelengine
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -53,6 +54,10 @@ type HubMail struct {
 	Receiver string `json:"receiver"`
 	// ReplyTo is the id on the receiving hub the message answers, 0 for mail.
 	ReplyTo int64 `json:"reply_to,omitempty"`
+	// DeliveredTo is the strand the answered message was delivered to on the sending hub.
+	// Only a reply from a strand that message was forwarded to sets it,
+	// so a hub that does not know the field confirms every other mail unchanged.
+	DeliveredTo string `json:"delivered_to,omitempty"`
 	// ExpectReply marks a message whose sender expects a reply.
 	ExpectReply bool `json:"expect_reply,omitempty"`
 	// Posted is when the sending hub posted the message.
@@ -114,7 +119,7 @@ func (s *Store) Confirm(mail HubMail) bool {
 	_ = s.do(func() error {
 		sent := s.state.outbound[mail.SendingID]
 		confirmed = sent != nil && sent.State == outboundPending && sent.From == mail.Sender && sent.To == mail.Receiver &&
-			sent.ReplyTo == mail.ReplyTo && sent.ExpectReply == mail.ExpectReply && sent.Posted.Equal(mail.Posted) && bodyHash(sent.Body) == mail.BodyHash
+			sent.ReplyTo == mail.ReplyTo && sent.DeliveredTo == mail.DeliveredTo && sent.ExpectReply == mail.ExpectReply && sent.Posted.Equal(mail.Posted) && bodyHash(sent.Body) == mail.BodyHash
 		return nil
 	})
 	return confirmed
@@ -122,8 +127,12 @@ func (s *Store) Confirm(mail HubMail) bool {
 
 // Deliver takes one message from a strand of another hub.
 // Nothing reaches an agent until the sending hub's own daemon confirms the whole tuple.
-// A reply is refused unless it names a message this hub sent from its receiver to its sender.
-// A reply from a strand the replying hub forwarded the message to is refused, so that strand answers by posting anew.
+// A reply is refused unless it names a message this hub sent from its receiver to the strand the reply names as holder.
+// That holder is the strand the message was delivered to, or the reply's sender when the reply names none.
+// So a strand the replying hub forwarded the message to may answer it.
+// The sending hub's confirm checks that holder against its journal.
+// A sending hub that does not know the field confirms without it;
+// there only its rule that the replier holds the message bounds the holder.
 // Mail it does not confirm is journaled as a drop.
 // A refusal is an answer; an error is transient, so the sending daemon retries.
 func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
@@ -155,8 +164,9 @@ func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
 			if err := s.checkReceiverLocked(strands, mail.Receiver); err != nil {
 				answer = &DeliverAnswer{Delivery: deliveryRefused, Reason: err.Error()}
 			} else if mail.ReplyTo != 0 {
-				if sent := s.state.outbound[mail.ReplyTo]; sent == nil || sent.ReceivingHub != sendingHub || sent.From != mail.Receiver || sent.To != mail.Sender {
-					answer = &DeliverAnswer{Delivery: deliveryRefused, Reason: fmt.Sprintf("creel: the reply names message #%d, which %s never sent to %s or which is no longer kept; way forward: post anew with lym creel post %s \"<text>\"", mail.ReplyTo, mail.Receiver, mail.Sender, mail.Sender)}
+				holder := cmp.Or(mail.DeliveredTo, mail.Sender)
+				if sent := s.state.outbound[mail.ReplyTo]; sent == nil || sent.ReceivingHub != sendingHub || sent.From != mail.Receiver || sent.To != holder {
+					answer = &DeliverAnswer{Delivery: deliveryRefused, Reason: fmt.Sprintf("creel: the reply names message #%d, which %s never sent to %s or which is no longer kept; way forward: post anew with lym creel post %s \"<text>\"", mail.ReplyTo, mail.Receiver, holder, mail.Receiver)}
 				}
 			}
 		}

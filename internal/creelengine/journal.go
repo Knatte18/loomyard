@@ -151,6 +151,7 @@ type record struct {
 	// RemotePosted is when the sending hub posted an inbound message.
 	RemotePosted time.Time `json:"remote_posted,omitzero"`
 	// DeliveredTo is the receiver the delivery of an inbound message named; it never changes.
+	// On an outbound reply from a strand the inbound message was forwarded to, it is that message's receiver.
 	DeliveredTo string `json:"delivered_to,omitempty"`
 	// Answers is the id of the local message an outbound reply answers.
 	Answers int64 `json:"answers,omitempty"`

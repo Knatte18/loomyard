@@ -1,5 +1,6 @@
 // crosshub.go implements the sending half of mail across hubs.
 // It names other hubs, refuses verbs that stay inside one hub, and posts a strand's mail to another hub's strand.
+// It also journals a strand's reply to mail from another hub.
 
 package creelengine
 
@@ -98,4 +99,28 @@ func (s *Store) postOtherHub(sender Sender, receiver, shortname, body string, op
 		return nil
 	})
 	return id, waiter, err
+}
+
+// replyOtherHubLocked journals sender's reply to original as an outbound message to the strand that sent it.
+// original is a message from another hub, and answers is the local id the reply answers.
+// A reply from a strand the message was forwarded to names the strand the message was delivered to;
+// the delivered-to strand's own reply leaves it empty, so an asking hub that does not know the field confirms it.
+// It refuses a line over the cap, wakes the delivery to the sending hub, and answers the id of the new message.
+func (s *Store) replyOtherHubLocked(sender Sender, original *Message, answers int64, text string) (int64, error) {
+	if err := validateStampedLine(sender.Name, text); err != nil {
+		return 0, err
+	}
+	deliveredTo := ""
+	if original.DeliveredTo != sender.Name {
+		deliveredTo = original.DeliveredTo
+	}
+	id := s.state.newID()
+	if err := s.writer.append(record{
+		Event: eventOutbound, ID: id, From: sender.Name, To: original.From, ReceivingHub: original.SendingHub,
+		Kind: kindReply, Body: text, ReplyTo: original.SendingID, Answers: answers, DeliveredTo: deliveredTo,
+	}); err != nil {
+		return 0, err
+	}
+	s.wakeOutboundLocked(original.SendingHub)
+	return id, nil
 }

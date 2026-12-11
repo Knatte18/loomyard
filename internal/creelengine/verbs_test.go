@@ -915,6 +915,15 @@ func TestStore_Mail(t *testing.T) {
 					t.Errorf("events from %s = %v; want its one outbound reply and no local post", from, got)
 				}
 			}
+			// The asked strand's reply names no delivered-to strand, so a hub that does not know the field confirms it.
+			for _, mail := range []creelengine.HubMail{
+				{SendingID: first, Sender: alpha, Receiver: "zz:orch", ReplyTo: 101, Posted: epoch, BodyHash: hashOf("answer")},
+				{SendingID: second, Sender: beta, Receiver: "zz:orch", ReplyTo: 101, DeliveredTo: alpha, Posted: epoch, BodyHash: hashOf("answer again")},
+			} {
+				if !e.store.Confirm(mail) {
+					t.Errorf("Confirm(%+v) = false; want true", mail)
+				}
+			}
 		}},
 		{"Reply_ToAMessageFromAnotherHubIsRefusedWhenItsStampedLineWouldPassTheBudget", func(t *testing.T, e *env) {
 			e.withJournal(t, inboundLine(1, "zz:orch", alpha, "question", `,"expect_reply":true`))
