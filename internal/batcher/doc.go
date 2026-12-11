@@ -46,6 +46,7 @@
 // so a cost-model batchifier can keep every fork inside the model's window.
 // A SizeSource supplies the worktree facts it weighs: a file's line count and a directory's test files.
 // DiskSizes reads them from a given worktree root.
+// A ref that names no file, such as a code symbol under a language with no glyph alphabet, adds no file read.
 // A fork inherits the orchestrating session's context.
 // That context is the start base, what the session loads at start, plus orientation when the first fork spawns,
 // and it grows by batch_growth for every batch that finished before the fork, so a later batch starts deeper.
@@ -93,7 +94,10 @@
 // the later card uses a ref the earlier one targets;
 // the earlier card uses a ref the later one targets;
 // both target one ref;
-// or the later card deletes or renames anything.
+// the later card deletes or renames anything;
+// or either card names a glyph-shaped ref the plan's language cannot parse, such as a code symbol under none.
+// Such a ref names no file and no member a comparison can place, so the batcher cannot rule out an overlap,
+// and the batchifier keeps plan order around that card.
 // Two equal refs are shared.
 // So are two members when one's chain holds the other's.
 // So is a member with a file or package ref that covers it.

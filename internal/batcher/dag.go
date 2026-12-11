@@ -44,7 +44,8 @@ const unplaced = -1
 // both target one ref;
 // it holds a Delete or Rename group;
 // it covers one of the earlier card's targets;
-// or it names a member the earlier card re-signs.
+// it names a member the earlier card re-signs;
+// or either card names a glyph-shaped ref the plan's language cannot parse, whose overlap no comparison can rule out.
 // Two equal refs are shared.
 // So are two members when one's chain holds the other's.
 // So is a member with a file or package ref that covers it.
@@ -201,8 +202,10 @@ type cardGraph struct {
 // buildCardGraph derives the dependency edges and the pairs that cannot share a batch.
 func buildCardGraph(plan *planparser.Plan, cards []planparser.Card) cardGraph {
 	graph := cardGraph{dependencies: make([][]int, len(cards)), apart: make([][]bool, len(cards))}
-	for i := range cards {
+	unparsed := make([]bool, len(cards))
+	for i, card := range cards {
 		graph.apart[i] = make([]bool, len(cards))
+		unparsed[i] = namesUnparsedGlyph(plan, card)
 	}
 	for i, earlier := range cards {
 		targets := cardTargets(earlier)
@@ -211,7 +214,7 @@ func buildCardGraph(plan *planparser.Plan, cards []planparser.Card) cardGraph {
 			conflict := conflictsWithEarlier(plan, cards[j], targets, resigned)
 			// The plan's delete-order check lets an earlier card still reference what a later one removes.
 			// It relies on plan order running that earlier card first.
-			if conflict || removesOrRenames(cards[j]) || sharesDependencyRef(plan, earlier, cards[j]) {
+			if conflict || removesOrRenames(cards[j]) || unparsed[i] || unparsed[j] || sharesDependencyRef(plan, earlier, cards[j]) {
 				graph.dependencies[j] = append(graph.dependencies[j], i)
 			}
 			if conflict {
@@ -246,6 +249,13 @@ func (g cardGraph) keptApart(card int, members []int) bool {
 func removesOrRenames(card planparser.Card) bool {
 	return slices.ContainsFunc(card.TargetGroups, func(group planparser.TargetGroup) bool {
 		return group.Type == planparser.CardTypeDelete || group.Type == planparser.CardTypeRename
+	})
+}
+
+// namesUnparsedGlyph reports whether card's Targets or Uses hold a glyph the plan's language cannot parse.
+func namesUnparsedGlyph(plan *planparser.Plan, card planparser.Card) bool {
+	return slices.ContainsFunc(slices.Concat(card.Targets, card.Uses), func(ref string) bool {
+		return planparser.UnparsedGlyph(plan, strings.TrimSpace(ref))
 	})
 }
 

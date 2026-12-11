@@ -200,6 +200,28 @@ func TestDAGBatchifier_KeepsDependenciesInOrder(t *testing.T) {
 			wantBatches: [][]int{{1}, {2}, {3}},
 		},
 		{
+			name:     "a card using a code symbol the plan's language cannot parse waits for every earlier card",
+			language: "none",
+			params:   params,
+			cards: []planparser.Card{
+				dagCard(1, []string{"internal/c/c.go"}),
+				dagCard(2, []string{"src/Core#Casing"}, "internal/big/b.go"),
+				dagCard(3, []string{"internal/c/c2.go"}, "src/Core#Casing.Configure(double)"),
+			},
+			wantBatches: [][]int{{1}, {2}, {3}},
+		},
+		{
+			name:     "a card after one using a code symbol the plan's language cannot parse waits for it",
+			language: "none",
+			params:   params,
+			cards: []planparser.Card{
+				dagCard(1, []string{"internal/c/c.go"}),
+				dagCard(2, []string{"internal/big/b.go"}, "src/Core#Casing"),
+				dagCard(3, []string{"src/Core/Casing.cs"}),
+			},
+			wantBatches: [][]int{{1}, {2}, {3}},
+		},
+		{
 			// Card 3 depends on card 2, which joins card 1 first; then card 3, at 74 within 100, joins them.
 			name:   "a dependant joins the batch of the card it depends on and follows it",
 			params: batcher.CostParams{Budget: 100, MaxCards: 6, Weights: costWeights},

@@ -778,16 +778,22 @@ func truncateCause(cause string) string {
 	return clipBytes(lead) + clipBytes(wayForward)
 }
 
-// clipBytes returns text cut to stuckReasonBytes on a rune boundary and marked with an ellipsis when it was cut.
+// clipBytes returns text cut to stuckReasonBytes on rune boundaries, an ellipsis marking the cut.
+// It keeps the start and the end and drops the middle:
+// a wrapped error names what failed at its start and the underlying OS or tool error at its end.
 func clipBytes(text string) string {
 	if len(text) <= stuckReasonBytes {
 		return text
 	}
-	cut := stuckReasonBytes
-	for !utf8.RuneStart(text[cut]) {
-		cut--
+	head := stuckReasonBytes / 2
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
 	}
-	return text[:cut] + "..."
+	tail := len(text) - (stuckReasonBytes - head)
+	for tail < len(text) && !utf8.RuneStart(text[tail]) {
+		tail++
+	}
+	return text[:head] + "..." + text[tail:]
 }
 
 // finishRun runs the plan-level verify and its fixers once every batch is recorded.

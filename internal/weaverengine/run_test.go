@@ -603,13 +603,14 @@ func TestRun(t *testing.T) {
 	t.Run("FailedStopStartsNothingAndNamesTheGUID", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
-		fx.runner.stopErr = errors.New(strings.Repeat("reed is gone ", 100))
+		// The overlong cause is clipped in its middle, so the error's own ending survives.
+		fx.runner.stopErr = errors.New(strings.Repeat("reed is gone ", 100) + "socket closed")
 		fx.runner.scripts = []attemptScript{{report: runplan.Report{Status: runplan.ReportStatusFailed}}}
 
 		result := mustRun(t, fx)
 
 		st := fx.loadState()
-		requireStuck(t, result, st.Attempts[0].StrandGUID, "lym reed remove "+st.Attempts[0].StrandGUID, "...")
+		requireStuck(t, result, st.Attempts[0].StrandGUID, "lym reed remove "+st.Attempts[0].StrandGUID, "...", "reed is gone socket closed")
 		if len(fx.runner.specs) != 1 {
 			t.Errorf("strands started = %d; want no next attempt after a failed stop", len(fx.runner.specs))
 		}

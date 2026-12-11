@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
@@ -176,6 +177,26 @@ func TestPeakContext(t *testing.T) {
 		}
 		if want := without + 100*testWeights.ContextPerLine + 1000; with != want {
 			t.Errorf("PeakContext with a start base = %v; want %v", with, want)
+		}
+	})
+
+	t.Run("a code symbol the plan's language cannot parse is read as no file", func(t *testing.T) {
+		t.Parallel()
+		// A symbol whose name runs past the file-name limit fails any open of it as a path.
+		symbol := "src/Core#Casing.Configure(" + strings.Repeat("double value, ", 30) + "int count)"
+		cards := []planparser.Card{editCard(1, []string{"internal/s/s.go"}, symbol)}
+		// The symbol's parent directory exists, so an open walks as far as the overlong name.
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		got, err := batcher.PeakContext(&planparser.Plan{Language: "none"}, cards, batcher.DiskSizes(root), testWeights, batcher.StartBase{}, 1)
+		if err != nil {
+			t.Fatalf("PeakContext: %v", err)
+		}
+		// messages 3 + 5 for the use; read set package 7 and tests 7.
+		if want := float64(startup + 8 + 7 + 7); got != want {
+			t.Errorf("PeakContext = %v; want %v", got, want)
 		}
 	})
 

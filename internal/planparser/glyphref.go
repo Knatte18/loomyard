@@ -35,6 +35,19 @@ func ParseRef(plan *Plan, ref string) (glyph.Glyph, error) {
 	return glyph.Glyph{}, err
 }
 
+// UnparsedGlyph reports whether ref is a glyph-shaped ref that the plan's language cannot parse.
+// A ref is glyph-shaped when it holds "#" and no `plan:` prefix.
+// Under a language with no glyph alphabet, such as none, every glyph-shaped ref is one.
+// Such a ref names neither a file nor a member a ref comparison can place,
+// so a reader cannot tell which code it overlaps.
+func UnparsedGlyph(plan *Plan, ref string) bool {
+	if _, disp := lookup(gateUnparsedGlyph, ref); disp != dispKeep {
+		return false
+	}
+	_, err := ParseRef(plan, ref)
+	return err != nil
+}
+
 // PathEntryPath returns the worktree-relative path a canonicalized path entry names, and false when ref is not a self glyph.
 // It reads ref in the Go alphabet whatever the plan's language, since quarry spells a path in the Go unit alphabet under every language.
 // It is the one place a ref is read as a path regardless of language, so a caller that compares a ref's file extension never chooses an alphabet itself.

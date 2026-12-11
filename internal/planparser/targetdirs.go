@@ -198,7 +198,9 @@ func RefScope(plan *Plan, ref string) (scope string, isFile bool, ok bool) {
 // It also covers a glyph or handle target whose package directory is the file's directory.
 // A cover naming a directory covers a target whose directory lies at or under it.
 // That holds for a plain directory path and for a package self glyph.
-// A ref that maps to no unit neither covers nor is covered.
+// A glyph-shaped ref the plan's language cannot parse is compared by its spelling, read as a path,
+// so a cover of a directory in that spelling still reaches it.
+// Any other ref that maps to no unit neither covers nor is covered.
 // A nil plan reads as the default language.
 func RefCovers(plan *Plan, cover, target string) bool {
 	if plan == nil {
@@ -209,11 +211,11 @@ func RefCovers(plan *Plan, cover, target string) bool {
 		return targetOK && member == targetMember
 	}
 
-	coverScope, coverIsFile, ok := RefScope(plan, cover)
+	coverScope, coverIsFile, ok := comparedScope(plan, cover)
 	if !ok {
 		return false
 	}
-	targetScope, targetIsFile, ok := RefScope(plan, target)
+	targetScope, targetIsFile, ok := comparedScope(plan, target)
 	if !ok {
 		return false
 	}
@@ -234,6 +236,16 @@ func RefCovers(plan *Plan, cover, target string) bool {
 		targetDir = path.Dir(targetScope)
 	}
 	return targetDir == coverScope || strings.HasPrefix(targetDir, coverScope+"/")
+}
+
+// comparedScope returns the scope a cover comparison reads ref as.
+// A glyph-shaped ref the plan's language cannot parse is its own spelling.
+// Removing it, or a directory that spelling lies in, therefore still counts as covering it.
+func comparedScope(plan *Plan, ref string) (scope string, isFile bool, ok bool) {
+	if UnparsedGlyph(plan, ref) {
+		return path.Clean(ref), hasFileExtension(ref), true
+	}
+	return RefScope(plan, ref)
 }
 
 // CardCovers returns the refs a card removes or replaces: the Old side of each Rename pair and its Delete refs.
@@ -381,6 +393,8 @@ func GoPackageCounterpart(plan *Plan, ref string) (string, bool) {
 
 // refUnit maps one ref to the unit or path spelling it names, and whether that spelling came from a glyph.
 // ok is false for a ref that names no unit.
+// A glyph-shaped ref the plan's language cannot parse is such a ref.
+// Under a language with no glyph alphabet, a code symbol is one.
 func refUnit(plan *Plan, raw string) (unit string, fromGlyph, ok bool) {
 	body := raw
 	isHandle := false
@@ -398,7 +412,7 @@ func refUnit(plan *Plan, raw string) (unit string, fromGlyph, ok bool) {
 			return unit, true, true
 		}
 	}
-	if isHandle {
+	if isHandle || UnparsedGlyph(plan, body) {
 		return "", false, false
 	}
 	return body, false, true

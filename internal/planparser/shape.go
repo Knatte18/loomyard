@@ -95,6 +95,9 @@ const (
 	// a path-shaped done-check key, one canonicalization could not spell as a glyph, is judged on disk;
 	// every other kind is resolved and skipped here.
 	gateDiskCheckedTarget refGate = "disk-checked-target"
+	// gateUnparsedGlyph is UnparsedGlyph's (glyphref.go) policy:
+	// only a glyph-shaped ref can be one the plan's language fails to parse; every other kind is skipped.
+	gateUnparsedGlyph refGate = "unparsed-glyph"
 )
 
 // allRefKinds is the canonical, complete list of every refKind classify.go's enum declares.
@@ -206,6 +209,12 @@ var ledger = map[refGate]map[refKind]disposition{
 		refKindPath:   dispKeep,
 		refKindSymbol: dispSkip,
 		refKindGlyph:  dispSkip,
+		refKindHandle: dispSkip,
+	},
+	gateUnparsedGlyph: {
+		refKindPath:   dispSkip,
+		refKindSymbol: dispSkip,
+		refKindGlyph:  dispKeep,
 		refKindHandle: dispSkip,
 	},
 }
