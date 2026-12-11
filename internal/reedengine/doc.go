@@ -115,6 +115,9 @@
 // The caller's revival rewrite, installed by SetRevival, rewrites that line first, and its error launches nothing.
 // The stored line lies in a file the strand's own session can edit,
 // so a caller that confines its sessions rebuilds the confinement in the rewrite instead of replaying it.
+// A launch writes the composed line to a script and types a statement that sources it.
+// The script lies under the per-user lym state directory, outside every worktree.
+// A confined session therefore cannot rewrite it before the pane shell, which runs outside the confinement, sources it.
 // A launch whose script cannot be written types the composed line into the pane.
 // A line that holds a control character fails the launch instead.
 //

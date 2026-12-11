@@ -327,12 +327,12 @@ func TestStageLaunchScript(t *testing.T) {
 	for _, tt := range tests {
 		for _, sh := range launchScriptDialects() {
 			t.Run(tt.name, func(t *testing.T) {
-				stateDir := t.TempDir()
-				path := launchScriptPath(sh, stateDir, "g")
+				launchDir := t.TempDir()
+				path := launchScriptPath(sh, launchDir, "g")
 
 				var got string
 				for _, line := range tt.lines {
-					got = stageLaunchScript(sh, stateDir, "g", line)
+					got = stageLaunchScript(sh, launchDir, "g", line)
 				}
 
 				if want := sh.Source(path); got != want {
@@ -345,7 +345,7 @@ func TestStageLaunchScript(t *testing.T) {
 				if want := tt.lines[len(tt.lines)-1] + "\n"; string(data) != want {
 					t.Errorf("content = %q, want %q", data, want)
 				}
-				entries, err := os.ReadDir(launchScriptDir(stateDir))
+				entries, err := os.ReadDir(launchDir)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -367,23 +367,33 @@ func TestStageLaunchScript(t *testing.T) {
 }
 
 // TestStageLaunchScript_WriteFailureDegrades checks an unwritable directory returns the line and warns.
+// A strand GUID that would leave the directory returns the line too and writes no file.
 //
-//testtiming:keep pins an unwritable launch directory returning the composed line unchanged and logging the strand and script path; its covering tests run this code without asserting it
+//testtiming:keep pins an unwritable launch directory returning the composed line unchanged and logging the strand and script path, and a traversing guid writing no file; its covering tests run this code without asserting it
 func TestStageLaunchScript_WriteFailureDegrades(t *testing.T) {
 	tiergate.Require(t, 0)
 	sh := shell.Posix()
-	stateDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(stateDir, "reed"), []byte("x"), 0o644); err != nil {
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	launchDir := filepath.Join(blocker, "launch")
 	buf := logcapture.CaptureVerbose(t)
-	got := stageLaunchScript(sh, stateDir, "strand-x", "echo hi")
+	got := stageLaunchScript(sh, launchDir, "strand-x", "echo hi")
 	if got != "echo hi" {
 		t.Errorf("payload = %q, want the composed line", got)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "strand-x") || !strings.Contains(out, launchScriptPath(sh, stateDir, "strand-x")) {
+	if !strings.Contains(out, "strand-x") || !strings.Contains(out, launchScriptPath(sh, launchDir, "strand-x")) {
 		t.Errorf("log %q does not name the strand and path", out)
+	}
+
+	parent := t.TempDir()
+	if got := stageLaunchScript(sh, filepath.Join(parent, "launch"), "../escape", "echo hi"); got != "echo hi" {
+		t.Errorf("payload for a traversing guid = %q, want the composed line", got)
+	}
+	if _, err := os.Stat(filepath.Join(parent, "escape.sh")); !os.IsNotExist(err) {
+		t.Errorf("stat of the script a traversing guid names: err = %v, want not-exist", err)
 	}
 }
 

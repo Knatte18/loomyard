@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -507,6 +508,10 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 			if !p.sessionUp(t) {
 				t.Fatal("session is not up before Run")
 			}
+			scripts := filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym", lymdirs.ReedLaunchDirName, "*", p.guid+".sh")
+			if found, err := filepath.Glob(scripts); err != nil || len(found) != 1 {
+				t.Fatalf("launch scripts before Run = %q, %v; want the strand's one", found, err)
+			}
 
 			res, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true})
 			if err != nil {
@@ -517,6 +522,9 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 			}
 			if p.sessionUp(t) {
 				t.Error("session is still up after Run")
+			}
+			if found, err := filepath.Glob(scripts); err != nil || len(found) != 0 {
+				t.Errorf("launch scripts after Run = %q, %v; want none", found, err)
 			}
 			if _, err := os.Stat(fabricengine.WorktreePath(p.h.Location, p.slug)); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("<hub>/<slug> after Run: stat err = %v, want not-exist", err)

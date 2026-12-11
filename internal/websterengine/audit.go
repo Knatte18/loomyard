@@ -343,7 +343,7 @@ func fabricReferenceCommand(entry string) (string, bool) {
 // A parent write is correctness when its path lies under the run's state, reports or plan directory.
 // The run's `_lym` directory (the parent of geom.WebsterDir) counts too.
 // So does the `.lym` state directory (the parent of geom.ScratchDir), which git ignores:
-// it holds webster's locks, another module's lock or pause flag, and a reed launch script, which decide what a run does.
+// it holds webster's locks and another module's lock, pause flag or state, which decide what a run does.
 // A write within another worktree of the task repository, or within that worktree's `_lym`, is correctness;
 // the innermost worktree holding the write decides, so an outer worktree never claims a write inside a nested one.
 // A write inside this worktree is correctness when git does not ignore it; every other parent write is policy.

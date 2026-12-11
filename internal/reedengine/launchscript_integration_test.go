@@ -59,7 +59,7 @@ func TestLaunchScript_SourcedScriptRunsInThePaneShellScope(t *testing.T) {
 		return strings.TrimSpace(readOrEmpty(marker)) == "launched"
 	})
 
-	scriptPath := launchScriptPath(sh, e.stateDir(), strand.GUID)
+	scriptPath := launchScriptPath(sh, launchScriptDirOf(t, e), strand.GUID)
 	got, err := os.ReadFile(scriptPath)
 	if err != nil {
 		t.Fatalf("read launch script %q: %v", scriptPath, err)
@@ -94,7 +94,7 @@ func TestLaunchScript_SourcedScriptRunsInThePaneShellScope(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.stateDir(), reedStateFileName)); !os.IsNotExist(err) {
 		t.Errorf("reed.json after Down: stat err = %v, want not-exist", err)
 	}
-	if _, err := os.Stat(launchScriptDir(e.stateDir())); !os.IsNotExist(err) {
+	if _, err := os.Stat(launchScriptDirOf(t, e)); !os.IsNotExist(err) {
 		t.Errorf("launch dir after Down: stat err = %v, want not-exist", err)
 	}
 }

@@ -223,10 +223,20 @@ func launchFake(t *testing.T, e *Engine, onEnter func()) *fakeTmux {
 	return fake
 }
 
+// launchScriptDirOf returns e's launch script directory.
+func launchScriptDirOf(t *testing.T, e *Engine) string {
+	t.Helper()
+	launchDir, err := e.launchScriptDir()
+	if err != nil {
+		t.Fatalf("resolve the launch script directory: %v", err)
+	}
+	return launchDir
+}
+
 // readLaunchScript returns the content of strandGUID's launch script.
 func readLaunchScript(t *testing.T, e *Engine, strandGUID string) string {
 	t.Helper()
-	data, err := os.ReadFile(launchScriptPath(shell.ForGOOS(), e.stateDir(), strandGUID))
+	data, err := os.ReadFile(launchScriptPath(shell.ForGOOS(), launchScriptDirOf(t, e), strandGUID))
 	if err != nil {
 		t.Fatalf("read launch script: %v", err)
 	}
@@ -236,7 +246,7 @@ func readLaunchScript(t *testing.T, e *Engine, strandGUID string) string {
 // assertLaunchDirEmpty fails when the launch directory holds any file.
 func assertLaunchDirEmpty(t *testing.T, e *Engine) {
 	t.Helper()
-	entries, err := os.ReadDir(launchScriptDir(e.stateDir()))
+	entries, err := os.ReadDir(launchScriptDirOf(t, e))
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatalf("ReadDir launch dir: %v", err)
 	}
@@ -262,6 +272,7 @@ func breakSaveState(t *testing.T, e *Engine) {
 // It types the source statement for the script as one line, then sends Enter.
 // The statement and the Enter are separate send-keys calls.
 // The script holds the composed pane-binary prelude joined onto the strand's command, not the bare command.
+// The script lies outside the worktree, which the strand's session can write.
 // A relaunch regenerates the script.
 // An unresolvable executable path leaves the command alone in it, and an empty command writes the prelude alone.
 // The variables the geometry's PaneEnv names are exported ahead of the strand's command.
@@ -352,7 +363,11 @@ func TestLaunchStrandLocked_LaunchScript(t *testing.T) {
 			if len(sendKeysCalls) != perLaunch*len(tt.cmds) {
 				t.Fatalf("send-keys called %d times, want %d (any discard-line key, the literal payload, then Enter, per launch): %v", len(sendKeysCalls), perLaunch*len(tt.cmds), sendKeysCalls)
 			}
-			path := filepath.Join(e.stateDir(), "reed", "launch", s.GUID+sh.ScriptExt())
+			launchDir := launchScriptDirOf(t, e)
+			if rel, err := filepath.Rel(e.geom.WorktreeRoot, launchDir); err != nil || !strings.HasPrefix(rel, "..") {
+				t.Errorf("launch script directory %q lies inside the worktree %q", launchDir, e.geom.WorktreeRoot)
+			}
+			path := filepath.Join(launchDir, s.GUID+sh.ScriptExt())
 			wantLiteral := sendKeysLiteralArg(sh.Source(path))
 			if strings.Contains(wantLiteral, "\n") {
 				t.Errorf("source statement payload = %q, want a single line with no newline", wantLiteral)
@@ -386,7 +401,7 @@ func TestLaunchStrandLocked_LaunchScript(t *testing.T) {
 }
 
 // TestLaunchStrandLocked_WriteFailureSendsTheFullLine pins the degrade path.
-// A regular file where the launch directory's parent belongs makes the send-keys payload the full composed line.
+// A regular file where the launch directory belongs makes the send-keys payload the full composed line.
 // The warning names the strand GUID.
 // A composed line holding a control character, from the command or the strand's record, types nothing instead.
 // It captures the process-global logger, so it does not run in parallel.
@@ -397,10 +412,11 @@ func TestLaunchStrandLocked_WriteFailureSendsTheFullLine(t *testing.T) {
 	e := newTestEngine(t)
 	e.executablePath = func() (string, error) { return "/opt/lym/bin/lym", nil }
 	fake := launchFake(t, e, nil)
-	if err := os.MkdirAll(e.stateDir(), 0o755); err != nil {
+	launchDir := launchScriptDirOf(t, e)
+	if err := os.MkdirAll(filepath.Dir(launchDir), 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(e.stateDir(), "reed"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(launchDir, []byte("x"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
 	buf := logcapture.CaptureVerbose(t)

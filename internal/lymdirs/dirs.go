@@ -182,6 +182,12 @@ const HubsDirName = "hubs"
 // It sits outside every worktree and holds lym's own post-checkout hook and nothing else.
 const GitHooksDirName = "git-hooks"
 
+// ReedLaunchDirName is the directory under the per-user lym state directory that holds reed's launch scripts.
+// It holds one directory per anchor, named by the anchor's hash, and each holds one script per strand.
+// A pane shell sources a script outside any confinement.
+// A confined session can write its own worktree, so the scripts sit outside every worktree.
+const ReedLaunchDirName = "reed-launch"
+
 // ClaudeRegistryDirName is the machine-wide Claude account directory under the per-user lym state directory.
 // It is a sibling of the hub directory.
 // It holds the registry of Claude account numbers, the usage records, the session ledger and the sample logs.

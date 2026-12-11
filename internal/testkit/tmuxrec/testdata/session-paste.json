@@ -933,7 +933,7 @@
         "-t",
         "%2",
         "-l",
-        ". '{hub}/{session}/.lym/reed/launch/guid-1.sh'"
+        ". '{launch}/guid-1.sh'"
       ]
     },
     {
@@ -1114,7 +1114,7 @@
         "%2"
       ],
       "capture": true,
-      "out": "{user}@{host}:{hub}/{session}$ . '{hub}/{session}/.lym/reed/launch/guid-1.sh'\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+      "out": "{user}@{host}:{hub}/{session}$ . '{launch}/guid-1.sh'\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
     },
     {
       "kind": "tmux",

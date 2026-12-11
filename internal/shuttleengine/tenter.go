@@ -16,8 +16,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
@@ -268,6 +270,7 @@ func (r *Runner) checkSessionStart(tenterPath string, launch Launch) (tenting.Co
 // The session of launch must not write them.
 // They hold the engine's own, such as its account's plugin tree, settings and credentials.
 // They hold lym's install directory, which the daemons execute again.
+// They hold the directory of the launch scripts, which a pane's shell sources.
 // In a hub they hold Bolt's tracked and untracked config directories.
 // They also hold the gate's prebuilt lym binaries, which other sessions' gate runs execute.
 // A git checkout at the worktree root adds the config, worktree config and hooks of its git data.
@@ -275,7 +278,7 @@ func (r *Runner) checkSessionStart(tenterPath string, launch Launch) (tenting.Co
 // It adds that store's config and hooks, with the worktree config of every checkout of the store.
 // A missing worktree config counts only where its repository's config turns worktree configs on.
 // A directory that holds no git checkout adds no git path.
-// It fails when lym's binary cannot be resolved, or a checkout's git data cannot be read.
+// It fails when lym's binary or state directory cannot be resolved, or a checkout's git data cannot be read.
 func (r *Runner) guardedPaths(launch Launch) ([]string, error) {
 	lymBinary := r.tenter.lymBinary
 	if lymBinary == nil {
@@ -285,7 +288,11 @@ func (r *Runner) guardedPaths(launch Launch) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("shuttle: resolve lym's install directory, which a session inside %s must not write: %w", tenting.Program, err)
 	}
-	paths := append(slices.Clone(launch.GuardedPaths), filepath.Dir(lymPath))
+	userStateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return nil, fmt.Errorf("shuttle: resolve the launch script directory, which a session inside %s must not write: %w", tenting.Program, err)
+	}
+	paths := append(slices.Clone(launch.GuardedPaths), filepath.Dir(lymPath), filepath.Join(userStateDir, lymdirs.ReedLaunchDirName))
 	checkouts := []string{r.worktreeRoot}
 	if r.cfg.BoltDir != "" {
 		gatePool := gateslot.Pool{Dir: gateslot.Dir(r.cfg.BoltDir)}

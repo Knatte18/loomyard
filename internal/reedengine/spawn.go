@@ -117,7 +117,8 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 	// The launch command was built in that same dialect, so the two never disagree about which shell is typed into.
 	// stageLaunchScript writes the composed line to the strand's launch script.
 	// It returns the dialect's source statement for that script, which is what the pane shows.
-	// A write failure returns the composed line itself, so the pane still launches.
+	// A write failure, or a launch script directory that cannot be resolved, sends the composed line itself,
+	// so the pane still launches.
 	// The payload goes as a literal string (-l), so tmux reads no part of it as a key name such as "Enter" or "C-c".
 	// It also never splits the payload on an embedded ';'.
 	// The launch command is opaque to tmux: shuttle builds arbitrary PowerShell command chains.
@@ -129,11 +130,26 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 	launchCmd = sh.Chain(e.paneEnvExports(sh, s.GUID), launchCmd)
 	composedLine, exe := composePaneLaunchLine(sh, e.executablePath, launchCmd, s.GUID, s.Name, e.geom.ParentName)
 	s.LymBin = exe
-	payload := stageLaunchScript(sh, e.stateDir(), s.GUID, composedLine)
+	payload := composedLine
+	launchDir, launchDirErr := e.launchScriptDir()
+	if launchDirErr != nil {
+		logger.Warn("reed: could not resolve the launch script directory, sending the full launch line", "strand", s.GUID, "err", launchDirErr)
+	} else {
+		payload = stageLaunchScript(sh, launchDir, s.GUID, composedLine)
+	}
 	// Typed text reaches the shell's line editor, where a control character such as C-u edits the line, quoted or not.
 	// The payload is built from the strand's record, which lies within reach of the session the strand ran.
 	if strings.IndexFunc(payload, unicode.IsControl) >= 0 {
-		return fmt.Errorf("strand %q has a launch line holding a control character, which is unsafe to type into a pane; way forward: make %s writable if it is not, or remove the strand with `lym reed remove` and start it again", s.GUID, launchScriptDir(e.stateDir()))
+		wayForward := "remove the strand with `lym reed remove` and start it again"
+		switch {
+		case !isPlainFileName(s.GUID):
+			// No script is ever written for such a GUID, so only the removal helps.
+		case launchDirErr != nil:
+			wayForward = fmt.Sprintf("fix why the launch script directory could not be resolved (%v), or %s", launchDirErr, wayForward)
+		default:
+			wayForward = fmt.Sprintf("make the launch script directory %q writable if it is not, or %s", launchDir, wayForward)
+		}
+		return fmt.Errorf("strand %q has a launch line holding a control character, which is unsafe to type into a pane; way forward: %s", s.GUID, wayForward)
 	}
 	if key := sh.DiscardLineKey(); key != "" {
 		if err := e.tmux.run("send-keys", "-t", paneID, key); err != nil {
