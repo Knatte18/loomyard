@@ -81,6 +81,7 @@ A key meeting no category is `CategoryNone` and the local layer may hold it.
   which `internal/areaengine` reads with no symbolic link followed.
   The area's grant list lies outside every layer too, in `~/.config/lym/area-<hub key>.grants.yaml`:
   only `internal/areaengine` reads it, and only `lym config area` from a host shell writes it.
+  No part of it is read from the hub's `_tenter/` in the Bolt checkout, which processes inside the area write.
   The module's former `area.grants` is a retired key, never moved into that file, since agents could write it.
   The area is on only while the area file exists and the switch is on.
 

@@ -409,6 +409,21 @@ Framing paragraph.
 			},
 		},
 		{
+			name: "an After label collects the card ids under it",
+			body: "# Card 1 — after\n\n**Edit:**\n- `a.go`\n**After:**\n- `1-first`\n**Intent:** placeholder.\n",
+			check: func(t *testing.T, card planparser.Card) {
+				if !card.HasAfter {
+					t.Errorf("card.HasAfter = false; want true")
+				}
+				if want := []string{"1-first"}; !slices.Equal(card.After, want) {
+					t.Errorf("card.After = %v; want %v", card.After, want)
+				}
+				if card.Intent != "placeholder." {
+					t.Errorf("card.Intent = %q; want %q", card.Intent, "placeholder.")
+				}
+			},
+		},
+		{
 			name: "no type label",
 			body: "# Card 1 — typeless\n\n**Intent:** placeholder.\n",
 			check: func(t *testing.T, card planparser.Card) {

@@ -45,7 +45,7 @@ A finding a ruling in the record's `## Rulings` section settles is not raised ag
 
 - Anything a mechanical gate already decides.
 - Findings raised against the answer key itself.
-- A missing `ImpactSummary` on any card, or an incomplete `DependsOn`/`Produces` list.
+- A missing `ImpactSummary` on any card, or an incomplete `After` list.
 - A fix that needs a whole run of the tmux tier.
 - Anything that is not the diff.
 

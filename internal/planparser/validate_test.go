@@ -1055,6 +1055,18 @@ func TestValidate_CardFieldEmpty(t *testing.T) {
 		}
 	})
 
+	t.Run("After: present with zero entries", func(t *testing.T) {
+		t.Parallel()
+		card := validCard(1, "a")
+		card.Uses = []string{"pkg/dep.go"}
+		card.HasAfter, card.After = true, []string{}
+		plan := &planparser.Plan{Format: 5, Approved: true, Cards: []planparser.Card{card}}
+		findings := planparser.Validate(plan, t.TempDir())
+		if got := countFor(findings, "card-field-empty"); got != 1 {
+			t.Errorf("countFor(findings, card-field-empty) = %d; want 1", got)
+		}
+	})
+
 	t.Run("Intent: present but empty", func(t *testing.T) {
 		t.Parallel()
 		card := validCard(1, "a")
@@ -1183,6 +1195,48 @@ func TestValidate_UsesLaterTarget(t *testing.T) {
 			}
 			if !slices.Equal(got, tc.wantDetails) {
 				t.Errorf("uses-later-target details = %q; want %q", got, tc.wantDetails)
+			}
+		})
+	}
+}
+
+// TestValidate_AfterEntries covers after-card-unknown and after-card-not-earlier on card 2 of a three-card plan.
+// An After entry must spell the id of a card before the card holding it.
+func TestValidate_AfterEntries(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		after     []string
+		wantCheck string
+	}{
+		{name: "an earlier card's id passes", after: []string{"1-first"}},
+		{name: "an id padded with whitespace passes", after: []string{" 1-first "}},
+		{name: "a misspelt slug is unknown", after: []string{"1-frist"}, wantCheck: "after-card-unknown"},
+		{name: "a bare card number is unknown", after: []string{"1"}, wantCheck: "after-card-unknown"},
+		{name: "the card's own id is not earlier", after: []string{"2-second"}, wantCheck: "after-card-not-earlier"},
+		{name: "a later card's id is not earlier", after: []string{"3-third"}, wantCheck: "after-card-not-earlier"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			second := validCard(2, "second")
+			second.HasAfter, second.After = true, tt.after
+			plan := &planparser.Plan{Format: 5, Approved: true, Cards: []planparser.Card{validCard(1, "first"), second, validCard(3, "third")}}
+
+			var got []string
+			for _, f := range planparser.Validate(plan, t.TempDir()) {
+				if strings.HasPrefix(f.Check, "after-card-") {
+					got = append(got, f.Check+"/"+f.Card)
+				}
+			}
+			var want []string
+			if tt.wantCheck != "" {
+				want = []string{tt.wantCheck + "/2-second"}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("After findings = %q; want %q", got, want)
 			}
 		})
 	}

@@ -58,7 +58,7 @@ Do not flag any of the following as a finding:
 - **Findings raised against the answer key itself.**
   The answer key is the measuring stick and never the subject.
   A finding about what the plan, the decision record or the board entry should have said cannot be satisfied by changing the diff, which is the only thing this segment can fix.
-- **A missing `ImpactSummary` on any card, or an incomplete `DependsOn`/`Produces` list.**
+- **A missing `ImpactSummary` on any card, or an incomplete `After` list.**
   Both belong to `Plan-Review`, which has already passed.
 - **A fix that needs a whole run of the tmux tier.**
   On a hub under the `go` scoper, `lym gate test` refuses a run agent's `--tier` or `--upto` call of the tier that holds the tmux tests when it names no package, on the farm too.

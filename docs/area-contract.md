@@ -63,6 +63,13 @@ so no process inside an area widens what its area reaches.
 The area takes the list at its next start, from a shell outside it.
 The hub-wide `area.yaml` once held the list as `area.grants`; that key is retired, and no start reads it.
 
+The list stays on each machine, never in the hub's `_tenter/` folder in the Bolt checkout beside the agents' policy.
+A process inside the area writes the whole hub, the Bolt checkout included,
+and a pull brings in what another machine committed there.
+A list kept there would let either widen what the area reaches at its next start,
+and the area has no approval step like the one that holds back a changed agents' policy.
+A hub that wants the same grants on several machines sets them with `lym config area` on each.
+
 A grant has a `kind`:
 
 - `path` gives its `access`, some of `read`, `write`, `exec`, `ioctl` and `connect`, on its `path`.

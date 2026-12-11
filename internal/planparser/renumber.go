@@ -633,7 +633,9 @@ func renumberCardIndex(overview string, edit renumberEdit) (string, error) {
 }
 
 // cardMentionRe matches a `card` or `cards` reference followed by one number or a list or range of numbers.
-var cardMentionRe = regexp.MustCompile(`\b[Cc]ards?\s+\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*[–—-]\s*)\d+)*`)
+// A range dash must sit on the line of the number before it,
+// so a list bullet such as `- 3 rows` opening the next line extends no reference.
+var cardMentionRe = regexp.MustCompile(`\b[Cc]ards?\s+\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|[ \t]*[–—-]\s*)\d+)*`)
 
 // mentionNumberRe splits a card reference into its numbers and range dashes.
 var mentionNumberRe = regexp.MustCompile(`\d+|[–—-]`)
