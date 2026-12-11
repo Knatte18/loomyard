@@ -1,5 +1,6 @@
 // dobbyprime.go fills seams the hub wiring gives the prime's dobby alone:
-// its Tick, and the upkeep checks' gate call and the build cache trim, which read the hub's gate config.
+// its Tick, the upkeep checks' gate call and the build cache trim, which read the hub's gate config,
+// and the watch of the hub's tenter policy.
 
 package beamcli
 
@@ -13,13 +14,37 @@ import (
 	"github.com/Knatte18/loomyard/internal/buildcache"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hibernateengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
+
+// hubTenterPolicy returns the watch of the tenter policy in the Bolt checkout of prime's hub.
+// It reads the tenting switch at each read and watches nothing while the switch is off.
+// tenter then confines no session, so no approval is due.
+func hubTenterPolicy(prime *lymcwd.Location) dobbyengine.TenterPolicyDeps {
+	confinement := tenting.Confinement{ConfigDir: tenting.ConfigDirOf(fabriclayout.BoltDir(prime.HubPath))}
+	return dobbyengine.TenterPolicyDeps{
+		Fingerprint: func() (string, error) {
+			cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(prime), shuttleengine.ConfigSpec().Name)
+			if err != nil {
+				return "", shuttleengine.TentingUnreadable(err)
+			}
+			if !cfg.Tenting {
+				return "", nil
+			}
+			return tenting.PolicyFingerprint(confinement.ConfigDir)
+		},
+		ChangeLine: fmt.Sprintf("[tenter] the hub's %s policy in %s changed; sessions already running keep the policy approved at their start, and unless this content is already approved on this machine, %s refuses the next launch or restart; way forward: review and approve it with %s from your own terminal, outside tenter",
+			tenting.Program, confinement.ConfigDir, tenting.Program, confinement.ApproveLine()),
+	}
+}
 
 // primeTick returns the prime dobby's Tick.
 // It restarts the hub's pushers through startPusher and settles a parent target whose push is refused.

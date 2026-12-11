@@ -601,6 +601,19 @@
 //   - The trim runs on its own goroutine, one at a time, and its outcome is one dobby log line at a later tick.
 //     The binary check waits for a trim in flight, as it does for a teardown, so a re-exec never cuts one short.
 //
+// The tenter policy watch:
+//
+//   - Only the dobby wired with Deps.TenterPolicy.Fingerprint, the prime's, runs it, right after the build cache trim.
+//   - It reads a digest of the hub's tenter policy at most once a minute, so a change any pull brought in is seen.
+//     A read while sessions start outside tenter answers no digest and watches nothing.
+//   - A digest that differs from the one State.TenterPolicy records posts the change line to the orch through Deps.Notice,
+//     then is recorded, so each change is posted once.
+//     The first read records its digest and posts nothing, and a failed post records nothing, so the next read posts again.
+//     A change made before a machine's first read shows only at the next launch's or restart's refusal, if one comes.
+//   - Sessions already running keep the policy approved at their start;
+//     the line names the operator's approval.
+//     Without it the next launch or restart stops, unless this machine already approved that content.
+//
 // The description rewrite:
 //
 //   - A beam's dobby whose Deps.BeamDescribe.Record is set records each landing into its own beam as one to describe.

@@ -14,6 +14,87 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+func TestPolicyFingerprint(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	// writePolicy writes files, by slash path, into a fresh config directory and answers its path.
+	// Nil files leave the directory absent.
+	writePolicy := func(t *testing.T, files map[string]string) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), lymdirs.TenterConfigDirName)
+		if files != nil {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("create the config directory: %v", err)
+			}
+		}
+		for name, content := range files {
+			path := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatalf("create the directory of %s: %v", name, err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatalf("write %s: %v", name, err)
+			}
+		}
+		return dir
+	}
+	digestOf := func(t *testing.T, dir string) string {
+		t.Helper()
+		got, err := tenting.PolicyFingerprint(dir)
+		if err != nil {
+			t.Fatalf("PolicyFingerprint() error = %v", err)
+		}
+		return got
+	}
+	fingerprintOf := func(t *testing.T, files map[string]string) string {
+		t.Helper()
+		return digestOf(t, writePolicy(t, files))
+	}
+	base := map[string]string{"grants.yaml": "grants: {}\n", "rules/net.yaml": "allow: []\n"}
+	tests := []struct {
+		name     string
+		files    map[string]string
+		wantSame bool
+	}{
+		{"TheSameContentInAnotherDirectory", maps.Clone(base), true},
+		{"AChangedFile", map[string]string{"grants.yaml": "grants: {web: true}\n", "rules/net.yaml": "allow: []\n"}, false},
+		{"AnAddedFile", map[string]string{"grants.yaml": "grants: {}\n", "rules/net.yaml": "allow: []\n", "notes.md": ""}, false},
+		{"ARemovedFile", map[string]string{"grants.yaml": "grants: {}\n"}, false},
+		{"ARenamedFile", map[string]string{"grants.yaml": "grants: {}\n", "rules/web.yaml": "allow: []\n"}, false},
+	}
+	want := fingerprintOf(t, base)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := fingerprintOf(t, tt.files); (got == want) != tt.wantSame {
+				t.Errorf("PolicyFingerprint() = %s against %s for the base; want the same digest: %v", got, want, tt.wantSame)
+			}
+		})
+	}
+
+	t.Run("ALinkToTheConfigDirectoryIsFollowed", func(t *testing.T) {
+		t.Parallel()
+		link := filepath.Join(t.TempDir(), lymdirs.TenterConfigDirName)
+		if err := os.Symlink(writePolicy(t, base), link); err != nil {
+			t.Fatalf("link the config directory: %v", err)
+		}
+		if got := digestOf(t, link); got != want {
+			t.Errorf("PolicyFingerprint() of a link to the base = %s; want %s", got, want)
+		}
+	})
+
+	t.Run("AMissingDirectoryReadsAsAnEmptyOne", func(t *testing.T) {
+		t.Parallel()
+		// The SHA-256 digest of no bytes.
+		const emptyDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		for _, files := range []map[string]string{nil, {}} {
+			if got := fingerprintOf(t, files); got != emptyDigest {
+				t.Errorf("PolicyFingerprint() of %v = %s; want %s", files, got, emptyDigest)
+			}
+		}
+	})
+}
+
 func TestConfinement_Line(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

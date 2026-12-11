@@ -5,6 +5,7 @@
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write.
 // It marks an agent session's start, so a lym verb the session runs can tell it runs inside the tent.
+// It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
 package tenting
 
@@ -12,8 +13,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -217,6 +221,58 @@ func Look() string {
 	return path
 }
 
+// ConfigDirOf returns the config directory every agent of the hub whose Bolt checkout is boltDir reads its policy from.
+func ConfigDirOf(boltDir string) string {
+	return filepath.Join(boltDir, lymdirs.TenterConfigDirName)
+}
+
+// PolicyFingerprint returns a digest of the content of the config directory configDir: every file, at any depth.
+// Directories holding the same files with the same content answer the same digest.
+// A change to any file of the policy, or a file added or removed, changes it.
+// A directory that does not exist answers the digest of an empty one.
+// A link to the config directory is followed, and a link to a file is read as that file.
+// A link to a directory inside the policy fails the read.
+func PolicyFingerprint(configDir string) (string, error) {
+	digest := sha256.New()
+	// The walk follows no link, its own root included.
+	root, err := filepath.EvalSymlinks(configDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return hex.EncodeToString(digest.Sum(nil)), nil
+	}
+	if err == nil {
+		err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			if entry.Type()&fs.ModeSymlink != 0 {
+				target, err := os.Stat(path)
+				if err != nil {
+					return err
+				}
+				if target.IsDir() {
+					return fmt.Errorf("%s is a link to a directory; way forward: replace the link with the directory it names", path)
+				}
+			}
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			// The path and length frame each file, so no two different directories feed the digest the same bytes.
+			fmt.Fprintf(digest, "%s\x00%d\x00", filepath.ToSlash(rel), len(content))
+			digest.Write(content)
+			return nil
+		})
+	}
+	if err != nil {
+		return "", fmt.Errorf("tenting: read the policy in %s: %w", configDir, err)
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
 // ForAgent returns the Confinement an agent of a hub starts in, under the tenter at tenterPath.
 // Every agent of the hub reads the one config directory in the hub's Bolt checkout at boltDir.
 // No worktree, task or role has a policy of its own, and a config directory in a worktree is never read.
@@ -230,7 +286,7 @@ func ForAgent(tenterPath, boltDir, worktreeRoot string) (Confinement, error) {
 	if boltDir == "" {
 		return confinement, nil
 	}
-	confinement.ConfigDir = filepath.Join(boltDir, lymdirs.TenterConfigDirName)
+	confinement.ConfigDir = ConfigDirOf(boltDir)
 	declared, err := DeclaredPlaceholders(confinement.ConfigDir)
 	if err != nil {
 		return Confinement{}, err

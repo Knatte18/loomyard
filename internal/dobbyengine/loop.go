@@ -264,6 +264,9 @@ type Deps struct {
 	// TrimBuildCache removes the build cache entries no build used for a day, and returns a line naming what it removed.
 	// The hub wiring gives it to the prime's dobby alone; a nil TrimBuildCache trims nothing.
 	TrimBuildCache func(ctx context.Context, now time.Time) (string, error)
+	// TenterPolicy watches the hub's tenter policy and posts the operator's approval once it changed.
+	// The hub wiring gives it to the prime's dobby alone; a nil TenterPolicy.Fingerprint watches nothing.
+	TenterPolicy TenterPolicyDeps
 }
 
 // reexecLockWait is how long a re-exec waits for the dobby lock, which the process it replaced releases as it execs.
@@ -594,6 +597,9 @@ type daemon struct {
 	// cacheTrim delivers the outcome of the build cache trim in flight, nil when none is; cacheTrimFailures guards its step.
 	cacheTrim         <-chan cacheTrimOutcome
 	cacheTrimFailures logger.Episode
+	// lastTenterPolicyRead is when the tenter policy was last read, and tenterPolicyFailures guards that step.
+	lastTenterPolicyRead time.Time
+	tenterPolicyFailures logger.Episode
 }
 
 // releaseLock releases the dobby lock when it is held.
@@ -911,6 +917,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		return err
 	}
 	stepFailed(&d.cacheTrimFailures, d.geom.WorktreeName, "trim the build cache", d.trimBuildCache(ctx, now))
+	stepFailed(&d.tenterPolicyFailures, d.geom.WorktreeName, "watch the tenter policy", d.watchTenterPolicy(ctx, now))
 	if scheduling {
 		d.clearDoneRuns(now)
 		if err := d.describeStep(ctx, now); err != nil {
