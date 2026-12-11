@@ -832,7 +832,7 @@ func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool, note launchNote)
 
 // relaunchStrand relaunches the orch session under a withdraw round on each side.
 // It removes the strand listed and launches through launchOrch.
-// It then registers the new process as the worktree's orch and saves st reset onto the new strand.
+// It registers the new process as the worktree's orch and saves st reset onto the new strand, marked as note says.
 // It records the launch's strand, abandoned session and warnings in report, and the session id when the launch resumed.
 // A launch whose pointer names the role records the reread as owed until the session answers that pointer.
 // It returns the new strand's GUID and the prompt source of the launch.
@@ -879,7 +879,7 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 		report.Warnings = append(report.Warnings, warning)
 	}
 	next := orchengine.ResetForFreshLaunch(st, started.GUID, time.Now())
-	next.SessionID, next.RunDir = started.SessionID, started.RunDir
+	next.SessionID, next.RunDir, next.ExitRelaunch = started.SessionID, started.RunDir, note.exitRelaunch
 	next.RoleRereadOwed, next.RoleRereadOnLaunch = namesRole, namesRole
 	if err := c.saveFreshLaunch(next, firstFailure, creel, receiver); err != nil {
 		return "", "", err
@@ -1024,7 +1024,7 @@ func (c *orchCLI) adoptListedStrand(st orchengine.State, strand reedengine.Stran
 // The two withdraw rounds around the reset run on the orch strand's name.
 // The reset clears the recorded session id, since it named the other run's session;
 // the watcher's first reading of guid's run fills it.
-// It clears the recorded run directory too, which named the other run's launch.
+// It clears the recorded run directory and exit-relaunch mark too, which described the other run's launch.
 // The adopt owes a role reread, since no pointer of this start is known to have reached the adopted session.
 func (c *orchCLI) adoptStrand(st orchengine.State, guid string, creel orchengine.Creel, name string) error {
 	if st.Strand == guid {
@@ -1035,7 +1035,7 @@ func (c *orchCLI) adoptStrand(st orchengine.State, guid string, creel orchengine
 		return err
 	}
 	next := orchengine.ResetForFreshLaunch(st, guid, time.Now())
-	next.SessionID, next.RunDir = "", ""
+	next.SessionID, next.RunDir, next.ExitRelaunch = "", "", false
 	next.RoleRereadOwed = true
 	return c.saveFreshLaunch(next, firstFailure, creel, name)
 }

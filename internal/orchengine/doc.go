@@ -271,6 +271,11 @@
 // and it launches fresh from State.LastHandoff only where this machine holds no transcript of that session.
 // RenderExitRelaunchNote joins either prompt.
 // The relaunched orch so tells the operator how to end the beam and the whole hub.
+// State.ExitRelaunch records that the session came from such a relaunch.
+// A later restart of it joins the note to a fresh launch's prompt and keeps the mark.
+// OrchRestart.Fresh after a resume the session refuses at its first turn end is such a restart.
+// A note that cannot be made is left out of such a restart, which goes on and keeps the mark.
+// A new session id on the same strand, as after a `/clear`, drops the mark.
 // A beam's owner check runs first, so a beam another machine owns is stopped instead.
 // A session that ended within a minute of its launch is not relaunched, so a session that cannot stay up never loops;
 // the watcher ends then, as it does after a failed relaunch.

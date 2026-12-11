@@ -96,6 +96,13 @@ type State struct {
 	// Start writes it at every launch, and a resume of SessionID names it, so the resumed session stays on that account.
 	// It is empty when start bound a live strand it did not launch, and in a state file an older binary wrote.
 	RunDir string `json:"run_dir"`
+	// ExitRelaunch is true when the session Strand runs is an exit relaunch:
+	// launched after the session before it ended in its pane, or by a watcher restart that replaced such a session.
+	// A watcher restart of such a session joins the exit note to a fresh launch's prompt and keeps the mark.
+	// An orch whose resume the session refuses at its first turn end so still tells the operator how to end the beam and hub.
+	// Every other launch or bind clears it, as does a new session on the same strand.
+	// A state file an older binary wrote decodes with it false.
+	ExitRelaunch bool `json:"exit_relaunch"`
 
 	Phase             Phase     `json:"phase"`               // Persisted cycle phase.
 	PhaseStrand       string    `json:"phase_strand"`        // Strand the phase belongs to.
@@ -493,8 +500,8 @@ func NewHandoffPath(p Paths, now time.Time) string {
 // the new session's first turn end sets them again.
 // CompactionBaseline becomes launchedAt.
 // A compaction boundary the session already carried never triggers a reload, and LaunchedAt records it.
-// LastHandoff, CycleCount, CycleTrigger, LastDeferral, SessionID and RoleRereadOwed survive;
-// the caller sets SessionID for the session it launched or bound.
+// LastHandoff, CycleCount, CycleTrigger, LastDeferral, SessionID, ExitRelaunch and RoleRereadOwed survive;
+// the caller sets SessionID and ExitRelaunch for the session it launched or bound.
 // RoleRereadOnLaunch is cleared, since no pointer of the new launch is known to name the role;
 // a caller whose launch typed such a pointer sets both reread fields.
 func ResetForFreshLaunch(s State, strand string, launchedAt time.Time) State {

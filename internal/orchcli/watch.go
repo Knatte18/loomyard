@@ -194,12 +194,36 @@ func reapInheritedChildren() {
 // The relaunch resumes the recorded session, so the orch keeps its conversation,
 // and it launches fresh from the last handoff only where this machine holds no transcript of that session.
 // Either prompt carries the note naming how to end the beam and the hub.
+// The new session is recorded as an exit relaunch.
 func (c *orchCLI) relaunchAfterExit(asked orchengine.State, slug string) (orchengine.State, error) {
 	note, err := orchengine.RenderExitRelaunchNote(c.stencilsDir, slug)
 	if err != nil {
 		return asked, err
 	}
-	return c.restartForWatcher(asked, false, launchNote{text: note, onResume: true})
+	return c.restartForWatcher(asked, false, launchNote{text: note, onResume: true, exitRelaunch: true})
+}
+
+// restartWatchedOrch runs the watcher's restart of the orch session asked records:
+// fresh when fresh is set, else a resume.
+// A session not recorded as an exit relaunch restarts with no note.
+// One that is records the new session as an exit relaunch too,
+// and a fresh launch joins the note naming how to end the beam and the hub to its prompt.
+// A resume's prompt carries none: the resumed conversation holds it, unless it began on a restart that left it out.
+// readSlug names the beam the orch serves, empty for the prime's orch.
+// A note that cannot be made is logged and left out, so it never stops the restart.
+func (c *orchCLI) restartWatchedOrch(asked orchengine.State, fresh bool, readSlug func() (string, error)) (orchengine.State, error) {
+	if !asked.ExitRelaunch {
+		return c.restartForWatcher(asked, fresh, launchNote{})
+	}
+	var text string
+	slug, err := readSlug()
+	if err == nil {
+		text, err = orchengine.RenderExitRelaunchNote(c.stencilsDir, slug)
+	}
+	if err != nil {
+		logger.Warn("orch: the restart goes on without the exit note", "strandGUID", asked.Strand, "error", err)
+	}
+	return c.restartForWatcher(asked, fresh, launchNote{text: text, exitRelaunch: true})
 }
 
 // restartForWatcher runs the watcher's restart of the orch session asked records, under start.lock.
@@ -304,7 +328,7 @@ A second watcher finding the first alive reports already_running and exits.`,
 			})
 			relaunch := func(fresh bool) func(orchengine.State) (orchengine.State, error) {
 				return func(st orchengine.State) (orchengine.State, error) {
-					return c.restartForWatcher(st, fresh, launchNote{})
+					return c.restartWatchedOrch(st, fresh, c.beamSlug)
 				}
 			}
 			// The slug is read at the relaunch: a watcher that finds another one running needs no worktree list.

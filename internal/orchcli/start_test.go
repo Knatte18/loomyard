@@ -874,7 +874,7 @@ func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
 				registered = append(registered, pid)
 				return nil
 			}
-			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "limited", SessionID: recordedTestSessionID, UsageLimitAt: time.Now()})
+			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "limited", SessionID: recordedTestSessionID, UsageLimitAt: time.Now(), ExitRelaunch: true})
 
 			guid, err := h.cli.relaunchOrch(h.state(t), tt.fresh, launchNote{text: tt.note})
 			if err != nil || guid != "new-guid" {
@@ -883,8 +883,8 @@ func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
 			if !slices.Equal(h.strands.removed, []string{"limited"}) || slices.Index(h.calls, "remove") > slices.Index(h.calls, "start") {
 				t.Errorf("removed = %v, calls = %v; want the old strand removed before the start", h.strands.removed, h.calls)
 			}
-			if st := h.state(t); st.Strand != "new-guid" || st.SessionID != tt.wantSaved || !st.UsageLimitAt.IsZero() {
-				t.Errorf("state = %+v; want strand new-guid, session %q and no usage limit", st, tt.wantSaved)
+			if st := h.state(t); st.Strand != "new-guid" || st.SessionID != tt.wantSaved || !st.UsageLimitAt.IsZero() || st.ExitRelaunch {
+				t.Errorf("state = %+v; want strand new-guid, session %q, no usage limit and no exit-relaunch mark", st, tt.wantSaved)
 			}
 			if len(h.starter.specs) != 1 || h.starter.specs[0].ResumeSessionID != tt.wantResume {
 				t.Fatalf("started specs = %+v; want one launch resuming %q", h.starter.specs, tt.wantResume)
@@ -902,23 +902,53 @@ func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
 	}
 }
 
-func TestRelaunchAfterExit_ResumesTheSessionWithTheExitNote(t *testing.T) {
+func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	relaunchAfterExit := func(c *orchCLI, st orchengine.State) (orchengine.State, error) {
+		return c.relaunchAfterExit(st, "payments")
+	}
+	freshRestart := func(slugErr error) func(c *orchCLI, st orchengine.State) (orchengine.State, error) {
+		return func(c *orchCLI, st orchengine.State) (orchengine.State, error) {
+			return c.restartWatchedOrch(st, true, func() (string, error) { return "payments", slugErr })
+		}
+	}
 	tests := []struct {
 		name string
+		// marked is the seeded state's exit-relaunch mark.
+		marked bool
+		// relaunch is the restart the watcher runs over the seeded state.
+		relaunch func(c *orchCLI, st orchengine.State) (orchengine.State, error)
 		// resumeErr is what the resume fails with; nil starts it.
 		resumeErr error
 		// wantResumes is the session id each launch resumed, in launch order, empty for a fresh launch.
 		wantResumes []string
 		// wantSaved is the session id the saved state records afterwards.
 		wantSaved string
+		// wantMark is the saved state's exit-relaunch mark, and wantNote whether the last prompt carries the note.
+		wantMark, wantNote bool
 	}{
-		{name: "ResumesTheRecordedSession", wantResumes: []string{recordedTestSessionID}, wantSaved: recordedTestSessionID},
 		{
-			name:      "LaunchesFreshWhenThisMachineHoldsNoTranscript",
+			name: "ResumesTheRecordedSession", relaunch: relaunchAfterExit,
+			wantResumes: []string{recordedTestSessionID}, wantSaved: recordedTestSessionID, wantMark: true, wantNote: true,
+		},
+		{
+			name: "LaunchesFreshWhenThisMachineHoldsNoTranscript", relaunch: relaunchAfterExit,
 			resumeErr: shuttleengine.ErrNoTranscript, wantResumes: []string{recordedTestSessionID, ""}, wantSaved: "minted-id",
+			wantMark: true, wantNote: true,
+		},
+		{
+			name: "AFreshRestartOfTheRelaunchedSessionCarriesTheNoteToo", marked: true, relaunch: freshRestart(nil),
+			wantResumes: []string{""}, wantSaved: "minted-id", wantMark: true, wantNote: true,
+		},
+		{
+			name: "AFreshRestartOfAnotherSessionCarriesNoNote", relaunch: freshRestart(nil),
+			wantResumes: []string{""}, wantSaved: "minted-id",
+		},
+		{
+			name: "AFreshRestartGoesOnWithoutANoteItCannotMake", marked: true, relaunch: freshRestart(errors.New("no worktree list")),
+			wantResumes: []string{""}, wantSaved: "minted-id", wantMark: true,
 		},
 	}
 	for _, tt := range tests {
@@ -927,11 +957,11 @@ func TestRelaunchAfterExit_ResumesTheSessionWithTheExitNote(t *testing.T) {
 
 			h := newStartHarness(t, reedengine.StrandStatus{GUID: "exited", Name: "orch", Present: true, OwnWindow: true})
 			h.starter.resumeErr = tt.resumeErr
-			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "exited", SessionID: recordedTestSessionID})
+			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "exited", SessionID: recordedTestSessionID, ExitRelaunch: tt.marked})
 
-			next, err := h.cli.relaunchAfterExit(h.state(t), "payments")
-			if err != nil || next.Strand != "new-guid" || next.SessionID != tt.wantSaved {
-				t.Fatalf("relaunchAfterExit = %+v, %v; want strand new-guid, session %q and no error", next, err, tt.wantSaved)
+			next, err := tt.relaunch(h.cli, h.state(t))
+			if err != nil || next.Strand != "new-guid" || next.SessionID != tt.wantSaved || next.ExitRelaunch != tt.wantMark {
+				t.Fatalf("relaunch = %+v, %v; want strand new-guid, session %q, exit-relaunch mark %v and no error", next, err, tt.wantSaved, tt.wantMark)
 			}
 			var resumes []string
 			for _, spec := range h.starter.specs {
@@ -940,8 +970,8 @@ func TestRelaunchAfterExit_ResumesTheSessionWithTheExitNote(t *testing.T) {
 			if !slices.Equal(resumes, tt.wantResumes) {
 				t.Fatalf("resumed sessions = %q; want %q", resumes, tt.wantResumes)
 			}
-			if prompt := h.starter.specs[len(h.starter.specs)-1].Prompt; !strings.Contains(prompt, "`lym beam stop payments`") {
-				t.Errorf("launch prompt = %q; want the exit note naming `lym beam stop payments`", prompt)
+			if prompt := h.starter.specs[len(h.starter.specs)-1].Prompt; strings.Contains(prompt, "`lym beam stop payments`") != tt.wantNote {
+				t.Errorf("launch prompt = %q; want the exit note naming `lym beam stop payments`: %v", prompt, tt.wantNote)
 			}
 		})
 	}

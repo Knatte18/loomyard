@@ -34,6 +34,8 @@ const exitRelaunchMinUptime = time.Minute
 // That is the state it saved on the new strand.
 // A restart whose strand was replaced or removed meanwhile launches nothing and returns the persisted state.
 // A restart removes the old strand before it launches, so after a failed one there may be no strand to go on with.
+// A restart of a session State.ExitRelaunch marks joins the exit note to a fresh launch's prompt and keeps the mark.
+// A note that cannot be made is left out, and the restart goes on.
 type OrchRestart struct {
 	// Resume relaunches the orch's recorded session, under the account the worktree now resolves to.
 	Resume func(State) (State, error)

@@ -289,7 +289,7 @@ func TestResetForFreshLaunch(t *testing.T) {
 	deferred := time.Date(2026, 1, 2, 3, 5, 6, 0, time.UTC)
 	launched := time.Date(2026, 1, 2, 3, 6, 7, 0, time.UTC)
 	t.Run("idle", func(t *testing.T) {
-		in := State{Phase: PhaseIdle, LastHandoff: "h", PhaseEventsOffset: 5, LastInjectionOffset: 6, CycleCount: 2, LastContextTokens: 9, LastContextKnown: true, ReloadStep: ReloadStepRetry, ReloadTypedAt: deferred, ReloadRetry: []string{"ly:board"}, RequestReadAt: deferred, UsageLimitAt: deferred, UsageLimitResetsAt: deferred, UsageLimitWakeAt: deferred, RoleRereadOwed: true, RoleRereadOnLaunch: true}
+		in := State{Phase: PhaseIdle, LastHandoff: "h", PhaseEventsOffset: 5, LastInjectionOffset: 6, CycleCount: 2, LastContextTokens: 9, LastContextKnown: true, ReloadStep: ReloadStepRetry, ReloadTypedAt: deferred, ReloadRetry: []string{"ly:board"}, RequestReadAt: deferred, UsageLimitAt: deferred, UsageLimitResetsAt: deferred, UsageLimitWakeAt: deferred, RoleRereadOwed: true, RoleRereadOnLaunch: true, ExitRelaunch: true}
 		got := ResetForFreshLaunch(in, "g2", launched)
 		if !got.RoleRereadOwed || got.RoleRereadOnLaunch {
 			t.Errorf("RoleRereadOwed = %v, RoleRereadOnLaunch = %v, want true and false", got.RoleRereadOwed, got.RoleRereadOnLaunch)
@@ -315,7 +315,7 @@ func TestResetForFreshLaunch(t *testing.T) {
 		if got.PhaseEventsOffset != 0 || got.LastInjectionOffset != 0 {
 			t.Errorf("offsets not zeroed: %+v", got)
 		}
-		if got.LastHandoff != "h" || got.CycleCount != 2 {
+		if got.LastHandoff != "h" || got.CycleCount != 2 || !got.ExitRelaunch {
 			t.Errorf("survivors lost: %+v", got)
 		}
 		if got.LastContextTokens != 0 || got.LastContextKnown {

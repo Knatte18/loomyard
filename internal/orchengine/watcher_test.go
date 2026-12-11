@@ -2135,16 +2135,19 @@ func TestWatcher_RecordsTheSessionIDItReads(t *testing.T) {
 		readErr   error
 		want      string
 		wantTouch bool
+		// wantMark is the exit-relaunch mark after the tick, from a state seeded with it set.
+		wantMark bool
 	}{
-		{name: "a reading naming a new id records it", recorded: "launch-id", read: "post-clear-id", want: "post-clear-id", wantTouch: true},
-		{name: "an unchanged id writes nothing", recorded: "same-id", read: "same-id", want: "same-id"},
-		{name: "a reading naming no id keeps the recorded one", recorded: "post-clear-id", want: "post-clear-id"},
-		{name: "an unreadable reading keeps the id and the tick goes on", recorded: "launch-id", readErr: errBoom, want: "launch-id"},
+		{name: "a reading naming a new id records it and drops the exit-relaunch mark", recorded: "launch-id", read: "post-clear-id", want: "post-clear-id", wantTouch: true},
+		{name: "a first fill keeps the mark", read: "launch-id", want: "launch-id", wantTouch: true, wantMark: true},
+		{name: "an unchanged id writes nothing", recorded: "same-id", read: "same-id", want: "same-id", wantMark: true},
+		{name: "a reading naming no id keeps the recorded one", recorded: "post-clear-id", want: "post-clear-id", wantMark: true},
+		{name: "an unreadable reading keeps the id and the tick goes on", recorded: "launch-id", readErr: errBoom, want: "launch-id", wantMark: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newWatchEnv(t)
-			e.setState(func(s *State) { s.SessionID = tt.recorded })
+			e.setState(func(s *State) { s.SessionID, s.ExitRelaunch = tt.recorded, true })
 			past := e.clock.now.Add(-time.Hour)
 			if err := os.Chtimes(e.paths.StatePath, past, past); err != nil {
 				t.Fatal(err)
@@ -2155,8 +2158,8 @@ func TestWatcher_RecordsTheSessionIDItReads(t *testing.T) {
 			if err != nil || done {
 				t.Fatalf("Tick = %v, %v; want false, nil", done, err)
 			}
-			if got := e.state().SessionID; got != tt.want {
-				t.Errorf("SessionID = %q; want %q", got, tt.want)
+			if got := e.state(); got.SessionID != tt.want || got.ExitRelaunch != tt.wantMark {
+				t.Errorf("SessionID, ExitRelaunch = %q, %v; want %q, %v", got.SessionID, got.ExitRelaunch, tt.want, tt.wantMark)
 			}
 			info, err := os.Stat(e.paths.StatePath)
 			if err != nil {

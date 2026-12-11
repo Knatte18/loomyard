@@ -10,6 +10,9 @@ type launchNote struct {
 	text string
 	// onResume has a resume's restart prompt carry text too; otherwise only a fresh launch's prompt does.
 	onResume bool
+	// exitRelaunch has the launch record its session as an exit relaunch.
+	// text is then the exit note, or empty when the note could not be made.
+	exitRelaunch bool
 }
 
 // forResume returns the text a resume's restart prompt joins: text when onResume is set, else nothing.
