@@ -30,7 +30,10 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 
 // TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer pins that Down asks the hub's watchdog to stop.
 // The stop goes through the discover signal file, and only on Down's server-teardown branch.
+// Down takes that branch on an empty session listing, one no server answers, or one that fails with the socket free.
+// It never takes it on a listing that fails while a process holds the socket or the socket scan fails.
 // It also pins that a write failure or an unconfirmed server death never hides the stop or swallows the error.
+// Down holds the hub-wide server lock across its kill-session, its session listing and its kill-server.
 // A cold boot's touch turns a stop back into an ordinary discover.
 // A Down over a corrupt reed.json that leaves a sibling live lists the session's panes in every window to reap them.
 // It then kills its own session by its exact name, and deletes the state.
@@ -41,6 +44,9 @@ func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
 	tests := []struct {
 		name            string
 		siblingLive     bool
+		listingErr      error
+		socketPIDs      []int
+		socketScanErr   error
 		noPathTold      bool
 		pathIsDirectory bool
 		corruptState    bool
@@ -52,6 +58,10 @@ func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
 	}{
 		{name: "LastSession", wantEnded: true, wantMarker: true},
 		{name: "SiblingLive", siblingLive: true, corruptState: true},
+		{name: "NoServerAnswersTheListing", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), wantEnded: true, wantMarker: true},
+		{name: "ListingFailsWithAProcessOnTheSocket", listingErr: errors.New("lost server"), socketPIDs: []int{5151}},
+		{name: "ServerExitsDuringTheListing", listingErr: errors.New("exit status 1: server exited unexpectedly"), wantEnded: true, wantMarker: true},
+		{name: "ListingAndSocketScanFail", listingErr: errors.New("lost server"), socketScanErr: errors.New("list /proc: permission denied")},
 		{name: "NoPathTold", noPathTold: true, wantEnded: true},
 		{name: "PathIsDirectory", pathIsDirectory: true, wantEnded: true, wantWarn: true},
 		{name: "ServerNotConfirmedGone", goneErr: notGone, wantEnded: true, wantMarker: true, wantErr: notGone},
@@ -64,6 +74,18 @@ func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
 				listing = "sibling\n"
 			}
 			e, fake := downEngine(t, listing)
+			var unlocked []string
+			for _, verb := range []string{"kill-session", "list-sessions", "kill-server"} {
+				fake.answerFunc(verb, func([]string) (string, error) {
+					if !serverLockHeld(t, e) {
+						unlocked = append(unlocked, verb)
+					}
+					if verb == "list-sessions" {
+						return listing, tt.listingErr
+					}
+					return "", nil
+				})
+			}
 			scratch := fabriclayout.HubScratchDir(e.geom.HubPath)
 			signalPath := filepath.Join(scratch, DiscoverSignalFileName)
 			if err := os.MkdirAll(scratch, 0o755); err != nil {
@@ -77,6 +99,7 @@ func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			e.serverProcesses = func() ([]int, error) { return tt.socketPIDs, tt.socketScanErr }
 			if tt.goneErr != nil {
 				e.ensureServerGone = func(int) error { return tt.goneErr }
 			}
@@ -104,6 +127,9 @@ func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
 			}
 			if got := fake.Count("kill-server"); (got == 1) != tt.wantEnded || got > 1 {
 				t.Errorf("kill-server calls = %d; want the server ended = %v", got, tt.wantEnded)
+			}
+			if len(unlocked) != 0 {
+				t.Errorf("tmux calls Down made without the server lock = %v; want none", unlocked)
 			}
 			if tt.corruptState {
 				if got, want := fake.Sequence(sessionListVerb, "kill-session"), []string{sessionListVerb, "kill-session"}; !slices.Equal(got, want) {

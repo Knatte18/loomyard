@@ -27,8 +27,8 @@
 // Geometry.BootArea is told for a hub that runs in a closed area.
 // A session boot that finds no server answering there calls it and never starts tmux itself.
 // The boot then creates its session on the server it started.
-// BootArea starts the server alone: the boot holds the worktree's op lock,
-// so a callback that waited for a session of that worktree would wait on its own caller.
+// BootArea starts the server alone: the boot holds the worktree's op lock and the hub's server lock,
+// so a callback that waited for a session of that worktree, or for either lock, would wait on its own caller.
 // A server that answers there with no session is never reaped as stale.
 // A session of such a hub starts every pane's shell, its first pane's included, with none of the host's startup files:
 // bash from the area's own rc file when AreaShellRCEnv names one, with `--rcfile`,
@@ -41,6 +41,10 @@
 //
 // Exactly one named tmux server per hub.
 // The server name is derived from the hub path (ServerName), so every worktree under one hub shares that server.
+// The op lock is per worktree, so a hub-wide server lock in Geometry.LogsDir orders the hub's session boots.
+// It orders each against Down's check that no session is left and the kill-server that check decides.
+// Down ends the server only on an empty session listing, one no server answers, or one that fails with the socket free.
+// A listing that fails while a process holds the socket, or while the process table cannot be read, leaves the server up.
 //
 // Every session carries exactly one permanent pane beyond its strands: Selvage (ReedState.SelvagePaneID).
 // Selvage is never a Strand (Shared Decision header-is-not-a-strand).

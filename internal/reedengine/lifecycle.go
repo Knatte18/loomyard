@@ -61,7 +61,8 @@ type DownResult struct {
 	// Empty in an ordinary teardown.
 	AbandonedSession string
 	// EndedServer is true when Down took its server-teardown branch:
-	// no session was left, or the session listing errored.
+	// no session was left, no server answered the session listing,
+	// or the listing failed while no process held the server's socket.
 	EndedServer bool
 }
 
@@ -380,6 +381,12 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	if err := e.probeCapabilityLocked(); err != nil {
 		return false, nil, err
 	}
+
+	serverLock, err := e.acquireServerLock()
+	if err != nil {
+		return false, nil, err
+	}
+	defer serverLock.Release()
 
 	// Refuse a recorded-session collision here, ahead of the spawn below.
 	// Doing it in loadOrInitStateLocked would come after the caller has already booted.
@@ -869,7 +876,7 @@ func (e *Engine) Resume() (ResumeResult, error) {
 }
 
 // Down tears this worktree's session down and waits for async teardown to finish.
-// It kills only the session, never the server, because other worktrees share the server.
+// It also ends the server, which every worktree of the hub shares, but only once no session is left on it.
 // It waits for the server and pane-child processes to release their resources.
 //
 // Down is also the only lym-only escape from the foreign-session refusal in `generation.go`.
@@ -903,40 +910,13 @@ func (e *Engine) Down() (DownResult, error) {
 		// Expanding a recycled pid would make this reap wait on, and then SIGKILL, an unrelated process tree.
 		panePIDs := e.paneProcessTreePIDsLocked()
 
-		// Ignore the error: the session may already be gone, and Down must stay idempotent either way.
-		// The exact-match target is load-bearing on this ignored-error path:
-		// a bare -t name prefix-matches once this session is gone,
-		// so a second down would kill a sibling worktree's session whose name shares its prefix.
-		// The discard is logged at Debug, so it is observable at the step-trace level without raising teardown to a Warn.
-		if err := e.tmux.run("kill-session", "-t", exactSessionTarget(e.SessionName())); err != nil {
-			logger.Debug("reed: best-effort kill-session failed (session may already be gone)", "socket", e.Socket(), "session", e.SessionName(), "err", err)
+		serverLock, err := e.acquireServerLock()
+		if err != nil {
+			return err
 		}
-
-		// Tidy the server only if no sessions remain.
-		// An empty list-sessions covers both zero sessions and no server, because tmux does not distinguish them.
-		// kill-server is harmless in both cases.
-		// An errored list-sessions means the socket holder is unreachable;
-		// a zombie server cannot host healthy sibling sessions, so it is torn down too rather than left holding the socket.
-		var serverErr error
-		if out, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...); err != nil || strings.TrimSpace(out) == "" {
-			result.EndedServer = true
-			logger.Info("reed: tearing down tmux server", "socket", e.Socket(), "serverPID", serverPID)
-			// Written before kill-server so the stop is asked for whether or not the server then confirms gone.
-			e.writeDiscoverStop()
-			// kill-server is best-effort: a server that does not confirm gone is reported at Warn by the check below,
-			// so a failed kill-server needs only a Debug line.
-			if err := e.tmux.run("kill-server"); err != nil {
-				logger.Debug("reed: best-effort kill-server failed", "socket", e.Socket(), "serverPID", serverPID, "err", err)
-			}
-			ensureGone := e.ensureServerGone
-			if ensureGone == nil {
-				ensureGone = e.ensureServerGoneLocked
-			}
-			serverErr = ensureGone(serverPID)
-			if serverErr != nil {
-				logger.Warn("reed: server did not confirm gone after kill-server", "socket", e.Socket(), "serverPID", serverPID, "err", serverErr)
-			}
-		}
+		ended, serverErr := e.endSessionAndEmptyServerLocked(serverPID)
+		serverLock.Release()
+		result.EndedServer = ended
 
 		// ALWAYS reap this session's pane child subtree, even when the server teardown above hit trouble.
 		// A slow or failed server death must never skip the pane reap:
@@ -1247,9 +1227,8 @@ func (e *Engine) requireSessionLocked() error {
 	return noSessionError{msg: noSessionMessage(strandCount, loadErr == nil)}
 }
 
-// Status reports this session's tracked strands and their live/dead state by cross-referencing the
-// persisted table against live panes.
-// Read-only.
+// Status reports the live/dead state of this session's tracked strands from the persisted table and the live panes.
+// It is read-only.
 func (e *Engine) Status() (StatusResult, error) {
 	var result StatusResult
 	err := e.withOpLock(func() error {

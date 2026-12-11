@@ -76,6 +76,13 @@ func tmuxProcessName(binary string) string {
 // That query is the only reliable liveness signal on Windows.
 // Returns nil on query failure; callers degrade to best-effort behavior.
 func (e *Engine) serverProcessesOnSocket() []int {
+	pids, _ := e.socketProcesses()
+	return pids
+}
+
+// socketProcesses returns OS pids on this engine's socket, read through Get-CimInstance Win32_Process,
+// and an error when the query fails, so a caller can tell a failed query from a free socket.
+func (e *Engine) socketProcesses() ([]int, error) {
 	// The Name filter must match the configured binary: any other name finds no server,
 	// so the probe reports the socket as clear and the server leaks.
 	script := fmt.Sprintf(
@@ -86,7 +93,7 @@ func (e *Engine) serverProcessesOnSocket() []int {
 	logger.Debug("reedengine: spawning process-tree probe", "shell", e.cfg.Shell, "socket", e.Socket())
 	out, err := exec.Command(e.cfg.Shell, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("query the process table for socket %s: %w", e.Socket(), err)
 	}
 	var pids []int
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -95,5 +102,5 @@ func (e *Engine) serverProcessesOnSocket() []int {
 			pids = append(pids, pid)
 		}
 	}
-	return pids
+	return pids, nil
 }

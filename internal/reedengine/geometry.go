@@ -39,6 +39,7 @@ type Geometry struct {
 	// WorktreeRoot is the value that every strand's Worktree field is stamped with.
 	WorktreeRoot string
 	// LogsDir is the shared per-hub server's runtime log directory.
+	// It also holds the server lock, which orders the hub's session boots against a teardown that ends the server.
 	LogsDir string
 	// DiscoverSignalPath is the hub-level file a cold session boot touches to wake the watchdog daemon's discovery loop.
 	// Shutting the server down also writes the discovery stop marker into it.

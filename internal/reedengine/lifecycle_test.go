@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -554,41 +553,6 @@ func TestPlanResumeLaunches_ThreeLifecycleStates(t *testing.T) {
 				t.Errorf("planResumeLaunches() held guids = %v, want %v", got, tt.wantHeld)
 			}
 		})
-	}
-}
-
-// TestDown_WritesTheDiscoverStopWhenTheSessionListingFails pins that Down asks the hub's watchdog to stop.
-// It does so when the session listing errors, since an unreachable socket holder is torn down like an empty server.
-// A cold boot's touch then turns the stop back into an ordinary discover.
-func TestDown_WritesTheDiscoverStopWhenTheSessionListingFails(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newTestEngine(t)
-	scratch := fabriclayout.HubScratchDir(e.geom.HubPath)
-	signalPath := filepath.Join(scratch, DiscoverSignalFileName)
-	if err := os.MkdirAll(scratch, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	e.geom.DiscoverSignalPath = signalPath
-	fake := installFakeTmux(t, e)
-	// A dead pane is listed but never reaped, so the test touches no real process.
-	fake.answer("list-panes", "%1 1 0 80 24 4242\n", nil)
-	fake.answer("list-sessions", "", errors.New("no server"))
-
-	result, err := e.Down()
-	if err != nil {
-		t.Fatalf("Down() error = %v; want nil", err)
-	}
-	if !result.EndedServer {
-		t.Error("Down().EndedServer = false; want true")
-	}
-	content, readErr := os.ReadFile(signalPath)
-	if readErr != nil || string(content) != DiscoverStopMarker {
-		t.Fatalf("read %s = %q, %v; want exactly %q", signalPath, content, readErr, DiscoverStopMarker)
-	}
-	e.touchDiscoverSignal()
-	info, err := os.Stat(signalPath)
-	if err != nil || info.Size() != 0 {
-		t.Errorf("after touchDiscoverSignal stat %s = %v, %v; want an existing empty file", signalPath, info, err)
 	}
 }
 

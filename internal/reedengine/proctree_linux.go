@@ -4,6 +4,7 @@
 package reedengine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -106,11 +107,18 @@ func sessionMemberPIDs(sessions []int) []int {
 
 // serverProcessesOnSocket returns OS pids of processes on this engine's socket,
 // scanned from /proc/*/cmdline. Returns nil on read failure.
-// It is a backstop only: liveness is decided by tmux's CLI reporting no server.
 func (e *Engine) serverProcessesOnSocket() []int {
+	pids, _ := e.socketProcesses()
+	return pids
+}
+
+// socketProcesses returns OS pids of processes on this engine's socket, scanned from /proc/*/cmdline,
+// and an error when /proc cannot be listed, so a caller can tell a failed scan from a free socket.
+// A process that exits mid-scan is skipped.
+func (e *Engine) socketProcesses() ([]int, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("list /proc: %w", err)
 	}
 	var procs []ProcCmdline
 	for _, entry := range entries {
@@ -127,5 +135,5 @@ func (e *Engine) serverProcessesOnSocket() []int {
 		argv := strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
 		procs = append(procs, ProcCmdline{PID: pid, Argv: argv})
 	}
-	return matchSocketCmdlines(procs, e.cfg.Tmux, e.Socket())
+	return matchSocketCmdlines(procs, e.cfg.Tmux, e.Socket()), nil
 }

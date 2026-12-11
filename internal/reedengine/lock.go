@@ -53,6 +53,9 @@ type Engine struct {
 	scrub EnvScrub
 	// ensureServerGone is a test seam for the wait after kill-server; nil selects the production wait.
 	ensureServerGone func(serverPID int) error
+	// serverProcesses is a test seam for the socket scan that decides a failed session listing in Down.
+	// nil selects the OS process table.
+	serverProcesses func() ([]int, error)
 	// reapTimeout bounds how long a teardown waits for pane children and the server to exit before it force-kills them.
 	// New sets it to reapExitTimeout, and a test of the force-kill sets a short one.
 	reapTimeout time.Duration
