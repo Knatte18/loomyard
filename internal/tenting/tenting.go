@@ -93,6 +93,7 @@ const setFlag = "--set"
 // A directory is also writable when a directory or regular file at any depth beneath it is,
 // so a grant on one plugin's install directory or on `hooks/pre-commit` is found.
 // The walk beneath follows no link, and what lies under a directory it cannot list is not judged.
+// Given a path to judge, a walk that cannot run, as with no find to start, ends the script with a failing status.
 // Beneath a directory, find picks out by mode each entry for which a mode change could open the write,
 // so every other entry costs one open in the shell and no new process.
 // A missing path is writable when a new file can be made in its nearest existing directory.
@@ -102,7 +103,7 @@ const setFlag = "--set"
 // A path the user owns is also writable when its mode denies the write and changing the mode lets it through.
 // For a directory that mode is the owner's write and search bits.
 // The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
-// A mode it changes is restored at once.
+// A mode it changes is restored once its test ends, so a check killed in between can leave an owner bit added.
 // The nonce names the made file, since every check in its own PID namespace sees the same shell pid.
 const probeScript = `nonce=$1
 shift
@@ -143,6 +144,10 @@ for e do
   "$check" "$e" && { echo found; exit; }
 done'
 uid=$(id -u)
+[ $# -eq 0 ] || find / -prune -user "$uid" >/dev/null 2>&1 || {
+  echo "tenter probe: find or id cannot run, so what lies beneath a guarded directory cannot be judged" >&2
+  exit 1
+}
 beneath() {
   [ -n "$(find "$1" -mindepth 1 \( -type d -o -type f \) \( \
     -user "$uid" \( -type d ! -perm -300 -o -type f ! -perm -200 \) -exec sh -c "$walk" sh "$nonce" opens {} + \
@@ -561,7 +566,7 @@ func (c Confinement) GrantsFile() string {
 // A path also counts when a link on the way lies in a writable directory, since the program can replace that link.
 // A path the user owns whose mode denies writes counts as writable when changing the mode lets the write through.
 // The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
-// A mode it changes is restored at once.
+// A mode it changes is restored once its test ends, so a check killed in between can leave an owner bit added.
 // The user's probing checks run one at a time, so none reads a mode another has changed.
 // A check that cannot get its turn is an error that does not match ErrRefused.
 // A start tenter refuses, or whose shell cannot run, is an error that matches ErrRefused and holds tenter's output.
