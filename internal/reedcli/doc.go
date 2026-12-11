@@ -44,6 +44,13 @@
 // It asks the area's supervisor for a window on the worktree holding the directory.
 // That worktree must lie directly under the hub root.
 //
+// Inside a tent (`tenting.Inside`) no verb reaches reed's tmux server.
+// `list`, `status` and `remove` take their reed access from `shuttleengines.Access` through the strand broker.
+// They answer from the broker's listing of the caller's scope, and `remove` ends one strand through the broker's end.
+// A tented `remove` refuses `--recursive` and `--detach`, which the broker's end does not serve.
+// A tented `list` leaves worktree, pane_id and title empty and reports no drift.
+// The pre-run refuses every other verb there, bar the socket probe, naming the host shell as the way forward.
+//
 // `detach` takes a worktree directory and detaches every client of that worktree's reed session, ending nothing.
 //
 // `window`, `follow` and `button` are run by launchers and tmux bindings, not by hand.

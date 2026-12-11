@@ -31,6 +31,10 @@ read-only; the watchdog repairs drift, this verb only shows it.
 A worktree that cannot be read is skipped with a warning in the log, so one
 broken worktree never hides the rest.
 
+Inside a tent, list answers the strands in the caller's scope only, as the
+broker lists them: name, guid and liveness, with worktree, pane_id and title
+empty and drift false.
+
 Example:
   lym reed list`,
 		Args: cobra.NoArgs,
@@ -40,18 +44,25 @@ Example:
 			}
 			out := cmd.OutOrStdout()
 
-			entries, err := fabricengine.List(c.anchorPath)
-			if err != nil {
-				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
-				return nil
-			}
-
 			var rows []reedengine.DirectoryRow
-			for _, entry := range entries {
-				if entry.Prunable {
-					continue
+			if c.tentedReed != nil {
+				var err error
+				if rows, err = c.tentedDirectory(); err != nil {
+					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+					return nil
 				}
-				rows = append(rows, worktreeDirectory(entry.Path)...)
+			} else {
+				entries, err := fabricengine.List(c.anchorPath)
+				if err != nil {
+					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+					return nil
+				}
+				for _, entry := range entries {
+					if entry.Prunable {
+						continue
+					}
+					rows = append(rows, worktreeDirectory(entry.Path)...)
+				}
 			}
 			sort.SliceStable(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 

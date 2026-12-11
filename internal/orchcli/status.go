@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/spf13/cobra"
 )
 
@@ -227,6 +228,9 @@ strand_down names why the strand is not live, empty while it is:
 				restarted, err = c.restartWatcher(st)
 				if errors.Is(err, errStartLockHeld) {
 					restarted, err, hint = false, nil, startLockHeldHint
+				}
+				if errors.Is(err, shuttleengine.ErrNoBrokerRequest) {
+					restarted, err, hint = false, nil, tentedRestartHint
 				}
 				if err != nil {
 					clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("orch: the watcher is dead and could not be restarted: %v; way forward: run `lym beam start`, which spawns a watcher for a live strand", err)))
