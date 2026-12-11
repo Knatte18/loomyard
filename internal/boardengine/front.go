@@ -59,7 +59,7 @@ func (b *Board) FileFrontTask(fields map[string]any, onLand string) (Task, error
 			return Task{}, frontPayloadRefusal(slug)
 		}
 	}
-	result, _, err := b.writeReportingSiblings(func(store *Store) (any, error) {
+	result, _, err := b.writeReporting(func(store *Store) (any, error) {
 		if _, err := store.UpsertTask(fields); err != nil {
 			return nil, err
 		}

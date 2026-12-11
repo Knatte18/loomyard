@@ -221,11 +221,10 @@ requiring a git repo.
 		Short:       "turn a note into a task once it is ready to be claimed",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Turn a note into a task. A task is returned unchanged, and nothing is written.
-The promoted entry loses its priority, which only a note carries, and its note handle: it takes
-the lowest free T handle.
+The promoted entry drops the note's priority and handle, and takes the lowest free T handle.
 --recipe <name> sets the task's recipe in the same write.
---account <value> sets the task's Claude account in the same write, judged as an upsert's "account" is;
-without it the task keeps the note's own account.
+--account <value> sets the task's Claude account in the same write, judged as an upsert's "account" is,
+or the task keeps the note's own account.
 The task keeps the note's own depends_on, and a "depends_on" in the payload replaces it.
 A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe
 raddle, which keeps its record and releases the task so its raddle run starts: a promote with no
@@ -234,7 +233,7 @@ Give such a task's dependencies in "depends_on" here: the parent's dobby can sta
 task before a later "lym board set-deps" lands.
 On an entry that is already a task, a "depends_on" other than its own is refused; change it with
 "lym board set-deps". An --account other than its own is refused too; change it with "lym board upsert".
-The "notice" names siblings sharing a new depends_on and a label.
+The "notice" names siblings sharing a new depends_on and a label; a "warning" names steps left to the operator or orch.
 A Sketch whose body changed after its decision record was stored is still promoted, and a "warning"
 names "lym board upsert --record-file" to bring the record up to the body before its run starts.
 Demotion goes through "lym board upsert" with "kind":"note".
@@ -287,14 +286,8 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			envelope := map[string]any{"task": result.Task}
-			if notice := joinNotices(accountNotice, siblingNotice(result.Siblings)); notice != "" {
-				envelope["notice"] = notice
-			}
-			if result.RecordWarning != "" {
-				envelope["warning"] = result.RecordWarning
-			}
-			return output.Ok(out, envelope)
+			return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task},
+				joinNotices(accountNotice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning))
 		}),
 	}
 	promoteCmd.Flags().StringVar(&promoteRecipe, "recipe", "", "set the promoted task's recipe in the same write; a Sketch takes raddle when none is given, and no other")
@@ -711,8 +704,8 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Create or update a task identified by its slug.
-The "notice" names siblings sharing a new depends_on and a label.
+		Long: `Create or update the task its slug names.
+The "notice" names siblings sharing a new depends_on and a label; a "warning" names steps left to the operator or orch.
 
 Required field:
   "slug"       string — unique task identifier
@@ -741,7 +734,6 @@ Optional fields:
   "order"      array  — a project's member slugs, in order
   "lane"       string — a project's lane, "fast" to start its tasks first; "" clears it
   "beam"       bool   — a project's beam flag; only the "lym beam" verbs set it
-  "front", "on_land", "discussed" — lym-only marks
   "parked", "triage_skip" string — park and triage-skip reasons; "" clears
 
 Example:
@@ -784,21 +776,17 @@ Example:
 				}
 				var result boardengine.UpsertResult
 				if recordFile != "" {
-					result.Task, result.Siblings, err = board().WithWhy(why).UpsertTaskWithRecord(fields, record, recordsBranchLive)
+					var report boardengine.WriteReport
+					result.Task, report, err = board().WithWhy(why).UpsertTaskWithRecord(fields, record, recordsBranchLive)
+					result.Siblings, result.StepsWarning = report.Siblings, report.StepsWarning
 				} else {
 					result, err = board().WithWhy(why).UpsertTaskReporting(fields)
 				}
 				if err != nil {
 					return outputError(out, err.Error())
 				}
-				envelope := map[string]any{"task": result.Task}
-				if notices := joinNotices(notice, siblingNotice(result.Siblings)); notices != "" {
-					envelope["notice"] = notices
-				}
-				if result.RecordWarning != "" {
-					envelope["warning"] = result.RecordWarning
-				}
-				return output.Ok(out, envelope)
+				return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task},
+					joinNotices(notice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning))
 			})(cmd, args)
 		},
 	}
@@ -815,7 +803,7 @@ Example:
 		Long: `Create or update multiple tasks in one atomic write.
 An absent or empty "tasks" array is an error. Each task element uses the same fields as
 "lym board upsert" ("slug" required per element).
-The "notice" names siblings sharing a new depends_on and a label.
+The "notice" names siblings sharing a new depends_on and a label; a "warning" names, per task, steps left to the operator or orch.
 
 Required wrapper field:
   "tasks" array — one or more task objects (each with "slug" required)
@@ -870,11 +858,12 @@ Example:
 				tasks[i] = m
 			}
 
-			siblings, err := board().WithWhy(why).UpsertTasksBatch(tasks)
+			report, err := board().WithWhy(why).UpsertTasksBatch(tasks)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return outputSuccessWithCount(out, len(tasks), joinNotices(append(notices, siblingNotice(siblings))...))
+			return outputOkWithNoticeAndWarning(out, map[string]any{"count": len(tasks)},
+				joinNotices(append(notices, siblingNotice(report.Siblings))...), report.StepsWarning)
 		}),
 	}
 
@@ -1164,7 +1153,7 @@ Examples:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Remove tasks, upsert a task, and optionally set status in one atomic write.
 The inner "set_status" object takes what the standalone "set-status" command takes.
-The "notice" names siblings sharing a new depends_on and a label.
+The "notice" names siblings sharing a new depends_on and a label; a "warning" names steps left to the operator or orch.
 
 Fields:
   "remove_slugs" array  — slug strings to remove (optional; omit to skip)
@@ -1270,11 +1259,12 @@ Example:
 				if err != nil {
 					return outputError(out, err.Error())
 				}
-				task, siblings, err := board().WithWhy(why).MergeTasks(removeSlugs, upsertFields, setStatusPtr)
+				task, report, err := board().WithWhy(why).MergeTasks(removeSlugs, upsertFields, setStatusPtr)
 				if err != nil {
 					return outputError(out, err.Error())
 				}
-				return outputSuccessWithTask(out, task, joinNotices(notice, siblingNotice(siblings)))
+				return outputOkWithNoticeAndWarning(out, map[string]any{"task": task},
+					joinNotices(notice, siblingNotice(report.Siblings)), report.StepsWarning)
 			})(cmd, args)
 		},
 	}
@@ -1520,21 +1510,14 @@ func joinNotices(notices ...string) string {
 	return strings.Join(nonEmpty, "\n")
 }
 
-// outputSuccessWithCount writes {"ok":true,"count":N} with exit code 0, plus a "notice" field when notice is not empty.
-func outputSuccessWithCount(out io.Writer, count int, notice string) int {
-	envelope := map[string]any{"count": count}
+// outputOkWithNoticeAndWarning writes envelope's fields beside "ok":true with exit code 0.
+// It adds a "notice" field when notice is not empty and a "warning" field when warning is not empty.
+func outputOkWithNoticeAndWarning(out io.Writer, envelope map[string]any, notice, warning string) int {
 	if notice != "" {
 		envelope["notice"] = notice
 	}
-	return output.Ok(out, envelope)
-}
-
-// outputSuccessWithTask writes {"ok":true,"task":{...}} with exit code 0.
-// It adds a "notice" field when notice is not empty.
-func outputSuccessWithTask(out io.Writer, task boardengine.Task, notice string) int {
-	envelope := map[string]any{"task": task}
-	if notice != "" {
-		envelope["notice"] = notice
+	if warning != "" {
+		envelope["warning"] = warning
 	}
 	return output.Ok(out, envelope)
 }

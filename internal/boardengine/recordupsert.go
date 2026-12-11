@@ -13,7 +13,8 @@ import (
 
 // UpsertTaskWithRecord upserts fields onto the existing entry fields["slug"] names.
 // It replaces the entry's stored decision record with record.
-// Both land in one write under the board lock, and it returns the written entry and the siblings the write created.
+// Both land in one write under the board lock.
+// It returns the written entry and the write's report: the siblings it created and the entry's steps warning.
 // It refuses, with nothing written and each refusal naming its way forward:
 // a run agent's session, as the board's strand name classifies it;
 // a slug the board does not hold, an entry with no stored record and a done entry;
@@ -24,28 +25,28 @@ import (
 // The payload is validated before the record file is written, and the record file is written before board.json is saved.
 // The write stamps the entry's record_body_sha256 with the sha256 of the body it leaves.
 // When the write fails after the record file was written, the entry's former record is written back.
-func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftLive func(slug string) (bool, error)) (Task, []Sibling, error) {
+func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftLive func(slug string) (bool, error)) (Task, WriteReport, error) {
 	if IsRunAgentSession(b.strandName) {
-		return Task{}, nil, fmt.Errorf("the run session %s cannot replace a stored decision record: the run reads its own record, never the board's; "+
+		return Task{}, WriteReport{}, fmt.Errorf("the run session %s cannot replace a stored decision record: the run reads its own record, never the board's; "+
 			"way forward: change the record on the run with `lym loom decision replace <slug>`, or ask the operator or an orch to run the upsert", b.strandName)
 	}
 	slug, _ := fields["slug"].(string)
 	if err := b.judgeRecordReplace(slug); err != nil {
-		return Task{}, nil, err
+		return Task{}, WriteReport{}, err
 	}
 	live, err := weftLive(slug)
 	if err != nil {
-		return Task{}, nil, fmt.Errorf("the weft branch of %q could not be probed: %w; nothing was written; way forward: resolve the cause above, then re-run the upsert", slug, err)
+		return Task{}, WriteReport{}, fmt.Errorf("the weft branch of %q could not be probed: %w; nothing was written; way forward: resolve the cause above, then re-run the upsert", slug, err)
 	}
 	if live {
-		return Task{}, nil, fmt.Errorf("the weft branch of %q is live, so a raddle start would adopt it and keep the record its run committed, never the stored one; nothing was written; "+
+		return Task{}, WriteReport{}, fmt.Errorf("the weft branch of %q is live, so a raddle start would adopt it and keep the record its run committed, never the stored one; nothing was written; "+
 			"way forward: wait for the pair's teardown to finish, or, when its remote step failed, carry out the way forward its failure mail names, then re-run the upsert", slug)
 	}
 
 	name := DecisionFileName(slug)
 	path := filepath.Join(b.boardPath, name)
 	var former []byte
-	var siblings []Sibling
+	var report WriteReport
 	recordWritten, saved := false, false
 	recording := *b
 	result, err := recording.boardCriticalSection(func(store *Store) (any, error) {
@@ -69,7 +70,7 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 		}
 		i, _ := store.index(slug)
 		store.tasks[i].RecordBodySHA256 = bodySHA256(store.tasks[i].Body)
-		siblings = addedSiblings(loaded, store.Tasks(), b.vocab)
+		report = b.report(loaded, store.Tasks())
 		return task, nil
 	}, func() error {
 		saved = true
@@ -79,9 +80,9 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 		if recordWritten && !saved {
 			_ = fsx.AtomicWriteBytes(path, former)
 		}
-		return Task{}, nil, err
+		return Task{}, WriteReport{}, err
 	}
-	return result.(Task), siblings, nil
+	return result.(Task), report, nil
 }
 
 // judgeRecordReplace loads the board without the lock and judges the entry slug as judgeRecordReplaceIn does.

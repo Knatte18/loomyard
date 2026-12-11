@@ -48,6 +48,9 @@
 // `set-status` and `prune` never do.
 // `rename` refuses to rename a held entry.
 // A run agent's session cannot create or promote a task through `upsert`, `upsert-batch`, `merge` or `promote`.
+// The same four verbs add a `warning` naming each step a task's body names that a run's session is refused:
+// cloning a hub, writing hub-wide config or creating tasks on another hub.
+// Only the operator or the hub orch takes such a step, before the task's run starts.
 //
 // A payload's `run_settings` is validated by `configreg.PrepareRunSettings` before the store write.
 // A payload's `profile` must name a run profile in the hub's `profiles.yaml`, and `""` clears it.

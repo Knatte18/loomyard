@@ -472,6 +472,20 @@
 // SetDeps, UpsertTaskReporting, UpsertTasksBatch and MergeTasks return the siblings.
 // The check never refuses, never changes a stored record and returns no siblings for a refused write.
 //
+// # Steps outside a run
+//
+// A run's session is refused cloning a hub, writing hub-wide config and creating tasks on another hub.
+// Every write that files a task or changes one reports a steps warning in its result:
+// the upserts, the batch upsert, the merge, the promote and the raddle filing.
+// A task warns when a paragraph of its body holds the words of such a step, such as a form of clone beside the word hub,
+// and the task is new, its body changed or it did not warn before, as a note made a task does not.
+// A status change reports no steps warning, so a task SetStatus reopens does not warn;
+// an upsert or merge that reopens it does.
+// The warning names the steps found as the operator's or the hub orch's, to take before the run starts.
+// A task whose run is a hardener run, by its own recipe or the board's default, is exempt.
+// A hardener run clones hubs inside its own worktree.
+// The check reads wording, so it can warn on a body that only describes such a step; it never refuses the write.
+//
 // # Concurrency and sync
 //
 // Board sequences all mutating operations with a file lock:

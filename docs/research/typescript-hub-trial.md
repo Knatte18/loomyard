@@ -12,6 +12,8 @@ outcome: >-
   since a new hub's clone now marks every config reinterpretation without applying it;
   the `hub-language-setup-by-hand` finding was acted on, since `lym config preset typescript` writes the guide's
   scoper, build step, tier, inert paths, refused raw runs and lens set into the hub's config;
+  the `trial-writer-cannot-wire-hub` finding was acted on, since filing a task whose body asks its run
+  to clone a hub, write hub-wide config or file tasks on another hub now warns that those steps are taken before the run;
   the other findings wait on their own notes.
 ```
 

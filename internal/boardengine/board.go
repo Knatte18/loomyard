@@ -407,9 +407,9 @@ func RemoveCommand(slug string) string {
 // pass nil to skip the status step.
 // A status update that targets a missing task fails the entire merge, and the in-memory mutation is discarded.
 // A merge that would leave a decision id of a removed raddle part in no part's record is refused.
-// It also returns the siblings the merge created.
-func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatus *MergeStatusUpdate) (Task, []Sibling, error) {
-	result, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
+// It also returns the merge's report: the siblings it created and the steps warning of the task it upserted.
+func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatus *MergeStatusUpdate) (Task, WriteReport, error) {
+	result, report, err := b.writeReporting(func(store *Store) (any, error) {
 		if kept, ok := upsert["slug"].(string); ok {
 			if err := store.checkMergeKeepsDecisionIDs(removeSlugs, kept); err != nil {
 				return nil, err
@@ -419,9 +419,9 @@ func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 		return mergeResult{task: task}, err
 	})
 	if err != nil {
-		return Task{}, nil, err
+		return Task{}, WriteReport{}, err
 	}
-	return result.(mergeResult).task, siblings, nil
+	return result.(mergeResult).task, report, nil
 }
 
 // mergeResult is a merge's result inside the write section.
@@ -431,19 +431,19 @@ type mergeResult struct{ task Task }
 // SetDeps replaces the depends_on of the task identified by selector under the write lock.
 // It returns the siblings the write created.
 func (b *Board) SetDeps(selector any, dependsOn []string) ([]Sibling, error) {
-	_, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
+	_, report, err := b.writeReporting(func(store *Store) (any, error) {
 		return nil, store.SetDeps(selector, dependsOn)
 	})
-	return siblings, err
+	return report.Siblings, err
 }
 
 // UpsertTasksBatch upserts every task in tasks in one write under the write lock.
-// It returns the siblings the write created.
-func (b *Board) UpsertTasksBatch(tasks []map[string]any) ([]Sibling, error) {
-	_, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
+// It returns the write's report: the siblings it created and the steps warning of each task it left warning.
+func (b *Board) UpsertTasksBatch(tasks []map[string]any) (WriteReport, error) {
+	_, report, err := b.writeReporting(func(store *Store) (any, error) {
 		return nil, store.UpsertTasksBatch(tasks)
 	})
-	return siblings, err
+	return report, err
 }
 
 // Rerender re-renders the board's output files under the write lock, without changing any entry.
@@ -615,7 +615,7 @@ func (b *Board) ListTasksFull() ([]Task, error) {
 }
 
 // PromoteResult is what a promote wrote.
-// It holds the task, the siblings the write created, and a warning about its decision record.
+// It holds the task, the siblings the write created, and warnings about its decision record and its body.
 type PromoteResult struct {
 	Task     Task
 	Siblings []Sibling
@@ -623,12 +623,17 @@ type PromoteResult struct {
 	// it names the upsert that brings the record up to the body.
 	// It is empty otherwise, and for an entry with no record_body_sha256 stamp.
 	RecordWarning string
+	// StepsWarning is set when the promote made an entry a task whose body names steps a run's session is refused;
+	// it names those steps as the operator's or the hub orch's.
+	StepsWarning string
 }
 
 // PromoteTo makes the entry identified by idOrSlug a task under the write lock.
 // It returns the task with the siblings the write created.
 // It also returns a warning for a Sketch whose decision record was stored against a different body.
-// The body compared is the one loaded before the write; the warning never refuses the promote.
+// The body compared is the one loaded before the write.
+// It also warns when the new task's body names a step a run's session is refused, such as cloning a hub.
+// Neither warning refuses the promote.
 // When recipe is not empty, the same write sets the task's recipe to recipe.
 // When account is not empty, the same write sets the task's account; with none the task keeps the note's.
 // A non-nil dependsOn replaces the task's depends_on in the same write,
@@ -642,7 +647,7 @@ type PromoteResult struct {
 // A Sketch becomes a task only through that promotion; a promotion of it with any other recipe is refused.
 func (b *Board) PromoteTo(idOrSlug any, recipe, account string, dependsOn []string) (PromoteResult, error) {
 	var warning string
-	result, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
+	result, report, err := b.writeReporting(func(store *Store) (any, error) {
 		if current, found := store.GetTask(idOrSlug); found && IsSketch(current.Kind, current.Labels) && recordBodyChanged(current) {
 			warning = fmt.Sprintf("the body of Sketch %q changed after its decision record was stored, so the record may not cover it; "+
 				"to bring the record up to the body before its raddle run starts, run `lym board upsert '{\"slug\":\"%s\"}' --record-file <record.md>`",
@@ -660,7 +665,7 @@ func (b *Board) PromoteTo(idOrSlug any, recipe, account string, dependsOn []stri
 	if err != nil {
 		return PromoteResult{}, err
 	}
-	return PromoteResult{Task: result.(Task), Siblings: siblings, RecordWarning: warning}, nil
+	return PromoteResult{Task: result.(Task), Siblings: report.Siblings, RecordWarning: warning, StepsWarning: report.StepsWarning}, nil
 }
 
 // PruneResult is what a prune removed or, in a dry run, would remove.

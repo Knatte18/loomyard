@@ -44,8 +44,8 @@ func TestWriteSiblings(t *testing.T) {
 	}
 	merge := func(remove []string, fields map[string]any, status *boardengine.MergeStatusUpdate) func(b *boardengine.Board) ([]boardengine.Sibling, error) {
 		return func(b *boardengine.Board) ([]boardengine.Sibling, error) {
-			_, siblings, err := b.MergeTasks(remove, fields, status)
-			return siblings, err
+			_, report, err := b.MergeTasks(remove, fields, status)
+			return report.Siblings, err
 		}
 	}
 
@@ -171,10 +171,11 @@ func TestWriteSiblings(t *testing.T) {
 			name: "batch reports a pair once with both sides' dependencies",
 			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("E", nil, nil), siblingEntry("X", board, nil), siblingEntry("Z", board, map[string]any{"depends_on": []string{"E"}})},
 			act: func(b *boardengine.Board) ([]boardengine.Sibling, error) {
-				return b.UpsertTasksBatch([]map[string]any{
+				report, err := b.UpsertTasksBatch([]map[string]any{
 					{"slug": "X", "depends_on": []string{"D", "E"}},
 					{"slug": "Z", "depends_on": []string{"E", "D"}},
 				})
+				return report.Siblings, err
 			},
 			want: []boardengine.Sibling{{Task: "X", Sibling: "Z", Deps: []string{"D", "E"}, Labels: board}},
 		},

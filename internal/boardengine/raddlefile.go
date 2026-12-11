@@ -95,9 +95,13 @@ type RaddleFiling struct {
 // When the write fails, those record files are removed.
 // After the save it writes the store directory, store.json last, so the write leaves its own done marker.
 // The parts are filed draft, so a release stays the operator's; the run's entry stays open.
-func (b *Board) FileRaddle(f RaddleFiling) error {
+// It returns the steps warning of the filing, one line per filed task whose body names a step a run's session is refused.
+// A retry that finds every entry filed returns it too, so a failed store write does not lose it;
+// a filing whose done marker is present returns none.
+func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 	var recordFiles []string
 	var filed []string
+	var stepsWarning string
 	saved := false
 	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		held, err := ReadRaddleStore(b.boardPath)
@@ -110,6 +114,7 @@ func (b *Board) FileRaddle(f RaddleFiling) error {
 		getTask := func(slug string) (Task, bool) { return store.GetTask(slug) }
 		if slugs := raddleFilingSlugs(f); raddleFilingHeld(getTask, f.Sketch, slugs) {
 			filed = slugs
+			stepsWarning = b.filedStepsWarning(store, filed)
 			return nil, nil
 		}
 		if f.Check != nil {
@@ -132,7 +137,11 @@ func (b *Board) FileRaddle(f RaddleFiling) error {
 			}
 			filed = append(filed, part.Slug)
 		}
-		return nil, repointDependents(store, f.RunEntry, raddleSinkParts(f.Parts))
+		if err := repointDependents(store, f.RunEntry, raddleSinkParts(f.Parts)); err != nil {
+			return nil, err
+		}
+		stepsWarning = b.filedStepsWarning(store, filed)
+		return nil, nil
 	}, func() error {
 		saved = true
 		return b.writeRaddleStore(f, filed)
@@ -142,7 +151,10 @@ func (b *Board) FileRaddle(f RaddleFiling) error {
 			_ = os.Remove(path)
 		}
 	}
-	return err
+	if err != nil {
+		return "", err
+	}
+	return stepsWarning, nil
 }
 
 // fileRaddleEntry adds one filed entry to store as a discussed entry, under project when project is not empty.
@@ -182,6 +194,17 @@ func (b *Board) fileRaddleEntry(store *Store, f RaddleFiling, entry RaddleEntry,
 	store.tasks[i].Discussed = true
 	store.tasks[i].RecordBodySHA256 = bodySHA256(store.tasks[i].Body)
 	return nil
+}
+
+// filedStepsWarning returns the steps warning of the entries of store that filed names, one line per warning task.
+func (b *Board) filedStepsWarning(store *Store, filed []string) string {
+	var tasks []Task
+	for _, slug := range filed {
+		if task, found := store.GetTask(slug); found {
+			tasks = append(tasks, task)
+		}
+	}
+	return addedStepsWarnings(nil, tasks, b.RecipeOf)
 }
 
 // raddleSinkParts returns, in filed order, the slug of every part no other part depends on.

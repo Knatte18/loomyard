@@ -116,14 +116,16 @@ func checkRequest(request writeRequest) error {
 }
 
 // applyWrite runs the one board write of request.Op and returns the entry as the board holds it afterwards.
+// It also returns the warnings the write reported about the entry, joined by newlines, empty when there are none.
 // The write runs on a board that expects request.Revision.
 // Its write section refuses a stale revision under the write lock.
 // A stale refusal is a *boardengine.StaleEntryError or a *staleView; any other error is the board's own refusal.
-func (s *Server) applyWrite(request writeRequest) (boardengine.ViewEntry, error) {
+func (s *Server) applyWrite(request writeRequest) (boardengine.ViewEntry, string, error) {
 	if err := checkRequest(request); err != nil {
-		return boardengine.ViewEntry{}, err
+		return boardengine.ViewEntry{}, "", err
 	}
 	expecting := s.cfg.Board.Expecting(request.Slug, request.Revision)
+	var warning string
 	var err error
 	switch request.Op {
 	case opCreate, opEdit:
@@ -131,38 +133,49 @@ func (s *Server) applyWrite(request writeRequest) (boardengine.ViewEntry, error)
 		for key, value := range request.Fields {
 			fields[key] = value
 		}
-		_, err = expecting.UpsertTaskReporting(fields)
+		var result boardengine.UpsertResult
+		result, err = expecting.UpsertTaskReporting(fields)
+		warning = joinWarnings(result.RecordWarning, result.StepsWarning)
 	case opPromote:
-		err = s.promote(expecting, request)
+		warning, err = s.promote(expecting, request)
 	default:
 		err = s.setStatus(expecting, request)
 	}
 	if err != nil {
-		return boardengine.ViewEntry{}, err
+		return boardengine.ViewEntry{}, "", err
 	}
 	view, err := s.cfg.Board.View()
 	if err != nil {
-		return boardengine.ViewEntry{}, fmt.Errorf("read the board after the write: %w", err)
+		return boardengine.ViewEntry{}, "", fmt.Errorf("read the board after the write: %w", err)
 	}
 	entry, found := entryOf(view, request.Slug)
 	if !found {
-		return boardengine.ViewEntry{}, fmt.Errorf("entry %q is not on the board after the write", request.Slug)
+		return boardengine.ViewEntry{}, "", fmt.Errorf("entry %q is not on the board after the write", request.Slug)
 	}
-	return entry, nil
+	return entry, warning, nil
 }
 
-// promote makes the note request.Slug a task.
+// joinWarnings joins the non-empty warnings with newlines.
+func joinWarnings(warnings ...string) string {
+	nonEmpty := slices.DeleteFunc(warnings, func(warning string) bool { return warning == "" })
+	return strings.Join(nonEmpty, "\n")
+}
+
+// promote makes the note request.Slug a task and returns the warnings the promote reported, joined by newlines.
 // A task is refused before the write; the write section decides a stale revision and refuses a project.
-func (s *Server) promote(expecting *boardengine.Board, request writeRequest) error {
+func (s *Server) promote(expecting *boardengine.Board, request writeRequest) (string, error) {
 	view, err := s.cfg.Board.View()
 	if err != nil {
-		return fmt.Errorf("read the board: %w", err)
+		return "", fmt.Errorf("read the board: %w", err)
 	}
 	if entry, found := entryOf(view, request.Slug); found && entry.Kind == boardengine.KindTask {
-		return fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", request.Slug)
+		return "", fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", request.Slug)
 	}
-	_, err = expecting.PromoteTo(request.Slug, "", "", nil)
-	return err
+	result, err := expecting.PromoteTo(request.Slug, "", "", nil)
+	if err != nil {
+		return "", err
+	}
+	return joinWarnings(result.RecordWarning, result.StepsWarning), nil
 }
 
 // setStatus runs release, draft or undraft of the task request.Slug.

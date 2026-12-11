@@ -219,13 +219,13 @@ func TestUpsertTaskWithRecord_ReplacesRecordWithPayload(t *testing.T) {
 		return false, nil
 	}
 
-	task, siblings, err := actor.UpsertTaskWithRecord(map[string]any{"slug": "idea", "title": "New title", "body": "new body"}, []byte("new record\n"), weftLive)
+	task, report, err := actor.UpsertTaskWithRecord(map[string]any{"slug": "idea", "title": "New title", "body": "new body"}, []byte("new record\n"), weftLive)
 
 	if err != nil {
 		t.Fatalf("UpsertTaskWithRecord() error = %v; want nil", err)
 	}
-	if task.Slug != "idea" || task.Title != "New title" || len(siblings) != 0 {
-		t.Errorf("UpsertTaskWithRecord() = slug %q, title %q, %d siblings; want idea, New title, none", task.Slug, task.Title, len(siblings))
+	if task.Slug != "idea" || task.Title != "New title" || len(report.Siblings) != 0 {
+		t.Errorf("UpsertTaskWithRecord() = slug %q, title %q, %d siblings; want idea, New title, none", task.Slug, task.Title, len(report.Siblings))
 	}
 	if !reflect.DeepEqual(probed, []string{"idea"}) {
 		t.Errorf("weftLive called for %v; want [idea]", probed)

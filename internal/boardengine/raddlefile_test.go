@@ -104,6 +104,8 @@ func TestFileRaddle(t *testing.T) {
 		wantDependsOn map[string][]string
 		// setup, when set, adds entries to the board once the run's entry stands.
 		setup func(t *testing.T, b *Board)
+		// wantStepsWarning is the steps warning the filing returns, "" for none.
+		wantStepsWarning string
 	}{
 		{
 			name: "TapestryShapeFilesOneDraftTask", parts: []RaddleEntry{raddlePart("plan-t")},
@@ -149,6 +151,17 @@ func TestFileRaddle(t *testing.T) {
 			parts:           []RaddleEntry{raddlePart("plan-a")},
 			wantProjectOf:   map[string]string{"plan-proj": "grouping", "plan-a": "plan-proj"},
 		},
+		{
+			name: "APartWhoseBodyNamesARefusedStepWarns",
+			parts: []RaddleEntry{func() RaddleEntry {
+				part := raddlePart("plan-s")
+				part.Body += "\n\nClone a sandbox hub for the trial."
+				return part
+			}()},
+			wantProjectOf: map[string]string{"plan-s": ""},
+			wantStepsWarning: `the body of task "plan-s" names cloning a hub, which a run's session is refused; ` +
+				"if its run is meant to take those steps, move them into the steps the operator or the hub orch takes before the run starts",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -169,8 +182,12 @@ func TestFileRaddle(t *testing.T) {
 				Check: func([]Task, RaddleStore) error { checks++; return nil },
 			}
 
-			if err := b.FileRaddle(filing); err != nil {
+			stepsWarning, err := b.FileRaddle(filing)
+			if err != nil {
 				t.Fatalf("FileRaddle() error = %v; want nil", err)
+			}
+			if stepsWarning != tt.wantStepsWarning {
+				t.Errorf("FileRaddle() steps warning = %q; want %q", stepsWarning, tt.wantStepsWarning)
 			}
 
 			var wantFiled []string
@@ -239,7 +256,7 @@ func TestFileRaddle(t *testing.T) {
 			}
 
 			old := backdateBoardFile(t, boardPath)
-			if err := b.FileRaddle(filing); err != nil {
+			if _, err := b.FileRaddle(filing); err != nil {
 				t.Fatalf("second FileRaddle() error = %v; want nil", err)
 			}
 			if boardFileWritten(t, boardPath, old) || checks != 1 {
@@ -264,7 +281,7 @@ func TestFileRaddle(t *testing.T) {
 				return nil
 			},
 		}
-		if err := b.FileRaddle(filing); err != nil {
+		if _, err := b.FileRaddle(filing); err != nil {
 			t.Fatalf("FileRaddle() error = %v; want nil", err)
 		}
 		// Removing the store directory leaves what a crash between the board save and the store write leaves:
@@ -273,7 +290,7 @@ func TestFileRaddle(t *testing.T) {
 			t.Fatalf("RemoveAll(store directory) = %v; want nil", err)
 		}
 
-		if err := b.FileRaddle(filing); err != nil {
+		if _, err := b.FileRaddle(filing); err != nil {
 			t.Fatalf("retried FileRaddle() error = %v; want nil", err)
 		}
 
@@ -312,12 +329,12 @@ func TestFileRaddle(t *testing.T) {
 					Sketch: "plan", Created: run.Created, Hash: "hash-1", RunEntry: "plan", Parts: []RaddleEntry{raddlePart("plan-a")},
 					Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
 				}
-				if err := b.FileRaddle(filing); err != nil {
+				if _, err := b.FileRaddle(filing); err != nil {
 					t.Fatalf("FileRaddle() error = %v; want nil", err)
 				}
 
 				filing.Hash, filing.Created = tt.hash, run.Created.Add(tt.createdShift)
-				if err := b.FileRaddle(filing); err != nil {
+				if _, err := b.FileRaddle(filing); err != nil {
 					t.Fatalf("second FileRaddle() error = %v; want nil", err)
 				}
 
@@ -343,7 +360,7 @@ func TestFileRaddle(t *testing.T) {
 			Check: func([]Task, RaddleStore) error { return errors.New("another entry took the slug") },
 		}
 
-		err := b.FileRaddle(filing)
+		_, err := b.FileRaddle(filing)
 		if !errors.Is(err, ErrRaddleRecheck) {
 			t.Fatalf("FileRaddle() error = %v; want it to match ErrRaddleRecheck", err)
 		}
@@ -368,7 +385,7 @@ func TestFileRaddle(t *testing.T) {
 			Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
 		}
 
-		err := b.FileRaddle(filing)
+		_, err := b.FileRaddle(filing)
 
 		if !errors.Is(err, ErrRaddleRepointRefused) || !errors.Is(err, ErrRunLocked) || !strings.Contains(err.Error(), `"waiter"`) {
 			t.Fatalf("FileRaddle() error = %v; want the run lock refusal of waiter wrapped in ErrRaddleRepointRefused", err)
@@ -459,7 +476,7 @@ func TestMergeKeepsFiledDecisionIDs(t *testing.T) {
 				Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
 				Check: func([]Task, RaddleStore) error { return nil },
 			}
-			if err := b.FileRaddle(filing); err != nil {
+			if _, err := b.FileRaddle(filing); err != nil {
 				t.Fatalf("FileRaddle() error = %v; want nil", err)
 			}
 			if tt.setup != nil {
@@ -495,7 +512,7 @@ func TestHoldsRaddleFiling(t *testing.T) {
 		Parts:    []RaddleEntry{raddlePart("plan-a")},
 		Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
 	}
-	if err := b.FileRaddle(filing); err != nil {
+	if _, err := b.FileRaddle(filing); err != nil {
 		t.Fatalf("FileRaddle() error = %v; want nil", err)
 	}
 

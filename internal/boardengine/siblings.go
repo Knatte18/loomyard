@@ -111,30 +111,46 @@ func addedSiblings(before, after []Task, v Vocabulary) []Sibling {
 	return siblings
 }
 
-// writeReportingSiblings runs fn as a board write under the write lock.
-// It returns fn's result with the siblings the write created.
-// The siblings are computed inside the locked mutation from the entries as loaded and as fn left them,
-// so they describe the board the write saves.
-// A refused write returns its error and no siblings; the check itself never refuses.
-func (b *Board) writeReportingSiblings(fn func(store *Store) (any, error)) (any, []Sibling, error) {
-	var siblings []Sibling
+// WriteReport is what a board write reports beside its result.
+type WriteReport struct {
+	// Siblings are the siblings the write created.
+	Siblings []Sibling
+	// StepsWarning names, one task per line, the steps a run's session is refused that a task's body names.
+	// A task gets a line when the write leaves it naming such steps,
+	// and it is new, its body changed or it did not warn before.
+	// Each line names those steps as the operator's or the hub orch's.
+	StepsWarning string
+}
+
+// report returns the report of one write, from the entries as loaded and as the write left them.
+func (b *Board) report(before, after []Task) WriteReport {
+	return WriteReport{Siblings: addedSiblings(before, after, b.vocab), StepsWarning: addedStepsWarnings(before, after, b.RecipeOf)}
+}
+
+// writeReporting runs fn as a board write under the write lock.
+// It returns fn's result with the write's report.
+// The report is computed inside the locked mutation from the entries as loaded and as fn left them,
+// so it describes the board the write saves.
+// A refused write returns its error and an empty report; the report's checks themselves never refuse.
+func (b *Board) writeReporting(fn func(store *Store) (any, error)) (any, WriteReport, error) {
+	var report WriteReport
 	result, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		loaded := cloneTasks(store.Tasks())
 		result, err := fn(store)
 		if err != nil {
 			return nil, err
 		}
-		siblings = addedSiblings(loaded, store.Tasks(), b.vocab)
+		report = b.report(loaded, store.Tasks())
 		return result, nil
 	}, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, WriteReport{}, err
 	}
-	return result, siblings, nil
+	return result, report, nil
 }
 
 // UpsertResult is what an upsert wrote.
-// It holds the task, the siblings the write created, and a warning about its decision record.
+// It holds the task, the siblings the write created, and warnings about its decision record and its body.
 type UpsertResult struct {
 	Task     Task
 	Siblings []Sibling
@@ -142,17 +158,24 @@ type UpsertResult struct {
 	// and the record was not stored against the new body;
 	// it names the ways to carry the edit into the record.
 	RecordWarning string
+	// StepsWarning is set when the write leaves a task whose body names steps a run's session is refused,
+	// and the task is new, its body changed or it did not warn before;
+	// it names those steps as the operator's or the hub orch's.
+	StepsWarning string
 }
 
 // UpsertTaskReporting creates or updates the task identified by fields["slug"] under the write lock.
 // It returns the task with the siblings the write created beside it.
 // It also returns a warning when the write changed the body of an open entry whose decision record is stored:
 // a run of such an entry reads the record and never the body, so the edit does not reach the run.
-// The warning never refuses the write.
+// It also warns when the task's body names a step a run's session is refused,
+// and the task is new, its body changed or it did not warn before.
+// Such a step, cloning a hub for one, belongs among the steps taken before the run starts.
+// Neither warning refuses the write.
 // Field validation (allowlist, slug shape) is the store's job.
 func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error) {
 	var warning string
-	result, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
+	result, report, err := b.writeReporting(func(store *Store) (any, error) {
 		before, existed := store.GetTask(fields["slug"])
 		task, err := store.UpsertTask(fields)
 		if err != nil {
@@ -166,5 +189,5 @@ func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error)
 	if err != nil {
 		return UpsertResult{}, err
 	}
-	return UpsertResult{Task: result.(Task), Siblings: siblings, RecordWarning: warning}, nil
+	return UpsertResult{Task: result.(Task), Siblings: report.Siblings, RecordWarning: warning, StepsWarning: report.StepsWarning}, nil
 }

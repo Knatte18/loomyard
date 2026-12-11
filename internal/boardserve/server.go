@@ -323,9 +323,13 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := s.applyWrite(request)
+	entry, warning, err := s.applyWrite(request)
 	if err == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entry": entry})
+		answer := map[string]any{"ok": true, "entry": entry}
+		if warning != "" {
+			answer["warning"] = warning
+		}
+		writeJSON(w, http.StatusOK, answer)
 		return
 	}
 	if fresh, stale := staleEntry(err); stale {

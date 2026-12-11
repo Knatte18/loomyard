@@ -142,6 +142,11 @@ The warning names `upsert --record-file`, which brings the record up to the body
 An `upsert` without `--record-file` adds a `warning` key when it edits the body of an open entry whose record is stored
 and was not stored against the new body.
 That warning names `upsert --record-file` and `lym loom decision add`, and the write still lands.
+An upsert, `upsert-batch`, `merge` or promote adds a `warning` key when it leaves a task whose body names cloning a hub,
+writing hub-wide config or creating tasks on another hub, and the task is new, its body changed or it did not warn before,
+as a note made a task, a task an upsert reopens or a task moved off the `hardener` recipe does not.
+A reopen through `set-status` adds no warning.
+A run's session is refused those steps, so move them into the steps the operator or the hub orch takes before the run starts.
 Give a Sketch's dependencies in the promotion, because it releases the task and the parent's dobby can start it before a later `set-deps` lands:
 
 ```

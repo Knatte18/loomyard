@@ -128,6 +128,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     expanded: {},
     forms: {},
     messages: {},
+    warnings: {},
     stale: {},
     removed: {},
     creating: null,
@@ -694,6 +695,9 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     if (state.messages[entry.slug]) {
       container.appendChild(h('div', { class: 'error', text: state.messages[entry.slug] }));
     }
+    if (state.warnings[entry.slug]) {
+      container.appendChild(h('div', { class: 'notice', text: state.warnings[entry.slug] }));
+    }
     var buttons = allowedActions(entry).map(function (action) {
       return h('button', {
         type: 'button',
@@ -851,6 +855,12 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
       if (answer.ok) {
         applyEntry(answer.entry);
         delete state.messages[slug];
+        // A landed write can carry a warning, which stays on the entry until its next landed write.
+        if (answer.warning) {
+          state.warnings[slug] = answer.warning;
+        } else {
+          delete state.warnings[slug];
+        }
         delete state.stale[slug];
         delete state.forms[slug];
         if (op === 'create') {
