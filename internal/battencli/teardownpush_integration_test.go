@@ -172,7 +172,7 @@ func TestTeardownPushSeams_PushWakesThePairsPusher(t *testing.T) {
 		t.Fatalf("level() with both tips on origin = %v, %v; want true, nil", got, err)
 	}
 
-	err = pushledger.Update(h.Path, pushledger.LandingKey, time.Unix(1, 0), func(cur pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+	err = pushledger.Update(h.Path, pushledger.LandingKey, func(cur pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 		cur.Landings = []pushledger.Landing{{Run: "task1", Tip: "tip", ParentBranch: "main", At: time.Unix(1, 0)}}
 		return cur, true, nil
 	})

@@ -649,9 +649,8 @@ func queueBackstop(location *lymcwd.Location, boltDir, branch string) error {
 			if err != nil {
 				return err
 			}
-			now := time.Now()
-			landing := pushledger.Landing{Run: slug, Tip: tip, RecordsCommit: records, ParentBranch: branch, At: now}
-			return runpusher.RecordLanding(parent, landing, now)
+			landing := pushledger.Landing{Run: slug, Tip: tip, RecordsCommit: records, ParentBranch: branch, At: time.Now()}
+			return runpusher.RecordLanding(parent, landing)
 		},
 	})
 	if err != nil {

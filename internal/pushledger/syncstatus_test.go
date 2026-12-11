@@ -16,19 +16,25 @@ func TestSyncStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	cleared := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	// The status is read 7 minutes past start.
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name    string
 		entries []pushledger.Entry
 		want    string
 	}{
 		{"EmptyLedger", nil, "sync: 0m · 60s"},
-		{"TwoOwedShowTheLongestInterval", []pushledger.Entry{
-			{FirstOwed: cleared, IntervalS: 60},
-			{FirstOwed: cleared, IntervalS: 240},
+		{"TwoOwedShowTheLongestIntervalAndTheOldestWork", []pushledger.Entry{
+			{FirstOwed: start.Add(5 * time.Minute), IntervalS: 60},
+			{FirstOwed: start, IntervalS: 240},
 		}, "sync: 7m · 240s"},
-		// A refused target's entry stands as any owed one does.
-		{"ARefusedTargetsEntryKeepsCounting", []pushledger.Entry{{FirstOwed: cleared, IntervalS: 60}}, "sync: 7m · 60s"},
+		// The hub last had no owed entry before start, but the work still owed dates from 4 minutes past start.
+		{"CountsFromTheOldestOwedWorkNotFromTheLastEmptyLedger", []pushledger.Entry{
+			{FirstOwed: start.Add(4 * time.Minute), IntervalS: 60},
+		}, "sync: 3m · 60s"},
+		{"ALandingCountsFromWhenItLanded", []pushledger.Entry{
+			{FirstOwed: start.Add(6 * time.Minute), Landings: []pushledger.Landing{{Run: "task", Tip: "abc", At: start.Add(2 * time.Minute)}}},
+		}, "sync: 5m · 60s"},
 		{"HeldRecordsOnly", []pushledger.Entry{{HeldRecords: "abc"}}, "sync: 0m · 60s"},
 		{"DroppedOnly", []pushledger.Entry{{Dropped: map[string]string{"run": "abc"}}}, "sync: 0m · 60s"},
 	}
@@ -38,7 +44,7 @@ func TestSyncStatus(t *testing.T) {
 			hub := t.TempDir()
 			for i, entry := range tt.entries {
 				key := pushledger.Key(string(rune('a' + i)))
-				err := pushledger.Update(hub, key, cleared, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+				err := pushledger.Update(hub, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 					return entry, true, nil
 				})
 				if err != nil {
@@ -46,7 +52,7 @@ func TestSyncStatus(t *testing.T) {
 				}
 			}
 
-			got, err := pushledger.SyncStatus(hub, cleared.Add(7*time.Minute), time.Minute)
+			got, err := pushledger.SyncStatus(hub, start.Add(7*time.Minute), time.Minute)
 
 			if err != nil || got != tt.want {
 				t.Errorf("SyncStatus() = %q, %v; want %q, nil", got, err, tt.want)
@@ -65,7 +71,7 @@ func TestSyncStatus(t *testing.T) {
 			t.Fatalf("write the entry: %v", err)
 		}
 
-		if got, err := pushledger.SyncStatus(hub, cleared, time.Minute); err == nil {
+		if got, err := pushledger.SyncStatus(hub, start, time.Minute); err == nil {
 			t.Errorf("SyncStatus() = %q, nil; want an error", got)
 		}
 	})

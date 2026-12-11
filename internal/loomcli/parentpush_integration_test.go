@@ -158,7 +158,7 @@ func (f *parentFixture) land(slug string, target runpusher.Target) (tip, records
 	tip = f.merge(slug, target.Location.WorktreePath())
 	records = gitkit.CommitFile(f.t, f.h.PairRecordsSibling(slug), "finalize.txt", slug+"\n", "finalize records")
 	landing := pushledger.Landing{Run: slug, Tip: tip, RecordsCommit: records, ParentBranch: f.branch, At: time.Now()}
-	if err := runpusher.RecordLanding(target, landing, time.Now()); err != nil {
+	if err := runpusher.RecordLanding(target, landing); err != nil {
 		f.t.Fatalf("RecordLanding(%s): %v", slug, err)
 	}
 	return tip, records
@@ -366,7 +366,7 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 
 		for _, settled := range []pushledger.Landing{{Run: doneRun, Tip: doneTip}, {Run: run, Tip: tip}} {
 			settled.ParentBranch, settled.At = f.branch, time.Now()
-			if err := runpusher.RecordLanding(target, settled, time.Now()); err != nil {
+			if err := runpusher.RecordLanding(target, settled); err != nil {
 				t.Fatalf("RecordLanding(%s): %v", settled.Run, err)
 			}
 			if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 0 {
@@ -448,7 +448,7 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 		tip := gitkit.RevParse(t, prime, "HEAD")
 
 		landing := pushledger.Landing{Run: doneRun, Tip: tip, ParentBranch: f.branch, At: time.Now()}
-		if err := runpusher.RecordLanding(target, landing, time.Now()); err != nil {
+		if err := runpusher.RecordLanding(target, landing); err != nil {
 			t.Fatalf("RecordLanding: %v", err)
 		}
 
@@ -539,7 +539,7 @@ func TestParentPush_DroppedAndUnrecordedLandingsOnThePrime(t *testing.T) {
 
 		f.pass(target)
 		f.requireRefusal(tip, "lym loom resume")
-		if err := runpusher.RecordLanding(target, pushledger.Landing{Run: run, Tip: tip, ParentBranch: f.branch, At: time.Now()}, time.Now()); err != nil {
+		if err := runpusher.RecordLanding(target, pushledger.Landing{Run: run, Tip: tip, ParentBranch: f.branch, At: time.Now()}); err != nil {
 			t.Fatalf("RecordLanding: %v", err)
 		}
 		f.settleRefused(target)

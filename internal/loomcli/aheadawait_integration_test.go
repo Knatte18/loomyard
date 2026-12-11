@@ -374,7 +374,7 @@ func TestAwait_AheadAwaitParksMergesAndSettlesOverARealHub(t *testing.T) {
 				tip := a.forkFromUnpushedParentCommit()
 				now := time.Now()
 				landing := pushledger.Landing{Run: "landed-run", Tip: tip, ParentBranch: a.parentBranch, At: now}
-				if err := runpusher.RecordLanding(runpusher.LandingTarget(a.h.Location), landing, now); err != nil {
+				if err := runpusher.RecordLanding(runpusher.LandingTarget(a.h.Location), landing); err != nil {
 					a.t.Fatalf("record the owed landing: %v", err)
 				}
 				failure := fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: a.h.PrimeWorktree(), Branch: a.parentBranch, Prime: true, Class: fabriclayout.PushFailureTransport}

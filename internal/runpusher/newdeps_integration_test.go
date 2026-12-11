@@ -18,7 +18,7 @@ func TestNewDeps_WaitWakesOnAPushNowMarkOrAMilestone(t *testing.T) {
 
 	write := func(t *testing.T, deps Deps, entry pushledger.Entry) {
 		t.Helper()
-		err := pushledger.Update(deps.HubPath, deps.Key, time.Now(), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+		err := pushledger.Update(deps.HubPath, deps.Key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 			return entry, true, nil
 		})
 		if err != nil {

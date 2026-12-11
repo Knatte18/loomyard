@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -110,7 +109,7 @@ func (t *Teardown) dropPairLedgerEntry(slug string) {
 		if _, found := entries[key]; !found {
 			return
 		}
-		err = pushledger.Update(t.prime.HubPath, key, time.Now(), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+		err = pushledger.Update(t.prime.HubPath, key, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 			return entry, len(entry.Landings) > 0, nil
 		})
 	}

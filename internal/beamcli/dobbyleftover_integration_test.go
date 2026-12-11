@@ -108,7 +108,7 @@ func TestTearDownLeftovers_RemovesALandedAndACancelledPairAndTheirWorkspaceFolde
 	tip := gitkit.CommitFile(t, h.PairCodeWorktree(landed), "ahead.txt", "ahead\n", "test: a tip origin lacks")
 	setLanding := func(landings []pushledger.Landing) {
 		t.Helper()
-		err := pushledger.Update(h.Path, pushledger.LandingKey, time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+		err := pushledger.Update(h.Path, pushledger.LandingKey, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 			return pushledger.Entry{Landings: landings}, len(landings) > 0, nil
 		})
 		if err != nil {

@@ -55,7 +55,7 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 			if tt.landed {
 				gitkit.Git(t, prime, "push")
 			} else {
-				err := pushledger.Update(h.Location.HubPath, pushledger.LandingKey, time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+				err := pushledger.Update(h.Location.HubPath, pushledger.LandingKey, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 					return pushledger.Entry{Landings: []pushledger.Landing{{Run: "a-run", Tip: tip, ParentBranch: "main", At: time.Unix(1, 0)}}}, true, nil
 				})
 				if err != nil {

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -144,7 +143,7 @@ func boardRefused(hubPath string) (bool, error) {
 // An entry holding landings is kept, since its pending writes wait for the push.
 // The board and landing entries name no worktree of their own and are kept.
 // A failed worktree read keeps its entry and is returned with every other failure.
-func PruneLedger(hubPath string, now time.Time) error {
+func PruneLedger(hubPath string) error {
 	entries, err := pushledger.List(hubPath)
 	if err != nil {
 		return err
@@ -159,7 +158,7 @@ func PruneLedger(hubPath string, now time.Time) error {
 		case err != nil:
 			failures = append(failures, err)
 		case gone:
-			failures = append(failures, pushledger.Update(hubPath, key, now, func(current pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
+			failures = append(failures, pushledger.Update(hubPath, key, func(current pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
 				return current, found && len(current.Landings) > 0, nil
 			}))
 		}

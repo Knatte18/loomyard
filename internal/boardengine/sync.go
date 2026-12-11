@@ -70,7 +70,7 @@ func settleOwedPush(boardPath string) error {
 	if err != nil || unpushed {
 		return err
 	}
-	return pushledger.Update(hubPath, pushledger.BoardKey, time.Now(), func(cur pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
+	return pushledger.Update(hubPath, pushledger.BoardKey, func(cur pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
 		if found && (!cur.FirstOwed.Equal(owed.FirstOwed) || !cur.LastAttempt.Equal(owed.LastAttempt)) {
 			return cur, true, nil
 		}

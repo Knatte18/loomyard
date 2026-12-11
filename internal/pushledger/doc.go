@@ -10,9 +10,10 @@
 // A landing stands until the push of its parent branch settles or drops it.
 // The standing entry is therefore the pending record of that landing.
 //
-// Beside the entries the ledger keeps the time the hub last had no owed target,
-// so an owed period counts from its first owed entry.
-// It also keeps the hub's last milestone.
+// An owed entry dates its oldest unpushed work by its first-owed time and its landings,
+// and a landed push that leaves work behind moves the first-owed time up to that attempt.
+// The hub's sync field counts from the oldest such date across the entries.
+// Beside the entries the ledger keeps the hub's last milestone.
 // A milestone is a point other machines need the hub's work at, such as a row's end, a stop, a landing or a board change.
 // Every target owed at a milestone pushes then.
 // A missing ledger directory reads as an empty ledger.

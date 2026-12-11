@@ -61,7 +61,7 @@ func newSummaryHarness(t *testing.T) *summaryHarness {
 // write replaces the ledger entry of key; keep false removes it.
 func (h *summaryHarness) write(key pushledger.Key, entry pushledger.Entry, keep bool) {
 	h.t.Helper()
-	err := pushledger.Update(h.hub, key, h.start, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+	err := pushledger.Update(h.hub, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 		return entry, keep, nil
 	})
 	if err != nil {

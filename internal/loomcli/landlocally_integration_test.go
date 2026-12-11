@@ -426,8 +426,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		deps.PullRequest.API = func(string) (pullrequest.API, error) {
 			gitkit.CommitFile(t, f.h.PrimeWorktree(), "stray.txt", "stray\n", "an unrecorded commit")
 			owed := gitkit.CommitFile(t, f.h.PrimeWorktree(), "owed.txt", "owed\n", "a commit whose landing is owed")
-			now := time.Now()
-			if err := runpusher.RecordLanding(target, pushledger.Landing{Run: "phantom", Tip: owed, ParentBranch: f.branch, At: now}, now); err != nil {
+			if err := runpusher.RecordLanding(target, pushledger.Landing{Run: "phantom", Tip: owed, ParentBranch: f.branch, At: time.Now()}); err != nil {
 				t.Fatalf("RecordLanding: %v", err)
 			}
 			return api, nil

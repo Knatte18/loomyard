@@ -284,7 +284,7 @@ func TestCancelIntegration_KeptPairJudgeOnly(t *testing.T) {
 	// With the run's landing standing, the cancel is refused before its intent is committed.
 	setLanding := func(landings []pushledger.Landing) {
 		t.Helper()
-		err := pushledger.Update(h.Path, pushledger.LandingKey, time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+		err := pushledger.Update(h.Path, pushledger.LandingKey, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 			return pushledger.Entry{Landings: landings}, len(landings) > 0, nil
 		})
 		if err != nil {

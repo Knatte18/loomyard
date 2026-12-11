@@ -292,7 +292,7 @@ func parentSeams(t Target) ParentDeps {
 				}
 			}
 			pairKey := pushledger.RecordsKey(fabricengine.RecordsWorktree(pair))
-			return pushledger.Update(hubPath, pairKey, time.Now(), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+			return pushledger.Update(hubPath, pairKey, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 				entry.Worktree, entry.Slug = pair.WorktreePath(), run
 				if records != "" {
 					entry.HeldRecords = records
@@ -307,7 +307,7 @@ func parentSeams(t Target) ParentDeps {
 				return err
 			}
 			target := Target{Location: pair, Slug: run, Pair: true}
-			err = pushledger.Update(hubPath, ledgerKey(target), time.Now(), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+			err = pushledger.Update(hubPath, ledgerKey(target), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 				entry.Worktree, entry.Slug, entry.PushNow = pair.WorktreePath(), run, true
 				return entry, true, nil
 			})

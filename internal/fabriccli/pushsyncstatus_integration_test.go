@@ -67,7 +67,7 @@ func TestCommand_PushStatusAndSyncStatusFlow(t *testing.T) {
 
 		requireLine("sync: 0m · 42s")
 
-		err := pushledger.Update(h.Path, pushledger.LandingKey, time.Now(), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+		err := pushledger.Update(h.Path, pushledger.LandingKey, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 			return pushledger.Entry{FirstOwed: time.Now(), IntervalS: 120}, true, nil
 		})
 		if err != nil {

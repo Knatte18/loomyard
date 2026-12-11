@@ -92,7 +92,7 @@ func StartIfAhead(t Target) (bool, error) {
 // every records target of the hub owed by then pushes with t, the pushes of one repository in one round.
 func MarkMilestone(t Target, now time.Time) error {
 	key := ledgerKey(t)
-	err := pushledger.Update(t.Location.HubPath, key, now, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+	err := pushledger.Update(t.Location.HubPath, key, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 		nameTarget(&entry, t, key)
 		entry.PushNow = true
 		return entry, true, nil
@@ -250,7 +250,7 @@ func (s starter) pairHeld(t Target, ledger Deps) (string, error) {
 
 // declineStart writes reason into the target's owed entry as why no pusher pushes it, and logs it when it changes.
 func declineStart(ledger Deps, reason string) error {
-	changed, err := recordDeclined(ledger.HubPath, ledger.Key, ledger.Now(), decline{reason: reason})
+	changed, err := recordDeclined(ledger.HubPath, ledger.Key, decline{reason: reason})
 	if changed {
 		logger.Info("runpusher: no pusher starts for an owed push", "target", ledger.Key, "reason", reason)
 	}

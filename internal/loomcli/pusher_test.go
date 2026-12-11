@@ -98,7 +98,7 @@ func TestPusherDeps(t *testing.T) {
 		if ahead, err := deps.Ahead(); ahead || err != nil {
 			t.Errorf("Ahead() with no landing = %v, %v; want false, nil", ahead, err)
 		}
-		err := pushledger.Update(landingHub, pushledger.LandingKey, time.Unix(1, 0), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+		err := pushledger.Update(landingHub, pushledger.LandingKey, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 			entry.Landings = []pushledger.Landing{{Run: "task"}}
 			return entry, true, nil
 		})

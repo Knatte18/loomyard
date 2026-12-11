@@ -158,7 +158,7 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 			return fab.HeadOnOrigin(parent)
 		},
 		PushLanded: func() error {
-			err := pushledger.Update(location.HubPath, pushledger.LandingKey, time.Now(), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+			err := pushledger.Update(location.HubPath, pushledger.LandingKey, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 				entry.PushNow = true
 				return entry, true, nil
 			})

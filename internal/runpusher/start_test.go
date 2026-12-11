@@ -309,7 +309,7 @@ func TestStartMilestone(t *testing.T) {
 // seedEntry writes entry as the ledger's entry of key.
 func seedEntry(t *testing.T, hub string, key pushledger.Key, entry pushledger.Entry) {
 	t.Helper()
-	err := pushledger.Update(hub, key, time.Unix(2, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+	err := pushledger.Update(hub, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 		return entry, true, nil
 	})
 	if err != nil {
@@ -351,7 +351,7 @@ func TestPruneLedger(t *testing.T) {
 		seedEntry(t, hub, key, entry)
 	}
 
-	if err := PruneLedger(hub, time.Unix(3, 0)); err == nil || !strings.Contains(err.Error(), unreadable) {
+	if err := PruneLedger(hub); err == nil || !strings.Contains(err.Error(), unreadable) {
 		t.Fatalf("PruneLedger() = %v; want the failed read of %s", err, unreadable)
 	}
 

@@ -97,7 +97,7 @@ const HandOverDirName = "hand-over"
 const PusherDirName = "pusher"
 
 // PushLedgerDirName is the directory under the hub's board-level `.lym` that holds the ledger of owed pushes.
-// It holds one entry per push target, the ledger lock and the time the hub last had nothing owed.
+// It holds one entry per push target, the ledger lock and the hub's last milestone.
 const PushLedgerDirName = "push-ledger"
 
 // IgnoreCheckDirName is the directory under the hub's board-level `.lym` that holds scratch repositories.

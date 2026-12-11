@@ -1733,7 +1733,7 @@ func teardownPushSeams(location *lymcwd.Location, slug string, locateTask func()
 			return err
 		}
 		key := pushledger.RecordsKey(fabricengine.RecordsWorktree(taskLocation))
-		err = pushledger.Update(taskLocation.HubPath, key, time.Now(), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+		err = pushledger.Update(taskLocation.HubPath, key, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 			entry.Worktree, entry.Slug, entry.PushNow = taskLocation.WorktreePath(), slug, true
 			return entry, true, nil
 		})

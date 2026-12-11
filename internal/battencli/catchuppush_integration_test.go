@@ -154,7 +154,7 @@ func TestPushOwedForCatchUp(t *testing.T) {
 		sibling := f.h.PairRecordsSibling("alpha")
 		below := gitkit.CommitFile(t, sibling, "below.txt", "below\n", "records below the hold")
 		held := gitkit.CommitFile(t, sibling, "held.txt", "held\n", "held records")
-		err := pushledger.Update(f.h.Location.HubPath, pushledger.LandingKey, time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+		err := pushledger.Update(f.h.Location.HubPath, pushledger.LandingKey, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 			landing := pushledger.Landing{Run: "alpha", Tip: held, RecordsCommit: held, ParentBranch: "main", At: time.Unix(1, 0)}
 			return pushledger.Entry{Landings: []pushledger.Landing{landing}}, true, nil
 		})

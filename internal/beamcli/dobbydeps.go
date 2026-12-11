@@ -401,7 +401,7 @@ func restartHubPushers(prime *lymcwd.Location, start func(runpusher.Target) (boo
 			runpusher.RestartPusher(func() (bool, error) { return start(target) }, runpusher.LockPath(target))
 		}
 	}
-	if err := runpusher.PruneLedger(prime.HubPath, time.Now()); err != nil {
+	if err := runpusher.PruneLedger(prime.HubPath); err != nil {
 		pruneEpisodes.Fail(prime.HubPath, "beamcli: the push ledger was not pruned", "hub", prime.HubPath, "error", err)
 		return
 	}

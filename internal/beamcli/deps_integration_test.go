@@ -50,7 +50,7 @@ func TestHubLandDeps_PushBeamRefusesWhileTheBeamHoldsLandings(t *testing.T) {
 	setEntry := func(keep bool) {
 		t.Helper()
 		entry := pushledger.Entry{Landings: []pushledger.Landing{{Run: "member", Tip: tip, ParentBranch: added.Branch, At: time.Unix(1, 0)}}}
-		err := pushledger.Update(h.Path, key, time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+		err := pushledger.Update(h.Path, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 			return entry, keep, nil
 		})
 		if err != nil {

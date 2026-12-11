@@ -155,7 +155,7 @@ func rescueRunTips(location *lymcwd.Location, clock func() time.Time) func(repos
 			pushed = append(pushed, rescued{Rescue: rescue, opened: opened})
 		}
 		if len(pushed) > 0 {
-			err := pushledger.Update(location.HubPath, key, now, func(current pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
+			err := pushledger.Update(location.HubPath, key, func(current pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
 				if !found {
 					current.Worktree = location.WorktreePath()
 					current.Slug = slug

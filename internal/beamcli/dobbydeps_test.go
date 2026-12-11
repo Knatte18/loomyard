@@ -155,7 +155,7 @@ func TestRestartHubPushers(t *testing.T) {
 			if err := os.Mkdir(entry.Worktree, 0o755); err != nil {
 				t.Fatalf("Mkdir() = %v; want nil", err)
 			}
-			err := pushledger.Update(prime.HubPath, pushledger.Key("beam-records"), time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+			err := pushledger.Update(prime.HubPath, pushledger.Key("beam-records"), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 				return entry, true, nil
 			})
 			if err != nil {

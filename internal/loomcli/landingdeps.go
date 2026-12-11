@@ -1190,8 +1190,7 @@ func recordHeldLanding(l *lymcwd.Location, slug string, parent runpusher.Target,
 // A standing landing of the run is replaced.
 // Every value is an argument, so a caller may record a run other than its own.
 func writeLedgerLanding(parent runpusher.Target, branch, slug, tip, records string) error {
-	now := time.Now()
-	return runpusher.RecordLanding(parent, pushledger.Landing{Run: slug, Tip: tip, RecordsCommit: records, ParentBranch: branch, At: now}, now)
+	return runpusher.RecordLanding(parent, pushledger.Landing{Run: slug, Tip: tip, RecordsCommit: records, ParentBranch: branch, At: time.Now()})
 }
 
 // oldestHeldRecords returns the records commit a new landing of the run slug on parent must hold.

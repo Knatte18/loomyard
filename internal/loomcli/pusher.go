@@ -6,7 +6,6 @@ package loomcli
 import (
 	"fmt"
 	"path/filepath"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -179,7 +178,7 @@ func primeOfHubHolding(worktree string) (*lymcwd.Location, error) {
 
 // markPushNow asks the pusher of t to push without waiting out its interval.
 func markPushNow(deps runpusher.Deps, t runpusher.Target) error {
-	return pushledger.Update(deps.HubPath, deps.Key, time.Now(), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+	return pushledger.Update(deps.HubPath, deps.Key, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 		entry.PushNow = true
 		if t.Kind == runpusher.KindRecords {
 			entry.Worktree = t.Location.WorktreePath()

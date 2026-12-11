@@ -321,7 +321,7 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 // writeLedgerEntry replaces the entry of key in the ledger of the hub at hubPath, removing it when entry is nil.
 func writeLedgerEntry(t *testing.T, hubPath string, key pushledger.Key, entry *pushledger.Entry) {
 	t.Helper()
-	err := pushledger.Update(hubPath, key, time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+	err := pushledger.Update(hubPath, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 		if entry == nil {
 			return pushledger.Entry{}, false, nil
 		}

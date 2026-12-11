@@ -20,7 +20,7 @@ import (
 const syncStatusUnread = "sync: ?"
 
 // SyncStatusLine returns the sync field of the hub at hubPath, `sync: <minutes>m · <seconds>s`.
-// The minutes are those since the hub last had nothing owed to origin.
+// The minutes are those the oldest work still owed to origin has waited.
 // The seconds are the push interval the prime's configuration sets.
 // It returns the empty string for a directory with no Bolt checkout.
 // It returns `sync: ?` when the configuration or the ledger does not read, and logs that failure at Debug.

@@ -169,7 +169,7 @@ func stepSyncSkipPushCommitsLocallyButDoesNotPush(t *testing.T, f *syncFixture) 
 func stepSyncDirtyBoardCommitsAndPushes(t *testing.T, f *syncFixture) {
 	hubPath := filepath.Dir(f.boardPath)
 	owedSince := time.Date(2026, 12, 9, 9, 13, 0, 0, time.UTC)
-	err := pushledger.Update(hubPath, pushledger.BoardKey, owedSince, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+	err := pushledger.Update(hubPath, pushledger.BoardKey, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 		return pushledger.Entry{FirstOwed: owedSince, IntervalS: 60}, true, nil
 	})
 	if err != nil {

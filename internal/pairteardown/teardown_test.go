@@ -417,7 +417,7 @@ func useLedger(t *testing.T, td *Teardown, name string, entry pushledger.Entry) 
 	if name != "" {
 		key = pushledger.RecordsKey(fabricengine.RecordsWorktreePath(td.prime, name))
 	}
-	err := pushledger.Update(hub, key, time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+	err := pushledger.Update(hub, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 		return entry, true, nil
 	})
 	if err != nil {

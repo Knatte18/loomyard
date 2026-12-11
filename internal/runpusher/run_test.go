@@ -98,7 +98,7 @@ func pop(queue *[]bool, fallback bool) bool {
 func (f *runFake) seed(t *testing.T, entry pushledger.Entry) {
 	t.Helper()
 
-	err := pushledger.Update(f.hub, f.targetKey(), f.now, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+	err := pushledger.Update(f.hub, f.targetKey(), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 		return entry, true, nil
 	})
 	if err != nil {
@@ -237,6 +237,25 @@ func TestRun(t *testing.T) {
 		{
 			name: "ATipMovedDuringThePushWaitsForTheNextMilestoneOrTheMaxAge", wantPushes: 2, wantLocks: 1, wantWaits: seconds(600),
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.ahead = aheadTimes(2) },
+		},
+		{
+			// The board gains commits faster than it pushes, so it stays ahead after every push;
+			// the work still owed dates from the landed attempt, not from when the target first fell behind.
+			name: "ALandedPushThatLeavesWorkOwedMovesTheFirstOwedTimeToTheAttempt", wantPushes: 1, wantErr: context.Canceled, wantLocks: 1,
+			wantWaits: seconds(55),
+			setup: func(t *testing.T, f *runFake, cancel context.CancelFunc) {
+				f.key = pushledger.BoardKey
+				f.ahead = aheadTimes(2)
+				f.pushTakes = 5 * time.Second
+				f.seed(t, pushledger.Entry{FirstOwed: f.now.Add(-20 * time.Hour), LastAttempt: f.now.Add(-2 * time.Minute), IntervalS: 60})
+				f.onWait = cancel
+			},
+			check: func(t *testing.T, f *runFake) {
+				entry, found, err := pushledger.Read(f.hub, pushledger.BoardKey)
+				if err != nil || !found || !entry.FirstOwed.Equal(fakeStart) || !entry.LastAttempt.Equal(fakeStart) {
+					t.Errorf("ledger entry = %+v, %v, %v; want first owed and last attempt at the attempt, %v", entry, found, err, fakeStart)
+				}
+			},
 		},
 		{
 			name: "AMilestoneMarkedForAnotherTargetEndsTheWait", wantPushes: 1, wantLocks: 1, wantWaits: seconds(600),

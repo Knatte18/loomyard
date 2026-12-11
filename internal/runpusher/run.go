@@ -326,10 +326,10 @@ func noteDeclined(ctx context.Context, deps Deps, why decline, err error) {
 	switch {
 	case why.reason != "":
 		logger.Info("runpusher: the pusher leaves an owed push unpushed", "target", deps.Key, "reason", why.reason)
-		_, writeErr = recordDeclined(deps.HubPath, deps.Key, deps.Now(), why)
+		_, writeErr = recordDeclined(deps.HubPath, deps.Key, why)
 	case err != nil && ctx.Err() == nil:
 		logger.Info("runpusher: the pusher stopped on a failure", "target", deps.Key, "error", err)
-		writeErr = recordFailure(deps.HubPath, deps.Key, deps.Now(), err)
+		writeErr = recordFailure(deps.HubPath, deps.Key, err)
 	}
 	if writeErr != nil {
 		logger.Warn("runpusher: why the pusher stopped is not written to the push ledger", "target", deps.Key, "error", writeErr)
@@ -339,12 +339,12 @@ func noteDeclined(ctx context.Context, deps Deps, why decline, err error) {
 // recordFailure writes failure as the last failure of the target's entry.
 // It drops an older reason the entry records, bar a stop of the pre-push check, since the failure is what holds now.
 // It writes nothing to an entry that is absent or owes no push.
-func recordFailure(hubPath string, key pushledger.Key, now time.Time, failure error) error {
+func recordFailure(hubPath string, key pushledger.Key, failure error) error {
 	entry, found, err := pushledger.Read(hubPath, key)
 	if err != nil || !found || !entry.Owed() {
 		return err
 	}
-	return pushledger.Update(hubPath, key, now, func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
+	return pushledger.Update(hubPath, key, func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
 		if found && entry.Owed() {
 			entry.LastFailure = failure.Error()
 			if !entry.CheckStop {
@@ -358,7 +358,7 @@ func recordFailure(hubPath string, key pushledger.Key, now time.Time, failure er
 // recordDeclined writes why into the target's entry as why no pusher pushes it, and reports whether it changed the entry.
 // It writes nothing to an entry that is absent or owes no push.
 // A stop of the pre-push check the entry records is kept over a reason that is none.
-func recordDeclined(hubPath string, key pushledger.Key, now time.Time, why decline) (changed bool, err error) {
+func recordDeclined(hubPath string, key pushledger.Key, why decline) (changed bool, err error) {
 	writes := func(entry pushledger.Entry, found bool) bool {
 		return found && entry.Owed() && (why.checkStop || !entry.CheckStop) &&
 			(entry.Declined != why.reason || entry.CheckStop != why.checkStop)
@@ -368,7 +368,7 @@ func recordDeclined(hubPath string, key pushledger.Key, now time.Time, why decli
 	if err != nil || !writes(entry, found) {
 		return false, err
 	}
-	err = pushledger.Update(hubPath, key, now, func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
+	err = pushledger.Update(hubPath, key, func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
 		if !writes(entry, found) {
 			return entry, found, nil
 		}
@@ -607,6 +607,8 @@ func later(a, b time.Time) time.Time {
 // The attempt's time is when it fell due, so the interval counts from then and not from the push's end.
 // A landed push returns the interval to the base, clears the failure and forgets the rescue branches,
 // so a later divergence opens new ones.
+// It also moves the first-owed time up to the attempt's time:
+// the push carried every commit made before then, so work still owed after it can be no older.
 // A network failure keeps the base interval, since the machine's wait on the host paces the retry.
 // Any other owed failure doubles the interval up to the ceiling.
 func recordAttempt(t Target, deps Deps, pushErr error, attemptedAt time.Time) error {
@@ -615,6 +617,7 @@ func recordAttempt(t Target, deps Deps, pushErr error, attemptedAt time.Time) er
 		entry.LastFailure = ""
 		switch {
 		case pushErr == nil:
+			entry.FirstOwed = attemptedAt
 			entry.IntervalS = int(baseInterval(deps) / time.Second)
 			entry.Rescues = nil
 		case isOwed(deps, pushErr) && deps.NetworkFailure != nil && deps.NetworkFailure(pushErr):
@@ -639,7 +642,7 @@ func settleLevelEntry(t Target, deps Deps) error {
 	if err != nil || !found {
 		return err
 	}
-	return pushledger.Update(deps.HubPath, deps.Key, deps.Now(), func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
+	return pushledger.Update(deps.HubPath, deps.Key, func(entry pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
 		switch {
 		case !found:
 			return entry, false, nil
@@ -662,7 +665,7 @@ func settleLevelEntry(t Target, deps Deps) error {
 
 // updateEntry writes the target's entry as mutate changes it, creating it when absent.
 func updateEntry(t Target, deps Deps, mutate func(*pushledger.Entry)) error {
-	return pushledger.Update(deps.HubPath, deps.Key, deps.Now(), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+	return pushledger.Update(deps.HubPath, deps.Key, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 		nameTarget(&entry, t, deps.Key)
 		mutate(&entry)
 		return entry, true, nil

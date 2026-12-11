@@ -46,7 +46,7 @@ func addLandedPair(t *testing.T, h *hubforge.Hub, slug string) landedPair {
 
 func writeRemoveLedger(t *testing.T, h *hubforge.Hub, key pushledger.Key, entry pushledger.Entry) {
 	t.Helper()
-	err := pushledger.Update(h.Path, key, time.Unix(1, 0), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+	err := pushledger.Update(h.Path, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
 		return entry, true, nil
 	})
 	if err != nil {

@@ -85,7 +85,7 @@ func (d *daemon) summarisePushes(ctx context.Context, now time.Time) error {
 		entry := entries[key]
 		switch {
 		case entry.Owed():
-			first := owedSince(entry)
+			first := entry.OwedSince()
 			earliest(first)
 			line, retried, err := d.owedLine(key, entry, first, now)
 			if err != nil {
@@ -221,14 +221,6 @@ func (d *daemon) owedLine(key pushledger.Key, entry pushledger.Entry, first, now
 	default:
 		return line, true, nil
 	}
-}
-
-// owedSince returns when the entry's push became owed, from its oldest landing when it records no first-owed time.
-func owedSince(entry pushledger.Entry) time.Time {
-	if !entry.FirstOwed.IsZero() || len(entry.Landings) == 0 {
-		return entry.FirstOwed
-	}
-	return entry.Landings[0].At
 }
 
 // targetName names the branches of one push target as the summary shows them.

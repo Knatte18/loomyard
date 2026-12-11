@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -211,7 +210,7 @@ func prepareParent(t Target, deps Deps) error {
 			return err
 		}
 		landing := pushledger.Landing{Run: run, Tip: commits[run], RecordsCommit: records, ParentBranch: branch, At: deps.Now()}
-		if err := RecordLanding(t, landing, deps.Now()); err != nil {
+		if err := RecordLanding(t, landing); err != nil {
 			return err
 		}
 	}
@@ -801,7 +800,7 @@ func clearRecordedGap(deps Deps) error {
 // That applies only to a run whose board entry is done or gone.
 // A failed read of that is logged and the landing recorded.
 // A pusher that does not start is logged, since the next tick starts it.
-func RecordLanding(parent Target, landing pushledger.Landing, now time.Time) error {
+func RecordLanding(parent Target, landing pushledger.Landing) error {
 	settled, err := landingSettled(parent, landing.Run, landing.Tip)
 	if err != nil {
 		logger.Warn("runpusher: could not tell whether the landing is settled already, so it is recorded",
@@ -811,7 +810,7 @@ func RecordLanding(parent Target, landing pushledger.Landing, now time.Time) err
 		logger.Info("runpusher: the landing is settled already, so it is not recorded", "run", landing.Run, "tip", landing.Tip)
 		return nil
 	}
-	err = pushledger.Update(parent.Location.HubPath, ledgerKey(parent), now, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+	err = pushledger.Update(parent.Location.HubPath, ledgerKey(parent), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 		entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == landing.Run })
 		entry.Landings = append(entry.Landings, landing)
 		delete(entry.Dropped, landing.Run)
