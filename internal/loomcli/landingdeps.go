@@ -544,7 +544,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 	return landingshed.PullRequestDeps{
 		RecordPath:     shedrun.PullRequestRecord(l, shedrun.SelfRunID),
 		RecordLockPath: shedrun.PullRequestRecordLock(l, shedrun.SelfRunID),
-		CommitRecord:   pullRequestRecordCommitter(check, l),
+		CommitRecord:   pullRequestRecordCommitter(check, l, tenting.Inside),
 		Mode:           pullRequestModeSeam(l),
 		Sessions:       runner,
 		MailAgent: func(strandName, line string) error {
@@ -623,7 +623,8 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 // A push that is owed is logged and leaves the commit for the pair's next push; any other failed push is returned.
 // It commits nothing while neither the file nor a tracked copy of it exists.
 // A commit or push the pre-push check stops leaves the records local and returns nil.
-func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location) func() error {
+// While tented reports true it commits and pushes nothing, leaving the commit for the pair's next push, and returns nil.
+func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location, tented func() bool) func() error {
 	rel := shedrun.PullRequestRecordRel(l, shedrun.SelfRunID)
 	slug := seedSlug(l.WorktreeName)
 	commit := check.guardedCommit(func(msg string) (bool, error) {
@@ -658,6 +659,11 @@ func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location) func() e
 		if !committed {
 			return nil
 		}
+		// A tent refuses every push, and that refusal is not one a caller retries.
+		if tented() {
+			logger.Info("loomcli: no push inside a tent; the pull request record's commit stays local")
+			return nil
+		}
 		err = push()
 		switch {
 		case errors.Is(err, errPushStopped):
@@ -669,35 +675,6 @@ func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location) func() e
 		}
 		return err
 	}
-}
-
-// landingPushRetryPauses are the growing pauses between the attempts of a landing push whose push lock stays held.
-// Another session's push holds the lock only while git runs,
-// so the attempts ride out such contention for minutes before the row halts.
-var landingPushRetryPauses = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute}
-
-// pushRidingOutBusyLock runs push, and while its error wraps fabricengine.ErrPushLockBusy, retries it.
-// Each retry logs the error and sleeps the next of pauses first.
-// It returns nil once a push lands, the first error that is no busy lock, and the last busy error once pauses run out.
-// From the first busy lock until the retry ends, a wait record at waitPath names the wait.
-// The record dates the wait from the start of the first push.
-func pushRidingOutBusyLock(push func() error, pauses []time.Duration, sleep func(time.Duration), waitPath string, now func() time.Time) error {
-	started := now()
-	err := push()
-	if !errors.Is(err, fabricengine.ErrPushLockBusy) {
-		return err
-	}
-	writePushLockWait(waitPath, started)
-	defer removePushLockWait(waitPath)
-	for _, pause := range pauses {
-		logger.Info("loomcli: the task branch push found the push lock held; retrying after a pause", "pause", pause, "cause", err)
-		sleep(pause)
-		err = push()
-		if !errors.Is(err, fabricengine.ErrPushLockBusy) {
-			return err
-		}
-	}
-	return err
 }
 
 // watchFileChanges returns a channel that delivers a value whenever the file at path is created, written, renamed or removed, with the function that ends the watch.

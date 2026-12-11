@@ -70,6 +70,7 @@ import (
 // MergedLacks lists the beam commits past mergedHead that a landing of the merged pull request would lack.
 // Each is a short object name and subject; the parent merges and records-only commits are left out.
 // Only the pull request verbs and `ready` call them, and `merge-parent` calls ParentConflicts as well.
+// Tented reports whether this process runs inside a tent, and nil reads as outside one.
 type landDeps struct {
 	Machine        func() (string, error)
 	Identity       func() (machinename.Identity, error)
@@ -106,6 +107,8 @@ type landDeps struct {
 	ParentConflicts     func(slug string) (bool, error)
 	DescriptionFindings func(slug string) ([]string, error)
 	MergedLacks         func(slug, mergedHead string) ([]string, error)
+
+	Tented func() bool
 }
 
 // land asks the pawl run of the beam slug to land the beam.
@@ -267,6 +270,7 @@ func judgeReadyLanding(ctx context.Context, deps landDeps, slug string) error {
 // That pushes the head and gives the pull request the description's text.
 // One GitHub reports closed or merged is left as it is, for the landing's own refusal.
 // A refusal of either step names the verb to run again.
+// Inside a tent the verb refuses before either step, naming itself run from a host shell.
 func openForReview(ctx context.Context, deps landDeps, verb, slug string, record pawlengine.LandingRecord) (pawlengine.LandingRecord, error) {
 	if record.PullRequest != nil {
 		head, err := deps.BeamHead(slug)
@@ -283,6 +287,9 @@ func openForReview(ctx context.Context, deps landDeps, verb, slug string, record
 		if !updatable {
 			return record, nil
 		}
+		if deps.tented() {
+			return record, tentedRefusal(verb, slug)
+		}
 		if _, err := prUpdate(ctx, deps, slug); err != nil {
 			return record, fmt.Errorf("%s: update the beam's pull request for the operator's review: %w; then run `%s %s` again", verb, err, verb, slug)
 		}
@@ -297,6 +304,9 @@ func openForReview(ctx context.Context, deps landDeps, verb, slug string, record
 		}
 		if !hasCommits || landingshed.OriginMissing(side.Origin) != "" {
 			return record, nil
+		}
+		if deps.tented() {
+			return record, tentedRefusal(verb, slug)
 		}
 		if _, err := prOpen(ctx, deps, slug); err != nil {
 			return record, fmt.Errorf("%s: open the beam's pull request for the operator's review: %w; then run `%s %s` again", verb, err, verb, slug)

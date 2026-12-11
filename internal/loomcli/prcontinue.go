@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -128,7 +129,7 @@ Example:
 			var verbOut bytes.Buffer
 			code := prContinueVerb(&verbOut, os.Getenv(agentname.StrandNameEnv), shedrun.PullRequestRecord(c.location, shedrun.SelfRunID), shedrun.PullRequestRecordLock(c.location, shedrun.SelfRunID))
 			if code == 0 {
-				if err := pullRequestRecordCommitter(newPrePushCheck(c.location, shedrun.SelfRunID), c.location)(); err != nil {
+				if err := pullRequestRecordCommitter(newPrePushCheck(c.location, shedrun.SelfRunID), c.location, tenting.Inside)(); err != nil {
 					code = output.Err(cmd.OutOrStdout(), "loom: pr-continue: commit the pull request record: "+err.Error()+prContinueWayForward)
 					clihelp.SetExit(cmd.Context(), code)
 					return nil

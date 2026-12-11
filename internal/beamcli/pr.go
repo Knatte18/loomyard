@@ -46,8 +46,12 @@ type beamPullRequestSide struct {
 // It creates one with the description's text when there is none, and records the pull request with the pushed head.
 // Before it pushes, or reopens a closed one, it refuses a beam whose pull request GitHub could not merge as it stands.
 // The push refuses while the beam holds landings its parent push has not settled.
+// Inside a tent it refuses before anything else.
 func prOpen(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr open"
+	if deps.tented() {
+		return nil, tentedRefusal(verb, slug)
+	}
 	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
 		return nil, err
 	}
@@ -153,8 +157,12 @@ func openRecorded(ctx context.Context, deps landDeps, side beamPullRequestSide, 
 // prUpdate pushes the beam branch and sets the recorded pull request's title and body from the change description.
 // It marks a draft ready for review and records the pushed head.
 // The push refuses while the beam holds landings its parent push has not settled.
+// Inside a tent it refuses before anything else.
 func prUpdate(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr update"
+	if deps.tented() {
+		return nil, tentedRefusal(verb, slug)
+	}
 	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
 		return nil, err
 	}
@@ -258,6 +266,18 @@ func markReadyForReview(ctx context.Context, side beamPullRequestSide, number in
 // The message names the step and its cause, then the way forward: fix the cause and run the same verb for slug again.
 func rerunRefusal(verb, slug, step string, err error) error {
 	return fmt.Errorf("%s: %s: %w; way forward: fix the cause it names, then run `%s %s` again", verb, step, err, verb, slug)
+}
+
+// tented reports whether this process runs inside a tent.
+func (deps landDeps) tented() bool {
+	return deps.Tented != nil && deps.Tented()
+}
+
+// tentedRefusal words the refusal of verb for the beam slug inside a tent.
+// No process there may push the beam branch or write its pull request on GitHub.
+// Its way forward is the same verb, which the operator runs from a host shell.
+func tentedRefusal(verb, slug string) error {
+	return fmt.Errorf("%s: this pushes the beam branch or writes its pull request on GitHub, which no process inside a tent may do; way forward: the operator runs `%s %s` from a host shell", verb, verb, slug)
 }
 
 // errBeamHoldsLandings is wrapped by the refusal of a beam push while the beam carries an unsettled landing.
@@ -364,8 +384,12 @@ func prStatus(ctx context.Context, deps landDeps, slug string) (map[string]any, 
 // otherwise it is the close-only comment.
 // A failed read of beam.pull_request or of the beam's commits still closes and drops, with the close-only comment.
 // The read's error is named in the way forward.
+// Inside a tent it refuses before anything else.
 func prClose(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr close"
+	if deps.tented() {
+		return nil, tentedRefusal(verb, slug)
+	}
 	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
 		return nil, err
 	}

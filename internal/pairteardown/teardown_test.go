@@ -1613,8 +1613,10 @@ func TestCloseOpenPullRequest(t *testing.T) {
 	statusOf := func(state pullrequest.State) pullrequest.Status { return pullrequest.Status{State: state} }
 
 	tests := []struct {
-		name      string
-		gone      bool
+		name string
+		gone bool
+		// tented runs the close inside a tent.
+		tented    bool
 		record    *pullrequest.Record
 		status    pullrequest.Status
 		statusErr error
@@ -1657,6 +1659,10 @@ func TestCloseOpenPullRequest(t *testing.T) {
 			name: "AnOriginURLTheClientCannotUseWarnsNamingTheURL", record: record, apiErr: errors.New("not a github.com origin"),
 			wantOpened: true, wantWarn: []string{prURL, "not a github.com origin"},
 		},
+		{
+			name: "ATentedCloseLeavesAnOpenPullRequestAndWarnsNamingTheHostShellClose", tented: true, record: record, status: statusOf(pullrequest.StateOpen),
+			wantCalls: []string{"Status 7"}, wantOpened: true, wantWarn: []string{prURL, "inside a tent", "host shell", "gh pr close"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1672,7 +1678,7 @@ func TestCloseOpenPullRequest(t *testing.T) {
 				rec = *tt.record
 			}
 
-			closeOpenPullRequest(context.Background(), "slug", "task/slug", tt.gone, rec, tt.record != nil, open, originURL)
+			closeOpenPullRequest(context.Background(), "slug", "task/slug", tt.gone, rec, tt.record != nil, tt.tented, open, originURL)
 
 			if !slices.Equal(api.calls, tt.wantCalls) {
 				t.Errorf("GitHub calls = %q, want %q", api.calls, tt.wantCalls)

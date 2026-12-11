@@ -170,16 +170,22 @@ func readsLandingSeamsStep(t *testing.T, h *hubforge.Hub) {
 
 	// A record written through the deps' paths is committed, and so is its removal; a clean call commits nothing.
 	// Each commit is pushed synchronously, so origin's records branch holds it once the committer returns.
+	// Inside a tent the commit stays local, and the next push outside it carries it.
 	t.Run("CommitRecordCommitsTheRunsRecordAndPushesEachCommit", func(t *testing.T) {
 		recordsBranch := gitkit.Git(t, taskRecords, "rev-parse", "--abbrev-ref", "HEAD")
+		originTip := func() string {
+			t.Helper()
+			return gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+recordsBranch)
+		}
 		requireOriginAtHead := func(when string) {
 			t.Helper()
-			origin, head := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+recordsBranch), gitkit.RevParse(t, taskRecords, "HEAD")
+			origin, head := originTip(), gitkit.RevParse(t, taskRecords, "HEAD")
 			if origin != head {
 				t.Errorf("origin's records branch %s = %s; want the committed head %s", when, origin, head)
 			}
 		}
-		prDeps := pullRequestDepsGuardedBy(prePushCheck{slug: slug, skip: func() (bool, error) { return true, nil }}, taskLocation, "main", true, &shuttleengine.Runner{})
+		check := prePushCheck{slug: slug, skip: func() (bool, error) { return true, nil }}
+		prDeps := pullRequestDepsGuardedBy(check, taskLocation, "main", true, &shuttleengine.Runner{})
 		rel := filepath.ToSlash(shedrun.PullRequestRecordRel(taskLocation, shedrun.SelfRunID))
 		headFiles := func() string {
 			t.Helper()
@@ -210,6 +216,27 @@ func readsLandingSeamsStep(t *testing.T, h *hubforge.Hub) {
 			t.Errorf("records HEAD after a removal = %q; want the record deleted", got)
 		}
 		requireOriginAtHead("after a removal")
+
+		originBefore := originTip()
+		if err := pullrequest.WriteRecord(prDeps.RecordPath, prDeps.RecordLockPath, pullrequest.Record{Number: 8, URL: "https://example.test/pull/8"}); err != nil {
+			t.Fatalf("WriteRecord() error = %v; want nil", err)
+		}
+		if err := pullRequestRecordCommitter(check, taskLocation, func() bool { return true })(); err != nil {
+			t.Fatalf("CommitRecord() inside a tent error = %v; want nil", err)
+		}
+		if got := headFiles(); got != "A\t"+rel {
+			t.Errorf("records HEAD inside a tent = %q; want the record added", got)
+		}
+		if got := originTip(); got != originBefore {
+			t.Errorf("origin's records branch inside a tent = %s; want it left at %s", got, originBefore)
+		}
+		if err := pullrequest.RemoveRecord(prDeps.RecordPath, prDeps.RecordLockPath); err != nil {
+			t.Fatalf("RemoveRecord() error = %v; want nil", err)
+		}
+		if err := prDeps.CommitRecord(); err != nil {
+			t.Fatalf("CommitRecord() outside the tent again error = %v; want nil", err)
+		}
+		requireOriginAtHead("once outside the tent again")
 
 		headBefore := gitkit.RevParse(t, taskRecords, "HEAD")
 		if err := prDeps.CommitRecord(); err != nil {

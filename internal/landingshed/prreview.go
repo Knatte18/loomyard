@@ -54,6 +54,7 @@ const (
 // It halts on a pull request closed without a merge and a commit pushed to the branch on GitHub by hand.
 // A session that ends while the review is open halts the row, and the resume resumes the session.
 // It takes no parent lock.
+// Inside a tent it halts before it pushes the task branch or writes on GitHub.
 type PRReview struct {
 	name string
 	deps Deps
@@ -156,6 +157,7 @@ func (p *PRReview) checkWiring() error {
 // closeRecordedPullRequest ends the run's pull request when the landing does not go through one.
 // It logs reason and closes a recorded pull request GitHub reports open.
 // It then stops the recorded session, drops the record, and returns Done.
+// Inside a tent it halts only before closing an open pull request, closing nothing and keeping the record.
 func (p *PRReview) closeRecordedPullRequest(ctx context.Context, origin Origin, reason string) *ending {
 	logger.Info("landingshed: no pull request for this landing", "row", p.name, "reason", reason)
 	pr := p.deps.PullRequest
@@ -168,8 +170,17 @@ func (p *PRReview) closeRecordedPullRequest(ctx context.Context, origin Origin, 
 		return done()
 	}
 
-	if action, err := closeIfOpen(ctx, pr, origin.URL, rec.Number, reason); err != nil {
+	api, status, action, err := pullRequestStatus(ctx, pr, origin.URL, rec.Number)
+	if err != nil {
 		return p.githubFailure(ctx, action, err)
+	}
+	if status.State == pullrequest.StateOpen {
+		if end := tentedHalt(ctx, p.deps, p.name, ""); end != nil {
+			return end
+		}
+		if err := api.Close(ctx, rec.Number, "lym closed this pull request: "+reason); err != nil {
+			return p.githubFailure(ctx, "close the pull request", err)
+		}
 	}
 	// The session is found through the record, so it is stopped before the record goes,
 	// and a failed stop keeps the record for the re-step to retry.
@@ -193,7 +204,11 @@ func (p *PRReview) closeRecordedPullRequest(ctx context.Context, origin Origin, 
 // A recorded pull request GitHub reports closed gets a session only under a continue flag, whose agent cleans the tree.
 // A merged pull request, and a review already ended, get none.
 // A pause that covers the run holds the call before the push.
+// Inside a tent it halts first, since the push and the wait's pushes and edits are GitHub writes.
 func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
+	if end := tentedHalt(ctx, p.deps, p.name, ""); end != nil {
+		return end
+	}
 	pr := p.deps.PullRequest
 	if err := p.holdWhileCovered(ctx); err != nil {
 		return &ending{err: err}

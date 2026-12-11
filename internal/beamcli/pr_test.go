@@ -272,6 +272,12 @@ func TestPROpen(t *testing.T) {
 			wantErr: []string{"lym beam pr open:", "Finalize", "lym batten status b"},
 		},
 		{
+			name:          "InsideATentRefusedNamingTheVerbFromAHostShell",
+			setup:         func(w *landWorld) { w.tented = true },
+			wantErr:       []string{"lym beam pr open:", "inside a tent", "`lym beam pr open b` from a host shell"},
+			wantUntouched: true,
+		},
+		{
 			name: "BeamOwnedByAnotherMachineRefusedNamingTheVerbAndAdopt",
 			setup: func(w *landWorld) {
 				w.owners.Entries["b"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: there}
@@ -375,6 +381,14 @@ func TestPRUpdate(t *testing.T) {
 				w.ready["b"] = true
 			},
 			wantErr: []string{"lym beam pr update:", "final"},
+		},
+		{
+			name: "InsideATentRefusedNamingTheVerbFromAHostShell",
+			setup: func(w *landWorld) {
+				recorded(w)
+				w.tented = true
+			},
+			wantErr: []string{"lym beam pr update:", "inside a tent", "`lym beam pr update b` from a host shell"},
 		},
 	}
 	for _, tt := range tests {
@@ -639,6 +653,15 @@ func TestPRClose(t *testing.T) {
 				w.ready["b"] = true
 			},
 			wantErr: []string{"lym beam pr close:", "final", "lym batten status b"},
+		},
+		{
+			name: "InsideATentRefusedNamingTheVerbFromAHostShell",
+			setup: func(w *landWorld) {
+				recordPullRequest(w)
+				w.tented = true
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: openPullRequestAtBeamHead})
+			},
+			wantErr: []string{"lym beam pr close:", "inside a tent", "`lym beam pr close b` from a host shell"},
 		},
 	}
 	for _, tt := range tests {

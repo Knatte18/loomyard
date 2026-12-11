@@ -98,6 +98,8 @@ type landWorld struct {
 	// title and body are the change description Description reads.
 	title string
 	body  string
+	// tented is what Tented answers.
+	tented bool
 }
 
 // newLandWorld returns a hub owned by here, with a beam "b" forked from main.
@@ -233,6 +235,7 @@ func (w *landWorld) deps() landDeps {
 			return nil
 		},
 		Description: func(string) (string, string, error) { return w.title, w.body, nil },
+		Tented:      func() bool { return w.tented },
 	}
 }
 
@@ -791,6 +794,30 @@ func TestMarkReady(t *testing.T) {
 			name:          "UnusableTokenWithNoneRecordedWritesTheRecord",
 			slug:          "b",
 			setup:         unflagged(func(w *landWorld) { w.apiErr = githubclient.ErrTokenUnresolvable }),
+			wantMarkCalls: 1,
+		},
+		{
+			name: "ReviewInsideATentRefusedBeforeOpeningNamingReadyFromAHostShell",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				w.tented = true
+			}),
+			wantErr:       []string{"lym beam ready:", "inside a tent", "`lym beam ready b` from a host shell"},
+			wantUntouched: true,
+		},
+		{
+			name: "ReviewInsideATentWithThePullRequestAtTheBeamsHeadWritesTheRecord",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				w.tented = true
+				recordPullRequest(w)
+				w.landing["b"].PullRequest.PushedHead = "head1"
+				blocked := openPullRequestAtBeamHead
+				blocked.MergeableState = "blocked"
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: blocked})
+			}),
 			wantMarkCalls: 1,
 		},
 		{

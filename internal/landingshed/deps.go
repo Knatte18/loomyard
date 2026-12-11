@@ -96,7 +96,7 @@ type Deps struct {
 	// PushSkipped is the told decision to push nothing, so a landing records no pending push.
 	PushSkipped bool
 	// Tented reports whether this process runs inside a tent.
-	// Finalize then halts before it pushes the task branch or writes a pull request on GitHub.
+	// PR-Review and Finalize then halt before they push the task branch or write a pull request on GitHub.
 	//
 	// Nil reads as outside a tent.
 	Tented func() bool

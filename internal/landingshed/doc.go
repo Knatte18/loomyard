@@ -201,7 +201,7 @@
 // so a driver sorts a landing halt by that kind, never by its reason.
 // TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:
 // budget-only failures, a memory pressure stop and a lost prebuilt binary.
-// A landing inside a tent halts with HaltTented before it pushes the task branch or writes a pull request.
+// Inside a tent, PR-Review and Finalize halt with HaltTented before they push the task branch or write a pull request.
 // Its way forward is the operator's `lym loom step --until-stop` from a host shell.
 //
 // Landing config is hub-wide.

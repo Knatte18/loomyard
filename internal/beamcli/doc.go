@@ -95,6 +95,7 @@
 // A beam with no commits beyond its parent gets none, as a task does.
 // So does a beam whose origin lacks a fact a pull request needs.
 // A recorded pull request GitHub reports blocked then passes, since the approval it owes is what the landing waits for.
+// Inside a tent the verb refuses before it opens or updates the pull request, naming itself run from a host shell.
 // The beam's dobby holds the landing while its recorded pull request is neither merged nor approved at the beam's head.
 // It posts one notice naming the pull request and `lym beam land <slug>`, which ends the wait on the operator's word.
 // Under `trail` and `off` the dobby asks for the landing as soon as nothing works under the beam.
@@ -147,6 +148,8 @@
 // `update` refuses a beam with no pull request recorded.
 // Otherwise it pushes the branch and sets the title and body from the description.
 // `open` and `update` refuse while the beam carries a landing commit its parent push has not settled.
+// Inside a tent `open`, `update` and `close` refuse before any push or GitHub call.
+// Each names the same verb, run from a host shell.
 //
 // `status <slug>` is read-only and answers at any row up to Beam-Down.
 //

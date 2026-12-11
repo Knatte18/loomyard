@@ -170,15 +170,16 @@ func githubFailure(ctx context.Context, producer string, kind HaltKind, haltPref
 	return landingHalt(ctx, producer, kind, haltPrefix+githubHaltReason(action, err))
 }
 
-// tentedHalt halts Finalize inside a tent, before a push of the task branch or a pull-request write on GitHub.
+// tentedHalt halts producer's call inside a tent, before a push of the task branch or a pull-request write on GitHub.
+// haltPrefix opens the halt's reason.
 // It returns nil outside a tent.
-// Its kind is no transient one, so no driver re-runs the landing in its tent;
-// the way forward is the operator's step from a host shell, which runs Finalize again outside every tent.
-func (fz *Finalize) tentedHalt(ctx context.Context) *ending {
-	if fz.deps.Tented == nil || !fz.deps.Tented() {
+// Its kind is no transient one, so no driver re-runs the row in its tent;
+// the way forward is the operator's step from a host shell, which runs the row again outside every tent.
+func tentedHalt(ctx context.Context, deps Deps, producer, haltPrefix string) *ending {
+	if deps.Tented == nil || !deps.Tented() {
 		return nil
 	}
-	return landingHalt(ctx, finalizeName, HaltTented, LandingStopPrefix+fmt.Sprintf("this landing pushes the task branch or writes its pull request on GitHub, which no process inside a tent may do; way forward: the operator runs lym loom step --until-stop from a host shell in the task worktree %s", fz.deps.WorktreeRoot))
+	return landingHalt(ctx, producer, HaltTented, haltPrefix+fmt.Sprintf("this landing pushes the task branch or writes its pull request on GitHub, which no process inside a tent may do; way forward: the operator runs lym loom step --until-stop from a host shell in the task worktree %s", deps.WorktreeRoot))
 }
 
 // parentPushBlocks ends a landing that merges on GitHub while the parent branch's push is not done.
@@ -454,7 +455,7 @@ func (fz *Finalize) landingForDecision(ctx context.Context, decision PullRequest
 		if decision.MergeAtOnce {
 			return prLanding{merge: true, atOnce: true, reopen: true, api: api, record: rec}, nil
 		}
-		if end := fz.tentedHalt(ctx); end != nil {
+		if end := tentedHalt(ctx, fz.deps, finalizeName, LandingStopPrefix); end != nil {
 			return prLanding{}, end
 		}
 		if err := api.Reopen(ctx, rec.Number); err != nil {
@@ -530,7 +531,7 @@ func (fz *Finalize) dropBeamRecord() {
 // then it removes the record, and lands locally.
 // Inside a tent it halts first, closing nothing and keeping the record.
 func (fz *Finalize) dropRecordedPullRequest(ctx context.Context, origin Origin, rec pullrequest.Record, reason string) *ending {
-	if end := fz.tentedHalt(ctx); end != nil {
+	if end := tentedHalt(ctx, fz.deps, finalizeName, LandingStopPrefix); end != nil {
 		return end
 	}
 	if action, err := closeIfOpen(ctx, fz.deps.PullRequest, origin.URL, rec.Number, reason); err != nil {

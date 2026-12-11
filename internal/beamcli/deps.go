@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // hubCreateDeps fills createDeps over the hub the prime belongs to.
@@ -227,6 +228,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 	return landDeps{
 		Machine:  machinename.Name,
 		Identity: machinename.ReadIdentity,
+		Tented:   tenting.Inside,
 		ReadOwners: func() (boardengine.Owners, error) {
 			return boardengine.ReadOwners(fabriclayout.BoardDir(prime.HubPath))
 		},

@@ -193,10 +193,14 @@ func TestPRReview_Call(t *testing.T) {
 		taskErr error
 		// verdict is what Deps.DriftVerdict answers; empty leaves the seam nil.
 		verdict string
+		// tented runs the row inside a tent.
+		tented bool
 
 		wantOutcome shedengine.Outcome
 		wantHalt    bool
-		wantReason  []string
+		// wantHaltKind is the halt kind the row must record; empty leaves it unchecked.
+		wantHaltKind HaltKind
+		wantReason   []string
 		// wantNotInReason are substrings the reason must not hold.
 		wantNotInReason []string
 		wantErr         bool
@@ -438,6 +442,32 @@ func TestPRReview_Call(t *testing.T) {
 			wantErr:   true, wantErrText: "commit the pull request record", wantCommits: 1,
 			wantCalls: []string{"Status 7", "Close 7 lym closed this pull request: " + localNoReason},
 		},
+		{
+			name: "ATentedYesHaltsBeforeThePushAndEveryGitHubCall", mode: "review", origin: githubOrigin, tented: true,
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantHaltKind: HaltTented,
+			wantReason:   []string{"inside a tent", "lym loom step --until-stop", "host shell", "/wt/task"},
+			wantNoRecord: true,
+		},
+		{
+			name: "ATentedNoHaltsBeforeClosingTheRecordedPullRequestAndKeepsTheRecord", mode: "review", origin: localOrigin, tented: true,
+			record:      &pullrequest.Record{Number: 7},
+			scripts:     map[string][]scriptedCall{"Status": {open}},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantHaltKind: HaltTented,
+			wantReason: []string{"lym loom step --until-stop"},
+			wantCalls:  []string{"Status 7"},
+			wantRecord: &pullrequest.Record{Number: 7},
+		},
+		{
+			name: "ATentedNoWithAMergedPullRequestRemovesTheRecordWithNoHalt", mode: "review", origin: localOrigin, tented: true, wantCommits: 1,
+			record:      &pullrequest.Record{Number: 7},
+			scripts:     map[string][]scriptedCall{"Status": {{status: pullrequest.Status{State: pullrequest.StateMerged}}}},
+			wantOutcome: shedengine.Done, wantNoRecord: true,
+			wantCalls: []string{"Status 7"},
+		},
+		{
+			name: "ATentedMergeModeLeavesThePullRequestToFinalizeWithNoHalt", mode: "trail", origin: githubOrigin, tented: true,
+			wantOutcome: shedengine.Done, wantNoRecord: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -449,6 +479,7 @@ func TestPRReview_Call(t *testing.T) {
 			if tt.verdict != "" {
 				fx.deps.DriftVerdict = func() (string, error) { return tt.verdict, nil }
 			}
+			fx.deps.Tented = func() bool { return tt.tented }
 
 			outcome, pointer, err := NewPRReview("PR-Review", fx.deps).Call(context.Background())
 
@@ -461,6 +492,9 @@ func TestPRReview_Call(t *testing.T) {
 			if err == nil {
 				if outcome != tt.wantOutcome || pointer.Halt != tt.wantHalt {
 					t.Errorf("Call() = %q, halt %v; want %q, halt %v (reason %q)", outcome, pointer.Halt, tt.wantOutcome, tt.wantHalt, pointer.Reason)
+				}
+				if tt.wantHaltKind != "" && pointer.HaltKind != string(tt.wantHaltKind) {
+					t.Errorf("Call() halt kind = %q; want %q", pointer.HaltKind, tt.wantHaltKind)
 				}
 				for _, want := range tt.wantReason {
 					if !strings.Contains(pointer.Reason, want) {

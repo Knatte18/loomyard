@@ -582,7 +582,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	// Inside a tent a landing through GitHub halts here, before the landing gate whose work the host-shell rerun repeats.
 	// A landing another run recorded while this one waited for the lock is seen here.
 	if landing.merge {
-		if end := fz.tentedHalt(ctx); end != nil {
+		if end := tentedHalt(ctx, fz.deps, finalizeName, LandingStopPrefix); end != nil {
 			return end
 		}
 		if end := fz.parentPushBlocks(ctx); end != nil {

@@ -144,12 +144,15 @@ The operator carries these out from a host shell:
 - `lym board intake close` refuses inside a tent.
 - `lym board intake import` writes the board, and leaves the issue's comment and close to a host shell.
   Its error carries the `close` payload.
-- A Finalize landing that would push or write a pull request halts the run `blocked`.
+- A PR-Review or Finalize step that would push the task branch or write a pull request halts the run `blocked`.
   The operator runs `lym loom step --until-stop` from a host shell in the task worktree.
+- `lym beam pr open`, `lym beam pr update` and `lym beam pr close` refuse.
+  `lym beam ready` refuses when it would open or update the beam's pull request,
+  and `lym beam describe` records the description and refuses the pull request update that follows.
+  The operator runs the verb the refusal names from a host shell.
+- Pair teardown leaves an open pull request open and logs a warning.
+  The operator closes it with `gh pr close` from a host shell.
 - `lym selfreport create` refuses, and the report goes as a board note.
 
-Only these four refuse inside a tent.
-PR-Review's task push and pull-request writes, `lym beam pr`, `lym beam ready`, `lym beam pr close`
-and pair teardown's pull-request close are not refused inside a tent:
-the `github` route refuses their push, and their REST calls do not go through the `github-api` route.
 A detached push refuses nothing inside a tent: no pusher starts there, and the push waits for a start outside the tent.
+The commit of a run's pull request record is not pushed inside a tent either, and the pair's next push carries it.
