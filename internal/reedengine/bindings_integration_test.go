@@ -225,9 +225,9 @@ func (f *bindingsFixture) assertTmuxPath(t *testing.T, path string) {
 // Two clicks of a test then never merge into a DoubleClick1Status event the bindings do not take.
 const doubleClickGap = 350 * time.Millisecond
 
-// click presses and releases the left mouse button on the status line row (0, 1 or 2) of the three-line bar.
+// click presses and releases the left mouse button on the status line row of the bar, 0 being its top line.
 // The click lands on the first cell of label in that line's text.
-// The row sits 2 - row lines above the client's last row.
+// The bar's last line is the client's last row, and each line above it one row higher.
 func (f *bindingsFixture) click(t *testing.T, row int, label string) {
 	t.Helper()
 	if wait := doubleClickGap - time.Since(f.lastClick); wait > 0 {
@@ -240,7 +240,7 @@ func (f *bindingsFixture) click(t *testing.T, row int, label string) {
 		t.Fatalf("status line %d reads %q, want it to contain %q", row, text, label)
 	}
 	x := len([]rune(text[:at])) + 2
-	y := bindingsClientRows - 2 + row
+	y := bindingsClientRows - (len(statusFormats) - 1) + row
 	f.send(t, "\x1b[<0;"+strconv.Itoa(x)+";"+strconv.Itoa(y)+"M\x1b[<0;"+strconv.Itoa(x)+";"+strconv.Itoa(y)+"m")
 	f.lastClick = time.Now()
 }
@@ -366,7 +366,7 @@ func TestBindings_KeysAndClicksThroughARealClient(t *testing.T) {
 	beamDir := t.TempDir()
 	f.useButtonRow(t, beamDir)
 	f.removeRecord(t)
-	f.click(t, 2, "HALT")
+	f.click(t, 3, "HALT")
 	pressed := f.awaitRecording(t, "the HALT button")
 	gotDir, _ := filepath.EvalSymlinks(pressed.dir)
 	wantDir, _ := filepath.EvalSymlinks(beamDir)
@@ -390,7 +390,7 @@ func TestBindings_KeysAndClicksThroughARealClient(t *testing.T) {
 	if err := os.Remove(beamDir); err != nil {
 		t.Fatalf("remove the run directory: %v", err)
 	}
-	f.click(t, 2, "HALT")
+	f.click(t, 3, "HALT")
 	f.awaitRecording(t, "the HALT button with its run directory gone")
 	time.Sleep(settleDelay)
 	if got := f.display(t, f.strandWindow, "#{pane_in_mode}"); got != "0" {
@@ -427,13 +427,13 @@ func TestBindings_KeysAndClicksThroughARealClient(t *testing.T) {
 	}
 
 	// A click on the unlit follow button turns follow on and runs the jump line with the told socket, session and tmux path.
-	// The session shows three status lines only because it is given them, since reed pins that on its own session alone.
+	// The session shows the bar's status lines only because it is given them, since reed pins that on its own session alone.
 	const oddSession = "sp ace's #1"
 	if err := f.e.tmux.run("new-session", "-d", "-s", oddSession); err != nil {
 		t.Fatalf("new-session %q: %v", oddSession, err)
 	}
-	if err := f.e.tmux.run("set-option", "-t", "="+oddSession+":", "status", "3"); err != nil {
-		t.Fatalf("status 3 on %q: %v", oddSession, err)
+	if err := f.e.tmux.run("set-option", "-t", "="+oddSession+":", "status", strconv.Itoa(len(statusFormats))); err != nil {
+		t.Fatalf("status on %q: %v", oddSession, err)
 	}
 	if err := f.e.tmux.run("switch-client", "-c", f.client, "-t", "="+oddSession); err != nil {
 		t.Fatalf("switch-client to %q: %v", oddSession, err)

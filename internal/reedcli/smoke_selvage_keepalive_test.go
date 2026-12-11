@@ -71,7 +71,7 @@ func TestSmokeSelvage(t *testing.T) {
 	}
 
 	// StatusLinePinsIdentityAndPosition checks the status-bar pins that pinGeometryOptionsLocked sets after `up`.
-	// `#{status}` reads "3" (the three-line bar) and `#{status-position}` reads "bottom".
+	// `#{status}` reads "4" (one per line of the bar) and `#{status-position}` reads "bottom".
 	// The bar's content is not a pane, so the assertion is a `display-message -p` readback rather than a pane-content poll.
 	//
 	// On Windows the identity values are not asserted directly:
@@ -138,8 +138,8 @@ func TestSmokeSelvage(t *testing.T) {
 			return
 		}
 
-		if got := readOption("status"); got != "3" {
-			t.Errorf("#{status} = %q; want \"3\"", got)
+		if got := readOption("status"); got != "4" {
+			t.Errorf("#{status} = %q; want \"4\"", got)
 		}
 		if got := readOption("status-position"); got != "bottom" {
 			t.Errorf("#{status-position} = %q; want \"bottom\"", got)

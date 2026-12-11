@@ -10,12 +10,13 @@
 // The notice names the strand, the pane and the killed process from the kernel journal.
 // A daemon that starts afresh counts a pane's earlier kills as new and tells them again.
 // The daemon also runs the bar push (barpush.go).
-// It computes the status bar's sync field and each session's Slack and autonomy toggle lines in its own process.
+// It computes the status bar's sync field and each session's Slack and autonomy state lines in its own process.
 // It reads them from the hub's records and sets each in the hub's tmux server.
 // A field is set when it changes, and again when a fresh session may lack it.
 // The bar draws only those options, so a redraw starts no process.
 // The push wakes on its own backed-off cadence and on a session the daemon enters.
-// It also wakes on the bar refresh signal a toggle's click writes and the discover signal a cold session boot writes.
+// It also wakes on the bar refresh signal that a click on a toggle or an autonomy button writes.
+// So does the discover signal a cold session boot writes.
 //
 // In a task pair, `down` first calls `pairteardown.Teardown.EndBeforeSessionDown`, then kills the session.
 // The pre-step reads local state only and never waits at the network gate.

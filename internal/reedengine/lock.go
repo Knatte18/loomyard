@@ -217,8 +217,8 @@ func (e *Engine) ShellPath() string {
 // told tmux identity, then told anchor shape, then told worktree-root shape and liveness, then MkdirAll, then the lock.
 // The worktree-root liveness check runs last, because it is the only validator that touches the filesystem.
 // The two cheap contract refusals therefore fire first on a geometry that is wrong in several ways at once.
-// Under the lock and before fn, it re-pins the server's navigation bindings when an older build pinned them,
-// so a deployed binary reaches a running server at its first op.
+// Under the lock and before fn, it re-pins the status bar and the navigation bindings an older build pinned.
+// A deployed binary thus reaches a running server at its first op.
 func (e *Engine) withOpLock(fn func() error) error {
 	if err := validateToldTmuxIdentity(e.geom); err != nil {
 		return err

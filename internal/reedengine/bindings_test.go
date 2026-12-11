@@ -91,10 +91,14 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 
 		click := clickArgv(t, bindingArgvs(prev, next, true, true, true, true, true))
 		joined := strings.Join(click, " ")
-		for _, rangeType := range []string{"shell", "window", "session", "follow", "rc", "autonomy"} {
+		for _, rangeType := range []string{"shell", "window", "session", "follow", "rc"} {
 			if !strings.Contains(joined, "#{==:#{mouse_status_range},"+rangeType+"}") {
 				t.Errorf("status click binding %q does not dispatch on range %q", joined, rangeType)
 			}
+		}
+		// The autonomy buttons have one range per level, so one prefix match dispatches them.
+		if !strings.Contains(joined, "#{m:autonomy-*,#{mouse_status_range}}") {
+			t.Errorf("status click binding %q does not dispatch on the autonomy ranges", joined)
 		}
 		if strings.Contains(joined, "mouse_status_range},pane}") {
 			t.Errorf("status click binding %q dispatches on the retired pane range", joined)
@@ -112,7 +116,7 @@ func TestBindingArgvs_BindsTheFiveAltKeysAndTheStatusClickInTheRootTableOnly(t *
 		buttonBranch := []string{`\;`, "if-shell", "-F", "#{m:lymbtn*,#{mouse_status_range}}", `run-shell -b "#{E:@lym_button_command}"`}
 		slackBranch := []string{`\;`, "if-shell", "-F", "#{||:#{==:#{mouse_status_range},slack},#{==:#{mouse_status_range},away}}", `run-shell -b "#{E:@lym_slack_toggle_command}"`}
 		rcBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},rc}", `run-shell -b "#{E:@lym_rc_click_command}"`}
-		autonomyBranch := []string{`\;`, "if-shell", "-F", "#{==:#{mouse_status_range},autonomy}", `run-shell -b "#{E:@lym_autonomy_click_command}"`}
+		autonomyBranch := []string{`\;`, "if-shell", "-F", "#{m:autonomy-*,#{mouse_status_range}}", `run-shell -b "#{E:@lym_autonomy_click_command}"`}
 		tests := []struct {
 			name                                            string
 			buttonClick, slackClick, rcClick, autonomyClick bool
@@ -241,7 +245,7 @@ func TestPinGlobalLineLocked(t *testing.T) {
 }
 
 // TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves pins the click options of the three toggles.
-// They are the Slack toggle's, the RC button's and the autonomy toggle's.
+// They are the Slack toggle's, the RC button's and the autonomy buttons'.
 // It also pins the click's toggle branches.
 // A resolved socket, tmux binary and executable pin each toggle's lines and bind its branch.
 // Any one failing to resolve unsets every toggle line and binds no toggle branch.
@@ -337,7 +341,8 @@ func TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves(t *testi
 
 // TestBindingsBuildStamp pins the bindings' build stamp.
 // It covers when a stamp is stale and what the pin writes.
-// It also covers the op lock leaving the bindings alone when the stamp is unreadable.
+// It also covers the op lock leaving the bindings alone when the stamp is unreadable,
+// and its stale re-pin setting the status line count of sessions pinned to another count.
 func TestBindingsBuildStamp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -425,6 +430,38 @@ func TestBindingsBuildStamp(t *testing.T) {
 		}
 	})
 
+	t.Run("StaleRepinSetsTheLineCountOfSessionsPinnedToAnotherCount", func(t *testing.T) {
+		t.Parallel()
+		e := newTestEngine(t)
+		e.build = running
+		fake := installFakeTmux(t, e)
+		fake.answerFormat("#{"+bindingsBuildOption+"}", bindingsBuildStamp(older), nil)
+		fake.answer("list-sessions", "3\tolder build\n4\tcurrent\non\tdefault bar\noff\tno bar\n\tunexpanded status\n", nil)
+
+		if err := e.withOpLock(func() error { return nil }); err != nil {
+			t.Fatalf("withOpLock() = %v; want nil", err)
+		}
+
+		const listFormat = "#{status}\t#{session_name}"
+		wantListing := []string{"list-sessions", "-f", reedSessionFilter, "-F", listFormat}
+		if runtime.GOOS == "windows" {
+			wantListing = []string{"list-sessions", "-F", listFormat}
+		}
+		if got := fake.LastArgv("list-sessions"); !slices.Equal(got, wantListing) {
+			t.Errorf("withOpLock session listing = %q; want %q", got, wantListing)
+		}
+		var got [][]string
+		for _, call := range fake.ArgvFor("set-option") {
+			if slices.Contains(call, "status") {
+				got = append(got, call)
+			}
+		}
+		want := [][]string{{"set-option", "-t", "=older build:", "status", "4"}}
+		if !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+			t.Errorf("withOpLock status line count pins = %q; want %q", got, want)
+		}
+	})
+
 	// This subtest reads the process-global logger output, so it does not run in parallel.
 	t.Run("FailedFormatRepinIsNonFatal", func(t *testing.T) {
 		e := newTestEngine(t)
@@ -446,7 +483,7 @@ func TestBindingsBuildStamp(t *testing.T) {
 		if fake.Count("bind-key") == 0 {
 			t.Error("withOpLock issued no bind-key call after the failed format pins; want the bindings still re-pinned")
 		}
-		if got, want := strings.Count(logs.String(), "failed to re-pin a status bar option"), 3; got != want {
+		if got, want := strings.Count(logs.String(), "failed to re-pin a status bar option"), len(statusFormats); got != want {
 			t.Errorf("log holds %d failed-pin Warns; want %d, one per failed status format", got, want)
 		}
 	})

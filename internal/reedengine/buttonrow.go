@@ -22,10 +22,10 @@ const (
 	// A prime's or a beam's session that draws no button holds its own anchor here, for the toggles' clicks.
 	buttonDirOption = "@lym_button_dir"
 
-	// orchDirOption is the session user option holding the directory the autonomy toggle's click changes into.
+	// orchDirOption is the session user option holding the directory an autonomy button's click changes into.
 	// The directory is one word quoted in reed's shell dialect.
 	// It is the session's own anchor for the prime and a beam.
-	// It holds no directory for a task, whose session draws no autonomy toggle.
+	// It holds no directory for a task, whose session draws no autonomy buttons.
 	// Like the bar's other options it is display only, and no Go decision reads it.
 	orchDirOption = "@lym_orch_dir"
 
@@ -73,7 +73,7 @@ func buttonRangeFormat(index int, label string) string {
 // It also returns the orch directory: the session's own anchor for the prime and a beam, and empty for a task.
 // The plain row is drawn in a window whose active pane is no strand pane; the agent row is drawn in every window.
 // A standalone geometry, a failed button context, an unresolvable shell or a failed beam lookup yields empty rows.
-// In each case the spec is zero, and line 3 shows no action row.
+// In each case the spec is zero, and the action row is empty.
 // The orch directory is returned whenever the button context was read, with or without rows.
 // Reed's entries come before the machine's, each valid entry numbered in that order.
 // An entry using {beam} is left out, with a Warn, when the beam's directory is absent on this machine.

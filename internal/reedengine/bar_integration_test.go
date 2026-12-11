@@ -1,6 +1,6 @@
 //go:build linux
 
-// bar_integration_test.go checks the three-line status bar against a real tmux server and an attached client.
+// bar_integration_test.go checks the status bar against a real tmux server and an attached client.
 // It asserts which button is lit, which windows get a button, the wait mark, the session line and the check mark.
 // The formats are expanded with display-message -c <client>.
 // The client's own session and current window are therefore the context.
@@ -85,7 +85,8 @@ func (f *barFixture) expand(t *testing.T, format string) string {
 	return strings.TrimSpace(mustTmuxOutput(t, f.e, "display-message", "-c", f.client, "-p", format))
 }
 
-// TestBar_ThreeLinesExpandAsAClientRendersThem expands each status line for one attached client, one rig for all steps.
+// TestBar_ThreeLinesExpandAsAClientRendersThem expands the window, session and toggle lines for one attached client.
+// One rig serves all steps.
 // Line 1 lights the shell button or the current window's button, and gives every visible window one button.
 // Own windows take their segment's color, are underscored until first selected, and carry their strands' wait marks.
 // The overview window's button comes first in the plain unlit style.

@@ -1,5 +1,5 @@
 // slacktoggle.go holds the engine-less redraw a toggle's click asks for once it has changed the state the toggle shows.
-// The Slack toggles and the autonomy toggle end their clicks through it.
+// The Slack toggles and the autonomy buttons end their clicks through it.
 
 package reedengine
 

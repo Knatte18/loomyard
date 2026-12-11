@@ -39,12 +39,13 @@ func wantButtonRowArgv(target, plain, agent, specJSON, dirWord, orchDirWord stri
 
 // TestPinGeometryOptionsLocked drives pinGeometryOptionsLocked against the fake tmux.
 // It records every set-option argv issued.
-// It asserts the three-line bar's pins plus the window-size pin are all issued with the expected target and value:
-// all three status formats global, status 3 and status-position on the session, and no pane-border pin.
+// It asserts the bar's pins plus the window-size pin are all issued with the expected target and value.
+// Every status format is global, the status line count, one per format, and status-position are on the session.
+// No pane-border pin is issued.
 // It asserts that no call's failure stops the calls after it,
 // and that no window-resized hook is set or unset, whatever the watchdog value.
 //
-//testtiming:keep pins the set-option calls issued to pin the geometry: the three global status formats, status 3 and the position on the session, the prime mark on the prime's session alone, window-size and no pane-border pin, no failure stopping the calls after it, and no window-resized hook call on every watchdog value; its covering tests run this code without asserting it
+//testtiming:keep pins the set-option calls issued to pin the geometry: the global status formats, the status line count and the position on the session, the prime mark on the prime's session alone, window-size and no pane-border pin, no failure stopping the calls after it, and no window-resized hook call on every watchdog value; its covering tests run this code without asserting it
 func TestPinGeometryOptionsLocked(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("AllOptionsIssued", func(t *testing.T) {
@@ -58,10 +59,11 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 		wantOptions := [][]string{
 			{"set-option", "-g", "status-format[0]", statusFormatButtons},
 			{"set-option", "-g", "status-format[1]", statusFormatSessions},
-			{"set-option", "-g", "status-format[2]", statusFormatActions},
+			{"set-option", "-g", "status-format[2]", statusFormatToggles},
+			{"set-option", "-g", "status-format[3]", statusFormatActions},
 			{"set-option", "-g", "status-style", statusBarStyle},
 			{"set-option", "-g", "status-interval", "5"},
-			{"set-option", "-t", target, "status", "3"},
+			{"set-option", "-t", target, "status", "4"},
 			{"set-option", "-t", target, "status-position", "bottom"},
 			// The fixture's geometry tells no button context, so the row renders empty.
 			wantButtonRowArgv(target, "", "", "", "", ""),
@@ -292,8 +294,8 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 			wantCalls int
 			wantWarn  string
 		}{
-			{"Pair", false, func(call int, _ []string) bool { return call == 1 }, 15, ""},
-			{"PrimeMark", true, func(_ int, args []string) bool { return slices.Contains(args, primeSessionOption) }, 16, primeSessionOption},
+			{"Pair", false, func(call int, _ []string) bool { return call == 1 }, 16, ""},
+			{"PrimeMark", true, func(_ int, args []string) bool { return slices.Contains(args, primeSessionOption) }, 17, primeSessionOption},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -347,8 +349,8 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 
 		e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "")
 
-		if got := fake.Count("set-option"); got != 15 {
-			t.Errorf("set-option calls = %d, want 15 (every pin still attempted)", got)
+		if got := fake.Count("set-option"); got != 16 {
+			t.Errorf("set-option calls = %d, want 16 (every pin still attempted)", got)
 		}
 		if got, want := fake.Count("bind-key"), bindKeyArgvCount(); got != want {
 			t.Errorf("bind-key calls = %d, want all %d still issued", got, want)

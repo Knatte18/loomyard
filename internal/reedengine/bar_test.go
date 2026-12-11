@@ -38,8 +38,9 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 	return -1
 }
 
-// TestStatusFormatActions_TogglesFollowTheFollowButton pins line 3's slack toggle, RC button and away toggle.
-// They come after the follow button and before the action row.
+// TestStatusFormatToggles_TogglesFollowTheFollowButton pins line 3's toggles and autonomy buttons.
+// They are the slack toggle, the RC button, the away toggle and the autonomy buttons.
+// They come after the follow button, and the action row is line 4 alone.
 // Each is a user range with its own label.
 // The slack and away toggles light green only on their own word of the session's pushed Slack state line.
 // The slack toggle is drawn only while the Slack state line holds slack-on or slack-off.
@@ -49,10 +50,10 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 // It also needs the session to carry the button directory.
 // It lights green while the active pane carries the RC pane option.
 // The away toggle is always drawn.
-// The autonomy toggle follows the away toggle and reads its own pushed state line.
-// It is drawn only while that line holds an autonomy word, and it shows the level as its label:
-// lit red at full, green at halts and unlit at off.
-func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
+// The autonomy buttons end the line and read their own pushed state line.
+// They are drawn only while that line holds an autonomy word, after the label auto, one button per level.
+// Only the current level's button is lit: off white, halts green and full red.
+func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -60,19 +61,32 @@ func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 	const autonomyJob = "#{@lym_autonomy_state}"
 	const litStyle = "bg=green fg=black bold,"
 	const rcShownWhen = "#{?#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}},"
-	const autonomyFull = "#{m:*autonomy-full*," + autonomyJob + "}"
+	const autonomyOff = "#{m:*autonomy-off*," + autonomyJob + "}"
 	const autonomyHalts = "#{m:*autonomy-halts*," + autonomyJob + "}"
-	const autonomyShownWhen = "#{?#{||:#{m:*autonomy-off*," + autonomyJob + "},#{||:" + autonomyHalts + "," + autonomyFull + "}},"
-	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", autonomyShownWhen, "#{?#{@strand},"}
+	const autonomyFull = "#{m:*autonomy-full*," + autonomyJob + "}"
+	const autonomyShownWhen = "#{?#{||:" + autonomyOff + ",#{||:" + autonomyHalts + "," + autonomyFull + "}},"
+	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", autonomyShownWhen}
 	at := make([]int, len(markers))
 	for i, marker := range markers {
-		at[i] = strings.Index(statusFormatActions, marker)
+		at[i] = strings.Index(statusFormatToggles, marker)
 		if at[i] < 0 {
-			t.Fatalf("statusFormatActions = %q, want it to hold %q", statusFormatActions, marker)
+			t.Fatalf("statusFormatToggles = %q, want it to hold %q", statusFormatToggles, marker)
 		}
 		if i > 0 && at[i] <= at[i-1] {
-			t.Fatalf("%q at %d, %q at %d, want line 3 in the order follow, slack, RC, away, autonomy, action row", markers[i-1], at[i-1], marker, at[i])
+			t.Fatalf("%q at %d, %q at %d, want line 3 in the order follow, slack, RC, away, autonomy", markers[i-1], at[i-1], marker, at[i])
 		}
+	}
+
+	wantAutonomy := autonomyShownWhen + "auto " +
+		"#[range=user|autonomy-off #{?" + autonomyOff + ",bg=white fg=black bold,bg=colour236 fg=white}] off #[norange list=on default] " +
+		"#[range=user|autonomy-halts #{?" + autonomyHalts + ",bg=green fg=black bold,bg=colour236 fg=white}] halts #[norange list=on default] " +
+		"#[range=user|autonomy-full #{?" + autonomyFull + ",bg=red fg=white bold,bg=colour236 fg=white}] full #[norange list=on default] ,}"
+	if got := statusFormatToggles[at[5]:]; got != wantAutonomy {
+		t.Errorf("autonomy buttons = %q; want %q", got, wantAutonomy)
+	}
+	const wantActions = "#[list=on align=left]#[list=left-marker]<#[list=right-marker]>#[list=on]#{?#{@strand},#{E:@lym_buttons_agent},#{E:@lym_buttons_plain}}"
+	if statusFormatActions != wantActions {
+		t.Errorf("statusFormatActions = %q; want the action row alone, %q", statusFormatActions, wantActions)
 	}
 
 	tests := []struct {
@@ -85,22 +99,16 @@ func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 		tail      string
 	}{
 		{
-			"Slack", statusFormatActions[at[1]:at[2]], "slack", "#{?#{m:*slack-on*," + slackJob + "}," + litStyle, "away-on",
+			"Slack", statusFormatToggles[at[1]:at[2]], "slack", "#{?#{m:*slack-on*," + slackJob + "}," + litStyle, "away-on",
 			"#{?#{||:#{m:*slack-on*," + slackJob + "},#{m:*slack-off*," + slackJob + "}},", ",}",
 		},
-		{"RC", statusFormatActions[at[3]:at[4]], "RC", "#{?#{@lym_rc}," + litStyle, "slack-", rcShownWhen, ",}"},
-		{"Away", statusFormatActions[at[4]:at[5]], "away", "#{?#{m:*away-on*," + slackJob + "}," + litStyle, "slack-on", "", ""},
-		{
-			"Autonomy", statusFormatActions[at[5]+len(autonomyShownWhen) : at[6]],
-			"auto #{?" + autonomyFull + ",full,#{?" + autonomyHalts + ",halts,off}}",
-			"#[range=user|autonomy #{?" + autonomyFull + ",bg=red fg=white bold,#{?" + autonomyHalts + "," + litStyle, "slack-",
-			autonomyShownWhen, ",}",
-		},
+		{"RC", statusFormatToggles[at[3]:at[4]], "RC", "#{?#{@lym_rc}," + litStyle, "slack-", rcShownWhen, ",}"},
+		{"Away", statusFormatToggles[at[4]:at[5]], "away", "#{?#{m:*away-on*," + slackJob + "}," + litStyle, "slack-on", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if !strings.Contains(statusFormatActions, tt.shownWhen+tt.segment) {
+			if !strings.Contains(statusFormatToggles, tt.shownWhen+tt.segment) {
 				t.Errorf("%s toggle = %q, want it directly after the condition %q", tt.name, tt.segment, tt.shownWhen)
 			}
 			if !strings.Contains(tt.segment, tt.lit) {
@@ -137,7 +145,7 @@ func TestStatusFormats_SessionLoopsTakeOneFormat(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	loops := 0
-	for name, format := range map[string]string{"statusFormatButtons": statusFormatButtons, "statusFormatSessions": statusFormatSessions, "statusFormatActions": statusFormatActions} {
+	for name, format := range map[string]string{"statusFormatButtons": statusFormatButtons, "statusFormatSessions": statusFormatSessions, "statusFormatToggles": statusFormatToggles, "statusFormatActions": statusFormatActions} {
 		for from := 0; ; {
 			at := strings.Index(format[from:], "#{S:")
 			if at < 0 {

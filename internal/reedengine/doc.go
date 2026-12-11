@@ -200,7 +200,8 @@
 // The daemon also pushes the status bar's computed fields through PushBarState (barstate.go):
 // the server-global @lym_sync_status and each session's @lym_slack_state and @lym_autonomy_state.
 // The bar only draws those options and runs no `#()` job, so a redraw starts no process.
-// A toggle's click writes the bar signal BarSignalFileName through RequestBarRefresh, and the push wakes on it.
+// A click on a toggle or an autonomy button writes the bar signal BarSignalFileName through RequestBarRefresh,
+// and the push wakes on it.
 // The push also wakes on the discover signal, after which it sets every field again.
 //
 // # Multiplexer contract surface

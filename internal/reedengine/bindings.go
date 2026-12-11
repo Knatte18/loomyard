@@ -3,7 +3,7 @@
 // Alt+Up and Alt+Down step across windows in index order,
 // and a left click on the shell button returns to the strands' window.
 // The click dispatches on the shell, window and session ranges.
-// It also dispatches on the follow button, the Slack toggles, the RC button, the autonomy toggle and the button ranges.
+// It also dispatches on the follow button, the Slack toggles, the RC button, the autonomy buttons and the button ranges.
 // The builder is pure.
 // pinBindingsLocked issues its argvs, each non-fatal.
 // Its caller is the geometry pin path that boot and the attach pre-flight run.
@@ -11,6 +11,7 @@
 // Every op under the blocking op lock re-pins when the stamp is absent or unparseable.
 // It also re-pins when another build's stamp has a commit time not after the running build's,
 // so a deploy reaches a running server at its first reed op.
+// That re-pin also gives every session pinned to another count of status lines this build's count.
 // Alt+Up, Alt+Down and the shell and window clicks write the follow state off.
 // The follow button toggles it.
 // @lym_follow is the one option these bindings write that a Go decision reads.
@@ -20,6 +21,8 @@ package reedengine
 import (
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,9 +65,12 @@ const slackToggleCondition = "#{||:#{==:#{mouse_status_range}," + slackToggleRan
 // The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const remoteControlClickCommandOption = "@lym_rc_click_command"
 
-// autonomyClickCommandOption is the server-global user option holding the shell line a click on the autonomy toggle runs.
+// autonomyClickCommandOption is the server-global user option holding the shell line a click on an autonomy button runs.
 // The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const autonomyClickCommandOption = "@lym_autonomy_click_command"
+
+// autonomyButtonCondition is true for a click on any autonomy button.
+const autonomyButtonCondition = "#{m:" + autonomyButtonPrefix + "*,#{mouse_status_range}}"
 
 // bindingsBuildOption is the server-global user option naming the build whose bindings the server holds.
 // Its value is the build's VCS commit time in RFC 3339 UTC, a space, then its revision label.
@@ -151,7 +157,7 @@ func followClickCommand(followJump bool) string {
 // That branch runs the line pinned in buttonCommandOption, resolved through the session's own options.
 // When slackClick holds, a click on a Slack toggle then runs the line pinned in slackToggleCommandOption the same way.
 // When remoteControlClick holds, a click on the RC button then runs the line pinned in remoteControlClickCommandOption.
-// When autonomyClick holds, a click on the autonomy toggle then runs the line pinned in autonomyClickCommandOption.
+// When autonomyClick holds, a click on an autonomy button then runs the line pinned in autonomyClickCommandOption.
 // Each reports that its line is pinned; when false its branch is not bound.
 func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick, autonomyClick bool) [][]string {
 	argvs := [][]string{
@@ -183,7 +189,7 @@ func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackC
 		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+remoteControlRange+"}", `run-shell -b "#{E:`+remoteControlClickCommandOption+`}"`)
 	}
 	if autonomyClick {
-		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+autonomyToggleRange+"}", `run-shell -b "#{E:`+autonomyClickCommandOption+`}"`)
+		click = append(click, `\;`, "if-shell", "-F", autonomyButtonCondition, `run-shell -b "#{E:`+autonomyClickCommandOption+`}"`)
 	}
 	return append(argvs, click)
 }
@@ -214,7 +220,7 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 // The button click line is set in buttonCommandOption and unset the same way.
 // The Slack toggle click line in slackToggleCommandOption is set and unset the same way.
 // The RC click line in remoteControlClickCommandOption is too, and the RC button is not drawn while it is unset.
-// So is the autonomy toggle's click line in autonomyClickCommandOption.
+// So is the autonomy buttons' click line in autonomyClickCommandOption.
 // This binary's build stamp is then set in bindingsBuildOption, ahead of the bindings themselves.
 // It is unset for a binary with no VCS stamp.
 // Assumes the op lock is already held.
@@ -240,6 +246,8 @@ func (e *Engine) pinBindingsLocked() {
 }
 
 // repinStaleBindingsLocked re-pins the global status formats and the navigation bindings another build pinned.
+// It also re-pins the status line count of every session another build pinned to a different count.
+// The formats are server-wide, but each session draws only as many lines as its own count.
 // It acts only when `bindingsStale` finds the stamp in `bindingsBuildOption` stale against this binary.
 // A binary with no VCS stamp reads nothing.
 // A failed read, for example when no server is up, is logged at Debug and pins nothing.
@@ -262,7 +270,35 @@ func (e *Engine) repinStaleBindingsLocked() {
 			logger.Warn("reed: failed to re-pin a status bar option another build pinned", "socket", e.Socket(), "session", e.SessionName(), "option", argv[2], "err", err)
 		}
 	}
+	e.repinSessionLineCountsLocked()
 	e.pinBindingsLocked()
+}
+
+// repinSessionLineCountsLocked gives one status line per status format to every reed session pinned to another count.
+// A session whose status is not a number, such as `on` or `off`, is left as it is:
+// no build gave it a multi-line bar.
+// Off Windows a session an operator tmux config created is not listed, so its own bar is left alone.
+// A failed listing or pin is logged via logger.Warn and ignored.
+// Assumes the op lock is already held.
+func (e *Engine) repinSessionLineCountsLocked() {
+	lineCount := strconv.Itoa(len(statusFormats))
+	listing, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{status}\t#{session_name}")...)
+	if err != nil {
+		logger.Warn("reed: could not list the sessions to re-pin their status line count", "socket", e.Socket(), "session", e.SessionName(), "err", err)
+		return
+	}
+	for _, line := range strings.Split(strings.TrimRight(listing, "\r\n"), "\n") {
+		status, name, ok := strings.Cut(strings.TrimRight(line, "\r"), "\t")
+		if !ok || status == lineCount {
+			continue
+		}
+		if _, err := strconv.Atoi(status); err != nil {
+			continue
+		}
+		if err := e.tmux.run("set-option", "-t", exactSessionWindowTarget(name), "status", lineCount); err != nil {
+			logger.Warn("reed: failed to re-pin a session's status line count another build pinned", "socket", e.Socket(), "session", e.SessionName(), "target", name, "err", err)
+		}
+	}
 }
 
 // bindingLines holds the shell lines the bindings run; an empty one is not pinned.
@@ -275,7 +311,7 @@ type bindingLines struct {
 	slackToggle string
 	// remoteControlClick is the line of a click on the RC button.
 	remoteControlClick string
-	// autonomyClick is the line of a click on the autonomy toggle.
+	// autonomyClick is the line of a click on an autonomy button.
 	autonomyClick string
 }
 

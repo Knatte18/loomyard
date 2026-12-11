@@ -1,4 +1,4 @@
-// windowsize.go pins the geometry options of a reed session: the three-line status bar, window-size latest,
+// windowsize.go pins the geometry options of a reed session: the status bar's lines, window-size latest,
 // and the session shell options.
 // Every tmux call here is non-fatal.
 // A failure is logged with logger.Warn and answered with a safe fallback, never returned as an error.
@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -90,20 +91,25 @@ func (e *Engine) primeGeometry() bool {
 	return e.geom.DiscoverSignalPath != "" && e.geom.NameSlug == ""
 }
 
+// statusFormats are the status bar's lines from top to bottom, each pinned as the status-format of its index.
+// A session's status option draws exactly these lines.
+var statusFormats = []string{statusFormatButtons, statusFormatSessions, statusFormatToggles, statusFormatActions}
+
 // statusFormatPinArgvs returns the global pins of every status format, the bar style and the redraw interval, in order.
 // The status formats are one tmux array, so each is pinned with -g.
 // A per-session index would drop the global lines for that session.
 func statusFormatPinArgvs() [][]string {
-	return [][]string{
-		{"set-option", "-g", "status-format[0]", statusFormatButtons},
-		{"set-option", "-g", "status-format[1]", statusFormatSessions},
-		{"set-option", "-g", "status-format[2]", statusFormatActions},
-		{"set-option", "-g", "status-style", statusBarStyle},
-		{"set-option", "-g", "status-interval", statusIntervalSeconds},
+	argvs := make([][]string, 0, len(statusFormats)+2)
+	for i, format := range statusFormats {
+		argvs = append(argvs, []string{"set-option", "-g", "status-format[" + strconv.Itoa(i) + "]", format})
 	}
+	return append(argvs,
+		[]string{"set-option", "-g", "status-style", statusBarStyle},
+		[]string{"set-option", "-g", "status-interval", statusIntervalSeconds},
+	)
 }
 
-// pinGeometryOptionsLocked pins the three-line status bar and this session's window to "window-size latest".
+// pinGeometryOptionsLocked pins the status bar's lines and this session's window to "window-size latest".
 // It pins the session shell options when shellPath is non-empty.
 // In a hub that runs in a closed area those options start the shell with no startup file.
 // It also marks a prime session with "@lym_prime_session", which line 2 of the bar lists first.
@@ -130,7 +136,7 @@ func (e *Engine) pinGeometryOptionsLocked(target, shellPath string) {
 		option string
 		argv   []string
 	}{
-		{"status", []string{"set-option", "-t", target, "status", "3"}},
+		{"status", []string{"set-option", "-t", target, "status", strconv.Itoa(len(statusFormats))}},
 		{"status-position", []string{"set-option", "-t", target, "status-position", "bottom"}},
 	}
 	if e.primeGeometry() {

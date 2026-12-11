@@ -1,4 +1,4 @@
-// autonomytoggle_test.go pins the levels the autonomy toggle steps through.
+// autonomytoggle_test.go pins the level a click on each of reed's autonomy buttons sets.
 
 package beamcli
 
@@ -9,24 +9,27 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestAutonomyToggle_StepsOffHaltsFullAndBackToOff(t *testing.T) {
+func TestAutonomyButtonLevels_SetTheClickedButtonsLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		level    dobbyengine.AutonomyLevel
-		wantNext dobbyengine.AutonomyLevel
+		name      string
+		button    string
+		wantLevel dobbyengine.AutonomyLevel
+		wantKnown bool
 	}{
-		{"Off", dobbyengine.AutonomyOff, dobbyengine.AutonomyHalts},
-		{"Halts", dobbyengine.AutonomyHalts, dobbyengine.AutonomyFull},
-		{"Full", dobbyengine.AutonomyFull, dobbyengine.AutonomyOff},
+		{"Off", "autonomy-off", dobbyengine.AutonomyOff, true},
+		{"Halts", "autonomy-halts", dobbyengine.AutonomyHalts, true},
+		{"Full", "autonomy-full", dobbyengine.AutonomyFull, true},
+		{"BareLevelIsNoButton", "halts", "", false},
+		{"RetiredToggleIsNoButton", "autonomy", "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := nextAutonomy(tt.level); got != tt.wantNext {
-				t.Errorf("nextAutonomy(%q) = %q; want %q", tt.level, got, tt.wantNext)
+			if got, known := autonomyButtonLevels[tt.button]; got != tt.wantLevel || known != tt.wantKnown {
+				t.Errorf("autonomyButtonLevels[%q] = %q, %v; want %q, %v", tt.button, got, known, tt.wantLevel, tt.wantKnown)
 			}
 		})
 	}
