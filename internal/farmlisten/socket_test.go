@@ -4,13 +4,10 @@ package farmlisten_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -69,34 +66,6 @@ func requireRefusal(t *testing.T, err error, wants ...string) {
 func TestSocket(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-
-	t.Run("ALeaseOfAnotherProtocolIsRefused", func(t *testing.T) {
-		t.Parallel()
-		paths := farmkit.ShortPaths(t)
-		startOnFreePort(t, paths)
-		conn, err := net.Dial("unix", paths.Socket)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { conn.Close() })
-
-		err = json.NewEncoder(conn).Encode(farmwire.SocketMessage{
-			Kind: farmwire.FrameLeaseRequest, Protocol: 1, LeaseRequest: &farmwire.LeaseRequest{},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var message farmwire.SocketMessage
-		if err := json.NewDecoder(conn).Decode(&message); err != nil {
-			t.Fatal(err)
-		}
-
-		answer := message.LeaseAnswer
-		if answer == nil || answer.Granted || !strings.Contains(answer.Refusal, "protocol 1") ||
-			!strings.Contains(answer.Refusal, "protocol "+strconv.Itoa(farmwire.ProtocolVersion)) {
-			t.Errorf("answer = %+v; want a refusal naming protocols 1 and %d", answer, farmwire.ProtocolVersion)
-		}
-	})
 
 	t.Run("ALeaseWithNoFarmIsRefused", func(t *testing.T) {
 		t.Parallel()

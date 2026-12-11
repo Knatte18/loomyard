@@ -144,6 +144,10 @@
 // Gate calls reach the farm only through the listener's unix socket, in the farm directory.
 // The socket carries farmwire.SocketMessage values as JSON, one lease per connection and its runs one after another.
 // A call whose protocol version differs is refused, as is one with no farm that can take it.
+// A connection whose first message is no lease request is closed with no answer.
+// So is one whose message after its grant is no run request.
+// A tented session reaches the socket like any other process of the user,
+// and the listener neither checks the worktree a lease request names nor renders a run's commands itself.
 // A call that closes its connection cancels its lease or run.
 // A socket path past the system's limit leaves the listener holding its farm with no socket.
 //
