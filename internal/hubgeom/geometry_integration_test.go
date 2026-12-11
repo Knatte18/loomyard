@@ -287,6 +287,31 @@ func TestGeometryOverRealHub(t *testing.T) {
 		if want := map[string]string{"COMMONLIB_REPO": "/home/me/commonlib", "MODE": "ci"}; err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("PaneEnv() = %v, %v; want %v", got, err, want)
 		}
+
+		gateFile := configengine.ConfigFile(h.BoardDir(), "gate")
+		if err := os.WriteFile(gateFile, []byte("scoper: typescript\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(gateFile) })
+		got, err = geom.PaneEnv()
+		home, homeErr := os.UserHomeDir()
+		if homeErr != nil {
+			t.Fatal(homeErr)
+		}
+		want := map[string]string{"COMMONLIB_REPO": "/home/me/commonlib", "MODE": "ci", "npm_config_yes": "false", "npm_config_cache": filepath.Join(home, ".npm", "agent-sessions")}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("PaneEnv() on a typescript hub = %v, %v; want %v, the row's session settings under the env module", got, err, want)
+		}
+
+		machineFile := configengine.MachineFile(h.BoardDir(), "env")
+		if err := os.WriteFile(machineFile, []byte("vars:\n  COMMONLIB_REPO: /home/me/commonlib\n  npm_config_yes: \"true\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err = geom.PaneEnv()
+		want["npm_config_yes"] = "true"
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("PaneEnv() with an env value over the row's setting = %v, %v; want %v", got, err, want)
+		}
 	}) {
 		return
 	}

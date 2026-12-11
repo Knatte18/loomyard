@@ -10,6 +10,7 @@
 //
 // Precedence, most specific first:
 // a gate tier's or build's own `env`, or a Drift step's, then this module, then the environment lym inherits.
+// A strand pane exports this module's variables over the session settings of the hub's language row.
 // The .NET build-server switches lym forces, `proc.BuildServerOffEnv`, stay lym's own in gate runs and strand panes.
 // A module variable of such a name is dropped there.
 //

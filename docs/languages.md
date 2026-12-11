@@ -7,7 +7,7 @@ A hub neither overrides a row nor adds one: only a lym release changes the table
 
 ## What a row holds
 
-A row has a `name`, a `files` group, a `gate` group and an optional `plan` group,
+A row has a `name`, a `files` group, a `gate` group, an optional `plan` group and an optional `session` group,
 and either a `farm` block of its own, a `farm_from` naming the row whose block it uses, or neither.
 `internal/langtable` parses it and refuses an unknown key, so a misspelt fact never reads as its zero value.
 Every extension is a dot followed by lowercase letters and digits.
@@ -70,6 +70,23 @@ The `plan` group, each key absent for a language whose plans have none:
   its checks beside the checks every glyph alphabet shares and the card-target seeds a test scoper starts from.
 - `formatter` is the formatter kind: the code `lym loom fmt` rewrites a source file of the language with.
   `lym loom fmt` picks the row whose source extensions hold a file's extension.
+
+## The session group
+
+`session.settings` are the `NAME=value` environment entries every agent session of a hub of the row exports,
+each name once.
+A value that opens with `~/` is exported as a path under the user's home directory.
+A strand pane exports them ahead of its launch command, under the hub's `env.vars`, so a hub value of the same name wins.
+They reach the commands a session runs, and the children of a gate call that runs unconfined on this machine,
+which start from the session's environment.
+A gate shell run inside tenter gets only the names the gate sets itself,
+and a farm run drops an entry the session holds unchanged.
+
+The `typescript` row sets `npm_config_yes=false` and `npm_config_cache=~/.npm/agent-sessions`.
+A fresh task worktree holds no `node_modules` until the gate's build installs the lock,
+and npx there would otherwise run whatever registry package bears the name.
+With `yes` off npx fetches none unasked, and the sessions' own cache starts with none.
+[typescript-hub.md](typescript-hub.md) states the bounds.
 
 ## The farm group
 

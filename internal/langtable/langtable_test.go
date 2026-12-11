@@ -173,6 +173,32 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 	}
 }
 
+// TestShipped_SessionSettingsOfEachRow pins the variables each shipped row's agent sessions export.
+func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		row  string
+		want map[string]string
+	}{
+		{"go", nil},
+		{"none", nil},
+		{"dotnet", nil},
+		{"python", nil},
+		{"typescript", map[string]string{"npm_config_yes": "false", "npm_config_cache": "~/.npm/agent-sessions"}},
+	}
+	for _, tt := range tests {
+		row, ok := langtable.Shipped().Lookup(tt.row)
+		if !ok {
+			t.Errorf("Shipped().Lookup(%q) found no row; want one", tt.row)
+			continue
+		}
+		if diff := cmp.Diff(tt.want, row.Session.Settings, cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("Shipped().Lookup(%q).Session.Settings mismatch (-want +got):\n%s", tt.row, diff)
+		}
+	}
+}
+
 // TestShipped_FarmBlocksOfEachFarmLanguage pins the farm languages, the farm language each row's runs use,
 // and the kinds and programs of each farm block.
 func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
@@ -317,6 +343,9 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"AProgramPathOutsideTheDistribution", "languages:\n" + strings.Replace(farmRows, "bin/tool", "../tool", 1), `program_path "../tool"`},
 		{"ARunSettingWithNoName", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "=1", 1), `run setting "=1"`},
 		{"AnUnknownPlaceholder", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "FIXED={cache}", 1), "holds the placeholder {cache}"},
+		{"ASessionSettingWithNoName", "languages:\n" + validRow + "    session: {settings: [=false]}\n", `its session setting "=false"; want NAME=value`},
+		{"ASessionSettingWithNoValue", "languages:\n" + validRow + "    session: {settings: [npm_config_yes]}\n", `its session setting "npm_config_yes"`},
+		{"ASessionSettingNamedTwice", "languages:\n" + validRow + "    session: {settings: [A=1, A=2]}\n", "its session settings name A twice"},
 		{"TwoYAMLDocuments", "languages:\n" + validRow + "---\nlanguages:\n" + validRow, "more than one YAML document"},
 		{"AnUndeclaredPlanKind", "languages:\n" + validRow + "    plan: {kind: rust}\n", `its plan kind "rust"`},
 		{"AnUndeclaredFormatterKind", "languages:\n" + validRow + "    plan: {formatter: rustfmt}\n", `its formatter kind "rustfmt"`},

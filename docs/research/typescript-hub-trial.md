@@ -4,9 +4,13 @@
 date: 2026-12-11
 commit: 54b780b015
 by: typescript-hub-trial, darn writer on claude-sonnet-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; the `fresh-hub-reconcile-notice` gap is acted on, since a new hub's clone now marks every config reinterpretation without applying it; the other gaps are open.
+  the `node_modules` finding was acted on: a TypeScript hub's agent sessions export `npm_config_yes=false`
+  and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold
+  nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on,
+  since a new hub's clone now marks every config reinterpretation without applying it;
+  the other findings wait on their own notes.
 ```
 
 One darn task with profile `light` ran on a new hub over a small TypeScript project and landed with no halt.

@@ -201,6 +201,14 @@ languages:
       # A card names a TypeScript file by its path or by a glyph whose unit is that path; the none kind seeds that file.
       kind: none
       formatter: none
+    session:
+      # A fresh worktree holds no node_modules until the gate's build installs the lock,
+      # and `npx tsc` there takes the unrelated registry package of that name.
+      # With yes off npx fetches no package, but it still runs one an earlier npx left under _npx in its cache,
+      # so sessions get a cache of their own.
+      settings:
+        - npm_config_yes=false
+        - npm_config_cache=~/.npm/agent-sessions
     farm:
       toolchain: node-dist
       programs: [node, npm]

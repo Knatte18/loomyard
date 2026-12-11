@@ -3,7 +3,9 @@
 package hubgeom
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -58,8 +61,8 @@ func ReconcileBeforeLoad(l *lymcwd.Location) {
 // ParentName is the orch name of the worktree the pair was created from, as resolved.
 // An unresolvable parent logs a warning and leaves ParentName empty, since the parent is an optional escalation channel.
 // SpawnOrder is told as a lazy closure over l (spawnorder.go), so building the geometry reads and spawns nothing.
-// PaneEnv is likewise a lazy closure:
-// it loads the hub's env config module, with this machine's override, at each strand launch.
+// PaneEnv is likewise a lazy closure that loads the session settings of the hub's language row at each strand launch.
+// It lays the hub's env config module, with this machine's override, over them.
 // BootArea is set when the hub runs in a closed area or this process runs inside that area.
 // It is also set, to a refusal, when the hub's area.enabled is on while it has no area file.
 // It is an error to fail to tell the prime from a task worktree:
@@ -141,23 +144,62 @@ func reedGeometry(l *lymcwd.Location, prime bool) reedengine.Geometry {
 	}
 }
 
-// paneEnv returns a closure that loads the variables of the hub's env config module for a strand pane in l's worktree.
-// The module is loaded with this machine's override on each call.
+// paneEnv returns a closure that loads the variables a strand pane in l's worktree exports, on each call.
 func paneEnv(l *lymcwd.Location) func() (map[string]string, error) {
 	return func() (map[string]string, error) {
-		cfg, err := envconfig.LoadConfig(fabricengine.ConfigDirs(l))
+		cfg, err := sessionEnv(l)
 		return cfg.Vars, err
 	}
 }
 
-// EnvEntries returns a closure that loads the hub's env config variables for l's worktree as NAME=value entries.
+// EnvEntries returns a closure that loads the variables a strand pane in l's worktree exports, as NAME=value entries.
 // It serves a command run outside a strand pane that must see what an agent in one sees.
-// The module is loaded with this machine's override on each call.
+// The variables are loaded on each call.
 func EnvEntries(l *lymcwd.Location) func() ([]string, error) {
 	return func() ([]string, error) {
-		cfg, err := envconfig.LoadConfig(fabricengine.ConfigDirs(l))
+		cfg, err := sessionEnv(l)
 		return cfg.Entries(), err
 	}
+}
+
+// sessionEnv loads the variables an agent session in l's worktree runs with:
+// the session settings of the hub's language row, with the hub's env config module laid over them.
+// The module is loaded with this machine's override, and a value it holds wins over the row's of the same name.
+// A hub whose gate config is not yet written names no row, so it adds no setting.
+// A gate config that fails to load is warned about and adds none either,
+// so the module's variables still reach the caller.
+func sessionEnv(l *lymcwd.Location) (envconfig.Config, error) {
+	dirs := fabricengine.ConfigDirs(l)
+	env, err := envconfig.LoadConfig(dirs)
+	if err != nil {
+		return envconfig.Config{}, err
+	}
+	gate, err := gateslot.LoadConfig(dirs)
+	if errors.Is(err, gateslot.ErrConfigAbsent) {
+		return env, nil
+	}
+	if err != nil {
+		logger.Warn("hubgeom: could not read the hub's language row, leaving its session settings out", "error", err)
+		return env, nil
+	}
+	return envconfig.Config{Vars: envconfig.Config{Vars: expandHome(gate.Language().Session.Settings)}.Beneath(env.Vars)}, nil
+}
+
+// expandHome returns a copy of settings in which a value that opens with ~/ is a path under the user's home directory.
+// An exported value is read as written, so a program would take the ~ for a directory name.
+// An unknown home directory leaves every value as it is.
+func expandHome(settings map[string]string) map[string]string {
+	expanded := maps.Clone(settings)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return expanded
+	}
+	for name, value := range expanded {
+		if below, ok := strings.CutPrefix(value, "~/"); ok {
+			expanded[name] = filepath.Join(home, below)
+		}
+	}
+	return expanded
 }
 
 // BurlerGeometry builds a burlerengine.Geometry for l, passing the resolved Location's paths through untouched.

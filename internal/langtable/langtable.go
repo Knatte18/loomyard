@@ -262,9 +262,21 @@ type Row struct {
 	Gate Gate
 	// Plan are the facts about the language's plans.
 	Plan Plan
+	// Session are the facts about the language's agent sessions.
+	Session Session
 	// Farm is the farm block the language's farm runs use: the row's own, or that of the row it names.
 	// It is nil for a language no farm runs.
 	Farm *Farm
+}
+
+// Session are the facts about the agent sessions of a hub of one language.
+type Session struct {
+	// Settings map the name of each environment variable every agent session of the hub exports to its value.
+	// They guard what a session runs before the gate's build has prepared its worktree.
+	// One such is a package runner that would fetch a package the project does not hold.
+	// A value that opens with ~/ names a path under the home directory of the session's user.
+	// It is nil for a language whose sessions export none.
+	Settings map[string]string
 }
 
 // Farm is a farm language's block: what a farm keeps and sets for the runs of the language.
@@ -584,10 +596,17 @@ type rowFile struct {
 	Gate  gateFile `yaml:"gate"`
 	// Plan is the row's plan group, absent for a language whose plans have no fact of their own.
 	Plan planFile `yaml:"plan"`
+	// Session is the row's session group, absent for a language whose sessions export no setting.
+	Session sessionFile `yaml:"session"`
 	// Farm is the row's own farm block.
 	Farm *farmFile `yaml:"farm"`
 	// FarmFrom names the row whose farm block the row's runs use.
 	FarmFrom string `yaml:"farm_from"`
+}
+
+// sessionFile is a row's session facts as they are spelled, each setting a NAME=value entry.
+type sessionFile struct {
+	Settings []string `yaml:"settings"`
 }
 
 // farmFile is a farm block as it is spelled, its kinds still names.
@@ -635,6 +654,7 @@ var extensionPattern = regexp.MustCompile(`^\.[a-z0-9]+$`)
 // It refuses a row with both a farm block and a farm reference, and a farm reference to a row that owns no block.
 // A block must name a program, a version pattern that compiles and a relative program path.
 // Its run settings must be of the form NAME=value, with no placeholder but {home}, {temp}, {root} and {toolchain}.
+// A row's session settings must be of the form NAME=value too, each name once.
 func Parse(data []byte) (Table, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
@@ -723,6 +743,10 @@ func parseRow(spelled rowFile) (Row, error) {
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
+	session, err := parseSession(spelled.Session)
+	if err != nil {
+		return Row{}, refusal("%w", err)
+	}
 	row := Row{
 		Name:  spelled.Name,
 		Files: spelled.Files,
@@ -731,7 +755,8 @@ func parseRow(spelled rowFile) (Row, error) {
 			RedFirst: redFirst, RedFirstSharedBuild: spelled.Gate.RedFirstSharedBuild, BuildCache: buildCache, Extras: extras,
 			Narrowing: spelled.Gate.Narrowing,
 		},
-		Plan: plan,
+		Plan:    plan,
+		Session: session,
 	}
 	if spelled.Farm == nil {
 		return row, nil
@@ -764,6 +789,26 @@ func parsePlan(spelled planFile) (Plan, error) {
 		return Plan{}, err
 	}
 	return Plan{GlyphAlphabet: spelled.GlyphAlphabet, TestFiles: spelled.TestFiles, Kind: kind, Formatter: formatter}, nil
+}
+
+// parseSession resolves a row's session settings into variable names and values.
+// An entry that is not NAME=value, and a name given twice, are refused.
+func parseSession(spelled sessionFile) (Session, error) {
+	if len(spelled.Settings) == 0 {
+		return Session{}, nil
+	}
+	settings := make(map[string]string, len(spelled.Settings))
+	for _, setting := range spelled.Settings {
+		name, value, ok := strings.Cut(setting, "=")
+		if !ok || name == "" {
+			return Session{}, fmt.Errorf("its session setting %q; want NAME=value", setting)
+		}
+		if _, repeated := settings[name]; repeated {
+			return Session{}, fmt.Errorf("its session settings name %s twice; want each variable once", name)
+		}
+		settings[name] = value
+	}
+	return Session{Settings: settings}, nil
 }
 
 // checkGlyphAlphabets refuses a glyph alphabet name that equals another row's name or that two rows share.

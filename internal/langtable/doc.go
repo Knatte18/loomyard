@@ -1,5 +1,6 @@
 // Package langtable holds lym's language table: one row per language, read from one YAML file embedded in the binary.
-// A row holds a language's files facts, gate facts and plan facts.
+// A row holds a language's files facts, gate facts and plan facts,
+// and the environment settings every agent session of a hub of the language exports.
 // It names one adapter kind per concern for what data cannot say.
 // A plan names a row by the row's name or by its glyph alphabet's name.
 // A row may also own a farm block, or name the row whose block its farm runs use;

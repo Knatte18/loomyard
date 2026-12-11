@@ -69,6 +69,28 @@ fails `npm ci` on this machine as it does on the farm.
 The type check sits in the build because vitest strips types, so a type error fails no test.
 `npx tsc --noEmit` reads the project's `tsconfig.json`, so keep `typescript` and `vitest` in the project's dependencies.
 
+Every agent session of the hub exports `npm_config_yes=false` and `npm_config_cache=~/.npm/agent-sessions`,
+the `typescript` row's session settings, so that npx runs no registry package the project does not hold,
+within the bounds below.
+With `yes` off npx fetches no package unasked, but it runs one an earlier npx left under `_npx` in its cache,
+so sessions use a cache of their own, which starts with no such install.
+A fresh task worktree holds no `node_modules` until its first gate call runs the build:
+there `npx tsc --noEmit` fails with `canceled`, rather than running the unrelated `tsc` package.
+A session type checks its work by running a gate call, whose build installs the lock and type checks.
+
+Bound: the sessions' cache starts empty, so the first install on a machine downloads every package again.
+It also replaces a cache location an npmrc file sets.
+An `npm_config_cache` in `env.vars` moves it, and npx then runs whatever that cache holds under `_npx`.
+
+Bound: a package a session fetches with `npx --yes` stays in the sessions' cache,
+and a later bare npx of its name runs it.
+
+Bound: a bare npx of a tool the project does not hold fails in a session even when `~/.npm` already holds it,
+as for an MCP server started that way.
+`npx --yes` fetches it into the sessions' cache.
+
+Bound: npx still runs a tool installed globally, or in a `node_modules` of a directory above the worktree.
+
 Bound: a change of `package-lock.json` or `package.json` while another gate call of the worktree runs
 reinstalls under that call.
 The install removes the `node_modules` the running call reads, so its vitest tiers fail.

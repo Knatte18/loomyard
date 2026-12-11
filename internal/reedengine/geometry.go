@@ -68,7 +68,7 @@ type Geometry struct {
 	// It is called only by the status pins, at boot and attach.
 	Buttons func() (ButtonContext, error)
 	// PaneEnv supplies the environment variables every strand pane exports before its launch command, name to value:
-	// the hub's env config module with this machine's override.
+	// the session settings of the hub's language row, with the hub's env config module and this machine's override over them.
 	// It is nil in standalone mode, where a pane exports none.
 	// It is called at every strand launch, so a changed value reaches the next launch or relaunch.
 	PaneEnv func() (map[string]string, error)

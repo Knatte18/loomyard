@@ -275,7 +275,7 @@ and leaves the rest of the report as it was.
 ## languages — hubs of a language
 
 - [typescript-hub-trial](typescript-hub-trial.md) — a darn task on a new TypeScript hub: what its gate, test reach, landing and farm did, and one note per gap.
-  Outcome: open; the `fresh-hub-reconcile-notice` gap is acted on, since a new hub's clone now marks every config reinterpretation without applying it; the other gaps are open.
+  Outcome: the `node_modules` finding was acted on: a TypeScript hub's agent sessions export `npm_config_yes=false` and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on, since a new hub's clone now marks every config reinterpretation without applying it; the other findings wait on their own notes.
 
 ## loom — planning and agent instructions
 
