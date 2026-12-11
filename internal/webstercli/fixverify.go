@@ -37,7 +37,7 @@ func (c *websterCLI) fixVerifyDeps() (websterengine.FixVerifyDeps, error) {
 		owner = ""
 	}
 	return websterengine.FixVerifyDeps{
-		Starter:       c.starter,
+		Starter:        c.starter,
 		Roles:          c.roles,
 		Config:         c.cfg,
 		Engines:        c.engines,

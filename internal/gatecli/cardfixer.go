@@ -112,7 +112,7 @@ func handsOff(request detachRequest, cfg gateslot.Config, slug string) (string, 
 type strandRig struct {
 	runner     *shuttleengine.Runner
 	reed       shuttleengines.Reed
-	engines   shuttleengine.EngineSet
+	engines    shuttleengine.EngineSet
 	shuttleCfg shuttleengine.Config
 	anchorRoot string
 }

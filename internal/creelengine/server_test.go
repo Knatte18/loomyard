@@ -1187,7 +1187,7 @@ func unknownVerbListener(t *testing.T, socketPath, hubPath, refusal string) *ato
 }
 
 const (
-	oldInject =`{"event":"posted","at":"2026-10-01T11:00:00Z","id":1,"from":"ly:BATTEN","to":"ly:alpha:driver","kind":"inject","body":"/clear","ttl_s":600}`
+	oldInject = `{"event":"posted","at":"2026-10-01T11:00:00Z","id":1,"from":"ly:BATTEN","to":"ly:alpha:driver","kind":"inject","body":"/clear","ttl_s":600}`
 )
 
 func TestDaemon_Lifecycle(t *testing.T) {
@@ -1507,61 +1507,61 @@ func TestDaemon_Lifecycle(t *testing.T) {
 			}
 		}},
 		{"BrokerCallRetriesAbsentOrOldDaemonUnderItsCapAndFailsAtOnceOnAnythingElse", func(t *testing.T, r *rig) {
-				const brokerCap = 15 * time.Second
-				wantWaits := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
-				body := json.RawMessage(`{"spec":1}`)
-				brokerCall := func() ([]time.Duration, error) {
-					clock := creelfake.NewClock(epoch)
-					done := make(chan struct{})
-					go clock.AutoAdvance(done)
-					defer close(done)
-					_, err := r.client(externalClaim(), nil, clock).Broker(creelengine.VerbBrokerStart, body, brokerCap)
-					return clock.Waits(), err
+			const brokerCap = 15 * time.Second
+			wantWaits := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
+			body := json.RawMessage(`{"spec":1}`)
+			brokerCall := func() ([]time.Duration, error) {
+				clock := creelfake.NewClock(epoch)
+				done := make(chan struct{})
+				go clock.AutoAdvance(done)
+				defer close(done)
+				_, err := r.client(externalClaim(), nil, clock).Broker(creelengine.VerbBrokerStart, body, brokerCap)
+				return clock.Waits(), err
+			}
+			t.Run("NoDaemonRetriesToTheCapNamingTheDobbyAndTheHostShellStart", func(t *testing.T) {
+				waits, err := brokerCall()
+				if !errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "dobby") || !strings.Contains(err.Error(), "lym creel inbox") {
+					t.Errorf("Broker = %v; want ErrBrokerUnreachable naming the dobby and lym creel inbox", err)
 				}
-				t.Run("NoDaemonRetriesToTheCapNamingTheDobbyAndTheHostShellStart", func(t *testing.T) {
-					waits, err := brokerCall()
-					if !errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "dobby") || !strings.Contains(err.Error(), "lym creel inbox") {
-						t.Errorf("Broker = %v; want ErrBrokerUnreachable naming the dobby and lym creel inbox", err)
-					}
-					if !slices.Equal(waits, wantWaits) {
-						t.Errorf("sleeps = %v; want %v", waits, wantWaits)
-					}
-				})
-				t.Run("AnOldDaemonRetriesToTheCapNamingTheOlderBinaryAndTheDobbyRestart", func(t *testing.T) {
-					requests := unknownVerbListener(t, r.geom.SocketPath, r.geom.HubPath, `creel: unknown verb "broker-start"`)
-					waits, err := brokerCall()
-					if !errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "older lym binary") || !strings.Contains(err.Error(), "dobby") {
-						t.Errorf("Broker = %v; want ErrBrokerUnreachable naming the older binary and the dobby's restart", err)
-					}
-					if !slices.Equal(waits, wantWaits) {
-						t.Errorf("sleeps = %v; want %v", waits, wantWaits)
-					}
-					if got, want := requests.Load(), int64(len(wantWaits)+1); got != want {
-						t.Errorf("the daemon read %d requests; want %d, one per try", got, want)
-					}
-				})
-				t.Run("AnyOtherRefusalFailsAtOnceAfterOneRequest", func(t *testing.T) {
-					requests := unknownVerbListener(t, r.geom.SocketPath, r.geom.HubPath, "creel: the hub's shuttle.tenting is off")
-					waits, err := brokerCall()
-					if !errors.Is(err, creelengine.ErrDaemonRefusal) || errors.Is(err, creelengine.ErrBrokerUnreachable) {
-						t.Errorf("Broker = %v; want a plain daemon refusal", err)
-					}
-					if len(waits) != 0 || requests.Load() != 1 {
-						t.Errorf("sleeps = %v after %d requests; want none after one", waits, requests.Load())
-					}
-				})
-				t.Run("ADropAfterTheWriteFailsAtOnceNamingThePossiblyServedRequest", func(t *testing.T) {
-					requests := serveEachRequest(t, r.geom.SocketPath, func(net.Conn) {})
-					waits, err := brokerCall()
-					if err == nil || errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "may have served") || !strings.Contains(err.Error(), "lym shuttle join") {
-						t.Errorf("Broker = %v; want a failure naming the possibly served request and lym shuttle join", err)
-					}
-					if len(waits) != 0 || requests.Load() != 1 {
-						t.Errorf("sleeps = %v after %d requests; want none after one", waits, requests.Load())
-					}
-				})
-			}},
-			{"StaleSocketFileIsRemovedAndRebound", func(t *testing.T, r *rig) {
+				if !slices.Equal(waits, wantWaits) {
+					t.Errorf("sleeps = %v; want %v", waits, wantWaits)
+				}
+			})
+			t.Run("AnOldDaemonRetriesToTheCapNamingTheOlderBinaryAndTheDobbyRestart", func(t *testing.T) {
+				requests := unknownVerbListener(t, r.geom.SocketPath, r.geom.HubPath, `creel: unknown verb "broker-start"`)
+				waits, err := brokerCall()
+				if !errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "older lym binary") || !strings.Contains(err.Error(), "dobby") {
+					t.Errorf("Broker = %v; want ErrBrokerUnreachable naming the older binary and the dobby's restart", err)
+				}
+				if !slices.Equal(waits, wantWaits) {
+					t.Errorf("sleeps = %v; want %v", waits, wantWaits)
+				}
+				if got, want := requests.Load(), int64(len(wantWaits)+1); got != want {
+					t.Errorf("the daemon read %d requests; want %d, one per try", got, want)
+				}
+			})
+			t.Run("AnyOtherRefusalFailsAtOnceAfterOneRequest", func(t *testing.T) {
+				requests := unknownVerbListener(t, r.geom.SocketPath, r.geom.HubPath, "creel: the hub's shuttle.tenting is off")
+				waits, err := brokerCall()
+				if !errors.Is(err, creelengine.ErrDaemonRefusal) || errors.Is(err, creelengine.ErrBrokerUnreachable) {
+					t.Errorf("Broker = %v; want a plain daemon refusal", err)
+				}
+				if len(waits) != 0 || requests.Load() != 1 {
+					t.Errorf("sleeps = %v after %d requests; want none after one", waits, requests.Load())
+				}
+			})
+			t.Run("ADropAfterTheWriteFailsAtOnceNamingThePossiblyServedRequest", func(t *testing.T) {
+				requests := serveEachRequest(t, r.geom.SocketPath, func(net.Conn) {})
+				waits, err := brokerCall()
+				if err == nil || errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "may have served") || !strings.Contains(err.Error(), "lym shuttle join") {
+					t.Errorf("Broker = %v; want a failure naming the possibly served request and lym shuttle join", err)
+				}
+				if len(waits) != 0 || requests.Load() != 1 {
+					t.Errorf("sleeps = %v after %d requests; want none after one", waits, requests.Load())
+				}
+			})
+		}},
+		{"StaleSocketFileIsRemovedAndRebound", func(t *testing.T, r *rig) {
 			stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: r.geom.SocketPath, Net: "unix"})
 			if err != nil {
 				t.Fatalf("listen: %v", err)
