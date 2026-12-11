@@ -571,6 +571,8 @@ var _ SessionSignalParser = (*signalingFakeEngine)(nil)
 // These end the loop with no attempt: a live holder, a failing holder lookup, or an engine that cannot name a holder.
 // So do a refused or unconfirming resume check, and a failing prepare, strand add or record save.
 // That end names the gone strand and why the session was not resumed, and leaves no new strand behind.
+// A record a stop made terminal during the resume keeps naming the old strand and ends the wait as died.
+// The new strand and a removable old one are then removed.
 //
 //testtiming:keep pins that a re-prompt to a strand that takes no keys resumes the writer's session in a fresh strand and that every refusal or failure of the resume ends the loop instead
 func TestGate_RepromptToGoneStrand(t *testing.T) {
@@ -588,6 +590,7 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 		addStrandErr error
 		saveFails    bool
 		neverReady   bool
+		stopped      bool
 		// oldStrand is the strand reed reports for the run's strand; the zero value is an untracked strand.
 		oldStrand reedengine.StrandStatus
 		// wantEndedEarly is a text the gate's EndedEarly holds; empty when the session resumes.
@@ -620,6 +623,10 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			oldStrand: deadOwnWindow, wantEndedEarly: "record the resumed session's strand", wantAddCalls: 1, wantRemoved: []string{"strand-2"},
 		},
 		{name: "a resumed provider that never becomes ready", resumable: true, neverReady: true},
+		{
+			name: "a record a stop made terminal takes no new strand", resumable: true, stopped: true,
+			oldStrand: deadOwnWindow, wantAddCalls: 1, wantRemoved: []string{"strand-2", "strand-1"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -657,7 +664,17 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			if tt.neverReady {
 				fake.StartupScript = []StartupState{StartupPending}
 			}
+			var fx *fixture
 			fake.PrepareHook = func(dir string) {
+				if tt.stopped {
+					// A stop from outside the waiting process, which records a run stopped only while an output is missing.
+					if err := os.Remove(outputFile); err != nil {
+						t.Errorf("remove the output file: %v", err)
+					}
+					if err := fx.Runner.recordStop(dir, "strand-1", false); err != nil {
+						t.Errorf("record the stop: %v", err)
+					}
+				}
 				if err := WriteManifest(dir, Manifest{}); err != nil {
 					t.Errorf("write the manifest: %v", err)
 				}
@@ -686,7 +703,7 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 					engine = &signalingFakeEngine{resumable}
 				}
 			}
-			fx := newFixture(t, reed, engine, withConfig(gateConfig))
+			fx = newFixture(t, reed, engine, withConfig(gateConfig))
 			stubInputSleep(t)
 
 			fc := newFakeClock(time.Now())
@@ -699,6 +716,14 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 				withRunState(RunState{RunID: "run-1", StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
 				withRunClock(mc, mc.Now().Add(time.Hour)),
 				withRunGate(GateSpec{{Gate: gate, Attempts: 3}}))
+			if tt.stopped {
+				// A stop marks only a record that exists, which a started run's always does.
+				record := run.state
+				record.OutputFiles = []string{outputFile}
+				if err := saveRunState(runDir, record); err != nil {
+					t.Fatalf("seed the record: %v", err)
+				}
+			}
 
 			result, err := run.Wait()
 			if tt.neverReady {
@@ -715,6 +740,22 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("Wait() error: %v", err)
+			}
+			if tt.stopped {
+				if result.Outcome != OutcomeDied {
+					t.Errorf("Outcome = %q, want %q", result.Outcome, OutcomeDied)
+				}
+				if got := removedStrandGUIDs(reed); !reflect.DeepEqual(got, tt.wantRemoved) {
+					t.Errorf("RemoveStrand calls = %v, want %v", got, tt.wantRemoved)
+				}
+				record, _, err := loadRunState(runDir)
+				if err != nil {
+					t.Fatalf("loadRunState: %v", err)
+				}
+				if record.Outcome != runOutcomeStopped || record.StrandGUID != "strand-1" {
+					t.Errorf("record = outcome %q, strand %q; want %q, strand-1", record.Outcome, record.StrandGUID, runOutcomeStopped)
+				}
+				return
 			}
 			if result.Outcome != OutcomeDone {
 				t.Errorf("Outcome = %q, want %q", result.Outcome, OutcomeDone)

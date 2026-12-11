@@ -27,10 +27,28 @@ func stopOutcome(outcome string, outputFiles []string) string {
 	return runOutcomeStopped
 }
 
-// saveState persists run.state to run.json.
-// The caller holds run.recordMu, which guards the stop mark, run.state.Outcome and every save of run.state.
-func (run *Run) saveState() error {
-	return saveRunState(run.runDir, run.state)
+// updateState applies change to the run's record in one hold of its lock, then to the handle's copy.
+// Every field change leaves alone keeps what the record holds, so a stop, a set-aside or a usage-limit wait survives.
+// The write also carries every ended usage-limit wait an earlier failed write left out, and the run stops holding them.
+// An absent record is written from the handle's copy with change applied.
+// A failed read or write returns its error with the record and the handle's copy as they were.
+// The caller holds run.recordMu, which guards the stop mark, run.state.Outcome and every write of run.state.
+func (run *Run) updateState(change func(rs *RunState)) error {
+	err := updateRunState(run.runDir, func(rs RunState, found bool) (RunState, error) {
+		if !found {
+			rs = run.state
+		}
+		run.foldUnrecordedUsageWaits(&rs)
+		change(&rs)
+		return rs, nil
+	})
+	if err != nil {
+		return err
+	}
+	run.foldUnrecordedUsageWaits(&run.state)
+	run.unrecordedUsageWaits = nil
+	change(&run.state)
+	return nil
 }
 
 // Stop removes the run's strand, when it is removable, and records the stop.

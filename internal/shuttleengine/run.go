@@ -914,8 +914,7 @@ func (run *Run) loadSkillsThenPrompt(promptLine string) (Result, error) {
 		// This holds for a reader that never Waits on this Run.
 		run.offset = sentAt
 		run.recordMu.Lock()
-		run.state.PromptOffset = sentAt
-		err := run.saveState()
+		err := run.updateState(func(rs *RunState) { rs.PromptOffset = sentAt })
 		run.recordMu.Unlock()
 		if err != nil {
 			return run.abandonStartup(OutcomeDied, fmt.Errorf("shuttle: persist the prompt offset after loading skills: %w", err))
@@ -1072,11 +1071,7 @@ func (run *Run) typePendingPrompt(deadline time.Time) (bool, error) {
 	if record.PromptOffset == 0 {
 		offset := eventsSize(record.EventsPath)
 		run.recordMu.Lock()
-		record.PromptOffset = offset
-		err := saveRunState(run.runDir, record)
-		if err == nil {
-			run.state.PromptOffset = offset
-		}
+		err := run.updateState(func(rs *RunState) { rs.PromptOffset = offset })
 		run.recordMu.Unlock()
 		if err != nil {
 			return false, fmt.Errorf("shuttle: persist the prompt offset in %s before delivering the pending prompt: %w", run.runDir, err)

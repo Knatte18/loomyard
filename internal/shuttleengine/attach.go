@@ -313,9 +313,17 @@ func (r *Runner) reconstruct(candidate attachCandidate, normalized Spec, gate Ga
 	}
 
 	// The attaching process now waits on the run, so liveness readers must see its pid.
+	// The pid alone is written over the record as it stands, since another process may have changed it since the scan.
 	state := candidate.state
 	state.PID = os.Getpid()
-	if err := saveRunState(candidate.runDir, state); err != nil {
+	err = updateRunState(candidate.runDir, func(rs RunState, found bool) (RunState, error) {
+		if !found {
+			rs = candidate.state
+		}
+		rs.PID = state.PID
+		return rs, nil
+	})
+	if err != nil {
 		logger.Warn("shuttle: attach: could not record the attaching pid", "runDir", candidate.runDir, "cause", err)
 	}
 

@@ -182,15 +182,9 @@ func (run *Run) watchEditLoops() {
 }
 
 // persistEditLoopNotifiedOffset writes offset as RunState.EditLoopNotifiedOffset.
-// It restores the previous value when the write fails.
+// A failed write leaves the previous value.
 func (run *Run) persistEditLoopNotifiedOffset(offset int64) error {
 	run.recordMu.Lock()
 	defer run.recordMu.Unlock()
-	previous := run.state.EditLoopNotifiedOffset
-	run.state.EditLoopNotifiedOffset = offset
-	if err := run.saveState(); err != nil {
-		run.state.EditLoopNotifiedOffset = previous
-		return err
-	}
-	return nil
+	return run.updateState(func(rs *RunState) { rs.EditLoopNotifiedOffset = offset })
 }

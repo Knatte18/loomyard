@@ -246,10 +246,7 @@ func (run *Run) typedPromptUnstarted() bool {
 func (run *Run) setOperatorHoldReminded(value bool) bool {
 	run.recordMu.Lock()
 	defer run.recordMu.Unlock()
-	previous := run.state.OperatorHoldReminded
-	run.state.OperatorHoldReminded = value
-	if err := run.saveState(); err != nil {
-		run.state.OperatorHoldReminded = previous
+	if err := run.updateState(func(rs *RunState) { rs.OperatorHoldReminded = value }); err != nil {
 		logger.Warn("shuttle: persist the missing-outputs reminder flag failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
 		return false
 	}
@@ -412,9 +409,7 @@ func (run *Run) setAPIContinued(value bool) bool {
 	if run.state.APIContinued == value {
 		return true
 	}
-	run.state.APIContinued = value
-	if err := run.saveState(); err != nil {
-		run.state.APIContinued = !value
+	if err := run.updateState(func(rs *RunState) { rs.APIContinued = value }); err != nil {
 		logger.Warn("shuttle: persist the API-error continue flag failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
 		return false
 	}
@@ -434,12 +429,7 @@ func (run *Run) notifyHeld(held *heldTurnEnd) {
 		return
 	}
 	run.recordMu.Lock()
-	previous := run.state.NotifiedOffset
-	run.state.NotifiedOffset = held.offset
-	err := run.saveState()
-	if err != nil {
-		run.state.NotifiedOffset = previous
-	}
+	err := run.updateState(func(rs *RunState) { rs.NotifiedOffset = held.offset })
 	run.recordMu.Unlock()
 	if err != nil {
 		logger.Warn("shuttle: persist notified offset failed, skipping this hold notice", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)

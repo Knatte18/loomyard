@@ -610,8 +610,8 @@ func gateEntryError(name, problem string) error {
 // so a later tick re-sends it until the run deadline.
 // When maxNoInputBoxReprompts such failures follow each other from a pane with no input box, the loop finalizes done.
 // The attempts spent so far are kept.
-// A re-prompt whose strand can take no keys resumes the writer's session in a fresh strand.
-// The re-prompt is its first turn and counts as a delivered re-prompt.
+// A re-prompt whose strand can take no keys is the first turn of the writer's session, resumed in a fresh strand.
+// It then counts as delivered, unless a stop made the run's record terminal, which ends the loop.
 // A resume refused or failed before its strand registers ends the loop, naming both failures.
 // Any other re-prompt send failure ends the loop.
 // A pending result sends its Send text when non-empty and keeps polling.
@@ -1638,8 +1638,9 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 // The save is best-effort: a failure costs a later attach one extra startup probe, never this run's correctness.
 func (run *Run) markStarted() {
 	run.recordMu.Lock()
+	err := run.updateState(func(rs *RunState) { rs.Started = true })
+	// The provider is past its gates whether or not the record took it.
 	run.state.Started = true
-	err := run.saveState()
 	run.recordMu.Unlock()
 	if err != nil {
 		logger.Warn("shuttle: persist run started failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
@@ -2025,7 +2026,7 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 // finalize returns early with (result, err) when AuditForks fails.
 // A write placed after the audit would leave a run that classified OutcomeDone persisted at "running";
 // that is the live-but-idle state the sentinel exists to prevent, when its pane is still alive on a later resume.
-// The write is best-effort: a saveRunState failure is logged with logger.Warn, never returned as an error;
+// The write is best-effort: a failed record write is logged with logger.Warn, never returned as an error;
 // the run already reached its outcome, and failing a successful run over a bookkeeping write would invert the cost.
 // The accepted residual is that such a record keeps "running";
 // if its pane is also still live and idle, it stays attachable for that one run.
@@ -2074,8 +2075,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	if stopped {
 		recorded = stopOutcome(recorded, run.spec.OutputFiles)
 	}
-	run.state.Outcome = recorded
-	saveErr := run.saveState()
+	saveErr := run.updateState(func(rs *RunState) { rs.Outcome = recorded })
 	run.recordMu.Unlock()
 	if saveErr != nil {
 		logger.Warn("shuttle: persist run outcome failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "outcome", recorded, "error", saveErr)

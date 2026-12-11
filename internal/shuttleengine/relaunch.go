@@ -27,6 +27,8 @@ import (
 // It does so too when the launch fails before the strand registers.
 // When the new provider never becomes ready, the startup teardown finalizes the run:
 // finished is then true, with the teardown's result and error.
+// A record a stop made terminal is left as it is: the new strand and a removable old one are removed.
+// finished is then true, with the stopped run's result.
 func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, err error) {
 	if run.state.SessionID == "" {
 		return Result{}, false, errors.New("the run records no session to resume")
@@ -75,28 +77,30 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	goneStrandGUID := run.state.StrandGUID
 	logger.Warn("shuttle: gate: the re-prompt's strand was gone; resumed the session in a fresh strand", "runDir", run.runDir, "oldStrandGUID", goneStrandGUID, "strandGUID", strand.GUID, "sessionID", launch.SessionID)
 
-	run.recordMu.Lock()
-	previous := run.state
-	run.state.StrandGUID, run.state.StrandName = strand.GUID, strand.Name
-	run.state.SessionID = launch.SessionID
-	run.state.Started = false
-	run.state.PromptLine = ""
-	run.state.RecordsSessionStarts = launch.RecordsSessionStarts
-	run.state.Tented = launch.Tented
-	run.state.GuardedPaths = launch.GuardedPaths
-	run.state.TranscriptCopied = transcriptCopied
-	run.state.LaunchOffset = startupEventsOffset
-	saveErr := run.saveState()
-	if saveErr != nil {
-		run.state = previous
-	}
-	run.recordMu.Unlock()
+	stopped, saveErr := run.updateRelaunchRecord(func(rs *RunState) {
+		rs.StrandGUID, rs.StrandName = strand.GUID, strand.Name
+		rs.SessionID = launch.SessionID
+		rs.Started = false
+		rs.PromptLine = ""
+		rs.RecordsSessionStarts = launch.RecordsSessionStarts
+		rs.Tented = launch.Tented
+		rs.GuardedPaths = launch.GuardedPaths
+		rs.TranscriptCopied = transcriptCopied
+		rs.LaunchOffset = startupEventsOffset
+	})
 	if saveErr != nil {
 		// No record names the new strand, so nothing could find or stop it later.
 		if _, rerr := runner.reed.RemoveStrand(strand.GUID, false); rerr != nil {
 			logger.Warn("shuttle: gate: remove the resumed session's strand after a failed record save (non-fatal)", "strandGUID", strand.GUID, "error", rerr)
 		}
 		return Result{}, false, fmt.Errorf("record the resumed session's strand in %s: %w", run.runDir, saveErr)
+	}
+	if stopped {
+		// The record still names the old strand, so ending the stopped relaunch would not reach the new one.
+		if _, rerr := runner.reed.RemoveStrand(strand.GUID, false); rerr != nil {
+			logger.Warn("shuttle: gate: remove the resumed session's strand after a stop (non-fatal)", "strandGUID", strand.GUID, "error", rerr)
+		}
+		return run.endStoppedRelaunch(false)
 	}
 
 	// The run directory's record stands when the copy cannot be kept, so a failure here never fails the resume.

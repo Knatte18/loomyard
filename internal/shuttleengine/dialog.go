@@ -135,15 +135,9 @@ func (run *Run) notifyDialog() bool {
 }
 
 // persistDialogNotifiedOffset writes offset as RunState.DialogNotifiedOffset.
-// It restores the previous value when the write fails.
+// A failed write leaves the previous value.
 func (run *Run) persistDialogNotifiedOffset(offset int64) error {
 	run.recordMu.Lock()
 	defer run.recordMu.Unlock()
-	previous := run.state.DialogNotifiedOffset
-	run.state.DialogNotifiedOffset = offset
-	if err := run.saveState(); err != nil {
-		run.state.DialogNotifiedOffset = previous
-		return err
-	}
-	return nil
+	return run.updateState(func(rs *RunState) { rs.DialogNotifiedOffset = offset })
 }

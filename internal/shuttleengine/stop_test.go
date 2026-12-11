@@ -623,3 +623,131 @@ func TestStop_MarkedHandleFinalizesStoppedUnlessDone(t *testing.T) {
 		})
 	}
 }
+
+// TestRun_RecordWritesKeepFieldsAnotherProcessWrote pins that a waiter's own field write keeps the rest of run.json.
+// Another process first records an interrupted stop, a set-aside and a usage-limit wait over the copy the writer holds.
+func TestRun_RecordWritesKeepFieldsAnotherProcessWrote(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		write func(t *testing.T, fx *fixture, run *Run)
+		// written reports whether the record holds the writer's own field.
+		written     func(rs RunState) bool
+		wantOutcome string
+	}{
+		{
+			name:        "MarkStarted",
+			write:       func(_ *testing.T, _ *fixture, run *Run) { run.markStarted() },
+			written:     func(rs RunState) bool { return rs.Started },
+			wantOutcome: runOutcomeStopped,
+		},
+		{
+			name: "APIContinued",
+			write: func(t *testing.T, _ *fixture, run *Run) {
+				if !run.setAPIContinued(true) {
+					t.Fatal("setAPIContinued(true) = false; want the record to take it")
+				}
+			},
+			written:     func(rs RunState) bool { return rs.APIContinued },
+			wantOutcome: runOutcomeStopped,
+		},
+		{
+			name: "OperatorHoldReminded",
+			write: func(t *testing.T, _ *fixture, run *Run) {
+				if !run.setOperatorHoldReminded(true) {
+					t.Fatal("setOperatorHoldReminded(true) = false; want the record to take it")
+				}
+			},
+			written:     func(rs RunState) bool { return rs.OperatorHoldReminded },
+			wantOutcome: runOutcomeStopped,
+		},
+		{
+			name:        "HoldNotice",
+			write:       func(_ *testing.T, _ *fixture, run *Run) { run.notifyHeld(&heldTurnEnd{message: "held", offset: 40}) },
+			written:     func(rs RunState) bool { return rs.NotifiedOffset == 40 },
+			wantOutcome: runOutcomeStopped,
+		},
+		{
+			name: "DialogNotice",
+			write: func(t *testing.T, _ *fixture, run *Run) {
+				if err := run.persistDialogNotifiedOffset(30); err != nil {
+					t.Fatalf("persistDialogNotifiedOffset(30) error = %v", err)
+				}
+			},
+			written:     func(rs RunState) bool { return rs.DialogNotifiedOffset == 30 },
+			wantOutcome: runOutcomeStopped,
+		},
+		{
+			name: "EditLoopNotice",
+			write: func(t *testing.T, _ *fixture, run *Run) {
+				if err := run.persistEditLoopNotifiedOffset(20); err != nil {
+					t.Fatalf("persistEditLoopNotifiedOffset(20) error = %v", err)
+				}
+			},
+			written:     func(rs RunState) bool { return rs.EditLoopNotifiedOffset == 20 },
+			wantOutcome: runOutcomeStopped,
+		},
+		{
+			name: "Finalize",
+			write: func(t *testing.T, _ *fixture, run *Run) {
+				if _, err := run.finalize(OutcomeDied); err != nil {
+					t.Fatalf("finalize(died) error = %v", err)
+				}
+			},
+			written:     func(rs RunState) bool { return rs.Outcome == string(OutcomeDied) },
+			wantOutcome: string(OutcomeDied),
+		},
+		{
+			name: "AttachPID",
+			write: func(t *testing.T, fx *fixture, run *Run) {
+				if _, err := fx.Runner.reconstruct(attachCandidate{runDir: run.runDir, state: run.state}, Spec{}, GateSpec{}); err != nil {
+					t.Fatalf("reconstruct() error = %v", err)
+				}
+			},
+			written:     func(rs RunState) bool { return rs.PID == os.Getpid() },
+			wantOutcome: runOutcomeStopped,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fx := newFixture(t, &fakeReed{}, &fakeEngine{}, withConfig(fastConfig))
+			fx.Runner.notifier = func(string) error { return nil }
+			run := fx.newRun(Spec{KeepPane: true},
+				withRunState(RunState{RunID: "run-1", StrandGUID: "strand-1", SessionID: "session-1", Outcome: runOutcomeRunning}))
+			if err := saveRunState(run.runDir, run.state); err != nil {
+				t.Fatalf("save the run record: %v", err)
+			}
+			start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+			wait := UsageLimitWait{Start: start, End: start.Add(time.Hour), Offset: 25}
+			err := updateRunState(run.runDir, func(rs RunState, _ bool) (RunState, error) {
+				rs.Outcome, rs.Interrupted, rs.NoResume = runOutcomeStopped, true, true
+				rs.UsageLimitWaits = append(rs.UsageLimitWaits, wait)
+				return rs, nil
+			})
+			if err != nil {
+				t.Fatalf("write the other process's fields: %v", err)
+			}
+
+			tt.write(t, fx, run)
+
+			record, found, err := loadRunState(run.runDir)
+			if err != nil || !found {
+				t.Fatalf("read the run record: found %v, error %v", found, err)
+			}
+			if !tt.written(record) {
+				t.Errorf("record = %+v; want the writer's own field written", record)
+			}
+			if record.Outcome != tt.wantOutcome || !record.Interrupted || !record.NoResume {
+				t.Errorf("record outcome = %q, Interrupted = %v, NoResume = %v; want %q, true, true",
+					record.Outcome, record.Interrupted, record.NoResume, tt.wantOutcome)
+			}
+			if len(record.UsageLimitWaits) != 1 || !record.UsageLimitWaits[0].Start.Equal(start) || record.UsageLimitWaits[0].Offset != wait.Offset {
+				t.Errorf("recorded waits = %+v; want the other process's one wait from %v at offset %d", record.UsageLimitWaits, start, wait.Offset)
+			}
+		})
+	}
+}
