@@ -272,6 +272,11 @@ and leaves the rest of the report as it was.
 - [glyph-audit-2026-10-17](glyph/glyph-audit-2026-10-17/report.md) — what Webster forks read.
   Outcome: the Webster kick-start pack was removed in every layout, since no layout lowered exploration against no pack; glyphs stay in plans and plan gates (`c4ef8c0cd`).
 
+## languages — hubs of a language
+
+- [typescript-hub-trial](typescript-hub-trial.md) — a darn task on a new TypeScript hub: what its gate, test reach, landing and farm did, and one note per gap.
+  Outcome: open; nothing has yet acted on the study.
+
 ## loom — planning and agent instructions
 
 - [one-shot-comparison](one-shot-comparison.md) — a one-shot Opus agent against LoomYard's landed result on three tasks: tests, a blind review, size, time and spend.
