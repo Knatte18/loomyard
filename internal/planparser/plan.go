@@ -202,6 +202,13 @@ type Card struct {
 	// HasUses reports whether the card carried a "**Uses:**" label at all.
 	HasUses bool
 
+	// After is the card's "**After:**" field: the ids, `N-<slug>`, of the earlier cards whose result it needs.
+	// It declares a dependency the card's refs need not show, such as one on another card's measured figures.
+	After []string
+
+	// HasAfter reports whether the card carried an "**After:**" label at all.
+	HasAfter bool
+
 	// Intent is the card body's multi-line "**Intent:**" prose — what, and why.
 	Intent string
 

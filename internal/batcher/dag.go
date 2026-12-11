@@ -45,6 +45,7 @@ const unplaced = -1
 // it holds a Delete or Rename group;
 // it covers one of the earlier card's targets;
 // it names a member the earlier card re-signs;
+// its After field names the earlier card;
 // or either card names a glyph-shaped ref the plan's language cannot parse, whose overlap no comparison can rule out.
 // Two equal refs are shared.
 // So are two members when one's chain holds the other's.
@@ -214,7 +215,8 @@ func buildCardGraph(plan *planparser.Plan, cards []planparser.Card) cardGraph {
 			conflict := conflictsWithEarlier(plan, cards[j], targets, resigned)
 			// The plan's delete-order check lets an earlier card still reference what a later one removes.
 			// It relies on plan order running that earlier card first.
-			if conflict || removesOrRenames(cards[j]) || unparsed[i] || unparsed[j] || sharesDependencyRef(plan, earlier, cards[j]) {
+			if conflict || removesOrRenames(cards[j]) || unparsed[i] || unparsed[j] ||
+				planparser.DeclaresDependency(cards[j], earlier) || sharesDependencyRef(plan, earlier, cards[j]) {
 				graph.dependencies[j] = append(graph.dependencies[j], i)
 			}
 			if conflict {

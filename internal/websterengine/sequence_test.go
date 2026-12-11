@@ -148,6 +148,14 @@ func TestCheckBatchOrder(t *testing.T) {
 			wantFindings: []string{`batch 1 (card 1) and batch 2 (card 2) both target "PATTERN.md" and card 1 comes first, but batch 2 runs first`},
 		},
 		{
+			name: "a card listing a later batch's card under After is refused",
+			in: []batcher.Batch{
+				{Cards: []planparser.Card{{Number: 2, Slug: "consumer", After: []string{"1-producer"}}}},
+				oneCardBatch(1, "producer", nil, nil),
+			},
+			wantFindings: []string{"batch 2 (card 2) lists card 1 under After, which batch 1 holds, but batch 2 runs first"},
+		},
+		{
 			name: "a two-batch cycle is refused",
 			in: []batcher.Batch{
 				oneCardBatch(1, "a", []string{"AFunc"}, []string{"BFunc"}),

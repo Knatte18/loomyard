@@ -34,6 +34,9 @@ const verifyGateNoWaitCheck = "verify-gate-no-wait"
 // planVerifyRetiredCheck names the informational finding for an overview that carries a `## verify:` section.
 const planVerifyRetiredCheck = "plan-verify-retired"
 
+// dependencyUndeclaredCheck names the finding for an earlier card that a card's Intent names and its After field lacks.
+const dependencyUndeclaredCheck = "dependency-undeclared"
+
 // PlanContext is what the plan gate checks the plan against besides the code tree.
 // The zero value compares no record and refuses no Verify command.
 // An empty RenameTools reports every symbol Rename pair as missing a rename tool.
@@ -109,6 +112,7 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 	findings = append(findings, patternFindings...)
 	findings = append(findings, verifyLineFindings(cards, pc.RefuseRaw)...)
 	findings = append(findings, testTierFindings(plan, cards, pc.TierTags)...)
+	findings = append(findings, undeclaredDependencyFindings(plan, cards)...)
 	if plan.GoToolchain() && pc.SeamTests != nil {
 		pc.Progress.Report(seamTestStage)
 		seams, err := pc.SeamTests()
@@ -137,6 +141,32 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 		})
 	}
 	return findings, nil
+}
+
+// undeclaredDependencyFindings returns the dependency-undeclared findings of cards.
+// Each names a card and an earlier card of cards its Intent names without an After entry.
+// A batcher orders cards by their refs and After entries alone, so such a card could run ahead of the card it names.
+// An earlier card outside cards, such as a done card, is never batched again, so naming it draws no finding.
+func undeclaredDependencyFindings(plan *planparser.Plan, cards []planparser.Card) []planindex.Finding {
+	checked := make(map[int]bool, len(cards))
+	for _, card := range cards {
+		checked[card.Number] = true
+	}
+	var findings []planindex.Finding
+	for _, card := range cards {
+		for _, earlier := range planparser.UndeclaredDependencies(plan, card) {
+			if !checked[earlier.Number] {
+				continue
+			}
+			findings = append(findings, planindex.Finding{
+				Check:    dependencyUndeclaredCheck,
+				Card:     card.ID(),
+				Detail:   fmt.Sprintf("card %d's Intent names card %d, and its After: field does not list it, so a batch could run card %d ahead of card %d whenever no ref of the two cards shows the dependency; way forward: add `%s` under the card's **After:** field, or reword the Intent so it names no card it does not wait on", card.Number, earlier.Number, card.Number, earlier.Number, earlier.ID()),
+				Severity: planindex.SeverityBlocking,
+			})
+		}
+	}
+	return findings
 }
 
 // verifyLauncherWords are the command prefixes the verify checks read past to find the command they launch.

@@ -1,5 +1,5 @@
 // sequence.go checks that a batch list runs in dependency order.
-// Dependencies come from card-level Targets and Uses ref matching.
+// Dependencies come from card-level Targets and Uses ref matching and from each card's After entries.
 // internal/batcher owns grouping and order, and no batch it returns runs before a batch it depends on.
 // This file asserts the order rather than deriving it: no batch may depend on one that runs after it.
 
@@ -67,6 +67,10 @@ func backwardEdgeFinding(producer, consumer batcher.Batch) string {
 						producerNumber, a.Number, consumerNumber, b.Number, ref, a.Number, consumerNumber)
 				}
 			}
+			if planparser.DeclaresDependency(b, a) {
+				return fmt.Sprintf("batch %d (card %d) lists card %d under After, which batch %d holds, but batch %d runs first",
+					consumerNumber, b.Number, a.Number, producerNumber, consumerNumber)
+			}
 		}
 	}
 	return fmt.Sprintf("batch %d depends on batch %d, which runs later", consumerNumber, producerNumber)
@@ -105,6 +109,8 @@ func firstSharedRef(producer, consumer planparser.Card, consumerUses bool) strin
 //   - batch i's card a and batch j's card b share a Targets entry and a.Number < b.Number.
 //     Declared card order then settles two writers of the same ref.
 //
+// An edge i -> j is also added when batch j's card b lists batch i's card a under its After field.
+//
 // Two Extends on one ref therefore make no edge unless both cards fence a line for one PATTERN.md entry ID.
 //
 // A shared entry between two cards' Uses never produces an edge, since a read creates no ordering against another read.
@@ -140,6 +146,9 @@ func deriveEdges(batches []batcher.Batch) [][]int {
 						addEdge(i, j)
 					}
 					if a.Number < b.Number && firstSharedRef(a, b, false) != "" {
+						addEdge(i, j)
+					}
+					if planparser.DeclaresDependency(b, a) {
 						addEdge(i, j)
 					}
 				}

@@ -1331,6 +1331,9 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 		groups []plankit.Group
 		uses   []string
 		later  []plankit.Group
+		// laterIntent and laterAfter replace the second card's Intent and set its After list.
+		laterIntent string
+		laterAfter  []string
 		// check is the check counted, test-tier-unstated by default.
 		check string
 		// wantGlyphNotFound, when positive, is how many glyph-not-found findings the run must hold.
@@ -1453,6 +1456,13 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 	tests = append(tests,
 		cardCheckCase{name: "DocGoDoneCardPasses", docs: true, done: true, groups: edit("internal/d#Do"), check: docGoUnlistedCheck},
 		cardCheckCase{name: "DocGoCsharpPlanPasses", docs: true, language: "csharp", groups: edit("internal/d#Do"), check: docGoUnlistedCheck},
+		cardCheckCase{name: "DependencyUndeclaredFails", groups: edit("internal/x/x.go"), later: edit("internal/x/x.go"),
+			laterIntent: "Reads the figures card 1 measured.", check: dependencyUndeclaredCheck,
+			wantFiles: []string{"1-first-card"}, wantDetails: []string{"card 2", "**After:**"}},
+		cardCheckCase{name: "DependencyDeclaredPasses", groups: edit("internal/x/x.go"), later: edit("internal/x/x.go"),
+			laterIntent: "Reads the figures card 1 measured.", laterAfter: []string{"1-first-card"}, check: dependencyUndeclaredCheck},
+		cardCheckCase{name: "DependencyOnDoneCardPasses", done: true, groups: edit("internal/x/x.go"), later: edit("internal/x/x.go"),
+			laterIntent: "Reads the figures card 1 measured.", check: dependencyUndeclaredCheck},
 	)
 
 	for _, tt := range tests {
@@ -1490,9 +1500,13 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 				ImpactSummary: "Touches the listed targets.",
 			}}
 			if tt.later != nil {
+				laterIntent := tt.laterIntent
+				if laterIntent == "" {
+					laterIntent = "later card."
+				}
 				cards = append(cards, plankit.Card{
 					Number: 2, Slug: "second-card", Summary: "placeholder card 2",
-					Groups: tt.later, Intent: "later card.", ImpactSummary: "Touches the listed targets.",
+					Groups: tt.later, After: tt.laterAfter, Intent: laterIntent, ImpactSummary: "Touches the listed targets.",
 				})
 			}
 			plan := plankit.Plan{Approved: true, Language: language, Framing: "Framing.", Cards: cards}

@@ -12,6 +12,7 @@ A symbol `Rename` needs the hub's `language.rename_tools`; the plan gate refuses
 In this exact order: `# Card N — <name>`;
 one or more bold type labels from `**Create:**`, `**Edit:**`, `**Extends:**`, `**Delete:**`, `**Rename:**`, `**Move:**`, `**Prosa:**`, `**Custom:**`, each label's own indented backtick-wrapped sub-bullets are the card's targets for that label;
 optionally `**Uses:**`, in the same bullet shape, for what the card reads but does not change;
+optionally `**After:**`, in the same bullet shape, for the ids `N-<slug>` of earlier cards whose result the card needs;
 a required, multi-line `**Intent:**` (prose — what, and why);
 `**ImpactSummary:**` on `Edit`/`Extends`/`Delete` cards only, taking its value inline on the label line;
 optionally `**Commit:**` (must start `N: `) and `**Verify:**`.
@@ -76,6 +77,10 @@ A field with no content is omitted entirely — never write a `none` sentinel on
 **`Uses:` names what the card reads but does not change — never a target.**
 An entry appearing in both a card's own target list and its own `Uses:` is a contradiction: is it being changed, or only read?
 That is the `card-field-overlap` finding — see `{{.specs_dir}}/loom/loom-plan-spec.md`'s own Card fields section for the full grammar, and `{{.specs_dir}}/loom/loom-plan-checks-spec.md` for the validation checks.
+
+**`After:` declares a dependency no ref shows.**
+A card that relies on an earlier card's result that neither card's targets nor `Uses` name, such as figures the earlier card measures, lists that card's id under `**After:**`, as in `` - `3-measure-baseline` ``.
+A card whose `**Intent:**` names an earlier card, by its id or as `card N`, lists it there too; `dependency-undeclared` refuses one that does not.
 
 The gates run the hub's tier lists over scopes lym computes, so the plan carries no plan-level verify section and asks for none.
 The hub's tiers and gate lists follow:

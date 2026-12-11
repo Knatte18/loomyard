@@ -146,7 +146,17 @@ func TestDAGBatchifier_KeepsDependenciesInOrder(t *testing.T) {
 	creating.TargetGroups[0].Type = planparser.CardTypeCreate
 	deleting := dagCard(3, []string{"internal/c/c2.go#Old"})
 	deleting.TargetGroups[0].Type = planparser.CardTypeDelete
+	measuring := dagCard(2, []string{"internal/a/a.go"}, "internal/big/b.go")
+	measuring.Slug = "measure"
+	declaring := dagCard(3, []string{"internal/c/c2.go"})
+	declaring.After = []string{"2-measure"}
 	tests := []dagCase{
+		{
+			name:        "a card whose After field names an earlier card it shares no ref with waits for it",
+			params:      params,
+			cards:       []planparser.Card{dagCard(1, []string{"internal/c/c.go"}), measuring, declaring},
+			wantBatches: [][]int{{1}, {2}, {3}},
+		},
 		{
 			name:        "a card editing a member of the package an earlier card creates a file in waits for it",
 			params:      params,

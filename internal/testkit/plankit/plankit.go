@@ -49,6 +49,8 @@ type Card struct {
 	// Groups render one bold type label each, in order.
 	Groups []Group
 	Uses   []string
+	// After, when set, renders the card's `**After:**` field, one card id per bullet.
+	After []string
 	// Intent defaults to the Summary.
 	Intent        string
 	ImpactSummary string
@@ -154,6 +156,12 @@ func renderCard(c Card) string {
 		b.WriteString("\n**Uses:**\n")
 		for _, u := range c.Uses {
 			fmt.Fprintf(&b, "- `%s`\n", u)
+		}
+	}
+	if len(c.After) > 0 {
+		b.WriteString("\n**After:**\n")
+		for _, id := range c.After {
+			fmt.Fprintf(&b, "- `%s`\n", id)
 		}
 	}
 	intent := c.Intent

@@ -33,6 +33,12 @@ const (
 	scopeEmptyAttemptPause = 100 * time.Millisecond
 )
 
+// The bounds of a stop's wait for the tmux server outside the area to end once it is told to.
+const (
+	hostServerEndAttempts     = 100
+	hostServerEndAttemptPause = 50 * time.Millisecond
+)
+
 // maxRecordBytes bounds the read of one run record, which agents write.
 const maxRecordBytes = 1 << 20
 
@@ -291,7 +297,8 @@ func endOutsideProcesses(hubPath, hubKey string, callerPID int) error {
 	return errors.Join(failures...)
 }
 
-// killHostServer stops the tmux server of the hub of p that runs outside the area, when one answers.
+// killHostServer stops the tmux server of the hub of p that runs outside the area, when one answers,
+// and returns once its socket no longer answers.
 func killHostServer(p places) error {
 	socket := filepath.Join(hostTmuxDir(), p.hubKey)
 	_, answers, err := areaengine.HostTmuxServer(socket)
@@ -314,5 +321,12 @@ func killHostServer(p places) error {
 	if err != nil {
 		return fmt.Errorf("stop the tmux server on %s: %w: %s", socket, err, strings.TrimSpace(string(out)))
 	}
-	return nil
+	// kill-server returns before the server exits, and a start that finds the socket still answering refuses.
+	for range hostServerEndAttempts {
+		if _, answers, err := areaengine.HostTmuxServer(socket); err != nil || !answers {
+			return err
+		}
+		time.Sleep(hostServerEndAttemptPause)
+	}
+	return fmt.Errorf("the tmux server on %s still answers after kill-server; way forward: run `lym area stop` again", socket)
 }

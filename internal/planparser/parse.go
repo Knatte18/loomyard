@@ -7,7 +7,7 @@
 // into the Card model instead, per the lenient-card-parse decision documented in doc.go.
 // The card body grammar itself is format-5's type-label model (contracts/specs/loom-plan-spec.md).
 // A card's own body carries one or more bold type labels (Create/Edit/Extends/Delete/Rename/Move/Prosa/Custom), each carrying its own target list and contributing its own TargetGroup.
-// Uses:/Intent:/ImpactSummary: are the remaining recognized field labels.
+// Uses:/After:/Intent:/ImpactSummary: are the remaining recognized field labels.
 // The eight format-3 labels stay recognized but retired: they route into Card.RetiredLabels instead of being silently discarded or swallowed into Intent:'s prose.
 
 package planparser
@@ -469,9 +469,10 @@ var typeLabels = map[string]CardType{
 	customLabel:  CardTypeCustom,
 }
 
-// Bold-label prefixes for format-5's five remaining recognized field labels.
+// Bold-label prefixes for format-5's remaining recognized field labels.
 const (
 	usesLabel          = "**Uses:**"
+	afterLabel         = "**After:**"
 	intentLabel        = "**Intent:**"
 	impactSummaryLabel = "**ImpactSummary:**"
 	commitLabel        = "**Commit:**"
@@ -495,11 +496,11 @@ const (
 	legacyVerifyLabel = "**verify:**"
 )
 
-// cardLabels lists every bold-label prefix parseCardBody recognizes: the eight type labels, the
-// five field labels, and the eight retired labels.
+// cardLabels lists every bold-label prefix parseCardBody recognizes:
+// the eight type labels, the field labels, and the eight retired labels.
 var cardLabels = []string{
 	createLabel, editLabel, extendsLabel, deleteLabel, renameLabel, moveLabel, prosaLabel, customLabel,
-	usesLabel, intentLabel, impactSummaryLabel, commitLabel, cardVerifyLabel,
+	usesLabel, afterLabel, intentLabel, impactSummaryLabel, commitLabel, cardVerifyLabel,
 	whatLabel, contextLabel, editsLabel, createsLabel, deletesLabel, movesLabel, dependsOnLabel, legacyVerifyLabel,
 }
 
@@ -557,6 +558,9 @@ func parseCardBody(card *Card, lines []string) error {
 		case strings.HasPrefix(trimmed, usesLabel):
 			card.HasUses = true
 			card.Uses, i, fieldErr = parseRefField(trimmed, usesLabel, lines, i+1)
+		case strings.HasPrefix(trimmed, afterLabel):
+			card.HasAfter = true
+			card.After, i, fieldErr = parseRefField(trimmed, afterLabel, lines, i+1)
 		case strings.HasPrefix(trimmed, intentLabel):
 			card.HasIntent = true
 			// Collect the prose: the label line's own remainder plus every following line up to the next card label line.

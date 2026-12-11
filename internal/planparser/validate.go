@@ -92,6 +92,7 @@ func validate(plan *Plan, worktreeRoot string, requireApproved bool) []Validatio
 	findings = append(findings, checkExtendsOverlap(plan)...)
 	findings = append(findings, checkExtendsResign(plan)...)
 	findings = append(findings, checkUsesLaterTarget(plan)...)
+	findings = append(findings, checkAfterEntries(plan)...)
 	findings = append(findings, checkRedundantPackageTarget(plan)...)
 	findings = append(findings, checkImpactSummaryMultiline(plan)...)
 	findings = append(findings, checkProsaSymbolTarget(plan)...)
@@ -370,7 +371,7 @@ var retiredLabelMapping = map[string]string{
 	createsLabel:      "was absorbed into the card's own type-label target list",
 	deletesLabel:      "was absorbed into the card's own type-label target list",
 	movesLabel:        "was absorbed into the card's own type-label target list",
-	dependsOnLabel:    "was dropped because dependency edges are derived rather than authored",
+	dependsOnLabel:    "became **After:**, which lists the ids of the earlier cards whose result the card needs",
 	legacyVerifyLabel: "became **Verify:**",
 }
 
@@ -1003,6 +1004,13 @@ func checkCardFieldEmpty(plan *Plan) []ValidationError {
 				Detail: fmt.Sprintf("card %d's Uses: field carries no entries", c.Number),
 			})
 		}
+		if c.HasAfter && len(c.After) == 0 {
+			findings = append(findings, ValidationError{
+				Check:  "card-field-empty",
+				Card:   cardID(c),
+				Detail: fmt.Sprintf("card %d's After: field carries no entries", c.Number),
+			})
+		}
 		if c.HasIntent && c.Intent == "" {
 			findings = append(findings, ValidationError{
 				Check:  "card-field-empty",
@@ -1051,46 +1059,6 @@ func checkCardFieldOverlap(plan *Plan) []ValidationError {
 					c.Number, p,
 				),
 			})
-		}
-	}
-
-	return findings
-}
-
-// checkUsesLaterTarget implements uses-later-target:
-// a card's Uses: entry that a card with a higher number lists among its targets.
-// A plan runs in card-number order, so such an entry is read before the card that produces it.
-// Entries match by exact string equality after trimming whitespace; an entry that trims to empty is ignored.
-func checkUsesLaterTarget(plan *Plan) []ValidationError {
-	var findings []ValidationError
-
-	for _, consumer := range plan.Cards {
-		for _, producer := range plan.Cards {
-			if producer.Number <= consumer.Number {
-				continue
-			}
-
-			targets := make(map[string]bool, len(producer.Targets))
-			for _, t := range producer.Targets {
-				targets[strings.TrimSpace(t)] = true
-			}
-
-			seen := make(map[string]bool)
-			for _, u := range consumer.Uses {
-				entry := strings.TrimSpace(u)
-				if entry == "" || !targets[entry] || seen[entry] {
-					continue
-				}
-				seen[entry] = true
-				findings = append(findings, ValidationError{
-					Check: "uses-later-target",
-					Card:  cardID(consumer),
-					Detail: fmt.Sprintf(
-						"card %d Uses %q, which card %d targets; a plan runs in card-number order, so move that work or reorder the cards so card %d's change comes before card %d",
-						consumer.Number, entry, producer.Number, producer.Number, consumer.Number,
-					),
-				})
-			}
 		}
 	}
 

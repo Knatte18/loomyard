@@ -95,6 +95,7 @@
 // the earlier card uses a ref the later one targets;
 // both target one ref;
 // the later card deletes or renames anything;
+// the later card's After field names the earlier one, a dependency no ref need show;
 // or either card names a glyph-shaped ref the plan's language cannot parse, such as a code symbol under none.
 // Such a ref names no file and no member a comparison can place, so the batcher cannot rule out an overlap,
 // and the batchifier keeps plan order around that card.

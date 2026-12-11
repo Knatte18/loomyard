@@ -42,6 +42,11 @@
 // An arrow bullet in an Extends group is in the group's own Resigns only, never the card's flat Resigns,
 // and the extends-resign check refuses it.
 //
+// A card's After field lists the ids, `N-<slug>`, of the earlier cards whose result it needs.
+// It declares a dependency no ref of the two cards need show, and DeclaresDependency reads it for a batcher.
+// UndeclaredDependencies returns the earlier cards a card's Intent names, by id or as `card N`, that its After lacks;
+// the plan gate refuses each, so the entry points do not run it.
+//
 // Only path-shaped Targets/Uses/Pairs entries are normalized, at parse time (canonicalizablePath in normalize.go).
 // A glyph-, handle-, or symbol-shaped entry is stored verbatim.
 // Classification is by shape alone and never runs `go doc` or spawns a process.
