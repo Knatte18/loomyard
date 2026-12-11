@@ -98,4 +98,7 @@
 // Only the DarnWrite, PlanWrite and DiscussionWrite entries read it, and every other row refuses it as an unknown key.
 // A row whose element names a fixer hands its finished gate spec to Env.GateFixer and runs the spec the seam returns.
 // A nil Env.GateFixer leaves the row's gates as written.
+// The element carrying "fixer" may also carry "guards", a gate key whose call is the row's guard pass.
+// The pass runs each time the element passes, and its failure goes to the fixer alone.
+// A hub whose gate.yaml declares no such key runs no guard pass.
 package shedrecipe

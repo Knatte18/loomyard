@@ -116,6 +116,9 @@ type Env struct {
 	// VerifyCommand is the told lookup of the verify command for a row's gate key, read by the "verify" gate.
 	// The gate requires it at each arrival, and its error is the gate's returned error.
 	VerifyCommand func(gateKey string) (string, error)
+	// GuardCommand is the told lookup of the call of a guard pass's gate key, read by a fixer element's "guards" key.
+	// It answers "" when the hub's gate.yaml declares no such key, which turns the guard pass off.
+	GuardCommand func(gateKey string) (string, error)
 	// VerifyMergeBase is the told reader of the task branch's merge base, read by the "verify" gate.
 	// It is the base of the headroom lint and the notebook lint, or of all three lints when VerifyTreeScope is set.
 	// Nil skips the headroom and notebook lints.

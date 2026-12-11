@@ -63,6 +63,8 @@ var shedrecipeAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/hardenshed",
 	// internal/agentconfig is imported for the Role a seat table names; it is a leaf and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/agentconfig",
+	// internal/logger is imported to warn that a row runs no guard pass; it resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/logger",
 }
 
 // shedrecipeDeniedLymcwdImport is the exact import path the Shed Recipe Registry Invariant excludes

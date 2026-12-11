@@ -44,6 +44,7 @@ import (
 var intentionallyNil = map[string]string{
 	"VerifyCommand":                       "loom-only seam, batten runs no verify gate",
 	"VerifyHold":                          "loom-only seam, batten runs no verify gate",
+	"GuardCommand":                        "loom-only seam, batten runs no guard pass",
 	"CommentLintExtensions":               "loom-only seam, batten runs no verify gate",
 	"FormatStep":                          "loom-only seam, batten runs no verify gate and no build row",
 	"GateFindingsFile":                    "loom-only seam, batten has no gated row that keeps findings",

@@ -106,7 +106,7 @@ var bannedTokens = []string{
 // It also fails if gitexec exports a run function that has no token of its own in `bannedTokens`.
 //
 //lym:guard
-//lym:only parent-align finalize
+//lym:only darn-guards parent-align finalize
 func TestTierPurity_UntaggedTestsSpawnNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -38,7 +38,7 @@ func removedVerbHits(content string) []string {
 }
 
 //lym:guard
-//lym:only parent-align finalize
+//lym:only darn-guards parent-align finalize
 func TestRemovedVerbs_NamedNowhere(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

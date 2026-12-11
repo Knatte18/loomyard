@@ -110,6 +110,10 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
 - The Darn-Write red-first gate is a site too:
   it runs the `lym gate red-first` call that `gateslot.RedFirstCall` renders for the `darn-write` key through `verifytree.Verify` under the verify hold.
   That call takes its slots through the in-process tier run, as a `lym gate test --wait` call does.
+- The Darn-Write guard pass is a site too:
+  when the verify element of the darn recipe names `guards`, the row runs that key's `lym gate test --wait --gate <key>` call
+  through `verifytree.Verify` under the verify hold, labelled `<row> guards gate`, each time its verify gate passes.
+  It keeps its own record entries, so a pass on the same tree skips.
 - Weaver's plan-level verify, `runVerify`, is a site too: it runs the hub's `webster` call through `verifytree.Verify` under the geometry's pause hold.
 - Weaver's batch strand gates are sites too:
   the `card` and `batch` entries of `batchGateSpec` each run their call through `verifytree.Verify` under the geometry's pause hold.

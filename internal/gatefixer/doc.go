@@ -49,6 +49,9 @@
 // A failing result its gate marks WriterOnly is meant for the writer alone, so it spawns no fixer.
 // Every other entry only waits for a live fixer, and the entry's final closure spawns none but a replacement,
 // so every entry is judged over the fixer's finished tree.
+// A wrap may also carry a guard pass, a gate run each time the named entry passes.
+// Its failure goes to a fixer from the same budget and never back to the writer:
+// a guard failure no fixer clears leaves the entry passed, for a later gate to catch.
 //
 // # Judging
 //

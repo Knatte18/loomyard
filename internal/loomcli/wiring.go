@@ -944,13 +944,13 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		HaltConflictDir: runplan.ConflictDir(websterGeom.AnchorRoot),
 		ConfigDirs:      fabricengine.ConfigDirs(location),
 		WorktreeRoot:    location.WorktreePath(),
-		// RunScratchDir is the directory the step envelope reports as scratch_dir.
-		RunScratchDir: shedrun.ScratchDir(location, c.runID),
+		RunScratchDir:   shedrun.ScratchDir(location, c.runID),
 		GateFindingsFile: func(row string) string {
 			return shedrun.GateFindingsFile(location, c.runID, row)
 		},
 		VerifyDir:             verifytree.Dir(anchorPath),
 		VerifyCommand:         gateCallSource(fabricengine.ConfigDirs(location)),
+		GuardCommand:          guardCallSource(fabricengine.ConfigDirs(location)),
 		CommentLintExtensions: commentLintExtensionsSource(fabricengine.ConfigDirs(location)),
 		// VerifyMergeBase and ReviewBase are nil for a standalone run, which records no parent branch.
 		VerifyMergeBase: verifyMergeBase,

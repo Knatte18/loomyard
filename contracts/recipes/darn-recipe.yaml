@@ -121,12 +121,18 @@ producers:
       # uncommitted or untracked file commits or deletes it before its session ends.
       # fixer names the setting holding the model-spec of a cold fixer that clears a failing verify
       # gate before the writer hears of it; an empty value turns the fixer off.
+      # guards names the gate key of the guard pass: each time the verify gate passes, the key's call
+      # runs, such as the repository-wide guard tests a scope own call leaves to Finalize.
+      # Its failure goes to the cold fixer alone, from the same budget, and never to the writer;
+      # a failure the fixer leaves is left to Finalize. A hub whose gate.yaml declares no such key,
+      # and a row whose fixer is off, run no guard pass.
       gates:
         - name: clean
           attempts: 3
         - name: verify
           attempts: 3
           fixer: darn.gate_fixer
+          guards: darn-guards
         # The red-first gate holds a run whose board entry is labelled bug until a test the diff adds
         # or changes fails on the merge base: it runs `lym gate red-first` over the row's gate key, which
         # runs those tests once on the merge base's code. An entry without the label passes it at once,

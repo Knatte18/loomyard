@@ -468,6 +468,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		WorktreeRoot:          mustMkdir(t, filepath.Join(dir, "worktree")),
 		VerifyDir:             mustMkdir(t, filepath.Join(dir, "verify")),
 		VerifyCommand:         func(string) (string, error) { return "go test ./...", nil },
+		GuardCommand:          func(string) (string, error) { return "", nil },
 		CommentLintExtensions: func() ([]string, error) { return []string{".go"}, nil },
 		VerifyTreeScope:       func(string) (string, bool, error) { return "", false, nil },
 		VerifyHold:            verifytree.NewPauseHold(pauserecord.Geometry{}, nil),

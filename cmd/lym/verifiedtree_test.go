@@ -94,7 +94,7 @@ func TestVerifiedTree_PlanVerifySitesCallVerify(t *testing.T) {
 // TestVerifiedTree_NoOtherVerifyRunCaller fails when a production file outside internal/verifytree calls verifyrun.Run.
 //
 //lym:guard
-//lym:only parent-align finalize
+//lym:only darn-guards parent-align finalize
 func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -120,7 +120,7 @@ func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 // TestVerifiedTree_NoRetiredMarker fails when a production file names the retired verify-pending marker.
 //
 //lym:guard
-//lym:only parent-align finalize
+//lym:only darn-guards parent-align finalize
 func TestVerifiedTree_NoRetiredMarker(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

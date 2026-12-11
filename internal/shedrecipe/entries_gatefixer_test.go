@@ -3,6 +3,7 @@
 package shedrecipe
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -28,15 +29,35 @@ func TestGateFixerElement(t *testing.T) {
 			map[string]any{"name": "verify", "attempts": 2, "fixer": value},
 		}}
 	}
+	withGuards := func(guards any) Config {
+		return Config{"gates": []any{
+			map[string]any{"name": "clean", "attempts": 1},
+			map[string]any{"name": "verify", "attempts": 2, "fixer": "darn.gate_fixer", "guards": guards},
+		}}
+	}
+	opus := map[string]any{"darn.gate_fixer": "opus"}
 	tests := []struct {
 		name       string
 		cfg        Config
 		settings   map[string]any
 		nilSetting bool
 		nilSeam    bool
-		wantCalls  int
-		wantErr    []string
+		// guardCall is what env.GuardCommand answers.
+		guardCall string
+		// guardErr is the error env.GuardCommand answers with.
+		guardErr  error
+		wantCalls int
+		// wantGuardsKey is the guards key of the recorded request, set only when it carries a guard pass.
+		wantGuardsKey string
+		wantErr       []string
 	}{
+		{name: "GuardsKeyOfADeclaredGateKeyCarriesTheGuardPass", cfg: withGuards("darn-guards"), settings: opus, guardCall: "lym gate test --wait --gate darn-guards", wantCalls: 1, wantGuardsKey: "darn-guards"},
+		{name: "GuardsKeyOfAnUndeclaredGateKeyRunsNoGuardPass", cfg: withGuards("darn-guards"), settings: opus, wantCalls: 1},
+		{name: "AnUnreadableGuardsKeyRunsNoGuardPass", cfg: withGuards("darn-guards"), settings: opus, guardErr: errors.New("undeclared tier"), wantCalls: 1},
+		{name: "GuardsKeyNotAString", cfg: withGuards(3), settings: opus, wantErr: []string{"element 1", `"guards"`, "way forward:"}},
+		{name: "GuardsKeyWithoutFixer", cfg: Config{"gates": []any{
+			map[string]any{"name": "verify", "attempts": 2, "guards": "darn-guards"},
+		}}, wantErr: []string{"element 0", `"guards"`, "way forward:"}},
 		{name: "NoFixerKey", cfg: gatesCfg("verify", 2)},
 		{name: "EmptySettingValue", cfg: withFixer("darn.gate_fixer"), settings: map[string]any{"darn.gate_fixer": ""}},
 		{name: "NilSeam", cfg: withFixer("darn.gate_fixer"), settings: map[string]any{"darn.gate_fixer": "opus"}, nilSeam: true},
@@ -65,6 +86,7 @@ func TestGateFixerElement(t *testing.T) {
 			if tt.nilSeam {
 				env.GateFixer = nil
 			}
+			env.GuardCommand = func(string) (string, error) { return tt.guardCall, tt.guardErr }
 
 			stripped, req, err := splitGateFixer("TheRow", tt.cfg, env)
 			if len(tt.wantErr) > 0 {
@@ -79,8 +101,10 @@ func TestGateFixerElement(t *testing.T) {
 			}
 			elems, _, _ := configMapList(stripped, "gates")
 			for i, elem := range elems {
-				if _, has := elem[gateFixerKey]; has {
-					t.Errorf("stripped element %d still carries %q", i, gateFixerKey)
+				for _, key := range []string{gateFixerKey, gateGuardsKey} {
+					if _, has := elem[key]; has {
+						t.Errorf("stripped element %d still carries %q", i, key)
+					}
 				}
 			}
 			spec := shuttleengine.GateSpec{{Name: "verify", Attempts: 2}}
@@ -92,7 +116,12 @@ func TestGateFixerElement(t *testing.T) {
 				t.Errorf("applyGateFixer() = %+v; want the spec unchanged", got)
 			}
 			if len(*calls) != tt.wantCalls {
-				t.Errorf("GateFixer called %d times; want %d", len(*calls), tt.wantCalls)
+				t.Fatalf("GateFixer called %d times; want %d", len(*calls), tt.wantCalls)
+			}
+			for _, call := range *calls {
+				if call.GuardsKey != tt.wantGuardsKey || (call.Guards != nil) != (tt.wantGuardsKey != "") {
+					t.Errorf("request guards key = %q with guard pass %v; want %q and a guard pass only with a key", call.GuardsKey, call.Guards != nil, tt.wantGuardsKey)
+				}
 			}
 		})
 	}

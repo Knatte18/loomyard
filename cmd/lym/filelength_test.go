@@ -103,7 +103,7 @@ func fileLengthFailures(lengths, ratchet map[string]int) []string {
 // It also fails for each ratchet entry that no longer matches its file.
 //
 //lym:guard
-//lym:only parent-align finalize
+//lym:only darn-guards parent-align finalize
 func TestFileLength_ProductionFilesKeepToTheCapAndTheRatchet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

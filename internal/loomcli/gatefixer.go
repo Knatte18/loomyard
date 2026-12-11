@@ -47,6 +47,13 @@ const (
 	discussionGateEntry = "discussion"
 )
 
+// guardsNoteFormat opens the report of a fixer that a guard pass failure spawns; %s is the guard pass's agent gate call.
+// The body's own gate call does not run the guard tests, so the fixer is told the call that does.
+// The fixer runs the guard call first and then the body's own gate call.
+const guardsNoteFormat = "These failures are the guard pass's, which the row's own gate call does not run. " +
+	"Re-run them with `%s` first, and fix what that call still reports of them. " +
+	"Then run the row's own gate call as this prompt says, so a guard fix that breaks the diff's own packages is caught before the gate judges the fixer's tree.\n\n"
+
 // gateFixerInputs is every told value the row fixers' wrap and launch read.
 // wire gathers them, so the seam opens nothing itself.
 type gateFixerInputs struct {
@@ -245,6 +252,14 @@ func gateFixerSeam(in gateFixerInputs) func(shedrecipe.GateFixerRequest) (shuttl
 		if err != nil {
 			return nil, err
 		}
+		var guardsNote string
+		if req.Guards != nil {
+			call, err := in.gate.AgentGateCall(req.GuardsKey)
+			if err != nil {
+				return nil, fmt.Errorf("loomcli: render the %s guard pass's gate call: %w", req.Row, err)
+			}
+			guardsNote = fmt.Sprintf(guardsNoteFormat, call)
+		}
 		return gatefixer.WrapRowGate(req.Spec, req.Entry, gatefixer.RowFixer{
 			Fixer: gatefixer.NewStrandFixer(gatefixer.Deps{
 				Starter:    in.starter,
@@ -263,6 +278,8 @@ func gateFixerSeam(in gateFixerInputs) func(shedrecipe.GateFixerRequest) (shuttl
 			Timeout:    in.gate.FixerTimeout(),
 			Forked:     req.Forked,
 			SkipForked: req.SkipForked,
+			Guards:     req.Guards,
+			GuardsNote: guardsNote,
 		})
 	}
 }

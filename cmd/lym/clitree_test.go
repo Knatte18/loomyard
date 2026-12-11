@@ -317,6 +317,8 @@ func formTestCommand(use, short string, annotations map[string]string) *cobra.Co
 // Its checks are pure and run no invocation.
 // The checks are proven first against small synthetic trees,
 // so a negative case fails for the reason named.
+//
+//lym:only card batch webster webster-fix darn-write code-burler-fix harden-burler-fix harden-live pr-review adopt darn-guards parent-align finalize
 func TestCLIForm_EveryCommand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -32,6 +32,11 @@ type RowFixer struct {
 	Forked bool
 	// SkipForked, when non-nil, reports whether a forked failure's findings are for the writer alone, so no fixer runs.
 	SkipForked func(findings string) bool
+	// Guards, when non-nil, is the guard pass: a gate run each time the named entry's own gate passes.
+	// Its failure goes to a fixer alone and never back to the writer.
+	Guards shuttleengine.Gate
+	// GuardsNote opens the report of a fixer that a Guards failure spawns, ahead of the failure's findings.
+	GuardsNote string
 }
 
 // fixerOutcome is what one wait on a fixer ended with.
@@ -97,6 +102,16 @@ type rowWrap struct {
 // a later entry still folds the fixer's reply into its findings.
 // The entry's final closure spawns no fixer for a failure of its own.
 // It waits for a live record, then judges once.
+//
+// With rf.Guards set, each pass of the named entry's gate runs Guards.
+// A Guards failure within the same budget goes to a fixer, whose report opens with rf.GuardsNote.
+// The entry's gate is then judged over the fixer's finished tree, and Guards again once it passes.
+// A failure of the entry's own gate there is returned as any judged-again failure is.
+// Any other Guards outcome lets the entry's pass stand, logged when Guards did not pass:
+// a terminal or pending result, an error, a spent budget or a fixer that cannot be started.
+// The forked and final closures run no Guards.
+// One call spawns at most attempts plus one guard fixers, interrupted ones included.
+//
 // An entry naming no entry of spec is refused.
 func WrapRowGate(spec shuttleengine.GateSpec, entry string, rf RowFixer) (shuttleengine.GateSpec, error) {
 	at := slices.IndexFunc(spec, func(candidate shuttleengine.GateEntry) bool { return candidate.Name == entry })
@@ -125,7 +140,7 @@ func (w *rowWrap) fixerEntry(original shuttleengine.GateEntry) shuttleengine.Gat
 		finalInner = original.Forked
 	}
 	wrapped := original
-	wrapped.Gate = w.spawning(original.Gate, false)
+	wrapped.Gate = w.guarded(w.spawning(original.Gate, false), original.Gate)
 	if original.Forked != nil {
 		wrapped.Forked = w.spawning(original.Forked, true)
 	}
@@ -203,29 +218,91 @@ func (w *rowWrap) liveRecord() (rowStore, *Record, error) {
 	return store, live, nil
 }
 
+// guarded returns gate followed by the guard pass rf.Guards, or gate itself when rf.Guards is nil.
+// inner is the entry's own closure, which judges the entry again over a guard fixer's finished tree.
+func (w *rowWrap) guarded(gate, inner shuttleengine.Gate) shuttleengine.Gate {
+	if w.rf.Guards == nil {
+		return gate
+	}
+	return func() (shuttleengine.GateResult, error) {
+		result, err := gate()
+		spawned := 0
+		for err == nil && result.Passed {
+			guards, guardsErr := w.rf.Guards()
+			if guardsErr != nil {
+				logger.Warn("gatefixer: the guard pass could not run; the entry's pass stands", "entry", w.entry, "error", guardsErr)
+				return result, nil
+			}
+			if guards.Passed {
+				return result, nil
+			}
+			if guards.Pending || guards.Terminal {
+				logger.Warn("gatefixer: the guard pass reached no verdict a fixer can act on; the entry's pass stands", "entry", w.entry, "findings", guards.Findings)
+				return result, nil
+			}
+			store, storeErr := w.openStore()
+			if storeErr != nil {
+				return shuttleengine.GateResult{}, storeErr
+			}
+			spent, _, budgetErr := store.budget()
+			if budgetErr != nil {
+				return shuttleengine.GateResult{}, budgetErr
+			}
+			if spent >= w.attempts+1 || spawned >= w.attempts+1 {
+				logger.Warn("gatefixer: the guard pass failed with the fixer budget spent; the entry's pass stands", "entry", w.entry, "findings", guards.Findings)
+				return result, nil
+			}
+			spawned++
+			rec, spawnErr, writeErr := w.spawnFixer(store, spent+1, w.rf.GuardsNote+guards.Findings)
+			if writeErr != nil {
+				return shuttleengine.GateResult{}, writeErr
+			}
+			if spawnErr != nil {
+				logger.Warn("gatefixer: the guard pass's fixer could not be started; the entry's pass stands", "entry", w.entry, "error", spawnErr)
+				return result, nil
+			}
+			result, err = w.waitThenRun(store, rec, inner, true, true)
+		}
+		return result, err
+	}
+}
+
 // spawnAndJudgeAgain writes failed's findings as the report of the fixer numbered n;
 // it spawns that fixer and returns inner's verdict once the fixer has ended.
 func (w *rowWrap) spawnAndJudgeAgain(store rowStore, n int, inner shuttleengine.Gate, failed shuttleengine.GateResult) (shuttleengine.GateResult, error) {
+	rec, spawnErr, err := w.spawnFixer(store, n, failed.Findings)
+	if err != nil {
+		return shuttleengine.GateResult{}, err
+	}
+	if spawnErr != nil {
+		failed.Findings += fmt.Sprintf("\n\nThe cold fixer could not be started (%v); no fixer ran.", spawnErr)
+		return failed, nil
+	}
+	return w.waitThenRun(store, rec, inner, true, true)
+}
+
+// spawnFixer writes report as the report of the fixer numbered n and spawns that fixer.
+// spawnErr is the fixer's own refusal to start, which leaves no record; err is a failure to write or build its launch.
+func (w *rowWrap) spawnFixer(store rowStore, n int, report string) (rec *Record, spawnErr, err error) {
 	reportPath, replyPath := store.reportPath(n), store.replyPath(n)
 	if err := os.MkdirAll(store.dir, 0o755); err != nil {
-		return shuttleengine.GateResult{}, fmt.Errorf("gatefixer: create the fixer directory %s: %w", store.dir, err)
+		return nil, nil, fmt.Errorf("gatefixer: create the fixer directory %s: %w", store.dir, err)
 	}
-	if err := os.WriteFile(reportPath, []byte(failed.Findings), 0o644); err != nil {
-		return shuttleengine.GateResult{}, fmt.Errorf("gatefixer: write the fixer report %s: %w", reportPath, err)
+	if err := os.WriteFile(reportPath, []byte(report), 0o644); err != nil {
+		return nil, nil, fmt.Errorf("gatefixer: write the fixer report %s: %w", reportPath, err)
 	}
 	spec, err := w.rf.Spec(reportPath, replyPath)
 	if err != nil {
-		return shuttleengine.GateResult{}, fmt.Errorf("gatefixer: build the fixer's launch: %w", err)
+		return nil, nil, fmt.Errorf("gatefixer: build the fixer's launch: %w", err)
 	}
-	rec, spawned, err := w.rf.Fixer.SpawnOrAttach(store, spec)
-	if err != nil {
-		failed.Findings += fmt.Sprintf("\n\nThe cold fixer could not be started (%v); no fixer ran.", err)
-		return failed, nil
+	rec, spawned, spawnErr := w.rf.Fixer.SpawnOrAttach(store, spec)
+	if spawnErr != nil {
+		return nil, spawnErr, nil
 	}
 	if spawned {
 		w.markKnown(rec.StrandGUID)
 	}
-	return w.waitThenRun(store, rec, inner, true, true)
+	return rec, nil, nil
 }
 
 func (w *rowWrap) markKnown(guid string) {

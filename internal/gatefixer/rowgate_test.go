@@ -806,6 +806,59 @@ func TestWrapRowGate(t *testing.T) {
 		}
 	})
 
+	t.Run("AGuardPassFailureGoesToAFixerAndNeverToTheWriter", func(t *testing.T) {
+		t.Parallel()
+		const note = "guard note\n\n"
+		tests := []struct {
+			name     string
+			inner    []shuttleengine.GateResult
+			guards   []shuttleengine.GateResult
+			guardErr error
+			attempts int
+			spawnErr error
+			// wantFindings is empty for a pass.
+			wantFindings string
+			wantSpawns   int
+			wantReport   string
+			wantInner    int
+			wantGuards   int
+		}{
+			{name: "GuardsPass", inner: []shuttleengine.GateResult{passing()}, guards: []shuttleengine.GateResult{passing()}, attempts: 2, wantInner: 1, wantGuards: 1},
+			{name: "FixerClearsTheGuards", inner: []shuttleengine.GateResult{passing()}, guards: []shuttleengine.GateResult{failing("guard broke"), passing()}, attempts: 2, wantSpawns: 1, wantReport: note + "guard broke", wantInner: 2, wantGuards: 2},
+			{name: "SpentBudgetLetsThePassStand", inner: []shuttleengine.GateResult{passing()}, guards: []shuttleengine.GateResult{failing("guard broke")}, attempts: 0, wantSpawns: 1, wantReport: note + "guard broke", wantInner: 2, wantGuards: 2},
+			{name: "TerminalGuardsLetThePassStand", inner: []shuttleengine.GateResult{passing()}, guards: []shuttleengine.GateResult{{Findings: "unjudged", Terminal: true}}, attempts: 2, wantInner: 1, wantGuards: 1},
+			{name: "GuardsErrorLetsThePassStand", inner: []shuttleengine.GateResult{passing()}, guards: []shuttleengine.GateResult{{}}, guardErr: errors.New("infra"), attempts: 2, wantInner: 1, wantGuards: 1},
+			{name: "SpawnErrorLetsThePassStand", inner: []shuttleengine.GateResult{passing()}, guards: []shuttleengine.GateResult{failing("guard broke")}, attempts: 2, spawnErr: errors.New("no provider"), wantInner: 1, wantGuards: 1},
+			{name: "EntryFailingOverTheFixersTreeIsReturned", inner: []shuttleengine.GateResult{passing(), failing("verify broke")}, guards: []shuttleengine.GateResult{failing("guard broke")}, attempts: 2, wantFindings: "verify broke\n\n## Cold fixer reply\n\nfixed it", wantSpawns: 1, wantReport: note + "guard broke", wantInner: 2, wantGuards: 1},
+			{name: "FailingEntryRunsNoGuards", inner: []shuttleengine.GateResult{failing("verify broke"), failing("verify broke")}, guards: []shuttleengine.GateResult{passing()}, attempts: 0, wantFindings: "verify broke\n\n## Cold fixer reply\n\nfixed it", wantSpawns: 1, wantReport: "verify broke", wantInner: 2},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newRowHarness(t)
+				h.fixer.spawnErr = tt.spawnErr
+				guards := &scriptedGate{results: tt.guards, err: tt.guardErr}
+				h.rf.Guards, h.rf.GuardsNote = guards.Gate, note
+				inner := &scriptedGate{results: tt.inner}
+				entry := h.wrap(t, verifyEntry(inner, tt.attempts))
+
+				got, err := entry.Gate()
+				if err != nil || got.Passed != (tt.wantFindings == "") || got.Findings != tt.wantFindings {
+					t.Errorf("Gate() = %+v, %v; want findings %q", got, err, tt.wantFindings)
+				}
+				if len(h.fixer.specs) != tt.wantSpawns || inner.calls != tt.wantInner || guards.calls != tt.wantGuards {
+					t.Errorf("spawns = %d, inner calls = %d, guard calls = %d; want %d, %d and %d", len(h.fixer.specs), inner.calls, guards.calls, tt.wantSpawns, tt.wantInner, tt.wantGuards)
+				}
+				if tt.wantSpawns == 0 {
+					return
+				}
+				if report, err := os.ReadFile(h.fixer.specs[0].ReportPath); err != nil || string(report) != tt.wantReport {
+					t.Errorf("report = %q, %v; want %q", report, err, tt.wantReport)
+				}
+			})
+		}
+	})
+
 	t.Run("EntriesKeepTheirOtherFields", func(t *testing.T) {
 		t.Parallel()
 		h := newRowHarness(t)

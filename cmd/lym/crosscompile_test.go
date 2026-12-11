@@ -24,12 +24,13 @@ import (
 // TestCrossCompileLinux cross-compiles the entire module for GOOS=linux.
 // It fails on any non-zero exit and surfaces the compiler's combined output.
 // It builds every package together, so a Linux-tagged file in any package fails it.
-// Only the parent-align and finalize gate keys run it, and a call of theirs over the whole tree always does.
+// Only the darn-guards, parent-align and finalize gate keys run it;
+// a darn-guards call, and a call of the other two over the whole tree, always does.
 // A narrowed call that names one of them runs it only when a file a native Windows build leaves out changes.
 //
 //lym:watch *_linux.go *_unix.go
 //lym:guard
-//lym:only parent-align finalize
+//lym:only darn-guards parent-align finalize
 func TestCrossCompileLinux(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

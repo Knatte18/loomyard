@@ -47,6 +47,27 @@ func gateCallSource(dirs configengine.Dirs) func(key string) (string, error) {
 	}
 }
 
+// guardCallSource returns a function that reads the call of a guard pass's gate key.
+// It answers "" for a key the hub's gate.yaml does not declare, and for a hub with no gate config.
+// So a hub opts into a guard pass by declaring its key.
+// It loads the config over dirs at each call.
+// Any other config or gate-key refusal is returned with its own way forward.
+func guardCallSource(dirs configengine.Dirs) func(key string) (string, error) {
+	return func(key string) (string, error) {
+		cfg, err := gateslot.LoadConfig(dirs)
+		if errors.Is(err, gateslot.ErrConfigAbsent) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if _, declared := cfg.Gates[key]; !declared {
+			return "", nil
+		}
+		return cfg.GateCall(key)
+	}
+}
+
 // gateRunsWholeLookup returns a lookup of whether a named gate has scope all.
 // The lookup loads the config over dirs at each call.
 func gateRunsWholeLookup(dirs configengine.Dirs) func(gate string) (bool, error) {
