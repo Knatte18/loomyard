@@ -331,8 +331,8 @@ github.com/Knatte18/loomyard/
 ├── internal/ideengine/           the ide domain kernel
 ├── internal/ideconfig/           the hub-wide `ide.yaml` config: the files a VS Code window lym opens shows on start, per place, and whether a markdown file opens rendered
 ├── internal/pairteardown/        the one sequence that ends a pair: quiet wait or the skip's run-lock wait, refusal probe, owned-process end, loop and reed session end, then fabric removal
-├── internal/reedcli/             the reed CLI command
-├── internal/reedengine/          the reed domain kernel (overlay + strand bookkeeping)
+├── internal/reedcli/             the reed CLI command; inside a tent its `list`, `status` and `remove` answer through the strand broker and its other verbs refuse, naming the host shell
+├── internal/reedengine/          the reed domain kernel (overlay + strand bookkeeping); a tented verb never reaches it, since a tent that can reach reed's socket or the user's tmux sockets is refused
 ├── internal/reedengine/render/   pure display-vocabulary leaf (Anchor, Display, ValidateDisplay)
 ├── internal/reportcli/           the report CLI command (`lym report convergence`, the convergence report, `lym report timing`, the timing report, `lym report cost`, the cost report, `lym report raddle`, the predicted-against-actual cost of each filed Sketch, `lym report replies`, the read-only count of creel's expected replies, `lym report landed`, which lists archived runs and extracts one run's kept records, `lym report fixers`, the tally of archived runs' gate fixer episodes, and `lym report digest`, a span of the hub's event record summarized by entry with the wakes and batched events per class, `--important` for the events that matter, prime only)
 ├── internal/reportengine/        the report domain kernel (finished runs, wakes, stops, repairs, review rounds and landings and the orch's settle times per stop class for convergence, per-run time, waits, attempts and stop settlers for timing, per-cell dollars, hours and cost fits from the runs' usage records for cost, each filed Sketch's predicted cost against its parts' actual cost from the raddle store for raddle, read from git objects, and the per-role count of creel's expected replies, read from the creel log, and each archived run's per-row tally of its gate fixers' outcomes and time, read from the kept gate fixer records, and the hub digest, a span of the hub's event record grouped by entry beside the board, with its wakes and batched lines per class)
@@ -345,7 +345,7 @@ github.com/Knatte18/loomyard/
 ├── internal/ghissuesengine/      the ghissues domain kernel
 ├── internal/selfreportcli/       the selfreport CLI command, which refuses inside a tent
 ├── internal/selfreportengine/    the selfreport domain kernel, filing LoomYard bugs to LoomYard's own repository only
-├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine
+├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine, and the reed-access seam, which gives a verb in-process reed outside a tent and the strand broker's client inside one
 ├── internal/operatoragent/       the spec and opening prompt of the agent session a status-bar agent button starts through `lym shuttle agent`
 ├── internal/shuttleparity/       the per-seat comparison of the engines' launch manifests: the seat catalog, the manifest report behind `lym shuttle manifest`, and the parity tests over every seat and launch-spec producer
 ├── internal/hardenshed/          the Hardener campaign's engine: live gate, sandbox hubs, sandbox reaper and round rows
@@ -428,8 +428,8 @@ github.com/Knatte18/loomyard/
 ├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the grant list file beside the area file, the rules it hands tenter, the inside test over `/proc`, the start's write checks, and the supervisor, its launcher and its client
 ├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, and the daily Slack byte budget of the hub's tented senders
-├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the seam the daemon's broker verbs go to, and the Go client with its reply probe
-├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep, the refusal of a tented sender's mail to an untented strand, the tented Slack byte budget and the socket protocol, whose broker verbs `broker-start`, `broker-list`, `broker-end` and `broker-relaunch` go to a broker seam with the connecting peer, over a delivery seam
+├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the seam the daemon's broker verbs go to, the dial through which a tented verb reaches reed only through the daemon's strand broker, and the Go client with its reply probe
+├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep, the refusal of a tented sender's mail to an untented strand, the tented Slack byte budget and the socket protocol, whose broker verbs `broker-start`, `broker-list`, `broker-end` and `broker-relaunch` go to a broker seam with the connecting peer, the client's retry of those verbs under a keep-warm cap while no daemon answers, and the resolve of a tented post's parent, over a delivery seam
 ├── internal/strandbroker/        the strand broker's rules as functions from plain facts with no I/O, and a handler shell that gathers the facts and carries out the effects: the placement of a tented caller by its pane and identity record, the scope of the four requests (start, list, end, relaunch), the typed start spec with the fields it refuses, and the run directory's request, prompt and result files
 ├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `status` and the hidden `relay`, `hook`, `bar` and `toggle`), their pane check and hub wiring
 ├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential and presence files and the hub's setup, forwarding, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its presence commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
@@ -747,9 +747,17 @@ User-facing modules each get one `lym <module>` namespace:
   `add` and `attach` boot this worktree's session when none is up, instead of refusing.
   The boot has `up`'s own semantics: a bare substrate, with no persisted strand relaunched.
   Every other reed verb still refuses on a cold worktree.
+  A tented verb reaches reed only through creel's daemon and its strand broker, never through reed's socket or a tmux socket,
+  and a tent that can reach the user's tmux sockets or reed's socket is refused at its start.
+  Inside a tent `lym reed list`, `status` and `remove` answer from the broker's listing and end a strand through it,
+  while `attach`, `window`, `follow` and the server verbs refuse, naming the host shell.
   ✅ Implemented.
   See the `internal/reedengine` package documentation.
-- **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` + `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`; `lym shuttle run|open|agent|manifest|state|await|await-forks`).
+- **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` + `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`; `lym shuttle run|open|agent|join|manifest|state|await|await-forks`).
+  Every verb that reaches reed takes its access through the `internal/shuttleengines` seam, which is in-process reed outside a tent and the strand broker's client inside one.
+  Inside a tent a run's start and attach join a host runner's run by its output files, and the run's verdict is the result the host runner records;
+  a call past its keep-warm cap exits naming the run, and `lym shuttle join <id>` joins that run by its id, running or finished.
+  A gated start refuses inside a tent, naming the host shell.
   `lym shuttle agent --name <name>` starts the agent session a status-bar agent button opens: an unawaited interactive run session whose opening prompt names its hub, its worktree and the board entry it serves or the prime, with the agents.yaml skills of the agent role and the hub's language skills;
   its window closes when the session exits, it is refused under a pause, and it carries no operator instructions over from an earlier session;
   it and `lym shuttle open --role` join a typed name's words with dashes and lower them, and refuse a name still outside the role grammar, naming the rule.
@@ -1147,6 +1155,9 @@ User-facing modules each get one `lym <module>` namespace:
   The daemon's socket also carries the broker verbs `broker-start`, `broker-list`, `broker-end` and `broker-relaunch`:
   it hands each, with the connecting peer's pid and program claim, to a broker seam over opaque request and answer bytes,
   resolves no sender for them, and refuses a peer inside another hub's area before the seam is called.
+  A tented verb reaches reed only through this daemon's strand broker, so `lym creel post --parent` inside a tent sends the post marked for the parent and the daemon resolves the receiver;
+  a tented verb that finds no daemon answering, or one that answers a broker verb as unknown, retries under its keep-warm cap and then fails naming the dobby and the host shell's creel start.
+  A tent that can reach the user's tmux sockets or reed's socket is refused.
   ✅ Implemented. See the `internal/creelengine` and `internal/creelcli` package documentation.
 - **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs (`internal/slackcli` + `internal/slackengine`; `lym slack login`, `setup`, `start`, `stop`, `away`, `back` and `status`, and the hidden `lym slack relay`, `hook`, `bar` and `toggle`).
   `login` stores the app's bot token and app-level token in a machine credential file in one run and `setup` records the hub's one operator, each after Slack confirms it;
@@ -2649,6 +2660,7 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   Callers hand reed `{cmd, name, display}`, where `display` is generic (an anchor, focus and an optional window group).
   Reed never learns what a "phase" or "cluster" is, because `display` carries no domain `type`.
   `lym reed remove --name <name> --detach` removes a strand by name from inside itself through a detached remover.
+  Inside a tent the verb refuses that form, and the strand's starter or orch removes the strand instead.
   Reed replaces a strand atomically in its slot.
   See the `internal/reedengine` package documentation.
 - **beams sit beside the stack, not in it** — a beam is a pair whose origin record carries the beam mark.
@@ -2684,7 +2696,7 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   the reed view takes the foreground.
   A `.lym/lymrun.cmd` launcher makes it one click.
 - `reed`, `shuttle`, and `loom` each get a user-facing `lym <module>` CLI.
-  `lym shuttle run|open|agent|manifest|state|await|await-forks` lets an operator or another process drive one agent standalone.
+  `lym shuttle run|open|agent|join|manifest|state|await|await-forks` lets an operator or another process drive one agent standalone.
   `burler` is composed by loom's own review segments (`lym burler run` is a debug-only wrapper, not a product verb),
   and `proc` alone stays an internal library with no CLI of its own.
 

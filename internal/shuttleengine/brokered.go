@@ -272,6 +272,8 @@ func (r *Runner) startBrokered(spec Spec, gate GateSpec) (*Run, error) {
 	}
 	id, runDir := match.ID, ""
 	if !found {
+		// The broker places the run on a provider engine it names, so a spec naming none carries the default.
+		normalized.Engine = r.engines.EngineName(normalized.ModelChoice)
 		ticket, err := r.broker.Start(normalized)
 		if err != nil {
 			return nil, err

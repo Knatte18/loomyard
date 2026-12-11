@@ -390,7 +390,7 @@ func (c *loomCLI) runBrokeredUngatedStart(location *lymcwd.Location, dir string,
 	if refused, ok := c.requireTentedRelaunch(location); !ok {
 		return refused
 	}
-	spec := shuttleSpecOf(*request.Spec, prompt, c.parentName)
+	spec := shuttleSpecOf(*request.Spec, prompt)
 	handle, attached, err := c.runner.ProbeGated(spec, nil)
 	if err == nil && !attached {
 		handle, err = c.runner.StartGated(spec, nil)
@@ -413,9 +413,10 @@ func (c *loomCLI) runBrokeredUngatedStart(location *lymcwd.Location, dir string,
 }
 
 // shuttleSpecOf builds the shuttle spec of a request's typed spec.
-// It carries the prompt text and the parent the runner sets itself.
+// It carries the prompt text and sets no parent strand.
+// A parent is the guid of a strand in the target's own reed state.
 // A field the request may not set is never copied, so the spec carries none of them.
-func shuttleSpecOf(spec strandbroker.Spec, prompt, parent string) shuttleengine.Spec {
+func shuttleSpecOf(spec strandbroker.Spec, prompt string) shuttleengine.Spec {
 	return shuttleengine.Spec{
 		Prompt:      prompt,
 		OutputFiles: spec.OutputFiles,
@@ -437,7 +438,6 @@ func shuttleSpecOf(spec strandbroker.Spec, prompt, parent string) shuttleengine.
 		Role:              spec.Role,
 		Round:             spec.Round,
 		RowName:           spec.RowName,
-		Parent:            parent,
 		Display:           render.Display{Anchor: render.Anchor(spec.DisplayAnchor)},
 		Timeout:           spec.Timeout,
 		DeadlineNotice:    shuttleengine.DeadlineNotice{Lead: spec.DeadlineLead, LimitKey: spec.DeadlineLimitKey},

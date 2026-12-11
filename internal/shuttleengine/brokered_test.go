@@ -154,6 +154,9 @@ func TestRunner_Brokered(t *testing.T) {
 			if got := broker.starts[0].Prompt; got != "write it" {
 				t.Errorf("Start Prompt = %q; want %q", got, "write it")
 			}
+			if got := broker.starts[0].Engine; got != "fake" {
+				t.Errorf("Start Engine = %q; want the set's default engine fake, which a spec naming none gets", got)
+			}
 			if result.Outcome != OutcomeDone || result.StrandGUID != "g1" || result.RunDir != "/result/dir" {
 				t.Errorf("Run() = outcome %q, strand %q, run dir %q; want done, g1, /result/dir", result.Outcome, result.StrandGUID, result.RunDir)
 			}

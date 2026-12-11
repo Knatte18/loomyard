@@ -1,0 +1,68 @@
+# PATTERN-strand-broker
+
+A tented process never reaches reed's tmux server.
+It asks creel's daemon, which runs outside every tent, to start, list, end or relaunch strands for the caller its pane's identity record names.
+
+## The seam
+
+Rule: A verb that reaches reed chooses its access once, by the tent mark, through `shuttleengines.Access`:
+in-process reed outside a tent, and the strand broker's client inside one, which resolves no tmux socket.
+
+- A caller hands the seam `creelcli.BrokerDial(location)`, which builds the client; the seam calls it only inside a tent.
+- `shuttleengines` imports neither creel nor the broker, and the broker's client satisfies shuttle's own `Broker` interface.
+
+Held by `TestAccess` in `internal/shuttleengines/access_test.go`.
+
+## The closed request set and its placement
+
+Rule: The broker answers four requests, `start`, `list`, `end` and `relaunch`, for a caller placed by its kernel credentials and its pane's identity record, never by a name it sends.
+
+- A task strand lists the strands of its own slug and starts strands only in its own worktree; it ends or relaunches only strands it started.
+- An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
+- No request carries caller text, a key, a command line, an argv or an environment, and none starts a strand in the orchestrator role.
+- An `end` acts on the pane its target's identity record binds, and a relaunch replaces the pane that record binds, never one `reed.json` names.
+
+Held by `TestDecide` in `internal/strandbroker/decide_test.go`.
+
+## The join
+
+Rule: A started or relaunched run is held by a detached host runner, and a tented caller joins it and takes it as finished only on the result the runner records.
+
+- A start or attach joins only a running run with the same output files; a finished run is reached by `lym shuttle join <id>`, which joins by id.
+- A join past its keep-warm cap exits naming the run id, which a later call joins.
+- A run whose runner is gone with no result recorded is ended; its join fails naming the run and the way forward of starting it again.
+- A gated start refuses inside a tent unless its verb owns the whole kind, and then it goes through the broker's gated kind.
+
+Held by `TestRunner_Brokered` in `internal/shuttleengine/brokered_test.go`.
+
+## Creel's client retry
+
+Rule: A tented verb that finds no daemon answering, or one that answers a broker verb as unknown, retries under its keep-warm cap and then fails naming the dobby and the host shell's creel start.
+
+- The cap bounds the retries only; the exchange itself has no timer.
+- A tent starts no daemon; the dobby starts it while `shuttle.tenting` is on.
+
+Held by `TestDaemon_Lifecycle` in `internal/creelengine/server_test.go`.
+
+## Verbs with no request
+
+Rule: A verb whose reed work no broker request covers refuses inside a tent and names the host shell as the way forward:
+reed's `attach`, `window`, `follow` and server verbs, area's `attach-client` and `place-window`, orch's `watch`, `move-account` and `remote-control-on`, a standalone burler or webster run, and a gated start of a kind no verb owns.
+
+- `lym reed list`, `status` and `remove` and `lym orch status` and `stop` do not refuse: they take the seam.
+
+Held by the tmux-tier test below, which drives `lym reed attach` from a tented pane.
+
+## The tent check
+
+Rule: A tent that can reach a tmux socket, reed's socket, or write the broker's guard directories is refused at each launch, revival and code-run confinement.
+
+- The guard directories are creel's hub socket directory, reed's strand identity records and the broker's run directories.
+- A tented process that clears the tent mark reaches for a socket directly and fails on the grant the check refuses.
+
+Held by `TestTentReach` in `internal/shuttleengine/tenterreach_test.go` and `TestConfinement_CheckSockets` in `internal/tenting/sockets_test.go`.
+
+## End to end
+
+The tmux-tier `TestSmokeTentedCallerReachesReedOnlyThroughTheBroker` in `internal/creelcli/smoke_broker_test.go` holds the whole split on a real reed server:
+a tented caller's start, join, list, end and relaunch go through the broker, another strand's pane and records stay out of its reach, and a tented `post --parent` reads no reed.
