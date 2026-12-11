@@ -23,7 +23,7 @@ import (
 // and a missing path when a file can be made in its nearest existing directory.
 // A link counts as its target, and also when it lies in a writable directory.
 // A path the user owns counts when a mode change would open it.
-// A directory also counts when a file beneath it opens.
+// A directory also counts when a file beneath it opens, as it is or after a mode change.
 func TestConfinement_CheckProbesWrites(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -71,26 +71,40 @@ func TestConfinement_CheckProbesWrites(t *testing.T) {
 	// A relative path starts at the check's directory.
 	guarded = append(guarded, "open/settings.json")
 	want = append(want, "open/settings.json")
-	// The probe's file cannot be made in this directory: its path leaves too little room under PATH_MAX for the file's name.
-	// A mode change cannot help, so only the shorter-named file beneath it opens it.
-	// It hangs off base resolved, so no link on the way opens it instead.
-	deepDir, err := filepath.EvalSymlinks(base)
-	if err != nil {
-		t.Fatalf("resolve %s: %v", base, err)
-	}
-	for len(deepDir) < 4060 {
-		deepDir = filepath.Join(deepDir, strings.Repeat("d", min(200, 4070-len(deepDir)-1)))
-	}
-	if err := os.MkdirAll(deepDir, 0o755); err != nil {
-		t.Fatalf("create %s: %v", deepDir, err)
-	}
-	deepFile := filepath.Join(deepDir, "a")
-	if err := os.WriteFile(deepFile, []byte("kept"), 0o644); err != nil {
-		t.Fatalf("write %s: %v", deepFile, err)
-	}
-	guarded = append(guarded, deepDir)
-	want = append(want, deepDir)
+	keptFiles := []string{openFile, closedFile}
+	keptModes := map[string]os.FileMode{closedFile: 0o444, closedDir: 0o555, unsearchableDir: 0o400}
 	if runtime.GOOS == "linux" {
+		// The probe's file cannot be made in a deep directory:
+		// its path leaves too little room under Linux's PATH_MAX for the file's name.
+		// A mode change cannot help, so only the shorter-named file beneath it opens it.
+		// It hangs off base resolved, so no link on the way opens it instead.
+		resolved, err := filepath.EvalSymlinks(base)
+		if err != nil {
+			t.Fatalf("resolve %s: %v", base, err)
+		}
+		makeDeepDir := func(letter string) (string, string) {
+			dir := resolved
+			for len(dir) < 4060 {
+				dir = filepath.Join(dir, strings.Repeat(letter, min(200, 4070-len(dir)-1)))
+			}
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("create %s: %v", dir, err)
+			}
+			file := filepath.Join(dir, "a")
+			if err := os.WriteFile(file, []byte("kept"), 0o644); err != nil {
+				t.Fatalf("write %s: %v", file, err)
+			}
+			return dir, file
+		}
+		deepDir, deepFile := makeDeepDir("d")
+		// The file beneath this one opens only after a mode change.
+		deepReadOnlyDir, deepReadOnlyFile := makeDeepDir("e")
+		permkit.Chmod(t, deepReadOnlyFile, 0o444)
+		guarded = append(guarded, deepDir, deepReadOnlyDir)
+		want = append(want, deepDir, deepReadOnlyDir)
+		keptFiles = append(keptFiles, deepFile, deepReadOnlyFile)
+		keptModes[deepReadOnlyFile] = 0o444
+
 		// This link lies in /proc, which takes no new file and no mode change, so only its target opens it.
 		handle, err := os.Open(openDir)
 		if err != nil {
@@ -126,12 +140,12 @@ func TestConfinement_CheckProbesWrites(t *testing.T) {
 			t.Errorf("%s holds %q after the probe; want %q", dir, names, want)
 		}
 	}
-	for path, want := range map[string]os.FileMode{closedFile: 0o444, closedDir: 0o555, unsearchableDir: 0o400} {
+	for path, want := range keptModes {
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != want {
 			t.Errorf("Stat(%s) after the probe = %v, %v; want mode %v kept", path, info, err, want)
 		}
 	}
-	for _, file := range []string{openFile, closedFile, deepFile} {
+	for _, file := range keptFiles {
 		if data, err := os.ReadFile(file); err != nil || string(data) != "kept" {
 			t.Errorf("%s = %q, %v after the probe; want %q", file, data, err, "kept")
 		}
