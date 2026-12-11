@@ -8,10 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -26,6 +29,10 @@ const renameCheckOutputTail = 200
 // ErrRenameToolUnrunnable marks a rename check command that did not exit 0.
 var ErrRenameToolUnrunnable = errors.New("the hub's rename tool does not run on this machine")
 
+// ErrRenameCheckUnconfined marks a rename check that did not run because the tenter it runs in could not be resolved.
+// It says nothing about the rename tool, and the error that wraps it names its own way forward.
+var ErrRenameCheckUnconfined = errors.New("resolve the tenter the check runs in")
+
 // RenameCheckRunner runs one rename check command with dir as its working directory.
 // It returns the command's exit code and its combined output;
 // err is non-nil only when the command could not run to an exit, as on a failed start or a timeout.
@@ -39,21 +46,28 @@ func RunRenameCheck(command, dir string) (int, string, error) {
 }
 
 // RenameCheckRunnerWithEnv returns a runner whose commands get the parent's environment and the entries of vars.
+// They run inside the tenter confine returns, since a check runs the worktree's code.
 // Each entry is NAME=value and replaces an inherited one of its name.
 // The .NET build-server switches are set last, so a check that builds leaves no build server behind.
-// vars is called before each command, and its error is returned as err without running the command.
+// The entries and the switches are set inside tenter too, which passes on only the variables its policy keeps.
+// vars and confine are called before each command, and an error of either is returned as err without running it;
+// an error of confine matches ErrRenameCheckUnconfined.
 // The command is bounded by the same timeout as one run with the parent's environment alone.
-func RenameCheckRunnerWithEnv(vars func() ([]string, error)) RenameCheckRunner {
+func RenameCheckRunnerWithEnv(vars func() ([]string, error), confine func() (tenting.Confinement, error)) RenameCheckRunner {
 	return func(command, dir string) (int, string, error) {
 		entries, err := vars()
 		if err != nil {
 			return -1, "", fmt.Errorf("load the check's environment: %w", err)
 		}
-		env := append(os.Environ(), entries...)
-		for _, v := range proc.BuildServerOffEnv {
-			env = append(env, v.Name+"="+v.Value)
+		confinement, err := confine()
+		if err != nil {
+			return -1, "", fmt.Errorf("%w: %w", ErrRenameCheckUnconfined, err)
 		}
-		return runRenameCheckIn(env, command, dir)
+		set := slices.Clone(entries)
+		for _, v := range proc.BuildServerOffEnv {
+			set = append(set, v.Name+"="+v.Value)
+		}
+		return runRenameCheckIn(append(os.Environ(), set...), confinement.LineWithEnv(shell.Posix(), command, set), dir)
 	}
 }
 
@@ -71,11 +85,16 @@ func runRenameCheckIn(env []string, command, dir string) (int, string, error) {
 // Its error wraps ErrRenameToolUnrunnable and names the command, the directory and the exit code or cause.
 // For a non-zero exit it also quotes the tail of the command's output.
 // It does the same for an exit code of -1 with no error, which it words as a kill by a signal.
+// A check whose error matches ErrRenameCheckUnconfined never ran,
+// so its error keeps that match and does not wrap ErrRenameToolUnrunnable.
 // An empty checks runs nothing and returns nil.
 func CheckRenameTools(checks []string, dir string, run RenameCheckRunner) error {
 	key := RenameChecksKeyName()
 	for _, command := range checks {
 		code, output, err := run(command, dir)
+		if errors.Is(err, ErrRenameCheckUnconfined) {
+			return fmt.Errorf("%s command `%s` from %s did not run: %w", key, command, dir, err)
+		}
 		if err != nil {
 			return fmt.Errorf("%w: %s command `%s` from %s did not run to an exit: %w", ErrRenameToolUnrunnable, key, command, dir, err)
 		}

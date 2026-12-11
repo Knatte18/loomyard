@@ -1,5 +1,6 @@
 // tenter.go starts every session a runner launches inside tenter, the standalone confinement program.
-// The shuttle config's tenting switch turns it on.
+// It also resolves the tenter lym's own programs run a worktree's code inside.
+// The shuttle config's tenting switch turns both on.
 
 package shuttleengine
 
@@ -8,13 +9,89 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
-// TentingKey is the shuttle.yaml key that switches starting LLM sessions and gate runs inside tenter.
+// TentingKey is the shuttle.yaml key that switches starting LLM sessions, and the code lym runs for them, inside tenter.
 const TentingKey = "tenting"
+
+// sessionStartRefused names what a refused check start stops for a session launch.
+const sessionStartRefused = "no session starts under it"
+
+// codeRunRefused names what a refused check start stops for code lym runs in a worktree.
+const codeRunRefused = "lym runs no code of the worktree under it"
+
+// CodeRunConfinement returns the tenter that code an LLM may have written runs inside when lym's own program starts it.
+// Such code runs in the worktree at worktreeRoot, as a gate's tier commands do.
+// The tenting switch is read through the config layers under dirs.
+// With it off the zero Confinement comes back, and the code runs outside tenter.
+// With it on the code reads the policy every session of the hub reads, in the Bolt checkout dirs names,
+// and a check start of tenter from worktreeRoot comes first.
+// With it on and no tenter to run, or a check start tenter refuses, it fails with the way forward;
+// the code then does not run, and never runs outside tenter in its place.
+// A start tenter lets go on without some layers is logged at Warn.
+// Without tenter's namespaces layer, tenter starts the program in a process group of its own,
+// so a timeout or cancel that kills the caller's shell leaves that group running.
+func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot string) (tenting.Confinement, error) {
+	cfg, err := LoadConfig(dirs, ConfigSpec().Name)
+	if err != nil {
+		wayForward := ""
+		// Some config errors name their own step, which a second one would compete with.
+		if !strings.Contains(err.Error(), "way forward:") {
+			wayForward = "; way forward: fix the config file the error names"
+		}
+		return tenting.Confinement{}, fmt.Errorf("shuttle: read %s: %w%s", keyName(TentingKey), err, wayForward)
+	}
+	return codeRunConfinement(cfg.Tenting, cfg.BoltDir, worktreeRoot, tenterSeams{})
+}
+
+// codeRunConfinement resolves CodeRunConfinement's answer for the switch's value on and the Bolt checkout at boltDir.
+// seams replace how tenter is found and a start checked; a nil field keeps the real one.
+func codeRunConfinement(on bool, boltDir, worktreeRoot string, seams tenterSeams) (tenting.Confinement, error) {
+	if !on {
+		return tenting.Confinement{}, nil
+	}
+	tenterPath := tenting.Look()
+	if seams.find != nil {
+		tenterPath = seams.find()
+	}
+	if tenterPath == "" {
+		return tenting.Confinement{}, fmt.Errorf("shuttle: %s is on but %s, so lym runs no code of the worktree; way forward: install %s on PATH on Linux, or turn %s off", keyName(TentingKey), tenting.Absence(), tenting.Program, keyName(TentingKey))
+	}
+	confinement, err := tenting.ForAgent(tenterPath, boltDir, worktreeRoot)
+	if err != nil {
+		return tenting.Confinement{}, fmt.Errorf("shuttle: resolve the tenter a worktree's code runs in: %w", err)
+	}
+	report, err := checkStart(confinement, worktreeRoot, seams.check, codeRunRefused)
+	if err != nil {
+		return tenting.Confinement{}, err
+	}
+	if report.NotEnforced != "" {
+		logger.Warn("shuttle: a worktree's code runs under "+tenting.Program+", which does not enforce: "+report.NotEnforced, "worktree", worktreeRoot, "layers", report.NotEnforced)
+	}
+	return confinement, nil
+}
+
+// checkStart makes a check start of tenter under confinement from dir through check, nil meaning the real one.
+// A start tenter refuses is an error matching tenting.ErrRefused that names the operator's approval as the way forward;
+// stopped names what the refusal stops.
+// A check that cannot start tenter is an error too.
+func checkStart(confinement tenting.Confinement, dir string, check func(tenting.Confinement, string) (tenting.Check, error), stopped string) (tenting.Check, error) {
+	if check == nil {
+		check = tenting.Confinement.Check
+	}
+	report, err := check(confinement, dir)
+	if errors.Is(err, tenting.ErrRefused) {
+		return tenting.Check{}, fmt.Errorf("shuttle: %w, so %s; way forward: for a config not approved or a layer missing since its approval, review and approve it with %s from your own terminal, outside tenter; for any other refusal, fix what tenter names", err, stopped, confinement.ApproveLine())
+	}
+	if err != nil {
+		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w; way forward: make the %s on PATH runnable", err, tenting.Program)
+	}
+	return report, nil
+}
 
 // tenterSeams replaces how a runner finds tenter and checks a start in it; a nil field keeps the real one.
 type tenterSeams struct {
@@ -89,16 +166,9 @@ func (r *Runner) checkTenterStart(tenterPath string) (tenting.Confinement, tenti
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: resolve the tenter the session starts in: %w", err)
 	}
-	check := r.tenter.check
-	if check == nil {
-		check = tenting.Confinement.Check
-	}
-	report, err := check(confinement, r.paneCwd)
-	if errors.Is(err, tenting.ErrRefused) {
-		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: %w, so no session starts under it; way forward: for a config not approved or a layer missing since its approval, review and approve it with %s from your own terminal, outside tenter; for any other refusal, fix what tenter names", err, confinement.ApproveLine())
-	}
+	report, err := checkStart(confinement, r.paneCwd, r.tenter.check, sessionStartRefused)
 	if err != nil {
-		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: check the session's tenter start: %w", err)
+		return tenting.Confinement{}, tenting.Check{}, err
 	}
 	return confinement, report, nil
 }

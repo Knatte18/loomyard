@@ -20,8 +20,8 @@ import (
 // The shell starts in the below-normal priority class, which every process it starts inherits,
 // so an interactive program wins the CPU over a gate run at once.
 // It logs the shell and its priority class at debug level.
-// tenter runs on Linux alone, so the confinement is not applied here.
-func NewShellChild(ctx context.Context, command string, _ tenting.Confinement) *exec.Cmd {
+// tenter runs on Linux alone, so the confinement and the variables to set inside it are not applied here.
+func NewShellChild(ctx context.Context, command string, _ tenting.Confinement, _ []string) *exec.Cmd {
 	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
 	cmd := exec.CommandContext(ctx, shellName, shellFlag, command)
 	startInLowPriorityClass(cmd)

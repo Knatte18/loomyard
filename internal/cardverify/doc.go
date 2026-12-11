@@ -23,6 +23,12 @@
 // No line sees agentname.StrandNameEnv,
 // so a gate call inside a line runs in-process and never takes the capped form of a strand.
 //
+// A line other than a gate call runs inside the tenter the Runner's Confine returns, since an LLM wrote the line;
+// a Confine error fails the line before it takes a slot, so no such line runs outside tenter in its place.
+// tenter passes on only the variables its policy keeps.
+// A slot-held line's Go flags and slot variable are therefore set again inside tenter.
+// A gate call runs as written: the gate confines the tier commands it runs itself.
+//
 // The package runs only lines a plan card already holds, which the plan gate checked.
 // It adds no slot rule beyond the gate-call form and the slotted form.
 package cardverify

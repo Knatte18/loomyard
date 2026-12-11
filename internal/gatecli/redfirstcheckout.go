@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -30,6 +31,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // checkoutRedFirstCall is one run of a diff's changed tests in a checkout of its base, once the diff is resolved.
@@ -113,6 +116,7 @@ type checkoutVerdict struct {
 // It exits so too when no tier's run ran any of the changed tests.
 // It exits so too when no test is red and no tier's run ran one of them.
 // It exits 1 when the worktree holds no installed packages and no declared build step passes and makes them.
+// It exits 1 too when a check start of tenter in the checkout fails.
 // A run that judged none of its tests exits 1, as one that wrote no readable JUnit file or timed out.
 // The build's and the tier runs' output and failure reports go to the verb's stderr as they come.
 func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []string, language checkoutLanguage) int {
@@ -151,6 +155,9 @@ func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []s
 	defer removeLinks(links)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
+	}
+	if refusal := checkoutReachRefusal(c.request.run.confinement, checkout); refusal != "" {
+		return output.Err(out, refusal)
 	}
 
 	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s in a checkout of it; "+
@@ -222,6 +229,33 @@ func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []s
 		}
 	}
 	return redFirstVerdictExit(out, c.base, labels, red, unjudgedCode, nil)
+}
+
+// checkoutProbeLine fails in a shell that may not list its working directory or write in the directory above it.
+// A tier run reads the checkout and writes under lym's temp root, in the checkout or beside it.
+const checkoutProbeLine = "ls . >/dev/null && : >../probe"
+
+// checkoutReachRefusal makes a check start of tenter under confinement in checkout that runs checkoutProbeLine.
+// It returns the refusal of a start that fails, and "" when it passes or confinement is none.
+// tenter starts a program in a directory its policy grants nothing of, so an empty line would pass there.
+func checkoutReachRefusal(confinement tenting.Confinement, checkout string) string {
+	if confinement.Tenter == "" {
+		return ""
+	}
+	report, err := confinement.CheckLine(checkout, checkoutProbeLine)
+	if err != nil {
+		// With no config directory of a hub, tenter looks for one in the checkout itself, which no approval covers.
+		wayForward := "run the command in a worktree of a hub, or turn " + shuttleengine.TentingKey + " of the shuttle config off"
+		if confinement.ConfigDir != "" {
+			wayForward = "grant that root in the hub's _tenter policy and approve it with " + confinement.ApproveLine()
+		}
+		return fmt.Sprintf("%s: %v, so the base's checkout under lym's temp root runs no test; way forward: %s, then re-run the same command",
+			redFirstVerb, err, wayForward)
+	}
+	if report.NotEnforced != "" {
+		logger.Warn("gate red-first: the base's checkout runs under "+tenting.Program+", which does not enforce: "+report.NotEnforced, "checkout", checkout, "layers", report.NotEnforced)
+	}
+	return ""
 }
 
 // judgeCheckoutRun judges one tier's run of tier from its exitCode and the JUnit file it wrote at junitPath.
@@ -311,9 +345,10 @@ func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Wri
 	timeout := time.Duration(step.TimeoutMin) * c.request.run.timeoutUnit
 	buildCtx, cancel := withTimeoutMin(ctx, timeout, elapsedSinceNow(), time.After)
 	defer cancel()
-	cmd := gaterun.NewShellChild(buildCtx, step.Command, c.request.run.confinement)
+	buildEnv := gateslot.HolderEnv(slices.Concat(gateEnv(os.Environ(), c.hubEnv), renderBuildEnv(step)), lease, tier0Parallel)
+	cmd := gaterun.NewShellChild(buildCtx, step.Command, c.request.run.confinement, confinedEnv(buildEnv, c.hubEnv.Entries(), renderBuildEnv(step)))
 	cmd.Dir = dir
-	cmd.Env = gateslot.HolderEnv(slices.Concat(gateEnv(os.Environ(), c.hubEnv), renderBuildEnv(step)), lease, tier0Parallel)
+	cmd.Env = buildEnv
 	cmd.Stdout = stderr
 	cmd.Stderr = stderr
 	logger.Info("gate red-first: spawning the build in the worktree", "dir", dir, "command", step.Command)
@@ -424,4 +459,20 @@ func removeLinks(links []string) {
 			logger.Warn("gate red-first: could not remove a link of installed packages", "link", link, "cause", err)
 		}
 	}
+}
+
+// exitCodeOf returns the exit code of a finished child.
+// It is the child's own code, 1 for a child that did not exit normally, and 0 when runErr is nil.
+func exitCodeOf(runErr error) int {
+	if runErr == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(runErr, &exitErr) {
+		return 1
+	}
+	if code := exitErr.ExitCode(); code >= 0 {
+		return code
+	}
+	return 1
 }

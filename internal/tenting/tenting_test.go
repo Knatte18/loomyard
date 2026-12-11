@@ -21,28 +21,38 @@ func TestConfinement_Line(t *testing.T) {
 		name        string
 		confinement tenting.Confinement
 		line        string
+		env         []string
 		want        string
 	}{
-		{"ZeroLeavesTheLineAlone", tenting.Confinement{}, "go test ./x", "go test ./x"},
-		{"RunsTheLineThroughShInsideTenter", tenting.Confinement{Tenter: "/opt/bin/tenter"}, "A=1 claude 'go'", `'/opt/bin/tenter' run -- 'sh' -c 'A=1 claude '\''go'\'''`},
+		{"ZeroLeavesTheLineAlone", tenting.Confinement{}, "go test ./x", []string{"A=1"}, "go test ./x"},
+		{"RunsTheLineThroughShInsideTenter", tenting.Confinement{Tenter: "/opt/bin/tenter"}, "A=1 claude 'go'", nil, `'/opt/bin/tenter' run -- 'sh' -c 'A=1 claude '\''go'\'''`},
+		{
+			"SetsTheEntriesInsideTenterByNameAlone",
+			tenting.Confinement{Tenter: "/opt/bin/tenter"},
+			"go test ./x",
+			[]string{"FEED_TOKEN=secret", "EMPTY=", "a;b=1"},
+			`'/opt/bin/tenter' run -- 'env' FEED_TOKEN="$FEED_TOKEN" EMPTY="$EMPTY" 'sh' -c 'go test ./x'`,
+		},
 		{
 			"SetsTheConfigDirForTenterAlone",
 			tenting.Confinement{Tenter: "/opt/bin/tenter", ConfigDir: "/srv/policy/gate"},
 			"go test ./x",
+			nil,
 			`TENTER_CONFIG_DIR='/srv/policy/gate' '/opt/bin/tenter' run -- 'sh' -c 'go test ./x'`,
 		},
 		{
 			"SetsEachPlaceholderInNameOrder",
 			tenting.Confinement{Tenter: "/opt/bin/tenter", Values: map[string]string{"worktree": "/w/it's", "bolt": "/h/checkout"}},
 			"claude",
+			nil,
 			`'/opt/bin/tenter' run --set 'bolt=/h/checkout' --set 'worktree=/w/it'\''s' -- 'sh' -c 'claude'`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tt.confinement.Line(shell.Posix(), tt.line); got != tt.want {
-				t.Errorf("Line(%q) = %q; want %q", tt.line, got, tt.want)
+			if got := tt.confinement.LineWithEnv(shell.Posix(), tt.line, tt.env); got != tt.want {
+				t.Errorf("LineWithEnv(%q, %q) = %q; want %q", tt.line, tt.env, got, tt.want)
 			}
 		})
 	}

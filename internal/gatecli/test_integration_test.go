@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -45,6 +46,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 const (
@@ -1746,6 +1748,63 @@ func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 	want := []string{filepath.Join(checkout, "sub"), filepath.Join(checkout, "backend"), filepath.Join(checkout, "sub")}
 	if !slices.Equal(cwds, want) {
 		t.Errorf("the build, tier0 and tier2 ran in %q; want the checkout's sub, backend and sub: %q", cwds, want)
+	}
+}
+
+// TestGate_ARefusedTenterStartRunsNothing pins that `test` and `red-first` refuse when tenter refuses the check start.
+// A stub tenter that refuses is first on PATH, which t.Setenv sets, so it is not parallel.
+func TestGate_ARefusedTenterStartRunsNothing(t *testing.T) {
+	tiergate.Require(t, 1)
+	if runtime.GOOS != "linux" {
+		t.Skip("tenter runs on Linux alone")
+	}
+
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	gateConfig := scenarioConfig(t, func(cfg map[string]any) {
+		cfg["gates"] = map[string]any{"rf": map[string]any{"tiers": []int{0}, "scope": "diff"}}
+	})
+	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), gateConfig, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pairs := []yamlengine.KV{{Key: shuttleengine.TentingKey, Value: "true"}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), shuttleengine.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+		t.Fatal(err)
+	}
+	stubDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stubDir, "tenter"), []byte("#!/bin/sh\nexit 125\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	record := filepath.Join(t.TempDir(), "standin.json")
+	t.Setenv(helperEnv, helperRoleStandIn)
+	t.Setenv(helperRecordEnv, record)
+	t.Setenv(gateslot.InheritEnv, "")
+	t.Setenv(enclosingGateEnv, "")
+	t.Setenv(agentname.StrandNameEnv, "")
+
+	ctx := lymcwd.WithCwd(context.Background(), h.Location.AnchorPath())
+	var stderr bytes.Buffer
+	request := testRequest{
+		goBinary: os.Args[0], samplePeriod: defaultSamplePeriod, preTierCeiling: defaultPreTierCeiling, timeoutUnit: time.Minute,
+		rerunDelay: defaultRerunDelay, pipeWaitDelay: defaultPipeWaitDelay, stderr: &stderr,
+	}
+	run := request
+	run.tiers, run.targets = []int{0}, []string{"./pkg"}
+	calls := map[string]func(out *bytes.Buffer) int{
+		"gate test": func(out *bytes.Buffer) int { return runTest(ctx, out, run) },
+		"gate red-first": func(out *bytes.Buffer) int {
+			return runRedFirst(ctx, out, redFirstRequest{gate: "rf", run: request})
+		},
+	}
+	for verb, call := range calls {
+		var out bytes.Buffer
+		code := call(&out)
+		if code != 1 || !strings.Contains(out.String(), verb+": shuttle: tenter refused the start") {
+			t.Errorf("%s = exit %d, %q; want exit 1 and the refused start", verb, code, out.String())
+		}
+	}
+	if ran := (&runningGate{record: record}).records(t); len(ran) != 0 {
+		t.Errorf("the stand-in ran %d times; want no tier command run", len(ran))
 	}
 }
 

@@ -127,9 +127,10 @@ func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (bui
 
 	var logBuffer bytes.Buffer
 	logBuffer.Write(preface)
-	cmd := gaterun.NewShellChild(buildCtx, step.Command, e.request.confinement)
+	buildEnv := slices.Concat(env, renderBuildEnv(step))
+	cmd := gaterun.NewShellChild(buildCtx, step.Command, e.request.confinement, confinedEnv(buildEnv, e.request.hubEnv.Entries(), renderBuildEnv(step)))
 	cmd.Dir = dir
-	cmd.Env = slices.Concat(env, renderBuildEnv(step))
+	cmd.Env = buildEnv
 	cmd.Stdout = io.MultiWriter(e.out, &logBuffer)
 	cmd.Stderr = io.MultiWriter(e.out, &logBuffer)
 	logger.Info("gate test: spawning the build", "before", tierName(run.number), "dir", dir, "command", step.Command)

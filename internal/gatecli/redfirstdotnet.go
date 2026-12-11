@@ -67,6 +67,7 @@ type projectTests struct {
 // It exits so too when no tier of the key takes {targets}.
 // It exits so too when a project's tier run discovered no test, as its filter selected none or a restore or build failed.
 // A run that started tests and judged none of them exits 1.
+// It exits 1 too when a check start of tenter in the checkout fails.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
 func (c dotnetRedFirstCall) run(ctx context.Context, out io.Writer) int {
 	tests, err := c.changedTests()
@@ -101,6 +102,9 @@ func (c dotnetRedFirstCall) run(ctx context.Context, out io.Writer) int {
 	kept, err := c.keepHeadProjectFiles(checkout, groups)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
+	}
+	if refusal := checkoutReachRefusal(c.request.run.confinement, checkout); refusal != "" {
+		return output.Err(out, refusal)
 	}
 
 	stderr := c.request.run.stderr

@@ -6,6 +6,7 @@ package driftengine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -63,6 +65,38 @@ func TestRunCompare(t *testing.T) {
 		}
 		if text := readFile(t, got.Log); text != "drifted\n" {
 			t.Errorf("log = %q; want the command's output", text)
+		}
+	})
+
+	t.Run("a tenter that cannot start the command refuses it unrun", func(t *testing.T) {
+		t.Parallel()
+		req, pool := newCompareFixture(t, "touch ran")
+		req.Confine = func() (tenting.Confinement, error) { return tenting.Confinement{}, errors.New("no tenter is on PATH") }
+		_, err := RunCompare(context.Background(), req)
+		var refusal *stepRefusal
+		if want := "drift: the drift compare command cannot start: no tenter is on PATH"; !errors.As(err, &refusal) || err.Error() != want {
+			t.Errorf("RunCompare() error = %v; want the refusal %q", err, want)
+		}
+		if _, statErr := os.Stat(filepath.Join(req.AnchorDir, "ran")); !errors.Is(statErr, os.ErrNotExist) {
+			t.Errorf("the command ran (stat ran: %v); want it not run", statErr)
+		}
+		if !slotFree(t, pool) {
+			t.Errorf("the slot is still held after the refusal")
+		}
+	})
+
+	t.Run("the step's env and the slot variable reach the command inside tenter", func(t *testing.T) {
+		t.Parallel()
+		// As tenter does under a policy that keeps PATH alone, this stub passes the program no other variable.
+		scrubbing := filepath.Join(t.TempDir(), "tenter")
+		if err := os.WriteFile(scrubbing, []byte("#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec env -i PATH=\"$PATH\" \"$@\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		req, _ := newCompareFixture(t, `test "$DRIFT_PROBE" = set && test -n "$`+gateslot.InheritEnv+`"`)
+		req.Step.Env = map[string]string{"DRIFT_PROBE": "set"}
+		req.Confine = func() (tenting.Confinement, error) { return tenting.Confinement{Tenter: scrubbing}, nil }
+		if got, err := RunCompare(context.Background(), req); err != nil || !got.Passed {
+			t.Errorf("RunCompare() = %+v, %v; want a pass", got, err)
 		}
 	})
 

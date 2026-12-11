@@ -70,6 +70,18 @@
 // A session opened with no run record is not compared.
 // A session whose record names no session, or whose engine resumes none, is never restarted.
 //
+// CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
+// That code is an LLM's even when a program outside every tent starts it.
+// The code reads the same `_tenter/` policy with the same placeholder values, after a check start from the worktree root.
+// With the switch on and no `tenter` found, or a check start tenter refuses, it is an error with the way forward,
+// and the caller runs nothing: such code never falls back to running outside tenter.
+// Without tenter's namespaces layer, tenter starts the program in a process group of its own,
+// so a timeout or cancel that kills the caller's shell leaves that group running.
+// tenter passes on only the variables its policy keeps.
+// The variables lym sets for the code it runs are set again inside tenter.
+// That holds for a card's line, a drift step, a rename check, a gate's tier command and a build step.
+// Any other variable the code needs, one a gate call inherited included, is one the policy keeps.
+//
 // # Structure
 //
 // The pure, hermetic half derives nothing and spawns nothing:

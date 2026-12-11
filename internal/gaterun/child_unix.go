@@ -30,13 +30,14 @@ const coreDumpAbortLimit = 1
 
 // NewShellChild returns the command that runs command through the platform shell under ctx, inside confinement.
 // The zero confinement runs command outside tenter.
+// Each NAME=value entry of inside is set again inside tenter, to the value the returned command's environment holds.
 // It first lowers this process's soft core file size limit to coreDumpAbortLimit, which the shell inherits.
 // Every process the shell starts inherits it too,
 // so a test that ends a child with a core-dumping signal on purpose leaves no core dump and wakes no crash handler.
-func NewShellChild(ctx context.Context, command string, confinement tenting.Confinement) *exec.Cmd {
+func NewShellChild(ctx context.Context, command string, confinement tenting.Confinement, inside []string) *exec.Cmd {
 	limitCoreDumps()
 	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
-	return exec.CommandContext(ctx, shellName, shellFlag, confinement.Line(shell.Posix(), command))
+	return exec.CommandContext(ctx, shellName, shellFlag, confinement.LineWithEnv(shell.Posix(), command, inside))
 }
 
 // limitCoreDumps sets this process's soft core file size limit to coreDumpAbortLimit, or to its hard limit when lower.

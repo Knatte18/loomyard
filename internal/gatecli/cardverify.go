@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // cardVerifyCmd builds `lym gate card-verify <card id>` over seams, the bounds and launcher of a capped call's front.
@@ -129,8 +130,14 @@ func (t cardTarget) line() string {
 }
 
 // runner returns the card-verify runner over the card's worktree, holding the hub's pool and wait directory inside a hub.
+// A line other than a gate call runs inside the tenter the worktree's code runs inside.
 func (t cardTarget) runner() cardverify.Runner {
-	runner := cardverify.Runner{Worktree: t.location.WorktreePath()}
+	runner := cardverify.Runner{
+		Worktree: t.location.WorktreePath(),
+		Confine: func() (tenting.Confinement, error) {
+			return codeRunConfinement(t.location, t.inHub, t.location.WorktreePath())
+		},
+	}
 	if t.inHub {
 		runner.Slots = hubgeom.GateSlots(t.location)
 		runner.WaitDir = gateslot.WaitDir(t.location.AnchorPath())

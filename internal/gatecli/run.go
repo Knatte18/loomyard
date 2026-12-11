@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"slices"
 	"strconv"
@@ -123,7 +122,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.busyQuit = cfg.Limits().BusyQuit
 	request.memoryQuit = cfg.MemoryQuit()
 	request.hubEnv = hubEnv
-	request.resolveConfinement("gate test", location, inHub)
+	if refusal := request.resolveConfinement("gate test", location, inHub, root); refusal != "" {
+		return output.Err(out, refusal)
+	}
 	request.sessionEnv = os.Environ()
 	request.tierTestsUnread = !scopeKindOf(cfg).readsTierTests
 
@@ -951,22 +952,6 @@ func catchTerminatingSignals(ctx context.Context) (context.Context, *atomic.Int3
 // Otherwise it returns code.
 func exitAfterSignal(caught *atomic.Int32, code int) int {
 	return gatecore.ExitAfterSignal(int(caught.Load()), code)
-}
-
-// exitCodeOf returns the exit code of a finished child.
-// It is the child's own code, 1 for a child that did not exit normally, and 0 when runErr is nil.
-func exitCodeOf(runErr error) int {
-	if runErr == nil {
-		return 0
-	}
-	var exitErr *exec.ExitError
-	if !errors.As(runErr, &exitErr) {
-		return 1
-	}
-	if code := exitErr.ExitCode(); code >= 0 {
-		return code
-	}
-	return 1
 }
 
 // gateEnv returns the environment a gate call's children start from.

@@ -450,6 +450,7 @@ func driftCaptureRequest(location *lymcwd.Location, paths driftengine.Paths, poo
 		InheritedSlot: os.Getenv(gateslot.InheritEnv),
 		Timeout:       time.Duration(step.TimeoutMin) * time.Minute,
 		Now:           time.Now,
+		Confine:       hubgeom.CodeRunConfiner(location),
 	}
 }
 
@@ -466,6 +467,7 @@ func driftCompareRequest(location *lymcwd.Location, paths driftengine.Paths, poo
 		WaitDir:     waitDir,
 		Timeout:     time.Duration(step.TimeoutMin) * time.Minute,
 		Now:         time.Now,
+		Confine:     hubgeom.CodeRunConfiner(location),
 	}
 }
 

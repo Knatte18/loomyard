@@ -159,6 +159,7 @@ func (w *worktree) captureRequest(step driftengine.CommandStep) driftengine.Capt
 		WaitDir:     waitDir,
 		Timeout:     stepTimeout(step),
 		Now:         time.Now,
+		Confine:     hubgeom.CodeRunConfiner(w.location),
 	}
 }
 
@@ -175,6 +176,7 @@ func (w *worktree) compareRequest(step driftengine.CommandStep) driftengine.Comp
 		WaitDir:     waitDir,
 		Timeout:     stepTimeout(step),
 		Now:         time.Now,
+		Confine:     hubgeom.CodeRunConfiner(w.location),
 	}
 }
 

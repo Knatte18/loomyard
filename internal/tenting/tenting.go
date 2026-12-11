@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -61,6 +62,9 @@ const (
 	innerShell = "sh"
 	innerFlag  = "-c"
 )
+
+// shellName matches a variable name a POSIX shell can expand.
+var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // setFlag is `tenter run`'s flag that gives a placeholder its value for one start.
 const setFlag = "--set"
@@ -139,14 +143,14 @@ func ForAgent(tenterPath, boltDir, worktreeRoot string) (Confinement, error) {
 	if declared[PlaceholderGitCommonDir] {
 		geometry, err := dotgit.Read(worktreeRoot)
 		if err != nil {
-			return Confinement{}, fmt.Errorf("tenting: find the git common directory of %s for the placeholder %s: %w", worktreeRoot, PlaceholderGitCommonDir, err)
+			return Confinement{}, fmt.Errorf("tenting: find the git common directory of %s for the placeholder %s: %w; way forward: repair the .git entry of %s", worktreeRoot, PlaceholderGitCommonDir, err, worktreeRoot)
 		}
 		values[PlaceholderGitCommonDir] = geometry.CommonDir
 	}
 	if declared[PlaceholderBoltGitCommonDir] {
 		geometry, err := dotgit.Read(boltDir)
 		if err != nil {
-			return Confinement{}, fmt.Errorf("tenting: find the git common directory of %s for the placeholder %s: %w", boltDir, PlaceholderBoltGitCommonDir, err)
+			return Confinement{}, fmt.Errorf("tenting: find the git common directory of %s for the placeholder %s: %w; way forward: repair the .git entry of %s", boltDir, PlaceholderBoltGitCommonDir, err, boltDir)
 		}
 		values[PlaceholderBoltGitCommonDir] = geometry.CommonDir
 	}
@@ -166,7 +170,7 @@ func DeclaredPlaceholders(configDir string) (map[string]bool, error) {
 		return map[string]bool{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("tenting: read %s: %w", path, err)
+		return nil, fmt.Errorf("tenting: read %s: %w; way forward: make the file readable", path, err)
 	}
 	var file struct {
 		Placeholders map[string]yaml.Node `yaml:"placeholders"`
@@ -185,6 +189,18 @@ func DeclaredPlaceholders(configDir string) (map[string]bool, error) {
 // A non-empty ConfigDir is set for tenter alone, as a command-scoped assignment.
 // The zero Confinement returns line unchanged.
 func (c Confinement) Line(sh shell.Shell, line string) string {
+	return c.LineWithEnv(sh, line, nil)
+}
+
+// LineWithEnv returns the line, in sh's dialect, that runs line through a POSIX shell inside c.
+// The variable each NAME=value entry of env names is set for that shell.
+// tenter passes on only the variables its policy keeps, so they are set inside the confinement, through env.
+// The returned line holds each name alone, so a log of it shows no value:
+// the value is the one the outer shell holds, which the caller sets in that shell's environment.
+// A name the shell cannot expand is left out.
+// A non-empty ConfigDir is set for tenter alone.
+// The zero Confinement returns line unchanged.
+func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
 	if c.Tenter == "" {
 		return line
 	}
@@ -192,7 +208,18 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 	for _, name := range slices.Sorted(maps.Keys(c.Values)) {
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
-	wrapped := strings.Join(words, " ") + " -- " + sh.Quote(innerShell) + " " + innerFlag + " " + sh.Quote(line)
+	words = append(words, "--")
+	if len(env) > 0 {
+		words = append(words, sh.Quote(envProgram))
+		for _, entry := range env {
+			// The name is checked before it goes into the line unquoted.
+			if name, _, _ := strings.Cut(entry, "="); shellName.MatchString(name) {
+				words = append(words, name+`="$`+name+`"`)
+			}
+		}
+	}
+	words = append(words, sh.Quote(innerShell), innerFlag, sh.Quote(line))
+	wrapped := strings.Join(words, " ")
 	if c.ConfigDir == "" {
 		return wrapped
 	}
@@ -263,9 +290,19 @@ func (c Confinement) ApproveLine() string {
 // The check runs in the caller's namespaces and environment, less any inherited ConfigDirEnv,
 // so it predicts a pane's start only when the caller runs outside tenter and the pane inherits no ConfigDirEnv.
 func (c Confinement) Check(dir string) (Check, error) {
+	return c.CheckLine(dir, checkLine)
+}
+
+// CheckLine starts tenter under c once from dir, running line through a POSIX shell.
+// A caller can so prove what a start from dir may reach before code depends on it.
+// It answers the layers tenter reports it does not enforce.
+// A start tenter refuses, or a line that exits non-zero, is an error that matches ErrRefused.
+// That error holds the start's standard error.
+// A tenter that cannot be started at all is an error that does not match ErrRefused.
+func (c Confinement) CheckLine(dir, line string) (Check, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
-	program, args := c.Argv(innerShell, []string{innerFlag, checkLine}, nil)
+	program, args := c.Argv(innerShell, []string{innerFlag, line}, nil)
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
 	// An inherited config directory would steer tenter away from the one c names, or the one dir leads it to.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // CompareRequest is the input of a compare run.
@@ -38,6 +39,9 @@ type CompareRequest struct {
 	// LockRetry bounds how long a compare retries a compare marker a reader's probe holds before it refuses.
 	// It must be positive: a zero bound refuses even a free marker.
 	LockRetry time.Duration
+	// Confine returns the tenter the command runs inside; its error refuses the command unstarted.
+	// Nil runs the command outside tenter.
+	Confine func() (tenting.Confinement, error)
 }
 
 // CompareResult is how a compare run ended.
@@ -91,6 +95,7 @@ func RunCompare(ctx context.Context, req CompareRequest) (CompareResult, error) 
 		Now:         req.Now,
 		OnSlot:      func(time.Time) {},
 		OnStart:     func(int, time.Time) {},
+		Confine:     req.Confine,
 	}
 	slot, err := acquireSlot(ctx, run)
 	if err != nil {

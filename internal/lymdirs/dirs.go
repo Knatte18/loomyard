@@ -18,11 +18,8 @@ const DotLymDirName = ".lym"
 // BoltDirName is the name of the Bolt checkout inside a hub.
 const BoltDirName = "_bolt"
 
-// TenterGateConfigDirName is the directory in the hub's Bolt checkout that holds the policy a gate's tenter reads.
-// The operator writes it; lym never does.
-const TenterGateConfigDirName = "_tenter-gate"
-
 // TenterConfigDirName is the directory in the hub's Bolt checkout that holds the policy every agent's tenter reads.
+// The tenter lym's own programs run a worktree's code inside reads it too.
 // The operator writes it from outside tenter; lym and its agents only read it.
 const TenterConfigDirName = "_tenter"
 

@@ -178,6 +178,64 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	})
 }
 
+func TestCodeRunConfinement(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const tenter = "/opt/bin/tenter"
+	bolt := t.TempDir()
+	worktree := t.TempDir()
+	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
+	tests := []struct {
+		name     string
+		on       bool
+		tenter   string
+		checkErr error
+		// wantConfigDir is the confinement's config directory; empty wants the zero Confinement.
+		wantConfigDir string
+		// wantErr is a part of the error's text, which names its way forward; empty wants no error.
+		wantErr string
+	}{
+		{name: "SwitchOffRunsOutsideAnInstalledTenter", tenter: tenter},
+		{name: "SwitchOnRunsUnderTheHubsOnePolicy", on: true, tenter: tenter, wantConfigDir: filepath.Join(bolt, lymdirs.TenterConfigDirName)},
+		{name: "SwitchOnWithNoTenterRunsNothing", on: true, wantErr: "way forward: install tenter on PATH on Linux, or turn shuttle.tenting off"},
+		{name: "ARefusedStartRunsNothing", on: true, tenter: tenter, checkErr: refusal, wantErr: "so lym runs no code of the worktree under it; way forward: for a config not approved"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			checkedFrom := ""
+			seams := tenterSeams{
+				find: func() string { return tt.tenter },
+				check: func(_ tenting.Confinement, dir string) (tenting.Check, error) {
+					checkedFrom = dir
+					return tenting.Check{}, tt.checkErr
+				},
+			}
+
+			got, err := codeRunConfinement(tt.on, bolt, worktree, seams)
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got.Tenter != "" {
+					t.Errorf("codeRunConfinement() = %+v, %v; want no confinement and an error holding %q", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("codeRunConfinement() error = %v", err)
+			}
+			if tt.wantConfigDir == "" {
+				if got.Tenter != "" || checkedFrom != "" {
+					t.Errorf("codeRunConfinement() = %+v, checked from %q; want the zero Confinement and no check", got, checkedFrom)
+				}
+				return
+			}
+			if got.Tenter != tt.tenter || got.ConfigDir != tt.wantConfigDir || checkedFrom != worktree {
+				t.Errorf("codeRunConfinement() = %+v, checked from %q; want tenter %s, config dir %s, checked from %s", got, checkedFrom, tt.tenter, tt.wantConfigDir, worktree)
+			}
+		})
+	}
+}
+
 // fixed returns a pane line that does not depend on the session's worktree.
 func fixed(line string) func(string) string {
 	return func(string) string { return line }

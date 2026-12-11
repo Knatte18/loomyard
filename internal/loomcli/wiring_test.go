@@ -356,13 +356,17 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 
 		// The same value must also sit verbatim in c.env.WebsterDeps.
-		// A func field cannot be compared, so the gate config readers are checked for presence.
-		// They are then cleared from the copies compared.
+		// A func field cannot be compared, so each reader is checked for presence.
+		// It is then cleared from the copies compared.
 		envGeom, runGeom := c.env.WebsterDeps.Geom, deps.Geom
 		if envGeom.GateConfig == nil || runGeom.GateConfig == nil {
 			t.Error("a webster geometry carries no GateConfig reader; want hubgeom.WebsterGeometry's")
 		}
+		if envGeom.CodeRunConfinement == nil || runGeom.CodeRunConfinement == nil {
+			t.Error("a webster geometry carries no CodeRunConfinement reader; want hubgeom.WebsterGeometry's")
+		}
 		envGeom.GateConfig, runGeom.GateConfig = nil, nil
+		envGeom.CodeRunConfinement, runGeom.CodeRunConfinement = nil, nil
 		if !reflect.DeepEqual(envGeom, runGeom) {
 			t.Error("c.env.WebsterDeps is not the same value stored in c.runDeps")
 		}

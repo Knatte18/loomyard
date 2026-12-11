@@ -19,12 +19,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcli"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -43,10 +45,16 @@ const singleRepoFlag = "single-repo"
 // notHardenerWayForward closes the refusal of a verb run outside a hardener run's worktree.
 const notHardenerWayForward = "way forward: run lym harden sandbox in a hardener run's worktree"
 
+// The program and arguments of the dev deploy, which builds and runs the worktree's own deploy tool.
+var (
+	devDeployProgram = "go"
+	devDeployArgs    = []string{"run", "./tools/deploy", "-dev"}
+)
+
 // cliDeps holds the seams a test replaces.
 type cliDeps struct {
-	// Deploy rebuilds the `.dev-bin` lym from the worktree at worktreeRoot.
-	Deploy func(worktreeRoot string) error
+	// Deploy rebuilds the `.dev-bin` lym from the worktree at worktreeRoot, inside confinement.
+	Deploy func(worktreeRoot string, confinement tenting.Confinement) error
 }
 
 // Command returns the cobra command tree for the harden module.
@@ -55,10 +63,24 @@ func Command() *cobra.Command {
 }
 
 // deployDevBin rebuilds the `.dev-bin` lym with `go run ./tools/deploy -dev` in the worktree, and waits for it.
-func deployDevBin(worktreeRoot string) error {
-	cmd := exec.Command("go", "run", "./tools/deploy", "-dev")
+// It runs inside confinement, since the deploy tool it builds and runs is the worktree's code;
+// the zero confinement runs it outside tenter.
+func deployDevBin(worktreeRoot string, confinement tenting.Confinement) error {
+	program := devDeployProgram
+	if confinement.Tenter != "" {
+		// Inside tenter a bare name is looked up on the PATH the policy keeps, so it is resolved on this process's PATH first.
+		if resolved, err := exec.LookPath(program); err == nil {
+			program = resolved
+		}
+	}
+	program, args := confinement.Argv(program, devDeployArgs, nil)
+	cmd := exec.Command(program, args...)
 	cmd.Dir = worktreeRoot
-	logger.Info("hardencli: deploying the .dev-bin lym", "dir", worktreeRoot)
+	if confinement.ConfigDir != "" {
+		// The config directory is tenter's own variable, set on the process the deploy starts, which is tenter.
+		cmd.Env = append(os.Environ(), tenting.ConfigDirEnv+"="+confinement.ConfigDir)
+	}
+	logger.Info("hardencli: deploying the .dev-bin lym", "dir", worktreeRoot, "exe", program, "args", args)
 	if combined, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("go run ./tools/deploy -dev: %w: %s", err, combined)
 	}
@@ -266,7 +288,13 @@ func sandboxDeps(target sandboxTarget, deps cliDeps, singleRepo bool) hardenshed
 			}
 			return identity, err
 		},
-		Deploy: func() error { return deps.Deploy(worktreeRoot) },
+		Deploy: func() error {
+			confinement, err := hubgeom.CodeRunConfiner(target.location)()
+			if err != nil {
+				return fmt.Errorf("deploy the .dev-bin lym: %w", err)
+			}
+			return deps.Deploy(worktreeRoot, confinement)
+		},
 	}
 	if singleRepo {
 		sandbox.Seed = func(dir string) (string, string, error) {

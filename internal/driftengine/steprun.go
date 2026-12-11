@@ -23,6 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -72,6 +74,8 @@ type stepRun struct {
 	OnStart func(pid int, at time.Time)
 	// Now is the clock the callbacks' times come from.
 	Now func() time.Time
+	// Confine returns the tenter the command runs inside; nil runs it outside tenter.
+	Confine func() (tenting.Confinement, error)
 }
 
 // stepOutcome is how a drift command ended.
@@ -101,6 +105,8 @@ type heldSlot struct {
 // This lets a capture hold its slot before it takes the capture lock.
 // A step whose dir is no existing directory is refused with a stepRefusal before its command starts,
 // so a shell never fails to start in a missing directory.
+// The command runs inside the tenter the run's Confine returns, and a Confine error is such a refusal too.
+// The step's env and the slot holder's variables are set inside tenter as well.
 func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	command, err := renderCommand(run)
 	if err != nil {
@@ -109,6 +115,10 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	dir, err := gateslot.StatCommandDir(run.WorktreeDir, run.AnchorDir, run.Step.Dir)
 	if err != nil {
 		return stepOutcome{}, missingDirRefusal(run, err)
+	}
+	confinement, err := confineStep(run)
+	if err != nil {
+		return stepOutcome{}, err
 	}
 	if err := os.MkdirAll(filepath.Dir(run.LogPath), 0o755); err != nil {
 		return stepOutcome{}, fmt.Errorf("drift: create the log directory: %w", err)
@@ -128,10 +138,13 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	if run.Slot.inherited != "" {
 		environ = append(environ, gateslot.InheritEnv+"="+run.Slot.inherited)
 	}
+	environ = gateslot.HolderEnv(environ, run.Slot.lease, run.Slot.limits.Tier0Parallel)
+	// The holder's variables follow the step's env, so the Go flags that merge both win.
+	inside := append(renderEnv(run.Step.Env), gateslot.HolderVars(environ)...)
 	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
-	cmd := exec.Command(shellName, shellFlag, command)
+	cmd := exec.Command(shellName, shellFlag, confinement.LineWithEnv(shell.Posix(), command, inside))
 	cmd.Dir = dir
-	cmd.Env = gateslot.HolderEnv(environ, run.Slot.lease, run.Slot.limits.Tier0Parallel)
+	cmd.Env = environ
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 
 	logger.Info("drift: spawning a command", "site", run.Site, "dir", cmd.Dir, "command", command, "log", run.LogPath)
@@ -278,6 +291,19 @@ func missingDirRefusal(run stepRun, cause error) error {
 		again = "lym drift capture and lym loom resume"
 	}
 	return &stepRefusal{cause: fmt.Errorf("drift: the %s command cannot start: config key %q: %w; way forward: lym config drift --set %s.dir=<dir> from the prime, then %s", run.Site, keyName(run.Name+".dir"), cause, run.Name, again)}
+}
+
+// confineStep returns the tenter the run's Confine returns, and the zero Confinement when Confine is nil.
+// A Confine error is a stepRefusal, since the command has not started; it carries the error's way forward.
+func confineStep(run stepRun) (tenting.Confinement, error) {
+	if run.Confine == nil {
+		return tenting.Confinement{}, nil
+	}
+	confinement, err := run.Confine()
+	if err != nil {
+		return tenting.Confinement{}, &stepRefusal{cause: fmt.Errorf("drift: the %s command cannot start: %w", run.Site, err)}
+	}
+	return confinement, nil
 }
 
 // acquireSlot returns the slot the run's command runs in.

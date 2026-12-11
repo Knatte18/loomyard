@@ -181,8 +181,10 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: cannot read the env config: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
 	}
-	request.run.resolveConfinement(redFirstVerb, location, inHub)
 	root := location.WorktreePath()
+	if refusal := request.run.resolveConfinement(redFirstVerb, location, inHub, root); refusal != "" {
+		return output.Err(out, refusal)
+	}
 	var module goModule
 	if kind.readModule != nil {
 		if module, err = kind.readModule(cfg, root); err != nil {

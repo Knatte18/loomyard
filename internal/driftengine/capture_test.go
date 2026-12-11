@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -737,6 +738,30 @@ func TestRunCapture(t *testing.T) {
 		}
 		if !slotFree(t, f.pool) {
 			t.Errorf("the slot is held after a refused command")
+		}
+	})
+
+	t.Run("a tenter that cannot start the command records the refusal and leaves the baseline untouched", func(t *testing.T) {
+		t.Parallel()
+		f := newCaptureFixture(t, "echo x > {baseline_dir}/p.json")
+		p := f.req.Paths
+		writeTree(t, p.BaselineDir, map[string]string{"old.json": "old"})
+		f.req.Confine = func() (tenting.Confinement, error) { return tenting.Confinement{}, errors.New("no tenter is on PATH") }
+
+		_, err := RunCapture(context.Background(), f.req)
+
+		var refusal *stepRefusal
+		if want := "drift: the drift capture command cannot start: no tenter is on PATH"; !errors.As(err, &refusal) || err.Error() != want {
+			t.Errorf("RunCapture() error = %v; want the refusal %q", err, want)
+		}
+		if rec, found, _ := ReadCapture(p); !found || rec.State != CaptureFailed || rec.Pid != os.Getpid() || err == nil || rec.Reason != err.Error() {
+			t.Errorf("ReadCapture() = %+v, %v; want a failed record of this process holding the refusal", rec, found)
+		}
+		if got := readFile(t, filepath.Join(p.BaselineDir, "old.json")); got != "old" {
+			t.Errorf("baseline/old.json = %q; want the baseline untouched", got)
+		}
+		if _, err := os.Stat(p.BaselineDir + ".1"); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("a baseline backup exists; want a refused command to move no baseline")
 		}
 	})
 

@@ -43,7 +43,11 @@
 // Every capture and compare takes its gate slot before any lock;
 // a run waiting for a slot holds no lock, and a lock holder always holds its slot.
 // A request's InheritedSlot is the slot a gate holds around the run, and the run then acquires none.
+// A request's Confine names the tenter the command runs inside, since the command runs the task's code;
+// its error refuses the command before it starts, so the command never runs outside tenter in its place.
+// The step's env and the slot variables are set again inside tenter, which passes on only what its policy keeps.
 // RunCapture is the main capture.
+// It resolves Confine before it moves the baseline, and a Confine error is a failed record with the baseline in place.
 // It moves a non-empty baseline directory, with its metadata directory, to a numbered backup,
 // so no baseline is deleted or overwritten.
 // The record ends `passed` for exit 0 with a file under the baseline directory, else `failed` with the reason.

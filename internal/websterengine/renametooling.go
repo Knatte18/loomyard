@@ -33,6 +33,8 @@ type RenameTooling struct {
 // A refusal wraps ErrRenameToolMissing and names the first symbol pair and its card.
 // It ends with a way forward the caller extends with the step that re-runs it.
 // A failed check's refusal also wraps languageconfig.ErrRenameToolUnrunnable.
+// A check that no tenter could start wraps languageconfig.ErrRenameCheckUnconfined instead,
+// and its refusal ends with that error's way forward.
 func CheckRenameTooling(plan *planparser.Plan, cards []planparser.Card, rename RenameTooling, dir string) error {
 	for _, card := range cards {
 		pairs := planparser.SymbolRenamePairs(plan, []planparser.Card{card})
@@ -47,6 +49,10 @@ func CheckRenameTooling(plan *planparser.Plan, cards []planparser.Card, rename R
 			run = languageconfig.RunRenameCheck
 		}
 		if err := languageconfig.CheckRenameTools(rename.Checks, dir, run); err != nil {
+			if errors.Is(err, languageconfig.ErrRenameCheckUnconfined) {
+				// The cause comes last, so its way forward closes the refusal.
+				return fmt.Errorf("%w: symbol pair %s -> %s on card %s: %w", ErrRenameToolMissing, pairs[0].Old, pairs[0].New, card.ID(), err)
+			}
 			// The pair follows the cause, so a stop reason that clips the text keeps the quoted output.
 			return fmt.Errorf("%w: %w (symbol pair %s -> %s on card %s); way forward: make the rename tool run on this machine, or correct %s with \"lym config language\" from the prime, after fixing any config file the cause names", ErrRenameToolMissing, err, pairs[0].Old, pairs[0].New, card.ID(), languageconfig.RenameChecksKeyName())
 		}

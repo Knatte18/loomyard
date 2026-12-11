@@ -60,8 +60,27 @@ func TestBeginBatch_Refusals(t *testing.T) {
 		wantNotText []string
 		// proceeds marks a row whose call passes the rename-tool check and so may end in no error or in a refusal of its own.
 		proceeds bool
-		check    func(t *testing.T, fx *beginFixture)
+		// unconfined marks a row whose rename check never ran, since no tenter could start it.
+		unconfined bool
+		check      func(t *testing.T, fx *beginFixture)
 	}{
+		{
+			name: "a rename check no tenter can start refuses with the tenter's way forward",
+			prepare: func(t *testing.T, fx *beginFixture) {
+				fx.Deps.Batches[0].Cards[0].Pairs = []planparser.MovePair{{Old: "sub#Foo", New: "plan:sub#Bar"}}
+				fx.Deps.Rename = websterengine.RenameTooling{
+					Tools:  []string{"rename Python symbols with rope"},
+					Checks: []string{"import rope"},
+					Run: func(string, string) (int, string, error) {
+						return -1, "", fmt.Errorf("%w: %w", languageconfig.ErrRenameCheckUnconfined, errors.New("no tenter is on PATH; way forward: install tenter"))
+					},
+				}
+			},
+			unconfined:  true,
+			wantIs:      websterengine.ErrRenameToolMissing,
+			wantText:    []string{"sub#Foo", "1-json-flag", "way forward: install tenter, then re-run `lym webster begin-batch 1`"},
+			wantNotText: []string{"make the rename tool run"},
+		},
 		{
 			name: "a symbol Rename pair under an empty rename tool list refuses and records no batch",
 			prepare: func(t *testing.T, fx *beginFixture) {
@@ -340,8 +359,8 @@ func TestBeginBatch_Refusals(t *testing.T) {
 			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
 				t.Errorf("BeginBatch() error = %v; want errors.Is(err, %v)", err, tt.wantIs)
 			}
-			// Of the refused rows, only the one that scripts a rename check runner refuses on a failed check.
-			wantUnrunnable := fx.Deps.Rename.Run != nil
+			// Of the refused rows, only one that scripts a rename check runner which ran refuses on a failed check.
+			wantUnrunnable := fx.Deps.Rename.Run != nil && !tt.unconfined
 			if got := errors.Is(err, languageconfig.ErrRenameToolUnrunnable); got != wantUnrunnable {
 				t.Errorf("errors.Is(BeginBatch() error, ErrRenameToolUnrunnable) = %v; want %v", got, wantUnrunnable)
 			}

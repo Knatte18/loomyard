@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -67,8 +68,64 @@ func TestRunner(t *testing.T) {
 		if got := runner.RunLine(context.Background(), "lym gate test --wait ./x", io.Discard); got != "" {
 			t.Errorf("RunLine(gate call) = %q; want a pass", got)
 		}
+		unconfinable := runner
+		unconfinable.Confine = func() (tenting.Confinement, error) {
+			return tenting.Confinement{}, errors.New("a gate call reads no tenter")
+		}
+		if got := unconfinable.RunLine(context.Background(), "lym gate test --wait ./x", io.Discard); got != "" {
+			t.Errorf("RunLine(gate call) with a failing Confine = %q; want a pass, since the gate confines its own tiers", got)
+		}
 		if got := runner.RunLine(context.Background(), "lym gate test ./x", io.Discard); !strings.Contains(got, "could not acquire a gate slot") {
 			t.Errorf("RunLine(gate call without --wait) = %q; want it slot-held", got)
+		}
+	})
+
+	t.Run("a raw line runs inside the tenter Confine returns, and a Confine error fails it unrun", func(t *testing.T) {
+		t.Parallel()
+		stubDir := t.TempDir()
+		argsFile := filepath.Join(stubDir, "args")
+		// The stub records its arguments and runs what follows its `--`, as `tenter run` does.
+		stub := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"
+		tenterPath := filepath.Join(stubDir, "tenter")
+		if err := os.WriteFile(tenterPath, []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		worktree := t.TempDir()
+		confined := Runner{Worktree: worktree, Confine: func() (tenting.Confinement, error) { return tenting.Confinement{Tenter: tenterPath}, nil }}
+
+		if got := confined.RunLine(context.Background(), "touch ran", io.Discard); got != "" {
+			t.Fatalf("RunLine(confined) = %q; want a pass", got)
+		}
+		if args, err := os.ReadFile(argsFile); err != nil || string(args) != "run\n--\nsh\n-c\ntouch ran\n" {
+			t.Errorf("tenter args = %q, %v; want run -- sh -c 'touch ran'", args, err)
+		}
+		if _, err := os.Stat(filepath.Join(worktree, "ran")); err != nil {
+			t.Errorf("the line did not run in the worktree: %v", err)
+		}
+
+		// As tenter does under a policy that keeps PATH alone, this stub passes the program no other variable.
+		scrubbing := filepath.Join(stubDir, "scrubbing-tenter")
+		if err := os.WriteFile(scrubbing, []byte("#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec env -i PATH=\"$PATH\" \"$@\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		slotted := Runner{
+			Worktree: worktree,
+			Slots:    newPool(t, func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1, Tier0Parallel: 6}, nil }),
+			Confine:  func() (tenting.Confinement, error) { return tenting.Confinement{Tenter: scrubbing}, nil },
+		}
+		holderVars := `test -n "$` + gateslot.InheritEnv + `" && case "$GOFLAGS" in *"-p=6 -trimpath"*) true;; *) exit 9;; esac`
+		if got := slotted.RunLine(context.Background(), holderVars, io.Discard); got != "" {
+			t.Errorf("RunLine(confined, slot-held) = %q; want the slot variable and the Go flags set inside tenter", got)
+		}
+
+		refused := Runner{Worktree: worktree, Confine: func() (tenting.Confinement, error) {
+			return tenting.Confinement{}, errors.New("tenter refused the start")
+		}}
+		if got := refused.RunLine(context.Background(), "touch refused", io.Discard); got != "failed to start: tenter refused the start" {
+			t.Errorf("RunLine(refused) = %q; want %q", got, "failed to start: tenter refused the start")
+		}
+		if _, err := os.Stat(filepath.Join(worktree, "refused")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the refused line ran (stat: %v); want it not run", err)
 		}
 	})
 

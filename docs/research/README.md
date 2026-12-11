@@ -340,6 +340,8 @@ and leaves the rest of the report as it was.
   path 9's change in gitexec is acted on,
   so lym's git runs only lym's own hooks and none of the repository's hooks, filters, merge drivers, ssh commands, credential helpers or signing programs;
   path 15 is closed as far as VS Code allows: lym launches task worktrees with no trust flag and records no trust, and the operator declines trust for them;
+  paths 1, 3, 4, 5 and 6 are closed: while `shuttle.tenting` is on, gate tier commands and build steps, raw card Verify lines, Drift's capture and compare,
+  the hardener's dev deploy and the rename checks run under tenter with the hub's one `_tenter/`, and a step tenter cannot start fails instead of running unconfined;
   proposed changes 10 and 11 are made: a hub worktree's tracked config file refuses executable and sourced-file keys, on load and on write, and `shuttle.tenting` is set only in the hub's default layer;
   path 9's read-only session policy and the other proposed changes are not made.
 

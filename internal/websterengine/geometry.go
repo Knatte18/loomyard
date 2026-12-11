@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -69,6 +70,10 @@ type Geometry struct {
 	// It is read at each call, so an edit between two arrivals takes effect.
 	// A refusal it returns names `lym config gate`.
 	GateConfig func() (gateslot.Config, error)
+	// CodeRunConfinement is the told reader of the tenter a card's raw Verify line runs inside at a record-batch re-run.
+	// It is read once per such line, and its error fails the line before it runs.
+	// Nil runs every line outside tenter, as standalone mode does.
+	CodeRunConfinement func() (tenting.Confinement, error)
 	// ParentName is the told parent agent name the master and recovery prompts render their parent directive from.
 	// Empty means no parent, which renders the no-parent variant.
 	ParentName string

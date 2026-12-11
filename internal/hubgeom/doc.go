@@ -11,6 +11,8 @@
 // ReconcileGeometry reports false for a repository with no hub-level board lym dir, which never reconciles.
 // GateSlots is the one constructor of a hub's gate-slot pool, over the Bolt checkout's slot directory.
 // Its limits are read from the Bolt checkout's gate.yaml and this machine's override at each acquire.
+// CodeRunConfiner tells an engine the reader of the tenter a worktree's code runs inside;
+// that reader starts tenter once for a check each time it is called.
 //
 // ReedGeometry also tells reed the hub's spawn order (spawnorder.go), a lazy closure over the Location.
 // The closure skips prunable and unresolvable worktrees.

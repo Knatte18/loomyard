@@ -767,6 +767,11 @@ User-facing modules each get one `lym <module>` namespace:
   resume a session that runs inside tenter where a launch now would not, or the other way, once it is idle.
   A restart into tenter that tenter refuses leaves the session running as it is.
   The same switch starts the operator's own session from `lym claude run` and `lym claude login` under `tenter run`.
+  It also runs, under the same `_tenter/` policy, the code lym's own programs start in a worktree, since an LLM wrote it:
+  gate tier commands and build steps, a plan card's Verify line that is not one gate call, Drift's capture and compare,
+  the hardener's dev deploy and the language rename checks, each after a check start of tenter.
+  With the switch on and no `tenter`, or a start tenter refuses, such a step fails with its way forward and never runs outside tenter;
+  a farm run is never wrapped, since the farm isolates it.
   `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model, an alias such as `opus` or a full model id;
   no lym config key sets an advisor, and the codex engine refuses one.
   A launch spec's context cap bounds the session's context in tokens:
@@ -1171,9 +1176,9 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented. See the `internal/areaengine` and `internal/areacli` package documentation.
 - **gate** — the tier runner:
   `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its counter, of a counter kind `internal/langtable` declares, and logged with a summary line and a run record under the board;
-  while `shuttle.tenting` is on, each tier command and build step that runs on this machine runs inside tenter, reading the gate's policy from `_tenter-gate/` in the Bolt checkout,
-  whose `grants.yaml` must allow no network access, `network.access: none`, which lym does not check;
-  with no tenter to run, off Linux or with none on PATH, or no such directory, the call warns once and runs without tenter, and a farm run is never wrapped;
+  while `shuttle.tenting` is on, each tier command and build step that runs on this machine runs inside tenter, reading the one policy every session reads, `_tenter/` in the Bolt checkout,
+  so the llm tier's sessions get the network that policy grants;
+  with no tenter to run, off Linux or with none on PATH, or a check start tenter refuses, the call refuses with the way forward and runs no tier, and a farm run is never wrapped;
   a `--card` scope under the `go` scoper takes the cards' packages and every package whose build or tests reach one of them,
   and it also vets those packages under each other tier tag that adds a file to one of them,
   so a tag-set compile break fails at the card;

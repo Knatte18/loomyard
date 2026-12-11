@@ -19,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // CaptureHaltPrefix opens every Drift-Baseline Stuck reason on a failed or refused capture.
@@ -42,6 +43,9 @@ type CaptureRequest struct {
 	// A capture given a slot that the pool reports as held runs in it and acquires none;
 	// the wiring reads it from the process environment, since the engine never does.
 	InheritedSlot string
+	// Confine returns the tenter the command runs inside; its error refuses the command unstarted.
+	// Nil runs the command outside tenter.
+	Confine func() (tenting.Confinement, error)
 	// Sleep is the wait of a current capture for the capture lock; nil sleeps for real.
 	Sleep func(context.Context, time.Duration) error
 	// Check is the precondition a main capture runs under its lock; its error is returned untouched.
@@ -67,6 +71,7 @@ func lockHeldRefusal(lockPath string) error {
 // It takes its gate slot before the lock, so a capture waiting for a slot holds no lock and writes no record,
 // and a lock holder always holds its slot.
 // A refusal of the lock or of Check is returned with no record written.
+// A Confine error yields a failed record and the error, and leaves the baseline where it is.
 // A command still holding the {skip_file} placeholder is refused before the slot, the lock and the baseline backup.
 // No record is written for it.
 // A command that fails, times out or writes no file under the baseline directory yields a failed record.
@@ -95,6 +100,7 @@ func RunCapture(ctx context.Context, req CaptureRequest) (CaptureRecord, error) 
 		MetaDir:       p.BaselineMetaDir,
 		Timeout:       req.Timeout,
 		Now:           req.Now,
+		Confine:       req.Confine,
 	}
 	slot, err := acquireSlot(ctx, run)
 	if err != nil {
@@ -120,6 +126,13 @@ func RunCapture(ctx context.Context, req CaptureRequest) (CaptureRecord, error) 
 	}
 
 	rec := CaptureRecord{State: CaptureRunning, Pid: os.Getpid(), Head: head}
+	// The tenter is resolved before the backup, so a tenter that cannot start leaves the baseline in place.
+	confinement, err := confineStep(run)
+	if err != nil {
+		return failCapture(p, rec, req.Now, err)
+	}
+	run.Confine = func() (tenting.Confinement, error) { return confinement, nil }
+
 	if err := WriteCapture(p, rec); err != nil {
 		return CaptureRecord{}, err
 	}
@@ -322,6 +335,7 @@ func CaptureCurrent(ctx context.Context, req CaptureRequest) (CurrentCapture, er
 		Now:           req.Now,
 		OnSlot:        func(time.Time) {},
 		OnStart:       func(int, time.Time) {},
+		Confine:       req.Confine,
 	}
 	slot, err := acquireSlot(ctx, run)
 	if err != nil {

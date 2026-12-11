@@ -14,6 +14,9 @@
 // With `--single-repo` it is a one-repository hub cloned from one local bare repository.
 // That repository holds the records and the board under `refs/lym/`.
 // Its Bolt checkout, which holds the prime's tracked config, commits a `loom.yaml` that turns Tier 2 self-reporting off.
+// It rebuilds the worktree's `.dev-bin` lym with `go run ./tools/deploy -dev` when that binary is stale.
+// That runs the worktree's own deploy tool, so it runs inside tenter while `shuttle.tenting` is on.
+// When tenter cannot start it, `new` fails and runs nothing outside tenter.
 // It prints the hub's path, the absolute path of the `.dev-bin` lym and `single_repo`, as JSON.
 // It writes only under the root.
 //

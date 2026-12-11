@@ -46,6 +46,10 @@
 // The empty list runs no check.
 // When language.rename_tools lists a rule, such a batch then goes ahead with a warning that the tool was not checked.
 // In a hub a check runs with the variables of the env module, as the implementer that runs the tool does.
+// It runs inside the tenter RenameCheckRunnerWithEnv is given, since it builds or lints the worktree's code;
+// a check that tenter cannot start fails, and never runs outside tenter in its place.
+// Its error matches ErrRenameCheckUnconfined, so the refusal gives tenter's way forward and blames no rename tool.
+// The check's variables are set inside tenter too.
 //
 // Load never resolves cwd itself: the caller hands it the directories (see PATTERN-cwd-resolution).
 package languageconfig

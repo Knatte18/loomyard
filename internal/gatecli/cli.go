@@ -259,7 +259,7 @@ type testRequest struct {
 	// hubEnv is the hub's env.yaml variables, which the call's children run with.
 	hubEnv envconfig.Config
 	// confinement is the tenter the call's local tier commands and build step run inside.
-	// confinementResolved is set once it is resolved, so a call resolves it, and warns of a missing tenter, once.
+	// confinementResolved is set once it is resolved, so a call resolves it, and checks a start of tenter, once.
 	confinement         tenting.Confinement
 	confinementResolved bool
 	// sessionEnv is the environment of the session that started the call, against which each tier's env is compared.

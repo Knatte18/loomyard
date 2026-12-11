@@ -274,7 +274,7 @@ type farmBuildStep struct {
 // The request leaves the exclude patterns to the caller.
 func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build farmBuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
 	commandEnv := tierCommandEnv(run, env, request)
-	sentEnv := farmEnv(commandEnv, gateSetEnvNames(run, request), request.sessionEnv, request.root, treeDir)
+	sentEnv := farmEnv(commandEnv, gateSetEnvNames(request.hubEnv.Entries(), renderTierEnv(run.tier)), request.sessionEnv, request.root, treeDir)
 	var commands []string
 	var sent []farmwire.TierCommand
 	buildKey := ""
@@ -413,15 +413,15 @@ func pathOnFarm(root, treeDir, file string) (string, bool) {
 	return path.Join(treeDir, filepath.ToSlash(relative)), true
 }
 
-// gateSetEnvNames returns the names of the variables the gate sets for a call of run itself.
-// They are the hub env module's, the tier's and the build-server switches.
-// They are also the `GOFLAGS` the tier's test cache rewrites, the run marker and the prebuilt binary's.
-func gateSetEnvNames(run tierRun, request testRequest) []string {
+// gateSetEnvNames returns the names of the variables the gate sets for a command itself.
+// They are those of hubEnv, the hub env module's entries, of ownEnv, the command's own, and the build-server switches.
+// They are also the `GOFLAGS` a tier's test cache rewrites, the run marker and the prebuilt binary's.
+func gateSetEnvNames(hubEnv, ownEnv []string) []string {
 	names := []string{"GOFLAGS", enclosingGateEnv, gateslot.PrebuiltLymEnv}
 	for _, switchOff := range proc.BuildServerOffEnv {
 		names = append(names, switchOff.Name)
 	}
-	for _, entry := range slices.Concat(request.hubEnv.Entries(), renderTierEnv(run.tier)) {
+	for _, entry := range slices.Concat(hubEnv, ownEnv) {
 		name, _, _ := strings.Cut(entry, "=")
 		names = append(names, name)
 	}

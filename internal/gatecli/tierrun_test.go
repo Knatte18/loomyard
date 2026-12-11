@@ -22,6 +22,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -328,6 +329,47 @@ func TestRunBuild(t *testing.T) {
 				t.Errorf("runBuild() stderr = %q; want it to announce the rerun %q: %v", stderr.String(), crashAnnounced, tt.wantAnnounced)
 			}
 		})
+	}
+}
+
+// TestConfinedShellsGetTheGatesVariables pins that a confined tier command and build step see the gate's variables.
+// The stand-in tenter passes on none of its own environment but PATH.
+func TestConfinedShellsGetTheGatesVariables(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("tenter runs on Linux alone")
+	}
+
+	dir := t.TempDir()
+	scrubbing := filepath.Join(dir, "tenter")
+	if err := os.WriteFile(scrubbing, []byte("#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec env -i PATH=\"$PATH\" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// check exits 0 only when the shell holds the Go flags, the run marker, the slot and the command's own variable.
+	check := `[ -n "$GOFLAGS" ] && [ "$` + enclosingGateEnv + `" = 1 ] && [ "$` + gateslot.InheritEnv + `" = slot ] && [ "$OWN" = own ]`
+	env := []string{"PATH=" + os.Getenv("PATH"), "GOFLAGS=-trimpath", enclosingGateEnv + "=1", gateslot.InheritEnv + "=slot"}
+	own := map[string]string{"OWN": "own"}
+	request := testRequest{
+		root: dir, stderr: io.Discard, timeoutUnit: time.Minute, pipeWaitDelay: defaultPipeWaitDelay,
+		confinement: tenting.Confinement{Tenter: scrubbing},
+	}
+
+	run := tierRun{
+		number:      0,
+		tier:        gateslot.Tier{Command: check, Env: own, Counter: counterGoJSON, TimeoutMin: 1},
+		invocations: []invocation{{dir: dir}},
+	}
+	if result := runTier(context.Background(), io.Discard, run, env, request); result.record.ExitCode != 0 {
+		t.Errorf("runTier() inside tenter exit = %d, log %q; want 0", result.record.ExitCode, result.log)
+	}
+
+	e := &execution{
+		ctx: context.Background(), out: io.Discard, request: request, runLogDir: t.TempDir(),
+		cfg: gateslot.Config{Build: gateslot.BuildStep{Command: check, Env: own, Dir: dir, TimeoutMin: 1}},
+	}
+	if _, ok := e.runBuild(tierRun{number: 0}, env); !ok {
+		t.Errorf("runBuild() inside tenter = not ok, exit %d; want ok", e.buildExit)
 	}
 }
 

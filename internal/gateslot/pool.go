@@ -624,6 +624,19 @@ func HolderEnv(base []string, lease *Lease, tier0Parallel int) []string {
 	return env
 }
 
+// HolderVars returns the entries of env that a slot holder's child is given for its slot: its Go flags,
+// and the lock path of the slot it runs inside.
+// A caller whose child gets only the variables named to it passes these on.
+func HolderVars(env []string) []string {
+	var vars []string
+	for _, entry := range env {
+		if key, _, _ := strings.Cut(entry, "="); strings.EqualFold(key, goFlagsEnvName) || key == InheritEnv {
+			vars = append(vars, entry)
+		}
+	}
+	return vars
+}
+
 // InheritEnv returns a copy of base with InheritEnv replaced by the first held slot's lock path,
 // so a nested gate run inside the lease runs without acquiring.
 // It appends no GOFLAGS: a tier's command and env set its own parallelism.

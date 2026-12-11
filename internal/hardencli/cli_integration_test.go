@@ -6,6 +6,7 @@ package hardencli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,14 +19,67 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
+
+// TestSandboxNew_DeploysInsideTenter pins the deploy's confinement while `shuttle.tenting` is on.
+// A stub tenter is first on PATH, which t.Setenv sets, so it is not parallel.
+func TestSandboxNew_DeploysInsideTenter(t *testing.T) {
+	tiergate.Require(t, 1)
+	if runtime.GOOS != "linux" {
+		t.Skip("tenter runs on Linux alone")
+	}
+
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, hub, "tented")
+	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree("tented"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := shedrun.WriteSeed(location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeHardener, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatal(err)
+	}
+	pairs := []yamlengine.KV{{Key: shuttleengine.TentingKey, Value: "true"}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(location), shuttleengine.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+		t.Fatal(err)
+	}
+	stubDir := t.TempDir()
+	tenterPath := filepath.Join(stubDir, "tenter")
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	var deployed []tenting.Confinement
+	deps := cliDeps{Deploy: func(_ string, confinement tenting.Confinement) error {
+		deployed = append(deployed, confinement)
+		return nil
+	}}
+	// newSandbox runs `harden sandbox new` under a tenter whose every start exits with status.
+	newSandbox := func(status int) (int, string) {
+		if err := os.WriteFile(tenterPath, []byte(fmt.Sprintf("#!/bin/sh\nexit %d\n", status)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		code := clihelp.ExecuteIn(newCommand(deps), location.AnchorPath(), &out, []string{"sandbox", "new"})
+		return code, out.String()
+	}
+
+	if code, out := newSandbox(125); code == 0 || !strings.Contains(out, "tenter refused the start") || len(deployed) != 0 {
+		t.Errorf("`harden sandbox new` under a refusing tenter = exit %d, %q, %d deploys; want the refusal and no deploy", code, out, len(deployed))
+	}
+	if code, out := newSandbox(0); code != 0 || len(deployed) != 1 || deployed[0].Tenter != tenterPath {
+		t.Errorf("`harden sandbox new` = exit %d, %q, deploys %+v; want one deploy inside %s", code, out, deployed, tenterPath)
+	}
+}
 
 func TestSandboxVerbs(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -33,7 +87,7 @@ func TestSandboxVerbs(t *testing.T) {
 
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	deploys := 0
-	deps := cliDeps{Deploy: func(string) error { deploys++; return nil }}
+	deps := cliDeps{Deploy: func(string, tenting.Confinement) error { deploys++; return nil }}
 	pairOf := func(t *testing.T, slug, recipe string) *lymcwd.Location {
 		t.Helper()
 		hubforge.AddPair(t, hub, slug)

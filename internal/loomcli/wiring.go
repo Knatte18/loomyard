@@ -901,7 +901,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// Deliver sends a Weaver strand the decision entries recorded since it began.
 		Deliver:        weaverDeliver(location),
 		LanguageSkills: languageSkills,
-		Rename:         websterengine.RenameTooling{Tools: language.RenameTools, Checks: language.RenameChecks, Run: languageconfig.RenameCheckRunnerWithEnv(hubgeom.EnvEntries(location))},
+		Rename:         websterengine.RenameTooling{Tools: language.RenameTools, Checks: language.RenameChecks, Run: languageconfig.RenameCheckRunnerWithEnv(hubgeom.EnvEntries(location), hubgeom.CodeRunConfiner(location))},
 		FrictionDir:    frictionDir,
 	}
 	// implementerSeam reads the run's implementer state; every closure reads on demand.

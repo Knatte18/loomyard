@@ -36,6 +36,9 @@ type Command struct {
 	TierOnlyLog bool
 	// Confinement is the tenter the shell line runs inside; the zero value runs it outside tenter.
 	Confinement tenting.Confinement
+	// Inside holds the entries of Env that must also reach the line inside tenter.
+	// tenter passes on only the variables its policy keeps.
+	Inside []string
 }
 
 // Guards are the bounds a command runs under.
@@ -98,7 +101,7 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 		}
 	}
 
-	cmd := NewShellChild(ctx, command.Line, command.Confinement)
+	cmd := NewShellChild(ctx, command.Line, command.Confinement, command.Inside)
 	cmd.Dir = command.Dir
 	cmd.Env = command.Env
 	cmd.Stdout = command.Output

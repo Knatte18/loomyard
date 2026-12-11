@@ -24,6 +24,7 @@ import (
 // FrictionDir is loom's friction directory, set whether or not friction notes are on.
 // DecisionRecordPath is the location's decision record, where the task's declared PATTERN changes are read from.
 // GateConfig loads the hub's gate config over the hub's config dirs at each call.
+// CodeRunConfinement reads the tenter a card's raw Verify line runs inside at each call.
 func WebsterGeometry(l *lymcwd.Location) websterengine.Geometry {
 	anchorPath := l.AnchorPath()
 	return websterengine.Geometry{
@@ -42,6 +43,7 @@ func WebsterGeometry(l *lymcwd.Location) websterengine.Geometry {
 		GateSlots:          GateSlots(l),
 		GateWaitDir:        gateslot.WaitDir(anchorPath),
 		GateConfig:         func() (gateslot.Config, error) { return gateslot.LoadConfig(fabricengine.ConfigDirs(l)) },
+		CodeRunConfinement: CodeRunConfiner(l),
 		ParentName:         parentNameOrEmpty(l, "webster prompts"),
 		DecisionRecordPath: loomengine.DiscussionDecisionRecord(l),
 	}
