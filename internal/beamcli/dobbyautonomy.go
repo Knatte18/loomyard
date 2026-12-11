@@ -92,6 +92,7 @@ func dobbyAutonomy(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, 
 		},
 		Slack:     slackProgramPost(prime, worktree, geom.Slug),
 		HeldRound: heldRoundReading(prime, autonomy),
+		RunState:  pairRunState(prime),
 		Answerer:  moduleAnswererDeps(prime, worktree, dirs),
 	}), nil
 }
@@ -137,6 +138,24 @@ func heldRoundReading(prime *lymcwd.Location, autonomy *runAutonomyStamps) func(
 		}
 		note, held := arbiterstop.RoundHeld(autonomy.level(slug), facts)
 		return note, held, nil
+	}
+}
+
+// pairRunState returns a read of the run slug's own shed run in its pair over the hub of prime.
+// The read gives the run's state and the halt key its newest history entry records, empty where it records none.
+// It reports whether the run's status exists.
+func pairRunState(prime *lymcwd.Location) func(slug string) (shedengine.State, string, bool, error) {
+	return func(slug string) (shedengine.State, string, bool, error) {
+		pair, err := pairLocation(prime, slug)
+		if err != nil {
+			return "", "", false, err
+		}
+		status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID))
+		halt := ""
+		if newest := len(status.History) - 1; newest >= 0 {
+			halt = status.History[newest].Halt
+		}
+		return status.State, halt, found, err
 	}
 }
 

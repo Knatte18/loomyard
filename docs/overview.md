@@ -1647,6 +1647,7 @@ User-facing modules each get one `lym <module>` namespace:
   It returns the notice as `parent_notice`;
   the loom driver relays it to the parent, whose one-shot fork reads the brief and decides.
   The fork settles with `lym loom circling accept|continue [<slug>]`, which records the decision and resumes nothing.
+  A late `accept` on a round already accepted, whose run has left it, answers ok with `settled` and records nothing.
   The fork then resumes the run with `lym loom resume`.
   `accept` also settles a run halted at Finalize after its fix reviews ran out of rounds.
   A `continue` past the soft cap runs one more round without spending budget;
@@ -2409,6 +2410,8 @@ a run agent's `lym creel post --parent` and the dobby's lines go to the module i
 With the module down or its tick record stale, the post goes to the orch as at `off`.
 A level change applies per item: the module reads the level as it takes each item.
 At `off` it still drains its mailbox, each item going to the orch.
+Before it forwards a review escalation or a run-watch halt line, it reads the run's state again:
+an escalation whose run no longer awaits at the stop it names, or a halt line whose run is no longer halted, goes nowhere.
 A run agent the module relayed an answer to, and that has posted nothing since, waits on purpose:
 for an hour after the answer, each held-turn notice of the agent goes to the batched report in place of the orch.
 A notice taken at `off`, or past the hour, goes to the orch, ends the wait and drops the one batched.

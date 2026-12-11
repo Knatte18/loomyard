@@ -59,6 +59,8 @@ type circlingFake struct {
 	facts      shedadapters.EscalationFacts
 	factsFound bool
 	factsErr   error
+	// subdirFacts, when set, holds the facts of each run subdirectory whose latest round is escalated, in place of facts.
+	subdirFacts map[string]shedadapters.EscalationFacts
 	// fixFindings and fixFindingsErr are what the read of Finalize's open fix review findings returns.
 	fixFindings    []string
 	fixFindingsErr error
@@ -132,7 +134,11 @@ func (f *circlingFake) deps() circlingDeps {
 		autonomy: func() (stopclass.Level, error, bool) {
 			return cmp.Or(f.autonomy, dobbyengine.AutonomyOff), nil, !f.unread
 		},
-		escalationFacts: func(string) (shedadapters.EscalationFacts, bool, error) {
+		escalationFacts: func(subdir string) (shedadapters.EscalationFacts, bool, error) {
+			if f.subdirFacts != nil {
+				facts, found := f.subdirFacts[subdir]
+				return facts, found, nil
+			}
 			return f.facts, f.factsFound, f.factsErr
 		},
 		fixReviewFindings: func(int) ([]string, error) { return f.fixFindings, f.fixFindingsErr },
@@ -378,6 +384,54 @@ func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
 	}
 }
 
+// pastAcceptedRound is a run in state at row after its Code-Bouncer round 3 was accepted, with facts reading decision.
+func pastAcceptedRound(state shedengine.State, row string, decision shedadapters.CirclingDecision) circlingFake {
+	return circlingFake{
+		status: shedengine.Status{State: state, CurrentProducer: row, History: []shedengine.HistoryEntry{
+			{Producer: loomshed.NameCodeBouncer, Outcome: shedengine.Done}, {Producer: row, Outcome: shedengine.Done},
+		}},
+		found:      true,
+		facts:      shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, Decision: decision},
+		factsFound: true,
+	}
+}
+
+// TestCirclingVerb_AnswersALateAcceptOnASettledRound pins one behavior:
+// an accept on a run that left the round it escalated, once that round was accepted, answers ok as settled.
+// It records nothing.
+func TestCirclingVerb_AnswersALateAcceptOnASettledRound(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		fake circlingFake
+	}{
+		{"running past the round", pastAcceptedRound(shedengine.StateRunning, loomshed.NamePRReview, shedadapters.CirclingAccept)},
+		{"awaiting at a later row that is no Bouncer", pastAcceptedRound(shedengine.StateAwaiting, loomshed.NameFinalize, shedadapters.CirclingAccept)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := tt.fake
+			var out bytes.Buffer
+
+			if code := circlingVerb(&out, "task-a", f.deps(), shedadapters.CirclingAccept, nil); code != 0 {
+				t.Fatalf("exit = %d, out %s; want 0", code, out.String())
+			}
+
+			data := envelope.RequireOK(t, out.String()).Raw
+			if data["settled"] != true || data["row"] != loomshed.NameCodeBouncer || data["round"] != float64(3) || data["decision"] != "accept" {
+				t.Errorf("envelope = %v; want settled true, row %s, round 3 and decision accept", data, loomshed.NameCodeBouncer)
+			}
+			if _, named := data["resume"]; named {
+				t.Errorf("envelope = %v; want no resume hint, since the round needs nothing", data)
+			}
+			if len(f.records) != 0 || len(f.accepted) != 0 {
+				t.Errorf("records = %v, Finalize acceptances = %v; want none", f.records, f.accepted)
+			}
+		})
+	}
+}
+
 func TestCirclingVerb_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -402,6 +456,17 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 	grantThenRefused := extraRoundAt(dobbyengine.AutonomyFull, 0)
 	grantThenRefused.round, grantThenRefused.wantGrants = 4, 1
 	grantThenRefused.recordErr = fmt.Errorf("%w: f9, while round 4's decision-class findings are f1", shedadapters.ErrInScopeFinding)
+	// newerBouncerUnescalated is a run past an accepted Plan-Bouncer round and a later Code-Bouncer row.
+	// The latest round of that Code-Bouncer row holds no escalation.
+	newerBouncerUnescalated := circlingFake{
+		status: shedengine.Status{State: shedengine.StateRunning, CurrentProducer: loomshed.NamePRReview, History: []shedengine.HistoryEntry{
+			{Producer: loomshed.NamePlanBouncer, Outcome: shedengine.Done},
+			{Producer: loomshed.NameCodeBouncer, Outcome: shedengine.Done},
+			{Producer: loomshed.NamePRReview, Outcome: shedengine.Done},
+		}},
+		found:       true,
+		subdirFacts: map[string]shedadapters.EscalationFacts{"plan": {Round: 2, Cause: shedadapters.EscalationBudget, Decision: shedadapters.CirclingAccept}},
+	}
 	tests := []struct {
 		name string
 		// decision defaults to accept.
@@ -415,6 +480,9 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{"record I/O failure", "", circlingFake{status: atPlanBouncer, found: true, recordErr: errors.New("write circling decision: disk full")}, []string{"re-run the verb"}},
 		{"running run", "", circlingFake{status: shedengine.Status{State: shedengine.StateRunning, CurrentProducer: loomshed.NamePlanBouncer}, found: true}, []string{"not awaiting"}},
 		{"awaiting at Finalize", "", circlingFake{status: awaitingAt(loomshed.NameFinalize), found: true}, []string{"not a review segment's Bouncer row"}},
+		{"accept on a run past a round settled by continue", "", pastAcceptedRound(shedengine.StateRunning, loomshed.NamePRReview, shedadapters.CirclingContinue), []string{"not awaiting"}},
+		{"accept past a newer Bouncer row whose latest round holds no escalation", "", newerBouncerUnescalated, []string{"not awaiting"}},
+		{"continue on a run past an accepted round", shedadapters.CirclingContinue, pastAcceptedRound(shedengine.StateRunning, loomshed.NamePRReview, shedadapters.CirclingAccept), []string{"not awaiting"}},
 		{"continue at a Finalize halt", shedadapters.CirclingContinue, circlingFake{status: blockedAtFinalize(), found: true}, []string{"only accept settles fix reviews that ran out of rounds", "lym loom resume", "lym loom circling accept task-a"}},
 		{"accept at a Finalize halt on another cause", "", circlingFake{status: blockedAtFinalize(), found: true, acceptErr: landingshed.ErrNoFixReviewHalt}, []string{"not after its fix reviews ran out of rounds"}},
 		{"accept at Finalize whose description commit fails", "", circlingFake{status: blockedAtFinalize(), found: true, acceptErr: errors.New("commit: index locked")}, []string{"commit: index locked", "re-run the verb"}},

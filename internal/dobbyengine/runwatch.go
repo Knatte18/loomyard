@@ -354,6 +354,20 @@ func watchLine(slug string, reading WatchReading) string {
 	return b.String()
 }
 
+// RunWatchHalt reports whether line is a run-watch line telling a run in the halted state.
+func RunWatchHalt(line string) bool {
+	rest, found := strings.CutPrefix(line, runWatchPrefix+" ")
+	if !found {
+		return false
+	}
+	_, rest, found = strings.Cut(rest, ": ")
+	if !found {
+		return false
+	}
+	state, _, _ := strings.Cut(rest, ";")
+	return runfsm.State(state) == runfsm.Halted
+}
+
 // postWatchLines posts the owed lines of watches, by sorted slug and oldest first.
 // It reports whether any memory changed.
 // A run's posting ends at the first line that does not go.

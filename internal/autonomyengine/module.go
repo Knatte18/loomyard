@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -68,6 +69,12 @@ type Deps struct {
 	// HeldRound reads the review round the run slug awaits at.
 	// It reports whether no accept or continue passes the round, with the hold note naming why.
 	HeldRound func(slug string) (note string, held bool, err error)
+	// RunState reads the run slug's own shed run as its status holds it now:
+	// its state, and the halt key of the stop it stands at, empty where the status records none.
+	// It reports whether the status exists.
+	// The module reads it again before it forwards a review escalation or a run-watch halt line.
+	// Nil reads none, so every such item goes out.
+	RunState func(slug string) (state shedengine.State, halt string, found bool, err error)
 	// Answerer starts the answerers that take a run agent's question where the answerer-start row gives lym the start.
 	Answerer AnswererDeps
 }
@@ -130,7 +137,11 @@ func (m *Module) Hand(ctx context.Context, item Item) error {
 // A question keeps its row's instruction, since its asker still waits for the answer.
 // A forward carries the item's run, or its slug when the item's tags name none, so a run's teardown can drop it;
 // a line about no run carries neither.
+// A review escalation or run-watch halt line whose run has left that stop is dropped, and nothing is mailed.
 func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
+	if m.dropSettledStop(item) {
+		return nil
+	}
 	held := m.holdHeldRound(ctx, item) && item.Kind != KindQuestion
 	verdict := stopclass.VerdictNone
 	row, covered := rowOf(item.Kind)

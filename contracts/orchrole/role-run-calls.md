@@ -45,6 +45,7 @@ Finalize's fixes to a merge or test failure stay outside the closed span, and th
 Settle each case below, and a design call, the same way:
 record the call first with `lym loom decision add <slug> --by parent`, or as A closed scope says once it closed,
 take the verb the escalation brief or the case names, then run `lym loom resume` in the task worktree.
+An accept answered ok with `settled` names a round that is already settled, so no resume follows it.
 
 - **The arbiter's own hand-on:** a review escalation whose stop report names an arbiter attempt.
   Its `envelope.json` sits in the attempt directory beside the verdict file,

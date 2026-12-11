@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
@@ -110,6 +111,8 @@ type moduleWorld struct {
 	board func() (*boardengine.Board, boardengine.Config, error)
 	// onLevel runs on each level read with the slug read, nil for none.
 	onLevel func(slug string)
+	// runState reads the run's state again before a forward, nil for a module that reads none.
+	runState func(slug string) (shedengine.State, string, bool, error)
 }
 
 // newModuleWorld opens a creel store over a fake delivery and clock, with the orch and the asker hooked in.
@@ -160,6 +163,7 @@ func (w *moduleWorld) newModule() *autonomyengine.Module {
 		Paths:       w.paths,
 		Record:      func(draft hubevents.Draft) { w.events = append(w.events, draft) },
 		Board:       w.board,
+		RunState:    w.runState,
 		Answerer:    w.answerer,
 	})
 }
@@ -495,6 +499,72 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 		if event.Class != hubevents.ClassLymSettle || event.Kind != hubevents.KindSettle || event.Actor != moduleSender {
 			t.Errorf("hub event = %+v; want kind settle, class lym-settle and actor %s", event, moduleSender)
 		}
+	}
+}
+
+func TestModule_DropsAForwardWhoseRunLeftItsStop(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const escalation = "p awaits at Code-Bouncer; class: review-escalation; settle: orch; halts_at_row: 1; halt: Code-Bouncer#1"
+	const haltLine = "[run watch] p: halted; batten running at Run-Shed; child awaiting at Code-Bouncer; since 2026-12-11T10:00:00Z"
+	notice := autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: runSlug, Line: escalation, Sender: "ly:DOBBY"}
+	watch := autonomyengine.Item{Kind: autonomyengine.KindRunWatch, Slug: runSlug, Line: haltLine, Sender: "ly:DOBBY"}
+	unstamped := autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: runSlug, Line: "p driver: dead", Sender: "ly:DOBBY"}
+	tests := []struct {
+		name string
+		// item is handed to the module; a zero item posts escalation to the module's mailbox instead.
+		item  autonomyengine.Item
+		state shedengine.State
+		// halt is the halt key the run's status records, empty for none.
+		halt        string
+		found       bool
+		wantForward bool
+	}{
+		{"EscalationWhoseRunStillAwaitsGoesOut", notice, shedengine.StateAwaiting, "Code-Bouncer#1", true, true},
+		{"EscalationWhoseRunAwaitsUnderNoHaltKeyGoesOut", notice, shedengine.StateAwaiting, "", true, true},
+		{"EscalationWhoseRunAwaitsAtAnotherStopIsDropped", notice, shedengine.StateAwaiting, "Code-Bouncer#2", true, false},
+		{"EscalationWhoseRunResumedIsDropped", notice, shedengine.StateRunning, "", true, false},
+		{"EscalationWhoseRunHasNoStatusIsDropped", notice, "", "", false, false},
+		{"EscalationPostWhoseRunResumedIsDropped", autonomyengine.Item{}, shedengine.StateRunning, "", true, false},
+		{"HaltLineWhoseRunStillHaltsGoesOut", watch, shedengine.StateBlocked, "", true, true},
+		{"HaltLineWhoseRunResumedIsDropped", watch, shedengine.StateRunning, "", true, false},
+		{"NoticeWithNoEscalationStampGoesOut", unstamped, shedengine.StateRunning, "", true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newModuleWorld(t, stopclass.LevelHalts)
+			w.runState = func(slug string) (shedengine.State, string, bool, error) {
+				if slug != runSlug {
+					t.Errorf("RunState(%q); want the run %q", slug, runSlug)
+				}
+				return tt.state, tt.halt, tt.found, nil
+			}
+			module := w.newModule()
+			w.tick(module)
+			if tt.item.Kind == "" {
+				w.post(escalation, false)
+				w.tick(module)
+			} else if err := module.Hand(context.Background(), tt.item); err != nil {
+				t.Fatalf("Hand(%s) = %v; want nil", tt.item.Kind, err)
+			}
+
+			forwards := slices.DeleteFunc(w.readAll(orchStrand), func(message creelengine.Message) bool {
+				return !strings.HasPrefix(message.Body, "[autonomy] ")
+			})
+			wantForwards := 0
+			if tt.wantForward {
+				wantForwards = 1
+			}
+			if len(forwards) != wantForwards {
+				t.Errorf("the orch holds %d forwards; want %d", len(forwards), wantForwards)
+			}
+			dropped := slices.ContainsFunc(w.events, func(event hubevents.Draft) bool { return strings.HasPrefix(event.What, "dropped the ") })
+			if dropped == tt.wantForward {
+				t.Errorf("the module recorded a drop = %v; want %v", dropped, !tt.wantForward)
+			}
+		})
 	}
 }
 

@@ -12,6 +12,8 @@
 // it records its decision, then ends the arbiter's attempt, so the run's driver hands the stop on at once.
 // Once the arbiter's hold ends, the arbiter's own call is refused.
 // They refuse unless the run awaits a pending escalation at a Bouncer row, or a halt at Finalize.
+// The one exception is a late `accept` on a round already accepted, whose run has left it:
+// that call answers ok, naming the round settled and needing nothing.
 // `accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
 // That is the verdict at `full` and at a level that does not read.
 // There it refuses a round with an open BLOCKING finding, a red live gate or an unread input,
@@ -29,6 +31,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -198,6 +201,9 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		return finalizeCirclingVerb(out, slug, deps, decision, st, refuse)
 	}
 	if st.State != shedengine.StateAwaiting {
+		if answerSettledAccept(out, slug, deps, decision, st) {
+			return 0
+		}
 		return refuse("the run is %s at %s, not awaiting; %s", st.State, st.CurrentProducer, circlingWayNotAtHalt)
 	}
 	subdir, isBouncer, err := deps.bouncerSubdir(st.CurrentProducer)
@@ -205,6 +211,9 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		return refuse("%s; %s", err, circlingWayRecipe)
 	}
 	if !isBouncer {
+		if answerSettledAccept(out, slug, deps, decision, st) {
+			return 0
+		}
 		return refuse("the run is awaiting at %s, which is not a review segment's Bouncer row; %s", st.CurrentProducer, circlingWayNotAtHalt)
 	}
 	refusal, hold, overrides := settlerRefusal(deps, st.CurrentProducer)
@@ -340,6 +349,50 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		result["arbiter_attempt_ended"] = hold.Attempt
 	}
 	return output.Ok(out, result)
+}
+
+// answerSettledAccept answers an accept on a run that is not awaiting at a Bouncer row, and reports whether it did.
+// The round it judges is the latest round of the newest Bouncer row in the run's history.
+// Where that round is escalated and accepted, the call is a late one on a round already settled:
+// it writes an ok naming the row and round as settled, and records nothing.
+// A round with no escalation, any other decision, a continue included, or a read that fails, answers nothing,
+// so the caller refuses as before.
+func answerSettledAccept(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, st shedengine.Status) bool {
+	if decision != shedadapters.CirclingAccept {
+		return false
+	}
+	judged := map[string]bool{}
+	for _, entry := range slices.Backward(st.History) {
+		if judged[entry.Producer] {
+			continue
+		}
+		judged[entry.Producer] = true
+		subdir, isBouncer, err := deps.bouncerSubdir(entry.Producer)
+		if err != nil {
+			return false
+		}
+		if !isBouncer {
+			continue
+		}
+		facts, found, err := deps.escalationFacts(subdir)
+		if err != nil {
+			return false
+		}
+		if !found || facts.Decision != shedadapters.CirclingAccept {
+			return false
+		}
+		output.Ok(out, map[string]any{
+			"slug":     slug,
+			"decision": string(decision),
+			"row":      entry.Producer,
+			"round":    facts.Round,
+			"settled":  true,
+			"note": fmt.Sprintf("round %d at %s is already accepted and the run is %s at %s, so the round is settled and needs nothing",
+				facts.Round, entry.Producer, st.State, st.CurrentProducer),
+		})
+		return true
+	}
+	return false
 }
 
 // grantExtraRound records the segment's extra round past the hard cap for the escalated round at subdir of row.
@@ -755,6 +808,8 @@ accept, at a beam.autonomy of full or one that cannot be read, it refuses a
 round that holds an open BLOCKING finding, a red live gate or an input that
 could not be read, and a Finalize halt whose fix reviews left findings open.
 It resumes nothing itself: run "lym loom resume" in the task worktree.
+An accept on a round already accepted, once the run has left it, answers ok
+with "settled": the round needs nothing more.
 
 accept also settles a run halted at Finalize after its fix reviews ran out
 of rounds: it appends the open findings to the change description, commits

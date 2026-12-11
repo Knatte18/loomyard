@@ -166,6 +166,8 @@
 // The call then reports whether it stands.
 // `circling accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
 // That verdict holds at `full` and at a level that does not read.
+// A late `circling accept` on a round already accepted, whose run has left it, records nothing.
+// It answers ok with `settled` in place of the refusal of a run not awaiting at a Bouncer row.
 //
 // # Plan card verbs
 //

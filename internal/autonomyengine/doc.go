@@ -105,6 +105,13 @@
 // A hold refused because another machine owns the run is not retried.
 // Once the hold succeeded the orch gets a post or notice of the halt for information.
 //
+// Before the module forwards a review escalation or a run-watch halt line, it reads the run's state again.
+// A post or notice stamped as a review or budget escalation is dropped once its run has left the stop the stamp names:
+// the run no longer awaits, or its status records a halt key other than the stamp's.
+// A halt line is dropped once its run is no longer halted.
+// The orch then gets nothing, so it is never asked to settle a round something else settled first.
+// A drop is recorded as a hub event, and a state that does not read lets the item go out.
+//
 // The package declares the module's sender, its directory, its tick record and its relay record.
 //
 // Sender names the module's program.
