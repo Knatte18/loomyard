@@ -92,7 +92,7 @@ var templateDefaults = Config{
 		"harden-burler-fix": {Tiers: []int{0}, Scope: "diff"},
 	},
 	Scoper: "none",
-	Farm:   FarmConfig{Packages: []string{"gcc", "git", "tmux", "jq"}},
+	Farm:   FarmConfig{Transport: FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}},
 }
 
 // equateEmpty makes a nil and an empty map or slice equal:
@@ -744,6 +744,16 @@ inert_paths: ["*.md", "docs/*"]
 		{
 			name: "a machine farm.ssh holding a space is refused", hub: baseKeys, machine: "farm:\n  ssh: \"root@farm.lan true\"\n",
 			wantContains: func(string, string) []string { return []string{`config key "gate.farm.ssh": "root@farm.lan true"`} },
+		},
+		{
+			name: "a machine farm.transport is decoded as written", hub: baseKeys, machine: "farm:\n  transport: ssh\n",
+			want: hubWith(func(c *Config) { c.Farm.Transport = FarmTransportSSH }),
+		},
+		{
+			name: "a machine farm.transport of neither value is refused", hub: baseKeys, machine: "farm:\n  transport: tunnel\n",
+			wantContains: func(string, string) []string {
+				return []string{`config key "gate.farm.transport": "tunnel"; want direct, where the farm dials this machine's listener, or ssh`}
+			},
 		},
 		{
 			name: "a machine farm.slots is decoded as written", hub: baseKeys, machine: "farm:\n  slots: 4\n",

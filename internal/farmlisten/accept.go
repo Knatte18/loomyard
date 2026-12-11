@@ -34,6 +34,8 @@ type hub struct {
 	beginDraining context.CancelCauseFunc
 	// idle is closed once a draining listener has no gate call left to wait for.
 	idle chan struct{}
+	// forwardGaveUp is why the listener gave its SSH forward up, which drains it; mu guards it.
+	forwardGaveUp string
 }
 
 // newHub returns a hub with no farm and no gate call, whose state record starts as record.

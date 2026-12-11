@@ -29,6 +29,7 @@ func statusCmd() *cobra.Command {
 		Long: `status shows the hub's gate-slot pool: its slot count, whether a run that needs several slots holds the drain, which makes new single-slot runs wait even while a slot is free, and one entry per held slot with its slot number, the host it is on, the holding worktree, site and tier, its pid and when it took the slot.
 Its waits list holds this worktree's runs that wait for slots, each with its site, pid, start and host, the farm's machine for a run queued on the farm.
 Its farm object holds the farm listener's address, whether a listener is live, bind_cause when it could not bind, socket_cause when gate calls cannot reach it, and each connected farm's machine, slots and build_id.
+A live listener that keeps an SSH forward adds forward, with its destination, whether it is up, and the cause its last session ended with while it does not hold.
 It also holds up, and when the farm is not up its reason with the way forward, and refused when a second farm was turned away.
 A farm that is up adds its slots, its holders with host, worktree, tier, started and expected_seconds, and queue, the count of queued requests.
 It takes no slot and changes nothing.

@@ -267,6 +267,9 @@ func TestFarmStatusOfARecord(t *testing.T) {
 			"next `lym gate test` call", 0, false, 0},
 		{"ALiveListenerWithNoFarm", farmlisten.State{Refused: refused}, true, "no farm is connected", 0, true, 0},
 		{"ABindFailureNamesItsCause", farmlisten.State{BindCause: "cannot listen on 0.0.0.0:7"}, true, "cannot listen on 0.0.0.0:7", 0, false, 0},
+		{"AnSSHForwardWhoseSessionEndedNamesItsCause",
+			farmlisten.State{Forward: &farmlisten.ForwardState{Destination: "farm.lan", Cause: "the SSH session to farm.lan ended"}}, true,
+			"the SSH session to farm.lan ended", 0, false, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -282,6 +285,12 @@ func TestFarmStatusOfARecord(t *testing.T) {
 			shown, _ := got["refused"].(map[string]any)
 			if (shown != nil) != tt.wantRefused || (shown != nil && shown["way_forward"] != "stop the farm server on that machine, or end the connected one") {
 				t.Errorf("farmStatusOf() refused = %v; want shown %v with its way forward", shown, tt.wantRefused)
+			}
+			forward, _ := got["forward"].(map[string]any)
+			cause, _ := forward["cause"].(string)
+			if want := tt.record.Forward; (forward != nil) != (want != nil) ||
+				(want != nil && (forward["destination"] != want.Destination || forward["up"] != want.Up || cause != want.Cause)) {
+				t.Errorf("farmStatusOf() forward = %v; want the record's forward %+v", forward, want)
 			}
 			if tt.reason != "" {
 				return
@@ -301,7 +310,7 @@ func TestRereadListenerConfig(t *testing.T) {
 	t.Parallel()
 	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "0.0.0.0:7"}}
 	template := gateslot.FarmConfig{
-		Enabled: false, Listen: "", Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{},
+		Enabled: false, Listen: "", Transport: gateslot.FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{},
 	}
 	tests := []struct {
 		name    string
@@ -349,10 +358,11 @@ func TestListenerDrainCause(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const bound = "0.0.0.0:7"
-	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound}}
-	disabled, moved := paired, paired
+	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportDirect}}
+	disabled, moved, overSSH := paired, paired, paired
 	disabled.Farm.Enabled = false
 	moved.Farm.Listen = "0.0.0.0:8"
+	overSSH.Farm.Transport = gateslot.FarmTransportSSH
 	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
 	unread := farmwire.Toolchain{}
 	tests := []struct {
@@ -370,6 +380,7 @@ func TestListenerDrainCause(t *testing.T) {
 		{"AReplacedBinary", true, paired, "a", current, unread, "binary was replaced"},
 		{"TheFarmTurnedOff", false, disabled, "a", current, unread, "gate.farm.enabled"},
 		{"AnotherListenAddress", false, moved, "a", current, unread, "gate.farm.listen"},
+		{"TheSSHTransportTurnedOn", false, overSSH, "a", current, unread, "gate.farm.transport or gate.farm.ssh now names another SSH session"},
 		{"AnotherToken", false, paired, "b", current, unread, filepath.Join(".lym", "farm", "token")},
 		{"ARebuiltAnchorToolchain", false, paired, "a", current, farmwire.Toolchain{Language: "python", Version: "3.13.1+uv0.13.9"},
 			`resolves its python toolchain to 3.13.1+uv0.13.9, not to the "3.12.7+uv0.13.9" the listener provisions`},
@@ -381,7 +392,7 @@ func TestListenerDrainCause(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, "a", tt.digest, tt.provisioned, tt.anchor)
+			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, "", "a", tt.digest, tt.provisioned, tt.anchor)
 			if drains != (tt.want != "") || !strings.Contains(cause, tt.want) || (tt.want == "" && cause != "") {
 				t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.want)
 			}
@@ -415,26 +426,29 @@ func TestPickListenAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		name        string
-		written     string
-		asked       string
+		name    string
+		written string
+		asked   string
+		// fallback is the host taken when neither written nor asked names one.
+		fallback    string
 		held        bool
 		bind        func(string) (net.Listener, error)
 		wantChanged bool
 		// wantHost is the host of a changed address.
 		wantHost string
 	}{
-		{"Empty", "", "", false, bind, true, "0.0.0.0"},
-		{"FreePortKept", free, "", false, bind, false, ""},
-		{"HeldByTheListenerKept", taken, "", true, noBind, false, ""},
-		{"PortTakenByAnother", taken, "", false, bind, true, "0.0.0.0"},
-		{"PortTakenOnOneHostKeepsTheHost", net.JoinHostPort("127.0.0.1", takenPort), "", false, bind, true, "127.0.0.1"},
-		{"AskedHostReplacesTheWrittenOne", free, "127.0.0.1", true, bind, true, "127.0.0.1"},
+		{"Empty", "", "", "0.0.0.0", false, bind, true, "0.0.0.0"},
+		{"EmptyTakesTheFallbackHost", "", "", "127.0.0.1", false, bind, true, "127.0.0.1"},
+		{"FreePortKept", free, "", "127.0.0.1", false, bind, false, ""},
+		{"HeldByTheListenerKept", taken, "", "0.0.0.0", true, noBind, false, ""},
+		{"PortTakenByAnother", taken, "", "127.0.0.1", false, bind, true, "0.0.0.0"},
+		{"PortTakenOnOneHostKeepsTheHost", net.JoinHostPort("127.0.0.1", takenPort), "", "0.0.0.0", false, bind, true, "127.0.0.1"},
+		{"AskedHostReplacesTheWrittenOne", free, "127.0.0.1", "0.0.0.0", true, bind, true, "127.0.0.1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			address, changed, err := pickListenAddress(tt.written, tt.asked, tt.held, tt.bind)
+			address, changed, err := pickListenAddress(tt.written, tt.asked, tt.fallback, tt.held, tt.bind)
 			if err != nil || changed != tt.wantChanged {
 				t.Fatalf("pickListenAddress(%q, %q) = %q, %v, %v; want changed %v", tt.written, tt.asked, address, changed, err, tt.wantChanged)
 			}
@@ -487,7 +501,7 @@ func TestNewFarmPairing(t *testing.T) {
 		InstallDir: lymdirs.FarmInstallDir, Candidates: []string{"neve:41000", "192.168.1.5:41000"},
 	}
 
-	got, err := newFarmPairing("ab", []byte{0x0a, 0x0b}, "feed", "0.0.0.0:41000",
+	got, err := newFarmPairing("ab", []byte{0x0a, 0x0b}, "feed", gateslot.FarmConfig{Listen: "0.0.0.0:41000"},
 		func() (string, error) { return "neve", nil },
 		func() ([]net.Addr, error) { return interfaceAddrs("127.0.0.1", "192.168.1.5"), nil })
 
@@ -549,7 +563,10 @@ func TestRenderFarmSetupScript(t *testing.T) {
 	if strings.Contains(strings.ReplaceAll(script, "\r\n", ""), "\n") {
 		t.Errorf("setup script holds a line feed with no carriage return before it; a batch script needs Windows line endings")
 	}
-	for _, placeholder := range []string{"{port}", "{authorize}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}"} {
+	for _, placeholder := range []string{
+		"{port}", "{authorize}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}",
+		"{aliveinterval}", "{alivecount}", "{alive}",
+	} {
 		if strings.Contains(script, placeholder) {
 			t.Errorf("setup script keeps the placeholder %s", placeholder)
 		}
@@ -557,8 +574,9 @@ func TestRenderFarmSetupScript(t *testing.T) {
 	for _, want := range []string{
 		"for p in git tmux libunwind8; do",
 		"m=$m' openssh-server'",
-		"echo 'restrict " + key + " lymfarm' >>$h/.ssh/authorized_keys",
-		"PermitRootLogin no",
+		"{ grep -vF '" + key + "' $h/.ssh/authorized_keys 2>/dev/null || true; echo 'restrict,port-forwarding " + key + " lymfarm'; } >$h/.ssh/authorized_keys.new; " +
+			"mv $h/.ssh/authorized_keys.new $h/.ssh/authorized_keys;",
+		"PermitRootLogin no\\nGatewayPorts no\\nClientAliveInterval 15\\nClientAliveCountMax 3\\n",
 		"echo tmpfs /srv/lf tmpfs size=",
 		",mode=0700,uid=$(id -u lymfarm),gid=$(id -g lymfarm),nosuid,nodev 0 0 >>/etc/fstab",
 		"/var/lib/lymfarm-toolchains",
@@ -663,7 +681,7 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Contains(string(data), "echo 'restrict "+key+" lymfarm' >>")
+		return strings.Contains(string(data), "echo 'restrict,port-forwarding "+key+" lymfarm'")
 	}
 
 	write(hubA, keyA, "git", "tmux", "jq")
@@ -771,25 +789,33 @@ func TestFarmCandidates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	listFailure := errors.New("no interfaces")
+	direct := func(listen string) gateslot.FarmConfig {
+		return gateslot.FarmConfig{Listen: listen, Transport: gateslot.FarmTransportDirect}
+	}
+	overSSH := func(listen string) gateslot.FarmConfig {
+		return gateslot.FarmConfig{Listen: listen, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportSSH}
+	}
 	tests := []struct {
 		name    string
-		listen  string
+		farm    gateslot.FarmConfig
 		addrs   []net.Addr
 		listErr error
 		want    []string
 	}{
 		{
-			"LANAndLoopback", "0.0.0.0:41000", interfaceAddrs("127.0.0.1", "192.168.1.5", "::1", "fd00::2"), nil,
+			"LANAndLoopback", direct("0.0.0.0:41000"), interfaceAddrs("127.0.0.1", "192.168.1.5", "::1", "fd00::2"), nil,
 			[]string{"neve:41000", "192.168.1.5:41000", "[fd00::2]:41000"},
 		},
-		{"LoopbackOnly", "0.0.0.0:41000", interfaceAddrs("127.0.0.1", "127.0.1.1", "::1"), nil, []string{"neve:41000"}},
-		{"ListingFails", "0.0.0.0:41000", nil, listFailure, nil},
-		{"OneHostBoundIsTheOneCandidate", "100.64.0.7:41000", interfaceAddrs("192.168.1.5", "100.64.0.7"), nil, []string{"100.64.0.7:41000"}},
+		{"LoopbackOnly", direct("0.0.0.0:41000"), interfaceAddrs("127.0.0.1", "127.0.1.1", "::1"), nil, []string{"neve:41000"}},
+		{"ListingFails", direct("0.0.0.0:41000"), nil, listFailure, nil},
+		{"OneHostBoundIsTheOneCandidate", direct("100.64.0.7:41000"), interfaceAddrs("192.168.1.5", "100.64.0.7"), nil, []string{"100.64.0.7:41000"}},
+		{"TheSSHTransportIsTheFarmsLoopbackPort", overSSH("0.0.0.0:41000"), interfaceAddrs("192.168.1.5"), nil, []string{"127.0.0.1:41000"}},
+		{"TheSSHTransportOfOneHostBoundIsTheFarmsLoopbackPort", overSSH("100.64.0.7:41000"), interfaceAddrs("100.64.0.7"), nil, []string{"127.0.0.1:41000"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := farmCandidates(tt.listen,
+			got, err := farmCandidates(tt.farm,
 				func() (string, error) { return "neve", nil },
 				func() ([]net.Addr, error) { return tt.addrs, tt.listErr })
 			if !errors.Is(err, tt.listErr) {
@@ -797,6 +823,38 @@ func TestFarmCandidates(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("farmCandidates() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The command is only built, never started.
+func TestFarmForwardCommand(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name   string
+		listen string
+		// wantForward is the value of the command's -R option.
+		wantForward string
+	}{
+		{"AWildcardListenerIsReachedAtThisMachinesLoopback", "0.0.0.0:41000", "127.0.0.1:41000:127.0.0.1:41000"},
+		{"AnIPv6WildcardListenerIsReachedAtThisMachinesLoopback", "[::]:41000", "127.0.0.1:41000:127.0.0.1:41000"},
+		{"AListenerOnOneHostIsReachedThere", "100.64.0.7:41000", "127.0.0.1:41000:100.64.0.7:41000"},
+		{"AListenerOnOneIPv6HostIsReachedThereInBrackets", "[fd00::2]:41000", "127.0.0.1:41000:[fd00::2]:41000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			args := farmForwardCommand(t.Context(), "ssh://lymfarm@farm.lan:2222", tt.listen).Args
+
+			option := slices.Index(args, "-R")
+			if option < 0 || option+1 >= len(args) || args[option+1] != tt.wantForward {
+				t.Errorf("farmForwardCommand(%q) args = %q; want -R %s", tt.listen, args, tt.wantForward)
+			}
+			want := []string{"--", "ssh://lymfarm@farm.lan:2222", "echo " + farmlisten.ForwardReadyLine + "; exec cat >/dev/null"}
+			if !slices.Equal(args[len(args)-len(want):], want) || !slices.Contains(args, "ExitOnForwardFailure=yes") {
+				t.Errorf("farmForwardCommand(%q) args = %q; want ExitOnForwardFailure and to end in %q", tt.listen, args, want)
 			}
 		})
 	}

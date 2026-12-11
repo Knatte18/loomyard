@@ -75,6 +75,17 @@ type State struct {
 	// Held are the toolchains the connected farm's Hello reports holding, rewritten on each Hello.
 	// It names none while no farm is held.
 	Held []farmwire.Toolchain `json:"held,omitempty"`
+	// Forward is the SSH session that carries a farm's connection to the listener, nil for a farm that dials its address.
+	Forward *ForwardState `json:"forward,omitempty"`
+}
+
+// ForwardDestination returns the SSH destination of the session that carries a farm's connection to the listener.
+// It returns "" for a listener a farm dials at its address.
+func (s State) ForwardDestination() string {
+	if s.Forward == nil {
+		return ""
+	}
+	return s.Forward.Destination
 }
 
 // ToolchainCause returns why a farm run whose worktree resolves to the toolchain worktree stays on this machine.
@@ -123,6 +134,11 @@ func (s State) DownReason(live bool) string {
 		return s.SocketCause
 	case s.Draining:
 		return "the farm listener is draining: " + s.DrainCause + "; way forward: once it has ended, a later `lym gate test` call starts a new listener"
+	case s.Forward != nil && !s.Forward.Up && len(s.Farms) == 0 && s.Forward.Cause != "":
+		return s.Forward.Cause
+	case s.Forward != nil && !s.Forward.Up && len(s.Farms) == 0:
+		return fmt.Sprintf("the SSH session to %s that carries the farm's connection holds no forward yet; "+
+			"way forward: wait a few seconds, after which `lym gate status` names why it failed when it did", s.Forward.Destination)
 	case len(s.Farms) == 0:
 		return "no farm is connected; way forward: it connects once `lym gate farm start`, or a gate call while the farm machine answers over SSH, starts its server; " +
 			"when the start's log on the farm machine names a failed start probe, fix the cause it names, " +

@@ -25,3 +25,5 @@ Each clause below names what holds it.
 - Root steps only in the setup script: what needs root, such as installing OS packages, creating the farm user and mounting its RAM root,
   is a step of the script `lym gate farm pair` writes, which the operator runs on the farm machine; held by review alone.
 - Dialling out, and which of the caller's files travel: held by review alone; no test enforces them.
+  Under the SSH transport the farm still dials out, to a port on its own loopback,
+  which the reverse forward of the SSH session the hub's listener keeps carries to the listener.

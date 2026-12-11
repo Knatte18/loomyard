@@ -90,6 +90,7 @@ It refuses a destination that logs in as any other user, root above all.
 --listen names the address of this machine the hub's listener serves, such as its address on a private network.
 The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
+Under ` + keyName(gateslot.FarmTransportKey) + ` ssh a first pairing serves this machine's loopback alone, which the SSH forward reaches.
 It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 It writes the farm machine's setup script, one per farm machine for every hub on this machine, into the per-user lym state directory and names it.
 The script does every step there that needs root.
@@ -259,7 +260,11 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 			return refuse("read the farm listener's state: %v; way forward: re-run the same command", err)
 		}
 	}
-	address, changed, err := pickListenAddress(cfg.Farm.Listen, listenHost, held, seams.bind)
+	fallbackHost := wildcardHost
+	if cfg.Farm.OverSSH() {
+		fallbackHost = loopbackHost
+	}
+	address, changed, err := pickListenAddress(cfg.Farm.Listen, listenHost, fallbackHost, held, seams.bind)
 	if err != nil {
 		return refuse("pick a listen address: %v; way forward: bring up the network that holds the address, "+
 			"or pass --%s naming another address of this machine, then re-run the same command", err, listenFlag)
@@ -470,13 +475,16 @@ func pruneFarmServers(binDir string, inUse []string) error {
 	return errors.Join(failed...)
 }
 
+// wildcardHost is the IPv4 host a listener binds to answer on every interface.
+const wildcardHost = "0.0.0.0"
+
 // pickListenAddress returns the address the listener is to serve, and whether it differs from written.
-// Its host is asked, or else written's host, or else the wildcard host, which names no one network.
+// Its host is asked, or else written's host, or else fallback.
 // A written address on that host is kept when the hub's own listener holds it, or when bind can open it.
 // Otherwise the address is that host with a port the kernel gave.
-func pickListenAddress(written, asked string, held bool, bind func(address string) (net.Listener, error)) (address string, changed bool, err error) {
+func pickListenAddress(written, asked, fallback string, held bool, bind func(address string) (net.Listener, error)) (address string, changed bool, err error) {
 	writtenHost, _, splitErr := net.SplitHostPort(written)
-	host := cmp.Or(asked, writtenHost, "0.0.0.0")
+	host := cmp.Or(asked, writtenHost, fallback)
 	if splitErr == nil && writtenHost == host {
 		if held {
 			return written, false, nil
@@ -504,8 +512,8 @@ func writeMachineKey(dirs configengine.Dirs, key, value string) error {
 
 // startFarmListener starts the farm listener of the hub of location as a detached process and returns once it is bound.
 // Concurrent calls start one listener.
-// It starts none when one is live on the written address with the hub's token.
-// A listener live on another address or token is ended first when it records no active run.
+// It starts none when one is live on the written address with the hub's token and the SSH forward the config names.
+// A listener live on another address, token or forward is ended first when it records no active run.
 // One with an active run is instead waited for until it has drained, so no run in flight is cut.
 // It fails when the started listener cannot bind, exits or records nothing within bound.
 // It refuses in an area session narrowed to one pair, from whose domain the listener could serve no other pair.
@@ -538,7 +546,8 @@ func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
 		if err != nil {
 			return err
 		}
-		if record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) {
+		if record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) &&
+			record.ForwardDestination() == farmForwardDestination(cfg.Farm) {
 			return nil
 		}
 		if record.ActiveRuns > 0 {

@@ -71,6 +71,8 @@ type ListenFacts struct {
 	FarmEnabled bool
 	// ListenSet says this machine names a listen address.
 	ListenSet bool
+	// ForwardUnset says the farm reaches the listener through an SSH session and this machine names no SSH destination.
+	ForwardUnset bool
 	// Token is what the read of the hub's farm token found.
 	Token TokenState
 }
@@ -90,6 +92,8 @@ const (
 	ListenFarmOff
 	// ListenUnpaired says this machine names no listen address, which a pairing writes.
 	ListenUnpaired
+	// ListenForwardUnset says the farm is to reach the listener over SSH and this machine names no SSH destination.
+	ListenForwardUnset
 	// ListenTokenUnreadable says the farm token cannot be read.
 	ListenTokenUnreadable
 	// ListenTokenInvalid says the farm token's file holds no token.
@@ -98,6 +102,7 @@ const (
 
 // ListenRefusal returns why `lym gate farm listen` does not serve, or ListenServes when it does.
 // It serves only in a hub whose gate config is whole, with the farm turned on and paired and the token readable.
+// A farm that reaches the listener over SSH needs the SSH destination too.
 // An empty config file loads as its template, which reads as the farm off, so it refuses rather than serve that.
 func ListenRefusal(facts ListenFacts) ListenBar {
 	switch {
@@ -109,6 +114,8 @@ func ListenRefusal(facts ListenFacts) ListenBar {
 		return ListenFarmOff
 	case !facts.ListenSet:
 		return ListenUnpaired
+	case facts.ForwardUnset:
+		return ListenForwardUnset
 	case facts.Token == TokenUnreadable:
 		return ListenTokenUnreadable
 	case facts.Token == TokenInvalid:
@@ -131,6 +138,10 @@ type DrainFacts struct {
 	FarmEnabled bool
 	// Listen is the listen address the config names now, and Bound the one the listener serves.
 	Listen, Bound string
+	// Forward is the SSH destination whose session is to carry the farm's connection, as the config names it now.
+	// BoundForward is the one the listener keeps.
+	// Each is empty when the farm dials the listener's address.
+	Forward, BoundForward string
 	// BoundTokenDigest is the digest of the token the listener serves, and TokenDigest that of the one on disk now.
 	BoundTokenDigest, TokenDigest string
 	// Provisioned is the toolchain the listener provisions; one of no version was not read as it started.
@@ -152,6 +163,8 @@ const (
 	DrainFarmOff
 	// DrainListenMoved says the config names another listen address.
 	DrainListenMoved
+	// DrainForwardMoved says the config moves, adds or drops the SSH session that carries the farm's connection.
+	DrainForwardMoved
 	// DrainTokenChanged says the farm token changed.
 	DrainTokenChanged
 	// DrainToolchainUnread says the anchor worktree resolves a toolchain the listener did not read as it started.
@@ -163,6 +176,7 @@ const (
 // ListenerDrain returns why a running farm listener drains, or DrainNone when it keeps serving.
 // It drains once anything it serves under changes: its binary, the farm's config, the token,
 // or the toolchain the hub's anchor worktree resolves to.
+// The farm's config covers its listen address and the SSH session that carries the farm's connection.
 // An anchor toolchain not read yet drains nothing.
 func ListenerDrain(facts DrainFacts) Drain {
 	switch {
@@ -172,6 +186,8 @@ func ListenerDrain(facts DrainFacts) Drain {
 		return DrainFarmOff
 	case facts.Listen != facts.Bound:
 		return DrainListenMoved
+	case facts.Forward != facts.BoundForward:
+		return DrainForwardMoved
 	case facts.TokenDigest != facts.BoundTokenDigest:
 		return DrainTokenChanged
 	case facts.Anchor.Language != "" && facts.Anchor != facts.Provisioned && facts.Provisioned.Version == "":

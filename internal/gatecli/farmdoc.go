@@ -17,6 +17,7 @@
 // It creates the hub's token once, and keeps that `lymfarm` in the hub's farm directory under its SHA-256.
 // It keeps the host `--listen` names, or else the host of a written `gate.farm.listen`.
 // It uses the wildcard host only when neither names one.
+// Under `gate.farm.transport` ssh it uses this machine's loopback instead, which the listener's SSH session forwards to.
 // It keeps a written address on that host when its own listener holds it or its port is free.
 // On a taken port it writes that host with a free port to the machine layer.
 // It starts the listener detached, replacing a listener on another address or one serving another token.
@@ -39,6 +40,8 @@
 // It creates the farm user, its install directory and toolchain parent, and its RAM root as a tmpfs `/etc/fstab` mounts.
 // It stops a farm server still running as root and hands that server's install directory to the farm user.
 // It gives each recorded public key restricted SSH access as the farm user alone, on the destination's port.
+// The restriction allows port forwarding, and the key's line replaces any line an earlier setup wrote for it.
+// It has sshd bind a remote forward on the loopback alone and end a session whose client stops answering within a minute.
 // It turns sshd's root login off and removes the key an earlier setup authorized for root.
 // It keeps WSL running under NAT networking while its keeper window is open.
 // It points the port at WSL's current address.
@@ -81,6 +84,8 @@
 // and the running server drains for it.
 // It refuses outside every hub, with `gate.farm.enabled` false and while `gate.farm.listen` or `gate.farm.ssh` is empty.
 // It starts the hub's listener first when none runs.
+// Under `gate.farm.transport` ssh it then waits, within a bound, for the listener's SSH forward to hold.
+// A forward that does not hold is a refusal naming the cause its last session ended with.
 // It holds the farm directory's start lock, registered as the hub's farm starter.
 // It keeps the hub's farm server build and removes every other kept build but those the connected farms run.
 // A start that finds the lock held answers that another start runs and starts nothing.
@@ -98,7 +103,8 @@
 // It refuses before it binds anything in each of these cases:
 // it runs outside every hub;
 // `gate.farm.enabled` is false;
-// `gate.farm.listen` is empty, or the token file is missing or holds no farm token.
+// `gate.farm.listen` is empty, or the token file is missing or holds no farm token;
+// `gate.farm.transport` is ssh and `gate.farm.ssh` is empty.
 // It registers itself as the hub's farm listener process and runs until SIGINT or SIGTERM.
 // It reads `go env GOVERSION GOROOT` once at start.
 // It sends each held farm that lacks that Go version its Go distribution, and the packages of `gate.farm.packages`.
@@ -106,6 +112,11 @@
 // It also has the farm dial every non-loopback address of its up interfaces.
 // A listener on one address gives the farm that address as its one candidate.
 // Each address carries the port.
+// Under `gate.farm.transport` ssh it keeps an SSH session to `gate.farm.ssh` instead.
+// The session's reverse forward takes the listener's port on the farm machine's loopback to the listener,
+// and that loopback port is the farm's one candidate, so this machine takes no inbound connection.
+// The session runs ssh in batch mode with keepalive probes, and exits once its forward fails.
+// A session that ends is followed by another, after a wait that doubles while none holds its forward.
 // The hidden `--candidate` flag replaces that list.
 // Bound: the flag only changes where a farm dials next, and each address still has to pass the token proof.
 // Bound: every connection but a bootstrap request must pass that proof before it is told anything.
@@ -115,6 +126,8 @@
 // It drains before it exits: it refuses new leases and ends once its active runs have.
 // A replaced binary starts the drain, as does `gate.farm.enabled` turning false.
 // So does `gate.farm.listen` naming another address, or a change of the hub's farm token.
+// So does `gate.farm.transport` or `gate.farm.ssh` naming another SSH session than the one the listener keeps.
+// So does a forward given up after a capped count of sessions in a row that held none.
 // So does the hub's anchor worktree's toolchain resolving to another version than the one the listener provisions.
 // A gate config that is absent, empty, whitespace-only or does not load keeps the config the listener last read.
 //
@@ -122,10 +135,12 @@
 // Each farm has its `machine`, `slots` and `build_id`.
 // A listener that could not bind adds `bind_cause`, which names `lym gate farm pair`.
 // One that could not listen on its unix socket adds `socket_cause`, which names its way forward.
+// A live listener that keeps an SSH forward adds `forward`, with its `destination`, whether it is `up`,
+// and the `cause` its last session ended with while it does not hold.
 // The object's `up` says whether the farm takes runs.
 // A farm that is not up adds `reason`, which names the way forward.
 // The reason is the bind or socket cause when there is one.
-// Otherwise it is no live listener, no connected farm, a farm of another protocol version,
+// Otherwise it is no live listener, a forward that does not hold, no connected farm, a farm of another protocol version,
 // or a farm that takes no run of this hub, with the cause the farm gave.
 // A draining listener is a reason too, given with its cause.
 // A live listener that turned a second farm away adds `refused`, with that farm's `machine`, `at` and `way_forward`.

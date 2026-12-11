@@ -55,6 +55,22 @@ const sshStartBound = 2 * time.Minute
 // sshUnreachableExit is ssh's exit code when it reaches no shell on the destination.
 const sshUnreachableExit = 255
 
+// The keepalive of the SSH session that carries a farm's connection: a probe every sshAliveSeconds,
+// and the session ends once sshAliveCount probes in a row go unanswered.
+// The farm machine's sshd probes its clients alike, so a dropped session frees the forward's port there within a minute.
+const (
+	sshAliveSeconds = 15
+	sshAliveCount   = 3
+)
+
+// loopbackHost is the IPv4 loopback address.
+// Under the SSH transport the farm dials the forward's port at it on the farm machine,
+// and a first pairing's listener serves it on this machine.
+const loopbackHost = "127.0.0.1"
+
+// forwardUpBound bounds a start's wait for the listener's SSH forward to hold.
+const forwardUpBound = 2 * sshConnectSeconds * time.Second
+
 // farmStartLogCap is the size in bytes past which a background start empties the start log before it writes to it.
 const farmStartLogCap int64 = 1 << 20
 
@@ -185,6 +201,8 @@ const farmSetupTitle = "lymfarm SSH"
 // farmSetupScript is the Windows batch script for the farm machine's WSL distribution.
 // It gives this machine SSH access to that distribution as the unprivileged farm user, and never as root.
 // {port} stands for the SSH port, {authorize} for the commands that authorize each key, and {title} for farmSetupTitle.
+// {aliveinterval} and {alivecount} stand for sshd's client keepalive.
+// {alive} stands for the seconds within which that keepalive ends a session.
 // {script} stands for the script's own file name.
 // {user}, {install} and {toolchains} stand for the farm user, its install directory and its toolchain parent.
 // {ramroot} and {ramsize} stand for its RAM root and that root's size, and {packages} for the OS packages it installs.
@@ -197,9 +215,13 @@ const farmSetupTitle = "lymfarm SSH"
 // It does as root, on the farm machine, every step of the farm that needs root.
 // It installs sshd and the packages, and creates the farm user and its directories.
 // It has the RAM root mounted for that user at every start of the distribution.
-// It authorizes this machine's keys for the farm user alone, restricted to a command with no forwarding.
+// It authorizes this machine's keys for the farm user alone, with no terminal and no agent but with port forwarding.
+// The forwarding serves a hub that reaches the farm over SSH alone: the farm dials a port the hub's session forwards.
+// An earlier setup's line for a key is replaced, so a key authorized before forwarding was allowed gains it.
 // It removes the key a root-paired setup authorized for root, and stops the farm server that ran as root.
 // It runs sshd on the port with no root login and keeps the distribution running in a minimized window.
+// sshd binds a remote forward on the loopback alone.
+// sshd ends a session whose client stops answering within a minute, so a dropped session's forward frees its port.
 // It points the port at WSL's current address, and removes the proxy and firewall rule an earlier port left.
 // It also turns hibernation off, so Windows never writes the VM's memory to disk.
 // A step that fails leaves the later steps running, and the script then ends saying the setup failed instead of Ready.
@@ -236,10 +258,11 @@ rem    and its files are handed to {user}.
 wsl -u root -e sh -c "set -e; id -u {user} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {user}; pkill -u root -f '^{install}/' && sleep 2 || true; if mountpoint -q {ramroot} && ! findmnt -no OPTIONS {ramroot} | grep -qw uid=$(id -u {user}); then umount -l {ramroot}; fi; mkdir -p {ramroot}; install -d -o {user} -g {user} -m 0700 {install}; chown -R {user}:{user} {install}; install -d -o {user} -g {user} -m 0755 {toolchains}; grep -q ' {ramroot} ' /etc/fstab || echo tmpfs {ramroot} tmpfs size={ramsize},mode=0700,uid=$(id -u {user}),gid=$(id -g {user}),nosuid,nodev 0 0 >>/etc/fstab; mountpoint -q {ramroot} || mount {ramroot}"
 if %errorlevel% neq 0 set failed=1
 
-rem 5. sshd on port {port} with no root login, taking the hub machine's keys for {user} alone.
+rem 5. sshd on port {port} with no root login, taking the hub machine's keys for {user} alone, each allowed port forwarding.
+rem    A remote forward binds the loopback alone, and a session whose client stops answering ends within {alive} seconds.
 rem    The key a root-paired setup authorized for root is removed.
 rem    A socket-activated sshd reads the port only after a daemon-reload and a restart of its socket.
-wsl -u root -e sh -c "set -e; mkdir -p /etc/ssh/sshd_config.d; printf 'Port {port}\nPermitRootLogin no\n' >/etc/ssh/sshd_config.d/10-lymfarm.conf; [ ! -f /root/.ssh/authorized_keys ] || sed -i '/ lymfarm$/d' /root/.ssh/authorized_keys; h=$(getent passwd {user} | cut -d: -f6); install -d -o {user} -g {user} -m 0700 $h/.ssh; {authorize}chown {user}:{user} $h/.ssh/authorized_keys; chmod 600 $h/.ssh/authorized_keys; systemctl daemon-reload; if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh && systemctl restart ssh.socket; fi; systemctl enable --now ssh; systemctl restart ssh; ss -ltn | grep -q ':{port} '"
+wsl -u root -e sh -c "set -e; mkdir -p /etc/ssh/sshd_config.d; printf 'Port {port}\nPermitRootLogin no\nGatewayPorts no\nClientAliveInterval {aliveinterval}\nClientAliveCountMax {alivecount}\n' >/etc/ssh/sshd_config.d/10-lymfarm.conf; [ ! -f /root/.ssh/authorized_keys ] || sed -i '/ lymfarm$/d' /root/.ssh/authorized_keys; h=$(getent passwd {user} | cut -d: -f6); install -d -o {user} -g {user} -m 0700 $h/.ssh; {authorize}chown {user}:{user} $h/.ssh/authorized_keys; chmod 600 $h/.ssh/authorized_keys; systemctl daemon-reload; if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh && systemctl restart ssh.socket; fi; systemctl enable --now ssh; systemctl restart ssh; ss -ltn | grep -q ':{port} '"
 if %errorlevel% neq 0 set failed=1
 
 rem 6. Keep the distribution running in a minimized window titled "{title}", so sshd lives on when this window closes.
@@ -267,12 +290,15 @@ pause
 
 // renderFarmSetupScript returns the setup script for an sshd on port that takes each of publicKeys for the farm user,
 // and that installs packages, with Windows line endings.
+// Each key's line replaces any line an earlier setup wrote for it.
 func renderFarmSetupScript(port string, publicKeys, packages []string) string {
 	var authorize strings.Builder
 	for _, key := range publicKeys {
-		fmt.Fprintf(&authorize, "grep -qF '%s' $h/.ssh/authorized_keys 2>/dev/null || echo 'restrict %s lymfarm' >>$h/.ssh/authorized_keys; ", key, key)
+		fmt.Fprintf(&authorize, "{ grep -vF '%s' $h/.ssh/authorized_keys 2>/dev/null || true; echo 'restrict,port-forwarding %s lymfarm'; } >$h/.ssh/authorized_keys.new; "+
+			"mv $h/.ssh/authorized_keys.new $h/.ssh/authorized_keys; ", key, key)
 	}
 	filled := strings.NewReplacer(
+		"{aliveinterval}", strconv.Itoa(sshAliveSeconds), "{alivecount}", strconv.Itoa(sshAliveCount), "{alive}", strconv.Itoa(sshAliveSeconds*sshAliveCount),
 		"{port}", port, "{authorize}", authorize.String(), "{title}", farmSetupTitle, "{script}", lymdirs.FarmSetupScriptName, "{user}", lymdirs.FarmUserName,
 		"{install}", lymdirs.FarmInstallDir, "{toolchains}", lymdirs.FarmToolchainParent,
 		"{ramroot}", lymdirs.FarmRAMRootDir, "{ramsize}", lymdirs.FarmRAMRootSize, "{packages}", strings.Join(packages, " "),
@@ -290,10 +316,10 @@ func renderFarmStartProgram(pairing farmwire.Pairing, slots int) string {
 }
 
 // newFarmPairing returns the pairing a start sends the farm: the hub's token and farm server digest,
-// and the candidate addresses the farm dials, each with the port of listen.
+// and the candidate addresses the farm dials to reach the listener farm names.
 // hostname and addrs read this machine's name and interface addresses.
-func newFarmPairing(hubName string, token []byte, digest, listen string, hostname func() (string, error), addrs func() ([]net.Addr, error)) (farmwire.Pairing, error) {
-	candidates, err := farmCandidates(listen, hostname, addrs)
+func newFarmPairing(hubName string, token []byte, digest string, farm gateslot.FarmConfig, hostname func() (string, error), addrs func() ([]net.Addr, error)) (farmwire.Pairing, error) {
+	candidates, err := farmCandidates(farm, hostname, addrs)
 	if err != nil {
 		return farmwire.Pairing{}, err
 	}
@@ -309,6 +335,56 @@ func farmSSHCommand(ctx context.Context, destination string) *exec.Cmd {
 	return exec.CommandContext(ctx, sshProgram,
 		"-o", "BatchMode=yes", "-o", "ConnectTimeout="+strconv.Itoa(sshConnectSeconds), "-o", "StrictHostKeyChecking=accept-new",
 		"--", destination, "bash")
+}
+
+// farmForwardCommand returns the ssh command of the session that carries a farm's connection to the listener on listen.
+// Its reverse forward takes the listener's port on the farm machine's loopback to the listener.
+// ssh exits once that forward fails.
+// It runs in batch mode with a connect bound and accepts a host key it has not seen before.
+// It ends once the farm machine leaves sshAliveCount keepalive probes in a row unanswered.
+// Its command prints farmlisten.ForwardReadyLine and then holds while the session's stdin stays open.
+// sshd answers the forward's request before it starts that command, so the line follows a forward that holds.
+func farmForwardCommand(ctx context.Context, destination, listen string) *exec.Cmd {
+	// The config load has checked that listen is host:port.
+	host, port, _ := net.SplitHostPort(listen)
+	if bindsEveryInterface(host) {
+		host = loopbackHost
+	}
+	forward := net.JoinHostPort(loopbackHost, port) + ":" + net.JoinHostPort(host, port)
+	return exec.CommandContext(ctx, sshProgram,
+		"-o", "BatchMode=yes", "-o", "ConnectTimeout="+strconv.Itoa(sshConnectSeconds), "-o", "StrictHostKeyChecking=accept-new",
+		"-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval="+strconv.Itoa(sshAliveSeconds), "-o", "ServerAliveCountMax="+strconv.Itoa(sshAliveCount),
+		"-R", forward, "--", destination, "echo "+farmlisten.ForwardReadyLine+"; exec cat >/dev/null")
+}
+
+// awaitFarmForward waits until the live listener of paths records that its SSH forward to destination holds.
+// The farm's start script fetches the farm's server through that forward.
+// So a start under the SSH transport waits for it.
+// It fails once forwardUpBound passes, with the forward's last cause and its way forward.
+// It fails at once for a listener that keeps no forward to destination, which drains for the config it no longer serves.
+func awaitFarmForward(ctx context.Context, paths farmlisten.Paths, destination string) error {
+	deadline := time.Now().Add(forwardUpBound)
+	for {
+		record, live, err := readListener(paths)
+		switch {
+		case err != nil:
+			return fmt.Errorf("read the farm listener's state: %w; way forward: re-run the same command", err)
+		case !live:
+			return errors.New("no farm listener is live to keep the SSH forward that carries the farm's connection; way forward: re-run the same command")
+		case record.ForwardDestination() != destination:
+			return fmt.Errorf("the farm listener keeps no SSH forward to %s, since it started under another %s or %s, and it drains for that; way forward: re-run the same command once it has ended",
+				destination, keyName(gateslot.FarmTransportKey), keyName(gateslot.FarmSSHKey))
+		case record.Forward.Up:
+			return nil
+		case time.Now().After(deadline):
+			return fmt.Errorf("the SSH forward to %s did not hold within %s: %s", destination, forwardUpBound, record.DownReason(live))
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for the SSH forward to %s: %w; way forward: re-run the same command", destination, ctx.Err())
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // sshRefusal returns the error of a login on destination whose ssh reached no shell there, printed being ssh's stderr.
@@ -342,6 +418,7 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 // A farm server already running there takes the pairing instead, and the started script ends.
 // It removes the hub's kept farm server builds that neither the start nor a connected farm uses.
 // It starts the hub's listener first when none runs.
+// Under the SSH transport it then waits for the listener's SSH forward to hold, through which the script fetches.
 // Unless evenIfConnected is set, it starts nothing while a connected farm offers cfg's slot count or more;
 // set, it hands a connected farm's server the pairing again.
 // A connected farm that offers fewer slots than cfg names gets a start, so its server drains for the one started.
@@ -390,9 +467,14 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 	if err != nil {
 		return "", err
 	}
-	pairing, err := newFarmPairing(hubName, token, digest, cfg.Farm.Listen, machinename.Hostname, upInterfaceAddrs)
+	pairing, err := newFarmPairing(hubName, token, digest, cfg.Farm, machinename.Hostname, upInterfaceAddrs)
 	if err != nil {
 		return "", fmt.Errorf("%w; way forward: re-run the same command", err)
+	}
+	if cfg.Farm.OverSSH() {
+		if err := awaitFarmForward(ctx, farmPaths(location), cfg.Farm.SSH); err != nil {
+			return "", err
+		}
 	}
 
 	// The pairing travels on the encrypted connection's stdin alone, never in a command line.
@@ -438,6 +520,8 @@ when the installed one is another build the farm did not refuse, and runs it onc
 Otherwise it runs the installed lymfarm once its probe passes, and otherwise fetches this hub's.
 start keeps this hub's lymfarm build, and removes the kept builds that no connected farm runs.
 A farm server already running there takes the pairing beside the ones it serves.
+Under ` + keyName(gateslot.FarmTransportKey) + ` ssh, start first waits for the listener's SSH forward to hold,
+since the farm dials and fetches through it; a forward that does not hold is a refusal naming its cause.
 start first starts the hub's listener when none runs, and starts nothing while a farm is connected,
 unless that farm offers fewer slots than ` + keyName(gateslot.FarmSlotsKey) + ` names:
 its server then drains, ending once its active runs have, and the server started serves with the new count.

@@ -118,7 +118,7 @@
 //
 // The hub-wide `gate` config module lives at `<BoardDir>/_lym/config/gate.yaml`, seeded from template.yaml by reconcile.
 // These keys take a machine-local override:
-// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen` and `gate.farm.ssh`.
+// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport`.
 // So do `gate.farm.tier_parallel` and `gate.farm.slots`.
 // The override's file is `<BoardDir>/.lym/config/gate.machine.yaml`.
 // The override is never reconciled and is read at every acquire; every other key stays hub-file only.
@@ -132,6 +132,11 @@
 // `gate.farm.ssh` is the SSH destination this machine starts the farm's server at, empty in the template.
 // LoadConfig refuses one that ssh would read as an option or that holds a space or control character,
 // and its way forward unsets the key.
+// `gate.farm.transport` is how a farm reaches this machine's listener, `direct` in the template.
+// `direct` has the farm dial the listener's address.
+// `ssh` has the listener keep an SSH session to `gate.farm.ssh` whose reverse forward carries the farm's connection.
+// It serves a machine that takes no inbound connection.
+// LoadConfig refuses any other value.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
 // It is `[gcc, git, tmux, jq]` in the template.
 // The farm machine's setup script, which `lym gate farm pair` writes, installs them,

@@ -1226,6 +1226,8 @@ User-facing modules each get one `lym <module>` namespace:
   `gate.farm.enabled`, false in the hub's template, lets the hub send tier runs to a farm,
   and `gate.farm.listen` is the machine's farm listener address, which `lym gate farm pair` writes.
   `gate.farm.ssh` is the farm machine's SSH destination as the unprivileged farm user `lymfarm`, never root, which `lym gate farm pair --ssh` writes.
+  `gate.farm.transport`, `direct` in the template, has the farm dial the listener; a machine that takes no inbound connection sets `ssh` on its machine layer,
+  and the listener then keeps an SSH session whose reverse forward carries the farm's dial of a port on the farm machine's loopback to it.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
   `gate.farm.slots` is the run slot count a start passes the farm's server, and a running server keeps the larger of its own count and the one a start names;
   0, the template's value, keeps two per 16 of the farm's hardware threads.

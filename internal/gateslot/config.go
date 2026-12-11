@@ -110,6 +110,8 @@ type FarmConfig struct {
 	Listen string `yaml:"listen"`
 	// SSH is the SSH destination this machine installs and starts the farm's server at, empty when none is set.
 	SSH string `yaml:"ssh"`
+	// Transport is how a farm reaches this machine's listener: FarmTransportDirect or FarmTransportSSH.
+	Transport string `yaml:"transport"`
 	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm machine's setup script installs.
 	Packages []string `yaml:"packages"`
 	// Toolchains are the languages, besides the hub's own, whose toolchains a tier run of the hub needs on PATH on the farm.
@@ -122,12 +124,28 @@ type FarmConfig struct {
 	Slots int `yaml:"slots"`
 }
 
+// The values of gate.farm.transport.
+const (
+	// FarmTransportDirect has the farm dial the listener's address, which takes an inbound connection on its port.
+	FarmTransportDirect = "direct"
+	// FarmTransportSSH has the listener keep an SSH session to the farm machine.
+	// The session's reverse forward carries the farm's connection from a port on the farm machine's loopback.
+	// It serves a machine that takes no inbound connection but reaches the farm machine over SSH.
+	FarmTransportSSH = "ssh"
+)
+
+// OverSSH reports whether the farm reaches this machine's listener through an SSH session this machine keeps.
+func (f FarmConfig) OverSSH() bool {
+	return f.Transport == FarmTransportSSH
+}
+
 // farmFile is the gate.yaml farm mapping as it is spelled, before validation.
 // A gate.farm.tier_parallel entry is a node, decoded per farm machine, because a scalar --set writes a count as a string.
 type farmFile struct {
 	Enabled      bool                 `yaml:"enabled"`
 	Listen       string               `yaml:"listen"`
 	SSH          string               `yaml:"ssh"`
+	Transport    string               `yaml:"transport"`
 	Packages     []string             `yaml:"packages"`
 	Toolchains   []string             `yaml:"toolchains"`
 	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
@@ -224,7 +242,7 @@ func ConfigPerNameMaps() []string {
 
 // ConfigSpec returns gate's layered-load spec.
 // These keys take a machine override:
-// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen` and `gate.farm.ssh`.
+// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport`.
 // So do `gate.farm.tier_parallel` and `gate.farm.slots`.
 // Every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
@@ -272,6 +290,7 @@ func ConfigSpec() configengine.Spec {
 			FarmEnabledKey:          configengine.CategoryGuard,
 			FarmListenKey:           configengine.CategoryMachine,
 			FarmSSHKey:              configengine.CategoryMachine,
+			FarmTransportKey:        configengine.CategoryMachine,
 			FarmPackagesKey:         configengine.CategoryGuard,
 			FarmToolchainsKey:       configengine.CategoryGuard,
 			FarmTierParallelKey:     configengine.CategoryMachine,
@@ -489,6 +508,10 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	if err := CheckFarmSSH(file.Farm.SSH); err != nil {
 		return Config{}, err
 	}
+	if file.Farm.Transport != FarmTransportDirect && file.Farm.Transport != FarmTransportSSH {
+		return Config{}, fmt.Errorf("config key %q: %q; want %s, where the farm dials this machine's listener, or %s, where the listener reaches the farm machine over SSH",
+			keyName(FarmTransportKey), file.Farm.Transport, FarmTransportDirect, FarmTransportSSH)
+	}
 	for i, name := range file.Farm.Toolchains {
 		if slices.Contains(file.Farm.Toolchains[:i], name) {
 			return Config{}, fmt.Errorf("config key %q: %q is listed twice; want each language once", keyName(FarmToolchainsKey), name)
@@ -503,7 +526,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	}
 	return Config{
 		Farm: FarmConfig{
-			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Packages: file.Farm.Packages,
+			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Transport: file.Farm.Transport, Packages: file.Farm.Packages,
 			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel, Slots: file.Farm.Slots,
 		},
 		Slots:               file.Slots,

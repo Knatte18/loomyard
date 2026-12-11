@@ -32,6 +32,9 @@ type Options struct {
 	Token []byte
 	// Candidates returns the addresses a connected farm is told to dial from now on.
 	Candidates func() []string
+	// Forward is the SSH session the listener keeps to carry a farm's connection to it.
+	// Nil keeps none, for a farm that dials the listener's address.
+	Forward *Forward
 	// Paths are the listener's files.
 	Paths Paths
 	// Provision is what the hub's runs need on a farm, which every farm that connects is told.
@@ -64,6 +67,7 @@ type Options struct {
 // It returns ErrRunning when the hub already has a listener.
 // A bind of the address that fails is written to the state record and returned, with the way forward.
 // A socket that cannot be listened on is written to the state record, and farms are served without it.
+// Once bound it keeps opts.Forward's session, when set, until it returns, and it drains once it gives that session up.
 func Run(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(filepath.Dir(opts.Paths.Lock), 0o700); err != nil {
 		return fmt.Errorf("farmlisten: create the farm directory: %w", err)
@@ -84,6 +88,9 @@ func Run(ctx context.Context, opts Options) error {
 	record := State{
 		PID: os.Getpid(), Address: opts.Addr, TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(), Farms: []Farm{},
 		Provisioned: append([]farmwire.Toolchain{opts.Provision.Toolchain}, opts.Provision.extraToolchains()...),
+	}
+	if opts.Forward != nil {
+		record.Forward = &ForwardState{Destination: opts.Forward.Destination}
 	}
 	listener, err := net.Listen("tcp", opts.Addr)
 	if err != nil {
@@ -118,8 +125,18 @@ func Run(ctx context.Context, opts Options) error {
 			}
 		})
 	}
-	if opts.Draining != nil {
-		serving.Go(func() { farms.drainWhen(ctx, opts.Draining, stop) })
+	draining := opts.Draining
+	if opts.Forward != nil {
+		forward := *opts.Forward
+		serving.Go(func() {
+			if cause := farms.keepForward(ctx, forward); cause != "" {
+				farms.giveUpForward(cause)
+			}
+		})
+		draining = farms.drainingWithForward(draining)
+	}
+	if draining != nil {
+		serving.Go(func() { farms.drainWhen(ctx, draining, stop) })
 	}
 	return accept(ctx, listener, farms)
 }

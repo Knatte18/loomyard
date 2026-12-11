@@ -75,6 +75,7 @@ var unboundedWaitFiles = []string{
 	"internal/farmserve/freespace.go",
 	"internal/farmlisten/accept.go",
 	"internal/farmlisten/drain.go",
+	"internal/farmlisten/forward.go",
 	"internal/farmserve/handoff.go",
 	"internal/areaengine/supervisor_linux.go",
 	"internal/areacli/beamstart.go",

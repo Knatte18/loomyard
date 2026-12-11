@@ -15,6 +15,21 @@
 // A farm server whose earlier listener ended dials the new one within its longest wait between dials.
 // State.AwaitsFirstDial reports so.
 //
+// # SSH forward
+//
+// A machine that takes no inbound connection gives the listener a Forward, an SSH session to the farm machine.
+// Its reverse forward carries a farm's dial of a port on the farm machine's loopback to the listener.
+// The farm still dials out, to that port, so only the session's own outbound connection leaves this machine.
+// The listener starts the session once it is bound and ends it when it returns.
+// The session prints ForwardReadyLine once its forward holds, and holds while its stdin stays open.
+// A session that ends is followed by the next after a wait.
+// The wait starts at a second and doubles to farmwire.RedialBackoffCeiling while no session's forward holds.
+// A farm server's dial loop waits the same way.
+// After a capped count of sessions in a row whose forward never held, the listener gives the forward up and drains,
+// so a later gate call starts a listener that tries again.
+// The state record shows whether the forward holds and why its last session ended, with the way forward,
+// and that cause is the record's down reason while no farm is held.
+//
 // # Provisioning
 //
 // Once a farm is held, the listener sends it a Provision.
@@ -155,6 +170,7 @@
 // and the last farm lost with the time it was lost, until a farm is held again.
 // It counts the runs being relayed, and says why there is no socket and why the listener drains.
 // It holds the toolchains the listener provisions, and those the connected farm's Hello reports holding.
+// A listener that keeps an SSH forward records its destination, whether it holds and why its last session ended.
 // The record stays after the listener ends, so only the held lock says that one runs.
 // The record, the lock and the log sit in the farm directory of the hub's never-tracked directory,
 // and the record is readable by its owner alone.

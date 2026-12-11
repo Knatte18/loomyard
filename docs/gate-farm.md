@@ -62,9 +62,12 @@ It asks for administrator rights, and then:
 - stops a farm server still running as root from an earlier setup, drops the RAM root it mounted, and hands its install directory to the farm user;
 - runs sshd on the port with root login off,
   authorizes each public key the paired hubs' `ssh` offers there for `lymfarm` alone,
-  under `restrict`, which allows no forwarding and no terminal,
+  under `restrict,port-forwarding`, which allows no terminal and no agent but allows port forwarding for the SSH transport,
+  replacing the line an earlier setup wrote for that key,
   and removes the key an earlier setup authorized for root;
   other users' password login stays as the distribution's sshd sets it, and the opened port reaches it;
+- has sshd bind a remote forward on the distribution's loopback alone,
+  and end a session whose client leaves its keepalive probes unanswered for under a minute, so a dropped session frees its forward's port;
 - keeps the distribution running in a minimized window titled `lymfarm SSH`;
 - points the port, on every Windows address, at WSL's current NAT address, and allows it inbound in the Windows firewall,
   removing the proxy and firewall rule an earlier port left;
@@ -165,6 +168,7 @@ It tries them in order.
 A listener on one address answers there alone, and that address is the farm's one candidate.
 Allow inbound TCP on that port from the farm machine in the caller's firewall.
 Allow only that port.
+A caller whose firewall cannot be opened takes no inbound connection at all under the SSH transport below.
 
 ## Reaching the farm away from home
 
@@ -185,6 +189,41 @@ The setup script points the SSH port on every Windows address at the distributio
 A pairing whose listen address this machine does not hold, as while the private network is down, is refused and names the address.
 While the listener cannot bind its address, every tier run stays on the caller's machine.
 Run `lym gate status` once the farm machine answers over SSH to see that the farm connected.
+
+## Reaching the farm over outbound SSH alone
+
+A caller that takes no inbound connection, such as a managed work laptop whose firewall the operator cannot open,
+still reaches the farm machine over SSH, and the SSH transport carries the farm's connection inside that SSH session.
+It is a choice per machine beside the direct dial, which stays the default:
+a machine that takes inbound connections, such as one on a tailnet, keeps the direct dial and reaches the farm from anywhere.
+
+On the caller's machine, from a worktree of the hub:
+
+```
+lym config gate --layer machine --set farm.transport=ssh
+lym gate farm pair --ssh ssh://lymfarm@<farm machine>:2222
+```
+
+The hub's listener then keeps an SSH session to `gate.farm.ssh` while it runs.
+The session's reverse forward listens on the listener's port on the farm machine's loopback and carries each connection there to the listener,
+and the farm is told to dial that loopback port alone, so it still dials out, and only the caller's own SSH connection leaves the caller.
+A first pairing under the SSH transport binds the listener to the caller's loopback, which no network reaches.
+A listener paired earlier keeps its host; the forward reaches it at the caller's loopback when it serves every interface.
+A session that ends, as when the network drops or the farm machine sleeps, is followed by another,
+after a wait that starts at a second and doubles while no session's forward holds, as the farm's dial loop waits.
+After a capped count of sessions in a row whose forward never held, the listener drains, and a later gate call starts one that tries again.
+`lym gate farm start`, and the start a gate call runs, wait for the forward to hold before they start the farm's server,
+since the server's start script fetches it through the forward.
+`lym gate status` shows the forward under `forward`, and while no farm is connected the reason names why its last session ended.
+
+The farm machine must allow the forward: a setup script written before the SSH transport authorized the key with no forwarding.
+When the reason names a remote port forwarding that failed or was refused, run the setup script that `lym gate farm pair` writes once more there.
+The forward's port is the listener's port, which another hub or another process on the farm machine may already hold;
+then unset `gate.farm.listen` with `lym config gate --layer machine --unset farm.listen` and pair again, which picks another port.
+Switching `gate.farm.transport` back to `direct` drains the listener, and the next gate call starts one the farm dials directly.
+A listener that a first pairing under the SSH transport bound to the caller's loopback is reached by no farm that dials it:
+unset `gate.farm.listen` with `lym config gate --layer machine --unset farm.listen` and pair again, which serves every interface,
+or pair with `--listen` naming an address the farm reaches.
 
 ## What a run sends
 

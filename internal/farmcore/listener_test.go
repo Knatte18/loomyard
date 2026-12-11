@@ -85,6 +85,7 @@ func TestListenRefusal(t *testing.T) {
 		{"TheFarmOff", func(f *farmcore.ListenFacts) { f.FarmEnabled, f.ListenSet = false, false }, farmcore.ListenFarmOff},
 		{"NoListenAddress", func(f *farmcore.ListenFacts) { f.ListenSet = false }, farmcore.ListenUnpaired},
 		{"NoListenAddressAndNoToken", func(f *farmcore.ListenFacts) { f.ListenSet, f.Token = false, farmcore.TokenUnreadable }, farmcore.ListenUnpaired},
+		{"AnSSHTransportWithNoDestination", func(f *farmcore.ListenFacts) { f.ForwardUnset = true }, farmcore.ListenForwardUnset},
 		{"AnUnreadableToken", func(f *farmcore.ListenFacts) { f.Token = farmcore.TokenUnreadable }, farmcore.ListenTokenUnreadable},
 		{"ATruncatedOrNonHexToken", func(f *farmcore.ListenFacts) { f.Token = farmcore.TokenInvalid }, farmcore.ListenTokenInvalid},
 	}
@@ -117,6 +118,13 @@ func TestListenerDrain(t *testing.T) {
 		{"AReplacedBinary", func(f *farmcore.DrainFacts) { f.Replaced = true }, farmcore.DrainReplaced},
 		{"TheFarmTurnedOff", func(f *farmcore.DrainFacts) { f.FarmEnabled = false }, farmcore.DrainFarmOff},
 		{"AnotherListenAddress", func(f *farmcore.DrainFacts) { f.Listen = "0.0.0.0:8" }, farmcore.DrainListenMoved},
+		{"TheSSHTransportTurnedOn", func(f *farmcore.DrainFacts) { f.Forward = "ssh://lymfarm@farm.lan:2222" }, farmcore.DrainForwardMoved},
+		{"AnotherSSHDestination", func(f *farmcore.DrainFacts) {
+			f.Forward, f.BoundForward = "ssh://lymfarm@farm.lan:2222", "ssh://lymfarm@100.64.0.9:2222"
+		}, farmcore.DrainForwardMoved},
+		{"TheSameSSHDestination", func(f *farmcore.DrainFacts) {
+			f.Forward, f.BoundForward = "ssh://lymfarm@farm.lan:2222", "ssh://lymfarm@farm.lan:2222"
+		}, farmcore.DrainNone},
 		{"AnotherToken", func(f *farmcore.DrainFacts) { f.TokenDigest = "b" }, farmcore.DrainTokenChanged},
 		{"TheProvisionedAnchorToolchain", func(f *farmcore.DrainFacts) { f.Anchor = current }, farmcore.DrainNone},
 		{"ARebuiltAnchorToolchain", func(f *farmcore.DrainFacts) {
