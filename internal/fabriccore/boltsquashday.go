@@ -16,13 +16,15 @@ const (
 
 // ChainCommit is one commit of a first-parent chain, as the rules over the board branch's history read it.
 type ChainCommit struct {
-	SHA         string
-	Tree        string
-	AuthorName  string
-	AuthorEmail string
-	Authored    time.Time
-	Committed   time.Time
-	Message     string
+	SHA            string
+	Tree           string
+	AuthorName     string
+	AuthorEmail    string
+	Authored       time.Time
+	CommitterName  string
+	CommitterEmail string
+	Committed      time.Time
+	Message        string
 }
 
 // EffectiveDays returns the effective day of each commit of chain, the root first, as a yyyy-mm-dd UTC day.
