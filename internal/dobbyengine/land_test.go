@@ -118,14 +118,20 @@ func TestLandBeam(t *testing.T) {
 		}
 	})
 
-	t.Run("a parent owned elsewhere posts its owner and the adopt and asks for no landing", func(t *testing.T) {
+	t.Run("a parent owned elsewhere posts its owner and the adopt once, and the landing is asked once the adopt took it over", func(t *testing.T) {
 		t.Parallel()
-		h := newLandHarness(t, landStep{reading: LandReading{Passes: true, ParentOwner: "m2", ParentSubject: "outer"}})
+		ownedElsewhere := landStep{reading: LandReading{Passes: true, ParentOwner: "m2", ParentSubject: "outer"}}
+		h := newLandHarness(t, ownedElsewhere, ownedElsewhere, passing)
 		h.tick(false)
 		h.tick(false)
 		got := h.fake.notices
 		if h.lands != 0 || len(got) != 1 || !strings.Contains(got[0], "m2") || !strings.Contains(got[0], "lym adopt outer") {
-			t.Errorf("lands, notices = %d, %q; want no land and one notice naming machine m2 and `lym adopt outer`", h.lands, got)
+			t.Fatalf("lands, notices = %d, %q; want no land and one notice naming machine m2 and `lym adopt outer`", h.lands, got)
+		}
+		h.tick(false)
+		h.tick(false)
+		if h.lands != 1 || len(h.fake.notices) != 1 {
+			t.Errorf("lands, notices = %d, %q after the adopt; want one land and no further notice", h.lands, h.fake.notices)
 		}
 	})
 

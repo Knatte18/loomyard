@@ -104,10 +104,14 @@ type ReadyHoldState struct {
 // The step stays open: the next tick asks again, as a refusal may only wait on the run, and posts nothing more.
 // ReviewWait reports that the notice of a landing waiting for the operator's review was posted.
 // The step stays open too: the landing is asked once a reading passes, and the wait's notice is not posted again.
+// ParentElsewhere reports that the notice of a parent another machine owns was posted.
+// The step stays open as well: the landing is asked once a reading passes with no owner,
+// and the notice is not posted again.
 type LandState struct {
-	At         time.Time `json:"at"`
-	Refused    bool      `json:"refused,omitempty"`
-	ReviewWait bool      `json:"review_wait,omitempty"`
+	At              time.Time `json:"at"`
+	Refused         bool      `json:"refused,omitempty"`
+	ReviewWait      bool      `json:"review_wait,omitempty"`
+	ParentElsewhere bool      `json:"parent_elsewhere,omitempty"`
 }
 
 // RunState is dobby's record of one run it drives.

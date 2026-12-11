@@ -680,8 +680,9 @@ func TestRunWatch(t *testing.T) {
 			want: []string{blocked, head + "failed at Plan-Write"},
 		},
 		{
-			name: "AFailingPostWaitsAProbeIntervalAndIsDroppedAfterThreeFailures",
+			name: "AFailingPostWaitsAProbeIntervalAndAStopDroppedAfterThreeFailuresIsOwedAgain",
 			act: func(t *testing.T, w *watchFake) {
+				w.tick()
 				w.postErr = errors.New("creel down")
 				w.writeChild("blocked", "Plan-Write")
 				w.tick()
@@ -689,26 +690,32 @@ func TestRunWatch(t *testing.T) {
 				if w.postCalls != 1 {
 					t.Errorf("posts within a probe interval = %d; want 1", w.postCalls)
 				}
-				for range 3 {
+				for range 2 {
 					w.h.tickAfter(w.h.d.probe)
+				}
+				if watch, _ := w.memory(); w.postCalls != 3 || len(watch.Owed) != 0 {
+					t.Errorf("posts, owed = %d, %+v; want the line dropped after 3 posts", w.postCalls, watch.Owed)
 				}
 				w.postErr = nil
 				w.h.tickAfter(w.h.d.probe)
-				if w.postCalls != 3 {
-					t.Errorf("posts = %d; want the line dropped after 3", w.postCalls)
-				}
 			},
+			want: []string{blocked},
 		},
 		{
-			name: "ALineOwedAnHourAwakeIsDropped",
-			act: func(_ *testing.T, w *watchFake) {
+			name: "ALineOwedAnHourAwakeIsDroppedAndItsStopOwedAgain",
+			act: func(t *testing.T, w *watchFake) {
 				w.noOrch = true
 				w.writeChild("blocked", "Plan-Write")
 				w.tick()
 				w.h.advance(time.Hour)
 				w.noOrch = false
 				w.tick()
+				if len(w.lines) != 0 {
+					t.Errorf("lines posted at the drop = %q; want none", w.lines)
+				}
+				w.tick()
 			},
+			want: []string{blocked},
 		},
 		{
 			name: "ALineOwedAcrossAnHourOfMachineSleepStillPosts",

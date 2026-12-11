@@ -321,6 +321,50 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		}
 	})
 
+	t.Run("a report whose notice fails holds no later step of the tick, and the next tick posts it", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t)
+		shuttle := &tidyShuttleFake{}
+		h.d.deps.TidyShuttle = shuttle
+		reportPath := filepath.Join(t.TempDir(), "report.md")
+		if err := os.WriteFile(reportPath, []byte("changed nothing\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := UpdateState(h.d.geom.StatePath, func(s *State) error {
+			s.Tidy = &TidyState{StrandGUID: "strand-1", ReportPath: reportPath, Deadline: h.clock.now().Add(time.Hour)}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("UpdateState() = %v; want nil", err)
+		}
+		noticeErr := errors.New("no orch strand is recorded")
+		h.d.deps.Notice = func(_ context.Context, line string) error {
+			if noticeErr != nil {
+				return noticeErr
+			}
+			h.fake.notices = append(h.fake.notices, line)
+			return nil
+		}
+		hookTicks := 0
+		h.d.deps.Tick = func(context.Context, TickInput) (bool, error) {
+			hookTicks++
+			return false, nil
+		}
+		h.d.owesAll = true
+
+		h.tick(false)
+		if hookTicks != 1 || h.d.owesAll || h.stateRecord().Tidy == nil {
+			t.Fatalf("hook ticks, owesAll, Tidy = %d, %v, %+v; want the hook run, owesAll cleared and the agent kept", hookTicks, h.d.owesAll, h.stateRecord().Tidy)
+		}
+
+		noticeErr = nil
+		h.tick(false)
+		want := "board tidy after 0 landings: report " + reportPath + "; put each removal or scope change the report lists to the operator"
+		if !slices.Equal(h.fake.notices, []string{want}) || !slices.Equal(shuttle.stopped, []string{"strand-1"}) || h.stateRecord().Tidy != nil {
+			t.Errorf("notices, strands stopped, Tidy = %q, %v, %+v; want the one %q, [strand-1] and no agent", h.fake.notices, shuttle.stopped, h.stateRecord().Tidy, want)
+		}
+	})
+
 	t.Run("a deadline passed stops the agent and posts the no-report line, and the next tidy names the earlier slugs with its own", func(t *testing.T) {
 		t.Parallel()
 		h := newTidyHarness(t, 6)

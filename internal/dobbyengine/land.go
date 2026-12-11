@@ -88,6 +88,7 @@ func (d *daemon) dropDrivenLands(driven []string) {
 // An episode runs from a passing reading to the next reading that does not pass.
 // It asks the beam's pawl run to land, and posts a notice to the nearest live orch only when it cannot:
 // another machine owns the parent, or the landing was refused.
+// A parent owned elsewhere is posted once, and the landing is asked once a reading passes with no owner.
 // A refusal is posted once, and the landing is asked again each tick.
 // It may only wait on the run, so it is asked until it succeeds or the reading stops passing.
 // A reading that awaits the operator's review posts one notice naming the pull request and asks for no landing;
@@ -108,7 +109,7 @@ func (d *daemon) landBeam(ctx context.Context, slug string) error {
 	}
 	step := d.landStepOf(record, slug)
 	if reading.AwaitsReview != "" {
-		if step != nil && (step.ReviewWait || !step.Refused) {
+		if step != nil && (step.ReviewWait || !step.Refused && !step.ParentElsewhere) {
 			return nil
 		}
 		return d.postLandNotice(ctx, slug, fmt.Sprintf("%s: the beam is flagged ready and nothing works under it, and it waits at its pull request %s for the operator's review; it lands once the operator approves or merges the pull request on GitHub, or on the operator's word through `lym beam land %s`", slug, reading.AwaitsReview, slug), LandState{ReviewWait: true})
@@ -122,12 +123,15 @@ func (d *daemon) landBeam(ctx context.Context, slug string) error {
 			return nil
 		})
 	}
-	if step != nil && !step.Refused && !step.ReviewWait {
+	if step != nil && !step.Refused && !step.ReviewWait && !step.ParentElsewhere {
 		return nil
 	}
 
 	if reading.ParentOwner != "" {
-		return d.postLandNotice(ctx, slug, fmt.Sprintf("%s: the beam is flagged ready and nothing works under it, but machine %s owns its parent, so it cannot land here; run `lym adopt %s` to take the parent over", slug, reading.ParentOwner, reading.ParentSubject), LandState{})
+		if step != nil && step.ParentElsewhere {
+			return nil
+		}
+		return d.postLandNotice(ctx, slug, fmt.Sprintf("%s: the beam is flagged ready and nothing works under it, but machine %s owns its parent, so it cannot land here; run `lym adopt %s` to take the parent over", slug, reading.ParentOwner, reading.ParentSubject), LandState{ParentElsewhere: true})
 	}
 	if err := d.deps.Land(slug); err != nil {
 		if step != nil && step.Refused {
@@ -180,7 +184,7 @@ func (d *daemon) postLandNotice(ctx context.Context, slug, line string, step Lan
 }
 
 // recordLand records step, stamped with the dobby's clock, as the step taken in the episode of the beam slug.
-// A step that is neither a refusal nor a review wait closes the episode:
+// A step that is none of a refusal, a review wait and a parent owned elsewhere closes the episode:
 // neither this dobby nor a restarted one then acts on it again.
 func (d *daemon) recordLand(slug string, step LandState) {
 	step.At = d.deps.Now()

@@ -83,6 +83,8 @@ type OwedWatchLine struct {
 	// Attempts counts the failed posts, and NextTry is the earliest time of the next.
 	Attempts int       `json:"attempts,omitempty"`
 	NextTry  time.Time `json:"next_try,omitzero"`
+	// Before is the reading the run's memory held before the one this line was owed for, nil when it held none.
+	Before *WatchReading `json:"before,omitempty"`
 }
 
 // RunWatchState is dobby's memory of one run for the run watch.
@@ -212,7 +214,7 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 		// Only the line carries this reason: the remembered reading keeps the child's own.
 		told.ChildError = fmt.Sprintf("the driver died waiting at %s on a %s failure", run.WaitProducer, run.WaitClass)
 	}
-	watch.Owed = append(slices.Clone(watch.Owed), OwedWatchLine{Line: watchLine(run.Slug, told), OwedAt: now})
+	watch.Owed = append(slices.Clone(watch.Owed), OwedWatchLine{Line: watchLine(run.Slug, told), OwedAt: now, Before: last})
 	return watch
 }
 
@@ -356,16 +358,25 @@ func watchLine(slug string, reading WatchReading) string {
 // It reports whether any memory changed.
 // A run's posting ends at the first line that does not go.
 // A line owed for watchLineMaxAge of awake time, or whose post failed watchPostMaxAttempts times, is dropped with a Warn.
+// A run's newest line dropped either way restores the reading before it, so a later tick owes a standing stop again.
 func (d *daemon) postWatchLines(ctx context.Context, now time.Time, watches map[string]RunWatchState, sleeps []pauserecord.Interval) bool {
 	changed := false
 	for _, slug := range slices.Sorted(maps.Keys(watches)) {
 		watch := watches[slug]
 		owed := slices.Clone(watch.Owed)
+		dropOldest := func() {
+			// Kept as the last reading, a dropped stop would compare equal to every later reading of it.
+			// The cleared status times have the child read again, since the restored child part predates the stop.
+			if len(owed) == 1 {
+				watch.Last, watch.StatusSeen, watch.ChildSeen = owed[0].Before, time.Time{}, time.Time{}
+			}
+			owed, changed = owed[1:], true
+		}
 		for len(owed) > 0 && !owed[0].NextTry.After(now) {
 			line := owed[0]
 			if pauserecord.AwakeSince(line.OwedAt, now, sleeps) >= watchLineMaxAge {
 				logger.Warn("dobbyengine: a watch line owed too long is dropped", "slug", slug, "line", line.Line)
-				owed, changed = owed[1:], true
+				dropOldest()
 				continue
 			}
 			posted, err := d.deps.RunWatch.Post(ctx, slug, line.Line)
@@ -376,7 +387,7 @@ func (d *daemon) postWatchLines(ctx context.Context, now time.Time, watches map[
 				d.watchPosts.Fail(slug, "dobbyengine: a watch line did not go out", "slug", slug, "error", err)
 				if owed[0].Attempts >= watchPostMaxAttempts {
 					logger.Warn("dobbyengine: a watch line is dropped after its failed posts", "slug", slug, "line", line.Line, "attempts", owed[0].Attempts)
-					owed = owed[1:]
+					dropOldest()
 				}
 				break
 			}

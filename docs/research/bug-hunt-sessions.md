@@ -6,7 +6,8 @@ commit: b23ba7951
 by: bug-hunt-sessions, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; three of the twelve filed faults are fixed (dobby-tidy-notice-stalls-tick, dobby-land-notice-ends-episode,
+  dobby-watch-drop-hides-stop), and the other nine stay open.
 ```
 
 A read-only hunt for faults no test caught in the packages that run agent sessions, carry mail between them and drive runs from the dobby.

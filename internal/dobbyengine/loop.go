@@ -493,6 +493,8 @@ type daemon struct {
 	drivenDescribeSeams logger.EpisodeSet
 	// describeFailures is the failure episode of the description step, whose error never holds the steps after it.
 	describeFailures logger.Episode
+	// tidyFailures is the failure episode of the board-tidy step, whose error never holds the steps after it.
+	tidyFailures logger.Episode
 	// landNoticeLookup guards each run's beam.land_notice lookup by its slug.
 	landNoticeLookup logger.EpisodeSet
 	// landNoticePosts guards each owed landing notice's post by its slug.
@@ -835,7 +837,7 @@ func (d *daemon) standingMove() string {
 // and the state record's upkeep and the landing count go on.
 // The adopt hold holds the scheduling the same way, and the beam's landing step too.
 // A tick that holds the scheduling asks no task for account room, so it clears every recorded account wait.
-// An error of the description step is logged once per episode and holds neither the tidy step nor the landing step.
+// An error of the description step or the tidy step is logged once per episode and holds none of the steps after it.
 // The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
 // So is the build cache trim's, which runs after the landing count on every tick whatever hold stands,
 // and a tick an earlier step failed skips it.
@@ -926,7 +928,9 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 			d.describeFailures.Recover("dobbyengine: the description step succeeds again", "worktree", d.geom.WorktreeName)
 		}
 		if err := d.tidyStep(ctx, now); err != nil {
-			return err
+			d.tidyFailures.Fail("dobbyengine: the board-tidy step failed; the loop goes on", "worktree", d.geom.WorktreeName, "error", err)
+		} else {
+			d.tidyFailures.Recover("dobbyengine: the board-tidy step succeeds again", "worktree", d.geom.WorktreeName)
 		}
 	}
 	if d.deps.Intake.Level != nil && !d.adoptHolds {

@@ -227,6 +227,9 @@
 //   - A reading that awaits the operator's review of the beam's pull request asks for no landing.
 //     It posts one notice naming the pull request and `lym beam land <slug>`, and the episode stays open,
 //     so the landing is asked once a later reading passes.
+//   - A passing reading whose parent another machine owns asks for no landing.
+//     It posts one notice naming the owner and `lym adopt <subject>`, and the episode stays open,
+//     so the landing is asked once a reading passes with no owner, as after that adopt.
 //   - The step lands nothing by itself: Beam-Await re-checks the beam before anything lands.
 //   - While Deps.BeamReady reads true, the start step starts no task of the worktree,
 //     and each open member of the beam gets one notice naming `lym batten cancel <member> --remove`.
@@ -544,6 +547,8 @@
 //     A post that finds no orch counts no attempt.
 //     A failing post is retried a probe interval later and dropped after three failures,
 //     and a line owed an hour of awake time is dropped.
+//     A run's newest line dropped, whether for age or after its failed posts, restores the reading before it,
+//     so a stop that still stands is owed again on the next tick.
 //   - A nil Level or Post watches nothing.
 //
 // The gate-hold notice:
@@ -578,6 +583,8 @@
 //     The agent's one output is the report `.lym/beam/tidy/<UTC timestamp>.md`, which dobby posts to the nearest live orch.
 //     Past `beam.board_tidy_timeout_min` dobby ends the agent and posts a no-report line.
 //     The time the agent waited at usage limits counts toward neither that bound nor the describer's.
+//   - A tidy step that fails is logged once per episode and holds no other step of the tick.
+//     A report or no-report line that does not go out, as while no orch is live, is posted again on the next tick.
 //   - Where the settlement table's tidy-remove-note row answers lym at the dobby's own `beam.autonomy`, as at full,
 //     the agent's prompt lets it remove a note whose whole work a landed task's commit already did.
 //     The removal's why names the commit.
