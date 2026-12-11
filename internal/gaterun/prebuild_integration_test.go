@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -81,18 +82,45 @@ func TestPrebuildLymKeyedBySource(t *testing.T) {
 			}
 			build := LymBuild{GoBinary: wrapper, Root: root, Parallel: 1, StoreDir: filepath.Join(t.TempDir(), "store"), PipeWait: DefaultPipeWaitDelay, Stamp: firstStamp}
 
-			first, _, err := PrebuildLym(context.Background(), build)
+			// held reports whether a run holds the stored binary at path.
+			held := func(path string) bool {
+				t.Helper()
+				guard, free, err := lock.TryAcquireWriteLock(path + PrebuiltHoldSuffix)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !free {
+					return true
+				}
+				if err := guard.Release(); err != nil {
+					t.Fatal(err)
+				}
+				return false
+			}
+
+			first, releaseFirst, err := PrebuildLym(context.Background(), build)
 			if err != nil {
 				t.Fatalf("PrebuildLym() first error = %v", err)
+			}
+			if !held(first) {
+				t.Error("the first PrebuildLym() holds no binary; want its build held until its cleanup")
 			}
 			writeFiles(t, root, tt.changed)
 			if err := os.Remove(calls); err != nil {
 				t.Fatal(err)
 			}
 			build.Stamp = tt.stamp
-			second, _, err := PrebuildLym(context.Background(), build)
+			second, releaseSecond, err := PrebuildLym(context.Background(), build)
 			if err != nil {
 				t.Fatalf("PrebuildLym() second error = %v", err)
+			}
+			releaseFirst()
+			if !held(second) {
+				t.Error("the second PrebuildLym() holds no binary once the first is cleaned up; want its own hold")
+			}
+			releaseSecond()
+			if held(second) {
+				t.Error("the binary is still held after every cleanup; want it free")
 			}
 
 			logged, err := os.ReadFile(calls)

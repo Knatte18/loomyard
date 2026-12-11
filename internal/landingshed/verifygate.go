@@ -358,7 +358,7 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 // It returns a non-nil error for an infrastructure fault or a cancellation.
 // It returns ("", false, nil) when the producer may proceed.
 // halting is set when the failed call's result is unjudged.
-// That is a runner crash, a memory pressure stop or a gate config refusal.
+// That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
 // It is also set when the result is budget-only, its only failures being test packages over their time budget.
 // The reason is then a halt reason opening with `LandingStopPrefix`,
 // and the producer halts with it instead of spawning a fixer.
@@ -368,7 +368,9 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 // A call that ran no test because its gate config did not load also runs once more, whatever the gate was told,
 // and the rerun's result is judged in its place:
 // the rerun starts on the current lym binary, which reads a config a newer build reconciled during the first call.
-// A rerun that refuses again halts the row as an unjudged result, so no fixer turn is spent on it.
+// A call whose run lost its prebuilt lym binary while its tests used it runs once more the same way:
+// its tests failed on the missing binary whatever the code, and the rerun builds or holds a binary of its own.
+// A rerun that refuses or loses its binary again halts the row as an unjudged result, so no fixer turn is spent on it.
 func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch string) (reason string, halting bool, result verifytree.Result, err error) {
 	command, site, ok, err := g.gateCall(producer, "landingshed: post-merge verify skipped because no verify command is configured", "parentBranch", parentBranch)
 	if !ok {
@@ -379,8 +381,8 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 	if err != nil {
 		return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
 	}
-	if result.Status == verifytree.StatusFailed && result.ConfigRefused {
-		logger.Warn("landingshed: the verify ran no test because its gate config did not load; it runs once more before the row is judged", "producer", producer, "detail", result.Detail, "log", result.Log)
+	if result.Status == verifytree.StatusFailed && (result.ConfigRefused || result.PrebuiltLost) {
+		logger.Warn("landingshed: the verify judged no code, as its gate config did not load or its prebuilt lym binary vanished; it runs once more before the row is judged", "producer", producer, "detail", result.Detail, "log", result.Log)
 		if result, err = g.runMarked(ctx, producer, site, command); err != nil {
 			return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
 		}
@@ -530,7 +532,7 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 // It returns an error for an infrastructure fault or a cancellation, and ("", false, nil) on a pass or a skip.
 // A dirty result returns the dirty reason.
 // halting is set when the failed call's result is unjudged.
-// That is a runner crash, a memory pressure stop or a gate config refusal.
+// That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
 // It is also set when the result is budget-only, its only failures being test packages over their time budget.
 // No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`.
 // The caller halts the row with that reason as it stands.
@@ -653,7 +655,7 @@ func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBran
 }
 
 // gateHaltKind returns the landing-halt kind of a failed verify result the row halts on with no fixer.
-// Such a result judged no code, by a memory pressure stop, a gate config refusal or a runner crash.
+// Such a result judged no code, by a memory pressure stop, a gate config refusal, a runner crash or a lost binary.
 // Or its only failures are test packages over their time budget.
 // It returns none for any other result.
 func gateHaltKind(result verifytree.Result) HaltKind {
@@ -664,6 +666,8 @@ func gateHaltKind(result verifytree.Result) HaltKind {
 		return HaltConfigRefused
 	case result.RunnerCrash:
 		return HaltRunnerCrash
+	case result.PrebuiltLost:
+		return HaltPrebuiltLost
 	case result.BudgetOnly():
 		return HaltBudgetOnly
 	}

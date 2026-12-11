@@ -15,7 +15,11 @@
 // It also hashes every file the build compiles or embeds outside the standard library, which `go list -deps` names.
 // A later build of a source key the store indexes runs no `go build`, which spares its link on an unchanged tree.
 // A key that cannot be read, such as one whose `go list` fails, leaves the build to run.
-// It prunes the entries whose last use is long past.
+// It prunes the entries whose last use is long past, logging each.
+// A run holds the stored binary it uses through a shared lock on a hold file beside it,
+// and a prune spares every entry a live run holds, so a suspended host that makes a held binary look old loses none.
+// RemoveUnheldPrebuilt gives any other cleaner of a store the same rule for one entry.
+// A lock beside the store directory keeps a removal from running while a hold is being taken.
 // Bound: an input the key does not read, such as the C compiler of a cgo package, can change unseen.
 //
 // # Stray files

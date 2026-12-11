@@ -124,7 +124,7 @@ func NewParentAlign(deps Deps) (*ParentAlign, error) {
 // it runs the merge fixer when the parent brought in commits or the gate fails,
 // and every halt of that alignment is a Stuck with Halt whose reason opens with LandingStopPrefix.
 // Each such halt names its HaltKind.
-// A gate whose result is a runner crash, a memory pressure stop or a gate config refusal judged no code:
+// A gate judged no code when its result is a crash, a pressure stop, a config refusal or a lost binary:
 // it halts the same way before any alignment, with no fixer.
 // So does a gate whose only failures are test packages over their time budget.
 // A fixer's escalate opens with EscalateStopPrefix on a tapestry, arras, darn or sampler run.

@@ -1192,7 +1192,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 //
 // A failing gate spawns the fixer while the entry has attempts left under landing.finalize_fix_attempts.
 // The attempts are read from the attempt record under the row's entry.
-// A gate whose result is a runner crash, a memory pressure stop or a gate config refusal judged no code;
+// A gate whose result is a runner crash, a lost prebuilt binary or another stop that judged no code;
 // it halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
 // So does a gate whose only failures are test packages over their time budget.
 // A pass after the lock was taken again spends from the same attempts,
@@ -1336,7 +1336,7 @@ func (fz *Finalize) rebaseAfterParentMerge(rec FixerAttempts) (FixerAttempts, er
 	if err != nil {
 		return rec, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
 	}
-	rec.Baseline, rec.Judged = head, head
+	rec.Baseline, rec.Judged, rec.FixerHead = head, head, ""
 	return rec, WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec)
 }
 
@@ -1500,16 +1500,12 @@ func (fz *Finalize) haltReviewCapped(ctx context.Context, rec FixerAttempts, hea
 
 // endSpent ends an entry whose attempts are spent over a gate that still fails, naming the failed gate's log.
 // It keeps the fixer's commits, notes `spent` in the attempt record's Halt and halts with LandingStopPrefix.
-// The halt names the fixer's commits from the record's Baseline to HEAD.
-// It leaves that clause out when the range is empty.
+// The halt names the fixer's commits, from the record's Baseline to the HEAD its last turn ended at.
+// It leaves that clause out when the range is empty or no turn ended, so it never names a later commit or parent merge.
 func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, gate spentGate) *ending {
-	head, err := fz.deps.TaskHead()
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
-	}
 	var commits string
-	if rec.Baseline != "" && rec.Baseline != head {
-		commits = "; fixer commits: " + rec.Baseline + ".." + head
+	if rec.Baseline != "" && rec.FixerHead != "" && rec.Baseline != rec.FixerHead {
+		commits = "; fixer commits: " + rec.Baseline + ".." + rec.FixerHead
 	}
 	rec.Halt = fixerHaltSpent
 	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {

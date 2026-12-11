@@ -64,6 +64,8 @@ type unjudgedRuns struct {
 	crashed []string
 	// pressured names the failed runs the memory guard stopped twice for a memory limit other load filled.
 	pressured []string
+	// lost names the failed runs whose prebuilt lym binary vanished while their tests used it.
+	lost []string
 	// judged is set once any other failure happened.
 	judged bool
 }
@@ -75,19 +77,24 @@ func (u *unjudgedRuns) add(label string, end runEnd) {
 		u.crashed = append(u.crashed, fmt.Sprintf("%s (exit %d, %s)", label, end.code, end.crash))
 	case end.pressureStop:
 		u.pressured = append(u.pressured, fmt.Sprintf("%s (exit %d)", label, end.code))
+	case end.prebuiltLost:
+		u.lost = append(u.lost, fmt.Sprintf("%s (exit %d)", label, end.code))
 	default:
 		u.judged = true
 	}
 }
 
 // closingLine returns the line saying no failure of the call judged the code, or "" when one did or nothing failed.
-// It is the runner crash line when every failed run crashed, and the memory pressure line when one was a pressure stop.
+// It is the memory pressure line when one failed run was a pressure stop.
+// Otherwise it is the prebuilt-lost line when one lost its binary, and the runner crash line when every one crashed.
 func (u unjudgedRuns) closingLine() string {
 	switch {
 	case u.judged:
 		return ""
 	case len(u.pressured) > 0:
 		return gateslot.MemoryPressureLine(strings.Join(u.pressured, ", "))
+	case len(u.lost) > 0:
+		return gateslot.PrebuiltLostLine(strings.Join(u.lost, ", "))
 	case len(u.crashed) > 0:
 		return gateslot.RunnerCrashLine(strings.Join(u.crashed, ", "))
 	}
@@ -125,8 +132,9 @@ func printFailedRuns(stderr io.Writer, failures []string, firstFailed string, ha
 // A failed or blocked run does.
 // A run that crashed its test runner in its run and its rerun judged no code, so it does not.
 // Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
+// Nor does one whose prebuilt lym binary vanished while its tests used it.
 func stopsCall(end runEnd) bool {
-	return end.blocked || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop)
+	return end.blocked || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop && !end.prebuiltLost)
 }
 
 // stopOnFailLine returns the stderr line a --stop-on-fail call prints when the failed run stops it.

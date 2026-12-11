@@ -80,6 +80,7 @@ type AttemptResult struct {
 // It stops at the first command that exits non-zero, that a guard stopped or that the context ended.
 // A command finds the prebuilt binary through gateslot.PrebuiltLymEnv.
 // The attempt's final override set applies to each command's environment after that entry.
+// A failed attempt whose prebuilt binary is gone once its commands end writes gateslot.PrebuiltLostNoticeLine to output.
 // A failed build and a shell that could not start are reported as a Refusal.
 func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptResult {
 	before, listed := UntrackedFiles(attempt.Root)
@@ -91,7 +92,7 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 	}
 
 	var result AttemptResult
-	var prebuiltEntry string
+	var prebuiltBin string
 	if attempt.BuildRoot != "" {
 		buildEnv := attempt.BuildEnv
 		if buildEnv != nil {
@@ -117,9 +118,7 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 			return result
 		}
 		defer cleanup()
-		if bin != "" {
-			prebuiltEntry = gateslot.PrebuiltLymEnv + "=" + bin
-		}
+		prebuiltBin = bin
 	}
 
 	// One writer for the command's pipe and the guards' lines, which are written concurrently.
@@ -133,8 +132,8 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 		command.Tier = attempt.Tier
 		command.Output = shared
 		command.TierOnlyLog = attempt.TierOnlyLogs
-		if prebuiltEntry != "" {
-			command.Env = append(slices.Clone(command.Env), prebuiltEntry)
+		if prebuiltBin != "" {
+			command.Env = append(slices.Clone(command.Env), gateslot.PrebuiltLymEnv+"="+prebuiltBin)
 		}
 		command.Env = attempt.Final.Apply(command.Env)
 		outcome := RunCommand(bounded, command, guards)
@@ -159,6 +158,11 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 		}
 	}
 	result.CommandSeconds = time.Since(started).Seconds()
+	if prebuiltBin != "" && result.ExitCode != 0 {
+		if line := LostPrebuiltLine(attempt.Tier, prebuiltBin); line != "" {
+			fmt.Fprintln(shared, line)
+		}
+	}
 
 	// A context that ended between two commands leaves the rest unrun, which is no pass.
 	unfinished := result.ExitCode != 0 || completed < len(attempt.Commands)

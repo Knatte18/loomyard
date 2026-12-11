@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fslink"
+	"github.com/Knatte18/loomyard/internal/gaterun"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -120,8 +122,21 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeAged(t, logFile, 800<<10, at(4))
+	// A prebuilt binary a run holds is the oldest item, and it stays with its hold file.
+	heldBinary := filepath.Join(dir, lymdirs.FarmPrebuiltDirName, "held")
+	writeAged(t, heldBinary, 100<<10, at(0))
+	hold, err := lock.AcquireReadLock(heldBinary + gaterun.PrebuiltHoldSuffix)
+	mustDo(t, err)
+	t.Cleanup(func() { _ = hold.Release() })
+	mustDo(t, os.Chtimes(heldBinary+gaterun.PrebuiltHoldSuffix, at(0), at(0)))
 
 	(&ramRoot{dir: dir, boundMB: 1}).trim()
+
+	for _, kept := range []string{heldBinary, heldBinary + gaterun.PrebuiltHoldSuffix} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("stat of %s after the trim = %v; want the held binary and its hold kept", kept, err)
+		}
+	}
 
 	for _, gone := range []string{moduleDir, cacheFile, wheelMarker, wheelFile, prebuiltFile, keptBuild} {
 		if _, err := os.Stat(gone); !errors.Is(err, fs.ErrNotExist) {

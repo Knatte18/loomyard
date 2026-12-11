@@ -208,6 +208,8 @@
 //
 // The gate prints a line after a CPU-watchdog quit, a tier or build timeout, a runner crash or a memory pressure stop.
 // It prints one too when a call runs no test because its gate config did not load.
+// So it does when a failed tier run's prebuilt lym binary vanished while the run used it.
+// A call in which such runs failed and no failed run judged the code closes with a second line, apart from the runs' own.
 // Each such line has one renderer.
 // It also has one finder.
 // A site therefore tells a runtime's crash, or a memory limit other load filled, from a failing test.

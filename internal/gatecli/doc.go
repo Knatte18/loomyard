@@ -43,6 +43,7 @@
 // `--stop-on-fail` ends the call at its first failed run instead, naming the failed run and every run it skipped.
 // A run that crashed its test runner in its run and its rerun judged no code, so it stops nothing.
 // Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
+// Nor does a run whose prebuilt lym binary vanished while its tests used it.
 // `--no-carry` treats every tier of the call as a `carry: false` tier.
 // A call over an unchanged tree then still runs its tests.
 // When a run failed, the call prints the failure report, then closes with one stderr line naming each failed run.
@@ -156,6 +157,11 @@
 // A tier with `prebuilt_lym` first builds `lym` inside its slots and timeout, where the worktree root holds `cmd/lym`.
 // The build, and the store that hands back an earlier build of unchanged source, live in `internal/gaterun`.
 // The verb then exports `gateslot.PrebuiltLymEnv`.
+// A failed run whose binary is gone once its commands end prints and logs `gateslot.PrebuiltLostNoticeLine`.
+// Such a run judged no code and stops no `--stop-on-fail` call.
+// A call in which no failed run judged the code closes with `gateslot.PrebuiltLostLine` when one lost its binary so.
+// A memory pressure stop among them closes the call with its own line instead.
+// A site reads the prebuilt-lost line as a call that judged no code.
 // It builds only when a test it runs may use the binary.
 // A command that takes no targets runs whole, so it always builds.
 // For one that takes targets, that is so when a targeted package's test file imports `internal/testkit/lymbin`.
@@ -879,7 +885,9 @@
 // It then runs the gate again.
 // It appends the fixer's reply or the dead note to the re-run's stderr under `## Cold fixer reply`.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
-// So do a red verdict holding `gateslot.RunnerCrashLine` or `gateslot.MemoryPressureLine` and a failed spawn.
+// So does a failed spawn.
+// So does a red verdict holding the line of a runner crash, a memory pressure stop or a lost prebuilt binary:
+// `gateslot.RunnerCrashLine`, `gateslot.MemoryPressureLine` or `gateslot.PrebuiltLostLine`.
 // So does a red verdict whose budget line states no other failure, since cutting tests to a time is the writer's call;
 // the report a fixer gets for other failures leaves the budget line out.
 // A passed lease or a terminating signal during the phase stops the fixer and the run ends abandoned.

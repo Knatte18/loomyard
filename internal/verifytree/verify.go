@@ -114,6 +114,9 @@ type Result struct {
 	// the status stays StatusFailed.
 	// It means a gate call ran no test because its gate config did not load.
 	ConfigRefused bool
+	// PrebuiltLost is set when the failed command's log holds the gate's prebuilt-lost line; the status stays StatusFailed.
+	// It means a failed run's prebuilt lym binary vanished while its tests used it, so they failed whatever the code.
+	PrebuiltLost bool
 	// BudgetFindings names, joined by ", ", the test packages the failed command's log finds over their time budget.
 	// It is empty when the log holds no budget line.
 	BudgetFindings string
@@ -126,7 +129,9 @@ type Result struct {
 }
 
 // Unjudged reports whether the failed command judged no code, so no change to the code mends it and no fixer gets it.
-func (r Result) Unjudged() bool { return r.RunnerCrash || r.MemoryPressure || r.ConfigRefused }
+func (r Result) Unjudged() bool {
+	return r.RunnerCrash || r.MemoryPressure || r.ConfigRefused || r.PrebuiltLost
+}
 
 // UnjudgedStop says what stopped an unjudged result, as words that follow a possessive such as "the verify command's".
 func (r Result) UnjudgedStop() string {
@@ -135,6 +140,8 @@ func (r Result) UnjudgedStop() string {
 		return "run was stopped for a memory limit other load filled, as was its one rerun"
 	case r.ConfigRefused:
 		return "gate call ran no test, as its gate config did not load"
+	case r.PrebuiltLost:
+		return "run lost its prebuilt lym binary, which vanished while its tests used it"
 	}
 	return "test runner crashed in its run and its one rerun"
 }
@@ -146,6 +153,8 @@ func (r Result) UnjudgedAdvice() string {
 		return "the other load has to end before that run"
 	case r.ConfigRefused:
 		return "when the config refuses again, take the step its refusal in the output names, the current lym binary for a build skew"
+	case r.PrebuiltLost:
+		return "when the binary vanishes again, find what removed it from the gate's store of prebuilt lym binaries"
 	}
 	return "when the runner crashes again, find the runtime's own fault in the output"
 }
@@ -406,6 +415,7 @@ func parsePorcelainZ(out string) []string {
 // Detail names the crashed runs.
 // One with neither line but the gate's memory pressure line is marked MemoryPressure, and Detail names the stopped runs.
 // One with none of those lines but the gate's config refusal line is marked ConfigRefused, and Detail names the cause.
+// One with none of those lines but the gate's prebuilt-lost line is marked PrebuiltLost, and Detail names the run.
 // A failed command whose log holds the gate's budget line carries its packages in BudgetFindings.
 // That holds whatever else marks it.
 // OtherFailuresStand says whether the line states another failure beside them.
@@ -536,6 +546,9 @@ func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit
 		if !failed.TimedOut && !failed.RunnerCrash && !failed.MemoryPressure {
 			failed.ConfigRefused, failed.Detail = configRefusalDetail(logPath)
 		}
+		if !failed.TimedOut && !failed.RunnerCrash && !failed.MemoryPressure && !failed.ConfigRefused {
+			failed.PrebuiltLost, failed.Detail = prebuiltLostDetail(logPath)
+		}
 		failed.BudgetFindings, failed.OtherFailuresStand = budgetFindings(logPath)
 		return failed, false, nil
 	}
@@ -649,6 +662,20 @@ func memoryPressureDetail(logPath string) (bool, string) {
 		return false, ""
 	}
 	return true, "gate test stopped for a memory limit other load filled: " + runs
+}
+
+// prebuiltLostDetail reports whether the log at logPath holds the gate's prebuilt-lost line.
+// When it does, the detail names the run that lost its binary.
+func prebuiltLostDetail(logPath string) (bool, string) {
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		return false, ""
+	}
+	run, ok := gateslot.FindPrebuiltLost(string(data))
+	if !ok {
+		return false, ""
+	}
+	return true, "gate test ran without its prebuilt lym binary, which vanished: " + run
 }
 
 // configRefusalDetail reports whether the log at logPath holds the gate's config refusal line.

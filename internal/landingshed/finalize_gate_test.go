@@ -772,7 +772,7 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 				fx := newFinalizeGateFixture(t)
 				fx.head = "f1"
 				fx.lineChange = tt.change
-				fx.seed(t, FixerAttempts{Entry: 1, Spent: 2, Baseline: "t2"})
+				fx.seed(t, FixerAttempts{Entry: 1, Spent: 2, Baseline: "t2", FixerHead: "f1"})
 				fx.scriptGate(tt.gate)
 				if tt.review != "" {
 					fx.seats.reviewTurns = []func(){fx.review(t, tt.review)}
@@ -807,8 +807,54 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		outcome, ptr := fx.call(t)
 
 		fx.requireHaltNoLanding(t, outcome, ptr, "spent every attempt", "fixer commits: t2..f2", "way forward: fix the failure on the task branch", "`lym loom resume`")
-		if rec, _ := fx.attempts(t); rec.Spent != 2 || rec.Halt != fixerHaltSpent {
-			t.Errorf("attempt record = %+v; want both attempts spent and %q noted", rec, fixerHaltSpent)
+		if rec, _ := fx.attempts(t); rec.Spent != 2 || rec.Halt != fixerHaltSpent || rec.FixerHead != "f2" {
+			t.Errorf("attempt record = %+v; want both attempts spent, %q noted and the last turn's head f2", rec, fixerHaltSpent)
+		}
+	})
+
+	t.Run("a last turn that commits and times out is still named by the resumed spent halt", func(t *testing.T) {
+		fx := newFinalizeGateFixture(t)
+		fx.scriptGate(failing)
+		fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1"), fx.turn(t, fixedReport, "f2")}
+		fx.seats.hangAfter, fx.seats.hangOutcome = 1, shuttleengine.OutcomeTimeout
+		fx.call(t)
+
+		outcome, ptr := fx.call(t)
+
+		fx.requireHaltNoLanding(t, outcome, ptr, "spent every attempt", "fixer commits: t2..f2")
+	})
+
+	t.Run("a spent entry resumed after a parent merge names only the commits up to its fixer's last turn", func(t *testing.T) {
+		fx := newFinalizeGateFixture(t)
+		fx.fz.resolver = &countingResolver{onMerge: func(call int) bool {
+			if call == 1 {
+				fx.head = "m1"
+			}
+			return false
+		}}
+		fx.head = "f2"
+		fx.seed(t, FixerAttempts{Entry: 1, Spent: 2, Baseline: "t2", FixerHead: "f2", Halt: fixerHaltSpent})
+		fx.scriptGate(failing)
+
+		outcome, ptr := fx.call(t)
+
+		fx.requireHaltNoLanding(t, outcome, ptr, "spent every attempt", "fixer commits: t2..f2;")
+		if len(fx.seats.tables) != 0 {
+			t.Errorf("sessions = %q; want no fixer on spent attempts", fx.sessionRoles())
+		}
+	})
+
+	t.Run("a spent entry whose fixer ended no turn names no commits", func(t *testing.T) {
+		fx := newFinalizeGateFixture(t)
+		fx.head = "m1"
+		fx.seed(t, FixerAttempts{Entry: 1, Spent: 2, Baseline: "t2"})
+		fx.scriptGate(failing)
+
+		outcome, ptr := fx.call(t)
+
+		fx.requireHaltNoLanding(t, outcome, ptr, "spent every attempt")
+		if strings.Contains(ptr.Reason, "fixer commits") {
+			t.Errorf("reason = %q; want no fixer commits clause for an entry whose fixer ended no turn", ptr.Reason)
 		}
 	})
 

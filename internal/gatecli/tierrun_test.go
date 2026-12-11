@@ -874,7 +874,7 @@ func TestRunTierEndsAVSTestSummaryWithItsInvocation(t *testing.T) {
 	}
 }
 
-// A call closes with the memory pressure or runner crash line only when no failure judged the code.
+// A call closes with the memory pressure, prebuilt-lost or runner crash line only when no failure judged the code.
 // A run that judged no code stops no --stop-on-fail call.
 func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -883,6 +883,7 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	pressure := runEnd{code: 1, ran: true, pressureStop: true}
 	crash := runEnd{code: 134, ran: true, crash: "SIGABRT"}
 	failure := runEnd{code: 2, ran: true}
+	lost := runEnd{code: 1, ran: true, prebuiltLost: true}
 	pressureLine := gateslot.MemoryPressureLine("tier1 (exit 1)")
 	tests := []struct {
 		name string
@@ -899,6 +900,8 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 		{name: "ACrashAndAPressureStopCloseWithThePressureLine", ends: []runEnd{crash, pressure}, want: gateslot.MemoryPressureLine("tier1 (exit 1)"), wantStops: []bool{false, false}},
 		{name: "APressureStopBesideAFailure", ends: []runEnd{pressure, failure}, wantStops: []bool{false, true}},
 		{name: "APressureStopBesideALintFinding", ends: []runEnd{pressure}, lintFailed: true, wantStops: []bool{false}},
+		{name: "ALostBinary", ends: []runEnd{lost}, want: gateslot.PrebuiltLostLine("tier0 (exit 1)"), wantStops: []bool{false}},
+		{name: "ALostBinaryBesideAFailure", ends: []runEnd{lost, failure}, wantStops: []bool{false, true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

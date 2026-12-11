@@ -23,6 +23,9 @@ type FixerAttempts struct {
 	Spent int `json:"spent"`
 	// Baseline is the HEAD a cap measures a fixer change from.
 	Baseline string `json:"baseline"`
+	// FixerHead is the HEAD the entry's last fixer turn ended at; empty before any turn ended.
+	// The fixer's own commits run from Baseline to it, whatever lands on the task branch after the turn.
+	FixerHead string `json:"fixer_head,omitempty"`
 	// AlignFrom is the parent tip a Parent-Align entry reads the parent's changes from.
 	// The entry uses it when the merge record holds no aligned tip.
 	AlignFrom string `json:"align_from"`

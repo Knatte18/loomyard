@@ -1,7 +1,7 @@
 // prebuild_test.go covers the prebuilt lym store over plain files.
 // It tests the content-derived name, reuse of a stored binary, refreshing a missing entry and pruning by last use.
 // It also tests a destination another run published first and a store that cannot be created.
-// It tests the lookup of a binary through its source index entry too.
+// It tests the lookup of a binary through its source index entry too, and the hold a run keeps on a stored binary.
 
 package gaterun
 
@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -206,6 +207,55 @@ func TestStorePrebuilt(t *testing.T) {
 					}
 				}
 			})
+		}
+	})
+
+	// A run's hold keeps its binary past the retention, as across a hibernate, and a prune removes it once released.
+	t.Run("PruneSparesAHeldEntryUntilItsHoldIsReleased", func(t *testing.T) {
+		t.Parallel()
+
+		storeDir := t.TempDir()
+		held := filepath.Join(storeDir, contentName)
+		writeAged(t, held, builtContent, 0)
+		release, ok, err := holdStored(held, now)
+		if err != nil || !ok {
+			t.Fatalf("holdStored() = (%t, %v); want (true, nil)", ok, err)
+		}
+
+		later := now.Add(3 * prebuiltRetention)
+		pruneStore(storeDir, "", later)
+		if _, err := os.Stat(held); err != nil {
+			release()
+			t.Fatalf("held entry after a prune past its retention: stat error %v; want it kept", err)
+		}
+
+		release()
+		pruneStore(storeDir, "", later)
+		if entries, err := os.ReadDir(storeDir); err != nil || len(entries) != 0 {
+			t.Errorf("store after the hold was released and a prune ran = (%v, %v); want it empty", entries, err)
+		}
+	})
+
+	t.Run("LostPrebuiltLineNamesOnlyAMissingBinary", func(t *testing.T) {
+		t.Parallel()
+
+		bin := filepath.Join(t.TempDir(), contentName)
+		line := LostPrebuiltLine("tier2", bin)
+		if tier, found := gateslot.FindPrebuiltLostNotice(line); !found || tier != "tier2" {
+			t.Errorf("LostPrebuiltLine() for a missing binary = %q; want the prebuilt-lost notice of tier2", line)
+		}
+		writeAged(t, bin, builtContent, 0)
+		if line := LostPrebuiltLine("tier2", bin); line != "" {
+			t.Errorf("LostPrebuiltLine() for a present binary = %q; want empty", line)
+		}
+	})
+
+	t.Run("HoldStoredReportsAMissingEntryAsNotHeld", func(t *testing.T) {
+		t.Parallel()
+
+		release, held, err := holdStored(filepath.Join(t.TempDir(), contentName), now)
+		if held || err != nil || release != nil {
+			t.Errorf("holdStored() = (release set %t, %t, %v); want (false, false, nil) for a missing entry", release != nil, held, err)
 		}
 	})
 

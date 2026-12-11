@@ -11,7 +11,7 @@ import (
 )
 
 // TestGateHaltKind pins the landing-halt kind of each gate result a landing row halts on with no fixer,
-// and that only a budget-only result and a memory pressure stop are transient.
+// and that only a budget-only result, a memory pressure stop and a lost prebuilt binary are transient.
 func TestGateHaltKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -26,6 +26,7 @@ func TestGateHaltKind(t *testing.T) {
 		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, HaltConfigRefused, false},
 		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, HaltRunnerCrash, false},
 		{"RunnerCrashBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, HaltRunnerCrash, false},
+		{"PrebuiltLost", verifytree.Result{PrebuiltLost: true}, HaltPrebuiltLost, true},
 		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, HaltBudgetOnly, true},
 		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "", false},
 	}

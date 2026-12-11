@@ -680,6 +680,7 @@ func (e *execution) runSkippedHere(run, skipped tierRun, result tierResult) tier
 		result.causes = append(result.causes, again.causes...)
 		result.record.ExitCode, result.record.Outcome = again.record.ExitCode, "failed"
 		result.failedHere = true
+		result.prebuiltLost = again.prebuiltLost
 	}
 	return result
 }

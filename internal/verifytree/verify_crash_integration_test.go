@@ -1,5 +1,5 @@
 // verify_crash_integration_test.go covers how Verify reads a failed gate command's log.
-// It reads the crash, memory pressure, config refusal, timeout and budget lines over real shell processes.
+// It reads the crash, memory pressure, config refusal, prebuilt-lost, timeout and budget lines over real shell processes.
 
 package verifytree
 
@@ -29,6 +29,7 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		wantTimedOut    bool
 		wantPressure    bool
 		wantRefused     bool
+		wantLost        bool
 		wantDetail      string
 		wantBudget      string
 		wantOthersStand bool
@@ -37,6 +38,7 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		{name: "a crash line", logLines: []string{crashLine}, exit: "134", wantCrash: true, wantDetail: "tier1 (exit 134, SIGABRT)"},
 		{name: "a memory pressure line", logLines: []string{gateslot.MemoryPressureLine("tier1 (exit 1)")}, exit: "1", wantPressure: true, wantDetail: "tier1 (exit 1)"},
 		{name: "a config refusal line", logLines: []string{gateslot.ConfigRefusalLine(`config key "gate.gates.x": scope "newer"`)}, exit: "1", wantRefused: true, wantDetail: `scope "newer"`},
+		{name: "a prebuilt-lost line", logLines: []string{"--- FAIL: TestA (0.00s)", gateslot.PrebuiltLostLine("tier2 (exit 1)")}, exit: "1", wantLost: true, wantDetail: "tier2"},
 		{name: "a timeout line beside a crash line is a timeout", logLines: []string{timeoutLine, crashLine}, exit: "1", wantTimedOut: true, wantDetail: "tier2"},
 		{name: "neither line", logLines: []string{"FAIL"}, exit: "3"},
 		{name: "a budget line with no other failure", logLines: []string{"budget findings: example.com/m/slow; other failures: none; way forward: cut the tests"}, exit: "1", wantBudget: "example.com/m/slow", wantBudgetOnly: true},
@@ -59,9 +61,9 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 			if res.Status != StatusFailed || res.RunnerCrash != tt.wantCrash || res.TimedOut != tt.wantTimedOut {
 				t.Errorf("Verify() = status %q, runner crash %v, timed out %v; want %q, %v, %v", res.Status, res.RunnerCrash, res.TimedOut, StatusFailed, tt.wantCrash, tt.wantTimedOut)
 			}
-			wantUnjudged := tt.wantCrash || tt.wantPressure || tt.wantRefused
-			if res.MemoryPressure != tt.wantPressure || res.ConfigRefused != tt.wantRefused || res.Unjudged() != wantUnjudged {
-				t.Errorf("Verify() = memory pressure %v, config refused %v, unjudged %v; want %v, %v, %v", res.MemoryPressure, res.ConfigRefused, res.Unjudged(), tt.wantPressure, tt.wantRefused, wantUnjudged)
+			wantUnjudged := tt.wantCrash || tt.wantPressure || tt.wantRefused || tt.wantLost
+			if res.MemoryPressure != tt.wantPressure || res.ConfigRefused != tt.wantRefused || res.PrebuiltLost != tt.wantLost || res.Unjudged() != wantUnjudged {
+				t.Errorf("Verify() = memory pressure %v, config refused %v, prebuilt lost %v, unjudged %v; want %v, %v, %v, %v", res.MemoryPressure, res.ConfigRefused, res.PrebuiltLost, res.Unjudged(), tt.wantPressure, tt.wantRefused, tt.wantLost, wantUnjudged)
 			}
 			if !strings.Contains(res.Detail, tt.wantDetail) || (tt.wantDetail == "" && res.Detail != "") {
 				t.Errorf("Verify() detail = %q; want it to name %q", res.Detail, tt.wantDetail)

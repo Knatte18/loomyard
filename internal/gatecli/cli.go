@@ -214,7 +214,7 @@ type testRequest struct {
 	all bool
 	// guards is the --guards flag: run the guard step after the listed tiers.
 	guards bool
-	// stopOnFail is the --stop-on-fail flag: the call ends at its first failed run, bar a crashed test runner.
+	// stopOnFail is the --stop-on-fail flag: the call ends at its first failed run, bar one that judged no code.
 	stopOnFail bool
 	// noCarry is the --no-carry flag: every tier of the call runs as a carry: false tier does, so no green record is carried.
 	noCarry bool

@@ -121,7 +121,8 @@
 // So does a grant that finds the root's free space under its floor.
 // The queue report names the hold meanwhile.
 // A trim then removes their least recently used items until they hold three quarters of the bound.
-// It never removes a binary a live process runs.
+// It never removes a binary a live process runs, nor a prebuilt binary a run holds.
+// No other item takes a held binary's place, so the caches may then stay over that target.
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
 // So is a package version of the NuGet global packages folder.

@@ -214,10 +214,10 @@ func TestMergeCopies(t *testing.T) {
 	}
 }
 
-// TestRunTierCopies_PrebuildsLymOnceWhenATestMayUseIt is not parallel, and neither are its subtests:
+// TestTierRun_PrebuildsLymOnceAndNotesItsLoss is not parallel, and neither are its subtests:
 // each writes and then executes a stand-in go binary.
 // A fork in a parallel test could hold the script's write handle open.
-func TestRunTierCopies_PrebuildsLymOnceWhenATestMayUseIt(t *testing.T) {
+func TestTierRun_PrebuildsLymOnceAndNotesItsLoss(t *testing.T) {
 	tiergate.Require(t, 0)
 	if runtime.GOOS == "windows" {
 		t.Skip("the tier command and the stand-in go binary are POSIX shell scripts")
@@ -226,19 +226,39 @@ func TestRunTierCopies_PrebuildsLymOnceWhenATestMayUseIt(t *testing.T) {
 	tests := []struct {
 		name string
 		// command exits 0 only when it sees the prebuilt-binary variable as the row expects.
-		command    string
-		targets    []string
+		// A row that removes the binary exits non-zero instead.
+		command string
+		targets []string
+		// copies is the number of copies run; 0 runs the tier once, outside the copies path.
+		copies     int
 		wantBuilds int
+		// wantLost is whether the run fails and notes that its binary vanished.
+		wantLost bool
 	}{
 		{
 			name:       "BothCopiesShareOneBuild",
 			command:    fmt.Sprintf(`test -e "$%s"`, gateslot.PrebuiltLymEnv),
+			copies:     2,
 			wantBuilds: 1,
 		},
 		{
 			name:    "TargetsWhoseTestsDoNotUseItBuildNone",
 			command: fmt.Sprintf(`test -z "$%s" && : {targets}`, gateslot.PrebuiltLymEnv),
 			targets: []string{"./plain"},
+			copies:  2,
+		},
+		{
+			name:       "ARunThatLosesTheBinaryNotesIt",
+			command:    fmt.Sprintf(`rm -f "$%s"; false`, gateslot.PrebuiltLymEnv),
+			wantBuilds: 1,
+			wantLost:   true,
+		},
+		{
+			name:       "CopiesThatLoseTheBinaryNoteIt",
+			command:    fmt.Sprintf(`rm -f "$%s"; false`, gateslot.PrebuiltLymEnv),
+			copies:     2,
+			wantBuilds: 1,
+			wantLost:   true,
 		},
 	}
 	for _, tt := range tests {
@@ -266,13 +286,22 @@ func TestRunTierCopies_PrebuildsLymOnceWhenATestMayUseIt(t *testing.T) {
 				invocations: []invocation{{dir: dir, targets: tt.targets}},
 			}
 			request := testRequest{
-				root: dir, goBinary: goBinary, stderr: io.Discard, copiesRun: 2, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay,
+				root: dir, goBinary: goBinary, stderr: io.Discard, copiesRun: tt.copies, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay,
 			}
 
-			result := runTierCopies(context.Background(), run, []string{"PATH=" + os.Getenv("PATH")}, request)
+			env := []string{"PATH=" + os.Getenv("PATH")}
+			var result tierResult
+			if tt.copies > 0 {
+				result = runTierCopies(context.Background(), run, env, request)
+			} else {
+				result = runTierCommands(context.Background(), io.Discard, run, env, request)
+			}
 
-			if result.refusal != "" || result.record.ExitCode != 0 || len(result.copies) != 2 {
-				t.Fatalf("runTierCopies() = refusal %q, exit %d, %d copies, log %q; want two green copies", result.refusal, result.record.ExitCode, len(result.copies), result.log)
+			if result.refusal != "" || (result.record.ExitCode != 0) != tt.wantLost || len(result.copies) != tt.copies {
+				t.Fatalf("tier run = refusal %q, exit %d, %d copies, log %q; want %d copies, failed %t", result.refusal, result.record.ExitCode, len(result.copies), result.log, tt.copies, tt.wantLost)
+			}
+			if _, lost := gateslot.FindPrebuiltLostNotice(string(result.log)); lost != tt.wantLost || result.prebuiltLost != tt.wantLost {
+				t.Errorf("tier run log = %q, prebuiltLost %t; want the prebuilt-lost notice and the mark %t", result.log, result.prebuiltLost, tt.wantLost)
 			}
 			content, err := os.ReadFile(builds)
 			if err != nil && !os.IsNotExist(err) {

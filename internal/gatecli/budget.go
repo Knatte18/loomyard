@@ -316,6 +316,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, rerunner budgetR
 		result.causes = append(result.causes, again.causes...)
 		if result.record.ExitCode == 0 {
 			result.record.ExitCode, result.record.Outcome = again.record.ExitCode, "failed"
+			result.prebuiltLost = again.prebuiltLost
 		}
 	}
 	measured := measurement{times: again.packageTimes, host: e.hostOf(again.record)}

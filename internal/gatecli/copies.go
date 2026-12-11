@@ -53,10 +53,12 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // Each copy runs under the tier's own counter, timeout, CPU watchdog and memory guard.
 // A tier that asks for a prebuilt `lym` builds it once for all the copies, when a test they run may use it.
 // A copy's stdout is kept in its log only, so the copies never interleave their output.
+// A failed run whose prebuilt binary is gone once the copies end prints and logs a notice of it.
 func runTierCopies(ctx context.Context, run tierRun, env []string, request testRequest) tierResult {
+	var bin string
 	if len(run.invocations) > 0 && needsPrebuiltLym(run, request) {
 		prebuildCtx, cancel := withTimeoutMin(ctx, time.Duration(run.tier.TimeoutMin)*request.timeoutUnit, elapsedSinceNow(), time.After)
-		bin, cleanup, err := gaterun.PrebuildLym(prebuildCtx, lymBuild(run, request))
+		built, cleanup, err := gaterun.PrebuildLym(prebuildCtx, lymBuild(run, request))
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -66,6 +68,7 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 			return tierResult{refusal: fmt.Sprintf("gate test: cannot build lym for the tier: %v; way forward: fix the build, then re-run the same command", err)}
 		}
 		defer cleanup()
+		bin = built
 		if bin != "" {
 			env = append(slices.Clone(env), gateslot.PrebuiltLymEnv+"="+bin)
 		}
@@ -87,7 +90,15 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 		}()
 	}
 	running.Wait()
-	return mergeCopies(results)
+	merged := mergeCopies(results)
+	if bin != "" && merged.record.ExitCode != 0 {
+		if line := gaterun.LostPrebuiltLine(tierName(run.number), bin); line != "" {
+			printLine(request.stderr, line)
+			merged.log = append(merged.log, line+"\n"...)
+			merged.prebuiltLost = true
+		}
+	}
+	return merged
 }
 
 // mergeCopies folds the results of the copies of one tier run into the tier run's result.

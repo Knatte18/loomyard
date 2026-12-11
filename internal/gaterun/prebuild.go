@@ -20,18 +20,29 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gocmdenv"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// prebuiltRetention is how long a stored binary stays after its last use before a later prebuild prunes it.
-// It is far longer than any gate run, so no run loses its binary while it still runs.
+// prebuiltRetention is how long a stored entry stays after its last use before a later prebuild prunes it.
+// A binary a live run holds stays past it.
 const prebuiltRetention = 2 * time.Hour
 
 // prebuiltNamePrefix starts every stored binary's name, followed by the leading hex digits of its SHA-256.
 const prebuiltNamePrefix = "lym-"
+
+// PrebuiltHoldSuffix ends the name of the lock file beside a stored entry.
+// A run holds that lock shared while it uses the entry, and the entry is removed only once it can be taken exclusive.
+const PrebuiltHoldSuffix = ".hold"
+
+// prebuiltStoreLockSuffix is appended to a store directory's path to name the store's lock, which sits outside the store.
+// A hold is taken while that lock is held shared, and an entry is removed while it is held exclusive,
+// so no run takes a hold on a hold file that is being removed.
+const prebuiltStoreLockSuffix = ".lock"
 
 // LymBuild is one build of `<Root>/cmd/lym`: the go command, the flags and environment it runs with,
 // and the store that keeps the binary.
@@ -62,6 +73,7 @@ type LymBuild struct {
 // With a store directory, the binary is published into it under a name derived from its content,
 // and that path is returned, so two runs on an unchanged tree export the same path and go test's cache keys stay stable.
 // The build directory is then removed at once, and the store keeps the binary for later runs.
+// The run holds the stored binary until it calls the cleanup, so no prune removes it while the run uses it.
 // With a store directory and a stamp, the store also indexes the binary by the key of its source.
 // A later call whose source key the store indexes gets the stored binary and runs no `go build`.
 // A build whose source changed while it ran is not indexed.
@@ -82,8 +94,14 @@ func prebuildLym(ctx context.Context, build LymBuild, spawnTier string) (bin str
 	sourceKey := build.sourceKey(ctx, spawnTier)
 	if sourceKey != "" {
 		if stored, found := storedBySource(build.StoreDir, sourceKey, time.Now()); found {
-			logger.Info("gate test: reused the stored build of lym, whose source is unchanged")
-			return stored, func() {}, nil
+			release, held, err := holdStored(stored, time.Now())
+			if err != nil {
+				return "", nil, fmt.Errorf("hold the prebuilt lym in %s: %w", build.StoreDir, err)
+			}
+			if held {
+				logger.Info("gate test: reused the stored build of lym, whose source is unchanged")
+				return stored, release, nil
+			}
 		}
 	}
 	dir, err := lymtemp.MkdirTemp("lym-prebuilt-")
@@ -120,9 +138,24 @@ func prebuildLym(ctx context.Context, build LymBuild, spawnTier string) (bin str
 		return bin, cleanup, nil
 	}
 	stored, err := storePrebuilt(bin, build.StoreDir, time.Now())
+	if err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("keep the prebuilt lym in %s: %w", build.StoreDir, err)
+	}
+	release, held, err := holdStored(stored, time.Now())
+	if err == nil && !held {
+		// A prune that listed the entry before the publish refreshed it can remove it before the hold,
+		// so it is published once more.
+		if err = copyIntoPlace(bin, stored, time.Now()); err == nil {
+			release, held, err = holdStored(stored, time.Now())
+		}
+		if err == nil && !held {
+			err = errors.New("a prune removed it before the run held it")
+		}
+	}
 	cleanup()
 	if err != nil {
-		return "", nil, fmt.Errorf("keep the prebuilt lym in %s: %w", build.StoreDir, err)
+		return "", nil, fmt.Errorf("hold the prebuilt lym in %s: %w", build.StoreDir, err)
 	}
 	if sourceKey != "" {
 		// The key was read before go build read the files, so an edit made while it ran leaves a binary of the new content.
@@ -132,7 +165,73 @@ func prebuildLym(ctx context.Context, build LymBuild, spawnTier string) (bin str
 			logger.Warn("gate test: could not index the prebuilt lym by its source", "cause", err)
 		}
 	}
-	return stored, func() {}, nil
+	return stored, release, nil
+}
+
+// LostPrebuiltLine returns the notice of a vanished prebuilt lym for tier when no file is at bin.
+// bin is the binary the run was given.
+// It returns "" while the file is there.
+func LostPrebuiltLine(tier, bin string) string {
+	if _, err := os.Stat(bin); !errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	return gateslot.PrebuiltLostNoticeLine(tier, bin)
+}
+
+// holdStored takes a shared hold on the stored entry at stored and marks the last use of the entry and of its hold.
+// It returns the release that gives the hold up, and reports false, holding nothing, when the entry is gone.
+// The hold lasts until the release or the end of the process, whatever time passes, a suspend included.
+func holdStored(stored string, now time.Time) (release func(), held bool, err error) {
+	storeLockPath := prebuiltStoreLockPath(filepath.Dir(stored))
+	storeLock, err := lock.AcquireReadLock(storeLockPath)
+	if err != nil {
+		return nil, false, err
+	}
+	defer releasePrebuiltLock(storeLock, storeLockPath)
+	holdPath := lock.TrackedFileLockPath(stored, PrebuiltHoldSuffix)
+	hold, err := lock.AcquireReadLock(holdPath)
+	if err != nil {
+		return nil, false, err
+	}
+	release = func() { releasePrebuiltLock(hold, holdPath) }
+	if err := os.Chtimes(holdPath, now, now); err != nil {
+		release()
+		return nil, false, err
+	}
+	refreshed, err := refreshStored(stored, now)
+	if err != nil || !refreshed {
+		release()
+		return nil, false, err
+	}
+	return release, true, nil
+}
+
+// prebuiltStoreLockPath returns the path of the lock of the store at storeDir.
+func prebuiltStoreLockPath(storeDir string) string {
+	return lock.TrackedFileLockPath(storeDir, prebuiltStoreLockSuffix)
+}
+
+// releasePrebuiltLock releases a store or hold lock taken at path, and logs a failure.
+func releasePrebuiltLock(taken *lock.FileLock, path string) {
+	if err := taken.Release(); err != nil {
+		logger.Warn("gate test: could not release a lock of the prebuilt lym store", "path", path, "cause", err)
+	}
+}
+
+// lockStoreForRemoval takes the lock of the store at storeDir exclusive without waiting, and returns its release.
+// It reports false, having logged why, when a run is taking a hold, another removal runs or the lock cannot be taken.
+func lockStoreForRemoval(storeDir string) (release func(), ok bool) {
+	path := prebuiltStoreLockPath(storeDir)
+	storeLock, free, err := lock.TryAcquireWriteLock(path)
+	if err != nil {
+		logger.Warn("gate test: could not lock the prebuilt lym store, so nothing is removed from it", "dir", storeDir, "cause", err)
+		return nil, false
+	}
+	if !free {
+		logger.Info("gate test: the prebuilt lym store is in use, so nothing is removed from it now", "dir", storeDir)
+		return nil, false
+	}
+	return func() { releasePrebuiltLock(storeLock, path) }, true
 }
 
 // sourceKey returns the key of build's source, or "" when build has no store or stamp, or its key cannot be read.
@@ -303,25 +402,80 @@ func FileSHA256(path string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// pruneStore removes every entry of storeDir, other than keep, last modified more than prebuiltRetention before now.
-// A failure is logged and the entry left for a later prune.
+// pruneStore removes every entry of storeDir last modified more than prebuiltRetention before now.
+// It never removes keep or keep's hold file.
+// An entry a live run holds stays, however old, and so does a hold file a live run holds:
+// a suspend makes a binary that a run still uses look long unused.
+// Each removal is logged; a failure is logged and the entry left for a later prune.
+// A store that is in use at that moment is not pruned at all.
 func pruneStore(storeDir, keep string, now time.Time) {
+	unlock, ok := lockStoreForRemoval(storeDir)
+	if !ok {
+		return
+	}
+	defer unlock()
 	entries, err := os.ReadDir(storeDir)
 	if err != nil {
 		logger.Warn("gate test: could not list the prebuilt lym store", "dir", storeDir, "cause", err)
 		return
 	}
 	for _, entry := range entries {
-		if entry.Name() == keep {
+		name := entry.Name()
+		if name == keep || name == keep+PrebuiltHoldSuffix {
 			continue
 		}
 		info, err := entry.Info()
 		if err != nil || now.Sub(info.ModTime()) <= prebuiltRetention {
 			continue
 		}
-		path := filepath.Join(storeDir, entry.Name())
-		if err := os.RemoveAll(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			logger.Warn("gate test: could not prune a prebuilt lym", "path", path, "cause", err)
+		path := filepath.Join(storeDir, name)
+		holdPath := path
+		if !strings.HasSuffix(name, PrebuiltHoldSuffix) {
+			holdPath = lock.TrackedFileLockPath(path, PrebuiltHoldSuffix)
+		}
+		removeUnheld(path, holdPath)
+	}
+}
+
+// RemoveUnheldPrebuilt removes the prebuilt store entry at path and its hold file, unless a live run holds the entry.
+// It reports whether it removed them.
+// The entry also stays while its store is in use at that moment, and when a removal fails.
+func RemoveUnheldPrebuilt(path string) bool {
+	unlock, ok := lockStoreForRemoval(filepath.Dir(path))
+	if !ok {
+		return false
+	}
+	defer unlock()
+	return removeUnheld(path, lock.TrackedFileLockPath(path, PrebuiltHoldSuffix))
+}
+
+// removeUnheld removes the store entry at path and its hold file at holdPath, unless a live run holds holdPath.
+// It reports whether it removed them.
+// A hold file that is itself the entry passes its own path as both.
+// The caller holds the store's lock exclusive.
+func removeUnheld(path, holdPath string) bool {
+	guard, free, err := lock.TryAcquireWriteLock(holdPath)
+	if err != nil {
+		logger.Warn("gate test: could not check whether a live run holds a prebuilt lym entry", "path", path, "cause", err)
+		return false
+	}
+	if !free {
+		logger.Info("gate test: kept a prebuilt lym entry, since a live run holds it", "path", path)
+		return false
+	}
+	// Released before the removal, since Windows deletes no file that has an open handle.
+	// No run can take the hold meanwhile, as the store's lock is exclusive.
+	releasePrebuiltLock(guard, holdPath)
+	removals := []string{path}
+	if holdPath != path {
+		removals = append(removals, holdPath)
+	}
+	for _, removal := range removals {
+		if err := os.RemoveAll(removal); err != nil && !errors.Is(err, os.ErrNotExist) {
+			logger.Warn("gate test: could not remove a prebuilt lym entry", "path", removal, "cause", err)
+			return false
 		}
 	}
+	logger.Info("gate test: removed a prebuilt lym entry", "path", path)
+	return true
 }

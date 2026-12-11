@@ -5,7 +5,7 @@
 // A dirty tree or a failing command is an error envelope carrying a `findings` key;
 // the gate-parity test maps that shape onto a stuck verdict.
 // A command that judged no code is an error envelope too.
-// That is a runner crash, a memory pressure stop or a gate config refusal.
+// That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
 // The envelope names those runs and says to run the verb again rather than fix the code.
 // A command whose only failures are test packages over their time budget is an error envelope too;
 // it names those packages under `findings.budget_findings`, and the way forward is to cut their tests.
@@ -43,9 +43,10 @@ its paths under "findings", and a failing command with its exit code, log path
 and failing identities under "findings"; both exit non-zero. A gate.yaml that
 cannot be loaded, or a "webster" key naming an undeclared tier, is refused
 naming "lym config gate". A command whose test runner crashed in its run and
-its one rerun, or that was stopped so for a memory limit other load filled,
-judged no code: it is refused naming those runs under "findings", and the way
-forward is to run the verb again.
+its one rerun, that was stopped so for a memory limit other load filled, or
+whose prebuilt lym binary vanished while its tests used it, judged no code: it
+is refused naming those runs under "findings", and the way forward is to run
+the verb again.
 
 A command whose only failures are test packages over their time budget is
 refused naming those packages under "findings.budget_findings", and the way

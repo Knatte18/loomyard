@@ -100,6 +100,10 @@ func TestBudgetJudgment(t *testing.T) {
 		wantOthersStand bool
 		// wantUnconfirmed is whether the run's pass goes uncarried, since its budget re-run confirmed nothing.
 		wantUnconfirmed bool
+		// firstExit is the tier run's exit code before the budget check.
+		firstExit int
+		// wantLost is whether the run reads as one that lost its prebuilt binary.
+		wantLost bool
 	}{
 		{
 			name: "a touched package over its budget whose re-run comes in within it passes with a notice", first: slowA(2, 1.5),
@@ -196,6 +200,31 @@ func TestBudgetJudgment(t *testing.T) {
 			wantExit: 1, wantOthersStand: true,
 		},
 		{
+			name: "a re-run that lost its binary leaves a first run that failed judged", first: slowA(3, 2.9), firstExit: 1,
+			rerun: func(t *testing.T) (tierResult, string) {
+				times := measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0), goPackageEvent(pkgA, "fail", "", 0, 1))
+				log := []byte(gateslot.PrebuiltLostNoticeLine("tier0", "/store/lym-0123456789abcdef") + "\n")
+				return tierResult{record: gateslot.RunRecord{ExitCode: 1}, packageTimes: times, log: log, prebuiltLost: true}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it failed in the re-run", SlowestTests: slowestA(2.9),
+			}},
+			wantExit: 1, wantOthersStand: true,
+		},
+		{
+			name: "a passing run whose re-run lost its binary and failed it lost its binary", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				times := measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0), goPackageEvent(pkgA, "fail", "", 0, 1))
+				return tierResult{record: gateslot.RunRecord{ExitCode: 1}, packageTimes: times, prebuiltLost: true}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it failed in the re-run", SlowestTests: slowestA(2.9),
+			}},
+			wantExit: 1, wantOthersStand: true, wantLost: true,
+		},
+		{
 			name: "an untouched package's time sums over two commands and gets a notice with no re-run",
 			first: []string{
 				goPackageEvent(pkgB, "start", "", 0, 0), goPackageEvent(pkgB, "pass", "", 0, 0.6),
@@ -252,7 +281,7 @@ func TestBudgetJudgment(t *testing.T) {
 				return tt.rerun(t)
 			}
 
-			got := e.checkBudget(run, tierResult{packageTimes: measuredTimes(t, tt.first...)}, rerunner)
+			got := e.checkBudget(run, tierResult{record: gateslot.RunRecord{ExitCode: tt.firstExit}, packageTimes: measuredTimes(t, tt.first...)}, rerunner)
 			if diff := cmp.Diff(tt.wantRerunTargets, rerunTargets); diff != "" {
 				t.Errorf("re-run targets mismatch (-want +got):\n%s", diff)
 			}
@@ -272,6 +301,9 @@ func TestBudgetJudgment(t *testing.T) {
 			runs.add(end)
 			if runs.othersStand != tt.wantOthersStand {
 				t.Errorf("budgetRuns.othersStand after report = %v; want %v", runs.othersStand, tt.wantOthersStand)
+			}
+			if end.prebuiltLost != tt.wantLost {
+				t.Errorf("report() prebuiltLost = %v; want %v", end.prebuiltLost, tt.wantLost)
 			}
 			if end.budgetUnconfirmed != tt.wantUnconfirmed {
 				t.Errorf("report() budgetUnconfirmed = %v; want %v", end.budgetUnconfirmed, tt.wantUnconfirmed)

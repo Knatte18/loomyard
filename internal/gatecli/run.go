@@ -315,6 +315,8 @@ type runEnd struct {
 	crash string
 	// pressureStop is set when the memory guard stopped the run and its rerun for a memory limit other load filled.
 	pressureStop bool
+	// prebuiltLost is set when the run failed and the attempt that failed it lost its prebuilt lym binary.
+	prebuiltLost bool
 	// restoreError is the code of the NuGet restore error the run's output holds, such as NU1301; empty otherwise.
 	restoreError string
 	// restoreOnFarm is set when the run that restoreError was read from ran on a farm machine.
@@ -839,6 +841,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	return runEnd{
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
+		prebuiltLost: result.prebuiltLost && record.ExitCode != 0,
 		restoreError: nugetRestoreError(result.log), restoreOnFarm: record.Host != "",
 		budget: budget, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0,
 		budgetUnconfirmed: slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {

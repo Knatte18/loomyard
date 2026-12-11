@@ -88,7 +88,10 @@ func TestRunAttempt(t *testing.T) {
 		cancelOnOutput bool
 		// guardKill has the memory guard report a kill as each command ends.
 		guardKill bool
+		// wantLost is whether the output notes that the prebuilt binary vanished.
+		wantLost bool
 	}{
+		{name: "AFailedCommandThatLostThePrebuiltBinaryNotesIt", lines: []string{`rm "$` + gateslot.PrebuiltLymEnv + `"; exit 1`}, mainSource: printsStamp, wantExit: 1, wantLost: true},
 		{name: "CallerCancelEndsTheAttempt", lines: []string{"echo up; sleep 30; echo late", "touch marker"}, cancelOnOutput: true, wantExit: 1, wantOutput: "up\n", wantAbsent: []string{"marker"}},
 		{name: "GuardStopRunsNoFurtherCommand", lines: []string{"true", "touch marker"}, guardKill: true, wantAbsent: []string{"marker"}},
 		{name: "TwoPassingCommandsRunInOrder", lines: []string{"echo first", "echo second"}, wantOutput: "first\nsecond\n"},
@@ -158,6 +161,9 @@ func TestRunAttempt(t *testing.T) {
 			}
 			result := RunAttempt(ctx, attempt, sink)
 
+			if _, lost := gateslot.FindPrebuiltLostNotice(output.String()); lost != tt.wantLost {
+				t.Errorf("RunAttempt() output = %q; want the prebuilt-lost notice %t", output.String(), tt.wantLost)
+			}
 			if got := len(result.Stops.GuardKills) > 0; got != tt.guardKill {
 				t.Errorf("RunAttempt() guard kills = %+v; want a kill %t", result.Stops.GuardKills, tt.guardKill)
 			}

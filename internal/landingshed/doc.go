@@ -152,11 +152,12 @@
 // When a pull request is wanted, Finalize merges it on GitHub under the lock instead of landing by a local push.
 //
 // Each row gates the merged tree through internal/verifytree under its own told gate key.
-// A gate whose result is a runner crash, a memory pressure stop or a gate config refusal judged no code:
+// A gate judged no code when its result is a crash, a pressure stop, a config refusal or a lost prebuilt binary:
 // the row halts with LandingStopPrefix, spawns no fixer and writes no landing failure record.
 // A gate call that ran no test because its gate config did not load runs once more first, on the current lym binary.
 // A newer build may have reconciled the config during the first call.
-// A rerun that refuses again halts the same way.
+// A gate call that lost its prebuilt binary runs once more first too, since its tests failed on the missing binary.
+// A rerun that refuses or loses its binary again halts the same way.
 // A gate whose only failures are test packages over their time budget halts the same way, with no rerun:
 // cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
 // A run whose `beam.autonomy` is `full` takes one re-run of such a halt, as of a memory pressure stop, before that:
@@ -182,7 +183,8 @@
 // A spent fixer's halt names the log of the verify the row judged last, never the landing failure record on disk.
 // When that log shows the gate call ran no tier, the halt says so,
 // and its way forward is to mend the cause the log names, which no commit on the task branch mends.
-// It names the fixer's commits only when the fixer made some since the entry's baseline.
+// It names the fixer's commits, from the entry's baseline to the head its last turn ended at, when there are some.
+// A commit made on the task branch after that turn, a parent merge among them, is never named as the fixer's.
 // A parent merge onto a fixer change the landing let through refills no attempt, so every fixer turn stays under one cap.
 // A failure after such a merge with every attempt spent halts all the same.
 // Its halt says the attempts went to an earlier failure that has since passed.
@@ -198,7 +200,7 @@
 // Every landing halt also names its cause as a HaltKind, which the run's status records as its halt kind,
 // so a driver sorts a landing halt by that kind, never by its reason.
 // TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:
-// budget-only failures and a memory pressure stop.
+// budget-only failures, a memory pressure stop and a lost prebuilt binary.
 //
 // Landing config is hub-wide.
 // Parent-Align and Finalize read it from the board dir, never from a task worktree's `_lym/config/`.

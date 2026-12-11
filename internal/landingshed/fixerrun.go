@@ -64,7 +64,7 @@ const (
 	// A move counts only when the new tip holds commits that the task head after the session lacks.
 	fixerEndPushed fixerEnd = "pushed"
 	// fixerEndGateHalt is a landing gate after a turn whose result no turn mends.
-	// That is a result that judged no code, a runner crash, a memory pressure stop or a gate config refusal.
+	// That is a result that judged no code, such as a runner crash or a gate config refusal.
 	// It is also a result whose failures are all over a time budget.
 	fixerEndGateHalt fixerEnd = "gate-halt"
 )
@@ -158,6 +158,7 @@ func newFixerRun(deps Deps, row string, gate verifyGate) fixerRun {
 // cap is the row's turn cap, and tips are the tip the parent's changes are read from and the merged tip.
 // It is never called with no turn left, since a row takes its exhausted-entry path first.
 // A turn is charged into the record when it starts, so a turn that never returns to the gate is still spent.
+// A session that charged a turn records the HEAD it ended at as the record's FixerHead, however it ended.
 // The first turn's charge is taken back when the session fails to start with an error marked transient.
 // An escalate report takes its own turn back.
 // A deletion of the task branch's remote ref during the session ends the run pushed.
@@ -216,6 +217,17 @@ func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, ca
 			return fixerOutcome{}, session.rec, err
 		}
 		return fixerOutcome{}, original, markStartFailure(cause, fmt.Errorf("landingshed: %s: the fixer session did not start: %w", f.row, cause))
+	}
+	// A turn that timed out or died never reached the gate, which records the head after the other turns.
+	if session.rec.Spent > original.Spent {
+		head, err := f.deps.TaskHead()
+		if err != nil {
+			return fixerOutcome{}, session.rec, fmt.Errorf("landingshed: %s: read the task head after the fixer session: %w", f.row, err)
+		}
+		session.rec.FixerHead = head
+		if err := WriteFixerAttempts(attemptsPath, session.rec); err != nil {
+			return fixerOutcome{}, session.rec, err
+		}
 	}
 	if runErr != nil {
 		return fixerOutcome{}, session.rec, fmt.Errorf("landingshed: %s: run the fixer session: %w", f.row, runErr)
@@ -393,6 +405,7 @@ func (s *fixerSession) halt(end fixerEnd, findings string) (shuttleengine.GateRe
 }
 
 // check is the gate run after every fixer turn.
+// It first records the HEAD the turn ended at as the attempt record's FixerHead.
 // It judges the turn's duration, then the tree, then the report, and when the report says fixed, the landing gate.
 // A dirty tree with a turn left charges that turn and re-prompts naming the paths,
 // so the fixer commits or deletes what it left; with none left, the run ends dirty.
@@ -411,6 +424,14 @@ func (s *fixerSession) check() (shuttleengine.GateResult, error) {
 func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 	if s.decided != nil {
 		return *s.decided, nil
+	}
+	head, err := s.run.deps.TaskHead()
+	if err != nil {
+		return shuttleengine.GateResult{}, fmt.Errorf("landingshed: %s: read the task head after the fixer's turn: %w", s.run.row, err)
+	}
+	s.rec.FixerHead = head
+	if err := WriteFixerAttempts(s.attemptsPath, s.rec); err != nil {
+		return shuttleengine.GateResult{}, err
 	}
 	s.lastReport = keepLandingReport(s.run.deps, s.run.row, s.rec.Entry, shedrun.LandingReportFixer, s.outcome.reportPath, s.lastReport)
 	gate := s.run.gate

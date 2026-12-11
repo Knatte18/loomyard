@@ -417,6 +417,7 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: "tier0 (exit 134, SIGABRT)"}
 	cannotStart := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: -1, Detail: "exec: sh not found"}
 	configRefused := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, ConfigRefused: true, Detail: `gate test ran no test, as its gate config did not load: scope "newer"`}
+	prebuiltLost := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, PrebuiltLost: true, Detail: "gate test ran without its prebuilt lym binary, which vanished: tier2"}
 	skipped := verifytree.Result{Status: verifytree.StatusSkipped}
 	budgetOnly := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow"}
 	mixed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow", OtherFailuresStand: true}
@@ -467,6 +468,14 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 		{
 			name: "a call whose gate config refuses again halts on the rerun's log with no fixer", log: "FAIL\n",
 			results: []verifytree.Result{configRefused, configRefused}, wantCommands: []string{gateLandingCall, gateLandingCall}, wantReasonLog: 2, wantHalting: true,
+		},
+		{
+			name: "a call whose prebuilt lym vanished runs once more, and a pass there passes the gate", log: goFailure,
+			results: []verifytree.Result{prebuiltLost, passed}, wantCommands: []string{gateLandingCall, gateLandingCall},
+		},
+		{
+			name: "a call whose prebuilt lym vanishes again halts on the rerun's log with no fixer", log: goFailure,
+			results: []verifytree.Result{prebuiltLost, prebuiltLost}, wantCommands: []string{gateLandingCall, gateLandingCall}, wantReasonLog: 2, wantHalting: true,
 		},
 		{name: "a budget-only failure is not rerun and halts", log: goFailure, results: []verifytree.Result{budgetOnly}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1, wantHalting: true},
 		{
