@@ -200,6 +200,18 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "the extra toolchains the farm run had are kept for the carried-program check",
+			lease: endedLease{
+				result: farmwire.RunResult{Started: true, ExtraToolchains: []farmwire.Toolchain{{Language: "typescript", Version: "v22.12.0"}}},
+			},
+			check: func(t *testing.T, got tierResult, _ string) {
+				want := []farmwire.Toolchain{{Language: "typescript", Version: "v22.12.0"}}
+				if !slices.Equal(got.farmExtraToolchains, want) {
+					t.Errorf("farmExtraToolchains = %v; want %v", got.farmExtraToolchains, want)
+				}
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
