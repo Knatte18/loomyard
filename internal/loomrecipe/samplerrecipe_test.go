@@ -14,7 +14,7 @@ import (
 )
 
 // TestSamplerRecipe asserts the sampler recipe builds under the loom contract;
-// it walks Preflight to Friction-Reflect on the Done edges.
+// it walks Preflight to Finalize on the Done edges.
 // It also asserts that the three Code-Review rows are left out unless sampler.code_review holds;
 // that Describe always runs; that Finalize declares no reroute; that CodePerchGate answers that gate;
 // and that the session row is found by engine.
@@ -40,7 +40,7 @@ func TestSamplerRecipe(t *testing.T) {
 			loomshed.NamePreflight, loomshed.NameRecordWrite,
 			loomshed.NameDriftBaseline, loomshed.NameDriftAwait, loomshed.NameDriftExpect,
 			loomshed.NameSamplerSession, loomshed.NameDriftVerify, loomshed.NameCodeBouncer, loomshed.NameDriftRecheck,
-			loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize, loomshed.NameFrictionReflect,
+			loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("sampler on_done path = %v; want %v", got, want)

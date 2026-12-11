@@ -196,9 +196,9 @@ func prePushCheckOf(location *lymcwd.Location, runID string, skipOnPause func() 
 				fabricengine.EnvSyncOptions(),
 				func() (bool, error) { return fabricengine.IsPrimeWorktree(location) },
 				skipOnPause,
-				func() (string, error) {
+				func() (string, shedengine.State, error) {
 					status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, runID), shedrun.StatusLock(location, runID))
-					return status.CurrentProducer, err
+					return status.CurrentProducer, status.State, err
 				},
 			)
 		},
@@ -230,11 +230,11 @@ func prePushCheckOf(location *lymcwd.Location, runID string, skipOnPause func() 
 
 // skipsCheck reports whether a run's commit or push needs no pre-push check.
 // It needs none when pushes or git are off, the pair is the prime, or a pause the check yields to covers the run.
-// It also needs none when the run stands at Finalize, which judges origin and its owners itself.
+// It also needs none while Finalize runs, which judges origin and its owners itself.
 // Each read runs only when the ones before it left the answer open, and a failed read is returned with false.
 // isPrime reads whether the pair is the prime, pauseCovers whether a pause the check yields to covers the run;
-// currentProducer returns the producer the run's status file names, empty when it has no status.
-func skipsCheck(opts fabricengine.SyncOptions, isPrime func() (bool, error), pauseCovers func() bool, currentProducer func() (string, error)) (bool, error) {
+// currentProducer returns the producer and state the run's status file names, both empty when it has no status.
+func skipsCheck(opts fabricengine.SyncOptions, isPrime func() (bool, error), pauseCovers func() bool, currentProducer func() (string, shedengine.State, error)) (bool, error) {
 	if opts.SkipGit || opts.SkipPush {
 		return true, nil
 	}
@@ -245,11 +245,11 @@ func skipsCheck(opts fabricengine.SyncOptions, isPrime func() (bool, error), pau
 	if pauseCovers() {
 		return true, nil
 	}
-	producer, err := currentProducer()
+	producer, runState, err := currentProducer()
 	if err != nil {
 		return false, err
 	}
-	return producer == loomshed.NameFinalize, nil
+	return producer == loomshed.NameFinalize && runState != shedengine.StateDone, nil
 }
 
 // guard runs the check and returns nil when the work may go.

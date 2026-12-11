@@ -1,5 +1,5 @@
 // entries_simple.go implements the constructors of the registry rows that take at most one Config key:
-// preflightEntry, parentAlignEntry, finalizeEntry, frictionReflectEntry, stubEntry, and websterEntry.
+// preflightEntry, parentAlignEntry, finalizeEntry, stubEntry, and websterEntry.
 
 package shedrecipe
 
@@ -99,16 +99,6 @@ func finalizeEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 		return nil, fmt.Errorf("shedrecipe: Finalize: %w", err)
 	}
 	return fz, nil
-}
-
-// frictionReflectEntry is the Constructor for the "FrictionReflect" registry row:
-// the stub producer that reports Done at once.
-// It reads no Env field.
-func frictionReflectEntry(row RowIdentity, cfg Config, _ Env) (shedengine.ShedProducer, error) {
-	if err := configRejectUnknown(cfg); err != nil {
-		return nil, err
-	}
-	return loomshed.NewFrictionReflect(row.Name), nil
 }
 
 // stubEntry is the Constructor for the "Stub" registry row.

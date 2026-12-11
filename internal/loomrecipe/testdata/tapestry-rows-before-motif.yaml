@@ -6,7 +6,7 @@
 #
 # The main line is Preflight, Discussion-Write, the Discussion-Review ring,
 # Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write, the Plan-Review ring, Drift-Await, Drift-Expect, Weave, Parent-Align, the
-# Drift-Verify, the Code-Review ring, Drift-Recheck, Describe, PR-Review, Finalize and Friction-Reflect.
+# Drift-Verify, the Code-Review ring, Drift-Recheck, Describe, PR-Review and Finalize.
 # The Drift rows carry entry_gate: drift.enabled, so a hub that leaves regression off records
 # each of them Skipped and spawns or runs nothing for them.
 # Parts-Write and Parts-Plan-Write carry entry_gate: tapestry.plan.split, and Plan-Write carries entry_gate: tapestry.plan.split != true.
@@ -41,9 +41,6 @@
 # Shed's reroute cap bounds that edge, and a reroute spends no bounce budget.
 # Finalize declares no on_reroute: it settles a fixer change in place, through its own fix review
 # and the fixer, and never sends the run back to an earlier row.
-#
-# Friction-Reflect is outside the escalate-to-a-human set: it also carries no on_stuck, but it always
-# returns Done and never Stuck.
 #
 # Parent-Align follows Weave and brings the parent's upstream tip into the task branch with no parent
 # lock, then hands to the Code-Review perch.
@@ -106,7 +103,7 @@ amendment_target: Plan-Burler-Review
 contract: loom
 verify_source: plan
 terminals:
-  - Friction-Reflect
+  - Finalize
 
 producers:
   - name: Preflight
@@ -645,15 +642,6 @@ producers:
   # reroutes, and a conflict or a large merge lands through the gate.
   - name: Finalize
     engine: Finalize
-    # Hands off to the reflection row rather than ending the run.
-    on_done: Friction-Reflect
-
-  # Friction-Reflect runs the Tier 2 friction reflection under the run lock and is the recipe's
-  # sole terminal, so the engine persists state: done only after the reflection returns (batten's
-  # Run-Shed row reads that done as "finished" and tears the worktree down, deleting the friction
-  # notes). It always returns Done, and reflects under step as under run.
-  - name: Friction-Reflect
-    engine: FrictionReflect
     # on_done is explicitly empty: the empty value is load-bearing and is what ends the whole run
     # quietly, per shedengine.ProducerDef.OnDone's own field doc.
     on_done: ""

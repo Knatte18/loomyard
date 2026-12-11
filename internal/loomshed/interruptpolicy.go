@@ -19,8 +19,6 @@ import (
 // Each spawning adapter probes for a live agent with the step's own output files first.
 // So a re-invocation reattaches to the live agent rather than spawning a second one.
 //
-// Friction-Reflect spawns nothing, so re-invoking it costs nothing.
-//
 // Weave is the exception: its entry-time reclaim stops a leftover Master rather than attaching to it;
 // so re-invoking an interrupted Weave step kills the in-flight Master and restarts the batch run from state.json.
 // Correctness survives that restart, since recovery from state.json is the reason the reclaim exists.
@@ -37,10 +35,9 @@ var InterruptPolicies = map[string]string{
 	NameDescribe:          shedverbs.InterruptPolicyReinvoke,
 	NameParentAlign:       shedverbs.InterruptPolicyReinvoke, // spawns only the conflict session the resolver reattaches
 	// PR-Review's re-call finds the recorded pull request, reuses or resumes the recorded session, and waits again.
-	NamePRReview:        shedverbs.InterruptPolicyReinvoke,
-	NameDarnWrite:       shedverbs.InterruptPolicyReinvoke, // the single-session adapter reattaches rather than double-spawns
-	NameFinalize:        shedverbs.InterruptPolicyReinvoke,
-	NameFrictionReflect: shedverbs.InterruptPolicyReinvoke,
+	NamePRReview:  shedverbs.InterruptPolicyReinvoke,
+	NameDarnWrite: shedverbs.InterruptPolicyReinvoke, // the single-session adapter reattaches rather than double-spawns
+	NameFinalize:  shedverbs.InterruptPolicyReinvoke,
 
 	// Both halves of every review segment probe for a live session and resume it rather than spawn a second one.
 	NameDiscussionBurlerReview: shedverbs.InterruptPolicyReinvoke,

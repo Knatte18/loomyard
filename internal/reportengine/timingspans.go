@@ -46,6 +46,10 @@ func tapestryPhaseTable() phaseTable {
 // legacyImplementerRow is the implementer row's name in the history of runs recorded before the row was named Weave.
 const legacyImplementerRow = "Webster"
 
+// legacyFrictionReflectRow is the row that followed Finalize in the history of runs recorded before Finalize ended a run.
+// It counts under publish-finalize, so such a run's last stretch still names a phase.
+const legacyFrictionReflectRow = "Friction-Reflect"
+
 // arrasPhaseTable returns the phase table of an arras run, which plans, builds and lands with no Discussion row.
 // The implementer row alone counts under webster, so the review rows after it count apart.
 func arrasPhaseTable() phaseTable {
@@ -81,7 +85,7 @@ func loomPhases() map[string]string {
 		loomshed.NameDriftRecheck:    PhaseReview,
 		loomshed.NamePRReview:        PhasePublishFinalize,
 		loomshed.NameFinalize:        PhasePublishFinalize,
-		loomshed.NameFrictionReflect: PhasePublishFinalize,
+		legacyFrictionReflectRow:     PhasePublishFinalize,
 	}
 }
 
@@ -102,7 +106,7 @@ func darnPhases() map[string]string {
 		loomshed.NameCodeBurlerFix:    PhaseReview,
 		loomshed.NamePRReview:         PhasePublishFinalize,
 		loomshed.NameFinalize:         PhasePublishFinalize,
-		loomshed.NameFrictionReflect:  PhasePublishFinalize,
+		legacyFrictionReflectRow:      PhasePublishFinalize,
 	}
 }
 
@@ -117,7 +121,7 @@ func hardenerPhases() map[string]string {
 		loomshed.NameDescribe:           PhaseWrite,
 		loomshed.NamePRReview:           PhasePublishFinalize,
 		loomshed.NameFinalize:           PhasePublishFinalize,
-		loomshed.NameFrictionReflect:    PhasePublishFinalize,
+		legacyFrictionReflectRow:        PhasePublishFinalize,
 	}
 }
 

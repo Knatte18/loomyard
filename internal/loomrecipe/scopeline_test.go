@@ -27,7 +27,6 @@ func TestInClosedScope(t *testing.T) {
 		{"DarnDriftRecheck", shedrun.RecipeDarn, "Drift-Recheck", false, true},
 		{"DarnPRReview", shedrun.RecipeDarn, "PR-Review", false, true},
 		{"DarnFinalizeIsOutside", shedrun.RecipeDarn, "Finalize", true, false},
-		{"DarnPastFinalize", shedrun.RecipeDarn, "Friction-Reflect", false, false},
 		{"DarnWriterAfterAStartedRound", shedrun.RecipeDarn, "Darn-Write", true, true},
 		{"TapestryWeaveBeforeTheLine", shedrun.RecipeTapestry, "Weave", false, false},
 		{"TapestryPlanReviewIsNoCodeReview", shedrun.RecipeTapestry, "Plan-Bouncer", false, false},

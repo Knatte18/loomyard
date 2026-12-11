@@ -579,7 +579,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[ ] 7. Drift-Verify",
 				"[>] 8. Code-Review 2m rounds 0",
 				"  10:10 2m Code-Bouncer running",
-				"[ ] 9. Drift-Recheck", "[ ] 10. Describe", "[ ] 11. PR-Review", "[ ] 12. Finalize", "[ ] 13. Friction-Reflect",
+				"[ ] 9. Drift-Recheck", "[ ] 10. Describe", "[ ] 11. PR-Review", "[ ] 12. Finalize",
 				"loom running | now working", "running Code-Bouncer, no wait recorded",
 			},
 		},

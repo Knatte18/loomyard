@@ -74,11 +74,6 @@ func blockProducerType() reflect.Type {
 	return reflect.TypeOf(p)
 }
 
-// frictionReflectProducerType returns the dynamic type of the producer that loomshed.NewFrictionReflect builds.
-func frictionReflectProducerType() reflect.Type {
-	return reflect.TypeOf(loomshed.NewFrictionReflect(""))
-}
-
 var wantProducerTable = []wantProducerRow{
 	{loomshed.NameMotif, shedrecipe.EngineBlock, blockProducerType()},
 	{loomshed.NameDiscussionWrite, "DiscussionWrite", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
@@ -110,7 +105,6 @@ var wantProducerTable = []wantProducerRow{
 	{loomshed.NameDescribe, "Describe", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
 	{loomshed.NamePRReview, "PRReview", reflect.TypeOf(&landingshed.PRReview{})},
 	{loomshed.NameFinalize, "Finalize", reflect.TypeOf(&landingshed.Finalize{})},
-	{loomshed.NameFrictionReflect, "FrictionReflect", frictionReflectProducerType()},
 }
 
 // testEnv builds the shedrecipe.Env and shedbuild.ShedPaths pair from envkit.FullEnv.
@@ -273,7 +267,7 @@ func TestNew_RoutingGraphIsClean(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 
-	findings := shedcheckkit.Check(shed.Producers, loomshed.NameMotif, []string{loomshed.NameFrictionReflect})
+	findings := shedcheckkit.Check(shed.Producers, loomshed.NameMotif, []string{loomshed.NameFinalize})
 	for _, f := range findings {
 		t.Errorf("%s", f.String())
 	}

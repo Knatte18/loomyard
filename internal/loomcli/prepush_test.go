@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -446,6 +447,7 @@ func TestSkipsCheck(t *testing.T) {
 		primeErr         error
 		paused           bool
 		producer         string
+		runState         shedengine.State
 		producerErr      error
 		want             bool
 		wantErr          bool
@@ -456,7 +458,8 @@ func TestSkipsCheck(t *testing.T) {
 		{name: "Prime", prime: true, want: true},
 		{name: "PrimeUnreadable", primeErr: errors.New("no hub"), wantErr: true},
 		{name: "PauseCoversTheRun", paused: true, want: true},
-		{name: "AtFinalize", producer: loomshed.NameFinalize, want: true, wantProducerRead: true},
+		{name: "AtFinalize", producer: loomshed.NameFinalize, runState: shedengine.StateRunning, want: true, wantProducerRead: true},
+		{name: "DoneAtFinalize", producer: loomshed.NameFinalize, runState: shedengine.StateDone, wantProducerRead: true},
 		{name: "AtAnotherProducer", producer: "Code-Review", wantProducerRead: true},
 		{name: "NoStatusFile", wantProducerRead: true},
 		{name: "StatusUnreadable", producerErr: errors.New("status locked"), wantErr: true, wantProducerRead: true},
@@ -470,9 +473,9 @@ func TestSkipsCheck(t *testing.T) {
 				tt.opts,
 				func() (bool, error) { return tt.prime, tt.primeErr },
 				func() bool { return tt.paused },
-				func() (string, error) {
+				func() (string, shedengine.State, error) {
 					producerRead = true
-					return tt.producer, tt.producerErr
+					return tt.producer, tt.runState, tt.producerErr
 				},
 			)
 

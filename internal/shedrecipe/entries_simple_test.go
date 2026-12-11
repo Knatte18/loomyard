@@ -210,13 +210,6 @@ func simpleEntryCases() []simpleEntryCase {
 			unreadField:     "Cwd",
 		},
 		{
-			registryKey:     "FrictionReflect",
-			entry:           frictionReflectEntry,
-			buildEnv:        newTestEnv,
-			validatedFields: nil,
-			unreadField:     "Cwd",
-		},
-		{
 			registryKey:     "Stub",
 			entry:           stubEntry,
 			buildEnv:        newTestEnv,

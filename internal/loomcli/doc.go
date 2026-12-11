@@ -6,7 +6,7 @@
 // A run's shed and routing come from one recipe-keyed builder in `internal/loomrecipe`, pawl's recipe included.
 // The wiring branches on the recipe's rows and keys, never its name, and an empty recipe reads as tapestry.
 //
-// No run reflects its friction notes: the terminal Friction-Reflect row is a stub that spawns no agent.
+// No run reflects its friction notes: a run ends at its Finalize row, and no row spawns a reflection agent.
 // A `blocked` or `failed` halt and an interrupted stop write their Go halt note and spawn no reflection,
 // so no stop holds the driver lock for a friction session and `lym loom resume` never waits on one.
 // An interrupted stop's note carries the `interrupted-stop` anomaly kind, never `producer-hard-failure`.

@@ -26,8 +26,7 @@
 # Drift-Recheck runs the same check on the code the perch's fixes changed, so a Stuck of either row
 # halts the run with the fix route and the parent's amendment in its reason.
 # No compare sees a Finalize merge and its fixer.
-# PR-Review carries no on_stuck because its Stuck halts the run, and no on_reroute, since its session fixes findings in place;
-# Friction-Reflect carries none because it never returns Stuck.
+# PR-Review carries no on_stuck because its Stuck halts the run, and no on_reroute, since its session fixes findings in place.
 # PR-Review carries no entry_gate either: whether it opens a pull request reads the parent's anchor, a
 # board field and the origin, which the row decides in its own call.
 #
@@ -61,7 +60,7 @@ entry: Preflight
 contract: loom
 verify_source: tree_scope
 terminals:
-  - Friction-Reflect
+  - Finalize
 
 producers:
   - name: Preflight
@@ -323,14 +322,7 @@ producers:
   # reroutes, and a conflict or a large merge lands through the gate.
   - name: Finalize
     engine: Finalize
-    # Hands off to the Friction-Reflect stub rather than ending the run.
-    on_done: Friction-Reflect
-
-  # Friction-Reflect is a stub that returns Done at once and spawns no agent.
-  # It stays the recipe's sole terminal, so the engine persists state,
-  # and a status naming it resumes to the run's end.
-  - name: Friction-Reflect
-    engine: FrictionReflect
+    # Finalize is the recipe's sole terminal.
     # on_done is explicitly empty: the empty value is load-bearing and is what ends the whole run
     # quietly, per shedengine.ProducerDef.OnDone's own field doc.
     on_done: ""

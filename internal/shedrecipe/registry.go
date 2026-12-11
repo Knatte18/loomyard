@@ -30,7 +30,6 @@ var registry = map[string]Constructor{
 	EngineAheadCheck:      aheadCheckEntry,
 	engineDependencyAwait: dependencyAwaitEntry,
 	"Finalize":            finalizeEntry,
-	"FrictionReflect":     frictionReflectEntry,
 	"Implementer":         implementerEntry,
 	engineDiscussionWrite: discussionWriteEntry,
 	"Describe":            describeEntry,

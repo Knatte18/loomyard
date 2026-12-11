@@ -136,7 +136,7 @@
     <path d="M183,468 L302,468 M183,462 L183,468 M302,462 L302,468"/>
     <path d="M576,468 L695,468 M576,462 L576,468 M695,462 L695,468"/>
   </g>
-  <text x="373" y="486" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2f855a">each green bracket is a review segment with its own perch; Friction-Reflect follows Finalize</text>
+  <text x="373" y="486" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2f855a">each green bracket is a review segment with its own perch</text>
 
   <!-- drift band over the rows it brackets -->
   <rect x="183" y="496" width="512" height="22" rx="11" fill="#fffaf0" stroke="#dd6b20" stroke-dasharray="5 4"/>

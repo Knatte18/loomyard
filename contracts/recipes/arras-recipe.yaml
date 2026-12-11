@@ -11,7 +11,7 @@
 #
 # The main line is Preflight, Record-Seed, Ahead-Check, Ahead-Await, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write,
 # the Plan-Review ring, Dependency-Await, Drift-Await, Drift-Expect, Weave, Parent-Align, the Drift-Verify, the Code-Review ring, Drift-Recheck, Describe,
-# PR-Review, Finalize and Friction-Reflect.
+# PR-Review and Finalize.
 # Record-Seed writes the board entry's stored decision record when the run has no record,
 # and writes nothing over a record the run's Discussion approved.
 # The Drift rows carry entry_gate: drift.enabled, so a hub that leaves regression off records
@@ -49,9 +49,6 @@
 # PR-Review declares no on_reroute: its session fixes the pull request's findings in place, so nothing sends the run back to the ring.
 # Finalize declares no on_reroute: it settles a fixer change in place, through its own fix review
 # and the fixer, and never sends the run back to an earlier row.
-#
-# Friction-Reflect is outside the escalate-to-a-human set: it also carries no on_stuck, but it always
-# returns Done and never Stuck.
 #
 # Parent-Align follows Weave and brings the parent's upstream tip into the task branch with no parent
 # lock, then hands to the Code-Review perch.
@@ -98,7 +95,7 @@ amendment_target: Plan-Burler-Review
 contract: loom
 verify_source: plan
 terminals:
-  - Friction-Reflect
+  - Finalize
 
 producers:
   - name: Preflight
@@ -588,14 +585,7 @@ producers:
   # reroutes, and a conflict or a large merge lands through the gate.
   - name: Finalize
     engine: Finalize
-    # Hands off to the Friction-Reflect stub rather than ending the run.
-    on_done: Friction-Reflect
-
-  # Friction-Reflect is a stub that returns Done at once and spawns no agent.
-  # It stays the recipe's sole terminal, so the engine persists state,
-  # and a status naming it resumes to the run's end.
-  - name: Friction-Reflect
-    engine: FrictionReflect
+    # Finalize is the recipe's sole terminal.
     # on_done is explicitly empty: the empty value is load-bearing and is what ends the whole run
     # quietly, per shedengine.ProducerDef.OnDone's own field doc.
     on_done: ""

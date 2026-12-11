@@ -36,7 +36,6 @@ func minimalEntries() map[string]minimalEntry {
 		"RaddleWrite":     {newTestEnv, func(*testing.T, Env) Config { return gatesCfg("raddle", 3) }},
 		"RaddleFile":      {newTestEnv, emptyConfig},
 		"Finalize":        {withLanding, emptyConfig},
-		"FrictionReflect": {newTestEnv, emptyConfig},
 		"Implementer":     {newImplementerTestEnv, implementerTestConfig},
 		"DiscussionWrite": {newTestEnv, emptyConfig},
 		"Describe": {

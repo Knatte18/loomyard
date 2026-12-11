@@ -212,7 +212,7 @@ func TestMotifRecipeRunsAlone(t *testing.T) {
 }
 
 // TestArrasRecipeRunsAlone asserts the arras recipe builds under the loom contract as a run of its own.
-// It holds the tapestry rows from Preflight on and no Discussion row, and its run ends on Friction-Reflect's Done.
+// It holds the tapestry rows from Preflight on and no Discussion row, and its run ends on Finalize's Done.
 func TestArrasRecipeRunsAlone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -233,7 +233,7 @@ func TestArrasRecipeRunsAlone(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("New(arras) rows = %v; want %v", names, want)
 	}
-	if last := shed.Producers[len(shed.Producers)-1]; last.Name != loomshed.NameFrictionReflect || last.OnDone != "" {
-		t.Errorf("arras last row = %q with OnDone %q; want %q with an empty OnDone, which ends the run", last.Name, last.OnDone, loomshed.NameFrictionReflect)
+	if last := shed.Producers[len(shed.Producers)-1]; last.Name != loomshed.NameFinalize || last.OnDone != "" {
+		t.Errorf("arras last row = %q with OnDone %q; want %q with an empty OnDone, which ends the run", last.Name, last.OnDone, loomshed.NameFinalize)
 	}
 }

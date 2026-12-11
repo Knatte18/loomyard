@@ -49,7 +49,7 @@ func TestHardenerRecipe(t *testing.T) {
 		}
 		want := []string{
 			loomshed.NamePreflight, loomshed.NameRecordWrite, loomshed.NameHardenBouncer,
-			loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize, loomshed.NameFrictionReflect,
+			loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("on_done path = %v; want %v", got, want)

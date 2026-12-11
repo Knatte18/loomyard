@@ -3,7 +3,7 @@
 #
 # It is two block rows and no row of its own:
 # the Motif block runs motif-recipe.yaml's Discussion-Write and Discussion-Review ring inline,
-# and the Arras block runs arras-recipe.yaml's rows inline, from Preflight to Friction-Reflect.
+# and the Arras block runs arras-recipe.yaml's rows inline, from Preflight to Finalize.
 # Each row is defined once, in the recipe its block names, so tapestry's rows are motif's followed by arras's.
 # The rows keep their names inside a block, so a run resumes by row name.
 # The header of each of those recipes states the routing of its rows.
@@ -20,7 +20,7 @@ amendment_target: Plan-Burler-Review
 contract: loom
 verify_source: plan
 terminals:
-  - Friction-Reflect
+  - Finalize
 
 producers:
   # Motif runs the motif recipe inline: Discussion-Write and the Discussion-Review ring.
@@ -33,7 +33,7 @@ producers:
     on_done: Arras
 
   # Arras runs the arras recipe inline: Preflight, Record-Seed and every row after them.
-  # It is the recipe's last row, so its empty on_done ends the run once its own last row, Friction-Reflect, does,
+  # It is the recipe's last row, so its empty on_done ends the run once its own last row, Finalize, does,
   # and its block_gate always holds, so no skip falls back to the block's entry.
   - name: Arras
     block: arras

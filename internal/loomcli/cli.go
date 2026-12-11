@@ -544,7 +544,7 @@ run's seed records. The tapestry recipe's main steps are, in order:
   Plan and its review
   Weave, which implements the plan
   Parent-Align, which merges in the parent branch, then the code review
-  Describe, PR-Review, Finalize and Friction-Reflect
+  Describe, PR-Review and Finalize
 
 A review runs rounds of reviewer, fixer and judge. When its round budget is
 spent, the run either goes on or halts, by what is still open.

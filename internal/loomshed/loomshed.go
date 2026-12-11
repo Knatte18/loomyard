@@ -35,7 +35,6 @@ const (
 	NameAheadAwait        = "Ahead-Await"
 	NameDependencyAwait   = "Dependency-Await"
 	NameFinalize          = "Finalize"
-	NameFrictionReflect   = "Friction-Reflect"
 
 	NameDiscussionBurlerReview = "Discussion-Burler-Review"
 	NameDiscussionBurlerFix    = "Discussion-Burler-Fix"

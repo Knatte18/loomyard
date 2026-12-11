@@ -123,7 +123,7 @@ func TestNewCommitStatusSeam_BoardStatus(t *testing.T) {
 		{"PR-Gate", "awaiting", false},
 		{"Finalize", "running", false},
 		{"Finalize", "paused", false},
-		{"Friction-Reflect", "done", false},
+		{"Finalize", "done", false},
 	}
 	for _, st := range steps {
 		failNext = st.fail

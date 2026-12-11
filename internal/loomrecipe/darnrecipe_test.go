@@ -37,7 +37,6 @@ var wantDarnProducerTable = []wantProducerRow{
 	{loomshed.NameDescribe, "Describe", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
 	{loomshed.NamePRReview, "PRReview", reflect.TypeOf(&landingshed.PRReview{})},
 	{loomshed.NameFinalize, "Finalize", reflect.TypeOf(&landingshed.Finalize{})},
-	{loomshed.NameFrictionReflect, "FrictionReflect", frictionReflectProducerType()},
 }
 
 // TestNewDarn_RowsMatchTheDarnTable pins the darn recipe's rows against wantDarnProducerTable in order.
@@ -206,8 +205,8 @@ func TestNewDarn_Routing(t *testing.T) {
 		if _, ok := rows[loomshed.NameParentAlign]; ok {
 			t.Errorf("darn recipe has a %s row; want none", loomshed.NameParentAlign)
 		}
-		if finalize := rows[loomshed.NameFinalize]; finalize.OnReroute != "" || finalize.OnDone != loomshed.NameFrictionReflect || finalize.OnStuck != "" {
-			t.Errorf("Finalize OnDone/OnStuck/OnReroute = %q/%q/%q; want %q/empty/empty", finalize.OnDone, finalize.OnStuck, finalize.OnReroute, loomshed.NameFrictionReflect)
+		if finalize := rows[loomshed.NameFinalize]; finalize.OnReroute != "" || finalize.OnDone != "" || finalize.OnStuck != "" {
+			t.Errorf("Finalize OnDone/OnStuck/OnReroute = %q/%q/%q; want all empty, so its Done ends the run", finalize.OnDone, finalize.OnStuck, finalize.OnReroute)
 		}
 		if bouncer.Segment != codeReviewSegment || review.Segment != bouncer.Segment || fix.Segment != bouncer.Segment {
 			t.Errorf("segments Code-Bouncer/review/fix = %q/%q/%q; want all %s", bouncer.Segment, review.Segment, fix.Segment, codeReviewSegment)

@@ -311,10 +311,10 @@ var loomRowPhases = []struct{ row, phase string }{
 	{loomshed.NameParentAlign, PhaseMerge},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NameFinalize, PhasePublishFinalize},
-	{loomshed.NameFrictionReflect, PhasePublishFinalize},
+	{legacyFrictionReflectRow, PhasePublishFinalize},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NameFinalize, PhasePublishFinalize},
-	{loomshed.NameFrictionReflect, PhasePublishFinalize},
+	{legacyFrictionReflectRow, PhasePublishFinalize},
 	{loomshed.NameDiscussionBurlerReview, PhaseDiscussion},
 	{loomshed.NameDiscussionBurlerFix, PhaseDiscussion},
 	{loomshed.NamePlanBurlerReview, PhasePlan},
@@ -351,12 +351,12 @@ var darnRowPhases = []struct{ row, phase string }{
 	{loomshed.NameDriftRecheck, PhaseReview},
 	{loomshed.NameDescribe, PhaseWrite},
 	{loomshed.NameFinalize, PhasePublishFinalize},
-	{loomshed.NameFrictionReflect, PhasePublishFinalize},
+	{legacyFrictionReflectRow, PhasePublishFinalize},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NameFinalize, PhasePublishFinalize},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NameFinalize, PhasePublishFinalize},
-	{loomshed.NameFrictionReflect, PhasePublishFinalize},
+	{legacyFrictionReflectRow, PhasePublishFinalize},
 }
 
 // hardenerRowPhases lists every hardener row with the phase it counts under, in the order the rows run.
@@ -369,7 +369,7 @@ var hardenerRowPhases = []struct{ row, phase string }{
 	{loomshed.NameDescribe, PhaseWrite},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NameFinalize, PhasePublishFinalize},
-	{loomshed.NameFrictionReflect, PhasePublishFinalize},
+	{legacyFrictionReflectRow, PhasePublishFinalize},
 }
 
 func TestComputeTiming(t *testing.T) {
@@ -403,7 +403,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1200)),
 					entryAt(loomshed.NameWeave, secondsAfter(run, 1800)),
 					entryAt(loomshed.NameParentAlign, secondsAfter(run, 2040)),
-					entryAt(loomshed.NameFrictionReflect, secondsAfter(run, 2160)),
+					entryAt(legacyFrictionReflectRow, secondsAfter(run, 2160)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 2280)),
 				}
 				batten := battenRecordOf(
@@ -989,11 +989,11 @@ func TestComputeTiming(t *testing.T) {
 				start := at(190)
 				status := shedengine.Status{
 					State:           shedengine.StateDone,
-					CurrentProducer: loomshed.NameFrictionReflect,
+					CurrentProducer: legacyFrictionReflectRow,
 					History: []shedengine.HistoryEntry{
 						entryAt(loomshed.NamePreflight, secondsAfter(start, 600)),
 						entryAt(loomshed.NameFinalize, secondsAfter(start, 1200)),
-						entryAt(loomshed.NameFrictionReflect, secondsAfter(start, 1500)),
+						entryAt(legacyFrictionReflectRow, secondsAfter(start, 1500)),
 					},
 				}
 				record, err := json.Marshal(landingwait.Record{Waits: []landingwait.Wait{
@@ -1011,7 +1011,7 @@ func TestComputeTiming(t *testing.T) {
 				for _, slug := range []string{"donelive", "donegone"} {
 					run := runOf(t, got, slug)
 					if run.State != RunStateFinished || !run.End.Equal(end) {
-						t.Errorf("run %s = %s ending %v; want finished, ending at its Friction-Reflect row %v", slug, run.State, run.End, end)
+						t.Errorf("run %s = %s ending %v; want finished, ending at its %s row %v", slug, run.State, run.End, legacyFrictionReflectRow, end)
 					}
 					wantPhases(t, run, map[string]int64{PhaseSetup: 600, PhasePublishFinalize: 900})
 				}
