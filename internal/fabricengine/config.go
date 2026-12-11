@@ -45,6 +45,7 @@ type Config struct {
 	PushNoticeAfterMin      int    `yaml:"push_notice_after_min"`
 	PushMaxAgeMin           int    `yaml:"push_max_age_min"`
 	ArchiveTagRetentionDays int    `yaml:"archive_tag_retention_days"`
+	BoltSquash              bool   `yaml:"bolt_squash"`
 }
 
 // maxArchiveTagRetentionDays keeps a large configured retention from overflowing time.Duration.
@@ -127,7 +128,7 @@ func (c Config) WarpExcludePaths() []string {
 }
 
 // ConfigSpec returns fabric's layered-load spec.
-// The pathspec, the warp exclude list and the secret-file key reach every worktree of the hub.
+// The pathspec, the warp exclude list, the secret-file key and the board squash switch reach every worktree of the hub.
 // Every pair therefore converges to one value of each.
 // The branch prefix, the push timing and the archive tag retention are machine conventions,
 // so a machine's override may set them over the hub file.
@@ -147,6 +148,7 @@ func ConfigSpec() configengine.Spec {
 			PushNoticeAfterKey:     configengine.CategoryMachine,
 			PushMaxAgeKey:          configengine.CategoryMachine,
 			ArchiveTagRetentionKey: configengine.CategoryMachine,
+			BoltSquashKey:          configengine.CategoryCrossPair,
 		},
 	}
 }

@@ -24,6 +24,34 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// TestLoadConfig_ReadsTheBoltSquashSwitch pins the one guard on the board squash's force push:
+// the switch reads false from the shipped template and true once the hub's fabric config sets it.
+func TestLoadConfig_ReadsTheBoltSquashSwitch(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	h := newBroadHub(t)
+
+	cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(h.Location))
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.BoltSquash {
+		t.Error("BoltSquash = true from the shipped template; want false")
+	}
+
+	path := configengine.ConfigFile(fabriclayout.BoltDir(h.Path), "fabric")
+	if err := os.WriteFile(path, []byte("bolt_squash: true\n"), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+	cfg, err = fabricengine.LoadConfig(fabricengine.ConfigDirs(h.Location))
+	if err != nil {
+		t.Fatalf("LoadConfig after the write: %v", err)
+	}
+	if !cfg.BoltSquash {
+		t.Error("BoltSquash = false after the hub's fabric config sets bolt_squash: true; want true")
+	}
+}
+
 // TestBoltSquash_FoldsOriginAndRealignsBothClones squashes a board whose history spans many days.
 // It reaches the abort of a diverged board, of a rebuild that fails its check, and of a lease origin rejects.
 // It then squashes the baseline and the folded days, and checks origin's chain, both clones' boards and their reflogs.
