@@ -272,6 +272,8 @@ and leaves the rest of the report as it was.
 - [pyt-septim-farm-trial](pyt-septim-farm-trial.md) — a Python hub's darn task with every gate call, all tier0, on Septim's farm: it landed with no fault, the farm got Python 3.12.16 and uv 0.13.9, and pytest passed 76 of 76 on three runs and 64 of 64 on the targets run.
   Outcome: open; nothing has yet acted on the study.
 - [ts-farm-node-toolchain](ts-farm-node-toolchain.md) — the TypeScript sandbox hub paired with the farm: its vitest tier run there, and what the logs show of the Node toolchain.
+  Outcome: the send of a Node distribution, which the study did not exercise, was then run and seen (`ts-farm-node-too-followup-f07ee1`).
+- [ts-farm-node-dist-send](ts-farm-node-dist-send.md) — a gate call with a Node version the farm lacked: the listener's lines for the send, and the vitest tier's result on the farm.
   Outcome: open; nothing has yet acted on the study.
 
 ## glyph — what Webster forks read

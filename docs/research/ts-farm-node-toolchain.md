@@ -4,9 +4,10 @@
 date: 2026-12-11
 commit: 42127bb98
 by: ts-farm-node-toolchain, darn writer on claude-sonnet-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  the send of a Node distribution, which the study did not exercise, was then run and seen
+  (`ts-farm-node-too-followup-f07ee1`).
 ```
 
 The TypeScript sandbox hub of [typescript-hub-trial](typescript-hub-trial.md) was paired with the farm,
