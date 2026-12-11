@@ -52,8 +52,9 @@
 //     then `gateslot.SweepRunLog` over the Bolt checkout's gate run log, with the bounds each gate run's write applies.
 //   - buildcache: `buildcache.Trim` for the language row the hub's gate config names.
 //     It lists counts and bytes, never paths, since a build cache holds hundreds of thousands of entries.
-//   - temp: `lymtemp`'s sweep of the dead owners' run directories, failing when the root fails its checks
-//     or the sweep reports a failure.
+//   - temp: `lymtemp`'s sweep of the dead owners' run directories,
+//     and of the session directories whose owner path is gone,
+//     failing when the root fails its checks or the sweep reports a failure.
 //
 // # The scratch segment
 //

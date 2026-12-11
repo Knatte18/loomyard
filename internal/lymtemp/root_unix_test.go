@@ -5,8 +5,11 @@
 package lymtemp
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,26 +79,122 @@ func TestMkdirPrivate(t *testing.T) {
 func TestSessionDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	root := t.TempDir()
-	// The first four bytes of the SHA-256 of "/hubs/one/task", hex-encoded.
-	want := filepath.Join(root, "se1273428")
-
-	for range 2 {
-		got, err := SessionDir(root, "/hubs/one/task")
-		if err != nil || got != want {
-			t.Fatalf("SessionDir(%q) = %q, %v; want %q", "/hubs/one/task", got, err, want)
+	root := newTestRoot(t)
+	// The owner exists while SessionDir runs and is removed before the sweep.
+	goneOwner := filepath.Join(t.TempDir(), "task")
+	if err := os.Mkdir(goneOwner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gone, err := SessionDir(root.Path(), goneOwner)
+	if err != nil || filepath.Dir(gone) != root.Path() || !strings.HasPrefix(filepath.Base(gone), "s") {
+		t.Fatalf("SessionDir(%q) = %q, %v; want a directory named s... under %s", goneOwner, gone, err, root.Path())
+	}
+	if again, err := SessionDir(root.Path(), goneOwner); err != nil || again != gone {
+		t.Fatalf("SessionDir(%q) again = %q, %v; want %q", goneOwner, again, err, gone)
+	}
+	info, err := os.Lstat(gone)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Errorf("Lstat(%q) = (%v, %v); want a directory of mode 0700", gone, info, err)
+	}
+	if owner, err := os.ReadFile(gone + ".owner"); err != nil || string(owner) != goneOwner {
+		t.Errorf("owner file of %s = %q, %v; want %q", gone, owner, err, goneOwner)
+	}
+	liveOwner := t.TempDir()
+	live, err := SessionDir(root.Path(), liveOwner)
+	if err != nil || live == gone || filepath.Dir(live) != root.Path() {
+		t.Errorf("SessionDir(%q) = %q, %v; want another directory under %s", liveOwner, live, err, root.Path())
+	}
+	if _, err := SessionDir(root.Path(), "relative/owner"); err == nil {
+		t.Errorf("SessionDir(%q) error = nil; want a refusal of a relative owner", "relative/owner")
+	}
+	missingOwner := filepath.Join(t.TempDir(), "missing")
+	if _, err := SessionDir(root.Path(), missingOwner); err == nil || !strings.Contains(err.Error(), missingOwner) {
+		t.Errorf("SessionDir(%q) = %v; want an error naming the missing owner", missingOwner, err)
+	}
+	// An owner file naming another owner stands for a hash collision, which must not share the directory.
+	if err := os.WriteFile(live+".owner", []byte("/another/owner"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SessionDir(root.Path(), liveOwner); err == nil || !strings.Contains(err.Error(), "/another/owner") {
+		t.Errorf("SessionDir(%q) = %v; want an error naming the other owner", liveOwner, err)
+	}
+	if err := os.WriteFile(live+".owner", []byte(liveOwner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A session directory with no owner file names nothing that bounds its life.
+	unowned := filepath.Join(root.Path(), "s00000000")
+	if err := os.Mkdir(unowned, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// An owner file whose directory is gone, and a temporary one a crash left, belong to no directory.
+	orphans := []string{
+		filepath.Join(root.Path(), "s0orphan.owner"),
+		filepath.Join(root.Path(), "s0crashed.owner.123456"),
+	}
+	for _, orphan := range orphans {
+		if err := os.WriteFile(orphan, []byte("/some/owner"), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	info, err := os.Lstat(want)
-	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
-		t.Errorf("Lstat(%q) = (%v, %v); want a directory of mode 0700", want, info, err)
+	if err := os.RemoveAll(goneOwner); err != nil {
+		t.Fatal(err)
 	}
-	if other, err := SessionDir(root, "/hubs/one/other"); err != nil || other == want || filepath.Dir(other) != root {
-		t.Errorf("SessionDir(%q) = %q, %v; want another directory under %s", "/hubs/one/other", other, err, root)
+
+	want := append([]string{gone}, orphans...)
+	slices.Sort(want)
+	dry := root.Sweep(false)
+	slices.Sort(dry.Candidates)
+	if !slices.Equal(dry.Candidates, want) || len(dry.Failures) != 0 {
+		t.Errorf("Sweep(false) = %+v; want candidates %v", dry, want)
 	}
-	// A clock past the creation grace makes every lockless run directory a candidate.
-	later := func() time.Time { return time.Now().Add(time.Hour) }
-	if report := (&Root{path: root, now: later}).Sweep(false); len(report.Candidates) != 0 {
-		t.Errorf("Sweep() candidates = %q; want none, since a session directory is never swept", report.Candidates)
+	if _, err := os.Lstat(gone); err != nil {
+		t.Errorf("Lstat(%q) after the dry run = %v; want it kept", gone, err)
+	}
+	report := root.Sweep(true)
+	slices.Sort(report.Candidates)
+	if !slices.Equal(report.Candidates, want) || len(report.Failures) != 0 {
+		t.Errorf("Sweep(true) = %+v; want candidates %v removed", report, want)
+	}
+	for _, orphan := range orphans {
+		if _, err := os.Lstat(orphan); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Lstat(%q) after the sweep = %v; want it removed", orphan, err)
+		}
+	}
+	for _, removed := range []string{gone, gone + ".owner"} {
+		if _, err := os.Lstat(removed); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Lstat(%q) after the sweep = %v; want it removed", removed, err)
+		}
+	}
+	for _, kept := range []string{live, live + ".owner", unowned} {
+		if _, err := os.Lstat(kept); err != nil {
+			t.Errorf("Lstat(%q) after the sweep = %v; want it kept", kept, err)
+		}
+	}
+}
+
+func TestSessionDir_OwnedByADeadRunDirectory(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	root := newTestRoot(t)
+	deadRun := filepath.Join(root.Path(), "rdead")
+	makeRunDirectory(t, deadRun, true, creationGrace+time.Minute)
+	session, err := SessionDir(root.Path(), deadRun)
+	if err != nil {
+		t.Fatalf("SessionDir(%q) = %v", deadRun, err)
+	}
+
+	want := []string{deadRun, session}
+	slices.Sort(want)
+	for _, apply := range []bool{false, true} {
+		report := root.Sweep(apply)
+		slices.Sort(report.Candidates)
+		if !slices.Equal(report.Candidates, want) || len(report.Failures) != 0 {
+			t.Errorf("Sweep(%t) = %+v; want candidates %v", apply, report, want)
+		}
+	}
+	for _, removed := range []string{deadRun, session, session + ".owner"} {
+		if _, err := os.Lstat(removed); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Lstat(%q) after the applied sweep = %v; want it removed", removed, err)
+		}
 	}
 }

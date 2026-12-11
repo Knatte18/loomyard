@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	// runPrefix starts every run directory's name; the sweep considers no other entry.
+	// runPrefix starts every run directory's name.
 	runPrefix = "r"
 
 	// runNameAlphabet holds the characters a run directory name draws after runPrefix.
@@ -38,7 +38,8 @@ type run struct {
 	lock *lock.FileLock
 }
 
-// newRun sweeps the root of dead owners' run directories, then creates a run directory and locks it.
+// newRun sweeps the root, then creates a run directory and locks it.
+// The sweep takes dead owners' run directories and the session directories whose owner is gone.
 // The sweep's failures are dropped, since the next start retries them.
 // A taken name is retried with a fresh draw up to runNameAttempts times; any other creation error returns at once.
 // The lock is a blocking one, so a sweeper's momentary hold delays the owner rather than failing it.

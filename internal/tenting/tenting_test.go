@@ -391,7 +391,7 @@ func TestForAgent(t *testing.T) {
 			if tt.account != "" || tt.accountErr != nil {
 				accountDir = func() (string, error) { return tt.account, tt.accountErr }
 			}
-			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, accountDir, tempRoot)
+			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, worktree, accountDir, tempRoot)
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("ForAgent() = %+v; want an error", got)

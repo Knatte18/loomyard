@@ -132,9 +132,9 @@ func TestTentReach(t *testing.T) {
 				readyStart(reed, engine)
 				_, err = fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}})
 			case revival:
-				_, _, err = reviveLine(shell.Posix(), Config{Tenting: true}, root, root, "claude --resume s1", nil, nil, nil, seams)
+				_, _, err = reviveLine(shell.Posix(), Config{Tenting: true}, root, root, root, "claude --resume s1", nil, nil, nil, seams)
 			case codeRun:
-				_, err = codeRunConfinement(Config{Tenting: true}, root, nil, nil, seams)
+				_, err = codeRunConfinement(Config{Tenting: true}, root, root, nil, nil, seams)
 			}
 
 			if tt.wantRefused != "" {

@@ -198,8 +198,14 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	if err != nil {
 		return OpenResult{}, err
 	}
+	// The tenter start takes this directory as the owner of the session's temp directory,
+	// so it must exist before the start, or a sweep would remove that temp directory.
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		return OpenResult{}, fmt.Errorf("shuttle: open: create the session directory: %w", err)
+	}
 	launch, err = r.launchWithTenter(spec.Role, launch, engine, sessionDir)
 	if err != nil {
+		_ = os.RemoveAll(sessionDir)
 		return OpenResult{}, err
 	}
 

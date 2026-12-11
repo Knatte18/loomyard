@@ -153,7 +153,8 @@ func codeRunTentAccount(reader TentAccountReader, root, anchorPath, strandName s
 // The start runs on the account resolve names, nil for none; resolve is called only when the policy declares the account.
 // The program inside tenter gets the variables reader's engine gives every start, then those of the account resolved;
 // a nil reader adds none of the engine's.
-func tentConfinement(tenterPath string, cfg Config, worktreeRoot string, reader TentAccountReader, resolve func() (TentAccount, error)) (tenting.Confinement, error) {
+// Its temp directory lasts as long as sessionOwner.
+func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error)) (tenting.Confinement, error) {
 	var account TentAccount
 	var accountDir func() (string, error)
 	if resolve != nil {
@@ -163,7 +164,7 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot string, reader 
 			return account.Dir, err
 		}
 	}
-	confinement, err := AgentConfinement(tenterPath, cfg.BoltDir, worktreeRoot, cfg.RecordsDir, accountDir)
+	confinement, err := AgentConfinement(tenterPath, cfg.BoltDir, worktreeRoot, cfg.RecordsDir, sessionOwner, accountDir)
 	if err != nil {
 		return tenting.Confinement{}, err
 	}

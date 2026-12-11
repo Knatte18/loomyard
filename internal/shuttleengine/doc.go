@@ -56,9 +56,13 @@
 // `git_dir` and `records_git_dir`, the git directories of the worktree and the records worktree;
 // `git_common_dir` and `bolt_git_common_dir`; `lym_bin_dir` and `tenter_bin_dir`, both the lym binary's directory;
 // `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
-// `tmpdir`, the worktree's session directory under it, which the session takes as `TMPDIR`;
+// `tmpdir`, the session's own directory under it, which the session takes as `TMPDIR`;
 // and `account_dir`, the config directory of the account the start runs on.
 // Each directory under the temp root is created when absent.
+// The `tmpdir` directory lasts as long as the session's run directory, or the directory of the session opened for it,
+// so the temp root's sweep removes it once that directory is gone, as when its worktree is torn down.
+// A revived strand shuttle neither ran nor opened keeps one that lasts as long as its worktree.
+// Code lym runs in a worktree gets one that lasts as long as the starting process's own run directory.
 // So are Bolt's `.lym/config/`, the gate's prebuilt binaries and the farm listener's directory.
 // A policy names those read-only, and tenter refuses a start without them.
 // A check start of tenter from the same directory comes before each launch.

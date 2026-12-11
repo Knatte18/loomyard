@@ -125,19 +125,22 @@ It never lives directly in the system temp directory.
   It is created 0700 with `os.Mkdir`; a taken name is retried up to a bound and then refused, naming the root.
   The directory holds a lock file its process holds until it removes the directory.
   `lymtemp.MkdirTemp` and `lymtemp.CreateTemp` create below it.
-- A session directory is named `s` plus the first four bytes of the SHA-256 of a caller's key, hex-encoded.
+- A session directory is named `s` plus the first four bytes of the SHA-256 of an owner path, hex-encoded.
   `lymtemp.SessionDir` makes it below the root, created 0700 and refused unless it is the user's private directory.
+  It refuses an owner path that does not exist, since the sweep would remove the directory at once.
   It is for a process that outlives its starter and so holds no run directory's lock,
   such as a confined agent session, which takes it as `TMPDIR`.
-  It stays until the root is cleared.
+  The file `<directory>.owner` beside it names the owner path, whose life bounds the directory's.
 - A process takes a lym root as its own when its system temp directory is already a run or session directory under it.
   It makes its run directory beside the parent's, so nesting never pushes a tmux socket path past the `sun_path` limit.
   No code hands a child a `TMPDIR` that is not a run directory or a session directory.
 - `tmuxkit.Main` removes the run directory after a test binary's run, and `lym`'s `main` removes it on normal exit.
 - `Root.Sweep` removes the run directories of dead owners.
   It removes a directory past the creation grace of 10 minutes whose lock the sweep can take, or that has none.
-  It never reads inside a live run directory and never touches an unprefixed entry, a file or a link.
-  It takes only `r`-prefixed entries, so it never takes a session directory.
+  It also removes a session directory, with its owner file, once the owner path the file names is gone.
+  It keeps a session directory with no owner file.
+  It also removes an owner file whose session directory is gone.
+  It never reads inside a live run directory and never touches an unprefixed entry or a link, nor any file but a session directory's owner file.
 - Creel's per-hub socket is `creel/<shortname>-<h>/creel.sock` under the root, alone in its hub's directory.
   The creel root `creel` and each hub's directory are created 0700 and refused unless they are real directories owned by the user.
   `creel` is an unprefixed entry, which `Root.Sweep` never touches, so it never removes a socket.

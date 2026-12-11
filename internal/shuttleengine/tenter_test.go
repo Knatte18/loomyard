@@ -266,6 +266,68 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	})
 }
 
+func TestStrandSessionOwner(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const worktree = "/hubs/one/task"
+	tests := []struct {
+		name string
+		// runs maps a run directory's name to the strand its record names.
+		runs map[string]string
+		// damaged adds a run directory whose record does not parse.
+		damaged bool
+		// opened maps an opened session's token to the strand its record names.
+		opened map[string]string
+		// want is "run:<run directory's name>", "open:<token>" or "worktree".
+		want string
+	}{
+		{name: "TheStrandsRunDirectoryOwnsIt", runs: map[string]string{"run-a": "g1"}, opened: map[string]string{"tok": "g1"}, want: "run:run-a"},
+		{name: "TheStrandsOpenedSessionOwnsIt", runs: map[string]string{"run-a": "g2"}, opened: map[string]string{"tok": "g1"}, want: "open:tok"},
+		{name: "AStrandShuttleNeitherRanNorOpenedTakesTheWorktree", runs: map[string]string{"run-a": "g2"}, want: "worktree"},
+		{name: "AnUnreadableRunRecordTakesTheWorktree", damaged: true, opened: map[string]string{"tok": "g1"}, want: "worktree"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			runRoot := t.TempDir()
+			for name, guid := range tt.runs {
+				runDir := filepath.Join(runRoot, name)
+				if err := os.Mkdir(runDir, 0o755); err != nil {
+					t.Fatalf("create %s: %v", runDir, err)
+				}
+				if err := saveRunState(runDir, RunState{StrandGUID: guid}); err != nil {
+					t.Fatalf("save the run record in %s: %v", runDir, err)
+				}
+			}
+			if tt.damaged {
+				damaged := filepath.Join(runRoot, "run-b")
+				if err := os.Mkdir(damaged, 0o755); err != nil {
+					t.Fatalf("create %s: %v", damaged, err)
+				}
+				if err := os.WriteFile(filepath.Join(damaged, runStateFileName), []byte("{"), 0o644); err != nil {
+					t.Fatalf("write the damaged run record: %v", err)
+				}
+			}
+			anchor := t.TempDir()
+			for token, guid := range tt.opened {
+				if err := saveOpenRecord(openSessionDir(anchor, token), openRecord{StrandGUID: guid}); err != nil {
+					t.Fatalf("save the record of the opened session %s: %v", token, err)
+				}
+			}
+			want := worktree
+			if kind, name, found := strings.Cut(tt.want, ":"); found {
+				want = filepath.Join(runRoot, name)
+				if kind == "open" {
+					want = openSessionDir(anchor, name)
+				}
+			}
+			if got := strandSessionOwner(runRoot, anchor, "g1", worktree); got != want {
+				t.Errorf("strandSessionOwner(%q) = %q; want %q", "g1", got, want)
+			}
+		})
+	}
+}
+
 func TestCodeRunConfinement(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -301,7 +363,7 @@ func TestCodeRunConfinement(t *testing.T) {
 				},
 			})
 
-			got, err := codeRunConfinement(Config{Tenting: tt.on, BoltDir: bolt, RecordsDir: records}, worktree, nil, nil, seams)
+			got, err := codeRunConfinement(Config{Tenting: tt.on, BoltDir: bolt, RecordsDir: records}, worktree, worktree, nil, nil, seams)
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got.Tenter != "" {
@@ -663,10 +725,10 @@ func TestTentAccount(t *testing.T) {
 			case session:
 				got, err = startTentSession(t, cfg, tenter, tt.accounts)
 			case revival:
-				got, _, err = reviveLine(shell.Posix(), cfg, root, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
+				got, _, err = reviveLine(shell.Posix(), cfg, root, root, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
 			case codeRun:
 				var confinement tenting.Confinement
-				confinement, err = codeRunConfinement(cfg, root, reader, codeRunTentAccount(reader, root, anchor, tt.strand), seams)
+				confinement, err = codeRunConfinement(cfg, root, root, reader, codeRunTentAccount(reader, root, anchor, tt.strand), seams)
 				got = confinement.Line(shell.Posix(), inner[codeRun])
 			}
 

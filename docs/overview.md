@@ -413,7 +413,7 @@ github.com/Knatte18/loomyard/
 ├── internal/gitrepo/             typed Repo over one local git checkout: go-git for local reads, gitexec for remote-auth/mutation
 ├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, the token's own login, the credential directory outside every tent and the proxy route a tented call takes — no other per-operation wrappers
 ├── internal/lock/                shared file locking
-├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a per-key session directory, which no sweep takes, for a process that outlives its starter, a leaf over the standard library and `internal/lock`
+├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a session directory for a process that outlives its starter, swept once the owner path it names is gone, a leaf over the standard library and `internal/lock`
 ├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records
 ├── internal/cardverify/          the runner of a plan card's `**Verify:**` lines, shared by webster's record-batch re-run and `lym gate card-verify`: a gate call runs unslotted, any other line takes one slot under a timeout
 ├── internal/parentlock/          the per-branch parent lock: one record valid while its owner process lives, a ticket queue and compare-and-release
@@ -773,7 +773,8 @@ User-facing modules each get one `lym <module>` namespace:
   which a test holds to tenter's lym-agent test data at the tenter version `go.mod` requires;
   this machine's paths fill the placeholders that policy declares:
   the worktree, its records worktree and the Bolt checkout, their git directories, the lym binary's directory,
-  and lym's temp root with creel's socket root and the worktree's session directory under it, which the session takes as `TMPDIR`.
+  and lym's temp root with creel's socket root and the session's own directory under it, which the session takes as `TMPDIR`.
+  That directory is swept once the session's run directory is gone, as when its worktree is torn down.
   lym creates each of those temp directories, and the Bolt directories a policy names read-only, before the start.
   The launch is refused when the session could write lym's per-user state directory, which holds lym's git hooks and launch scripts.
   A check start of tenter comes before each launch:
@@ -978,7 +979,7 @@ User-facing modules each get one `lym <module>` namespace:
 - **cleanup** — the routine cleanups of the hub prime's leftover state, as one verb (`internal/cleanupcli`; `lym cleanup [--apply]`, from the prime and from any beam).
   Without `--apply` it is a dry run that lists, per segment, what `--apply` would remove.
   The segments run in order and each calls its owner's own cleanup in-process:
-  `lym batten cleanup`, `lym board prune`, the orch's handoff cleanup, the `.scratch/` children at the prime's anchor older than 14 days that no open board entry cites, logger's trace retention sweep with the gate run log's sweep, the trim of the hub scoper's build cache, and the temp root's sweep of dead owners' run directories.
+  `lym batten cleanup`, `lym board prune`, the orch's handoff cleanup, the `.scratch/` children at the prime's anchor older than 14 days that no open board entry cites, logger's trace retention sweep with the gate run log's sweep, the trim of the hub scoper's build cache, and the temp root's sweep of dead owners' run directories and of session directories whose owner path is gone.
   A failing segment never stops the later ones.
   ✅ Implemented. See the `internal/cleanupcli` package documentation.
 - **adopt** — the takeover of beam projects, or of root, and of the runs under them from another machine of the operator, as one verb (`internal/adoptcli`; `lym adopt <beam>...`, `lym adopt root` and `lym adopt --all`, from the prime and from any beam).

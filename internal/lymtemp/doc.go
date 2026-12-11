@@ -19,20 +19,26 @@
 // Root.NewRun makes a run directory under it and holds the lock for the process's life.
 // A process whose system temp directory is a run directory under an area root of its uid takes that root as its own.
 //
-// A session directory is `s` plus the first four bytes of the SHA-256 of a caller's key, hex-encoded, created 0700.
+// A session directory is `s` plus the first four bytes of the SHA-256 of an owner path, hex-encoded, created 0700.
 // SessionDir makes it, for a process that outlives its starter and so holds no run directory's lock.
-// No sweep takes it, and it stays until the root is cleared.
+// The file `<directory>.owner` beside it names the owner path, whose life bounds the directory's.
 // A process whose system temp directory is a session directory takes the root above it as its own.
 //
 // Dir, MkdirTemp, CreateTemp and Remove are the process API.
 //
-// Root.Sweep removes the run directories of dead owners.
-// A child of the root is a candidate only when its name carries the run prefix and it is a directory that is no link.
-// A child within the creation grace of its modification time is skipped.
+// Root.Sweep removes the run directories of dead owners and the session directories whose owner path is gone.
+// A child of the root is a candidate only when its name carries the run or session prefix and it is a directory, no link.
+// A session directory whose owner file is missing is never a candidate;
+// one whose owner is a run directory the same sweep found dead is.
+// An owner file, or a temporary one a crash left, whose session directory is gone is a candidate too.
+// Two owners whose paths hash to one name are refused, so no directory is shared.
+// An owner that does not exist is refused at SessionDir, since the sweep would take the directory at once.
+// A run directory within the creation grace of its modification time is skipped.
 // The grace covers the window between a run directory's creation and its owner's lock.
 // The OS releases a dead owner's lock, so the next start's sweep removes a killed process's run directory.
 // With apply false the sweep removes nothing and lists the same candidates.
-// The sweep never reads inside a live run directory and never touches an unprefixed entry, a file or a link.
+// The sweep never reads inside a live run directory.
+// It never touches an unprefixed entry or a link, nor any file but a session directory's owner file.
 //
 // The sweep gives every directory in its tree owner read, write and search permission.
 // It does so before removing a dead run directory, because a killed test binary can leave one read-only.

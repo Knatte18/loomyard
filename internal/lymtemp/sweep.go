@@ -1,4 +1,5 @@
 // sweep.go — the lock-guarded removal of dead owners' run directories.
+// It also removes session directories whose owner is gone and owner files left without their directory.
 
 package lymtemp
 
@@ -27,7 +28,9 @@ const removeRetryDelay = 5 * time.Millisecond
 
 // SweepReport is the outcome of one sweep.
 type SweepReport struct {
-	// Candidates are the dead owners' run directories: removed when the sweep applied, otherwise the ones it would remove.
+	// Candidates are the dead owners' run directories, the session directories whose owner is gone,
+	// and the owner files left without their directory:
+	// removed when the sweep applied, otherwise the ones it would remove.
 	Candidates []string
 	// Failures are the entries the sweep could not lock or remove; each is left in place.
 	Failures []SweepFailure
@@ -40,7 +43,10 @@ type SweepFailure struct {
 }
 
 // Sweep finds the run directories under the root whose owner is dead and past the creation grace.
-// It removes them when apply is true; a dry run computes the same candidates and removes nothing.
+// It also finds the session directories whose owner file names a path that is gone, or a run directory it found dead.
+// It finds the owner files whose session directory is gone too.
+// It removes them when apply is true, a session directory with its owner file;
+// a dry run computes the same candidates and removes nothing.
 // An entry that vanishes under a concurrent sweeper is no failure.
 func (r *Root) Sweep(apply bool) SweepReport {
 	var report SweepReport
@@ -53,12 +59,26 @@ func (r *Root) Sweep(apply bool) SweepReport {
 	}
 	now := r.now()
 	var deadline time.Time
+	// Entries come in name order, so every run directory is judged before the session directories it may own.
+	deadRuns := map[string]bool{}
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), runPrefix) {
+		path := filepath.Join(r.path, entry.Name())
+		var dead bool
+		isRun := false
+		remove := removeRunDirectory
+		switch {
+		case strings.HasPrefix(entry.Name(), runPrefix):
+			dead, err = ownerDead(path, now)
+			isRun = true
+		case strings.HasPrefix(entry.Name(), sessionPrefix) && entry.Type().IsRegular():
+			dead, err = orphanOwnerFile(path)
+			remove = removeOrphanOwnerFile
+		case strings.HasPrefix(entry.Name(), sessionPrefix):
+			dead, err = sessionOwnerGone(path, deadRuns)
+			remove = removeSessionDirectory
+		default:
 			continue
 		}
-		path := filepath.Join(r.path, entry.Name())
-		dead, err := ownerDead(path, now)
 		if err != nil {
 			report.Failures = append(report.Failures, SweepFailure{Path: path, Err: err})
 			continue
@@ -67,12 +87,15 @@ func (r *Root) Sweep(apply bool) SweepReport {
 			continue
 		}
 		if apply {
-			if err := removeRunDirectory(r, path, &deadline); err != nil {
+			if err := remove(r, path, &deadline); err != nil {
 				report.Failures = append(report.Failures, SweepFailure{Path: path, Err: err})
 				continue
 			}
 		}
 		report.Candidates = append(report.Candidates, path)
+		if isRun {
+			deadRuns[path] = true
+		}
 	}
 	return report
 }

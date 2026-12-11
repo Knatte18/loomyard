@@ -384,8 +384,9 @@ func PolicyFingerprint(configDir string) (string, error) {
 // The values are the worktree, the records worktree and the Bolt checkout, and the git directory of each.
 // They also hold the git common directories of the worktree and of Bolt, and the directory of the binary at tenterPath.
 // The rest are lym's per-user temp root, creel's socket root under it, and the agent's session directory there.
-// The session directory is one per worktree root, shared by every start from that worktree,
-// and the program inside the confinement takes it as TMPDIR.
+// The session directory is one per sessionOwner, an absolute path whose life bounds the directory's:
+// the temp root's sweep removes it once that path is gone.
+// The program inside the confinement takes it as TMPDIR.
 // Each directory under the temp root is created when absent, so no grant names a missing path.
 // The account placeholder takes the config directory accountDir answers, called only when the policy declares it;
 // a nil accountDir names no account.
@@ -395,8 +396,10 @@ func PolicyFingerprint(configDir string) (string, error) {
 // It fails when the account placeholder is declared and the start names no account, or names one that does not resolve.
 // tenter refuses a declared placeholder with no value.
 // It also fails when a declared directory under the temp root cannot be created or is not the user's private one.
-func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, accountDir func() (string, error)) (Confinement, error) {
-	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, accountDir, processTempRoot)
+// It fails when the session directory is declared and sessionOwner does not exist,
+// or the directory is already taken by another owner whose path hashes to the same name.
+func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir func() (string, error)) (Confinement, error) {
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, accountDir, processTempRoot)
 }
 
 // processTempRoot answers the path of lym's per-user temp root, creating it when absent.
@@ -409,7 +412,7 @@ func processTempRoot() (string, error) {
 }
 
 // forAgent answers ForAgent's Confinement, reading lym's per-user temp root through tempRoot.
-func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, accountDir, tempRoot func() (string, error)) (Confinement, error) {
+func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir, tempRoot func() (string, error)) (Confinement, error) {
 	confinement := Confinement{Tenter: tenterPath}
 	if boltDir == "" {
 		return confinement, nil
@@ -483,7 +486,7 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot string, accountDir,
 			values[PlaceholderCreelDir] = creelRoot
 		}
 		if declared[PlaceholderTmpdir] {
-			sessionDir, err := lymtemp.SessionDir(root, worktreeRoot)
+			sessionDir, err := lymtemp.SessionDir(root, sessionOwner)
 			if err != nil {
 				return Confinement{}, fmt.Errorf("tenting: create the session directory for the placeholder %s: %w", PlaceholderTmpdir, err)
 			}
