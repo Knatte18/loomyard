@@ -7,6 +7,7 @@ package fabricengine_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -268,6 +269,60 @@ func TestReconcile_RepairsALocalHubAndSettlesItAgainstOrigin(t *testing.T) {
 			if refAt(t, kept.repo, kept.ref) == "" {
 				t.Errorf("%s in %s was deleted; want the reconcile to leave a branch origin dropped", kept.ref, kept.repo)
 			}
+		}
+	})
+
+	t.Run("RealignsTheBoardOntoASquashedOriginAndReplaysItsOwnCommit", func(t *testing.T) {
+		t.Parallel()
+		h := newBroadHub(t)
+		board := h.BoardDir()
+		branch := headBranch(t, board)
+		originRepo := syncGit(t, board, "remote", "get-url", "origin")
+
+		// The board pushes its tip, so its tracking reflog holds that tip as an `update by push` entry.
+		tip := commitFile(t, board, "held.txt", "held\n")
+		syncGit(t, board, "push", "--quiet", "origin", "HEAD")
+		if reflog := syncGit(t, board, "reflog", "show", "--format=%gs", "refs/remotes/origin/"+branch); !strings.Contains(reflog, "update by push") {
+			t.Fatalf("reflog of the board's tracking ref = %q; want an `update by push` entry", reflog)
+		}
+		localOnly := commitFile(t, board, "local.txt", "local\n")
+
+		// Origin's board history is squashed: a baseline root, then the twin of the board's pushed tip.
+		var originRef string
+		for _, line := range strings.Split(syncGit(t, board, "ls-remote", "origin", branch), "\n") {
+			if sha, ref, found := strings.Cut(line, "\t"); found && sha == tip && !strings.HasPrefix(ref, "refs/tags/") {
+				originRef = ref
+			}
+		}
+		if originRef == "" {
+			t.Fatalf("origin lists no ref of branch %s at the pushed tip %s", branch, tip)
+		}
+		baseline := syncGit(t, originRepo, "-c", "user.name=Squasher", "-c", "user.email=squasher@example.com",
+			"commit-tree", "-m", "Fold the board history\n\nLym-Bolt-Squash: baseline", tip+"^{tree}")
+		twin := commitTwin(t, originRepo, tip, baseline)
+		syncGit(t, originRepo, "update-ref", originRef, twin)
+
+		report, err := traced(t, "ReconcileOrigin", func() (fabriclayout.OriginReport, error) {
+			return fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
+		})
+		if err != nil {
+			t.Fatalf("ReconcileOrigin() error = %v", err)
+		}
+		if report.Unreachable {
+			t.Fatalf("ReconcileOrigin() reported origin unreachable")
+		}
+
+		requireSyncTip(t, board, "HEAD~1", twin)
+		if got := refAt(t, board, "HEAD"); got == localOnly {
+			t.Errorf("board HEAD = %s; want the local commit replayed onto origin's tip, not left in place", got)
+		}
+		if changed := strings.Fields(syncGit(t, board, "show", "--name-only", "--format=", "HEAD")); !slices.Equal(changed, []string{"local.txt"}) {
+			t.Errorf("replayed commit changed %v; want only local.txt", changed)
+		}
+		requireStands(t, filepath.Join(board, "held.txt"), true)
+		requireStands(t, filepath.Join(board, "local.txt"), true)
+		if tags := syncGit(t, board, "tag", "--list", "set-aside/*"); tags != "" {
+			t.Errorf("set-aside tags = %q; want none, since the realign counts only the commit past the last-held tip", tags)
 		}
 	})
 }

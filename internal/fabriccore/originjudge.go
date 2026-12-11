@@ -64,6 +64,8 @@ type BranchFacts struct {
 	Behind bool
 	// Ahead reports that origin's head is an ancestor of the local tip.
 	Ahead bool
+	// Realign is what the realign verdict reads of a Bolt branch neither behind nor ahead of origin's head.
+	Realign RealignFacts
 }
 
 // moved reports whether origin holds a head the tracking ref did not.
@@ -114,6 +116,7 @@ func OriginJudge(snapshot Snapshot) Answer {
 
 // JudgeBranch returns the verdict on one branch, with no way forward.
 // A code branch origin reset past commits this machine holds reads rewound, which takes precedence over ahead.
+// A Bolt branch the realign verdict moves or replays onto origin's head reads needs_replay, which its move realigns.
 // A records branch neither side contains reads needs_replay.
 func JudgeBranch(facts BranchFacts) fabriclayout.BranchOutcome {
 	outcome := fabriclayout.BranchOutcome{
@@ -130,6 +133,8 @@ func JudgeBranch(facts BranchFacts) fabriclayout.BranchOutcome {
 		outcome.State = fabriclayout.BranchGone
 	case facts.LocalTip == facts.OriginHead:
 		outcome.State = fabriclayout.BranchLevel
+	case facts.Repo == fabriclayout.RepoBolt && RealignBase(facts.Realign) != "":
+		outcome.State = fabriclayout.BranchNeedsReplay
 	case facts.Rewound:
 		outcome.State = fabriclayout.BranchRewound
 		outcome.Commits = facts.Dropped

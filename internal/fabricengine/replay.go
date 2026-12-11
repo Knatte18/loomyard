@@ -338,7 +338,7 @@ func replayRequest(repo *gitrepo.Repo, target string, ownership pathOwnership, t
 // It refuses with ErrReplayDirty when a tracked change sits on a path the local commits touch.
 // A conflict returns ErrReplayConflict with the starting tip restored.
 func replayWeft(rec *Mutations, l *lymcwd.Location, worktree, upstream string, ended EndedSet) (ReplayOutcome, error) {
-	_, outcome, err := runReplay(rec, l, worktree, upstream, ended, fabriccore.StoreRecords)
+	_, outcome, err := runReplay(rec, l, worktree, upstream, "", ended, fabriccore.StoreRecords)
 	return outcome, err
 }
 
@@ -484,13 +484,14 @@ func hubLocationOfBolt(boltDir string) (*lymcwd.Location, error) {
 // With a by-entry commit and no run ledger registered, it returns ErrReplayerMissing before the branch moves.
 // A restore git refuses is joined into the returned error.
 func replayBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream string, ended EndedSet) (ReplayOutcome, error) {
-	_, outcome, err := runReplay(rec, l, boltDir, upstream, ended, fabriccore.StoreBolt)
+	_, outcome, err := runReplay(rec, l, boltDir, upstream, "", ended, fabriccore.StoreBolt)
 	return outcome, err
 }
 
 // runReplay runs the replay flow over the checkout at dir, which store names as a records worktree or the board.
+// A non-empty base is the commit the local commits are counted from, in place of the merge base with upstream.
 // Its caller holds the locks of the checkout.
-func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended EndedSet, store fabriccore.Store) (fabriccore.Snapshot, ReplayOutcome, error) {
+func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream, base string, ended EndedSet, store fabriccore.Store) (fabriccore.Snapshot, ReplayOutcome, error) {
 	// The ledger's name is empty with none registered; a commit that needs the ledger then refuses at its read.
 	_, ledgerName, _ := runLedger()
 	read := &replayRead{
@@ -498,7 +499,7 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended E
 		l:   l,
 		dir: dir,
 		facts: fabriccore.ReplayFacts{
-			Store: store, Dir: dir, Upstream: upstream, Ended: map[string]string(ended), LedgerName: ledgerName,
+			Store: store, Dir: dir, Upstream: upstream, Base: base, Ended: map[string]string(ended), LedgerName: ledgerName,
 		},
 		narrowed: fabriccore.NarrowedSlugs(ended),
 	}
@@ -582,6 +583,20 @@ func (s *replayRead) readAhead(reader *snapshotReader) error {
 	upstreamSHA, err := repo.ResolveSHA(s.facts.Upstream)
 	if err != nil {
 		return err
+	}
+	// A handed base counts the commits past it, and stands in for the merge base.
+	if s.facts.Base != "" {
+		start, err := reader.headCommit(s.dir)
+		if err != nil {
+			return err
+		}
+		ahead, err := repo.CommitsNotIn(start, s.facts.Base)
+		if err != nil {
+			return err
+		}
+		slices.Reverse(ahead)
+		s.facts.AheadRead, s.facts.UpstreamSHA, s.facts.Start, s.facts.Ahead, s.facts.MergeBase = true, upstreamSHA, start, ahead, s.facts.Base
+		return nil
 	}
 	start, ahead, err := replayAhead(reader, s.dir, upstreamSHA)
 	if err != nil {

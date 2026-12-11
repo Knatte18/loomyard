@@ -20,7 +20,7 @@
 //   - never invokes a git credential helper and ships no rebase;
 //   - reads no `core.excludesFile` in its status, so HasUncommittedChanges, a read, asks the CLI.
 //
-// The walks of a first-parent history by path or message run git too:
+// The walks of a first-parent history by path or message, and the read of a whole first-parent chain, run git too:
 // go-git decodes every commit and diffs whole trees, which grows to tens of seconds on a long history.
 // So do the reads whose answer is git's own judgment or listing.
 // These are the porcelain status and the ref, reflog, config and remote listings.

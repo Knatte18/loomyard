@@ -1,4 +1,5 @@
 // firstparentreads_integration_test.go covers the first-parent history walks by SHA, path and message.
+// It also covers the read of a whole first-parent chain.
 // The walks run over a real repository whose main line merges a side branch.
 // A second repository holds a signed commit, and its config shows signatures.
 
@@ -9,7 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -80,6 +84,42 @@ func TestFirstParentReads(t *testing.T) {
 		}
 	})
 
+	t.Run("ChainRunsRootFirstWithEachCommitsTreeAuthorDatesAndMessage", func(t *testing.T) {
+		t.Parallel()
+		chain, err := repo.FirstParentChain(m3)
+		if err != nil {
+			t.Fatalf("FirstParentChain(m3) error = %v; want nil", err)
+		}
+		var shas []string
+		for _, commit := range chain {
+			shas = append(shas, commit.SHA)
+		}
+		if want := []string{root, m1, merge, m2, m3}; !slices.Equal(shas, want) {
+			t.Fatalf("FirstParentChain(m3) SHAs = %v; want %v", shas, want)
+		}
+		identity := strings.Split(strings.TrimSpace(gitkit.Git(t, dir, "show", "-s", "--format=%an|%ae|%at|%ct", m1)), "|")
+		authored, err := strconv.ParseInt(identity[2], 10, 64)
+		if err != nil {
+			t.Fatalf("parse the author date %q: %v", identity[2], err)
+		}
+		committed, err := strconv.ParseInt(identity[3], 10, 64)
+		if err != nil {
+			t.Fatalf("parse the committer date %q: %v", identity[3], err)
+		}
+		want := gitrepo.ChainCommit{
+			SHA:         m1,
+			Tree:        resolveRevOrFatal(t, dir, m1+"^{tree}"),
+			AuthorName:  identity[0],
+			AuthorEmail: identity[1],
+			Authored:    time.Unix(authored, 0).UTC(),
+			Committed:   time.Unix(committed, 0).UTC(),
+			Message:     "m1\n\nKey: one\n",
+		}
+		if chain[1] != want {
+			t.Errorf("FirstParentChain(m3)[1] = %+v; want %+v", chain[1], want)
+		}
+	})
+
 	t.Run("MessagesContainingMatchCaseAndTheMainLineOnly", func(t *testing.T) {
 		t.Parallel()
 		got, err := repo.FirstParentMessagesContaining(m3, "Key:")
@@ -110,6 +150,10 @@ func TestFirstParentReads(t *testing.T) {
 		if want := []gitrepo.CommitMessage{{SHA: tip, Message: "signed\n\nKey: signed\n"}}; err != nil || !slices.Equal(commits, want) {
 			t.Errorf("FirstParentMessagesContaining(tip, Key:) = (%q, %v); want (%q, nil)", commits, err, want)
 		}
+		chain, err := signedRepo.FirstParentChain(tip)
+		if err != nil || len(chain) != 1 || chain[0].SHA != tip || chain[0].Message != "signed\n\nKey: signed\n" {
+			t.Errorf("FirstParentChain(tip) = (%+v, %v); want the one signed commit with its message", chain, err)
+		}
 	})
 
 	t.Run("AnInvalidTipIsRefused", func(t *testing.T) {
@@ -123,6 +167,9 @@ func TestFirstParentReads(t *testing.T) {
 		}
 		if _, err := repo.FirstParentMessagesContaining(tip, "Key:"); !errors.Is(err, gitrepo.ErrInvalidSHA) {
 			t.Errorf("FirstParentMessagesContaining(%q) error = %v; want ErrInvalidSHA", tip, err)
+		}
+		if _, err := repo.FirstParentChain(tip); !errors.Is(err, gitrepo.ErrInvalidSHA) {
+			t.Errorf("FirstParentChain(%q) error = %v; want ErrInvalidSHA", tip, err)
 		}
 	})
 }

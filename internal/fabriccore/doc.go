@@ -105,6 +105,7 @@
 //
 // So is the flow of the Bolt pull.
 // It fetches with no lock, reads under the push and board write locks, and fast-forwards or replays.
+// A board whose upstream does not descend from the upstream tip it last held is realigned from that tip.
 // It skips a failed fetch, a dirty board and a diverged one.
 //
 // So is the flow of the hub pull.
@@ -229,6 +230,11 @@
 // They name the tags only origin holds and order a slug's records tags.
 // They parse the uncommitted paths to set aside and name the set-aside tag.
 // They also give each commit of a first-parent list its position.
+//
+// So are the rules of the board branch's squashed history.
+// They date each commit of its first-parent chain by its effective day, and read the trailer of a folded commit.
+// The realign verdict judges a board branch whose origin tip does not descend from the tip it last held.
+// It moves the branch onto origin's tip, replays its own commits from that tip, or keeps the ordinary replay.
 //
 // So are the rules of a rewrite.
 // They read the values of a branch's remote-tracking reflog.

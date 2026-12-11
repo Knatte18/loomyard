@@ -427,6 +427,7 @@ func runRecordsReplay(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 }
 
 // replayBoardCheckout replays the local commits of the board checkout at the action's Path onto its Ref.
+// An action with a Base realigns the board from that base instead.
 // When the hub cannot be resolved it keeps no commit aside.
 func replayBoardCheckout(rec *Mutations, action fabriccore.Action) (fabriccore.Produced, error) {
 	var location *lymcwd.Location
@@ -438,7 +439,13 @@ func replayBoardCheckout(rec *Mutations, action fabriccore.Action) (fabriccore.P
 			ended = nil
 		}
 	}
-	outcome, err := replayBolt(rec, location, action.Path, action.Ref, ended)
+	var outcome ReplayOutcome
+	var err error
+	if action.Base != "" {
+		outcome, err = realignBolt(rec, location, action.Path, action.Ref, action.Base, ended)
+	} else {
+		outcome, err = replayBolt(rec, location, action.Path, action.Ref, ended)
+	}
 	if err == nil {
 		NewBolt(action.Path).reportReplay(rec, outcome)
 	}

@@ -1,5 +1,5 @@
 // ancestry.go implements the reachability queries that rebase detection and the nearest-older anchor walk need.
-// IsAncestor, AheadBehind and CommitsNotIn run git, because object existence does not show reachability.
+// IsAncestor, AncestorSHAs, AheadBehind and CommitsNotIn run git, because object existence does not show reachability.
 // A commit's object can stay in the store after a rebase walks it off history.
 // MergeBase reads the object store through go-git.
 
@@ -36,6 +36,21 @@ func (r *Repo) IsAncestor(sha, ref string) (bool, error) {
 	default:
 		return false, fmt.Errorf("gitrepo: merge-base --is-ancestor %s %s in %s: %w", sha, ref, r.path, err)
 	}
+}
+
+// AncestorSHAs returns the SHAs of every commit reachable from tip, tip included, with one `git rev-list`.
+// It answers which of many commits tip holds in one read instead of one IsAncestor run each.
+// tip is validated before reaching git, returning ErrInvalidSHA; an object git does not know is an error naming it.
+func (r *Repo) AncestorSHAs(tip string) ([]string, error) {
+	if !validSHA(tip) {
+		return nil, ErrInvalidSHA
+	}
+
+	stdout, err := r.runChecked("rev-list", tip)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: rev-list %s in %s: %w", tip, r.path, err)
+	}
+	return strings.Fields(stdout), nil
 }
 
 // MergeBase returns the SHA of the best common ancestor of the commits a and b.

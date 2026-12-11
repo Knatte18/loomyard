@@ -5,6 +5,7 @@
 package fabricengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -287,8 +288,12 @@ func reconcileRecordsBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Lo
 	}
 
 	var replay ReplayOutcome
+	// A stop names the commits past base: origin's head, or the last-held tip a realign replayed from.
+	base := originHead
 	if bolt {
-		replay, err = replayBolt(rec, l, worktree, originHead, ended)
+		var realignBase string
+		replay, realignBase, err = replayOrRealignBolt(rec, repo, l, worktree, head, originHead, ended)
+		base = cmp.Or(realignBase, originHead)
 	} else {
 		replay, err = replayWeft(rec, l, worktree, originHead, ended)
 	}
@@ -307,7 +312,7 @@ func reconcileRecordsBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Lo
 		}
 	case errors.Is(err, ErrReplayConflict), errors.As(err, &refusal):
 		facts.ReplayConflict, facts.Paths = true, replay.Conflicts
-		if facts.Commits, err = repo.CommitsNotIn(head, originHead); err != nil {
+		if facts.Commits, err = repo.CommitsNotIn(head, base); err != nil {
 			return outcome, err
 		}
 	default:
@@ -552,7 +557,9 @@ func recordedPairs(l *lymcwd.Location, pairs []string) ([]string, error) {
 // readOriginEnded reads which runs origin has ended, from origin's Bolt tip and its history, before any replay.
 // A run this machine's own landing has reached is dropped from the set, so no replay sets aside what it is landing.
 // A hub with no Bolt branch to read, or one origin no longer has, has an empty set.
-func readOriginEnded(reader *snapshotReader, l *lymcwd.Location, targets []fabriccore.OriginTarget, outcomes []fabriclayout.BranchOutcome, runs []string) (EndedSet, error) {
+// judged holds what was read of each target.
+// A Bolt the realign verdict places counts only its commits past its last-held tip.
+func readOriginEnded(reader *snapshotReader, l *lymcwd.Location, targets []fabriccore.OriginTarget, judged []fabriccore.BranchFacts, outcomes []fabriclayout.BranchOutcome, runs []string) (EndedSet, error) {
 	boltIndex := slices.IndexFunc(targets, func(target fabriccore.OriginTarget) bool { return target.Repo == fabriclayout.RepoBolt })
 	if boltIndex < 0 || outcomes[boltIndex].OriginHead == "" {
 		return nil, nil
@@ -573,7 +580,8 @@ func readOriginEnded(reader *snapshotReader, l *lymcwd.Location, targets []fabri
 		if err != nil {
 			return nil, err
 		}
-		ahead, err := repo.CommitsNotIn(head, outcomes[i].OriginHead)
+		base := cmp.Or(fabriccore.RealignBase(judged[i].Realign), outcomes[i].OriginHead)
+		ahead, err := repo.CommitsNotIn(head, base)
 		if err != nil {
 			return nil, err
 		}

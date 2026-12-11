@@ -211,6 +211,7 @@ func fetchMovedHeads(repo *gitrepo.Repo, dir string, heads map[string]string, ju
 
 // judgeBranch reads into facts what the verdict on a branch of repoDir against origin's head needs.
 // It stops at the first read that settles the verdict, and a branch that is absent locally is an error.
+// A Bolt branch neither behind nor ahead of origin's head also has what the realign verdict needs read.
 func judgeBranch(reader *snapshotReader, repoDir string, facts *fabriccore.BranchFacts) error {
 	if facts.OriginHead == "" {
 		return nil
@@ -256,6 +257,12 @@ func judgeBranch(reader *snapshotReader, repoDir string, facts *fabriccore.Branc
 		return nil
 	}
 	facts.Ahead = counts.Behind == 0
+	if facts.Ahead || facts.Repo != fabriclayout.RepoBolt {
+		return nil
+	}
+	if facts.Realign, err = readBoltRealign(repo, repoDir, originRefPrefix+facts.Branch, localTip, facts.OriginHead); err != nil {
+		return fail(err)
+	}
 	return nil
 }
 
@@ -374,7 +381,7 @@ func ReconcileOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seam
 	if err != nil {
 		return res, err
 	}
-	ended, err := readOriginEnded(reader.reads, l, targets, res.Branches, runs)
+	ended, err := readOriginEnded(reader.reads, l, targets, snapshot.Reconcile.Targets, res.Branches, runs)
 	if err != nil {
 		return res, err
 	}

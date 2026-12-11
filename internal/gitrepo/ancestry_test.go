@@ -44,6 +44,29 @@ func TestIsAncestor_RejectsInvalidArgs(t *testing.T) {
 	}
 }
 
+// TestAncestorSHAs_RejectsInvalidTip asserts that AncestorSHAs rejects a tip failing validSHA;
+// it returns ErrInvalidSHA and no commits, without spawning git.
+func TestAncestorSHAs_RejectsInvalidTip(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	repo := New(t.TempDir())
+
+	for _, tip := range []string{"abc", "--help"} {
+		t.Run(tip, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := repo.AncestorSHAs(tip)
+			if !errors.Is(err, ErrInvalidSHA) {
+				t.Errorf("AncestorSHAs(%q) error = %v; want errors.Is(err, ErrInvalidSHA)", tip, err)
+			}
+			if got != nil {
+				t.Errorf("AncestorSHAs(%q) = %v; want nil alongside the error", tip, got)
+			}
+		})
+	}
+}
+
 // TestMergeBase_RejectsInvalidArgs asserts that MergeBase rejects a or b failing validSHA;
 // it returns ErrInvalidSHA and no SHA, without opening the repository.
 func TestMergeBase_RejectsInvalidArgs(t *testing.T) {

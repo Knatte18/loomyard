@@ -66,6 +66,8 @@
 //   - Records writes take the weft write lock, and pushes take `fabric.push.lock`.
 //     A verb never waits on one of the two while it holds the other.
 //   - A fetch, pull or push that writes remote-tracking refs holds the store's remote-refs lock through `gitrepo`.
+//   - A realign of the board onto an origin tip that does not descend from the tip it last held, as after a squash,
+//     holds the board write lock and the push lock, and judges the realign verdict again under them.
 //   - A pair's teardown lock, `fabriclayout.TeardownLockPath`, is shared by the pair's push.
 //     Work that makes, tears down, rebuilds, archives, hands over or takes over the pair takes it exclusive.
 //   - A hub workspace regeneration holds `HubWorkspaceLockPath`.

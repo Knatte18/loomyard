@@ -22,7 +22,7 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 			Path: "/bolt", NamespaceRead: true, FetchRead: true,
 			UpstreamRead: true, HasUpstream: true, Upstream: "up",
 			SidesRead: true, Head: "head", Behind: []string{"up"}, Ahead: []string{"head"},
-			EndedRead: true,
+			RealignRead: true, EndedRead: true,
 		}
 		if change != nil {
 			change(&facts)
@@ -47,6 +47,12 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 	replay := fabriccore.Action{Kind: fabriccore.ActionRecordsReplay, Store: fabriccore.StoreBolt, Path: "/bolt", Ref: "up"}
 	keptAside := replay
 	keptAside.Ended = map[string]string{"run": fabriccore.EndedDone}
+	// realigned is a board past its last-held tip held, whose twin origin's squashed chain holds.
+	realigned := func(f *fabriccore.BoltPullFacts) {
+		f.Realign = fabriccore.RealignFacts{Head: "head", OriginTip: "up", LastHeld: "held", Twin: true, Local: []string{"head"}}
+	}
+	realignReplay := replay
+	realignReplay.Base = "held"
 	// replayed returns the outcome of a replay that ended as class, failed unless it is done.
 	replayed := func(class fabriccore.OutcomeClass) []fabriccore.Outcome {
 		outcome := fabriccore.Outcome{Action: replay, Class: class}
@@ -75,6 +81,9 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"NothingBehindEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.Behind = nil }, nil), fabriccore.Answer{}},
 		{"NothingAheadFastForwards", bolt(onlyBehind, nil), list(fastForward)},
 		{"ADoneFastForwardEnds", bolt(onlyBehind, ranActions(false, fastForward)), fabriccore.Answer{}},
+		{"TheRealignIsAskedBeforeTheEndedCandidates", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignRead, f.EndedRead = false, false }, nil), under(fabriccore.FieldBoltRealign)},
+		{"AnUnreadableRealignEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignErr = failure }, nil), fabriccore.Answer{}},
+		{"ARealignedBoardReplaysFromItsLastHeldTip", bolt(realigned, nil), list(realignReplay)},
 		{"TheEndedCandidatesAreAsked", bolt(func(f *fabriccore.BoltPullFacts) { f.EndedRead = false }, nil), under(fabriccore.FieldBoltEnded)},
 		{"AnUnreadableEndedSetEnds", withRuns(func(f *fabriccore.BoltPullFacts) { f.EndedErr = failure }, run), fabriccore.Answer{}},
 		{"NoRunReadsNoLedger", bolt(nil, nil), list(replay)},
@@ -102,6 +111,7 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 			fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: failure}},
 		{"UpstreamReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.UpstreamErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"SidesReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.SidesErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
+		{"RealignReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"EndedReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.EndedErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"FailedFastForward", bolt(onlyBehind, fastForwardFailed), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
 		{"DirtyReplay", bolt(nil, replayed(fabriccore.OutcomeReplayDirty)), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
@@ -117,6 +127,18 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("LocalCommits_ARealignCarriesThoseItsLastHeldTipLacks", func(t *testing.T) {
+		t.Parallel()
+		facts := bolt(func(f *fabriccore.BoltPullFacts) { realigned(f); f.Ahead = []string{"head", "history"} }, nil).BoltPull
+		if got := fabriccore.BoltLocalCommits(facts); !reflect.DeepEqual(got, []string{"head"}) {
+			t.Errorf("BoltLocalCommits(realigned) = %v; want [head]", got)
+		}
+		facts.Realign = fabriccore.RealignFacts{}
+		if got := fabriccore.BoltLocalCommits(facts); !reflect.DeepEqual(got, []string{"head", "history"}) {
+			t.Errorf("BoltLocalCommits(ordinary) = %v; want [head history]", got)
+		}
+	})
 
 	details := []struct{ name, got, want string }{
 		{"FetchFailed", fabriccore.BoltFetchFailedDetail("origin", "/bolt", "boom"),

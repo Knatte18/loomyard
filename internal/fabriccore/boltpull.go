@@ -18,6 +18,8 @@ const (
 	FieldBoltUpstream Field = "bolt_upstream"
 	// FieldBoltSides is the board's head and the commits each side lacks.
 	FieldBoltSides Field = "bolt_sides"
+	// FieldBoltRealign is what the realign verdict reads of the board branch against its upstream.
+	FieldBoltRealign Field = "bolt_realign"
 	// FieldBoltEnded is what deciding the ended set of the local commits needs before its first ledger read.
 	FieldBoltEnded Field = "bolt_ended"
 	// FieldBoltBranch is the board branch's name.
@@ -48,6 +50,11 @@ type BoltPullFacts struct {
 	Behind   []string
 	SidesErr error
 
+	RealignRead bool
+	// Realign is what the realign verdict reads, once the head holds commits the upstream lacks and lacks some of its.
+	Realign    RealignFacts
+	RealignErr error
+
 	EndedRead bool
 	EndedErr  error
 
@@ -71,6 +78,8 @@ type BoltPullOutcome struct {
 // BoltPullRule answers the next step of a Bolt pull.
 // The fetch is judged once the upstream is read under the locks.
 // A board only behind is fast-forwarded, and one with local commits has them replayed onto its upstream.
+// A board whose upstream does not descend from the upstream tip it last held is realigned.
+// The realign verdict says whether it moves or replays from that tip.
 // The runs origin ended keep their commits under a local tag.
 func BoltPullRule(snapshot Snapshot) Answer {
 	facts := snapshot.BoltPull
@@ -99,6 +108,10 @@ func BoltPullRule(snapshot Snapshot) Answer {
 	}
 
 	switch {
+	case !facts.RealignRead:
+		return askPull(PhaseUnderLock, FieldBoltRealign)
+	case facts.RealignErr != nil:
+		return Answer{}
 	case !facts.EndedRead:
 		return askPull(PhaseUnderLock, FieldBoltEnded)
 	case facts.EndedErr != nil:
@@ -111,7 +124,9 @@ func BoltPullRule(snapshot Snapshot) Answer {
 
 	replayed, ran := ranKind(snapshot, ActionRecordsReplay)
 	if !ran {
-		return Answer{Actions: []Action{{Kind: ActionRecordsReplay, Store: StoreBolt, Path: facts.Path, Ref: facts.Upstream, Ended: ended}}}
+		return Answer{Actions: []Action{{
+			Kind: ActionRecordsReplay, Store: StoreBolt, Path: facts.Path, Ref: facts.Upstream, Ended: ended, Base: RealignBase(facts.Realign),
+		}}}
 	}
 	stopped := replayed.Class == OutcomeReplayConflict || replayed.Class == OutcomeDestructiveRefusal
 	if stopped && !facts.BranchRead {
@@ -133,7 +148,7 @@ func BoltPullVerdict(snapshot Snapshot) BoltPullOutcome {
 		}
 		return BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: facts.FetchErr}
 	}
-	for _, err := range []error{facts.UpstreamErr, facts.SidesErr, facts.EndedErr} {
+	for _, err := range []error{facts.UpstreamErr, facts.SidesErr, facts.RealignErr, facts.EndedErr} {
 		if err != nil {
 			return BoltPullOutcome{Err: err}
 		}
@@ -153,6 +168,16 @@ func BoltPullVerdict(snapshot Snapshot) BoltPullOutcome {
 	default:
 		return BoltPullOutcome{Err: replayed.Err}
 	}
+}
+
+// BoltLocalCommits returns the board's own commits a Bolt pull's replay carries.
+// They are those past the last-held tip when the realign verdict moves or replays the board.
+// Otherwise they are those the upstream lacks.
+func BoltLocalCommits(facts BoltPullFacts) []string {
+	if RealignBase(facts.Realign) != "" {
+		return facts.Realign.Local
+	}
+	return facts.Ahead
 }
 
 // endedRuns returns the runs origin ended among those the local commits change, nil for none.

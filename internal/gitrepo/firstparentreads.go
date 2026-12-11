@@ -6,13 +6,75 @@ package gitrepo
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // CommitMessage is one commit's SHA and its full message.
 type CommitMessage struct {
 	SHA     string
 	Message string
+}
+
+// ChainCommit is one commit of a first-parent chain: its tree, its author, its dates in UTC and its full message.
+// The dates hold whole seconds, as git stores them.
+type ChainCommit struct {
+	SHA         string
+	Tree        string
+	AuthorName  string
+	AuthorEmail string
+	Authored    time.Time
+	Committed   time.Time
+	Message     string
+}
+
+// chainFieldCount is the number of fields of one commit record that FirstParentChain asks git for.
+const chainFieldCount = 7
+
+// FirstParentChain returns tip's first-parent chain, the root first and tip last.
+// tip must be a valid hex object name, else ErrInvalidSHA.
+func (r *Repo) FirstParentChain(tip string) ([]ChainCommit, error) {
+	if !validSHA(tip) {
+		return nil, ErrInvalidSHA
+	}
+
+	// -z ends each commit's record with a NUL, which no commit message holds,
+	// and the unit separator splits the fields, of which only the last, the message, may hold one.
+	// A user's log.showSignature would print signature lines ahead of each record.
+	stdout, err := r.runChecked("log", "--first-parent", "--reverse", "--no-show-signature", "-z",
+		"--format=%H%x1f%T%x1f%an%x1f%ae%x1f%at%x1f%ct%x1f%B", tip)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: log --first-parent %s in %s: %w", tip, r.path, err)
+	}
+	var chain []ChainCommit
+	for _, record := range strings.Split(stdout, "\x00") {
+		if record == "" {
+			continue
+		}
+		fields := strings.SplitN(record, "\x1f", chainFieldCount)
+		if len(fields) != chainFieldCount {
+			return nil, fmt.Errorf("gitrepo: read the first-parent chain of %s in %s: unreadable commit record %q", tip, r.path, record)
+		}
+		authored, err := strconv.ParseInt(fields[4], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("gitrepo: read the author date of %s in %s: %w", fields[0], r.path, err)
+		}
+		committed, err := strconv.ParseInt(fields[5], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("gitrepo: read the committer date of %s in %s: %w", fields[0], r.path, err)
+		}
+		chain = append(chain, ChainCommit{
+			SHA:         fields[0],
+			Tree:        fields[1],
+			AuthorName:  fields[2],
+			AuthorEmail: fields[3],
+			Authored:    time.Unix(authored, 0).UTC(),
+			Committed:   time.Unix(committed, 0).UTC(),
+			Message:     fields[6],
+		})
+	}
+	return chain, nil
 }
 
 // FirstParentSHAs returns the SHAs of tip's first-parent chain, tip first and the root last.

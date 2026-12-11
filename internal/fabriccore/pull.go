@@ -52,7 +52,7 @@ const (
 	// ActionWeftPull fast-forwards the records worktree of the verb's pair at Path from its upstream: Path and Guarded.
 	ActionWeftPull ActionKind = "weft_pull"
 	// ActionRecordsReplay replays the local commits of the records worktree or the board checkout at Path onto Ref:
-	// Store, Path, Ref and Ended.
+	// Store, Path, Ref, Ended and, for a realign of the board, Base, the commit its local commits are counted from.
 	// It produces the paths it stopped on, and PathsErr after a refusal over uncommitted paths it could not read.
 	ActionRecordsReplay ActionKind = "records_replay"
 	// ActionResetHard resets the code checkout of the verb's pair from the head Expect to SHA, through the engine's gate:

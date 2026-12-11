@@ -229,7 +229,9 @@ type Action struct {
 	Content []byte
 	// Guarded asks a records pull to check the stops a pull checks before it moves, and to log a failure instead of failing.
 	Guarded bool
-	// Before is the commit a by-entry apply reads each file's earlier side at, and Base the merge base it reads its base at.
+	// Before is the commit a by-entry apply reads each file's earlier side at.
+	// Base is the merge base such an apply reads its base at.
+	// On a board records replay it is the commit a realign counts and applies the local commits from.
 	Before string
 	Base   string
 }

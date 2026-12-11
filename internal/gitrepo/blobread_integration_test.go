@@ -118,6 +118,16 @@ func TestHistoryReads(t *testing.T) {
 				t.Errorf("CommitsNotIn(absent SHA, A) error = %v; want it to name %s", err, absentSHA)
 			}
 		}},
+		// AncestorSHAs lists every commit the tip holds, the tip included, and none past it.
+		{"AncestorSHAs lists every commit the tip holds", func(t *testing.T) {
+			got, err := repo.AncestorSHAs(shaB)
+			if err != nil {
+				t.Fatalf("AncestorSHAs(B) error = %v; want nil", err)
+			}
+			if want := []string{shaB, shaA}; !reflect.DeepEqual(got, want) {
+				t.Errorf("AncestorSHAs(B) = %v; want %v (B and its ancestor A, not the later C)", got, want)
+			}
+		}},
 		// FileAtRevision returns a file's exact stored bytes at an older commit;
 		// a later change to the working-tree copy does not affect the result.
 		{"FileAtRevision returns the exact bytes at an older commit", func(t *testing.T) {

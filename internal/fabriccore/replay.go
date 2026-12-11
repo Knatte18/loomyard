@@ -16,6 +16,7 @@ const EndedHandedOver = "handed-over"
 const (
 	// FieldReplayAhead is the upstream's commit, the branch's tip and the commits the upstream lacks.
 	// For the board it includes their merge base.
+	// A replay handed a base reads the commits past that base instead, and the base stands in for the merge base.
 	FieldReplayAhead Field = "replay_ahead"
 	// FieldFinalizePair is the status of the next ended run's own pair.
 	FieldFinalizePair Field = "finalize_pair"
@@ -91,6 +92,9 @@ type ReplayFacts struct {
 	Store    Store
 	Dir      string
 	Upstream string
+	// Base, when set, is the commit the local commits are counted from and applied against, in place of the merge base.
+	// A replay handed one moves the checkout onto the upstream even when no local commit lies past it.
+	Base string
 	// Ended maps each run origin has ended, or this machine handed over, to how.
 	Ended map[string]string
 	// LedgerName is the name of the replayer that implements the run ledger.
@@ -323,7 +327,7 @@ func ReplayRule(snapshot Snapshot) Answer {
 	if !facts.AheadRead {
 		return ask(FieldReplayAhead)
 	}
-	if len(facts.Ahead) == 0 {
+	if len(facts.Ahead) == 0 && facts.Base == "" {
 		return Answer{}
 	}
 	if len(NarrowedSlugs(facts.Ended)) > 0 {

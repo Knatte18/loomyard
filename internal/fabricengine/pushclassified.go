@@ -1019,7 +1019,7 @@ func fetchBoltBranch(reader *snapshotReader, hubPath string) error {
 	return nil
 }
 
-// retryBoltPush replays the board's local commits onto origin's and pushes again, after a rejected push.
+// retryBoltPush replays or realigns the board's local commits onto origin's and pushes again, after a rejected push.
 // It holds the push lock across the replay and the push, and the board write lock across the replay alone,
 // so no board write waits on the fetch or the push.
 // It stays admitted by the process's pause gate until both locks are released.
@@ -1052,7 +1052,7 @@ func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string) (def
 	if !held {
 		return true, nil
 	}
-	deferred, err = replayBoltOntoUpstream(rec, repo, boardDir)
+	deferred, err = realignOrReplayBoltOntoUpstream(rec, repo, boardDir)
 	_ = writeLock.Release()
 	if deferred || err != nil {
 		return deferred, err

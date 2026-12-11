@@ -336,7 +336,7 @@ func (b *Bolt) runPull(rec *Mutations, reader *snapshotReader, fetchErr error) (
 	case fabriclayout.BoltSkipDirty:
 		detail = fabriccore.BoltDirtyDetail(b.path, outcome.Cause.Error())
 	case fabriclayout.BoltSkipDiverged:
-		detail = b.divergedDetail(snapshot.BoltPull.Branch, outcome.Conflicts, snapshot.BoltPull.Ahead)
+		detail = b.divergedDetail(snapshot.BoltPull.Branch, outcome.Conflicts, fabriccore.BoltLocalCommits(snapshot.BoltPull))
 	}
 	skip, detail := b.skip(skipKind, detail)
 	return snapshot, read.writeLock, skip, detail, nil
@@ -399,6 +399,11 @@ func (s *boltPullRead) register(reader *snapshotReader) {
 		s.facts.SidesErr = s.readSides(reader)
 		return nil
 	})
+	reader.field(fabriccore.FieldBoltRealign, func(*fabriccore.Snapshot) error {
+		s.facts.RealignRead = true
+		s.facts.Realign, s.facts.RealignErr = judgeBoltRealign(reader.repo(s.b.path), s.b.path, s.facts.Head, s.facts.Upstream)
+		return nil
+	})
 	reader.field(fabriccore.FieldBoltEnded, func(*fabriccore.Snapshot) error {
 		s.facts.EndedRead = true
 		s.facts.EndedErr = s.readEndedCandidates(reader)
@@ -454,7 +459,7 @@ func (s *boltPullRead) readSides(reader *snapshotReader) (err error) {
 
 func (s *boltPullRead) readEndedCandidates(reader *snapshotReader) error {
 	repo := reader.repo(s.b.path)
-	slugs, created, err := localLedgerRuns(repo, s.facts.Head, s.facts.Ahead)
+	slugs, created, err := localLedgerRuns(repo, s.facts.Head, fabriccore.BoltLocalCommits(s.facts))
 	if err != nil || len(slugs) == 0 {
 		return err
 	}

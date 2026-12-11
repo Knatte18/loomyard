@@ -195,6 +195,27 @@ func tagDatedCommit(t *testing.T, dir, tag, date, treeish string) string {
 	return commit
 }
 
+// commitTwin commits, in the repository at dir, a commit holding the tree, message, author and dates of twinned.
+// It sits on parent, or is a root when parent is empty, and it moves no ref.
+func commitTwin(t *testing.T, dir, twinned, parent string) string {
+	t.Helper()
+	fields := strings.Split(syncGit(t, dir, "log", "-1", "--format=%T%n%an%n%ae%n%at%n%cn%n%ce%n%ct", twinned), "\n")
+	args := []string{"commit-tree", "-m", syncGit(t, dir, "log", "-1", "--format=%B", twinned), fields[0]}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), gitkit.FixtureGitEnv+"=1",
+		"GIT_AUTHOR_NAME="+fields[1], "GIT_AUTHOR_EMAIL="+fields[2], "GIT_AUTHOR_DATE="+fields[3]+" +0000",
+		"GIT_COMMITTER_NAME="+fields[4], "GIT_COMMITTER_EMAIL="+fields[5], "GIT_COMMITTER_DATE="+fields[6]+" +0000")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git commit-tree of the twin of %s in %s: %v", twinned, dir, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // requireReachableObjectsReadable fails t unless git finds every object a ref of the repository at dir reaches.
 func requireReachableObjectsReadable(t *testing.T, dir string) {
 	t.Helper()
