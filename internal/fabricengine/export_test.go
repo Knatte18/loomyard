@@ -39,8 +39,8 @@ func (s *SnapshotReaderForTest) HeadCommit(dir string) (string, error) {
 	return s.reader.headCommit(dir)
 }
 
-// HookSentinelForTest is the marker line of the post-checkout hook fabric installs.
-const HookSentinelForTest = hookSentinel
+// PostCheckoutScriptForTest is the post-checkout hook fabric installs.
+var PostCheckoutScriptForTest = postCheckoutScript
 
 // WeftPushLockFileForTest is the name of the push lock file in a records worktree's lock directory.
 const WeftPushLockFileForTest = weftPushLockFile

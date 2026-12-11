@@ -50,9 +50,10 @@ var uncontainedWriteBannedTokens = []string{
 // A write into it is race-only: a same-UID race after creation could redirect it, never a static pre-plant.
 // Writers that route through an os.Root carry no banned token and need no entry.
 var uncontainedWriteAllowlist = []scankit.Entry{
-	{Key: "internal/fabricengine/hook.go", Why: "InstallPostCheckoutHook/chainUserHook/writeHookFile write into the git-resolved hooks " +
-		"directory (git rev-parse --git-path hooks), a git-owned path never derived from an operator slug; redirecting it " +
-		"would require compromising the repo's own .git, outside the hub-symlink threat model"},
+	{Key: "internal/fabricengine/hook.go", Why: "InstallPostCheckoutHook creates lym's own git hooks directory under the per-user " +
+		"lym state directory, a path never derived from an operator slug or a hub, and replaces the hook there through a " +
+		"same-directory CreateTemp+Rename; redirecting it would require " +
+		"compromising the operator's own state directory, outside the hub-symlink threat model"},
 	{Key: "internal/fabricengine/gitexclude.go", Why: "mutateGitExclude's os.MkdirAll(excludeDir) creates the git-owned .git/info directory " +
 		"resolved by git rev-parse --git-path info/exclude; the file replacement itself is a same-directory CreateTemp+Rename under " +
 		"a repo-wide flock, never a caller-derived path"},

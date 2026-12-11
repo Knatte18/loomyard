@@ -9,9 +9,12 @@ outcome: >-
   open; proposed changes 2 and 8 are made:
   `GOTOOLCHAIN=local` and `-mod=readonly` on the gate's prebuild, source key and package expansion
   and on `impactset`'s `go list` calls, and `GOTOOLCHAIN=local` on the farm's hub-side Go calls;
+  path 9's change in gitexec is acted on: every git lym starts takes lym's own hooks directory,
+  runs no file system monitor, external diff or textconv,
+  and overrides the ssh command, signing programs, filters, merge drivers and credential helpers the repository's config sets;
   path 15 is closed as far as VS Code allows: lym launches task worktrees with no trust flag and records no trust,
   a test pins that, and the operator declines trust for them, since VS Code cannot force restricted mode;
-  the other proposed changes are not made.
+  path 9's read-only session policy for the repositories' config and hooks and the other proposed changes are not made.
 ```
 
 The operator's question: lym itself counts as safe, and a tented LLM is not enough

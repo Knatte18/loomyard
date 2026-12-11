@@ -7,7 +7,6 @@ package fabricengine_test
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,32 +23,20 @@ import (
 
 // TestAdd_WiresAPairAndRollsBackAFailedOne drives Add on a fresh hub and on a hub whose removed pair origin still holds.
 // The fresh add makes both worktrees and branches, wires the _lym junction and records each step.
-// It also installs the post-checkout hook where core.hooksPath in the global git config points.
+// It also installs the post-checkout hook in lym's own git hooks directory.
 // The second add adopts the pair's code branch from origin, whose tree holds a real _lym directory, so wiring fails.
 // The rollback removes both worktrees and the adopted local branch.
 // It leaves origin's branch and the archive tags as they were.
 // An add over a named origin branch tracks that branch at origin's tip and pushes nothing;
 // one over a branch origin lacks is refused with nothing made.
-// Not parallel: it points GIT_CONFIG_GLOBAL at a config of its own.
 func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Parallel()
 
-	t.Run("WiresThePairAndHooksWhereGlobalConfigPoints", func(t *testing.T) {
+	t.Run("WiresThePairAndInstallsLymsHook", func(t *testing.T) {
 		const slug = "add-wired"
 		h := newBroadHub(t)
 		l := h.Location
-		hooksDir := t.TempDir()
-		var global []byte
-		if path := os.Getenv("GIT_CONFIG_GLOBAL"); path != "" {
-			data, err := os.ReadFile(path)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				t.Fatalf("read the global git config %s: %v", path, err)
-			}
-			global = data
-		}
-		globalPath := filepath.Join(t.TempDir(), "gitconfig")
-		writeFile(t, globalPath, string(global)+"\n[core]\n\thooksPath = "+filepath.ToSlash(hooksDir)+"\n")
-		t.Setenv("GIT_CONFIG_GLOBAL", globalPath)
 
 		res, err := traced(t, "Add", func() (fabriclayout.AddResult, error) {
 			return h.Topology.Add(l, slug, fabricengine.AddOptions{})
@@ -74,16 +61,20 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 			fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug + "-weft"},
 		)
 
+		hooksDir, err := gitexec.HooksDir()
+		if err != nil {
+			t.Fatalf("HooksDir() = %v; want nil", err)
+		}
 		hook := filepath.Join(hooksDir, "post-checkout")
 		content, err := os.ReadFile(hook)
 		if err != nil {
-			t.Fatalf("read the post-checkout hook where core.hooksPath points: %v", err)
+			t.Fatalf("read the post-checkout hook in lym's hooks directory: %v", err)
 		}
 		info, err := os.Stat(hook)
 		if err != nil {
 			t.Fatalf("stat %s: %v", hook, err)
 		}
-		if !strings.Contains(string(content), fabricengine.HookSentinelForTest) || info.Mode().Perm()&0o111 == 0 {
+		if string(content) != fabricengine.PostCheckoutScriptForTest || info.Mode().Perm()&0o111 == 0 {
 			t.Errorf("%s holds %q with mode %04o; want fabric's executable hook", hook, content, info.Mode().Perm())
 		}
 	})

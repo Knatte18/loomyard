@@ -303,13 +303,9 @@ func addCodeWorktree(env *runEnv, action fabriccore.Action) error {
 	return nil
 }
 
-// runHookInstall installs the post-checkout hook in the code worktree at the action's Path; a failure is logged only.
+// runHookInstall installs the post-checkout hook in lym's own git hooks directory; a failure is logged only.
 func runHookInstall(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	location, err := lymcwd.NamedWorktree(filepath.Dir(action.Path), filepath.Base(action.Path))
-	if err == nil {
-		err = InstallPostCheckoutHook(location)
-	}
-	if err != nil {
+	if err := InstallPostCheckoutHook(); err != nil {
 		logger.Warn("fabricengine: post-checkout hook install failed (non-fatal)", "path", action.Path, "error", err)
 	}
 	return fabriccore.Produced{}, nil

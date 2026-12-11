@@ -1,6 +1,6 @@
 # PATTERN-gitrepo-client-boundary
 
-Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; fabric parses no git output, `gitrepo` and `dotgit` do; fetch, pull and push run under the remote-refs lock.
+Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; every git child takes lym's own hooks and has the program-running keys gitexec's package doc lists overridden; fabric parses no git output, `gitrepo` and `dotgit` do; fetch, pull and push run under the remote-refs lock.
 
 ## Git client boundary
 
@@ -62,6 +62,27 @@ It is the only production caller of `goGit()`.
   The scan fails when any function other than `readGoGit` calls `goGit()`.
   The regression tests for a stale index are `TestMixedBackend_RepackBetweenCommitAndRead`
   and the deleted-pack and packed-while-reading steps of `TestGoGit_StandaloneRepo`.
+
+## Repository programs
+
+Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names takes `core.hooksPath` from lym's own hooks directory, runs with the file system monitor off and with no external diff or textconv on a diff, and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them. (test)
+
+A hook or a program-running config key an agent writes in a worktree would otherwise run at lym's next git call,
+outside every tent.
+
+- lym's hooks directory sits under the per-user lym state directory, outside every worktree,
+  and holds fabric's post-checkout hook alone.
+  A hook in a repository's own hooks directory, or one its `core.hooksPath` names, never runs under lym's git.
+  A closed area grants no access to lym's hooks directory,
+  so lym's post-checkout hook is neither installed nor run inside an area.
+- The overridden keys are the ssh command, the signing programs, every filter and merge driver,
+  and the credential helpers, set in the local or worktree config or a file either includes.
+  Each takes the operator's own value from the system, global or command scope,
+  or else one that runs no program of the repository's.
+  So the operator's credential helpers, which Bolt's pushes use, keep working.
+- `gitexec`'s package doc names what -c cannot reach.
+- `internal/gitexec/confine_unix_test.go` drives real git through a repository
+  whose hooks, config and attributes name a program each.
 
 ## Remote-refs lock
 

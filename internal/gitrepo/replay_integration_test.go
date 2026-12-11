@@ -189,7 +189,7 @@ func TestCherryPick(t *testing.T) {
 	emptyFromStart := requireCurrentSHA(t, repo)
 	writeFile(t, dir, "d.txt", "side d")
 	commitAll(t, dir, "side adds d")
-	hookPick := requireCurrentSHA(t, repo)
+	lockedPick := requireCurrentSHA(t, repo)
 	gitkit.Git(t, dir, "checkout", "main")
 
 	cherryPickHead := filepath.Join(dir, ".git", "CHERRY_PICK_HEAD")
@@ -295,30 +295,29 @@ func TestCherryPick(t *testing.T) {
 			requirePickInProgress(t, false)
 		}},
 		{"a pick whose commit step fails returns git's error with the pick in progress", func(t *testing.T) {
-			hook := filepath.Join(dir, ".git", "hooks", "prepare-commit-msg")
-			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-				t.Fatalf("mkdir hooks: %v", err)
+			// A held lock on the branch ref lets the change apply but fails the commit's ref update.
+			// The repository's own hooks never run, so a failing hook cannot stop the commit.
+			branchLock := filepath.Join(dir, ".git", "refs", "heads", "main.lock")
+			if err := os.WriteFile(branchLock, nil, 0o644); err != nil {
+				t.Fatalf("write branch lock: %v", err)
 			}
-			if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-				t.Fatalf("write hook: %v", err)
-			}
-			t.Cleanup(func() { _ = os.Remove(hook) })
+			t.Cleanup(func() { _ = os.Remove(branchLock) })
 			before := requireCurrentSHA(t, repo)
 
-			err := repo.CherryPick(hookPick)
+			err := repo.CherryPick(lockedPick)
 			var gitErr *gitexec.GitError
 			if !errors.As(err, &gitErr) {
-				t.Fatalf("CherryPick(%q) with a failing hook error = %v; want a wrapped *gitexec.GitError", hookPick, err)
+				t.Fatalf("CherryPick(%q) with the branch ref locked error = %v; want a wrapped *gitexec.GitError", lockedPick, err)
 			}
 			requirePickInProgress(t, true)
+			if err := os.Remove(branchLock); err != nil {
+				t.Fatalf("remove branch lock: %v", err)
+			}
 			if err := repo.CherryPickAbort(); err != nil {
 				t.Fatalf("CherryPickAbort() error = %v; want nil", err)
 			}
 			if after := requireCurrentSHA(t, repo); after != before {
 				t.Errorf("HEAD after the abort = %q; want restored %q", after, before)
-			}
-			if err := os.Remove(hook); err != nil {
-				t.Fatalf("remove hook: %v", err)
 			}
 		}},
 		{"an abort with nothing in progress succeeds", func(t *testing.T) {

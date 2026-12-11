@@ -113,8 +113,6 @@ var destructiveGuardAllowlist = []scankit.Entry{
 		"fabric-internal metadata, never operator content"},
 	{Key: "internal/fabricengine/detach.go", Why: "RemoveDetachMarker's os.Remove deletes fabric's own detach marker under the worktree's never-tracked directory, " +
 		"fabric-internal metadata, never operator content"},
-	{Key: "internal/fabricengine/hook.go", Why: "chainUserHook's os.Remove(userHookPath) removes the user-hook backup that same function wrote " +
-		"ten lines earlier, on its own rollback path after a failed chain write"},
 }
 
 // destructiveGuardMinScannedFiles is the vacuous-scan floor for the walk over the scanned packages.

@@ -18,11 +18,14 @@ const (
 	notebookLean        = "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print(2 + 2)\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
 )
 
-// TestLintCommitRange_ReadsTheNotebookThroughTheRepositoryFilters commits a stand-in blob that a smudge filter expands.
+// TestLintCommitRange_ReadsTheNotebookThroughTheOperatorsFilter commits a stand-in blob that a smudge filter expands.
+// The filter is the operator's own, set in the command scope:
+// a filter the repository's config defines runs no program.
 // The lint judges the expanded notebook, the form a checkout gives, and not the stored stand-in.
-func TestLintCommitRange_ReadsTheNotebookThroughTheRepositoryFilters(t *testing.T) {
+// It sets GIT_CONFIG_PARAMETERS, process-global state, so it runs without t.Parallel.
+func TestLintCommitRange_ReadsTheNotebookThroughTheOperatorsFilter(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'filter.expand.smudge=cat expanded.json'")
 
 	dir := t.TempDir()
 	gitkit.Git(t, dir, "init", "-q")
@@ -41,7 +44,6 @@ func TestLintCommitRange_ReadsTheNotebookThroughTheRepositoryFilters(t *testing.
 			t.Fatalf("WriteFile(%s): %v", name, err)
 		}
 	}
-	gitkit.Git(t, dir, "config", "filter.expand.smudge", "cat expanded.json")
 	gitkit.Git(t, dir, "add", "base.txt", "expanded.json", ".gitattributes")
 	gitkit.Git(t, dir, "commit", "-q", "-m", "base")
 	base := gitkit.Git(t, dir, "rev-parse", "HEAD")

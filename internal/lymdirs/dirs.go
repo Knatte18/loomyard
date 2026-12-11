@@ -180,6 +180,11 @@ const AreaDirName = "area"
 // It holds the machine record of hubs and the area registry with their locks, and nothing else.
 const HubsDirName = "hubs"
 
+// GitHooksDirName is the directory under the per-user lym state directory that holds lym's own git hooks.
+// Every git lym starts takes it as its hooks directory.
+// It sits outside every worktree and holds lym's own post-checkout hook and nothing else.
+const GitHooksDirName = "git-hooks"
+
 // ClaudeRegistryDirName is the machine-wide Claude account directory under the per-user lym state directory.
 // It is a sibling of the hub directory.
 // It holds the registry of Claude account numbers, the usage records, the session ledger and the sample logs.

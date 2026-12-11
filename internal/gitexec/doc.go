@@ -61,6 +61,40 @@
 // so a read-only command never takes the index lock and fails a concurrent `git add`.
 // Bound: a read probe leaves the stat cache unrefreshed.
 //
+// # Repository config
+//
+// A `git config` call, the config listing the overrides are built from and the `--version` probe start unconfined.
+// So does the read of a remote's URL by `remote get-url`; none of the four runs a hook or a program the config names.
+// Every other git child starts with core.hooksPath set to lym's own hooks directory.
+// It also starts with core.fsmonitor off.
+// The hooks directory sits under the per-user lym state directory, outside every worktree.
+// It holds lym's post-checkout hook alone.
+// Bound: a closed area grants no access to lym's hooks directory.
+// Inside an area lym's post-checkout hook is therefore neither installed nor run.
+// Its install logs a warning, and the add or clone goes on.
+// A diff, log, show or blame runs with no external diff program and no textconv filter.
+// Each program-running key a repository scope sets is overridden with -c:
+// the ssh command, every signing program, every filter and merge driver, and the credential helpers.
+// A repository scope is the local or worktree config, or a file either includes.
+// An overridden key takes the operator's own value from the system, global or command scope.
+// Without one it takes a value that runs no program of the repository's:
+// git's default ssh or signing program, an empty filter command, a merge driver that merges as git's text driver does.
+// A filter's required setting is not overridden,
+// so a required filter left with no command fails the call instead of passing content through unfiltered.
+// Every checkout of a path such a filter covers fails, as every add of one does.
+// A repository filter process fails the call when the operator sets the same filter's clean or smudge but no process:
+// git runs no clean or smudge of a filter whose process is set, even to an empty value.
+// A repository credential helper empties the helper list, which then gets back the operator's helpers in order.
+// A `.gitattributes` names a filter or merge driver only by name, so it reaches no program the repository defines.
+// A key no -c can name, one holding "=", fails the call.
+// The config is read with one `git config --list` per directory and kept until a file it depends on changes.
+// Bound: git cannot be told to skip an include, so an included file is read.
+// Its program-running keys are overridden all the same.
+// Bound: a key outside these is not overridden.
+// A remote's upload-pack program and a URL rewrite to the ext transport are two such keys.
+// Bound: a file rewritten in place within one tick of the file system's clock, at its old size, keeps the kept answer.
+// Bound: a global config file created after a read is missed until a file the read depends on changes.
+//
 // # Start retry
 //
 // A git start refused for EAGAIN is retried a few times.

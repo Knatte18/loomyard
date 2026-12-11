@@ -353,10 +353,6 @@ func TestGitReads(t *testing.T) {
 		if got, err := repo.IgnoredPaths([]string{"u.txt"}, gitrepo.IgnoreQuery{}); err != nil || got != nil {
 			t.Errorf("IgnoredPaths(u.txt) = (%q, %v); want (nil, nil)", got, err)
 		}
-		dirs, err := repo.HooksDir()
-		if err != nil || dirs != filepath.Join(gitDir, "hooks") {
-			t.Errorf("HooksDir() = (%q, %v); want (%q, nil)", dirs, err, filepath.Join(gitDir, "hooks"))
-		}
 	})
 
 	t.Run("WorktreeTreeLeavesTheIndexAlone", func(t *testing.T) {

@@ -2,6 +2,7 @@
 // It runs the stall check and the remote deadline on their own signal and starts the production stall timer and deadline.
 // It injects a git version line and makes a git start fail.
 // It also reads the host a command reaches, notes an outcome of a command on a host and swaps the machine's host gate.
+// It builds the config overrides from a listing and the flags that turn off a diff's external programs.
 
 package gitexec
 
@@ -14,6 +15,18 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/hostwait"
 )
+
+// RepositoryOverridesForTest returns the -c arguments for listing.
+// listing is the output of `git config --list --show-scope --show-origin -z`.
+// env stands in for the environment git sees.
+func RepositoryOverridesForTest(listing string, env map[string]string) ([]string, error) {
+	return repositoryOverrides(parseConfigList(listing), func(name string) string { return env[name] })
+}
+
+// WithNoDiffProgramsForTest returns args with a diff subcommand's external diff and textconv turned off.
+func WithNoDiffProgramsForTest(args []string) []string {
+	return withNoDiffPrograms(args)
+}
 
 // RemoteHostForTest returns the host the remote command args reaches when run in cwd.
 func RemoteHostForTest(args []string, cwd string) string {

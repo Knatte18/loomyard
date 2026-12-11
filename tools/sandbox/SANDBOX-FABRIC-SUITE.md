@@ -526,22 +526,18 @@ Afterwards `lym fabric pairs` must report every surviving pair `in_sync` and `ju
 
 **Covers:** fabric
 
-**Goal:** "Confirm the drift-warning hook is installed where git looks for it and runs.
-It must neither clobber nor re-enable an operator's own hook."
+**Goal:** "Confirm the drift-warning hook is installed in lym's own hooks directory and runs on lym's checkouts.
+A hook of the repository's own must stay in place and never run under lym's git."
 
-**Watch:** After `clone`, run `git checkout -b feature` in the warp worktree.
+**Watch:** After `clone` or `add`, `<per-user lym state dir>/git-hooks/post-checkout` must hold fabric's script;
+it must be executable.
+Run `lym fabric checkout` onto a branch whose warp and weft have diverged.
 It must print `fabric: warp/weft out of sync`, naming both branches.
 `lym fabric checkout feature` must NOT leak that text into its JSON output.
-Then three variations, each on its own hub.
-(a) Put an EXECUTABLE `post-checkout` of your own in `<warp>/.git/hooks/` and run `lym fabric add <slug>`.
-Confirm it was moved to `post-checkout.user`.
-Confirm a real `git checkout` runs your hook first and then prints fabric's warning.
-(b) Repeat with your hook at mode 0644, a hook you had DISABLED.
-The wrapper git ends up with must be executable, and fabric's warning must still fire.
-The backup must still be 0644, and your disabled hook must not run.
-Git must not print `hint: the hook was ignored because it's not set as executable`.
-(c) Set `core.hooksPath` to a directory outside `.git` and run `lym fabric add <slug>`.
-Confirm the hook lands in THAT directory, and that `git checkout` onto a diverged branch still warns.
+Then put an EXECUTABLE `post-checkout` of your own, one that writes a marker file, in `<warp>/.git/hooks/`.
+Put a second one in a directory outside `.git` and point the repository's `core.hooksPath` at it.
+Run `lym fabric add <slug>` and a `lym fabric checkout`.
+Both hooks must stay where you put them, unchanged, and neither may write its marker.
 
 **Verdict:** `OK` / `WARN` / `FAIL`
 

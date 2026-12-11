@@ -1,13 +1,12 @@
 // refscan.go holds the ref, reflog and config reads that run git.
 // They are ForEachRef, RefTips, RefObject, BranchCheckouts, and the upstream and symbolic-ref reads.
-// They also cover the reflog, the config reads, the remote names, the hooks directory and the commit-object probes.
+// They also cover the reflog, the config reads, the remote names and the commit-object probes.
 
 package gitrepo
 
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -267,19 +266,6 @@ func (r *Repo) RemoteNames() ([]string, error) {
 		return nil, fmt.Errorf("gitrepo: list the remotes of %s: %w", r.path, err)
 	}
 	return strings.Fields(stdout), nil
-}
-
-// HooksDir returns the absolute directory git runs the checkout's hooks from, core.hooksPath applied.
-func (r *Repo) HooksDir() (string, error) {
-	stdout, err := r.runChecked("rev-parse", "--git-path", "hooks")
-	if err != nil {
-		return "", fmt.Errorf("gitrepo: resolve the hooks directory of %s: %w", r.path, err)
-	}
-	dir := filepath.FromSlash(strings.TrimSpace(stdout))
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(r.path, dir)
-	}
-	return dir, nil
 }
 
 // HasCommit reports whether rev names a commit present in the object store.

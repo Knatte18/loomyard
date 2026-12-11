@@ -266,6 +266,9 @@ func runCore(args []string, cwd, stdin string, extraEnv []string) (stdout, stder
 // It is marked again only after that read.
 // Every host wait of one call counts against the one limit.
 // Every child gets the process environment less GIT_DIR, GIT_WORK_TREE and GIT_OPTIONAL_LOCKS, with GIT_OPTIONAL_LOCKS=0 set, and extraEnv after all of it.
+// Every child for args but a `git config` call also starts with lym's hooks directory.
+// It starts with the repository's program-running config overridden too.
+// The spawns on the way start without either: the floor's `--version` probe, the config listing and `remote get-url`.
 func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline time.Duration) (stdout, stderr string, exitCode int, err error) {
 	if floorErr := CheckFloor(); floorErr != nil {
 		return "", "", -1, floorErr
@@ -344,8 +347,14 @@ func runSpawning(args []string, cwd, stdin string, extraEnv []string, remote boo
 // Its environment gets lowSpeedEnv and a packet trace file added.
 // When stallBound passes under deadline and the trace file is still empty, the remote has sent no answer:
 // the attempt is killed and reports stalled, with a nil err and exit code -1.
+// git starts with the overrides that keep the repository's hooks and program-running config from running;
+// an attempt that cannot build them starts no git and returns the failure as its err.
 func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool, deadline time.Duration) (stdout, stderr string, exitCode int, stalled bool, err error) {
 	logger.Debug("gitexec: spawn", "subcommand", subcommand(args), "dir", cwd)
+	argv, err := confinedArgs(args, cwd)
+	if err != nil {
+		return "", "", -1, false, err
+	}
 
 	var cmd *exec.Cmd
 	var ctx context.Context
@@ -364,7 +373,7 @@ func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool
 		var cancel context.CancelFunc
 		ctx, cancel = armDeadline(deadline)
 		defer cancel()
-		cmd = exec.CommandContext(ctx, "git", args...)
+		cmd = exec.CommandContext(ctx, "git", argv...)
 		cmd.WaitDelay = remoteWaitDelay
 		cmd.Env = childEnv(append(append(append([]string(nil), lowSpeedEnv...), "GIT_TRACE_PACKET="+tracePath), extraEnv...))
 		proc.ConfigureGroupKill(cmd, func(pid int, groupErr error) {
@@ -382,7 +391,7 @@ func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool
 			defer stopStallTimer()
 		}
 	} else {
-		cmd = exec.Command("git", args...)
+		cmd = exec.Command("git", argv...)
 		cmd.Env = childEnv(extraEnv)
 	}
 	cmd.Dir = cwd

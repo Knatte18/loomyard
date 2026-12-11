@@ -79,7 +79,6 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"Config",
 	"ConfigEntries",
 	"RemoteNames",
-	"HooksDir",
 	"HasCommit",
 	"ReadCommitObject",
 	"VerifyCommit",

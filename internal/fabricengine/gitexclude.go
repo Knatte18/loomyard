@@ -63,7 +63,7 @@ func mutateGitExclude(repo *gitrepo.Repo, repoDir string, rewrite func(content s
 		return excludePath, false, nil
 	}
 
-	if err := writeFileAtomically(excludePath, []byte(updated)); err != nil {
+	if err := writeFileAtomically(excludePath, []byte(updated), 0o644); err != nil {
 		return excludePath, false, err
 	}
 	return excludePath, true, nil
@@ -100,9 +100,9 @@ func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath str
 // It is agent scratch, not lym state, so it is declared here and not in `internal/lymdirs`.
 const scratchDirName = ".scratch"
 
-// writeFileAtomically replaces path with content through a same-directory temp file and a rename.
+// writeFileAtomically replaces path with content at mode through a same-directory temp file and a rename.
 // A concurrent reader observes either the whole old file or the whole new one.
-func writeFileAtomically(path string, content []byte) error {
+func writeFileAtomically(path string, content []byte, mode os.FileMode) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".lym-*")
 	if err != nil {
 		return fmt.Errorf("create temp file beside %s: %w", path, err)
@@ -118,7 +118,7 @@ func writeFileAtomically(path string, content []byte) error {
 		_ = os.Remove(tempPath)
 		return fmt.Errorf("close temp file %s: %w", tempPath, err)
 	}
-	if err := os.Chmod(tempPath, 0o644); err != nil {
+	if err := os.Chmod(tempPath, mode); err != nil {
 		_ = os.Remove(tempPath)
 		return fmt.Errorf("chmod temp file %s: %w", tempPath, err)
 	}

@@ -1143,10 +1143,10 @@ func TestEnsure_LeavesAPrimeBeamFileItMustNotCommitInto(t *testing.T) {
 }
 
 // TestEnsure_CommitsAPrimeFoldOnTheNextWalkWhenItsCommitIsRejected walks a hub whose prime rejects the removal's commit.
-// A hook that rejects a commit staging a deletion stands for the rejection; the board's commit holds none.
+// A held lock on the prime records branch's ref stands for the rejection.
 // The board takes the folded value, and the prime's file is removed on disk with nothing staged.
 // The walk returns no error and the stamp stays absent.
-// Once the hook is gone, the next walk commits the removal once and stamps the build.
+// Once the lock is released, the next walk commits the removal once and stamps the build.
 func TestEnsure_CommitsAPrimeFoldOnTheNextWalkWhenItsCommitIsRejected(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1156,13 +1156,14 @@ func TestEnsure_CommitsAPrimeFoldOnTheNextWalkWhenItsCommitIsRejected(t *testing
 	records := h.PrimeRecords()
 	beamRel := commitBoardBeamSettings(t, h)
 	gitkit.CommitFile(t, records, beamRel, "max_runs: 2\n", "fixture: the prime's beam.yaml")
-	hook := gitkit.Git(t, records, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit")
-	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-		t.Fatalf("create the hooks dir: %v", err)
+	// A held lock on the branch's ref fails the commit after its deletion is staged.
+	ref := gitkit.Git(t, records, "symbolic-ref", "HEAD")
+	refLock := gitkit.Git(t, records, "rev-parse", "--path-format=absolute", "--git-path", ref+".lock")
+	if err := os.MkdirAll(filepath.Dir(refLock), 0o755); err != nil {
+		t.Fatalf("create the ref lock's dir: %v", err)
 	}
-	const rejectDeletions = "#!/bin/sh\ntest -z \"$(git diff --cached --diff-filter=D --name-only)\"\n"
-	if err := os.WriteFile(hook, []byte(rejectDeletions), 0o755); err != nil {
-		t.Fatalf("write the pre-commit hook: %v", err)
+	if err := os.WriteFile(refLock, nil, 0o644); err != nil {
+		t.Fatalf("hold the branch's ref lock: %v", err)
 	}
 	commitsBefore := commitCount(t, records)
 
@@ -1177,18 +1178,18 @@ func TestEnsure_CommitsAPrimeFoldOnTheNextWalkWhenItsCommitIsRejected(t *testing
 		t.Errorf("prime beam.yaml: stat error = %v; want the file removed on disk", err)
 	}
 	if got := commitCount(t, records); got != commitsBefore {
-		t.Errorf("prime records commits %d -> %d; want none while the hook rejects", commitsBefore, got)
+		t.Errorf("prime records commits %d -> %d; want none while the ref lock is held", commitsBefore, got)
 	}
 	if staged := gitkit.Git(t, records, "diff", "--cached", "--name-only"); staged != "" {
 		t.Errorf("prime records hold %q staged; want nothing", staged)
 	}
 	assertStamped(t, geom, false, "although the prime's removal is not committed")
 
-	if err := os.Remove(hook); err != nil {
-		t.Fatalf("remove the pre-commit hook: %v", err)
+	if err := os.Remove(refLock); err != nil {
+		t.Fatalf("release the branch's ref lock: %v", err)
 	}
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure once the hook is gone: %v", err)
+		t.Fatalf("Ensure once the ref lock is released: %v", err)
 	}
 
 	if got := primeFoldCommits(t, records); got != 1 {

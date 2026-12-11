@@ -1,5 +1,5 @@
 #!/bin/sh
-# FABRIC_SENTINEL: post-checkout drift warning — do not remove this line.
+# post-checkout drift warning, run from lym's own git hooks directory.
 #
 # Fires after git checkout/switch; resolves the current worktree root, derives
 # the deterministic <base>-weft sibling, and warns (non-blocking) when the

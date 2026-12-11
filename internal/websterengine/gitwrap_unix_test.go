@@ -21,7 +21,8 @@ import (
 
 // TestCommitsNamedBy_OneBatchCheck pins that commitsNamedBy classifies a prefix's objects in one git call.
 // It runs one `cat-file --batch-check` call, never one `cat-file -t` per object.
-// A recording git first on PATH logs each invocation, over a prefix naming a commit, a blob and a tree.
+// A recording git first on PATH logs each invocation from its subcommand on.
+// The prefix names a commit, a blob and a tree.
 // It sets PATH, process-global state, so it runs without t.Parallel.
 func TestCommitsNamedBy_OneBatchCheck(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -58,7 +59,8 @@ func TestCommitsNamedBy_OneBatchCheck(t *testing.T) {
 
 	binDir := t.TempDir()
 	logPath := filepath.Join(binDir, "git-calls.log")
-	script := fmt.Sprintf("#!/bin/sh\necho \"$@\" >> %q\nexec %q \"$@\"\n", logPath, realGit)
+	// The log skips the -c config overrides that open every call, so a line opens with the subcommand.
+	script := fmt.Sprintf("#!/bin/sh\nlog() { while [ \"$1\" = \"-c\" ]; do shift 2; done; echo \"$@\" >> %q; }\nlog \"$@\"\nexec %q \"$@\"\n", logPath, realGit)
 	if err := os.WriteFile(filepath.Join(binDir, "git"), []byte(script), 0o755); err != nil {
 		t.Fatalf("write recording git: %v", err)
 	}

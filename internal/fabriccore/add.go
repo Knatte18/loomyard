@@ -44,7 +44,7 @@ const (
 	ActionBranchFetch ActionKind = "branch_fetch"
 	// ActionStrayPathRemove deletes a directory of ignored output: Path.
 	ActionStrayPathRemove ActionKind = "stray_path_remove"
-	// ActionHookInstall installs the checkout hook in the repository of the code worktree at Path: Path.
+	// ActionHookInstall installs the checkout hook in lym's own git hooks directory, for the code worktree at Path: Path.
 	ActionHookInstall ActionKind = "hook_install"
 	// ActionRecordsFastForward advances the records branch Ref to SHA: Ref, SHA and Path.
 	// Path is the worktree that has the branch checked out, empty when none does.
