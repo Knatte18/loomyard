@@ -24,8 +24,9 @@ outcome: >-
   the repositories' git config, worktree config or hooks, the Claude plugin tree,
   a Claude session's account settings or credentials, Bolt's config directories, lym's install directory or the gate's prebuilt `lym` binaries;
   a write grant on a subdirectory or file beneath one of those directories,
-  such as one plugin's install directory or `hooks/pre-commit`,
-  is not detected, since a directory is probed at its own path alone;
+  such as one plugin's install directory or `hooks/pre-commit`, is refused too,
+  as the launch's probe walks every directory beneath and append-tests every regular file there;
+  on a Claude plugin tree of 8,841 entries that walk took 0.4 to 0.7 s against the check's 30 s timeout;
   lym writes no policy, and the other proposed changes are not made.
 ```
 

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -22,6 +23,7 @@ import (
 // and a missing path when a file can be made in its nearest existing directory.
 // A link counts as its target, and also when it lies in a writable directory.
 // A path the user owns counts when a mode change would open it.
+// A directory also counts when a file beneath it opens.
 func TestConfinement_CheckProbesWrites(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -69,6 +71,25 @@ func TestConfinement_CheckProbesWrites(t *testing.T) {
 	// A relative path starts at the check's directory.
 	guarded = append(guarded, "open/settings.json")
 	want = append(want, "open/settings.json")
+	// The probe's file cannot be made in this directory: its path leaves too little room under PATH_MAX for the file's name.
+	// A mode change cannot help, so only the shorter-named file beneath it opens it.
+	// It hangs off base resolved, so no link on the way opens it instead.
+	deepDir, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatalf("resolve %s: %v", base, err)
+	}
+	for len(deepDir) < 4060 {
+		deepDir = filepath.Join(deepDir, strings.Repeat("d", min(200, 4070-len(deepDir)-1)))
+	}
+	if err := os.MkdirAll(deepDir, 0o755); err != nil {
+		t.Fatalf("create %s: %v", deepDir, err)
+	}
+	deepFile := filepath.Join(deepDir, "a")
+	if err := os.WriteFile(deepFile, []byte("kept"), 0o644); err != nil {
+		t.Fatalf("write %s: %v", deepFile, err)
+	}
+	guarded = append(guarded, deepDir)
+	want = append(want, deepDir)
 	if runtime.GOOS == "linux" {
 		// This link lies in /proc, which takes no new file and no mode change, so only its target opens it.
 		handle, err := os.Open(openDir)
@@ -110,7 +131,7 @@ func TestConfinement_CheckProbesWrites(t *testing.T) {
 			t.Errorf("Stat(%s) after the probe = %v, %v; want mode %v kept", path, info, err, want)
 		}
 	}
-	for _, file := range []string{openFile, closedFile} {
+	for _, file := range []string{openFile, closedFile, deepFile} {
 		if data, err := os.ReadFile(file); err != nil || string(data) != "kept" {
 			t.Errorf("%s = %q, %v after the probe; want %q", file, data, err, "kept")
 		}
