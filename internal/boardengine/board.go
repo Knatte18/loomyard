@@ -107,6 +107,9 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // A board made by Expecting then checks its entry's revision and refuses a stale one before anything is written.
 // It then calls fn to mutate the store,
 // and it gives a new task the draft status except a promoted raddle task and a task a raddle filing releases.
+// It releases each never-released draft task the raddle store lists as filed whose park the write lifts.
+// A part held for a beam stays draft while its project is no beam.
+// It refuses a write that lifts a park over a never-released draft task while that store is unreadable.
 // It stamps the release of each task the write releases and the entry dates.
 // It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
@@ -202,6 +205,11 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		renameSlug(loaded, r.From, r.Task.Slug)
 		renamedFrom, renamedTo = r.From, r.Task.Slug
 	}
+	unparked, err := releaseUnparkedRaddleParts(loaded, store.tasks, raddleStore, raddleStoreErr)
+	if err != nil {
+		return nil, "", err
+	}
+	released = append(released, unparked...)
 	applyDraftRule(loaded, store.tasks, released)
 	stampReleases(loaded, store.tasks, now)
 	stampDates(loaded, store.tasks, now, promotedSlug)

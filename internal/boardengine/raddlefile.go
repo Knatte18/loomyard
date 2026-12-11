@@ -103,8 +103,11 @@ type raddleFiled struct {
 // Each entry's decision-<slug>.md is written before board.json is saved.
 // When the write fails, those record files are removed.
 // After the save it writes the store directory, store.json last, so the write leaves its own done marker.
-// With f.ReleaseParts the write releases every part that stands under no park, and a parked part stays draft;
+// With f.ReleaseParts the write releases every part that stands under no park,
+// and a parked part stays draft until the write that lifts its park releases it;
 // without it every part is filed draft.
+// A filing with a project and without f.ReleaseParts holds its parts for a beam:
+// no lifted park releases one before that project is a beam.
 // The run's entry stays open.
 // It returns the steps warning of the filing, one line per filed task whose body names a step a run's session is refused.
 // A retry that finds every entry filed returns it too, so a failed store write does not lose it;
@@ -233,6 +236,53 @@ func unparkedParts(store *Store, parts []RaddleEntry) []string {
 	return slugs
 }
 
+// releaseUnparkedRaddleParts releases each raddle-filed draft task whose park the write from loaded to after lifts.
+// Such a task is a draft in both with no release stamp.
+// It stands under a park in loaded and under none in after, and store lists it as filed.
+// A released task keeps its stamp, so one set back to draft stays draft.
+// A part held for a beam stays draft while its filing's project is no beam in after.
+// So none starts before its beam exists.
+// It returns the released slugs in after's order.
+// A raddle filing holds a part under a park draft, since the board refuses to release a parked task,
+// so the write that lifts the park releases the part in the filing's place.
+// While the store is unreadable, a write that lifts a park over a never-released draft task is refused.
+// The refusal wraps storeErr, since whether the write owes a release cannot be judged.
+func releaseUnparkedRaddleParts(loaded, after []Task, store RaddleStore, storeErr error) ([]string, error) {
+	loadedBySlug := make(map[string]Task, len(loaded))
+	for _, task := range loaded {
+		loadedBySlug[task.Slug] = task
+	}
+	loadedParks, afterParks := NewParks(loaded), NewParks(after)
+	var released []string
+	for i, task := range after {
+		before, existed := loadedBySlug[task.Slug]
+		if task.Kind != KindTask || !isDraft(task) || !existed || !isDraft(before) || !before.Released.IsZero() {
+			continue
+		}
+		if _, parkedBy := loadedParks.Of(task.Slug); parkedBy == "" {
+			continue
+		}
+		if _, parkedBy := afterParks.Of(task.Slug); parkedBy != "" {
+			continue
+		}
+		if storeErr != nil {
+			return nil, fmt.Errorf("the park over draft task %q cannot be lifted while the raddle store is unreadable, "+
+				"since the store decides whether the lift releases the task: %w", task.Slug, storeErr)
+		}
+		entry, held := store.Holds(task.Slug)
+		if !held || !slices.Contains(entry.Filed, task.Slug) {
+			continue
+		}
+		isProjectBeam := func(other Task) bool { return other.Slug == entry.Project && other.Beam }
+		if entry.HeldForBeam && !slices.ContainsFunc(after, isProjectBeam) {
+			continue
+		}
+		after[i].Status = nil
+		released = append(released, task.Slug)
+	}
+	return released, nil
+}
+
 // ReleaseRaddleParts releases, in one write, every draft task among slugs that stands under no park.
 // A raddle filing that holds its tasks draft until its project is made a beam releases them through it.
 // It writes nothing when no such task is left, so a retry after a landed release is a no-op.
@@ -334,6 +384,7 @@ func (b *Board) writeRaddleStore(f RaddleFiling, filed []string) error {
 	record := RaddleStoreEntry{Created: entryTime(f.Created), Hash: f.Hash, Filed: filed}
 	if f.ProjectEntry != nil {
 		record.Project = f.ProjectEntry.Slug
+		record.HeldForBeam = !f.ReleaseParts
 	}
 	path := filepath.Join(dir, raddleStoreFileName)
 	lockPath := lock.TrackedLockPath(b.boardPath, "raddle-"+f.Sketch+"-"+raddleStoreFileName+swapLockSuffix)

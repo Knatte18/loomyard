@@ -312,7 +312,12 @@
 // It refuses every write that releases a task standing under a park, the operator's and an orch's too,
 // so a park an orch sets holds against the orch's own later releases.
 // The refusal names the park's reason and the upsert that lifts it.
-// A park is no scope change, so a run-held entry takes it, and the replay merges it as a field.
+// A raddle filing therefore files a part under a park draft,
+// and the write that lifts the park releases each draft task it held that the raddle store lists as filed.
+// A task released before stays draft, as does a part of a beam-shape filing while its project is no beam.
+// While that store is unreadable, a write lifting a park over a never-released draft task is refused.
+// A park is no scope change, so a run-held entry takes it, and the replay merges it as a field and releases nothing:
+// a part whose filing and park lift meet only in a cross-machine replay stays draft until someone releases it by hand.
 // A merge that upserts a removed slug again keeps its park unless the payload names `parked`.
 // `lym board list` carries the park each entry stands under as `parked` and the entry carrying it as `parked_by`.
 // The triage_skip field holds a note's reason full autonomy's triage leaves it out; empty means none.
@@ -478,7 +483,7 @@
 // It writes nothing when its done marker is present.
 // Otherwise it re-checks the entries and the store, wrapping a refusal in ErrRaddleRecheck.
 // It releases every part that stands under no park, so the parent's dobby starts each once its waits have landed;
-// a parked part stays draft, and the run's own entry stays open.
+// a parked part stays draft until the write that lifts its park releases it, and the run's own entry stays open.
 // A filing whose project is still to be made a beam files its parts draft.
 // ReleaseRaddleParts releases them once the beam exists.
 // Every filing moves each open entry's dependency on the run's entry onto the filed parts no other part depends on,

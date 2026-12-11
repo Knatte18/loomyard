@@ -184,7 +184,9 @@ func reaches(waitsOn map[string][]string, from, to string) bool {
 // offerDrafts mails the orch, at now, one draft offer listing every due releasable draft under the module's worktree.
 // A task qualifies where the release-draft row gives the orch the release at the task's level.
 // A draft task the raddle store lists as filed is not offered:
-// a raddle filing releases its own tasks, and one it holds draft is not the orch's to release on an offer.
+// a raddle filing releases its own tasks, and the board releases one it holds draft under a park once that park lifts.
+// A beam-shape part whose park lifts while its project is no beam stays draft, as does a filed task set back to draft.
+// None is the orch's to release on an offer.
 // The module writes no release: the orch judges each offer.
 // Every waiting offer falls due together once none has changed for offerQuietWindow, as the module's ticks read them.
 // A write within the window starts its offer's wait again and mails nothing,

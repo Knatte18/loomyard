@@ -463,6 +463,88 @@ func TestFileRaddle(t *testing.T) {
 		}
 	})
 
+	t.Run("LiftingAParkReleasesTheRaddleFiledDraftsItHeld", func(t *testing.T) {
+		t.Parallel()
+		b, _ := newRaddleTestBoard(t)
+		upsertForRaddle(t, b, map[string]any{"slug": "grouping", "title": "Grouping", "kind": "project", "labels": []string{"bug"}})
+		run := startRaddleRun(t, b, "plan", "grouping")
+		upsertForRaddle(t, b, map[string]any{"slug": "grouping", "parked": "waits for the release"})
+		upsertForRaddle(t, b, map[string]any{"slug": "hand-draft", "title": "Hand draft", "kind": "task", "labels": []string{"bug"}, "project": "grouping"})
+		filing := RaddleFiling{
+			Sketch: "plan", Created: run.Created, Project: "grouping", Hash: "hash-1", RunEntry: "plan",
+			Parts:    []RaddleEntry{raddlePart("plan-a"), raddlePart("plan-b")},
+			Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
+			ReleaseParts: true,
+		}
+		if _, err := b.FileRaddle(filing); err != nil {
+			t.Fatalf("FileRaddle() error = %v; want nil", err)
+		}
+		upsertForRaddle(t, b, map[string]any{"slug": "plan-b", "parked": "waits on its own"})
+
+		upsertForRaddle(t, b, map[string]any{"slug": "grouping", "parked": ""})
+
+		if entry := entryForRaddle(t, b, "plan-a"); !IsEmptyStatus(entry.Status) || entry.Released.IsZero() {
+			t.Errorf("entry plan-a status, released = %v, %v; want released, with no status and a release stamp", entry.Status, entry.Released)
+		}
+		if entry := entryForRaddle(t, b, "plan-b"); !isDraft(entry) {
+			t.Errorf("entry plan-b status = %v; want draft, since its own park still holds", entry.Status)
+		}
+		if entry := entryForRaddle(t, b, "hand-draft"); !isDraft(entry) {
+			t.Errorf("entry hand-draft status = %v; want draft, since the raddle store does not list it", entry.Status)
+		}
+
+		draft := StatusDraft
+		if err := b.SetStatus("plan-a", &draft); err != nil {
+			t.Fatalf("SetStatus() error = %v; want nil", err)
+		}
+		upsertForRaddle(t, b, map[string]any{"slug": "plan-a", "parked": "waits again"})
+		upsertForRaddle(t, b, map[string]any{"slug": "plan-a", "parked": ""})
+
+		if entry := entryForRaddle(t, b, "plan-a"); !isDraft(entry) {
+			t.Errorf("entry plan-a status = %v; want draft, since it was released before and set back by hand", entry.Status)
+		}
+	})
+
+	t.Run("LiftingAParkHoldsABeamShapesPartsUntilTheProjectIsABeam", func(t *testing.T) {
+		t.Parallel()
+		b, _ := newRaddleTestBoard(t)
+		upsertForRaddle(t, b, map[string]any{"slug": "grouping", "title": "Grouping", "kind": "project", "labels": []string{"bug"}})
+		run := startRaddleRun(t, b, "plan", "grouping")
+		upsertForRaddle(t, b, map[string]any{"slug": "grouping", "parked": "waits for the release"})
+		filing := RaddleFiling{
+			Sketch: "plan", Created: run.Created, Project: "grouping", Hash: "hash-1", RunEntry: "plan",
+			ProjectEntry: raddleProject("plan-proj"), Parts: []RaddleEntry{raddlePart("plan-a")},
+			Proposal: []byte("proposal\n"), ColdProposal: []byte("cold\n"), SketchRecord: []byte("sketch record\n"),
+		}
+		if _, err := b.FileRaddle(filing); err != nil {
+			t.Fatalf("FileRaddle() error = %v; want nil", err)
+		}
+
+		upsertForRaddle(t, b, map[string]any{"slug": "grouping", "parked": ""})
+
+		if entry := entryForRaddle(t, b, "plan-a"); !isDraft(entry) {
+			t.Errorf("entry plan-a status = %v; want draft, since its beam is not made yet", entry.Status)
+		}
+
+		// The beam is made, and its release of the parts skips the one parked by then.
+		if _, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
+			i, _ := store.index("plan-proj")
+			store.tasks[i].Beam = true
+			return nil, nil
+		}, nil); err != nil {
+			t.Fatalf("mark plan-proj a beam: error = %v; want nil", err)
+		}
+		upsertForRaddle(t, b, map[string]any{"slug": "plan-a", "parked": "waits on its own"})
+		if err := b.ReleaseRaddleParts([]string{"plan-a"}); err != nil {
+			t.Fatalf("ReleaseRaddleParts() error = %v; want nil", err)
+		}
+		upsertForRaddle(t, b, map[string]any{"slug": "plan-a", "parked": ""})
+
+		if entry := entryForRaddle(t, b, "plan-a"); !IsEmptyStatus(entry.Status) || entry.Released.IsZero() {
+			t.Errorf("entry plan-a status, released = %v, %v; want released, since its beam exists", entry.Status, entry.Released)
+		}
+	})
+
 	t.Run("ARepointOntoASinkTheBoardDoesNotHoldIsRefusedNamingTheEntry", func(t *testing.T) {
 		t.Parallel()
 		store := NewStore("")

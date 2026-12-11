@@ -37,6 +37,8 @@ type RaddleStoreEntry struct {
 	Filed []string `json:"filed"`
 	// Project is the slug of the project the run filed, set only for the project and beam shapes; it is also in Filed.
 	Project string `json:"project,omitempty"`
+	// HeldForBeam reports that the run filed its parts draft until Project is a beam.
+	HeldForBeam bool `json:"held_for_beam,omitempty"`
 }
 
 // RaddleStore is every store.json under the raddle store root, in Sketch slug order.

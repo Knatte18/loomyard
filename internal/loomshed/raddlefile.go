@@ -128,7 +128,7 @@ func NewRaddleFile(name string, deps RaddleFileDeps) shedengine.ShedProducer {
 // A board refusal of step 3's move of the dependencies on the run's entry is Stuck with Halt naming the refusing entry.
 // A step whose outputs carry the hash of the proposal now approved is skipped,
 // so a retry after a crash finishes the steps it missed.
-// The filing releases every task it files, bar one standing under a park,
+// The filing releases every task it files, bar one standing under a park, which the board releases once that park lifts,
 // so the parent's dobby starts each once the tasks it depends on have landed.
 // The beam shape files its tasks draft.
 // Its step 4 makes the project a beam and then releases them, so none starts under the parent before its beam exists;
@@ -612,7 +612,7 @@ func raddleFiledSlugs(proposal raddleparser.Proposal) []string {
 // When any entries the proposal weighed landed meanwhile, it names them too.
 func raddleFiledNotice(proposal raddleparser.Proposal, landed []string) string {
 	slugs := raddleFiledSlugs(proposal)
-	line := fmt.Sprintf("raddle: filed %d entries from the Sketch %s as the %s shape: %s; every filed task is released, bar one under a park, and starts once the tasks it depends on have landed", len(slugs), proposal.Sketch, proposal.Shape, strings.Join(slugs, ", "))
+	line := fmt.Sprintf("raddle: filed %d entries from the Sketch %s as the %s shape: %s; every filed task is released, bar one under a park, which is released once its park lifts; each starts once the tasks it depends on have landed", len(slugs), proposal.Sketch, proposal.Shape, strings.Join(slugs, ", "))
 	if len(landed) > 0 {
 		line += "; entries the proposal weighed that landed meanwhile: " + strings.Join(landed, ", ")
 	}
