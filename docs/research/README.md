@@ -539,6 +539,8 @@ and leaves the rest of the report as it was.
   Outcome: each launch's settings file sets the role's lifetime for the main conversation and subagents in its env block, over the user settings, so the orch and webster run on one hour and every other role stays on five minutes (`role-cache-ttl-at-launch`).
 - [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — Code-Review cost per run and role after the fork cache fix, the setup cut and the one-round cap, from a thin two-run sample against the week before; the bouncer's setup and a single bouncer session; a fixer session's context, findings and forks, with two ways to split it; and the next cuts ranked.
   Outcome: open; nothing has yet acted on the study.
+- [review-spend-after-cuts](review-spend-after-cuts.md) — Code-Review cost per run and role over 35 runs after the same three cuts, per hub, against the week before: reviewer sessions per run, fork starts that miss the cache and the bouncer's setup share.
+  Outcome: open; nothing has yet acted on the study.
 
 ### model-downgrade — cheaper models per role
 

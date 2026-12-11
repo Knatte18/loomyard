@@ -8,7 +8,8 @@ Every run whose start falls in the window counts, with all of its messages up to
     python3 -I reviewspend.py [--after 2026-12-10T15:51:09+01:00] [--before 2026-12-10T16:55:00+01:00]
 
 Prints the markdown tables of the report beside this script:
-per-run and per-session tables when the window holds few runs, and the summaries in any window.
+per-run and per-session tables when the window holds few runs,
+and in any window the summaries and the Code-Review cost per run by role, over every hub and per hub.
 """
 
 import argparse
@@ -33,6 +34,17 @@ FORK_MISS_WRITE = 50_000
 FORK_MISS_READ_SHARE = 0.2
 # A window with at most this many runs prints its per-run and per-session tables.
 DETAIL_RUNS = 20
+# The rows of the report's per-run comparison: label, role and whether the row counts the role's forks.
+PER_RUN_ROWS = (
+    ('reviewers, main session', 'code-burler-review', False),
+    ("reviewers' lens forks", 'code-burler-review', True),
+    ('fixers, main session', 'code-burler-fix', False),
+    ("fixers' check forks", 'code-burler-fix', True),
+    ('bouncer seed', 'code-bouncer-seed', False),
+    ('bouncer judge', 'code-bouncer-judge', False),
+    ('bouncer verify', 'code-bouncer-verify', False),
+    ('arbiter', 'arbiter', False),
+)
 
 
 def load(lo, hi):
@@ -128,16 +140,42 @@ def main():
                if any(m['session'].role in CODE_REVIEW_ROLES for m in ms)}
 
     detail = len(runs) <= DETAIL_RUNS
-    reviews = sum(len({m['session'].sid for m in ms if m['session'].role == 'code-burler-review'})
-                  for ms in cr_runs.values())
     print(f'runs in the window {len(runs)}, with a Code-Review {len(cr_runs)}, '
-          f'reviewer sessions per such run {reviews / max(1, len(cr_runs)):.2f}')
+          f'reviewer sessions per such run {reviewer_sessions(cr_runs) / max(1, len(cr_runs)):.2f}')
     if detail:
         print_runs(runs, cr_runs)
+    print_per_run(cr_runs)
     print_rows(cr_runs)
     print_fork_starts(cr_runs, detail)
     print_setup(cr_runs, detail)
     print_bouncer(cr_runs, detail)
+
+
+def reviewer_sessions(cr_runs):
+    """Count the reviewer main sessions over the runs."""
+    return sum(len({m['session'].sid for m in ms if m['session'].role == 'code-burler-review'})
+               for ms in cr_runs.values())
+
+
+def print_per_run(cr_runs):
+    """Print the Code-Review cost per run by role and thread kind, over every hub and over each hub alone."""
+    print('\n# Code-Review per run, by role, over every hub and per hub\n')
+    groups = {'every hub': cr_runs}
+    for hub in sorted({hub for hub, _ in cr_runs}):
+        groups[hub] = {k: ms for k, ms in cr_runs.items() if k[0] == hub}
+    cost = {name: collections.Counter() for name in groups}
+    for name, group in groups.items():
+        for ms in group.values():
+            for m in ms:
+                if m['session'].role in CODE_REVIEW_ROLES:
+                    cost[name][(m['session'].role, bool(m['fork']))] += m['cost']
+    rows = [(label, *(spend.money(cost[n][(role, fork)] / max(1, len(groups[n]))) for n in groups))
+            for label, role, fork in PER_RUN_ROWS]
+    rows.append(('**all**', *(spend.money(sum(cost[n].values()) / max(1, len(groups[n]))) for n in groups)))
+    rows.append(('runs with a Code-Review', *(len(groups[n]) for n in groups)))
+    rows.append(('reviewer sessions per run',
+                 *(format(reviewer_sessions(groups[n]) / max(1, len(groups[n])), '.2f') for n in groups)))
+    print(spend.table(['role', *groups], rows))
 
 
 def print_runs(runs, cr_runs):
