@@ -179,7 +179,7 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 		return watch
 	}
 	unread := watch
-	reading, ok := d.readWatchedRun(now, run, &watch)
+	reading, childCurrent, ok := d.readWatchedRun(now, run, &watch)
 	if !ok {
 		return watch
 	}
@@ -194,7 +194,7 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 		return watch
 	}
 	if watch.Level == RunWatchStops {
-		if !watchStop(reading) {
+		if !watchStop(reading, childCurrent) {
 			return watch
 		}
 		if last != nil && reading.Run == last.Run && reading.BattenState == last.BattenState && reading.ChildState == last.ChildState &&
@@ -219,10 +219,12 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 // readWatchedRun reads run.
 // It reads the child only when watch has no reading yet or a status file was written since the last child read.
 // A child that is not read, does not read or has no status keeps the child part of the last reading.
-// So does a child written after the run was listed, since the listed state is older than it;
-// ok is false when there is no last reading to keep.
+// ok is false for a child written after the run was listed, since the listed state is older than it.
+// watch is then left as it was.
 // Every other child read that succeeds records the status times in watch.
-func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState) (reading WatchReading, ok bool) {
+// childCurrent reports that the child part was read this tick,
+// or that the listed child status is there and unchanged since the last read taken.
+func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState) (reading WatchReading, childCurrent, ok bool) {
 	reading = WatchReading{Run: string(run.Run), BattenState: run.State, BattenRow: run.Producer, BattenError: run.Error}
 	if last := watch.Last; last != nil {
 		reading.ChildRead, reading.ChildState, reading.ChildRow, reading.ChildError = last.ChildRead, last.ChildState, last.ChildRow, last.ChildError
@@ -230,6 +232,8 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 	}
 	childModified := run.ChildStatusModified
 	written := watch.Last == nil || !run.StatusModified.Equal(watch.StatusSeen) || !run.ChildStatusModified.Equal(watch.ChildSeen)
+	// With no listed child status the state may derive from a record elsewhere, which the kept child part does not show.
+	childCurrent = !written && !run.ChildStatusModified.IsZero()
 	if read := d.deps.RunNotices.ReadChild; read != nil && written {
 		key := run.Slug + "|watch-child"
 		child, found, err := read(run.Slug)
@@ -242,15 +246,13 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 			}
 			// Pairing a newer child with the older listed state would tell one stop twice.
 			if found && !child.Modified.Equal(run.ChildStatusModified) {
-				if watch.Last == nil {
-					return WatchReading{}, false
-				}
-			} else {
-				watch.StatusSeen, watch.ChildSeen = run.StatusModified, run.ChildStatusModified
-				if found {
-					reading.ChildRead, reading.ChildState, reading.ChildRow, reading.ChildError = true, child.State, child.CurrentProducer, child.Error
-					reading.ChildEpisode = child.HistoryLen + child.LastRepeats
-				}
+				return WatchReading{}, false, false
+			}
+			watch.StatusSeen, watch.ChildSeen = run.StatusModified, run.ChildStatusModified
+			if found {
+				childCurrent = true
+				reading.ChildRead, reading.ChildState, reading.ChildRow, reading.ChildError = true, child.State, child.CurrentProducer, child.Error
+				reading.ChildEpisode = child.HistoryLen + child.LastRepeats
 			}
 		}
 	}
@@ -267,15 +269,17 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 	if reading.Since.IsZero() {
 		reading.Since = now
 	}
-	return reading, true
+	return reading, childCurrent, true
 }
 
 // arbiterHoldsStop reports whether the arbiter of the run slug holds the child's stop that reading shows at now.
 // Only a stop the child's halt alone makes is asked about:
 // batten still runs, the run is neither paused, cancelling nor cancelled, and no waiting driver died.
+// The child halted when its own part says so or the derived state is halted, which may be newer than a kept part.
 // A hold that does not read holds nothing, so the stop is told, and the failure is warned once per episode.
 func (d *daemon) arbiterHoldsStop(now time.Time, slug string, reading WatchReading) bool {
-	childHalted := reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone
+	childHalted := runfsm.State(reading.Run) == runfsm.Halted ||
+		reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone
 	if d.deps.RunWatch.ArbiterHolds == nil || !childHalted || reading.WaitDied || reading.BattenState != runStateRunning {
 		return false
 	}
@@ -302,17 +306,25 @@ func driverSettles(run RunView) bool {
 }
 
 // watchStop reports whether reading shows a run that stopped.
-// A run has stopped when its derived state is paused, halted, cancelling or cancelled.
+// A run has stopped when its derived state is paused, cancelling or cancelled.
 // It has also stopped when batten's state is not running, or when its child's state is neither running nor done.
 // A driver that died while it waited is a stop too.
 // A finished child is no stop, since its run goes on to land.
-func watchStop(reading WatchReading) bool {
+// childCurrent says that the child part is current.
+// A derived state of halted is then no stop of its own, since it derives from the child's state and that part tells it:
+// a child that resumes while it is read shows running under the halted state.
+// Over a child part that is not current, or none, halted is a stop.
+func watchStop(reading WatchReading, childCurrent bool) bool {
 	if reading.WaitDied {
 		return true
 	}
 	switch runfsm.State(reading.Run) {
-	case runfsm.Paused, runfsm.Halted, runfsm.Cancelling, runfsm.Cancelled:
+	case runfsm.Paused, runfsm.Cancelling, runfsm.Cancelled:
 		return true
+	case runfsm.Halted:
+		if !childCurrent || !reading.ChildRead {
+			return true
+		}
 	}
 	childStopped := reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone
 	return reading.BattenState != runStateRunning || childStopped

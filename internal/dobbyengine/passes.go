@@ -49,6 +49,8 @@ type RunView struct {
 	// Error is batten's status reason.
 	Error string
 	// StatusModified is the modification time of batten's own status file and ChildStatusModified that of the child's status file.
+	// ChildStatusModified is zero for no file in the task worktree.
+	// The file held that time while Run was derived, so a read of it at that time shows the child Run was derived from.
 	StatusModified      time.Time
 	ChildStatusModified time.Time
 	// CancelMarker reports whether a cancel of the slug is under way:

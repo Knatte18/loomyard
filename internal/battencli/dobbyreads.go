@@ -1,7 +1,6 @@
 // dobbyreads.go reads over the hub what the dobby of a worktree drives and may start:
 // the batten runs that worktree drives, their landings, and the board's tasks.
 // A worktree drives the runs whose parent it is, and those whose parent is a root-driven beam it drives.
-// It also builds the dobbyengine.View of that dobby, as a reader outside its process sees it.
 
 package battencli
 
@@ -19,7 +18,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -229,7 +227,8 @@ func readDobbyRunStatus(path string) (shedengine.Status, bool, error) {
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableReachedParent logger.EpisodeSet
 
-// unreadableRunRecords keeps one failure episode per run whose tracked records or act inputs do not read.
+// unreadableRunRecords keeps one failure episode per run a listing leaves out because it cannot judge the run:
+// its pair, records, act inputs or child status do not read, or the child status keeps being written.
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableRunRecords logger.EpisodeSet
 
@@ -312,7 +311,9 @@ type runActs struct {
 // The pause coverage is read from the record at pauseRecord.
 // Each run also carries its FSM state and the act rule's verdict, judged with nothing set aside.
 // Every run's records and act inputs are read against one reading of the board, the owners and this machine's name.
-// A run whose records or act inputs do not read is left out of the call, with one Warn per episode.
+// A run whose records, act inputs or child status do not read is left out of the call, with one Warn per episode.
+// So is a run whose child status is written during every one of the bounded judgments of it.
+// An invalid anchor marker in a run's pair fails the call with an error wrapping lymcwd.ErrInvalidAnchor.
 // A run this machine owns, with its pair here, is first handed to startPusher for its pair.
 // startPusher decides whether the pair needs a pusher.
 // A failed start only warns, and the run stays in the call.
@@ -343,7 +344,7 @@ func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dob
 }
 
 // dobbyRunViews builds the RunView of each batten run among slugs that geom's worktree drives, as DobbyRunsOf does.
-// A nil acts starts no pusher and settles no code tip, and leaves in every run whose records read.
+// A nil acts starts no pusher and settles no code tip, and leaves in every run it judges.
 func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, acts *runActs, slugs []string) ([]dobbyengine.RunView, error) {
 	entries, err := boardengine.ReadTasks(geom.BoardDir)
 	if err != nil {
@@ -372,14 +373,21 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		view.NoSlot, view.EntryEnded = runTakesNoSlot(entry), entryEnded(entry, onBoard)
 		outcome := battenrecipe.LandOutcomeOf(run.status)
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded
-		records, inputs, err := listing.Read(slug)
+		var judged judgedRun
+		pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+		if errors.Is(err, lymcwd.ErrInvalidAnchor) {
+			return nil, fmt.Errorf("locate the pair %s: %w", slug, err)
+		}
+		if err == nil {
+			judged, err = judgeRun(listing, slug, shedrun.StatusFile(pair, shedrun.SelfRunID))
+		}
 		if err != nil {
-			unreadableRunRecords.Fail(slug, "battencli: a run's records and act inputs are unreadable and the run is left out of this tick", "slug", slug, "error", err)
+			unreadableRunRecords.Fail(slug, "battencli: a run does not read and is left out of this tick", "slug", slug, "error", err)
 			continue
 		}
-		unreadableRunRecords.Recover(slug, "battencli: a run's records and act inputs read again", "slug", slug)
-		reading, verdict := runfsm.Judge(records, inputs, runfsm.Aside{})
-		view.Run, view.Verdict = reading.State, verdict
+		unreadableRunRecords.Recover(slug, "battencli: a run reads again", "slug", slug)
+		records, inputs, reading, verdict := judged.records, judged.inputs, judged.reading, judged.verdict
+		view.Run, view.Verdict, view.ChildStatusModified = reading.State, verdict, judged.childModified
 		if onBoard {
 			view.DependencyPending = len(dependencies.Pending(entry)) > 0
 			view.AheadMarked = len(entry.AheadOf) > 0
@@ -389,16 +397,8 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		}
 		view.PairKept, view.KeptSince = reading.PairKept, keptSince(reading, records.Batten)
 		view.OwnedElsewhere, view.BoltHeld = inputs.OwnedElsewhere, inputs.Held
-		pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
-		if err != nil {
-			return nil, fmt.Errorf("locate the pair %s: %w", slug, err)
-		}
 		reads := []func() error{
 			func() (err error) { view.StatusModified, err = modTimeOf(shedrun.StatusFile(prime, slug)); return },
-			func() (err error) {
-				view.ChildStatusModified, err = modTimeOf(shedrun.StatusFile(pair, shedrun.SelfRunID))
-				return
-			},
 			func() error {
 				reading, err := readCancelMarker(prime, slug)
 				view.CancelMarker = reading.Present
@@ -471,16 +471,55 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 			unsettledCodeTip.Recover(slug, "battencli: a run's code tip settles again", "slug", slug)
 			if verdict.Reason == runfsm.ReasonCodeTip {
 				// The settle may have fetched the tip onto origin, so the verdict is judged again from what it left.
-				// A read that fails keeps the first judgment.
-				if records, inputs, err := listing.Read(slug); err == nil {
-					reading, verdict := runfsm.Judge(records, inputs, runfsm.Aside{})
-					view.Run, view.Verdict = reading.State, verdict
+				// A judgment that fails keeps the first one.
+				if again, err := judgeRun(listing, slug, shedrun.StatusFile(pair, shedrun.SelfRunID)); err == nil {
+					view.Run, view.Verdict, view.ChildStatusModified = again.reading.State, again.verdict, again.childModified
 				}
 			}
 		}
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// maxJudgePasses is how many times a run is judged in search of a pass its child status is not written during.
+const maxJudgePasses = 3
+
+// judgedRun is one judgment of a run, with nothing set aside, and what it was made from.
+type judgedRun struct {
+	records runfsm.Records
+	inputs  runfsm.Inputs
+	reading runfsm.Reading
+	verdict runfsm.Verdict
+	// childModified is the modification time of the child status file throughout the judgment, zero for no file.
+	childModified time.Time
+}
+
+// judgeRun reads and judges the run of slug while the modification time of the child status file at childStatus holds,
+// so a reader of that file at that time sees the child the run was judged from.
+// A pass during which the time changed is made again.
+// It fails when a read fails, or when the time changed during each of maxJudgePasses passes.
+func judgeRun(listing *pairteardown.RunListing, slug, childStatus string) (judgedRun, error) {
+	before, err := modTimeOf(childStatus)
+	if err != nil {
+		return judgedRun{}, err
+	}
+	for range maxJudgePasses {
+		records, inputs, err := listing.Read(slug)
+		if err != nil {
+			return judgedRun{}, err
+		}
+		reading, verdict := runfsm.Judge(records, inputs, runfsm.Aside{})
+		after, err := modTimeOf(childStatus)
+		if err != nil {
+			return judgedRun{}, err
+		}
+		if after.Equal(before) {
+			return judgedRun{records: records, inputs: inputs, reading: reading, verdict: verdict, childModified: after}, nil
+		}
+		before = after
+	}
+	return judgedRun{}, fmt.Errorf("the child status %s was written during each of %d judgments", childStatus, maxJudgePasses)
 }
 
 // keptSince returns when the cancel that kept a run's pair finished, read from the batten record's cancel intent.
@@ -819,151 +858,4 @@ func (r *planAheadReader) rows(entry boardengine.Task) (shedbuild.Recipe, error)
 		r.board = board
 	}
 	return loomrecipe.Expanded(boardRecipe(r.board, entry))
-}
-
-// DobbyViewReader reads the View of the dobby of one worktree from outside its process, keeping the parents it resolved across reads.
-// It is not safe for concurrent use.
-type DobbyViewReader struct {
-	prime       *lymcwd.Location
-	geom        dobbyengine.Geometry
-	dirs        configengine.Dirs
-	pauseRecord string
-	parents     *DobbyParents
-	// ignoreListing makes every read build the listing from the run files, live dobby or not.
-	ignoreListing bool
-}
-
-// IgnoreSavedListing makes every later Read build the run listing from the run files, live dobby or not.
-// Timing or debugging the run listing needs it, since a drawn record reads no run.
-func (r *DobbyViewReader) IgnoreSavedListing() {
-	r.ignoreListing = true
-}
-
-// NewDobbyViewReader returns the reader of the dobby of the worktree named worktree, in the hub of prime.
-func NewDobbyViewReader(prime *lymcwd.Location, worktree string) (*DobbyViewReader, error) {
-	geom, err := hubgeom.DobbyGeometry(prime, worktree)
-	if err != nil {
-		return nil, err
-	}
-	location, err := lymcwd.ResolveWorktree(geom.WorktreeRoot)
-	if err != nil {
-		return nil, err
-	}
-	pause, err := hubgeom.PauseGeometry(prime)
-	if err != nil {
-		return nil, err
-	}
-	return &DobbyViewReader{
-		prime:       prime,
-		geom:        geom,
-		dirs:        fabricengine.ConfigDirs(location),
-		pauseRecord: pause.RecordPath,
-		parents:     NewDobbyParents(prime),
-	}, nil
-}
-
-// Label is the name the dobby's lines carry: dobbyengine.PrimeLabel for the prime, else the beam's slug.
-func (r *DobbyViewReader) Label() string {
-	if r.geom.Slug == "" {
-		return dobbyengine.PrimeLabel
-	}
-	return r.geom.Slug
-}
-
-// Read builds the dobby's View at now from its liveness, state record, beam.yaml, runs, board and pause record.
-// The view names whether its runs were built from the run files or drawn from the dobby's saved listing record.
-// A view drawn from the record also names the record's write time, when the record carries one.
-// A Debug line names the source of the runs, with the write time and age of a drawn record that carries one.
-// The view also carries beam.hub_max_runs and counts it against the runs the hub's other dobbies drive.
-// When those do not read, the view omits the hub cap and shows each task awaiting a turn as held on it, with one Warn.
-// It writes nothing and acts on no run;
-// it takes the dobby's lock and each driver lock for an instant to learn whether it is held.
-func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
-	alive, err := dobbyengine.Live(r.geom)
-	if err != nil {
-		return dobbyengine.View{}, fmt.Errorf("read whether the dobby is live: %w", err)
-	}
-	record, _, err := dobbyengine.ReadState(r.geom.StatePath)
-	if err != nil {
-		return dobbyengine.View{}, fmt.Errorf("read the dobby's state record: %w", err)
-	}
-	cfg, err := dobbyengine.LoadConfig(r.dirs)
-	if err != nil {
-		return dobbyengine.View{}, fmt.Errorf("load beam.yaml: %w", err)
-	}
-	runs, saved, err := r.runs(alive, record)
-	if err != nil {
-		return dobbyengine.View{}, fmt.Errorf("list the runs: %w", err)
-	}
-	runsFrom, listedAt := dobbyengine.RunsFromBuilt, time.Time{}
-	if saved != nil {
-		runsFrom, listedAt = dobbyengine.RunsFromSaved, saved.WrittenAt
-		if listedAt.IsZero() {
-			logger.Debug("battencli: the dobby's runs are drawn from its saved listing record, which carries no write time, and no run is read",
-				"dobby", r.Label())
-		} else {
-			logger.Debug("battencli: the dobby's runs are drawn from its saved listing record, and no run is read",
-				"dobby", r.Label(), "written_at", listedAt, "age", now.Sub(listedAt).Round(time.Second))
-		}
-	} else {
-		logger.Debug("battencli: the dobby's runs are listed from the run files", "dobby", r.Label())
-	}
-	tasks, err := DobbyTasks(r.prime, r.geom.BoardDir, r.parents)
-	if err != nil {
-		return dobbyengine.View{}, fmt.Errorf("read the board: %w", err)
-	}
-	pauses, err := pauserecord.Read(r.pauseRecord)
-	if err != nil {
-		return dobbyengine.View{}, fmt.Errorf("read the pause record: %w", err)
-	}
-	var hubCap *dobbyengine.HubSlots
-	hub, hubErr := HubSlots(r.prime, r.geom, r.parents)
-	if hubErr != nil {
-		logger.Warn("battencli: the runs in flight across the hub are unreadable and the view omits the hub cap", "dobby", r.Label(), "error", hubErr)
-	} else {
-		hubCap = &hub
-	}
-	return dobbyengine.BuildView(dobbyengine.ViewInput{
-		RunsFrom:     runsFrom,
-		RunsListedAt: listedAt,
-		Worktree:     r.geom.WorktreeName,
-		Project:      r.geom.Slug,
-		Alive:        alive,
-		Config:       cfg,
-		Hub:          hubCap,
-		HubUnread:    hubErr != nil,
-		Record:       record,
-		Runs:         runs,
-		Tasks:        tasks,
-		Covers:       func(slug string) bool { return pauses.CoverageOf(slug, now).Covered },
-		Now:          now,
-	}), nil
-}
-
-// runs returns the RunView of every run the dobby drives.
-// alive reports whether the dobby is live, and record is the dobby's state record, which names its process.
-// A live dobby's runs are those its listing record holds when the process record names wrote that record.
-// Each has its driver lock probed again, so no run is read and judged again here.
-// Every other dobby's runs are read from their files without acting on any.
-// That covers a dobby that is not live and a listing record that is absent, undecodable or written by another process.
-// It also covers every read of a reader told to ignore the record.
-// The returned listing is the record the runs were drawn from, nil for runs read from their files.
-func (r *DobbyViewReader) runs(alive bool, record dobbyengine.State) ([]dobbyengine.RunView, *dobbyengine.Listing, error) {
-	if alive && !r.ignoreListing {
-		listing, found, err := dobbyengine.ReadListing(r.geom.ListingPath)
-		if err != nil {
-			return nil, nil, fmt.Errorf("read the dobby's listing record: %w", err)
-		}
-		if found && listing.PID == record.PID && listing.StartTicks == record.StartTicks {
-			listed := listing.Runs
-			for i := range listed {
-				if listed[i].DriverLockHeld, err = lockHeld(shedrun.DriverLock(r.prime, listed[i].Slug)); err != nil {
-					return nil, nil, fmt.Errorf("read the driver lock of %s: %w", listed[i].Slug, err)
-				}
-			}
-			return listed, &listing, nil
-		}
-	}
-	runs, err := readDobbyRuns(r.prime, r.geom, r.parents, r.pauseRecord)
-	return runs, nil, err
 }

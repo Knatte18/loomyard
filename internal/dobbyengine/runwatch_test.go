@@ -185,6 +185,15 @@ func TestRunWatch(t *testing.T) {
 			},
 		},
 		{
+			name: "AHeldStopWhoseChildDoesNotReadIsNotTold",
+			act: func(_ *testing.T, w *watchFake) {
+				w.tick()
+				w.arbiterHolds, w.childErr = true, errors.New("unreadable")
+				w.writeChild("awaiting", "Code-Bouncer")
+				w.tick(func(r *RunView) { r.Run = runfsm.Halted })
+			},
+		},
+		{
 			name: "AHeldChildStopOfAPausedRunIsToldAtOnce",
 			act: func(_ *testing.T, w *watchFake) {
 				w.arbiterHolds = true
@@ -299,6 +308,35 @@ func TestRunWatch(t *testing.T) {
 				w.tick(func(r *RunView) { r.Run = runfsm.Halted })
 			},
 			want: []string{"[run watch] task: halted; batten running at Run-Shed; child blocked at Plan-Write"},
+		},
+		{
+			name: "AHaltedStateOverAChildThatResumedIsNoStop",
+			act: func(_ *testing.T, w *watchFake) {
+				w.tick()
+				// The state was derived from the child's awaiting status, which its resume overwrote before the watch read it.
+				w.writeChild("running", "Code-Bouncer")
+				w.tick(func(r *RunView) { r.Run = runfsm.Halted })
+			},
+		},
+		{
+			name: "AHaltedStateWithNoChildStatusIsAStop",
+			act: func(_ *testing.T, w *watchFake) {
+				w.childMissing = true
+				w.tick(func(r *RunView) { r.Run = runfsm.Halted })
+			},
+			want: []string{"[run watch] task: halted; batten running at Run-Shed; child none"},
+		},
+		{
+			name: "AHaltedStateOverAChildKeptFromAGoneStatusIsAStop",
+			act: func(_ *testing.T, w *watchFake) {
+				w.tick()
+				w.childMissing = true
+				gone := func(r *RunView) { r.ChildStatusModified = time.Time{} }
+				w.tick(gone)
+				// The state now derives from a record elsewhere, while no status file here is written.
+				w.tick(gone, func(r *RunView) { r.Run = runfsm.Halted })
+			},
+			want: []string{"[run watch] task: halted; batten running at Run-Shed; child running at Plan-Write"},
 		},
 		{
 			name: "AFailedChildReadKeepsTheLastChildAndReadsAgainNextTick",

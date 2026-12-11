@@ -509,15 +509,17 @@
 //     its derived state, batten's state, row, reason and history, and the child's state, row, reason and history.
 //     The child is read only when a status file was written since its last read.
 //     A child that does not read or has no status keeps the child part read last.
-//     So does a child written after the runs were listed, which the next tick reads;
-//     with no reading yet, the run keeps none for that tick.
+//     A child written after the runs were listed owes nothing: the run keeps its memory, and the next tick reads it.
 //   - A run's `beam.run_watch`, read through Deps.RunWatch.Level, is stops, rows or off.
 //     Stops owes a line for a change to a stop, rows for every change, off for none.
 //     A run whose level never read keeps no reading, so its first read tells the standing stop.
 //   - The level kept is the one read ahead of the Land row:
 //     the task worktree that sets it is torn down before batten reads done, so a later read would answer a parent's.
-//   - A stop is a derived state of paused, halted, cancelling or cancelled,
+//   - A stop is a derived state of paused, cancelling or cancelled,
 //     a batten state other than running, or a child state other than running or done.
+//     A derived state of halted is no stop of its own only while the child part is current:
+//     read this tick, or unchanged since the last read of a child status that is there.
+//     That part then tells the stop.
 //     A finished child is no stop, so a normal landing tells no stop,
 //     while a failed Land or Worktree-Teardown row stops batten and tells its own.
 //     A stop is new when the derived state, batten's state, the child's state, whether the child is read
@@ -526,6 +528,7 @@
 //   - A halted child's stop that Deps.RunWatch.ArbiterHolds reads as held by its arbiter keeps no reading and owes no line.
 //     A resume by the arbiter then leaves no stop to tell, and its hand-on or a passed deadline tells the stop.
 //     A hold that does not read holds nothing.
+//     A derived state of halted counts as the child's halt, so a stop whose child does not read is held too.
 //     Only a stop the child's halt alone makes is asked about:
 //     one that batten's state, a paused, cancelling or cancelled run or a died wait also makes is told.
 //   - A run listed Waiting, whose live driver waits out a network failure, keeps its last reading and owes no line.
