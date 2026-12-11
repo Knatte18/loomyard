@@ -306,13 +306,9 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 			return shuttleengine.OperatorLaunch{}, err
 		}
 	}
-	binary := claudeBinary(Config{})
-	if c.dirs.Board != "" || c.dirs.Anchor != "" {
-		claude, err := loadConfigOrRefuse(c.dirs)
-		if err != nil {
-			return shuttleengine.OperatorLaunch{}, err
-		}
-		binary = claudeBinary(claude)
+	binary, err := c.configuredBinary()
+	if err != nil {
+		return shuttleengine.OperatorLaunch{}, err
 	}
 	env, _, err := c.accountLaunch(number)
 	if err != nil {

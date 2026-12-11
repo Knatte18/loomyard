@@ -903,7 +903,7 @@ var _ ReedOps = (*skillReed)(nil)
 // sessionFakeEngine is a test engine that parses session signals and answers liveness, interrupts, activity, progress.
 // ParseSessionSignals reads "START" as a turn start and "START:<text>" as one carrying <text> as its instruction.
 // "APIERR" and "APIERR:<text>" are API-error turn ends, the second carrying <text> as its error.
-// "REJECT:<text>" is such a turn end marked ModelRejected.
+// "REJECT:<text>" is such a turn end marked ModelRejected, and "AUTHERR:<text>" one marked AuthFailed.
 // "STOP:<message>" is a turn end, and "WAIT:<message>" is a turn end carrying outstanding.
 // "ASK" is an ask, and "SESSIONSTART" or "SESSIONSTART:<source>" is a session start with that source.
 // "SESSIONEND:<reason>" is a session end that ends the process unless its reason is "clear".
@@ -979,6 +979,10 @@ func (e *sessionFakeEngine) ParseSessionSignals(data []byte) ([]SessionSignal, i
 			signal.Kind = SessionSignalAPIErrorTurnEnd
 			signal.ErrorText = strings.TrimPrefix(trimmed, "REJECT:")
 			signal.ModelRejected = true
+		case strings.HasPrefix(trimmed, "AUTHERR:"):
+			signal.Kind = SessionSignalAPIErrorTurnEnd
+			signal.ErrorText = strings.TrimPrefix(trimmed, "AUTHERR:")
+			signal.AuthFailed = true
 		case trimmed == "ASK":
 			signal.Kind = SessionSignalAsk
 		case strings.HasPrefix(trimmed, "EDIT:"):

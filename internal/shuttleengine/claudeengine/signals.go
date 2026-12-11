@@ -61,6 +61,9 @@ var notificationSignalKinds = map[string]shuttleengine.SessionSignalKind{
 // stopFailureModelNotFound is the StopFailure error Claude Code writes when the API does not know the session's model.
 const stopFailureModelNotFound = "model_not_found"
 
+// stopFailureAuthenticationFailed is the StopFailure error Claude Code writes when the API refuses the session's login.
+const stopFailureAuthenticationFailed = "authentication_failed"
+
 // SessionEnd reasons that end Claude's process.
 const (
 	sessionEndReasonLogout         = "logout"
@@ -166,6 +169,7 @@ func signalFromPayload(hookName string, fields map[string]any) (shuttleengine.Se
 			Kind:          shuttleengine.SessionSignalAPIErrorTurnEnd,
 			ErrorText:     apiErrorText(fields),
 			ModelRejected: errorType == stopFailureModelNotFound,
+			AuthFailed:    errorType == stopFailureAuthenticationFailed,
 		}, true
 	case hookEventUserPromptSubmit:
 		prompt, _ := fields["prompt"].(string)

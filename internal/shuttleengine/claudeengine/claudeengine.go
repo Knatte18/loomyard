@@ -84,6 +84,10 @@ type Claude struct {
 	lymStateHome string
 	// usageEndpoint, when set, replaces Claude's account usage endpoint as the URL an account's own reading is taken from.
 	usageEndpoint string
+	// loginRenewal, when set, replaces the Claude Code command a login renewal runs with binary on configDir.
+	loginRenewal func(binary, configDir string) error
+	// insideTentCheck, when set, replaces the check of whether this process runs inside a tent.
+	insideTentCheck func() bool
 }
 
 // homeDir returns the directory the default config directory `.claude` and each numbered `.claude-account<n>` sit in.

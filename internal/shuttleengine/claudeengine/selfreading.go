@@ -134,9 +134,29 @@ func accountAccessToken(goos string, account numberedAccount, now time.Time) (st
 	if goos == "darwin" {
 		return "", errNoAccessToken
 	}
-	data, err := os.ReadFile(filepath.Join(account.configDir, credentialsFileName))
+	login, err := readLoginToken(account.configDir)
 	if err != nil {
-		return "", fmt.Errorf("read the credentials file: %w", err)
+		return "", err
+	}
+	if !login.usableAt(now) {
+		return "", fmt.Errorf("the login's access token expires at %s; a Claude session on the account renews it", login.expiresAt.UTC().Format(time.RFC3339))
+	}
+	return login.accessToken, nil
+}
+
+// loginToken is the OAuth access token a login holds, with its expiry; a zero expiry is a login that records none.
+type loginToken struct {
+	accessToken string
+	expiresAt   time.Time
+}
+
+// readLoginToken reads `claudeAiOauth.accessToken` and its expiry from the credentials file in configDir.
+// It returns errNoAccessToken for a file that holds no token, and for one that does not decode.
+// No error it returns holds the file's content.
+func readLoginToken(configDir string) (loginToken, error) {
+	data, err := os.ReadFile(filepath.Join(configDir, credentialsFileName))
+	if err != nil {
+		return loginToken{}, fmt.Errorf("read the credentials file: %w", err)
 	}
 	var credentials struct {
 		OAuth struct {
@@ -146,13 +166,18 @@ func accountAccessToken(goos string, account numberedAccount, now time.Time) (st
 		} `json:"claudeAiOauth"`
 	}
 	if json.Unmarshal(data, &credentials) != nil || credentials.OAuth.AccessToken == "" {
-		return "", errNoAccessToken
+		return loginToken{}, errNoAccessToken
 	}
-	expiry := time.UnixMilli(credentials.OAuth.ExpiresAt)
-	if credentials.OAuth.ExpiresAt != 0 && !now.Add(accessTokenMargin).Before(expiry) {
-		return "", fmt.Errorf("the login's access token expires at %s; a Claude session on the account renews it", expiry.UTC().Format(time.RFC3339))
+	login := loginToken{accessToken: credentials.OAuth.AccessToken}
+	if credentials.OAuth.ExpiresAt != 0 {
+		login.expiresAt = time.UnixMilli(credentials.OAuth.ExpiresAt)
 	}
-	return credentials.OAuth.AccessToken, nil
+	return login, nil
+}
+
+// usableAt reports whether the token still holds accessTokenMargin after now; a login that records no expiry does.
+func (l loginToken) usableAt(now time.Time) bool {
+	return l.expiresAt.IsZero() || now.Add(accessTokenMargin).Before(l.expiresAt)
 }
 
 // requestUsageEndpoint returns the answer the usage endpoint at url gives a request that carries token.

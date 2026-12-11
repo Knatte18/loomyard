@@ -90,6 +90,20 @@ func claudeBinary(claude Config) string {
 	return "claude"
 }
 
+// configuredBinary returns the Claude Code executable a command outside a session runs:
+// claude.binary when the engine is told a hub's directories, and `claude` on PATH otherwise.
+// A claude.yaml that does not load is refused.
+func (c *Claude) configuredBinary() (string, error) {
+	if c.dirs.Board == "" && c.dirs.Anchor == "" {
+		return claudeBinary(Config{}), nil
+	}
+	claude, err := loadConfigOrRefuse(c.dirs)
+	if err != nil {
+		return "", err
+	}
+	return claudeBinary(claude), nil
+}
+
 // forkSubagentEnvKey is the staged-rollout flag (Claude Code v2.1.117+) enabling built-in fork subagents.
 // It must ride the pane command because the reed server env is scrubbed of CLAUDE_CODE_* at boot.
 const forkSubagentEnvKey = "CLAUDE_CODE_FORK_SUBAGENT"

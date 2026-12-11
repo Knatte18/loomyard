@@ -225,6 +225,15 @@
 // Checking usability rather than the pick keeps an `auto` run in place when the pick's order shifts.
 // A run that recorded no number, `default` among such records, always fails the check.
 // Only a run that moves records an auto pick, and its renewal can put the record and the row back.
+// A StopFailure whose error is `authentication_failed` marks its turn end AuthFailed.
+// RenewLogin then renews the login of the run's `account.json` account.
+// It serves a tented session, which cannot store a renewed login.
+// It runs `claude auth status` on the account's config directory, and only when this process runs outside every tent.
+// Claude Code so stays the only program that renews a token.
+// The login counts as renewed when the credentials file then holds a token that is not expired;
+// one already unexpired counts without the command, unless the session failed its login again since its restart.
+// After such a repeat failure, an unexpired token other than the one the restart resumed on counts without the command.
+// The command's own output is never read.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
 // AccountOverview gives a view outside the engine each of the hub's registered accounts by letters and number.
 // Those are every registered account, except while the hub sets `claude.account_letters`.

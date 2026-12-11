@@ -65,6 +65,9 @@ type SessionSignal struct {
 	// A re-send does not clear that.
 	// The provider decides which errors say so, and it is false on every other kind.
 	ModelRejected bool
+	// AuthFailed is true when an API-error turn end says the provider refused the session's login.
+	// The provider decides which errors say so, and it is false on every other kind.
+	AuthFailed bool
 	// Reason is a session end's reason; empty on every other kind.
 	Reason string
 	// EndsProcess is true when a session end's reason ends the provider's process; the provider decides which reasons do.

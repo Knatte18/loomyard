@@ -92,6 +92,19 @@
 // An account the worktree resolves to since that launch is first probed at the restart's launch.
 // A session opened with no run record is not compared.
 // A session whose record names no session, or whose engine resumes none, is never restarted.
+// A tented session cannot store a login it renews, so its turns end on a failed login once the login it holds lapses.
+// When the engine marks such a turn end AuthFailed and is a LoginRenewer, the run renews the login.
+// The renewal runs only when the waiting process is outside every tent.
+// A login renewed inside one cannot be stored.
+// It then resumes the session in its strand, the way a change of the switch does.
+// A login that is not renewed leaves the session running, and the turn end is handled as any other API error.
+// The renewal is tried again at most once per tentingCheckEvery while that turn end stays pending.
+// That is noticed through the runner's notifier once, until a renewal succeeds.
+// A session may fail its login again before it ends a turn.
+// It is then restarted again only when the login holds a token other than the one the restart resumed on.
+// The run's record keeps the restart and the notice, so a Wait that attaches anew repeats neither.
+// A tented session that fails its login during a start's load turn is noticed the same way and not renewed;
+// the start retries the turn as it does on any API error.
 //
 // RevivalWrap is the rewrite of a stored pane line that a resume or relaunch outside a Runner replays.
 // The stored line lies where the session can edit it, so a tenter wrap read from it is never trusted:

@@ -99,6 +99,11 @@ func TestParseSessionSignals(t *testing.T) {
 			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAPIErrorTurnEnd, At: at, SessionID: "sess-1", ErrorText: "model_not_found", ModelRejected: true}},
 		},
 		{
+			name:   "stop_failure_on_a_refused_login_fails_the_login",
+			chunks: []string{signalStamp("StopFailure", stampTime) + signalPayload(t, "StopFailure", map[string]any{"error": "authentication_failed", "last_assistant_message": "m"})},
+			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAPIErrorTurnEnd, At: at, SessionID: "sess-1", ErrorText: "authentication_failed", AuthFailed: true}},
+		},
+		{
 			name:   "stop_failure_text_falls_back_to_error_details",
 			chunks: []string{signalStamp("StopFailure", stampTime) + signalPayload(t, "StopFailure", map[string]any{"error_details": "details", "last_assistant_message": "m"})},
 			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAPIErrorTurnEnd, At: at, SessionID: "sess-1", ErrorText: "details"}},

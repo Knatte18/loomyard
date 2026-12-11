@@ -318,7 +318,7 @@ func (run *Run) Wait() (Result, error) {
 	// The dialog latch reads asks from the larger of the prompt offset and the last dialog-notified offset,
 	// so a reattach never re-notifies a dialog it already did.
 	run.dialog = dialogLatch{cursor: max(run.state.PromptOffset, run.state.DialogNotifiedOffset)}
-	run.apiErrors = apiErrorWatch{cursor: run.state.PromptOffset}
+	run.apiErrors = apiErrorWatch{cursor: run.state.PromptOffset, login: loginWatch{restarted: run.state.LoginRestartedAt != "", noticed: run.state.LoginNoticedAt != ""}}
 	run.restoreUsageLimitWait()
 	// The edit-loop watch reads the edit records file from the last edit-loop-notified offset,
 	// so a reattach never repeats a notice it already sent.

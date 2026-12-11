@@ -196,6 +196,13 @@ type RunState struct {
 	// The record's Outcome stays running, so every reader that compares the outcome reads a relaunching run as running.
 	// RunState.relaunching reads the mark against its bound.
 	RelaunchingAt string `json:"relaunchingAt,omitempty"`
+	// LoginRestartedAt is the RFC 3339 time the run's tented session was restarted after a login renewal.
+	// It is cleared once the session ends a turn without an error.
+	// While it is set, a failed login is one the provider refused on the renewed login.
+	LoginRestartedAt string `json:"loginRestartedAt,omitempty"`
+	// LoginNoticedAt is the RFC 3339 time the run's parent was noticed that its tented session's login was not renewed.
+	// It is cleared by the next renewal, and no second notice is sent while it is set.
+	LoginNoticedAt string `json:"loginNoticedAt,omitempty"`
 	// Interrupted is true on a stopped record when lym stopped the run because its session had ended.
 	// It is also true when the run's step was gone, and false when the stop was on purpose.
 	// A later start of the run's role may then resume its session.

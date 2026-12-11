@@ -288,6 +288,7 @@ func (r *Runner) RenewAccount(guid string, always bool) (RunAccountRenewal, erro
 // That is the first turn end past the launch offset of the record of the run identified by guid.
 // The record's launch must have copied a resumed session's transcript.
 // The turn end must be an API error no usage limit caused.
+// A turn end the provider marked AuthFailed is never a tented session's refused resume.
 // It reads the run's events file from the launch offset to turnEnd.
 // The answer is then the one the run's own Wait would give.
 // An engine that parses no session signals answers false.

@@ -27,6 +27,8 @@ const (
 	relaunchRepeat
 	// relaunchTenting resumes the run's session, with the tenting restart line as its first turn.
 	relaunchTenting
+	// relaunchLogin resumes the run's session, with the login restart line as its first turn.
+	relaunchLogin
 )
 
 // errRelaunchDeclined marks a relaunch that never began, so the caller handles the usage limit as it would without one.
@@ -188,7 +190,7 @@ func (run *Run) reseedAfterRelaunch() {
 	run.offset = offset
 	run.shadow.cursor = offset
 	run.dialog = dialogLatch{cursor: max(offset, dialogNotified)}
-	run.apiErrors = apiErrorWatch{cursor: offset, handledOffset: run.apiErrors.handledOffset}
+	run.apiErrors = apiErrorWatch{cursor: offset, handledOffset: run.apiErrors.handledOffset, login: run.apiErrors.login}
 	run.waitingTasks, run.waitingTurnEnd = nil, nil
 	run.pendingHold = nil
 	run.endHeldWait()
@@ -228,7 +230,7 @@ func (run *Run) relaunchAfterLoadHold(launch relaunchLaunch) (Result, error) {
 }
 
 // relaunchUnderAccount relaunches the run's session in its strand, under the account the worktree now resolves to.
-// It serves an account switch, a refused resume and a change of the tenting switch.
+// It serves an account switch, a refused resume, a change of the tenting switch and a renewed login.
 // launch selects the launch the session gets, and startPath says the caller is a start that holds no handle yet.
 //
 // It marks the record relaunching and ends the strand's process, keeping the strand, through stopForRelaunch.
@@ -335,15 +337,19 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 	spec := run.spec
 	switch launch {
-	case relaunchContinue, relaunchTenting:
+	case relaunchContinue, relaunchTenting, relaunchLogin:
 		if run.state.SessionID == "" {
 			return Spec{}, false, errors.New("the run records no session to resume")
 		}
 		spec.ResumeSessionID = run.state.SessionID
 		spec.ResumeRunDir = run.runDir
-		spec.Prompt = accountSwitchContinueLine
-		if launch == relaunchTenting {
+		switch launch {
+		case relaunchTenting:
 			spec.Prompt = tentingRestartLine()
+		case relaunchLogin:
+			spec.Prompt = loginRestartLine
+		default:
+			spec.Prompt = accountSwitchContinueLine
 		}
 		spec.SkipSkillLoadTurn = true
 		spec.TranscriptCopied = false

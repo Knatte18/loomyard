@@ -22,7 +22,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// switchFakeEngine is a hookStateSkillEngine that also resumes sessions, reads the usage limit and switches accounts.
+// switchFakeEngine is a hookStateSkillEngine that also resumes sessions and reads the usage limit.
+// It also switches accounts and renews logins.
 // A turn end whose events line is limitLine reads as the provider's usage limit.
 // Prepare records every spec and launch it was given.
 // A Prepare of a spec that resumes a session returns that session's id, and a later fresh one returns freshSessionID.
@@ -50,6 +51,10 @@ type switchFakeEngine struct {
 	switchErr error
 	// carried is what CarryTranscript reports: whether it copied the transcript.
 	carried bool
+	// renewErr is what RenewLogin fails with once its call is recorded.
+	renewErr error
+	// onRenew runs inside every RenewLogin call.
+	onRenew func()
 
 	mu             sync.Mutex
 	checks         int
@@ -57,6 +62,13 @@ type switchFakeEngine struct {
 	launches       []Launch
 	switchRunDirs  []string
 	switchTurnEnds []string
+	renewals       []renewalCall
+}
+
+// renewalCall is one RenewLogin call a switchFakeEngine recorded.
+type renewalCall struct {
+	runDir string
+	again  bool
 }
 
 // newSwitchFakeEngine returns an engine whose first launch is prepareLaunch and whose startup reads ready.
@@ -145,7 +157,19 @@ func (e *switchFakeEngine) SwitchAccount(runDir string, turnEnd Event) (bool, er
 	return e.switchAnswers[min(call-1, len(e.switchAnswers)-1)], nil
 }
 
+func (e *switchFakeEngine) RenewLogin(runDir string, again bool) error {
+	e.mu.Lock()
+	e.renewals = append(e.renewals, renewalCall{runDir: runDir, again: again})
+	onRenew := e.onRenew
+	e.mu.Unlock()
+	if onRenew != nil {
+		onRenew()
+	}
+	return e.renewErr
+}
+
 var (
+	_ LoginRenewer        = (*switchFakeEngine)(nil)
 	_ AccountSwitcher     = (*switchFakeEngine)(nil)
 	_ UsageLimitReader    = (*switchFakeEngine)(nil)
 	_ SessionResumer      = (*switchFakeEngine)(nil)
@@ -523,6 +547,111 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				refusals := slices.DeleteFunc(slices.Clone(h.notices), func(notice string) bool { return !strings.HasPrefix(notice, "[tenter]") })
 				if len(refusals) != 1 || !strings.Contains(refusals[0], "tenter approve") {
 					t.Errorf("tenter notices = %q; want one naming tenter approve", refusals)
+				}
+			},
+		},
+		{
+			name: "AFailedLoginOfASessionInsideTenterRenewsTheLoginAndResumesTheSession", finishes: true,
+			events: "START\nAUTHERR:authentication_failed\n",
+			setup:  func(h *waitRelaunchHarness) { h.run.state.Tented = true },
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				h.checkRelaunched(t)
+				if want := []renewalCall{{runDir: h.runDir}}; !slices.Equal(h.engine.renewals, want) {
+					t.Errorf("RenewLogin calls = %+v; want %+v", h.engine.renewals, want)
+				}
+				if spec := h.engine.prepared[0]; spec.ResumeSessionID != "session-1" || spec.Prompt != loginRestartLine || !spec.SkipSkillLoadTurn {
+					t.Errorf("the restart's Prepare spec = %+v; want session-1 resumed with the login restart line and no skill-load turn", spec)
+				}
+				if len(h.notices) != 0 {
+					t.Errorf("notices = %q; want none", h.notices)
+				}
+			},
+		},
+		{
+			name:   "ASessionThatFailsItsLoginAgainBeforeEndingATurnAsksTheRenewalForANewToken",
+			events: "START\nAUTHERR:authentication_failed\n",
+			setup: func(h *waitRelaunchHarness) {
+				h.run.state.Tented = true
+				// The tenting switch stays on, so the restart launches inside tenter again and its failed login is renewed too.
+				h.fx.Runner.cfg.Tenting = true
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+					return tenting.Check{}, nil
+				}
+				relaunches := 0
+				h.reed.onRelaunch = func() {
+					relaunches++
+					lines := []string{"SESSIONSTART:resume", "START", "AUTHERR:authentication_failed"}
+					if relaunches > 1 {
+						if err := os.WriteFile(h.output, []byte("done"), 0o644); err != nil {
+							h.t.Errorf("write the output file: %v", err)
+						}
+						lines = []string{"SESSIONSTART:resume", "START", "STOP:done"}
+					}
+					for _, line := range lines {
+						appendEventsLine(h.t, h.events, line)
+					}
+				}
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeDone {
+					t.Fatalf("Wait() = outcome %q, error %v; want done", h.result.Outcome, h.err)
+				}
+				if want := []renewalCall{{runDir: h.runDir}, {runDir: h.runDir, again: true}}; !slices.Equal(h.engine.renewals, want) {
+					t.Errorf("RenewLogin calls = %+v; want %+v", h.engine.renewals, want)
+				}
+				if got := len(h.reed.RelaunchStrandCalls); got != 2 {
+					t.Errorf("RelaunchStrand calls = %d; want 2", got)
+				}
+			},
+		},
+		{
+			name: "AFailedLoginWhoseRenewalFailsKeepsTheSessionRunningRetriesOncePerIntervalAndNoticesItOnce", timeout: 75 * time.Second,
+			events: "START\nAUTHERR:authentication_failed\n",
+			setup: func(h *waitRelaunchHarness) {
+				h.run.state.Tented = true
+				// The tenting switch stays on, so no restart for a change of the switch ends the session during the retries.
+				h.fx.Runner.cfg.Tenting = true
+				h.fx.Runner.tenter.find = func() string { return "/opt/bin/lym" }
+				h.fx.Runner.tenter.check = func(tenting.Confinement, string, []string) (tenting.Check, error) {
+					return tenting.Check{}, nil
+				}
+				h.engine.renewErr = errors.New("the login was not renewed; way forward: log the account in again with `lym claude login 2`")
+				renewals := 0
+				h.engine.onRenew = func() {
+					renewals++
+					if renewals == 1 {
+						appendEventsLine(h.t, h.events, "START")
+						appendEventsLine(h.t, h.events, "AUTHERR:authentication_failed")
+					}
+				}
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeTimeout {
+					t.Errorf("Wait() = outcome %q, error %v; want the run left waiting until it timed out", h.result.Outcome, h.err)
+				}
+				// The second failed login, read at once, waits out the interval; retries follow at 30 s and 60 s.
+				if got := len(h.engine.renewals); got != 3 {
+					t.Errorf("RenewLogin calls = %d; want the first and one per tentingCheckEvery up to the 75 s timeout, 3", got)
+				}
+				if got := callsOf(h.reed.CallLog, "EndStrandProcess") + callsOf(h.reed.CallLog, "RelaunchStrand"); got != 0 {
+					t.Errorf("reed calls = %v; want the session neither ended nor relaunched", h.reed.CallLog)
+				}
+				notices := slices.DeleteFunc(slices.Clone(h.notices), func(notice string) bool { return !strings.HasPrefix(notice, "[tenter]") })
+				if len(notices) != 1 || !strings.Contains(notices[0], "`lym claude login 2`") {
+					t.Errorf("tenter notices = %q; want one naming lym claude login 2", notices)
+				}
+			},
+		},
+		{
+			name: "AFailedLoginOfASessionOutsideTenterRenewsNothing", timeout: 2 * time.Minute,
+			events: "START\nAUTHERR:authentication_failed\n",
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if len(h.engine.renewals) != 0 {
+					t.Errorf("RenewLogin calls = %+v; want none", h.engine.renewals)
+				}
+				if got := callsOf(h.reed.CallLog, "EndStrandProcess") + callsOf(h.reed.CallLog, "RelaunchStrand"); got != 0 {
+					t.Errorf("reed calls = %v; want the session neither ended nor relaunched", h.reed.CallLog)
 				}
 			},
 		},
