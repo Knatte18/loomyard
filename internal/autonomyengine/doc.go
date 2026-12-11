@@ -118,6 +118,9 @@
 // That is `<shortname>:AUTONOMY` for the prime's dobby and `<shortname>:<slug>:AUTONOMY` for a beam's.
 // Paths holds the files under the module's directory, a never-tracked cache that a fresh machine starts without:
 // the tick record, the relay record, the forwards directory and the answerers' directory.
+// Tick prunes the last two, so neither grows without bound.
+// A question's forward file goes once its relay entry does, and any other forward file a week after its last write.
+// An answerer's directory goes once its relay entry is gone.
 // The tick record holds the time of the module's last tick whose mailbox read succeeded.
 // It is fresh while younger than StaleAfter.
 // A reader that routes to the module, or that holds off a fallback, reads it so.

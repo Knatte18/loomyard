@@ -93,7 +93,14 @@ func TestModule_AnswersAQuestionAtFull(t *testing.T) {
 	shuttle := &shuttleFake{}
 	w.withAnswerer(shuttle)
 	module := w.newModule()
+
+	// A directory no answerer entry names, as a start that failed before its record leaves, goes at the next tick.
+	stray := filepath.Join(w.paths.AnswerersDir, "99")
+	if err := os.MkdirAll(stray, 0o755); err != nil {
+		t.Fatalf("os.MkdirAll(%q) = %v; want nil", stray, err)
+	}
 	w.tick(module)
+	assertRemoved(t, stray, "no answerer entry names it")
 
 	// A question starts one read-only answerer on its own verdict file.
 	// Nothing reaches the orch, not even the notice that the asker is held on its question.
@@ -130,6 +137,7 @@ func TestModule_AnswersAQuestionAtFull(t *testing.T) {
 	if mail := w.readAll(orchStrand); len(mail) != 0 {
 		t.Errorf("the orch holds %+v once the answer was relayed; want nothing, the held-turn notice dropped", mail)
 	}
+	assertRemoved(t, filepath.Dir(spec.OutputFiles[0]), "the answerer's answer was relayed")
 
 	// An escalate hands the question on to the orch, its reason quoted under the question.
 	// The held-turn notice batched while the answerer worked goes to the orch with it.
@@ -155,6 +163,7 @@ func TestModule_AnswersAQuestionAtFull(t *testing.T) {
 			t.Errorf("escalated forward lacks %q:\n%s", want, escalated)
 		}
 	}
+	assertRemoved(t, filepath.Dir(shuttle.started[1].OutputFiles[0]), "the answerer handed its question on")
 
 	// An answerer past its deadline is stopped, and its question goes on to the orch with that reason.
 	w.post("which index?", true)

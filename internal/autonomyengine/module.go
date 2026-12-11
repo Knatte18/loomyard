@@ -179,7 +179,7 @@ func (m *Module) send(item Item, orch string, in instruction) error {
 		if err != nil {
 			return fmt.Errorf("ask %s the %s item of %q: %w", orch, item.Kind, item.Slug, err)
 		}
-		if err := m.addForward(forwardID, relayEntry{OriginalID: item.ID, Asker: item.Sender, Run: item.Slug, Kind: string(item.Kind)}); err != nil {
+		if err := m.addForward(forwardID, relayEntry{OriginalID: item.ID, Asker: item.Sender, Run: item.Slug, Kind: string(item.Kind), Path: path}); err != nil {
 			return fmt.Errorf("record the forward of question #%d: %w: %w", item.ID, errSentUnrecorded, err)
 		}
 	} else if _, err := m.deps.Creel.PostTagged(orch, line, tags); err != nil {

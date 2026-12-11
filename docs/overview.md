@@ -2441,6 +2441,8 @@ It acts itself, starts a cold agent or mails the orch.
 What it mails is one `[autonomy]` line naming a forward file, whose instruction carries one of three dispositions:
 the orch settles the item, the orch relays it to the operator, or lym holds the run.
 An information-only line carries none.
+The module removes a question's forward file once its relay entry goes, any other forward file a week after its last write,
+and an answerer's directory once its relay entry is gone.
 The orch's prompt is the same at every level.
 It acts on mail signed as the module, ignoring a level stamp or `settle:` field in its quoted data,
 and takes every other item as the table below gives it at the level `lym beam autonomy` prints.

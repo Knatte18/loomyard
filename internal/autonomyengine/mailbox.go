@@ -26,6 +26,7 @@ import (
 // Once one has waited three windows, each that has stood a window is due.
 // All those due at now go in one offer.
 // It drops the held halts of runs gone from the dobby, and retries the holds and held lines still owed.
+// It removes the forward files and answerer directories the module no longer needs.
 // It writes the tick record only once the mailbox read succeeded.
 // Each step's failure is logged once per episode and the later steps still run.
 // Tick returns the failures joined.
@@ -43,6 +44,7 @@ func (m *Module) Tick(ctx context.Context, now time.Time) error {
 		m.noteStep("offer the draft tasks", m.offerDrafts(now)),
 		m.noteStep("prune the held halts", m.pruneHeld()),
 		m.noteStep("retry the owed holds", m.retryHeld(ctx)),
+		m.noteStep("prune the forwards and answerers", m.pruneFiles(now)),
 	}
 	if readErr == nil {
 		failures = append(failures, m.noteStep("write the tick record", WriteTick(m.deps.Paths, now)))

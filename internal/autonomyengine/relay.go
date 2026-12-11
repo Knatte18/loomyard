@@ -40,6 +40,8 @@ type relayEntry struct {
 	Run string `json:"run,omitempty"`
 	// Kind is the kind of the original item.
 	Kind string `json:"kind"`
+	// Path is the forward file that asked the question, removed with the entry; empty in an entry that names none.
+	Path string `json:"path,omitempty"`
 }
 
 // relayRecord is the module's tolerant record under its directory.
@@ -114,9 +116,19 @@ func (m *Module) addForward(forwardID int64, entry relayEntry) error {
 	})
 }
 
-// removeForward drops the entry of forwardID.
+// removeForward drops the entry of forwardID and removes the forward file the entry names.
+// A question whose entry is gone takes no answer through that file.
 func (m *Module) removeForward(forwardID int64) error {
-	return m.updateRecord(func(record *relayRecord) { delete(record.Forwards, forwardID) })
+	var path string
+	err := m.updateRecord(func(record *relayRecord) {
+		path = record.Forwards[forwardID].Path
+		delete(record.Forwards, forwardID)
+	})
+	if err != nil {
+		return err
+	}
+	removeForwardFile(path)
+	return nil
 }
 
 // forwardsOriginal reports whether a forward or an answerer of the relay record stands for the question originalID.

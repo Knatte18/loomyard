@@ -395,6 +395,7 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	if w.awaitsReply() {
 		t.Errorf("AwaitsReply(%s) = true after the relayed reply was read; want false", askerStrand)
 	}
+	assertRemoved(t, path, "the forward file of a relayed question goes with its entry")
 
 	// A forward the orch reads and never answers is chased, then its original is settled unanswered.
 	second := w.post("which index?", true)
@@ -463,13 +464,32 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	}
 
 	// A run post carrying no run is forwarded as a run post tagged with the run of its asker's strand.
+	w.post("which queue?", true)
 	if _, err := store.PostWith(creelengine.StrandSender(askerStrand), moduleSender, "p finished its batch",
 		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand}}); err != nil {
 		t.Fatalf("PostWith(untagged run post) = %v; want nil", err)
 	}
 	w.tick(module)
-	if runPost := w.forwardOf("[autonomy] run-post p: "); runPost.Run != runSlug {
+	orchMail := w.readAll(orchStrand)
+	runPost := lineOpening(t, orchMail, "[autonomy] run-post p: ")
+	if runPost.Run != runSlug {
 		t.Errorf("the forward of an untagged run post carries run %q; want %q", runPost.Run, runSlug)
+	}
+
+	// Past the retention bound the run post's forward file goes,
+	// and the file of a question still waiting on the orch's answer stays.
+	runPostPath := strings.TrimPrefix(runPost.Body, "[autonomy] run-post p: ")
+	openPath := strings.TrimPrefix(lineOpening(t, orchMail, "[autonomy] question p: ").Body, "[autonomy] question p: ")
+	written := w.clock.Now().Add(-8 * 24 * time.Hour)
+	for _, path := range []string{runPostPath, openPath} {
+		if err := os.Chtimes(path, written, written); err != nil {
+			t.Fatalf("os.Chtimes(%q) = %v; want nil", path, err)
+		}
+	}
+	w.tick(module)
+	assertRemoved(t, runPostPath, "a forward file goes once it is past the retention bound")
+	if _, err := os.Stat(openPath); err != nil {
+		t.Errorf("os.Stat(%q) = %v; want the open question's forward file kept past the bound", openPath, err)
 	}
 
 	// A run notice with no orch recorded returns the seam's error, and at off the item's own post runs.
@@ -675,6 +695,14 @@ func TestModule_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 		if len(drops) != 1 || drops[0].Entry.Slug != runSlug {
 			t.Errorf("the module recorded hub events %+v for %q; want one under entry %q", drops, want, runSlug)
 		}
+	}
+}
+
+// assertRemoved checks that path no longer exists, naming why it should not in the failure.
+func assertRemoved(t *testing.T, path, why string) {
+	t.Helper()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("os.Stat(%q) = %v; want it removed: %s", path, err, why)
 	}
 }
 
