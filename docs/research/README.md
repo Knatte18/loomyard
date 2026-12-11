@@ -354,7 +354,9 @@ and leaves the rest of the report as it was.
   a write grant on a subdirectory or file beneath one of those directories,
   such as one plugin's install directory or `hooks/pre-commit`, is refused too,
   as the launch's probe walks every directory beneath and append-tests every regular file there;
-  on a Claude plugin tree of 8,841 entries that walk took 0.4 to 0.7 s against the check's 30 s timeout;
+  timed outside tenter on a copy of a Claude account's plugin tree of 8,841 entries,
+  with every write made to fail as under a tent that denies the tree,
+  that walk took 0.14 to 0.17 s against the check's 30 s timeout;
   lym writes no policy, and the other proposed changes are not made.
 
 ## quarry — code search
