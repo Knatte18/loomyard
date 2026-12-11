@@ -269,6 +269,8 @@ and leaves the rest of the report as it was.
   Outcome: the farm's .NET row set the workload update switch to `1`, which the SDK ignores; it now sets `true`, as do the local .NET fixture tests (`dotnet-workload-notify-off`).
 - [pyt-septim-farm-trial](pyt-septim-farm-trial.md) — a Python hub's darn task with every gate call, all tier0, on Septim's farm: it landed with no fault, the farm got Python 3.12.16 and uv 0.13.9, and pytest passed 76 of 76 on three runs and 64 of 64 on the targets run.
   Outcome: open; nothing has yet acted on the study.
+- [ts-farm-node-toolchain](ts-farm-node-toolchain.md) — the TypeScript sandbox hub paired with the farm: its vitest tier run there, and what the logs show of the Node toolchain.
+  Outcome: open; nothing has yet acted on the study.
 
 ## glyph — what Webster forks read
 
@@ -284,7 +286,7 @@ and leaves the rest of the report as it was.
 ## languages — hubs of a language
 
 - [typescript-hub-trial](typescript-hub-trial.md) — a darn task on a new TypeScript hub: what its gate, test reach, landing and farm did, and one note per gap.
-  Outcome: the `node_modules` finding was acted on: a TypeScript hub's agent sessions export `npm_config_yes=false` and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on, since a new hub's clone now marks every config reinterpretation without applying it; the `hub-language-setup-by-hand` finding was acted on, since `lym config preset typescript` writes the guide's scoper, build step, tier, inert paths, refused raw runs and lens set into the hub's config; the `trial-writer-cannot-wire-hub` finding was acted on, since filing a task whose body asks its run to clone a hub, write hub-wide config or file tasks on another hub now warns that those steps are taken before the run; the other findings wait on their own notes.
+  Outcome: the `node_modules` finding was acted on: a TypeScript hub's agent sessions export `npm_config_yes=false` and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on, since a new hub's clone now marks every config reinterpretation without applying it; the `hub-language-setup-by-hand` finding was acted on, since `lym config preset typescript` writes the guide's scoper, build step, tier, inert paths, refused raw runs and lens set into the hub's config; the `trial-writer-cannot-wire-hub` finding was acted on, since filing a task whose body asks its run to clone a hub, write hub-wide config or file tasks on another hub now warns that those steps are taken before the run; the `ts-farm-node-toolchain` finding was acted on (`ts-farm-node-toolchain`), since the hub was paired and its vitest tier passed on the farm with fnm's Node, with no change to lym; the other findings wait on their own notes.
 
 ## loom — planning and agent instructions
 

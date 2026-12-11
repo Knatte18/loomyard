@@ -14,6 +14,8 @@ outcome: >-
   scoper, build step, tier, inert paths, refused raw runs and lens set into the hub's config;
   the `trial-writer-cannot-wire-hub` finding was acted on, since filing a task whose body asks its run
   to clone a hub, write hub-wide config or file tasks on another hub now warns that those steps are taken before the run;
+  the `ts-farm-node-toolchain` finding was acted on (`ts-farm-node-toolchain`), since the hub was paired
+  and its vitest tier passed on the farm with fnm's Node, with no change to lym;
   the other findings wait on their own notes.
 ```
 
