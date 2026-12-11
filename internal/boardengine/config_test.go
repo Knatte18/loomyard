@@ -50,8 +50,8 @@ func TestLoadConfig_ScalarKeysAndTemplateDefaults(t *testing.T) {
 			if cfg.DesignPrefix != "proposal-" {
 				t.Errorf("expected DesignPrefix %q, got %q", "proposal-", cfg.DesignPrefix)
 			}
-			if got := cfg.Outputs().Types; !reflect.DeepEqual(got, []string{boardengine.SketchType, "bug", "enhancement"}) {
-				t.Errorf("type names = %v; want [sketch bug enhancement]", got)
+			if got := cfg.Outputs().Types; !reflect.DeepEqual(got, []string{boardengine.SketchType, "bug", "enhancement", "feature", "research"}) {
+				t.Errorf("type names = %v; want [sketch bug enhancement feature research]", got)
 			}
 			for _, l := range cfg.Types {
 				if l.Description == "" {

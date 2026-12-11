@@ -4,5 +4,7 @@ default_recipe: darn   # recipe a task with no recipe field runs
 bundled_fixes_project: ""   # slug of the project bundled fixes go to, whose draft tasks are released one by one; "" names none
 types:   # type labels with their descriptions: a note carries exactly one, a task one or more
   bug: Something is broken or behaves wrongly
-  enhancement: A new capability or an improvement to an existing one
+  enhancement: Something the tool already does gets cheaper, clearer or sturdier, with no new capability
+  feature: The tool gains something it cannot do today
+  research: A measurement, bench or study
 labels: {}   # every other label, each with a description

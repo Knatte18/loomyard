@@ -38,7 +38,9 @@ func TestConfigTemplate_ResolvesToDefaults(t *testing.T) {
 		{"bundled_fixes_project", ""},
 		{"types", map[string]any{
 			"bug":         "Something is broken or behaves wrongly",
-			"enhancement": "A new capability or an improvement to an existing one",
+			"enhancement": "Something the tool already does gets cheaper, clearer or sturdier, with no new capability",
+			"feature":     "The tool gains something it cannot do today",
+			"research":    "A measurement, bench or study",
 		}},
 		{"labels", map[string]any{}},
 	}
