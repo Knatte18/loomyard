@@ -137,7 +137,30 @@ func TestFinalize_PullRequest(t *testing.T) {
 		commitErr error
 		// wantCommits is how many times the landing commits the record.
 		wantCommits int
+		// tented runs the landing inside a tent.
+		tented bool
+		// wantHaltKind is the halt kind the landing must record; empty leaves it unchecked.
+		wantHaltKind HaltKind
 	}{
+		{
+			name: "ATentedLandingThroughAnOpenPullRequestHaltsBeforeThePushAndEveryGitHubWrite", mode: "review", record: recorded(), scripts: statusScript(open), tented: true,
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantHaltKind: HaltTented, wantReason: []string{"inside a tent", "lym loom step --until-stop", "host shell"},
+			wantCalls: []string{"Status 7"}, wantRecordKept: true,
+		},
+		{
+			name: "ATentedNoHaltsBeforeClosingTheRecordedPullRequestAndKeepsTheRecord", mode: "off", record: recorded(), scripts: statusScript(open), tented: true,
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantHaltKind: HaltTented, wantReason: []string{"lym loom step --until-stop"},
+			wantCalls: []string{"RequiresPullRequest main"}, wantRecordKept: true,
+		},
+		{
+			name: "ATentedLandingHaltsBeforeReopeningAClosedPullRequestTheOperatorEnded", mode: "review", record: recorded(reviewEnded), scripts: statusScript(closed), tented: true,
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantHaltKind: HaltTented, wantReason: []string{"lym loom step --until-stop"},
+			wantCalls: []string{"Status 7"},
+		},
+		{
+			name: "ATentedLocalLandingLandsWithNoGitHubCall", mode: "merge-in", tented: true,
+			wantOutcome: shedengine.Done, wantMerges: 1, wantTrueMerges: true, wantOrder: "merge",
+		},
 		{
 			name: "AFailedModeLookupHaltsNamingTheErrorAndTheFixBehindTheLandingPrefix", modeErr: errors.New("bad yaml"),
 			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"beam.pull_request for this landing could not be read", "bad yaml", "lym config beam", "in the prime's worktree", "run_settings", "lym loom resume"},
@@ -576,6 +599,7 @@ func TestFinalize_PullRequest(t *testing.T) {
 			deps := newTestDeps(t)
 			deps.Slug = "me"
 			deps.Config.Squash = !tt.squashOff
+			deps.Tented = func() bool { return tt.tented }
 			if tt.tipsErr != nil {
 				readTips := deps.ReadParentTips
 				deps.ReadParentTips = func(fetch bool) (fabriclayout.ParentTips, error) {
@@ -679,6 +703,9 @@ func TestFinalize_PullRequest(t *testing.T) {
 				}
 				if tt.wantHalt && !strings.HasPrefix(pointer.Reason, wantPrefix) {
 					t.Errorf("Call() reason %q does not open with %q", pointer.Reason, wantPrefix)
+				}
+				if tt.wantHaltKind != "" && pointer.HaltKind != string(tt.wantHaltKind) {
+					t.Errorf("Call() halt kind = %q; want %q", pointer.HaltKind, tt.wantHaltKind)
 				}
 				for _, want := range tt.wantReason {
 					if !strings.Contains(pointer.Reason, want) {

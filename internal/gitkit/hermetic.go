@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -79,14 +80,15 @@ func HermeticGitEnv() {
 		// It sets protocol.<name>.allow in one repository's config, or passes it through `git -c` on one command.
 		// GIT_ALLOW_PROTOCOL is unset, since a value inherited from the operator overrides every protocol.<name>.allow key.
 		// An inherited GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT list is command-scope config and outranks those keys.
-		// So the former is unset, and the latter loses its protocol entries and keeps the rest.
+		// So the former is unset, and the latter loses its protocol and url entries and keeps the rest.
+		// A url entry can rewrite a remote onto a loopback proxy that injects a credential, so it goes too.
 		// GIT_TERMINAL_PROMPT=0 stops git prompting on the terminal.
 		// An empty GIT_ASKPASS stops git running any askpass helper, the one SSH_ASKPASS names included;
 		// an empty SSH_ASKPASS stops an ssh that an ext transport starts from opening a desktop dialog.
 		if err := errors.Join(os.Unsetenv("GIT_ALLOW_PROTOCOL"), os.Unsetenv("GIT_CONFIG_PARAMETERS")); err != nil {
 			panic(err)
 		}
-		if err := dropProtocolKeysFromConfigEnvList(); err != nil {
+		if err := dropTransportKeysFromConfigEnvList(); err != nil {
 			panic(err)
 		}
 		promptlessTransportEnv := [][2]string{
@@ -102,10 +104,14 @@ func HermeticGitEnv() {
 	})
 }
 
-// dropProtocolKeysFromConfigEnvList removes every protocol.* entry from the process's GIT_CONFIG_COUNT list.
+// transportKeyPrefixes are the lower-cased config key prefixes dropped from an inherited GIT_CONFIG_COUNT list.
+// A protocol.* entry widens a transport, and a url.* entry rewrites where a remote leads.
+var transportKeyPrefixes = []string{"protocol.", "url."}
+
+// dropTransportKeysFromConfigEnvList removes every protocol.* and url.* entry from the process's GIT_CONFIG_COUNT list.
 // It renumbers the entries it keeps, since git reads the list as an unbroken run of indexes.
 // An absent or non-numeric count is left as it is.
-func dropProtocolKeysFromConfigEnvList() error {
+func dropTransportKeysFromConfigEnvList() error {
 	count, err := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
 	if err != nil {
 		return nil
@@ -115,7 +121,8 @@ func dropProtocolKeysFromConfigEnvList() error {
 	for i := range count {
 		keyName, valueName := fmt.Sprintf("GIT_CONFIG_KEY_%d", i), fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)
 		key, value := os.Getenv(keyName), os.Getenv(valueName)
-		if !strings.HasPrefix(strings.ToLower(key), "protocol.") {
+		lowered := strings.ToLower(key)
+		if !slices.ContainsFunc(transportKeyPrefixes, func(prefix string) bool { return strings.HasPrefix(lowered, prefix) }) {
 			kept = append(kept, [2]string{key, value})
 		}
 		if err := errors.Join(os.Unsetenv(keyName), os.Unsetenv(valueName)); err != nil {

@@ -177,6 +177,8 @@ Then give the halt, what you tried and the one action you ask for.
 A knock-off you classify with no such notice, such as a scope change or a cancel, opens `[operator] knock-off <slug>:`.
 Never open any other line with `[operator] knock-off`.
 File the bug a repeating stop shows with `lym selfreport create`, never as a task.
+Inside a tent, where `lym selfreport create` refuses, file it as a board note with `lym board upsert` and `"kind":"note"`,
+for the operator to file from a host shell.
 
 While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.
 Then relay in your pane each halt whose notice reads `settle: operator`,

@@ -579,8 +579,12 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	if end != nil {
 		return end
 	}
+	// Inside a tent a landing through GitHub halts here, before the landing gate whose work the host-shell rerun repeats.
 	// A landing another run recorded while this one waited for the lock is seen here.
 	if landing.merge {
+		if end := fz.tentedHalt(ctx); end != nil {
+			return end
+		}
 		if end := fz.parentPushBlocks(ctx); end != nil {
 			return end
 		}
@@ -754,29 +758,6 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		}
 		return stuck(ctx, finalizeName, fmt.Sprintf("parent-side merge failed: %v", mergeErr), "error", mergeErr)
 	}
-}
-
-// parentPushBlocks ends a landing that merges on GitHub while the parent branch's push is not done.
-// GitHub therefore never merges into a base that lacks an earlier landing.
-// An owed push ends it with a git-transport transient error.
-// A refused push ends it with a blocked halt naming the refusal's way forward.
-// It returns nil with neither, and with no seam wired.
-func (fz *Finalize) parentPushBlocks(ctx context.Context) *ending {
-	if fz.deps.ParentPushState == nil {
-		return nil
-	}
-	state, err := fz.deps.ParentPushState()
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the push state of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
-	}
-	switch {
-	case state.Refused:
-		return landingHalt(ctx, finalizeName, HaltParentPushRefused, fmt.Sprintf("%sthe push of parent branch %q is refused, so GitHub would merge into a base that lacks its landings; way forward: %s; then, once that cleared the refusal, run `lym loom resume` in the task worktree", LandingStopPrefix, fz.deps.ParentBranch, state.WayForward))
-	case state.Owed:
-		return fail(ctx, finalizeName, shedengine.MarkTransient(shedengine.TransientGitTransport,
-			fmt.Errorf("landingshed: %s: parent branch %q still owes the push of a landing, so GitHub would merge into a stale base; the landing's re-step goes on once origin holds it", finalizeName, fz.deps.ParentBranch)))
-	}
-	return nil
 }
 
 // parentHoldsWork reports whether the parent branch already holds the task's work; with no seam wired it does not.

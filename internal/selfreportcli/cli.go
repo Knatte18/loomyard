@@ -8,6 +8,7 @@
 // A path meant for --body-file is therefore never filed as the body itself.
 // --attach appends a file's contents to the body under the file's base name.
 // Evidence from a run directory therefore outlives the worktree that held it.
+// Inside a tent it files nothing and refuses.
 package selfreportcli
 
 import (
@@ -21,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfreportengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -38,6 +40,11 @@ const attachFlag = "attach"
 
 // maxIssueBodyRunes is the most characters GitHub accepts in an issue body.
 const maxIssueBodyRunes = 65536
+
+// tentedRefusal is the error a create run inside a tent answers, naming the way forward.
+const tentedRefusal = "lym selfreport create files nothing inside a tent; " +
+	`way forward: file the report as a board note with lym board upsert and "kind":"note", ` +
+	"and the operator files it with lym selfreport create from a host shell"
 
 // stdin is the source that runCreate reads body content from when --body or --body-file is "-".
 // Tests replace it with a strings.Reader so the stdin path runs without blocking on OS input.
@@ -106,10 +113,14 @@ Examples:
 }
 
 // runCreate runs the create subcommand for title and writes the result to out.
+// Inside a tent it refuses before it reads anything.
 // It resolves the body from --body or --body-file, reading stdin when either is "-".
 // It applies the default "bug" label when no --label is given.
 // The GitHub call is made by `selfreportengine.CreateIssue`.
 func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
+	if tenting.Inside() {
+		return output.Err(out, tentedRefusal)
+	}
 	title := args[0]
 
 	body, err := resolveBody(cmd)

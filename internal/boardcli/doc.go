@@ -101,4 +101,7 @@
 // Such a session's profile change passes the run-settings check, since the board's triage guard judges it.
 // Its `intake list`, `import` and `close` take only issues of its listing,
 // and its reads write their trust verdicts into the record before any issue text prints or the board is written.
+// Inside a tent `intake close` refuses before any GitHub call,
+// and `intake import` writes the board and leaves the issue's comment and close to the operator's host shell:
+// its error carries the `close` payload for the operator to run there.
 package boardcli

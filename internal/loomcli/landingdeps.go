@@ -57,6 +57,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -130,6 +131,7 @@ func landingDeps(
 		RecordsDir:          loomengine.LoomDurableDir(l),
 		KeptDir:             shedrun.KeptDir(l),
 		PushSkipped:         pushSkipped,
+		Tented:              tenting.Inside,
 		EscalateJudgedFirst: recipeIsLoom(recipe),
 		OpenFabric: func() (*fabricengine.Fabric, error) {
 			return fabricengine.Open(l)
@@ -809,19 +811,6 @@ func rowEntry(history []shedengine.HistoryEntry, row string) int {
 		}
 	}
 	return 0
-}
-
-// parentTipsReader returns the parent-tip reader the landing and the darn rows share:
-// it opens the task pair's fabric at call time and reads parentBranch's tips.
-// When fetch is true, it fetches the remotes first.
-func parentTipsReader(l *lymcwd.Location, parentBranch string) func(fetch bool) (fabriclayout.ParentTips, error) {
-	return func(fetch bool) (fabriclayout.ParentTips, error) {
-		f, err := fabricengine.Open(l)
-		if err != nil {
-			return fabriclayout.ParentTips{}, err
-		}
-		return f.ReadParentTips(parentBranch, fetch)
-	}
 }
 
 // pauseCovered returns the parent lock store's Covered seam: whether the hub's pause record covers a slug at call time.

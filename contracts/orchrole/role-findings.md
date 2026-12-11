@@ -6,6 +6,8 @@
 
 - A bug in this hub's own repository goes on the board as a bug note, lym's own bugs included when this hub works on LoomYard.
 - A bug in lym found in any other hub goes to a GitHub issue, filed with `lym selfreport create`.
+  Inside a tent, where `lym selfreport create` refuses, it goes as a board note with `lym board upsert` and `"kind":"note"`,
+  for the operator to file from a host shell.
 - A bug in a third repository is filed to that repository's own issues.
 - Design, features and hardening go to the board.
 - An issue of this hub's own repository reaches the board through intake.

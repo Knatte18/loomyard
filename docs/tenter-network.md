@@ -1,0 +1,155 @@
+# The network a tent reaches
+
+A tented program reaches the network through tenter's proxy alone.
+This page holds the network part of `_tenter/grants.yaml` for a hub whose repositories are on GitHub.
+Copy the block below into the hub's `_tenter/grants.yaml`, beside the filesystem grants you write yourself.
+The block holds no filesystem grants.
+
+Every `<...>` in the block is filled by hand, since tenter takes no placeholder in an `allow` pattern or the events path:
+
+- `<hub>`: the hub's name, which names its events file and daily key.
+- `<port>`: the proxy's port, the same in every place it appears.
+- `<owner>`: the owner of the hub's repositories.
+- `<code-repo>` and `<records-repo>`: the names of the hub's code origin and records origin.
+- `<github-git-credential-file>` and `<github-api-credential-file>`: the files that hold the two `Authorization` values.
+
+`account_dir` is the one placeholder lym fills, at each start.
+
+```yaml
+placeholders:
+  account_dir: {kind: dir}
+
+env:
+  keep: [PATH, HOME, USER, LOGNAME, SHELL, TERM, COLORTERM, LANG, LC_*, TZ, LYM_*,
+    XDG_STATE_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_DATA_HOME, MSBUILDDISABLENODEREUSE, DOTNET_CLI_USE_MSBUILD_SERVER,
+    GOCACHE, GOMODCACHE, GOPATH, GOFLAGS, GOTOOLCHAIN, TMPDIR]
+  set:
+    ANTHROPIC_BASE_URL: http://127.0.0.1:<port>/anthropic
+    DISABLE_AUTOUPDATER: "1"
+    LYM_GITHUB_API_URL: http://127.0.0.1:<port>/github-api
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: url.http://127.0.0.1:<port>/github/.insteadOf
+    GIT_CONFIG_VALUE_0: https://github.com/
+
+network:
+  access: proxy
+  local_tcp: deny
+  proxy:
+    port: <port>
+    events: ~/.local/state/tenter/<hub>-events.jsonl
+    untrusted:
+      ports: [443]
+      mode: enforce
+      budgets: {host_bytes: 262144, session_bytes: 1048576, new_hosts: 100, daily_bytes: 16777216}
+      daily: {key: <hub>, state: ~/.local/state/tenter/daily.json}
+    trusted:
+      anthropic:
+        upstream: api.anthropic.com
+        headers: [Authorization, anthropic-version, anthropic-beta]
+        allow: ["POST /v1/messages", "POST /v1/messages/count_tokens"]
+        deny_body:
+          - mcp_servers
+          - "tools[].type=web_fetch*"
+          - "messages[].content[].source.type=url"
+          - "messages[].content[].content[].source.type=url"
+          - "messages[].content[].source.content[].source.type=url"
+          - "messages[].content[].content[].source.content[].source.type=url"
+        authorization_tokens:
+          - file: "${account_dir}/.credentials.json"
+            field: claudeAiOauth.accessToken
+      github:
+        upstream: github.com
+        credential: {header: Authorization, file: <github-git-credential-file>}
+        headers: [Git-Protocol]
+        allow:
+          - "GET /<owner>/<code-repo>/info/refs"
+          - "GET /<owner>/<code-repo>.git/info/refs"
+          - "POST /<owner>/<code-repo>/git-upload-pack"
+          - "POST /<owner>/<code-repo>.git/git-upload-pack"
+          - "GET /<owner>/<records-repo>/info/refs"
+          - "GET /<owner>/<records-repo>.git/info/refs"
+          - "POST /<owner>/<records-repo>/git-upload-pack"
+          - "POST /<owner>/<records-repo>.git/git-upload-pack"
+      github-api:
+        upstream: api.github.com
+        credential: {header: Authorization, file: <github-api-credential-file>}
+        allow:
+          - "GET /user"
+          - "GET /repos/<owner>/<code-repo>/pulls"
+          - "GET /repos/<owner>/<code-repo>/pulls/*"
+          - "GET /repos/<owner>/<code-repo>/pulls/*/reviews"
+          - "GET /repos/<owner>/<code-repo>/issues"
+          - "GET /repos/<owner>/<code-repo>/issues/*"
+          - "GET /repos/<owner>/<code-repo>/issues/*/comments"
+          - "GET /repos/<owner>/<code-repo>/rules/branches/**"
+          - "GET /repos/<owner>/<code-repo>/commits/**/check-runs"
+          - "GET /repos/<owner>/<code-repo>/commits/**/status"
+          - "GET /repos/<owner>/<records-repo>/pulls"
+          - "GET /repos/<owner>/<records-repo>/pulls/*"
+          - "GET /repos/<owner>/<records-repo>/pulls/*/reviews"
+          - "GET /repos/<owner>/<records-repo>/issues"
+          - "GET /repos/<owner>/<records-repo>/issues/*"
+          - "GET /repos/<owner>/<records-repo>/issues/*/comments"
+          - "GET /repos/<owner>/<records-repo>/rules/branches/**"
+          - "GET /repos/<owner>/<records-repo>/commits/**/check-runs"
+          - "GET /repos/<owner>/<records-repo>/commits/**/status"
+```
+
+## Setup
+
+1. Move each of the hub's origins from ssh to HTTPS, and run `gh auth setup-git`.
+   `gh` then serves as the host-side credential helper of lym's unconfined pusher.
+2. Make a fine-grained GitHub token limited to the hub's own repositories, read-only on contents, pull requests and issues.
+3. Write the token into two files that no grant reaches, since tenter refuses a start where a grant covers one:
+   each holds one `Authorization` value, read once at the start and trimmed of its final newline.
+   The git file holds `Basic ` and then the base64 of `x-access-token:<token>`.
+   The REST file holds `Bearer ` and then the token.
+4. Approve the changed policy with `lym tenter approve` from a host shell.
+
+## What the block bounds
+
+- Only bytes a tented program sends to an untrusted host count against a budget.
+  A package download costs its request heads alone, so package registries need no entry.
+- The budgets bound a rate, not a total: at 16 MiB a day, a 25 MB compressed tree takes two days.
+- lym alerts the orchestrating session when a session's budget or the day's budget is spent,
+  and when the first host budget of a kind is spent each day.
+- `lym gate test` runs read the same `_tenter/`, so this section covers what test runs reach.
+
+A tented program:
+
+- reaches Anthropic's messages API with its own account's token alone;
+- reads the hub's own GitHub repositories under the operator's token, and writes to none of them through a route;
+- reaches any public host on port 443 within the budgets.
+
+A trusted route has no budget and the hub repository is public, so no route allows a GitHub write.
+The block's routes allow no `git-receive-pack` and no `POST`, `PATCH`, `PUT` or `DELETE` on the REST API.
+
+Server-side `web_search` stays allowed.
+Server-side `web_fetch`, MCP servers and URL-sourced image and document blocks are refused,
+since each has Anthropic fetch a URL of the program's choosing, unbudgeted.
+A nesting of image or document blocks that the Messages API adds later passes until this page lists it.
+
+A tented program reaches no loopback, LAN or metadata address, since tenter's proxy vets every address.
+
+## A hub in a closed area
+
+Inside a tent the block's `GIT_CONFIG_*` entries replace the area's.
+A fetch loses nothing, since the `github` route injects the credential the area's helper would give.
+A push from inside the tent is refused, and the pusher outside the tent pushes instead.
+
+## What tenting disables
+
+The operator carries these out from a host shell:
+
+- `lym board intake close` refuses inside a tent.
+- `lym board intake import` writes the board, and leaves the issue's comment and close to a host shell.
+  Its error carries the `close` payload.
+- A Finalize landing that would push or write a pull request halts the run `blocked`.
+  The operator runs `lym loom step --until-stop` from a host shell in the task worktree.
+- `lym selfreport create` refuses, and the report goes as a board note.
+
+Only these four refuse inside a tent.
+PR-Review's task push and pull-request writes, `lym beam pr`, `lym beam ready`, `lym beam pr close`
+and pair teardown's pull-request close are not refused inside a tent:
+the `github` route refuses their push, and their REST calls do not go through the `github-api` route.
+A detached push refuses nothing inside a tent: no pusher starts there, and the push waits for a start outside the tent.

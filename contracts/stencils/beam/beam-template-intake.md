@@ -49,6 +49,9 @@ The board lets you write only the four outcomes below, and only for these issues
 5. When an import writes the board but its close fails, run the error's `close` payload once more.
    A second pointer comment from that run is accepted.
    A second failure gives the issue a `failed` line with the error and the `close` payload.
+   A close that refuses because it runs inside a tent is not retried:
+   that issue gets its `failed` line at once, with the refusal and the `close` payload.
+   This holds for a close as noise or as already fixed, and for an import whose error is that refusal.
 6. Write the report to `{{.report_path}}`, then end your turn.
    It holds one line per issue: the number, then the new slug, the note folded into, `closed` or `failed`,
    then the labels, close reason or error, then the slug of each note split from a comment.

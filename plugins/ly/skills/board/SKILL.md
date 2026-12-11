@@ -262,6 +262,8 @@ lym board intake close '{"issue":15,"reason":"Already fixed by 6fa7f1740 on main
 - `import` with `slug` records the issue as a new note; with `into` it folds the issue into an existing entry.
   Either way the entry's body carries the issue's comments, each under a heading of its own,
   and `import` comments on the issue with a pointer and closes it.
+  Inside a tent `close` refuses before any GitHub call;
+  `import` writes the board and leaves the comment and close to a host shell, and its error carries the `close` payload.
   `list --full` and the body leave out lym's own pointer comments.
   A new note gets its type and module labels through `import`'s `labels`.
   `import` prints the slug, issue, labels and dropped labels, not the entry; `lym board get` shows the entry.

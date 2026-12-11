@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -167,6 +168,40 @@ func githubFailure(ctx context.Context, producer string, kind HaltKind, haltPref
 		}
 	}
 	return landingHalt(ctx, producer, kind, haltPrefix+githubHaltReason(action, err))
+}
+
+// tentedHalt halts Finalize inside a tent, before a push of the task branch or a pull-request write on GitHub.
+// It returns nil outside a tent.
+// Its kind is no transient one, so no driver re-runs the landing in its tent;
+// the way forward is the operator's step from a host shell, which runs Finalize again outside every tent.
+func (fz *Finalize) tentedHalt(ctx context.Context) *ending {
+	if fz.deps.Tented == nil || !fz.deps.Tented() {
+		return nil
+	}
+	return landingHalt(ctx, finalizeName, HaltTented, LandingStopPrefix+fmt.Sprintf("this landing pushes the task branch or writes its pull request on GitHub, which no process inside a tent may do; way forward: the operator runs lym loom step --until-stop from a host shell in the task worktree %s", fz.deps.WorktreeRoot))
+}
+
+// parentPushBlocks ends a landing that merges on GitHub while the parent branch's push is not done.
+// GitHub therefore never merges into a base that lacks an earlier landing.
+// An owed push ends it with a git-transport transient error.
+// A refused push ends it with a blocked halt naming the refusal's way forward.
+// It returns nil with neither, and with no seam wired.
+func (fz *Finalize) parentPushBlocks(ctx context.Context) *ending {
+	if fz.deps.ParentPushState == nil {
+		return nil
+	}
+	state, err := fz.deps.ParentPushState()
+	if err != nil {
+		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the push state of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
+	}
+	switch {
+	case state.Refused:
+		return landingHalt(ctx, finalizeName, HaltParentPushRefused, fmt.Sprintf("%sthe push of parent branch %q is refused, so GitHub would merge into a base that lacks its landings; way forward: %s; then, once that cleared the refusal, run `lym loom resume` in the task worktree", LandingStopPrefix, fz.deps.ParentBranch, state.WayForward))
+	case state.Owed:
+		return fail(ctx, finalizeName, shedengine.MarkTransient(shedengine.TransientGitTransport,
+			fmt.Errorf("landingshed: %s: parent branch %q still owes the push of a landing, so GitHub would merge into a stale base; the landing's re-step goes on once origin holds it", finalizeName, fz.deps.ParentBranch)))
+	}
+	return nil
 }
 
 // githubFailure judges Finalize's failed GitHub call named by action; each halt opens with LandingStopPrefix.
@@ -419,6 +454,9 @@ func (fz *Finalize) landingForDecision(ctx context.Context, decision PullRequest
 		if decision.MergeAtOnce {
 			return prLanding{merge: true, atOnce: true, reopen: true, api: api, record: rec}, nil
 		}
+		if end := fz.tentedHalt(ctx); end != nil {
+			return prLanding{}, end
+		}
 		if err := api.Reopen(ctx, rec.Number); err != nil {
 			return prLanding{}, fz.githubFailure(ctx, "reopen the pull request", err)
 		}
@@ -490,7 +528,11 @@ func (fz *Finalize) dropBeamRecord() {
 // dropRecordedPullRequest ends the run's pull request when the landing no longer goes through one.
 // It closes a recorded pull request that GitHub reports open, with reason as its closing comment;
 // then it removes the record, and lands locally.
+// Inside a tent it halts first, closing nothing and keeping the record.
 func (fz *Finalize) dropRecordedPullRequest(ctx context.Context, origin Origin, rec pullrequest.Record, reason string) *ending {
+	if end := fz.tentedHalt(ctx); end != nil {
+		return end
+	}
 	if action, err := closeIfOpen(ctx, fz.deps.PullRequest, origin.URL, rec.Number, reason); err != nil {
 		return fz.githubFailure(ctx, action, err)
 	}

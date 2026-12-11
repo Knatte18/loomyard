@@ -20,6 +20,8 @@ When the hold is refused because another machine owns the run, the relay stands 
 Post no knock-off line for a halt outside the list.
 File with `lym selfreport create`, never as a task, the bug a repeating stop shows,
 and each defect or hub config stop you settle.
+Inside a tent, where `lym selfreport create` refuses, file each as a board note with `lym board upsert` and `"kind":"note"`,
+for the operator to file from a host shell.
 A scope change you settle yourself is a board note for a new task, and the run finishes within its decision record.
 A drift does-not-match stop is a run-level call:
 settle it with a `goto` back to fix the code, recording a decision first while the scope is open,

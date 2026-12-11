@@ -56,6 +56,8 @@ type intakeCaller struct {
 	strandName string
 	// recordPath is the intake record's path, set for an intake strand alone.
 	recordPath string
+	// tented marks a caller inside a tent.
+	tented bool
 }
 
 // isIntakeStrand reports whether the caller is a session of the intake agent's role.

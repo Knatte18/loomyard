@@ -1,4 +1,4 @@
-// landingparentpush.go reads the push state of the parent branch a run lands on:
+// landingparentpush.go reads the tips and the push state of the parent branch a run lands on:
 // whether its landing tips are still owed to origin, whether a refused push stands, and that refusal's way forward.
 
 package loomcli
@@ -7,12 +7,26 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 )
+
+// parentTipsReader returns the parent-tip reader the landing and the darn rows share:
+// it opens the task pair's fabric at call time and reads parentBranch's tips.
+// When fetch is true, it fetches the remotes first.
+func parentTipsReader(l *lymcwd.Location, parentBranch string) func(fetch bool) (fabriclayout.ParentTips, error) {
+	return func(fetch bool) (fabriclayout.ParentTips, error) {
+		f, err := fabricengine.Open(l)
+		if err != nil {
+			return fabriclayout.ParentTips{}, err
+		}
+		return f.ReadParentTips(parentBranch, fetch)
+	}
+}
 
 // parentAheadByOwed returns the seam that reads the parent branch of the run of l.
 // The seam reports whether that branch is ahead of origin by none but landing tips whose push is still owed.

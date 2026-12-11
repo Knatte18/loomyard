@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/selfreportengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -361,6 +362,7 @@ func TestRunCreate_Failure(t *testing.T) {
 // a missing attachment;
 // an attachment that pushes the body past GitHub's limit, by one character at the boundary or by a whole file;
 // an attachment that is not valid UTF-8.
+// A create inside a tent is refused whatever its flags, naming the board note as its way forward.
 // None of them reaches the transport.
 func TestCommand_RefusedBeforeTransport(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -369,23 +371,29 @@ func TestCommand_RefusedBeforeTransport(t *testing.T) {
 		args       []string
 		wantExit   int
 		wantOutput string
+		// tented runs the row with the mark a process inside a tent carries.
+		tented bool
 	}{
-		{"bare lists create", nil, 0, "create"},
-		{"unknown subcommand", []string{"bogus"}, 1, "unknown subcommand"},
-		{"too few args", []string{"create"}, 1, "accepts 1 arg"},
-		{"too many args", []string{"create", "a", "b"}, 1, "accepts 1 arg"},
-		{"body text naming an existing file", []string{"create", "T", "-b", reportFileName}, 1, `pass --body-file \"` + reportFileName + `\"`},
-		{"body text naming an existing file with padding", []string{"create", "T", "-b", " " + reportFileName + "\n"}, 1, `pass --body-file \"` + reportFileName + `\"`},
-		{"body and body file together", []string{"create", "T", "-b", "x", "--body-file", reportFileName}, 1, "[body body-file]"},
-		{"missing body file", []string{"create", "T", "--body-file", "missing.md"}, 1, "failed to read --body-file"},
-		{"missing attachment", []string{"create", "T", "--attach", "missing.txt"}, 1, "failed to read --attach"},
-		{"attachment over the body limit", []string{"create", "T", "--attach", oversizedFileName}, 1, "over GitHub's limit of " + strconv.Itoa(maxIssueBodyRunes)},
+		{"bare lists create", nil, 0, "create", false},
+		{"unknown subcommand", []string{"bogus"}, 1, "unknown subcommand", false},
+		{"too few args", []string{"create"}, 1, "accepts 1 arg", false},
+		{"too many args", []string{"create", "a", "b"}, 1, "accepts 1 arg", false},
+		{"body text naming an existing file", []string{"create", "T", "-b", reportFileName}, 1, `pass --body-file \"` + reportFileName + `\"`, false},
+		{"body text naming an existing file with padding", []string{"create", "T", "-b", " " + reportFileName + "\n"}, 1, `pass --body-file \"` + reportFileName + `\"`, false},
+		{"body and body file together", []string{"create", "T", "-b", "x", "--body-file", reportFileName}, 1, "[body body-file]", false},
+		{"missing body file", []string{"create", "T", "--body-file", "missing.md"}, 1, "failed to read --body-file", false},
+		{"missing attachment", []string{"create", "T", "--attach", "missing.txt"}, 1, "failed to read --attach", false},
+		{"attachment over the body limit", []string{"create", "T", "--attach", oversizedFileName}, 1, "over GitHub's limit of " + strconv.Itoa(maxIssueBodyRunes), false},
 		{"body and attachment one character over the limit", []string{"create", "T", "-b", limitBody, "--attach", overFileName}, 1,
-			"is " + strconv.Itoa(maxIssueBodyRunes+1) + " characters, over GitHub's limit"},
-		{"attachment not valid UTF-8", []string{"create", "T", "--attach", invalidUTF8FileName}, 1, "is not valid UTF-8"},
+			"is " + strconv.Itoa(maxIssueBodyRunes+1) + " characters, over GitHub's limit", false},
+		{"attachment not valid UTF-8", []string{"create", "T", "--attach", invalidUTF8FileName}, 1, "is not valid UTF-8", false},
+		{"inside a tent", []string{"create", "T", "--body-file", reportFileName}, 1, "file the report as a board note", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.tented {
+				t.Setenv(tenting.InsideEnv, "1")
+			}
 			chdirToReportFile(t)
 			var captured []requestCapture
 			server := newIssueServer(t, http.StatusCreated, `{"html_url":"https://example.invalid/1","number":1}`, &captured)

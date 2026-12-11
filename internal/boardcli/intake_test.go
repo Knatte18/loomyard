@@ -614,37 +614,63 @@ func TestIntakeImport_RefusedBeforeAnyWrite(t *testing.T) {
 	}
 }
 
-func TestIntakeImport_CloseFailureReportsShortResultAndClosePayload(t *testing.T) {
+// TestIntakeImport_UnclosedIssueReportsShortResultAndClosePayload covers an import that leaves its issue open.
+// The board is written, and the close fails or is skipped for a tented caller.
+// Either error carries the short result and the close payload to run.
+func TestIntakeImport_UnclosedIssueReportsShortResultAndClosePayload(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	inbox := newFakeInbox(t, fakeIssue{number: 16, state: "open", labels: []string{"bug"}, body: new("See .lym/x.log."), thread: []string{"A comment."}})
-	inbox.failClose = true
-	b, path := newIntakeBoard(t)
+	tests := []struct {
+		name      string
+		failClose bool
+		tented    bool
+		// wantErr is a substring of the error, empty when the row does not check it.
+		wantErr string
+		// wantMutations is the GitHub comments and closes the inbox received.
+		wantMutations string
+	}{
+		{"CloseFails", true, false, "", "[16: Imported into the board as `half-done`.]"},
+		{"InsideATent", false, true, "the board is written, but closing an issue of the hub's repository is a GitHub write", "[]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			inbox := newFakeInbox(t, fakeIssue{number: 16, state: "open", labels: []string{"bug"}, body: new("See .lym/x.log."), thread: []string{"A comment."}})
+			inbox.failClose = tt.failClose
+			b, path := newIntakeBoard(t)
 
-	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":16,"slug":"half-done"}`, intakeCaller{})
-	})
-	if code != 1 || envelope["ok"] != false {
-		t.Fatalf("exit %d, envelope %v, want a failure", code, envelope)
-	}
-	if envelope["slug"] != "half-done" || envelope["issue"] != 16.0 || fmt.Sprint(envelope["labels"]) != "[bug]" || fmt.Sprint(envelope["dropped"]) != "[]" {
-		t.Errorf("envelope = %v, want slug half-done, issue 16, labels [bug], dropped []", envelope)
-	}
-	if _, present := envelope["entry"]; present {
-		t.Errorf("envelope carries entry, want it left out")
-	}
-	if fmt.Sprint(envelope["local_paths"]) != "[.lym/x.log]" {
-		t.Errorf("envelope local_paths = %v, want [.lym/x.log]", envelope["local_paths"])
-	}
-	if _, present := envelope["empty_body"]; present {
-		t.Errorf("envelope carries empty_body for a non-blank body")
-	}
-	closePayload := envelope["close"].(map[string]any)
-	if closePayload["issue"] != 16.0 || closePayload["completed"] != true || closePayload["reason"] != "Imported into the board as `half-done`." {
-		t.Errorf("close payload = %v", closePayload)
-	}
-	if readBoard(t, path) == "" {
-		t.Error("board.json not written before the GitHub step")
+			code, envelope := runHandler(t, func(out *bytes.Buffer) int {
+				return intakeImport(out, b, inbox.repo, `{"issue":16,"slug":"half-done"}`, intakeCaller{tented: tt.tented})
+			})
+			if code != 1 || envelope["ok"] != false {
+				t.Fatalf("exit %d, envelope %v, want a failure", code, envelope)
+			}
+			if msg := fmt.Sprint(envelope["error"]); !strings.Contains(msg, tt.wantErr) {
+				t.Errorf("error = %q, want it to contain %q", msg, tt.wantErr)
+			}
+			if envelope["slug"] != "half-done" || envelope["issue"] != 16.0 || fmt.Sprint(envelope["labels"]) != "[bug]" || fmt.Sprint(envelope["dropped"]) != "[]" {
+				t.Errorf("envelope = %v, want slug half-done, issue 16, labels [bug], dropped []", envelope)
+			}
+			if _, present := envelope["entry"]; present {
+				t.Errorf("envelope carries entry, want it left out")
+			}
+			if fmt.Sprint(envelope["local_paths"]) != "[.lym/x.log]" {
+				t.Errorf("envelope local_paths = %v, want [.lym/x.log]", envelope["local_paths"])
+			}
+			if _, present := envelope["empty_body"]; present {
+				t.Errorf("envelope carries empty_body for a non-blank body")
+			}
+			closePayload := envelope["close"].(map[string]any)
+			if closePayload["issue"] != 16.0 || closePayload["completed"] != true || closePayload["reason"] != "Imported into the board as `half-done`." {
+				t.Errorf("close payload = %v", closePayload)
+			}
+			if got := fmt.Sprint(inbox.mutations()); got != tt.wantMutations {
+				t.Errorf("GitHub mutations = %s, want %s", got, tt.wantMutations)
+			}
+			if readBoard(t, path) == "" {
+				t.Error("board.json not written before the GitHub step")
+			}
+		})
 	}
 }
 
@@ -657,14 +683,18 @@ func TestIntakeClose(t *testing.T) {
 		payload    string
 		want       string
 		wantClosed string
+		// tented runs the close for a caller inside a tent, which reaches GitHub not even to read.
+		tented bool
 	}{
-		{"not planned by default", fakeIssue{number: 20, state: "open"}, `{"issue":20,"reason":"Noise."}`, "", "[20: not_planned]"},
-		{"completed", fakeIssue{number: 21, state: "open"}, `{"issue":21,"reason":"Done.","completed":true}`, "", "[21: completed]"},
-		{"no reason", fakeIssue{number: 22, state: "open"}, `{"issue":22}`, "reason", "[]"},
-		{"empty reason", fakeIssue{number: 23, state: "open"}, `{"issue":23,"reason":""}`, "reason", "[]"},
-		{"pull request", fakeIssue{number: 24, state: "open", pullRequest: true}, `{"issue":24,"reason":"x"}`, "pull request", "[]"},
-		{"closed issue", fakeIssue{number: 25, state: "closed", stateReason: "completed"}, `{"issue":25,"reason":"x"}`, "already closed", "[]"},
-		{"unknown key", fakeIssue{number: 26, state: "open"}, `{"issue":26,"reason":"x","why":"y"}`, "unknown field", "[]"},
+		{"not planned by default", fakeIssue{number: 20, state: "open"}, `{"issue":20,"reason":"Noise."}`, "", "[20: not_planned]", false},
+		{"completed", fakeIssue{number: 21, state: "open"}, `{"issue":21,"reason":"Done.","completed":true}`, "", "[21: completed]", false},
+		{"no reason", fakeIssue{number: 22, state: "open"}, `{"issue":22}`, "reason", "[]", false},
+		{"empty reason", fakeIssue{number: 23, state: "open"}, `{"issue":23,"reason":""}`, "reason", "[]", false},
+		{"pull request", fakeIssue{number: 24, state: "open", pullRequest: true}, `{"issue":24,"reason":"x"}`, "pull request", "[]", false},
+		{"closed issue", fakeIssue{number: 25, state: "closed", stateReason: "completed"}, `{"issue":25,"reason":"x"}`, "already closed", "[]", false},
+		{"unknown key", fakeIssue{number: 26, state: "open"}, `{"issue":26,"reason":"x","why":"y"}`, "unknown field", "[]", false},
+		{"inside a tent", fakeIssue{number: 27, state: "open"}, `{"issue":27,"reason":"Noise."}`,
+			`way forward: the operator runs lym board intake close from a host shell with this payload: {"completed":false,"issue":27,"reason":"Noise."}`, "[]", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -673,7 +703,12 @@ func TestIntakeClose(t *testing.T) {
 			b, path := newIntakeBoard(t)
 			before := readBoard(t, path)
 
-			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeClose(out, b, inbox.repo, tc.payload, intakeCaller{}) })
+			code, envelope := runHandler(t, func(out *bytes.Buffer) int {
+				return intakeClose(out, b, inbox.repo, tc.payload, intakeCaller{tented: tc.tented})
+			})
+			if tc.tented && (len(inbox.perIssueGets) != 0 || len(inbox.mutations()) != 0) {
+				t.Errorf("GitHub calls = %v, %v; want none", inbox.perIssueGets, inbox.mutations())
+			}
 			if tc.want == "" {
 				if code != 0 {
 					t.Fatalf("exit %d: %v", code, envelope)
