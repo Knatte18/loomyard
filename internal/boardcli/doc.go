@@ -75,6 +75,8 @@
 // `find --text` and a run under `--board-path` show no account column.
 // A plain project's `run_settings` hold only the `beam` module's per-task keys other than account.
 // A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe raddle.
+// A Sketch whose body changed after its decision record was stored is still promoted,
+// and a `warning` names `lym board upsert --record-file` to bring the record up to the body before its run starts.
 // `set-status` with a null status on a draft project releases its draft member tasks in the same write.
 //
 // `get --body` writes the entry's body alone, verbatim.

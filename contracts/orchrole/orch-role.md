@@ -211,8 +211,8 @@ A records-stop line comes besides when the prime's records side did not pull.
 - After a run lands, amend the board entries it superseded.
 - A motif run's landing line says its entry is now a Sketch, which runs only once promoted.
   Put it to the operator: promote it to its raddle run now, or say what it waits for.
-  Promote it on their word with `lym board promote`, naming in `depends_on` each open entry it waits for;
-  set those with `lym board set-deps` on the Sketch when it waits.
+  Promote it on their word with `lym board promote` and no `depends_on`:
+  a raddle task waits on nothing, and the parts its run files carry the waits.
   Where the autonomy module's instruction tells you to, promote it yourself as that instruction says.
 - An empty landing's line says none of the run's work reached its parent branch
   and names where the run's records hold its change description.

@@ -42,7 +42,7 @@ func carryHub(t *testing.T, boardJSON string) (Geometry, []fabriclayout.CodeWork
 }
 
 // TestCarryMovedRunSettings_FailedBoardWriteIsSkippedAndLeavesTheBoard pins when the carry leaves board.json alone.
-// A carry that cannot read or render the board is skipped with board.json as it was.
+// A carry that cannot read the board is skipped with board.json as it was.
 // A board with no old key is never written.
 func TestCarryMovedRunSettings_FailedBoardWriteIsSkippedAndLeavesTheBoard(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -55,13 +55,6 @@ func TestCarryMovedRunSettings_FailedBoardWriteIsSkippedAndLeavesTheBoard(t *tes
 		wantSkipped   bool
 	}{
 		{name: "an unparseable board", boardJSON: `{not json`, wantSkipped: true},
-		{
-			name: "a render that fails after the save",
-			boardJSON: `{"version":1,"entries":[{"id":0,"slug":"task-a","title":"A","kind":"task",` +
-				`"run_settings":{"loom":{"code_max_bounces":2}}}]}`,
-			blockedOutput: true,
-			wantSkipped:   true,
-		},
 		{
 			name: "a board with no old key is not written",
 			boardJSON: `{"version":1,"entries":[{"id":0,"slug":"task-a","title":"A","kind":"task",` +

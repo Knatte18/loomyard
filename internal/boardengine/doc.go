@@ -84,7 +84,7 @@
 // An entry may carry run_settings, and a task may carry a profile.
 // Neither is scope, so the run lock lets a run-held entry take a change to them.
 // RewriteEntrySettings rewrites every entry's run_settings and account field in one write.
-// It puts board.json back when a step after the save fails.
+// It puts board.json back when its own step after the save fails.
 //
 // # Owners
 //
@@ -437,7 +437,9 @@
 // A Sketch becomes a task only as a raddle run's entry:
 // Board.PromoteTo with recipe `raddle`, or with no recipe, makes the task in one write.
 // The write keeps the decision record, the discussed flag and the sketch label, and releases the task.
-// PromoteTo's depends_on is set in that write, so the dobby never sees the task released without it.
+// A raddle task waits on nothing, since its run only splits the record into tasks and reads the board as it stands:
+// a write giving an open raddle task a depends_on slug it did not hold before is refused,
+// and the filed parts carry the waits.
 // PromoteTo warns, and still promotes, a Sketch whose body no longer matches its `record_body_sha256`.
 // Two write rules close every other way.
 // A write that makes a discussed note with a record file a task must carry:
@@ -503,6 +505,8 @@
 //
 // Board sequences all mutating operations with a file lock:
 // lock → load → mutate → save board.json → move or remove decision record files → render → write files.
+// A render that fails after the save fails no write, since board.json already holds it:
+// the write returns its result and logs a warning naming `lym board rerender`.
 // The run claim, the owner write, a landing's `done` and the plan-ahead mark are exceptions to the background push.
 // After every other write, spawn.go starts the board's pusher.
 // That process commits and pushes the changes to the remote, and the write returns without waiting for it.

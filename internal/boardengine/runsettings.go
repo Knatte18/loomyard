@@ -28,7 +28,7 @@ type EntrySettings struct {
 // rewrite returns an entry's new settings and one line per change, and an entry with no line is left as it is.
 // With no line from any entry, nothing is saved, rendered or synced.
 // afterSave, when non-nil, runs under the write lock after the save and before the render.
-// A failure after the save puts board.json back as it was, so a later call finds the same settings.
+// A failure of afterSave puts board.json back as it was, so a later call finds the same settings.
 // It returns every line, each prefixed with its entry's slug.
 func RewriteEntrySettings(boardDir string, rewrite func(slug string, entry EntrySettings) (EntrySettings, []string, error), afterSave func() error) ([]string, error) {
 	cfg, err := LoadConfig(configengine.Dirs{Board: boardDir}, "board")

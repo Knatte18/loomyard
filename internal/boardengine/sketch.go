@@ -130,3 +130,31 @@ func checkDiscussedPromotion(loaded, after []Task, recordStored func(slug string
 	}
 	return nil
 }
+
+// checkRaddleWaits refuses a write that gives an open raddle task a depends_on slug it did not wait on before the write.
+// A raddle run only splits its decision record into tasks and reads the board as it stands, so it waits on nothing;
+// the parts it files carry the waits.
+// A wait the task already held is left alone, so a write that adds none is never refused for it.
+// loaded holds the entries before the write, under any rename the write made;
+// after holds the entries the write leaves.
+func checkRaddleWaits(loaded, after []Task) error {
+	loadedBySlug := make(map[string]Task, len(loaded))
+	for _, task := range loaded {
+		loadedBySlug[task.Slug] = task
+	}
+	isRaddleTask := func(task Task) bool { return task.Kind == KindTask && task.Recipe == shedrun.RecipeRaddle }
+	for _, task := range after {
+		if !isRaddleTask(task) || isDone(task) {
+			continue
+		}
+		before, existed := loadedBySlug[task.Slug]
+		for _, dep := range task.DependsOn {
+			if existed && isRaddleTask(before) && slices.Contains(before.DependsOn, dep) {
+				continue
+			}
+			return fmt.Errorf("entry %q is a raddle task, which only splits its decision record into tasks and reads the board as it stands, so it waits on nothing, and %q in its depends_on is refused; "+
+				"way forward: give it no depends_on, and promote a Sketch whose note carries one with \"depends_on\":[]; the parts its run files carry the waits", task.Slug, dep)
+		}
+	}
+	return nil
+}

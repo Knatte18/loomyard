@@ -171,10 +171,23 @@ func (s *Server) promote(expecting *boardengine.Board, request writeRequest) (st
 	if err != nil {
 		return "", fmt.Errorf("read the board: %w", err)
 	}
-	if entry, found := entryOf(view, request.Slug); found && entry.Kind == boardengine.KindTask {
+	entry, found := entryOf(view, request.Slug)
+	if found && entry.Kind == boardengine.KindTask {
 		return "", fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", request.Slug)
 	}
-	result, err := expecting.PromoteTo(request.Slug, "", "", nil)
+	// A discussed note with its record stored or the sketch label becomes a raddle task.
+	// A raddle task takes no depends_on, so the note's own is dropped.
+	var dependsOn []string
+	if found && entry.DecisionFile != "" {
+		_, recordStored, err := s.cfg.Board.DecisionRecord(request.Slug)
+		if err != nil {
+			return "", fmt.Errorf("read the decision record: %w", err)
+		}
+		if recordStored || boardengine.IsSketch(entry.Kind, entry.Types) {
+			dependsOn = []string{}
+		}
+	}
+	result, err := expecting.PromoteTo(request.Slug, "", "", dependsOn)
 	if err != nil {
 		return "", err
 	}

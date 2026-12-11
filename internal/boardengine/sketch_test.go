@@ -351,8 +351,8 @@ func clearRecordStamps(t *testing.T, path string) {
 // TestDiscussedPromotion asserts that a Sketch becomes a task only through a promotion with recipe raddle.
 // So does a discussed note that a note write stripped of its label.
 // A promotion with no recipe gives the entry the raddle recipe and releases it in the same write.
-// The same write carries the depends_on the promotion names.
-// An entry already a task takes no depends_on from a promotion.
+// A raddle task takes no depends_on, from a promotion or a set-deps.
+// An entry already a task takes no depends_on from a promotion, and keeps an equal one as a no-op.
 // A note with no sketch label, whose record file is missing or that was never discussed, promotes as any note does.
 func TestDiscussedPromotion(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -389,6 +389,11 @@ func TestDiscussedPromotion(t *testing.T) {
 		mustUpsertEntry(t, b, map[string]any{"slug": "dep", "title": "Dep", "kind": "task", "labels": bugLabels})
 		sketch(t, b, boardPath)
 	}
+	noteWithDependency := func(t *testing.T, b *boardengine.Board, _ string) {
+		t.Helper()
+		mustUpsertEntry(t, b, map[string]any{"slug": "dep", "title": "Dep", "kind": "task", "labels": bugLabels})
+		mustUpsertEntry(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": bugLabels})
+	}
 	promote := func(selector any, recipe string) func(b *boardengine.Board) error {
 		return func(b *boardengine.Board) error {
 			_, err := b.PromoteTo(selector, recipe, "", nil)
@@ -402,7 +407,12 @@ func TestDiscussedPromotion(t *testing.T) {
 		_, err := b.PromoteTo("idea", "", "", []string{"dep"})
 		return err
 	}
+	promoteToDarnWaitingOnDep := func(b *boardengine.Board) error {
+		_, err := b.PromoteTo("idea", "darn", "", []string{"dep"})
+		return err
+	}
 	wayForward := `lym board promote '{"slug":"idea"}'`
+	raddleWaitRefusal := []string{`"idea" is a raddle task`, `"dep" in its depends_on is refused`, `"depends_on":[]`}
 
 	tests := []struct {
 		name  string
@@ -419,9 +429,21 @@ func TestDiscussedPromotion(t *testing.T) {
 		wantDependsOn []string
 	}{
 		{
-			name: "PromoteOfASketchReleasesItWithItsDependsOn", setup: sketchWithDependency, act: promoteWaitingOnDep,
+			name: "PromoteOfASketchWithDependsOnIsRefused", setup: sketchWithDependency, act: promoteWaitingOnDep,
+			wantErr:  raddleWaitRefusal,
+			wantKind: boardengine.KindNote, wantSketch: true, wantDiscussed: true, wantRecord: true,
+		},
+		{
+			name: "SetDepsOnARaddleTaskIsRefused", setup: sketchWithDependency,
+			act: func(b *boardengine.Board) error {
+				if err := promoteTo("")(b); err != nil {
+					return err
+				}
+				_, err := b.SetDeps("idea", []string{"dep"})
+				return err
+			},
+			wantErr:  raddleWaitRefusal,
 			wantKind: boardengine.KindTask, wantRecipe: shedrun.RecipeRaddle, wantSketch: true, wantDiscussed: true, wantRecord: true,
-			wantDependsOn: []string{"dep"},
 		},
 		{
 			name: "DependsOnOfAnEntryAlreadyATaskIsRefused", setup: sketchWithDependency,
@@ -435,27 +457,27 @@ func TestDiscussedPromotion(t *testing.T) {
 			wantKind: boardengine.KindTask, wantRecipe: shedrun.RecipeRaddle, wantSketch: true, wantDiscussed: true, wantRecord: true,
 		},
 		{
-			name: "DependsOnEqualToATasksOwnIsANoOp", setup: sketchWithDependency,
+			name: "DependsOnEqualToATasksOwnIsANoOp", setup: noteWithDependency,
 			act: func(b *boardengine.Board) error {
-				if err := promoteWaitingOnDep(b); err != nil {
+				if err := promoteToDarnWaitingOnDep(b); err != nil {
 					return err
 				}
-				return promoteWaitingOnDep(b)
+				return promoteToDarnWaitingOnDep(b)
 			},
-			wantKind: boardengine.KindTask, wantRecipe: shedrun.RecipeRaddle, wantSketch: true, wantDiscussed: true, wantRecord: true,
+			wantKind: boardengine.KindTask, wantRecipe: "darn", wantDraft: true,
 			wantDependsOn: []string{"dep"},
 		},
 		{
-			name: "EmptyDependsOnOnATaskWithDependenciesIsRefused", setup: sketchWithDependency,
+			name: "EmptyDependsOnOnATaskWithDependenciesIsRefused", setup: noteWithDependency,
 			act: func(b *boardengine.Board) error {
-				if err := promoteWaitingOnDep(b); err != nil {
+				if err := promoteToDarnWaitingOnDep(b); err != nil {
 					return err
 				}
 				_, err := b.PromoteTo("idea", "", "", []string{})
 				return err
 			},
 			wantErr:  []string{`"idea" is a task already`, "lym board set-deps"},
-			wantKind: boardengine.KindTask, wantRecipe: shedrun.RecipeRaddle, wantSketch: true, wantDiscussed: true, wantRecord: true,
+			wantKind: boardengine.KindTask, wantRecipe: "darn", wantDraft: true,
 			wantDependsOn: []string{"dep"},
 		},
 		{

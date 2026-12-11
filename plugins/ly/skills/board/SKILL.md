@@ -137,6 +137,9 @@ lym board promote '{"slug":"my-note"}'
 Promoting a Sketch, by slug or by its handle such as `lym board promote S3`, makes it a task with recipe `raddle`.
 That task splits the Sketch's decision record into tasks or a project.
 A Sketch takes no other recipe.
+A raddle task takes no `depends_on`, since its run only splits the record and reads the board as it stands:
+a promote, `set-deps` or upsert that gives it one is refused, and the parts the run files carry the waits.
+Promote a Sketch whose note carries `depends_on` with `"depends_on":[]`.
 When the Sketch's body changed after its record was stored, the promote still lands and adds a `warning` key to its output.
 The warning names `upsert --record-file`, which brings the record up to the body before the run starts.
 An `upsert` without `--record-file` adds a `warning` key when it edits the body of an open entry whose record is stored
@@ -147,11 +150,6 @@ writing hub-wide config or creating tasks on another hub, and the task is new, i
 as a note made a task, a task an upsert reopens or a task moved off the `hardener` recipe does not.
 A reopen through `set-status` adds no warning.
 A run's session is refused those steps, so move them into the steps the operator or the hub orch takes before the run starts.
-Give a Sketch's dependencies in the promotion, because it releases the task and the parent's dobby can start it before a later `set-deps` lands:
-
-```
-lym board promote '{"slug":"my-sketch","depends_on":["other-task"]}'
-```
 
 Rename an entry, keeping every other field and rewriting the old slug in every other entry's `depends_on`:
 

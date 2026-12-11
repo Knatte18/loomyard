@@ -86,6 +86,10 @@ func (b *Board) RecipeOf(task Task) string {
 // result is what the caller receives.
 type noWrite struct{ result any }
 
+// rerenderOnly is returned as a mutation's result by a write whose only job is the render,
+// so a failed render fails that write: with nothing changed, a retry meets no saved entry.
+type rerenderOnly struct{}
+
 // promoted is returned as a mutation's result when it turns a note into a task;
 // the write unwraps it, and the promotion keeps the note's dates.
 type promoted struct{ task Task }
@@ -102,6 +106,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It stamps the release of each task the write releases and the entry dates.
 // It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
+// It refuses a new wait on a raddle task.
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
 // It refuses an intake strand's net change its listing does not allow.
 // It marks what that strand writes when its listing holds outsider text.
@@ -115,8 +120,11 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // it then starts the board's background pusher.
 // A fn returning a RenameResult has its dates and run lock judged against the loaded entries with that rename applied.
 // afterSave runs under the lock after the save and before the render.
-// When afterSave or the render fails, a non-nil rollback runs before the lock is released,
+// When afterSave fails, a non-nil rollback runs before the lock is released,
 // and its own failure is joined to the returned error.
+// A render that fails after the save fails nothing, since board.json and the decision records already hold the write:
+// the write returns its result and logs a warning naming `lym board rerender`.
+// A fn returning a rerenderOnly changed nothing, so its failed render is returned as the write's error.
 // A *DecisionRecordError does not stop the render or the sync;
 // it is returned last, with the write saved and the mutation's result.
 // A fn returning a noWrite skips every step after the mutation.
@@ -224,6 +232,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkDiscussedPromotion(loaded, store.Tasks(), b.recordStored); err != nil {
 		return nil, err
 	}
+	if err := checkRaddleWaits(loaded, store.Tasks()); err != nil {
+		return nil, err
+	}
 	if err := checkNewSlugs(loaded, store.Tasks(), renamedTo, b.validateSlug, raddleStore, raddleStoreErr); err != nil {
 		return nil, err
 	}
@@ -263,7 +274,12 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	recordErr := followDecisionRecords(b.boardPath, loaded, store.Tasks(), renamedFrom, renamedTo)
 
 	if err := RenderToDisk(b.boardPath, store.Tasks(), store.primeOwner, store.holds, b.out, now); err != nil {
-		return nil, rolledBack(fmt.Errorf("render: %w", err))
+		if _, ok := result.(rerenderOnly); ok {
+			return nil, fmt.Errorf("render: %w", err)
+		}
+		// An error here would send the caller to retry a write that already landed,
+		// and the retry would meet the saved entry as already there or already gone.
+		logger.Warn("boardengine: the write is saved, but writing the board files failed; `lym board rerender` writes them again", "cause", err)
 	}
 
 	if !b.noEvent {
@@ -468,9 +484,10 @@ func (b *Board) UpsertTasksBatch(tasks []map[string]any) (WriteReport, error) {
 }
 
 // Rerender re-renders the board's output files under the write lock, without changing any entry.
+// It returns the render's error, so a caller learns the files were not written.
 func (b *Board) Rerender() error {
 	_, err := b.boardCriticalSection(func(*Store) (any, error) {
-		return nil, nil
+		return rerenderOnly{}, nil
 	}, nil)
 	return err
 }

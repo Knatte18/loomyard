@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -221,6 +222,7 @@ func raddleSinkParts(parts []RaddleEntry) []string {
 
 // repointDependents moves every open entry's dependency on runEntry onto sinks, in place.
 // Each entry keeps its other dependencies in their order and names each slug once.
+// An open raddle task only drops its dependency on runEntry, since a raddle task takes no new wait.
 // A dependent a run holds, or one the board refuses as written, refuses the move with ErrRaddleRepointRefused naming it.
 func repointDependents(store *Store, runEntry string, sinks []string) error {
 	for i, task := range store.tasks {
@@ -230,8 +232,12 @@ func repointDependents(store *Store, runEntry string, sinks []string) error {
 		if RunHolds(task) {
 			return fmt.Errorf("%w: %w", ErrRaddleRepointRefused, &RunLockedError{Slug: task.Slug, Status: *task.Status})
 		}
+		replacement := sinks
+		if task.Kind == KindTask && task.Recipe == shedrun.RecipeRaddle {
+			replacement = nil
+		}
 		incoming := task
-		incoming.DependsOn = repointedDependencies(task.DependsOn, runEntry, sinks)
+		incoming.DependsOn = repointedDependencies(task.DependsOn, runEntry, replacement)
 		if err := store.validateWrite(store.tasks, incoming); err != nil {
 			return fmt.Errorf("%w: entry %q: %w", ErrRaddleRepointRefused, task.Slug, err)
 		}

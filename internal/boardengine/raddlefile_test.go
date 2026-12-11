@@ -415,6 +415,29 @@ func TestFileRaddle(t *testing.T) {
 			t.Errorf("waiter depends_on = %v; want [plan], left as it was", got)
 		}
 	})
+
+	t.Run("AnOpenRaddleTaskDropsItsWaitOnTheRunEntryInsteadOfTakingTheParts", func(t *testing.T) {
+		t.Parallel()
+		store := NewStore("")
+		store.tasks = []Task{
+			{Slug: "plan", Title: "Plan", Kind: KindTask, Labels: []string{"bug"}},
+			{Slug: "other", Title: "Other", Kind: KindTask, Labels: []string{"bug"}},
+			{Slug: "plan-a", Title: "Plan A", Kind: KindTask, Labels: []string{"bug"}},
+			{Slug: "splitter", Title: "Splitter", Kind: KindTask, Labels: []string{"bug"}, Recipe: shedrun.RecipeRaddle, DependsOn: []string{"plan", "other"}},
+			{Slug: "waiter", Title: "Waiter", Kind: KindTask, Labels: []string{"bug"}, DependsOn: []string{"plan"}},
+		}
+
+		if err := repointDependents(store, "plan", []string{"plan-a"}); err != nil {
+			t.Fatalf("repointDependents() error = %v; want nil", err)
+		}
+
+		if got := store.tasks[3].DependsOn; !slices.Equal(got, []string{"other"}) {
+			t.Errorf("splitter depends_on = %v; want [other], the run entry dropped and no part added", got)
+		}
+		if got := store.tasks[4].DependsOn; !slices.Equal(got, []string{"plan-a"}) {
+			t.Errorf("waiter depends_on = %v; want [plan-a], the run entry moved onto the sink part", got)
+		}
+	})
 }
 
 // TestMergeKeepsFiledDecisionIDs covers the merge rule over a Sketch's filed parts:

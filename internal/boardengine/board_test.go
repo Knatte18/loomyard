@@ -131,6 +131,34 @@ func TestRerender(t *testing.T) {
 	}
 }
 
+// TestRenderFailureAfterTheSaveKeepsTheWrite asserts that a write whose board files cannot be written still succeeds:
+// board.json already holds the write when the render runs, so the write returns its entry and the entry stays saved.
+// A rerender changes nothing, so the same failed render fails it.
+func TestRenderFailureAfterTheSaveKeepsTheWrite(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	var boardPath string
+	b := newProjectBoard(t, func(cfg *boardengine.Config) { boardPath = cfg.Path })
+	// A directory where the README goes fails the render's file write, and no check before the save reads the disk.
+	if err := os.Mkdir(filepath.Join(boardPath, "Home.md"), 0o755); err != nil {
+		t.Fatalf("make the README path a directory: %v", err)
+	}
+
+	task, err := b.UpsertTask(map[string]any{"slug": "fresh", "title": "Fresh", "kind": "note", "labels": bugLabels})
+	if err != nil {
+		t.Fatalf("UpsertTask() error = %v; want nil, since board.json holds the write before the render", err)
+	}
+	if task.Slug != "fresh" || task.Title != "Fresh" {
+		t.Errorf("UpsertTask() = slug %q, title %q; want fresh, Fresh", task.Slug, task.Title)
+	}
+	if got, found, err := b.GetTask("fresh"); err != nil || !found || got.Title != "Fresh" {
+		t.Errorf("GetTask(fresh) = %+v, %t, %v; want the saved entry titled Fresh", got, found, err)
+	}
+	if err := b.Rerender(); err == nil {
+		t.Error("Rerender() error = nil; want the render's error, since the README path is a directory")
+	}
+}
+
 // TestStoredSlugNamingAPathOutsideTheBoard pins how the board treats a stored entry whose slug the slug rule refuses.
 // Such a slug's file names reach outside the board directory.
 // Removing the entry leaves the file its decision record path names outside the board.

@@ -229,26 +229,24 @@ The task keeps the note's own depends_on, and a "depends_on" in the payload repl
 A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe
 raddle, which keeps its record and releases the task so its raddle run starts: a promote with no
 --recipe gives it raddle, --recipe raddle is accepted, and any other recipe is refused.
-Give such a task's dependencies in "depends_on" here: the parent's dobby can start the released
-task before a later "lym board set-deps" lands.
+Such a task takes no depends_on, since its run only splits the record and reads the board as it
+stands: a promote that leaves it one is refused, and the parts the run files carry the waits.
 On an entry that is already a task, a "depends_on" other than its own is refused; change it with
 "lym board set-deps". An --account other than its own is refused too; change it with "lym board upsert".
 The "notice" names siblings sharing a new depends_on and a label; a "warning" names steps left to the operator or orch.
-A Sketch whose body changed after its decision record was stored is still promoted, and a "warning"
-names "lym board upsert --record-file" to bring the record up to the body before its run starts.
 Demotion goes through "lym board upsert" with "kind":"note".
 
 Fields:
   "slug"       string  — entry slug (one of slug, id or handle)
   "id"         integer — entry id (one of slug, id or handle)
   "handle"     string  — entry handle, such as B4 (one of slug, id or handle)
-  "depends_on" array   — dependency slugs the promoted task waits on, replacing the note's own (optional)
+  "depends_on" array   — dependency slugs the promoted task waits on, replacing the note's own (optional); a Sketch takes none
 
 Examples:
   lym board promote '{"slug":"my-note"}'
   lym board promote B4
   lym board promote S3
-  lym board promote '{"handle":"S3","depends_on":["other-task"]}'` + slugLimitNote(),
+  lym board promote '{"handle":"B4","depends_on":["other-task"]}'` + slugLimitNote(),
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
