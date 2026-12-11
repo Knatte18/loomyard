@@ -145,6 +145,13 @@
 // A record that cannot be written fails the revival when the session starts without tenter.
 // It is logged at Warn when the session starts inside tenter.
 //
+// Runner.RequireTenter and RevivalWrapRequiringTenter are the required-tenter mode.
+// With the switch on and no lym binary to run tenter, a launch or revival then fails.
+// The error names the way forward, and no session starts without tenter.
+// With the switch off, sessions still start unconfined.
+// Runner.RelaunchUnderAccount relaunches a held strand's session under the account its worktree resolves to now.
+// It finds the strand's run from its run record and waits the run to its end.
+//
 // A policy may declare the `account_dir` placeholder.
 // A start inside tenter then fills it with the config directory of the account it runs on.
 // An engine's TentAccountReader reads that account.

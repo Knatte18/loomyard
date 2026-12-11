@@ -1,0 +1,131 @@
+// request.go declares the broker's request and answer bodies and the closed sets of kinds a request names.
+
+package strandbroker
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// The broker's verbs, as Decide takes them.
+const (
+	// VerbStart starts one run from a typed spec or a named gated kind.
+	VerbStart = "start"
+	// VerbList answers the strands and runs in the caller's scope.
+	VerbList = "list"
+	// VerbEnd removes strands in the caller's scope.
+	VerbEnd = "end"
+	// VerbRelaunch starts a strand in the caller's scope again.
+	VerbRelaunch = "relaunch"
+)
+
+// GatedKind names one of the closed set of runs whose lym code the host runner runs whole, gate included.
+type GatedKind string
+
+const (
+	// KindWebster is webster's run of the target worktree.
+	KindWebster GatedKind = "webster"
+	// KindLoomStep is one until-stop step of the target run, with the arbiter attempt it consumes.
+	KindLoomStep GatedKind = "loom-step"
+	// KindLoomArbiter is the arbiter of the target run's stop attempt.
+	KindLoomArbiter GatedKind = "loom-arbiter"
+	// KindLoomDriver is the start of the target run's driver session.
+	KindLoomDriver GatedKind = "loom-driver"
+)
+
+// RelaunchKind names one of the closed set of ways a strand is started again, each with a line the host composes.
+type RelaunchKind string
+
+const (
+	// RelaunchReplay replays the strand's stored line.
+	RelaunchReplay RelaunchKind = "replay"
+	// RelaunchAccount moves the strand to the account the hub's mapping resolves.
+	RelaunchAccount RelaunchKind = "account"
+	// RelaunchLoomResume resumes the parked driver of the run, in its live pane.
+	RelaunchLoomResume RelaunchKind = "loom-resume"
+)
+
+// Request is the JSON body of every broker verb.
+// A field a verb does not read stays empty.
+type Request struct {
+	// Spec is the typed spec of an ungated start, and is nil for a gated start.
+	Spec *Spec `json:"spec,omitempty"`
+	// Gated names the kind of a gated start, and is empty for an ungated one.
+	Gated GatedKind `json:"gated,omitempty"`
+	// Target is a worktree's name for a start and for an end of All, and a strand's full name for an end and a relaunch.
+	// A start with no target runs in the caller's own worktree.
+	Target string `json:"target,omitempty"`
+	// All asks to end every strand of the worktree Target names.
+	All bool `json:"all,omitempty"`
+	// Attempt is the arbiter attempt a loom-step consumes.
+	Attempt int `json:"attempt,omitempty"`
+	// Relaunch names the kind of a relaunch.
+	Relaunch RelaunchKind `json:"relaunch,omitempty"`
+	// Prompt is the prompt text of an ungated start.
+	Prompt string `json:"prompt,omitempty"`
+}
+
+// Spec is the spec a request carries for an ungated start.
+// It holds every field a request may set and, after them, every field a request may not.
+// A field of the second group set to a non-zero value is refused, so a request that tries one is seen.
+type Spec struct {
+	Role              string        `json:"role,omitempty"`
+	Round             string        `json:"round,omitempty"`
+	RowName           string        `json:"rowName,omitempty"`
+	Segment           string        `json:"segment,omitempty"`
+	ConfigRole        string        `json:"configRole,omitempty"`
+	Engine            string        `json:"engine,omitempty"`
+	Model             string        `json:"model,omitempty"`
+	Effort            string        `json:"effort,omitempty"`
+	Version           string        `json:"version,omitempty"`
+	PermissionMode    string        `json:"permissionMode,omitempty"`
+	OutputFiles       []string      `json:"outputFiles,omitempty"`
+	PromptEngine      string        `json:"promptEngine,omitempty"`
+	HandWrittenPrompt bool          `json:"handWrittenPrompt,omitempty"`
+	Skills            []string      `json:"skills,omitempty"`
+	SkipSkillLoadTurn bool          `json:"skipSkillLoadTurn,omitempty"`
+	SkillLoadTimeout  time.Duration `json:"skillLoadTimeout,omitempty"`
+	Advisor           string        `json:"advisor,omitempty"`
+	ContextCap        int           `json:"contextCap,omitempty"`
+	Interactive       bool          `json:"interactive,omitempty"`
+	QuietHold         bool          `json:"quietHold,omitempty"`
+	APIErrorRetries   int           `json:"apiErrorRetries,omitempty"`
+	Timeout           time.Duration `json:"timeout,omitempty"`
+	DeadlineLead      time.Duration `json:"deadlineLead,omitempty"`
+	DeadlineLimitKey  string        `json:"deadlineLimitKey,omitempty"`
+	Unawaited         bool          `json:"unawaited,omitempty"`
+	EndsWithSession   bool          `json:"endsWithSession,omitempty"`
+	NoCarryOver       bool          `json:"noCarryOver,omitempty"`
+	ForkSubagents     bool          `json:"forkSubagents,omitempty"`
+	KeepPane          bool          `json:"keepPane,omitempty"`
+	TranscriptCopied  bool          `json:"transcriptCopied,omitempty"`
+	DenyPublish       bool          `json:"denyPublish,omitempty"`
+	ReadOnly          bool          `json:"readOnly,omitempty"`
+	// DisplayAnchor is the anchor of the strand's display, within the target worktree's session.
+	DisplayAnchor string `json:"displayAnchor,omitempty"`
+
+	// The fields below are refused when set: the broker sets the first itself, and only lym sets the others.
+	NameOverride           string            `json:"nameOverride,omitempty"`
+	Parent                 string            `json:"parent,omitempty"`
+	ResumeSessionID        string            `json:"resumeSessionId,omitempty"`
+	ResumeRunDir           string            `json:"resumeRunDir,omitempty"`
+	ContextAfterCompaction string            `json:"contextAfterCompaction,omitempty"`
+	TurnHookCommand        string            `json:"turnHookCommand,omitempty"`
+	RemoteControlName      string            `json:"remoteControlName,omitempty"`
+	AllowRawTmux           bool              `json:"allowRawTmux,omitempty"`
+	AwaitedShellPrefixes   []string          `json:"awaitedShellPrefixes,omitempty"`
+	Requires               []json.RawMessage `json:"requires,omitempty"`
+}
+
+// Answer is the JSON body the broker answers a verb with.
+// A field a verb does not answer stays empty.
+type Answer struct {
+	// RunID is the broker run a start or relaunch started or joined.
+	RunID string `json:"runId,omitempty"`
+	// ShuttleRunDir is the target worktree's shuttle run root, which the run's own directory is created in.
+	ShuttleRunDir string `json:"shuttleRunDir,omitempty"`
+	// Ended is the full name of every strand an end removed.
+	Ended []string `json:"ended,omitempty"`
+	// Listing is what a list answers.
+	Listing
+}

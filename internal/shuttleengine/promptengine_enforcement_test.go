@@ -22,6 +22,9 @@ const (
 	shuttleengineImportSuffix = "/internal/shuttleengine"
 	// handWrittenDirectory is the one directory whose launch specs may mark a prompt hand-written.
 	handWrittenDirectory = "internal/shuttlecli"
+	// handWrittenForwarder is the one file outside handWrittenDirectory that may set HandWrittenPrompt.
+	// It forwards a caller's typed spec and marks nothing hand-written itself.
+	handWrittenForwarder = "internal/loomcli/brokerrun.go"
 )
 
 // promptEngineViolations returns "file:line: reason" for every production Spec literal under base that breaks the rule.
@@ -46,7 +49,7 @@ func promptEngineViolations(t *testing.T, base string) ([]string, int) {
 			}
 			keys := literalKeys(literal)
 			line := f.FileSet().Position(literal.Pos()).Line
-			if keys["HandWrittenPrompt"] && path.Dir(f.Rel) != handWrittenDirectory {
+			if keys["HandWrittenPrompt"] && path.Dir(f.Rel) != handWrittenDirectory && f.Rel != handWrittenForwarder {
 				violations = append(violations, fmt.Sprintf("%s:%d: marks its prompt hand-written outside %s", f.Rel, line, handWrittenDirectory))
 			}
 			if keys["Prompt"] && !keys["PromptEngine"] && !keys["HandWrittenPrompt"] {
@@ -121,6 +124,7 @@ func TestPromptEngineRule(t *testing.T) {
 		{"PromptWithEngine", "internal/x/x.go", `var s = shuttleengine.Spec{Prompt: "p", PromptEngine: "claude"}`, nil},
 		{"ProbeWithoutPrompt", "internal/x/x.go", `var s = shuttleengine.Spec{OutputFiles: nil}`, nil},
 		{"HandWrittenInShuttleCLI", "internal/shuttlecli/x.go", `var s = shuttleengine.Spec{Prompt: "p", HandWrittenPrompt: true}`, nil},
+		{"HandWrittenInForwarder", handWrittenForwarder, `var s = shuttleengine.Spec{Prompt: "p", HandWrittenPrompt: true}`, nil},
 		{"HandWrittenElsewhere", "internal/x/x.go", `var s = shuttleengine.Spec{Prompt: "p", HandWrittenPrompt: true}`, []string{"internal/x/x.go:5: marks its prompt hand-written outside internal/shuttlecli"}},
 	}
 	for _, tt := range tests {

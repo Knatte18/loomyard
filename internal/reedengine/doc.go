@@ -112,6 +112,22 @@
 // so a GUID a confined session writes into reed.json reaches no record of another worktree.
 // The repair of a conflicting binding in reed.json leaves the record as it is.
 // A record is rewritten atomically under the op lock and its own lock beside it; a reader reads it with no lock.
+// ScanStrandIdentities lists the records of one server's strands across every anchor.
+// Reconcile spares every pane a record binds live from the untracked-pane reap.
+// A record binds a pane live when the pane's own pid matches.
+// Reconcile also keeps an own window holding such a pane.
+// Resume, the add's `--if-absent` branch and the dead-name reclaim first restore a binding into reed.json.
+// They restore the binding of each strand of this worktree whose record binds a live pane.
+// So a strand a record binds live is never relaunched over its own pane whatever reed.json says.
+// An engine set by TakePanesFromRecords is in record-pane mode.
+// Every pane it kills is the binding of the strand's own record.
+// That holds in a remove, a replace, a name reclaim and EndStrandProcess.
+// So is every previous pane a launch replaces.
+// That pane counts once it is live with the bound pid, and the PaneID of reed.json decides none of them.
+// A PaneID that differs is logged and refuses nothing.
+// ReplayStrand relaunches one held or unbound strand alone with its stored line through the revival rewrite.
+// It refuses a strand whose record binds a live pane, and its replaced pane is empty.
+// ServerPanes.Bindings lists the live panes of a server listing with their pids, which place a caller by its pane.
 //
 // Strand liveness (StrandStatus.Live) holds only for a pane that is listed in this session and is not dead.
 // The pane must also not show only the shell it was started with.
@@ -253,7 +269,8 @@
 //     (validateSplitCreatedNewPane).
 //   - Dead panes under remain-on-exit: a pane whose command exits stays enumerable (pane_dead=1).
 //     A corpse is never reused as a strand's pane, because send-keys into a dead pane exits 0 while running nothing.
-//   - Untracked-pane reap gate: every pane in a reed session is either Selvage or a bound strand's pane.
+//   - Untracked-pane reap gate: every pane in a reed session is either Selvage, a bound strand's pane
+//     or a pane a live identity record binds.
 //     The reap runs at one chokepoint inside launchStrandLocked, and a dead Selvage id never authorizes sparing
 //     the untracked set.
 //   - Last-pane fate depends on the binary: killing a session's true last pane destroys the session on tmux

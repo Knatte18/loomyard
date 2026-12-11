@@ -208,6 +208,12 @@ func refuseVerbOffRecipe(verb, recipe string) error {
 // A verb that acts on the worktree's files also accepts a cwd below the anchor or in the records sibling.
 // It keeps cwd as the caller's directory, so a relative path it is given names a file from where the caller stands.
 func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, error) {
+	return c.armServing(cwd, verb, args, true)
+}
+
+// armServing is arm with the loom-only recipe refusals on or off.
+// A caller that arms the engine stack for a run of any recipe passes servesLoomOnly false.
+func (c *loomCLI) armServing(cwd string, verb string, args []string, servesLoomOnly bool) (shedverbs.Spec, error) {
 	resolve := lymcwd.Resolve
 	if verbActsOnWorktreeFiles(verb) {
 		resolve = lymcwd.ResolveWithin
@@ -220,7 +226,7 @@ func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, e
 	}
 	// Recorded before armAt so a refusal from any later arming stage finds the location set.
 	c.location = location
-	c.loomPath = true
+	c.loomPath = servesLoomOnly
 
 	spec, err := c.armAt(location, verb, args)
 	if err == nil && verbActsOnWorktreeFiles(verb) {

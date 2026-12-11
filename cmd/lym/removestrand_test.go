@@ -24,6 +24,7 @@ var removeStrandAllowlist = []scankit.Entry{
 	{Key: "internal/shuttleengine/", Why: "the stop verb settles the run's record before it removes the strand"},
 	{Key: "internal/loomcli/", Why: "removes the loom driver's strand, which no attach probe or Wait reads"},
 	{Key: "internal/orchcli/", Why: "removes the orch strand, which no attach probe or Wait reads"},
+	{Key: "internal/strandbroker/", Why: "the broker's end removes a strand the stop verb left listed, after that stop settled the run's record"},
 }
 
 // removeStrandSelectors returns "file:line" for every selector that selects RemoveStrand:

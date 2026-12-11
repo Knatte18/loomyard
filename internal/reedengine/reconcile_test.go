@@ -31,6 +31,7 @@ func TestPlanReconcile(t *testing.T) {
 		live                     []LivePane
 		windows                  []windowPane
 		elsewhere                map[string]string
+		recordBound              map[string]bool
 		selvagePaneID            string
 		wantCleared              []string
 		wantDeadPanesToKill      []string
@@ -266,12 +267,24 @@ func TestPlanReconcile(t *testing.T) {
 			elsewhere:   map[string]string{"%9": "other:2"},
 			wantCleared: []string{"o"},
 		},
+		{
+			// A live pane reed.json binds to no strand is spared when a live identity record binds it.
+			name:        "RecordBoundPaneNoStrandBindsIsNotReaped",
+			strands:     []Strand{{GUID: "g1", PaneID: "%1"}},
+			live:        []LivePane{{ID: "%1", Dead: false}, {ID: "%7", Dead: false}},
+			recordBound: map[string]bool{"%7": true},
+		},
+		{
+			name:        "OwnWindowHoldingOnlyARecordBoundPaneIsNotEnded",
+			windows:     []windowPane{{WindowID: "@4", Own: true, PaneID: "%8"}},
+			recordBound: map[string]bool{"%8": true},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			policy := newReapPolicy(&ReedState{SelvagePaneID: tt.selvagePaneID}, tt.live)
-			gotPlan := planReconcile(tt.strands, tt.live, tt.windows, policy, tt.elsewhere)
+			gotPlan := planReconcile(tt.strands, tt.live, tt.windows, policy, tt.elsewhere, tt.recordBound)
 			if !slices.Equal(gotPlan.ownWindowsToEnd, tt.wantOwnWindowsToEnd) {
 				t.Errorf("planReconcile() ownWindowsToEnd = %v, want %v", gotPlan.ownWindowsToEnd, tt.wantOwnWindowsToEnd)
 			}

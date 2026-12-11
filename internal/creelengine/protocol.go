@@ -53,6 +53,18 @@ const (
 	VerbPendingCommand = "pending-command"
 )
 
+// The strand broker's verbs, which the daemon hands to its Broker with the request bytes unread.
+const (
+	// VerbBrokerStart asks the broker to start one run from a typed spec.
+	VerbBrokerStart = "broker-start"
+	// VerbBrokerList asks the broker for the strands and runs in the caller's scope.
+	VerbBrokerList = "broker-list"
+	// VerbBrokerEnd asks the broker to end strands in the caller's scope.
+	VerbBrokerEnd = "broker-end"
+	// VerbBrokerRelaunch asks the broker to start a strand in the caller's scope again.
+	VerbBrokerRelaunch = "broker-relaunch"
+)
+
 // CodeStrandClaimOutsidePane is the Response.Code of a refused strand claim for a listed strand, from no strand pane.
 const CodeStrandClaimOutsidePane = "strand-claim-outside-pane"
 
@@ -140,6 +152,8 @@ type Request struct {
 	// Absent, the settle returns the message.
 	Delivered bool   `json:"delivered,omitempty"`
 	SlackTS   string `json:"slack_ts,omitempty"`
+	// Broker is the body of a broker verb, which the daemon hands to its Broker unread; no other verb reads it.
+	Broker json.RawMessage `json:"broker,omitempty"`
 }
 
 // Response is what the daemon answers on a connection; every one carries the hub path.
@@ -205,6 +219,8 @@ type Response struct {
 	Confirmed string `json:"confirmed,omitempty"`
 	// MachineOutbound is what a machine-take answers: the pending messages to other machines, oldest first.
 	MachineOutbound []MachineOutbound `json:"machine_outbound,omitempty"`
+	// Broker is the answer a broker verb's Broker gave, which the daemon passes on unread.
+	Broker json.RawMessage `json:"broker,omitempty"`
 }
 
 // ackLine is the client's acknowledgement that it wrote the messages a read, a claim or a marked hook ring handed out.

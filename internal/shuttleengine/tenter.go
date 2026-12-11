@@ -239,6 +239,16 @@ type tenterSeams struct {
 	reach reachFunc
 	// inside reports whether this process runs inside a tent.
 	inside func() bool
+	// required makes a launch or revival that finds no tenter while the switch is on an error instead of a warning.
+	// The zero value keeps the warning and starts the session without tenter.
+	required bool
+}
+
+// tenterRequiredError is the refusal of a launch or revival that must run inside tenter and finds none.
+// what names what the refusal stops.
+func tenterRequiredError(what string) error {
+	return fmt.Errorf("shuttle: %s is on but %s, so %s; way forward: restart creel's daemon from a host shell once the running lym binary's path resolves, or turn %s off",
+		keyName(TentingKey), tenting.Absence(), what, keyName(TentingKey))
 }
 
 // look answers the path of the binary that runs tenter through find, or the running lym binary while find is nil;
@@ -283,6 +293,19 @@ func (s tenterSeams) look() string {
 // so a stale tented mark never lets a tented sender's mail reach an unconfined session;
 // when the session starts inside tenter it is logged at Warn and the revival goes on.
 func RevivalWrap(dirs configengine.Dirs, worktreeRoot, paneDir string, filter func(line string) string, accounts TentAccountReader) func(strandGUID, line string) (string, bool, error) {
+	return revivalWrapUnder(dirs, worktreeRoot, paneDir, filter, accounts, tenterSeams{})
+}
+
+// RevivalWrapRequiringTenter returns the rewrite of a stored pane line that RevivalWrap returns.
+// A line that would run without tenter for want of a lym binary is an error instead, and nothing is replayed.
+// The error names the way forward.
+// With the switch off the line still runs without tenter.
+func RevivalWrapRequiringTenter(dirs configengine.Dirs, worktreeRoot, paneDir string, filter func(line string) string, accounts TentAccountReader) func(strandGUID, line string) (string, bool, error) {
+	return revivalWrapUnder(dirs, worktreeRoot, paneDir, filter, accounts, tenterSeams{required: true})
+}
+
+// revivalWrapUnder is the one body of RevivalWrap and RevivalWrapRequiringTenter, which differ only in seams.
+func revivalWrapUnder(dirs configengine.Dirs, worktreeRoot, paneDir string, filter func(line string) string, accounts TentAccountReader, seams tenterSeams) func(strandGUID, line string) (string, bool, error) {
 	return func(strandGUID, line string) (string, bool, error) {
 		cfg, err := loadTentingConfig(dirs)
 		if err != nil {
@@ -290,7 +313,7 @@ func RevivalWrap(dirs configengine.Dirs, worktreeRoot, paneDir string, filter fu
 		}
 		runRoot := runDirRoot(cfg, paneDir)
 		account := revivalTentAccount(accounts, runRoot, paneDir, strandGUID)
-		return reviveRecordingTented(shell.ForGOOS(), cfg, worktreeRoot, paneDir, line, filter, accounts, account, tenterSeams{}, runRoot, strandGUID)
+		return reviveRecordingTented(shell.ForGOOS(), cfg, worktreeRoot, paneDir, line, filter, accounts, account, seams, runRoot, strandGUID)
 	}
 }
 
@@ -383,6 +406,7 @@ const (
 // The session runs on the account account names, nil for none, with the variables reader's engine gives every start.
 // Its temp directory lasts as long as sessionOwner.
 // seams replace how tenter is found and a start checked; a nil field keeps the real one.
+// With seams.required set, a switch on that finds no tenter is an error and the line starts nothing.
 func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (string, revivalOutcome, bool, error) {
 	unwrapped, _ := tenting.Unwrap(line)
 	// The filter reads the unwrapped line: inside a wrap the line is quoted, and an edit there can break the quoting.
@@ -397,6 +421,9 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 	}
 	tenterPath := seams.look()
 	if tenterPath == "" {
+		if seams.required {
+			return "", revivalStartsNothing, false, tenterRequiredError("the session is not revived")
+		}
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the revived session starts without tenter", "key", TentingKey, "program", tenting.Program)
 		return unwrapped, revivalUntented, false, nil
 	}
@@ -416,6 +443,14 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 		logger.Warn("shuttle: a revived session starts under "+tenting.Program+", which does not enforce: "+report.NotEnforced, "worktree", worktreeRoot, "layers", report.NotEnforced)
 	}
 	return lineInTenter(sh, confinement, unwrapped), revivalTented, confinement.GitCheck, nil
+}
+
+// RequireTenter makes a launch or relaunch of this runner an error when no tenter is found.
+// Without it the runner logs a warning and starts the session without tenter.
+// The error names the way forward, and applies only while the tenting switch is on.
+// It is for a runner whose caller must never run outside tenter, and is set before the runner starts any session.
+func (r *Runner) RequireTenter() {
+	r.tenter.required = true
 }
 
 // prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while the tenting switch is on.
@@ -450,6 +485,7 @@ func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch,
 // The switch is read again at each launch, so a runner that outlives a change of it launches under the new value;
 // a read that fails keeps the value the runner loaded and logs a warning.
 // With the switch on and no lym binary to run tenter, it logs a warning and returns launch unchanged.
+// On a runner RequireTenter set, it returns an error naming the way forward instead.
 // With the switch off, it returns launch unchanged.
 func (r *Runner) launchWithTenter(role string, launch Launch, engine Engine, recordDir string) (Launch, error) {
 	on, err := r.cfg.tentingNow()
@@ -462,6 +498,9 @@ func (r *Runner) launchWithTenter(role string, launch Launch, engine Engine, rec
 	}
 	tenterPath := r.tenter.look()
 	if tenterPath == "" {
+		if r.tenter.required {
+			return Launch{}, tenterRequiredError("no session starts")
+		}
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the session starts without tenter", "key", TentingKey, "program", tenting.Program)
 		return launch, nil
 	}

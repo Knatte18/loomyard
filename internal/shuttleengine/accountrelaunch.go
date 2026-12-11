@@ -231,6 +231,46 @@ func (run *Run) relaunchAfterLoadHold(launch relaunchLaunch) (Result, error) {
 	return result, err
 }
 
+// RelaunchUnderAccount relaunches the held strand guid's run in its strand.
+// The session runs under the account the worktree resolves to now.
+// It finds the run from its record, resumes its session and, once the session runs, waits the run to its end.
+// It returns the run's Result.
+// A guid with no run record is refused.
+// The refusal names the way forward: relaunch it by replay, or remove it and start it again.
+// A relaunch that never began returns its error and no Result.
+func (r *Runner) RelaunchUnderAccount(guid string) (Result, error) {
+	if r.toldErr != nil {
+		return Result{}, r.toldErr
+	}
+	state, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
+	if errors.Is(err, ErrNoRunRecord) {
+		return Result{}, fmt.Errorf("shuttle: strand %q has no run record to relaunch under an account; way forward: relaunch it by replay, or remove it with `lym reed remove %s` from the host shell and start it again", guid, guid)
+	}
+	if err != nil {
+		return Result{}, fmt.Errorf("shuttle: find the run of strand %q: %w", guid, err)
+	}
+	spec, err := normalizeAttachSpec(Spec{
+		Role:          state.Role,
+		ModelChoice:   ModelChoice{Engine: state.Engine, Model: state.Model},
+		Interactive:   state.Interactive,
+		OutputFiles:   state.OutputFiles,
+		ForkSubagents: state.ForkSubagents,
+	}, r.worktreeRoot, r.cfg)
+	if err != nil {
+		return Result{}, err
+	}
+	run, err := r.reconstruct(attachCandidate{runDir: runDir, state: state}, spec, GateSpec{})
+	if err != nil {
+		return Result{}, err
+	}
+	result, finished, err := run.relaunchUnderAccount(relaunchContinue, true)
+	if finished || err != nil {
+		return result, err
+	}
+	run.reseedAfterRelaunch()
+	return run.Wait()
+}
+
 // relaunchUnderAccount relaunches the run's session in its strand, under the account the worktree now resolves to.
 // It serves an account switch, a refused resume, a change of the tenting switch and a renewed login.
 // launch selects the launch the session gets, and startPath says the caller is a start that holds no handle yet.

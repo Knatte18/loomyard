@@ -316,6 +316,8 @@
 // `hubDobbyDeps` fills every seam of the engine from told paths.
 // The dobby's working directory is the hub root and never a worktree.
 // Only the prime's dobby carries the hub's hibernate request and Slack relay.
+// Its tick also starts creel's daemon when none answers, while the tenting switch is on,
+// so a daemon that exited on a binary replace comes back with no creel verb run by hand.
 // It alone also trims the build cache of the scoper the hub's gate config names.
 // It alone watches the hub's tenter policy while the tenting switch is on.
 // Once the policy's content changed, it tells the orch the operator's approval.

@@ -86,6 +86,8 @@ and an attach probe or a Wait then reads a strand that is gone.
   a selector in either is a finding until an entry with a reason is added.
 - `internal/loomcli` removes the loom driver's strand and `internal/orchcli` the orch strand.
   Both are exempt because no attach probe or Wait reads their records.
+- `internal/strandbroker`'s end calls the stop verb first, then removes a strand the stop left listed, such as one whose identity record binds no pane.
+  It is exempt because the stop has already settled the run's record.
 - A pane line may remove its own strand when its provider exits, for an unawaited run whose spec sets `EndsWithSession`.
   No attach probe or Wait reads such a run's record.
 - `cmd/lym/removestrand_test.go` enforces it.

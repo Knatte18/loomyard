@@ -23,9 +23,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/strandbroker"
 )
 
 // pidLineWriter writes lines to dst, each opened with the creel daemon log's pid prefix of this process.
@@ -88,14 +92,26 @@ func serveDaemon(ctx context.Context, hubPath string) error {
 	return creelengine.Run(ctx, daemonOptions(geometry, hubPath, tempRoot, areaengine.HubKey(hubPath)))
 }
 
+// wireBroker builds the reed engine and the shuttle runner over it for the worktree at location, with the real outside.
+// The strand broker reads each worktree's configs per call through it.
+func wireBroker(location *lymcwd.Location) (*reedengine.Engine, *shuttleengine.Runner, error) {
+	ops, err := wireShuttle(location, shuttleengines.New, reedengine.Outside{})
+	if err != nil {
+		return nil, nil, err
+	}
+	return ops.reed, ops.runner, nil
+}
+
 // daemonOptions builds the engine options of the daemon of the hub at hubPath.
 // A post an autonomy module holds falls back to its orch once the module's tick record would count as stale.
+// The strand broker is filled here, over each worktree's reed and shuttle.
 func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot, hubKey string) creelengine.Options {
 	return creelengine.Options{
 		Geometry: geometry,
 		Delivery: NewHubDelivery(hubPath, reedengine.Outside{}),
 		Hubs:     daemonHubs(geometry, tempRoot),
 		Bridge:   newSlackBridge(hubPath),
+		Broker:   strandbroker.New(strandbroker.Deps{HubPath: hubPath, Wire: wireBroker, ParentPID: proc.ParentPID}),
 		Tenting:  newHubTenting(geometry, hubPath),
 		RecordEvent: func(draft hubevents.Draft) {
 			boardengine.RecordEvents(fabriclayout.BoardDir(hubPath), draft)

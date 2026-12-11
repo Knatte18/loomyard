@@ -249,6 +249,268 @@ func (e *Engine) identityGUIDsLocked() []string {
 	return guids
 }
 
+// ScanStrandIdentities lists the identity records under the per-user state directory whose Socket equals socketPath.
+// Those are the records of the strands on that reed server, across every anchor.
+// A record is read without a lock, decoded tolerantly;
+// lock files, the dot files of a rewrite and a record that does not decode are skipped.
+// A missing records directory lists none, and a directory that cannot be listed fails the scan.
+func ScanStrandIdentities(socketPath string) ([]StrandIdentity, error) {
+	userStateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return nil, fmt.Errorf("resolve the strand identity directory: %w", err)
+	}
+	root := filepath.Join(userStateDir, lymdirs.ReedIdentityDirName)
+	anchors, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list the strand identity directory %s: %w", root, err)
+	}
+	var records []StrandIdentity
+	for _, anchor := range anchors {
+		if !anchor.IsDir() {
+			continue
+		}
+		anchorDir := filepath.Join(root, anchor.Name())
+		entries, err := os.ReadDir(anchorDir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list the strand identity directory %s: %w", anchorDir, err)
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.Type().IsRegular() || strings.HasSuffix(name, identityLockSuffix) || strings.HasPrefix(name, ".") {
+				continue
+			}
+			path := filepath.Join(anchorDir, name)
+			record, found, err := state.ReadJSON[StrandIdentity](path, path+identityLockSuffix)
+			if err != nil || !found || record.Socket != socketPath {
+				continue
+			}
+			records = append(records, record)
+		}
+	}
+	return records, nil
+}
+
+// serverRecordsLocked lists the identity records of the strands on this engine's own server.
+// A failed scan is logged at Warn and lists none, so a reap then spares no extra pane.
+func (e *Engine) serverRecordsLocked() []StrandIdentity {
+	records, err := ScanStrandIdentities(ServerSocketPath(e.Socket()))
+	if err != nil {
+		logger.Warn("reed: the strand identity records could not be scanned", "err", err)
+		return nil
+	}
+	return records
+}
+
+// sessionPanes returns live plus every pane of windows that live does not hold.
+// That is every pane of the session, own windows included.
+func sessionPanes(live []LivePane, windows []windowPane) []LivePane {
+	held := make(map[string]bool, len(live))
+	for _, p := range live {
+		held[p.ID] = true
+	}
+	all := append([]LivePane(nil), live...)
+	for _, w := range windows {
+		if !held[w.PaneID] {
+			all = append(all, w.livePane())
+			held[w.PaneID] = true
+		}
+	}
+	return all
+}
+
+// liveRecordBindings returns the ids of the panes in live that a record's binding names.
+// A pane counts only when it is not dead and carries the binding's own pid.
+func liveRecordBindings(records []StrandIdentity, live []LivePane) map[string]bool {
+	bound := make(map[string]bool)
+	for _, record := range records {
+		if record.Binding == nil {
+			continue
+		}
+		for _, p := range live {
+			if !p.Dead && p.ID == record.Binding.PaneID && p.PID == record.Binding.PanePID {
+				bound[p.ID] = true
+			}
+		}
+	}
+	return bound
+}
+
+// restoreRecordBindings sets the PaneID of each strand in strands whose record of the worktree anchor binds a live pane.
+// The pane must be in live, not dead, with the binding's pid.
+// No other strand keeps a claim on that pane.
+// It answers the GUIDs it restored.
+func restoreRecordBindings(strands []Strand, records []StrandIdentity, anchor string, live []LivePane) []string {
+	livePanes := liveRecordBindings(records, live)
+	var restored []string
+	for _, record := range records {
+		if record.Worktree != anchor || record.Binding == nil || !livePanes[record.Binding.PaneID] {
+			continue
+		}
+		idx := strandIndexByGUID(strands, record.GUID)
+		if idx == -1 || strands[idx].PaneID == record.Binding.PaneID {
+			continue
+		}
+		for i := range strands {
+			if strands[i].PaneID == record.Binding.PaneID {
+				strands[i].PaneID = ""
+			}
+		}
+		strands[idx].PaneID = record.Binding.PaneID
+		restored = append(restored, record.GUID)
+	}
+	return restored
+}
+
+// strandIndexByGUID returns the index of the strand with guid in strands, or -1.
+func strandIndexByGUID(strands []Strand, guid string) int {
+	for i := range strands {
+		if strands[i].GUID == guid {
+			return i
+		}
+	}
+	return -1
+}
+
+// restoreRecordBindingsLocked restores into st the pane binding of every strand whose identity record binds a live pane.
+// live is the session's panes, own windows included.
+// reed.json is the confined session's to write, so a binding it lost or rewrote is read back from the record.
+// The restored GUIDs are logged at Info, and the state is saved when any changed.
+func (e *Engine) restoreRecordBindingsLocked(st *ReedState, live []LivePane) {
+	restored := restoreRecordBindings(st.Strands, e.serverRecordsLocked(), e.geom.AnchorPath, live)
+	if len(restored) == 0 {
+		return
+	}
+	logger.Info("reed: restored strand pane bindings from the identity records", "socket", e.Socket(), "guids", restored)
+	if err := SaveState(e.stateDir(), st); err != nil {
+		logger.Warn("reed: the restored strand pane bindings could not be saved", "err", err)
+	}
+}
+
+// TakePanesFromRecords makes every kill and every replaced pane of this engine come from the strand identity records.
+// A strand's pane is then the binding of its own record, once the pane is live on the server with the bound pid,
+// and the PaneID in reed.json decides none of them.
+// The mode lasts for the engine's life, and an engine left in the default mode takes its panes from reed.json.
+func (e *Engine) TakePanesFromRecords() {
+	e.recordPanes = true
+}
+
+// recordPaneLocked answers the pane of s in record-pane mode.
+// That is the binding of its own identity record, when live holds that pane, not dead, with the bound pid.
+// Otherwise it answers empty.
+// A PaneID in reed.json that differs from the answer is logged at Warn and refuses nothing.
+func (e *Engine) recordPaneLocked(s Strand, live []LivePane) string {
+	paneID := ""
+	path, lockPath, ok := e.identityPaths(s.GUID)
+	if ok {
+		record, found, err := state.ReadJSON[StrandIdentity](path, lockPath)
+		if err == nil && found && e.ownsIdentity(record) && record.Binding != nil &&
+			liveRecordBindings([]StrandIdentity{record}, live)[record.Binding.PaneID] {
+			paneID = record.Binding.PaneID
+		}
+	}
+	if s.PaneID != "" && s.PaneID != paneID {
+		logger.Warn("reed: a strand's pane in reed.json differs from its identity record, so the record decides",
+			"strand", s.GUID, "reedJSONPane", s.PaneID, "recordPane", paneID)
+	}
+	return paneID
+}
+
+// listSessionPanesLocked lists every pane of this engine's session, own windows included.
+// A failed listing is logged at Warn and answers false.
+func (e *Engine) listSessionPanesLocked() ([]LivePane, bool) {
+	windows, err := e.tmux.listWindowPanes(e.SessionName())
+	if err != nil {
+		logger.Warn("reed: could not list panes to find the identity records' panes, so none is used",
+			"socket", e.Socket(), "session", e.SessionName(), "err", err)
+		return nil, false
+	}
+	return sessionPanes(nil, windows), true
+}
+
+// killablePaneLocked answers the pane of s that a kill or a replacing launch acts on.
+// By default that is the PaneID of reed.json, and in record-pane mode the pane its identity record binds live.
+func (e *Engine) killablePaneLocked(s Strand) string {
+	if !e.recordPanes {
+		return s.PaneID
+	}
+	live, ok := e.listSessionPanesLocked()
+	if !ok {
+		return ""
+	}
+	return e.recordPaneLocked(s, live)
+}
+
+// removedPaneIDsLocked answers the pane ids to kill for the removed strands guids.
+// By default that is paneIDs, the ones reed.json held.
+// In record-pane mode it is each removed strand's recordPaneLocked answer, read against one listing of the session.
+func (e *Engine) removedPaneIDsLocked(paneIDs, guids []string) []string {
+	if !e.recordPanes {
+		return paneIDs
+	}
+	live, ok := e.listSessionPanesLocked()
+	if !ok {
+		return nil
+	}
+	var recordPaneIDs []string
+	for _, guid := range guids {
+		if id := e.recordPaneLocked(Strand{GUID: guid}, live); id != "" {
+			recordPaneIDs = append(recordPaneIDs, id)
+		}
+	}
+	return recordPaneIDs
+}
+
+// ReplayStrand relaunches the strand guid, held or holding no live record binding, with its stored line.
+// The line is its resume command, else its command, through the revival rewrite SetRevival set.
+// It launches that strand alone, clears its held mark and saves.
+// It requires a live session and refuses an unknown strand.
+// It also refuses a strand whose record binds a live pane with the bound pid.
+// For that strand the way forward is to end it through the broker's end, then start it again.
+// Its replaced pane is always empty, as in record-pane mode.
+func (e *Engine) ReplayStrand(guid string) error {
+	return e.withOpLock(func() error {
+		if err := e.requireSessionLocked(); err != nil {
+			return err
+		}
+		st, err := e.loadOrInitStateLocked()
+		if err != nil {
+			return err
+		}
+		idx := strandIndex(st.Strands, guid)
+		if idx == -1 {
+			return fmt.Errorf("%w %q", ErrUnknownStrand, guid)
+		}
+		strand := &st.Strands[idx]
+		live, ok := e.listSessionPanesLocked()
+		if !ok {
+			return fmt.Errorf("list panes to replay strand %q", guid)
+		}
+		if e.recordPaneLocked(*strand, live) != "" {
+			return fmt.Errorf("strand %q runs in a live pane, so it is not replayed; way forward: end it through the broker's end, then start it again", guid)
+		}
+
+		previousMode := e.recordPanes
+		e.recordPanes = true
+		defer func() { e.recordPanes = previousMode }()
+		if err := e.launchRevivedLocked(st, strand); err != nil {
+			return fmt.Errorf("launch strand: %w", err)
+		}
+		strand.Held = false
+		// Persist after the launch and before the layout apply, so the new pane is tracked even if the apply fails.
+		if err := SaveState(e.stateDir(), st); err != nil {
+			return fmt.Errorf("persist strand: %w", err)
+		}
+		_, err = e.reconcileApplyPersistLocked(st)
+		return err
+	})
+}
+
 // strandGUIDsBoundTo returns the GUIDs of the strands in strands whose pane binding is one of paneIDs.
 func strandGUIDsBoundTo(strands []Strand, paneIDs []string) []string {
 	bound := make(map[string]bool, len(paneIDs))

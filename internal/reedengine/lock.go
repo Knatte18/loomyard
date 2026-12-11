@@ -77,6 +77,10 @@ type Engine struct {
 	// reviveRewrite rewrites a stored command line of a strand before a resume or a relaunch replays it; nil keeps the line.
 	// It also answers whether the strand's pane must run in a scope of its own.
 	reviveRewrite func(strandGUID, line string) (string, bool, error)
+	// recordPanes is set by TakePanesFromRecords.
+	// Every kill and replaced pane of the engine then comes from identity records.
+	// The zero value leaves reed.json's bindings in charge.
+	recordPanes bool
 }
 
 // SetRevival installs the rewrite of each stored command line a resume or an absent-pane relaunch replays.

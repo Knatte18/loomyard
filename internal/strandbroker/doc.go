@@ -1,0 +1,59 @@
+// Package strandbroker holds the rules by which a session confined to a tent asks the host to act on strands for it.
+// Its rules, Decide and Place, decide from plain facts and do no I/O,
+// so every rule is tested as a table row that builds its facts by hand.
+// The Handler is the shell that does the I/O:
+// it gathers the facts, hands them to Decide and carries out the Action it returns.
+//
+// # Requests
+//
+// The request set is closed:
+//
+//   - start runs one shuttle run, from a typed Spec or from a named GatedKind and its target;
+//   - list answers the strands and brokered runs in the caller's scope;
+//   - end removes one strand, or, for an orchestrator, every strand of a run it parents;
+//   - relaunch starts one strand again, in one of the RelaunchKind values.
+//
+// No request carries a command line, an argv, an environment, a key to send or text to type.
+// A Spec holds the fields of a shuttle run a request may set, and also the fields it may not,
+// so a request that sets one is seen and refused instead of dropped as an unknown key.
+//
+// # Placement
+//
+// The caller is the strand whose pane process tree holds the connecting process, placed by Place.
+// Place keeps the identity records of the daemon's own server whose binding names that pane and that pane's live pid.
+// A caller is never placed by a name, a worktree or an environment value the caller sends.
+// A peer in no pane, a pane no record binds, a program sender and any platform but Linux are refused.
+//
+// # Scope
+//
+// A task strand lists the strands of its own slug.
+// It starts strands only in its own pair's worktree.
+// It ends or relaunches only strands whose record names it as starter.
+// An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
+// It starts strands in its own worktree, and starts a loom driver in a worktree it parents.
+// No caller starts a strand in the orchestrator or driver role through a typed spec.
+// A request that names a strand, worktree or run outside the scope is refused with the rule it breaks.
+//
+// # Handler
+//
+// Handler is the shell that serves creel's broker verbs.
+// It gathers the facts from the hub's reed server, identity records, worktrees and run directories.
+// It places the caller, polls that the peer still runs, and hands everything to Decide.
+// It then carries out the Action.
+// A list answers the strands in scope.
+// An end stops and removes strands through reed and shuttle.
+// A start or relaunch writes a run directory and spawns a detached host runner registered under its owner.
+// A run-wide end also ends the run's registered processes and its tmux session.
+// The runner's argv names its run directory alone; the caller's name reaches it as an environment value.
+//
+// # Run directory
+//
+// A start or relaunch runs in a detached runner the broker spawns.
+// The runner reads and writes a run directory of its own.
+// RunDir names it under the per-user state directory, where no confined session can write.
+// The directory holds three files, of which this package is the sole parser:
+//
+//   - request.json, the RunRequest the broker writes and the runner reads;
+//   - prompt.txt, the prompt text of an ungated start, passed as a file because argv cannot carry it;
+//   - result.json, the RunResult the runner writes once the run ends, which a caller reads to learn the outcome.
+package strandbroker

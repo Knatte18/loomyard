@@ -65,6 +65,9 @@ const (
 	// RoleFarmStarter is a start of the hub's gate farm server over SSH, registered under HubOwner.
 	// It serves the whole hub, so a subject's process end leaves it alone.
 	RoleFarmStarter = "farm-starter"
+	// RoleBrokerRunner is the detached host runner of one brokered strand start or relaunch.
+	// A start in the prime registers it under HubOwner, any other under the target's slug.
+	RoleBrokerRunner = "broker-runner"
 )
 
 // Record is one registered process of a run.

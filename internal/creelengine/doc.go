@@ -296,6 +296,21 @@
 // any other strand may do so on its own strand only.
 // A hold on an orch strand is the exception: only a program may hold one.
 //
+// # Broker
+//
+// The strand broker's requests travel on the same socket.
+// They use the verbs broker-start, broker-list, broker-end and broker-relaunch.
+// The daemon hands each to Options.Broker with the request bytes unread, and returns the answer bytes unread.
+// A nil Broker refuses the verbs, since the daemon's wiring always fills it.
+// The Broker is handed a BrokerPeer: the connecting process's pid, its validated program claim, the platform,
+// and a poll of the peer's pidfd that stays valid until the call returns.
+// The daemon resolves no sender and lists no strands for a broker verb,
+// so no worktree's unreadable state blocks a broker request, and the broker places the caller itself.
+// A peer inside another hub's area is refused before the Broker is called.
+// The request line stays under the same byte limit as every other verb.
+// The engine still reaches no pane: it imports neither reed nor shuttle, and the broker's rules live behind the seam.
+// The creel CLI package fills the seam with the strand broker over each worktree's reed and shuttle.
+//
 // # Refusal code
 //
 // A refusal carries a code in the response's `code` in two cases.

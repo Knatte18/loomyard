@@ -8,6 +8,7 @@
 // The hub's own processes register under `HubOwner`.
 // Their roles are `RoleSync`, `RoleSlackRelay` and `RoleBoardServer`.
 // `RoleFarmListener` and `RoleFarmStarter` are theirs too.
+// So is `RoleBrokerRunner`, since a brokered start in the prime registers its runner there.
 // A fixer strand role that `internal/gatefixer` declares is also valid; its `Registrar` registers it.
 // The provider process of a worktree's orch session registers through `RegisterOrch` as `RoleOrch`.
 // Its owner is the beam's slug, or `HubOwner` for the prime.

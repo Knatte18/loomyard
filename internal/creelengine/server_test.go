@@ -53,6 +53,29 @@ type rig struct {
 	otherArea func(pid int) (bool, error)
 	// tenting, when set before start, is the daemon's seam to the hub's tenting; nil judges every launch untented.
 	tenting creelengine.Tenting
+	// broker, when set before start, is the daemon's seam to the strand broker; nil leaves a daemon that carries none.
+	broker creelengine.Broker
+}
+
+// recordingBroker keeps what its one call was handed and answers fixed bytes it never interprets.
+type recordingBroker struct {
+	mu      sync.Mutex
+	calls   int
+	verb    string
+	request json.RawMessage
+	peer    creelengine.BrokerPeer
+	// gone is what the peer's Gone poll answered during the call.
+	gone    bool
+	goneErr error
+}
+
+func (b *recordingBroker) Serve(verb string, peer creelengine.BrokerPeer, request json.RawMessage) (json.RawMessage, error) {
+	gone, goneErr := peer.Gone()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.calls++
+	b.verb, b.request, b.peer, b.gone, b.goneErr = verb, request, peer, gone, goneErr
+	return json.RawMessage(`{"answered":true}`), nil
 }
 
 // newRig returns a rig over a socket in the process run directory.
@@ -112,6 +135,9 @@ func (r *rig) options(ready func()) creelengine.Options {
 	}
 	if r.tenting != nil {
 		opts.Tenting = r.tenting
+	}
+	if r.broker != nil {
+		opts.Broker = r.broker
 	}
 	return opts
 }
@@ -1054,6 +1080,56 @@ func TestDaemon_Protocol(t *testing.T) {
 				}
 			}
 		}},
+		{"ABrokerVerbReachesTheBrokerWithItsBytesAndPeerAndItsAnswerReturns", false, linuxOnly(func(t *testing.T, r *rig) {
+			broker := &recordingBroker{}
+			r.broker = broker
+			r.start()
+			c := r.client(externalClaim(), nil, creelfake.NewClock(epoch))
+			resp := mustCall(t, c, creelengine.Request{Verb: creelengine.VerbBrokerList, Broker: json.RawMessage(`{"scope":"mine"}`)})
+			if string(resp.Broker) != `{"answered":true}` {
+				t.Errorf("broker-list answered %q; want the broker's bytes", resp.Broker)
+			}
+			if resp.Sender != "" {
+				t.Errorf("broker-list answered sender %q; want none", resp.Sender)
+			}
+			broker.mu.Lock()
+			defer broker.mu.Unlock()
+			if broker.calls != 1 || broker.verb != creelengine.VerbBrokerList || string(broker.request) != `{"scope":"mine"}` {
+				t.Errorf("broker got %d calls, verb %q, request %q; want one broker-list with its bytes unchanged", broker.calls, broker.verb, broker.request)
+			}
+			if broker.peer.PID != os.Getpid() || broker.peer.GOOS != runtime.GOOS || broker.gone || broker.goneErr != nil {
+				t.Errorf("broker peer = %+v, gone %v, %v; want this process, the host platform and a live peer", broker.peer, broker.gone, broker.goneErr)
+			}
+		})},
+		{"ABrokerVerbFromAPeerInsideTheAreaOfAnotherHubIsRefusedBeforeTheBroker", false, linuxOnly(func(t *testing.T, r *rig) {
+			broker := &recordingBroker{}
+			r.broker = broker
+			r.otherArea = func(int) (bool, error) { return true, nil }
+			r.start()
+			c := r.client(externalClaim(), nil, creelfake.NewClock(epoch))
+			got := result(t, callAsync(c, creelengine.Request{Verb: creelengine.VerbBrokerList}, 0))
+			if got.err == nil || !strings.Contains(got.err.Error(), "inside the area of another hub") {
+				t.Errorf("Call(broker-list) = %+v, %v; want a refusal naming the area of another hub", got.resp, got.err)
+			}
+			broker.mu.Lock()
+			defer broker.mu.Unlock()
+			if broker.calls != 0 {
+				t.Errorf("the broker was called %d times; want none", broker.calls)
+			}
+		})},
+		{"ABrokerVerbIsServedWhileTheDeliveryCannotListStrandsAndCarriesTheProgramClaim", false, linuxOnly(func(t *testing.T, r *rig) {
+			broker := &recordingBroker{}
+			r.broker = broker
+			r.del.SetStrandsError(errors.New("reed.json is unreadable"))
+			r.start()
+			c := r.client(programClaim("ly:BATTEN"), nil, creelfake.NewClock(epoch))
+			mustCall(t, c, creelengine.Request{Verb: creelengine.VerbBrokerList})
+			broker.mu.Lock()
+			defer broker.mu.Unlock()
+			if broker.calls != 1 || broker.peer.Program != "ly:BATTEN" {
+				t.Errorf("broker got %d calls with program %q; want one call carrying ly:BATTEN", broker.calls, broker.peer.Program)
+			}
+		})},
 	}
 	for _, tt := range tests {
 		if tt.run == nil {

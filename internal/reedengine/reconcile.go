@@ -33,8 +33,11 @@ type reconcilePlan struct {
 // An own-window strand bound to one of them keeps its binding.
 // No pane in another session is ever killed, since the kill sets read live alone.
 // Pure logic; unit-testable without a running server.
+// recordBound holds the pane ids a live identity record binds.
+// Such a pane is spared the untracked-pane reap and counts as bound for the reap's gate.
+// It also keeps its own window from ending, whatever the strands' PaneIDs say.
 // Keeps at least one pane alive (session-survival rule); spares Selvage.
-func planReconcile(strands []Strand, live []LivePane, windows []windowPane, policy reapPolicy, elsewhere map[string]string) reconcilePlan {
+func planReconcile(strands []Strand, live []LivePane, windows []windowPane, policy reapPolicy, elsewhere map[string]string, recordBound map[string]bool) reconcilePlan {
 	var plan reconcilePlan
 
 	liveByID := make(map[string]LivePane, len(live))
@@ -80,6 +83,9 @@ func planReconcile(strands []Strand, live []LivePane, windows []windowPane, poli
 			boundPaneIDs[s.PaneID] = true
 		}
 	}
+	for id := range recordBound {
+		boundPaneIDs[id] = true
+	}
 	anyBoundPresent := false
 	for _, p := range live {
 		if boundPaneIDs[p.ID] {
@@ -88,8 +94,9 @@ func planReconcile(strands []Strand, live []LivePane, windows []windowPane, poli
 		}
 	}
 
-	// exemptPaneIDs holds the bound strand pane ids alone, and it gates only which untracked panes escape the reap.
-	// anyBoundPresent is likewise computed from the strand bindings alone.
+	// exemptPaneIDs holds the bound strand pane ids and the record-bound ones.
+	// It gates only which untracked panes escape the reap.
+	// anyBoundPresent is likewise computed from those bindings alone.
 	// Selvage's exemption is asked of the policy separately, as its own disjunct, rather than folded into this map.
 	exemptPaneIDs := boundPaneIDs
 
@@ -125,19 +132,23 @@ func planReconcile(strands []Strand, live []LivePane, windows []windowPane, poli
 		// binding stays, so render still places it.
 	}
 
-	plan.ownWindowsToEnd = ownWindowsHoldingNoStrand(strands, windows)
+	plan.ownWindowsToEnd = ownWindowsHoldingNoStrand(strands, windows, recordBound)
 	plan.keptDeadPane = keptDeadPaneID
 	return plan
 }
 
-// ownWindowsHoldingNoStrand lists each own window that holds no strand-bound pane, in listing order and once each.
+// ownWindowsHoldingNoStrand lists each own window that holds no strand-bound or record-bound pane.
+// The list is in listing order and holds each window once.
 // A window without the own marker never qualifies.
-func ownWindowsHoldingNoStrand(strands []Strand, windows []windowPane) []string {
+func ownWindowsHoldingNoStrand(strands []Strand, windows []windowPane, recordBound map[string]bool) []string {
 	bound := make(map[string]bool, len(strands))
 	for _, s := range strands {
 		if s.PaneID != "" {
 			bound[s.PaneID] = true
 		}
+	}
+	for id := range recordBound {
+		bound[id] = true
 	}
 	held := make(map[string]bool)
 	for _, w := range windows {
@@ -217,7 +228,8 @@ func clearConflictingPaneBindings(st *ReedState) []string {
 func (e *Engine) reconcileLocked(st *ReedState, live []LivePane, windows []windowPane) (killed []string, err error) {
 	// A pane whose placement could not be looked up is planned as one found nowhere.
 	elsewhere, _ := e.strandsElsewhereLocked(st.Strands, windows)
-	plan := planReconcile(st.Strands, live, windows, newReapPolicy(st, live), elsewhere)
+	recordBound := liveRecordBindings(e.serverRecordsLocked(), sessionPanes(live, windows))
+	plan := planReconcile(st.Strands, live, windows, newReapPolicy(st, live), elsewhere, recordBound)
 
 	// deadKilled and untrackedKilled collect the ids actually destroyed, one list per kill reason.
 	// The plan's kill lists name what was scheduled, not what a partial kill-pane failure reached,

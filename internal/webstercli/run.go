@@ -14,7 +14,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/preflight"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
@@ -38,6 +40,48 @@ func (c *websterCLI) runDeps() websterengine.RunDeps {
 		LanguageSkills:   c.languageSkills,
 		InstructionFiles: c.instructionFiles,
 	}
+}
+
+// RunAndSync runs webster's run of the hub worktree at location, as `lym webster run` does in a fresh process.
+// It then commits the run's records through fabric once the run ends.
+// It wires the engine stack for location's anchor with no flag set and runs it.
+// It syncs under the label `run <outcome>`, or `run ERROR` when the run failed.
+// A run refused as busy touched nothing, so it skips the sync and returns the refusal.
+// It answers the run's result and an error: the run's own error or the sync's, each carrying a way forward.
+// When both fail, the run's error names the sync failure additionally.
+// A wiring error is returned as is.
+func RunAndSync(location *lymcwd.Location) (websterengine.RunResult, error) {
+	c := &websterCLI{}
+	if err := c.wire(location, preflight.ModeHub, location.AnchorPath(), "", "", ""); err != nil {
+		return websterengine.RunResult{}, err
+	}
+	result, _, err := c.runAndSync(websterengine.RunOptions{})
+	return result, err
+}
+
+// runAndSync runs webster's run with options over the wired receiver, then commits the run's records through fabric.
+// It answers the run's result, whether the fabric commit took, and the failure of the run or of the sync.
+// A run refused as busy touched nothing, so it skips the sync and returns the refusal.
+func (c *websterCLI) runAndSync(options websterengine.RunOptions) (websterengine.RunResult, bool, error) {
+	result, runErr := websterengine.Run(c.runDeps(), options)
+	if errors.Is(runErr, websterengine.ErrRunBusy) {
+		return result, false, runErr
+	}
+	outcomeLabel := "ERROR"
+	if runErr == nil {
+		outcomeLabel = result.Outcome
+	}
+	committed, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("run %s", outcomeLabel))
+	if runErr != nil {
+		if syncErr != nil {
+			return result, committed, fmt.Errorf("%w (additionally, the fabric sync failed: %v; %s)", runErr, syncErr, fabricSyncWayForward)
+		}
+		return result, committed, runErr
+	}
+	if syncErr != nil {
+		return result, committed, fmt.Errorf("webster: run finished (%s) but the fabric sync failed: %w; %s", result.Outcome, syncErr, fabricSyncWayForward)
+	}
+	return result, committed, nil
 }
 
 func (c *websterCLI) runCmd() *cobra.Command {
@@ -104,30 +148,9 @@ Example:
 				}
 			}
 
-			result, runErr := websterengine.Run(c.runDeps(), websterengine.RunOptions{Fresh: fresh})
-
-			if errors.Is(runErr, websterengine.ErrRunBusy) {
-				clihelp.SetExit(cmd.Context(), output.Err(out, runErr.Error()))
-				return nil
-			}
-
-			outcomeLabel := "ERROR"
-			if runErr == nil {
-				outcomeLabel = result.Outcome
-			}
-			committed, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("run %s", outcomeLabel))
-
-			if runErr != nil {
-				msg := runErr.Error()
-				if syncErr != nil {
-					msg = fmt.Sprintf("%s (additionally, the fabric sync failed: %v; %s)", msg, syncErr, fabricSyncWayForward)
-				}
-				clihelp.SetExit(cmd.Context(), output.Err(out, msg))
-				return nil
-			}
-
-			if syncErr != nil {
-				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("webster: run finished (%s) but the fabric sync failed: %v; %s", result.Outcome, syncErr, fabricSyncWayForward)))
+			result, committed, err := c.runAndSync(websterengine.RunOptions{Fresh: fresh})
+			if err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
 			}
 

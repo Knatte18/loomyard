@@ -129,6 +129,8 @@ var negativeVerdictMarkers = map[string]bool{
 //   - relaunchUnderAccount [Errorf] — one refusal that never began a relaunch, which is no verdict,
 //     and two failures of the relaunch's steps, each wrapped with its step and handed to endFailedRelaunch,
 //     which classifies the end through classifyDeadlineExpiry before it finalizes or abandons the start.
+//   - RelaunchUnderAccount [Errorf] — the refusal of a guid with no run record and the failed lookup of the record.
+//     Both return before any run is reconstructed, so neither is a verdict on whether a run finished.
 //   - relaunchSpec [Errorf] — the refusal of a resume whose live holder cannot be ruled out,
 //     returned to relaunchUnderAccount, which ends it through endFailedRelaunch.
 //   - endStoppedRelaunch [Errorf] — the start path's ErrNotStarted return for a relaunch a stop ended.
@@ -163,6 +165,7 @@ var auditedNegativeVerdictReturns = map[string]int{
 	"stopForRelaunch [Errorf]":                        2,
 	"relaunchUnderAccount [Errorf]":                   3,
 	"relaunchSpec [Errorf]":                           1,
+	"RelaunchUnderAccount [Errorf]":                   2,
 	"endStoppedRelaunch [Errorf]":                     1,
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/buildcache"
+	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -100,11 +101,28 @@ func hubTenterBudget(prime *lymcwd.Location) dobbyengine.TenterBudgetDeps {
 	}
 }
 
+// ensureCreelWhileTenting starts creel's daemon for prime's hub when none answers, while the tenting switch is on.
+// A tented session reaches creel's daemon for the strand broker.
+// A daemon that exited on a binary replace must therefore come back.
+// With the switch off it starts nothing, and a switch that does not read returns its error and starts nothing.
+func ensureCreelWhileTenting(prime *lymcwd.Location) error {
+	cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(prime), shuttleengine.ConfigSpec().Name)
+	if err != nil {
+		return shuttleengine.TentingUnreadable(err)
+	}
+	if !cfg.Tenting {
+		return nil
+	}
+	return creelcli.StartHubDaemon(prime)
+}
+
 // primeTick returns the prime dobby's Tick.
 // It restarts the hub's pushers through startPusher and settles a parent target whose push is refused.
 // It runs the autonomy module's tick.
 // It also reads where the hub's terminal windows stand, at most every few minutes and off the tick.
-// It carries the hub's hibernate request and keeps the Slack relay up, and returns their errors joined.
+// It carries the hub's hibernate request and keeps the Slack relay up.
+// While the tenting switch is on it also keeps creel's daemon up.
+// It returns their errors joined.
 func primeTick(prime *lymcwd.Location, module *autonomyengine.Module, carrier *hibernateengine.Carrier, startPusher func(runpusher.Target) (bool, error)) func(context.Context, dobbyengine.TickInput) (bool, error) {
 	var relayEpisodes logger.EpisodeSet
 	windowHomes := reedcli.NewWindowHomeReader(prime)
@@ -112,7 +130,7 @@ func primeTick(prime *lymcwd.Location, module *autonomyengine.Module, carrier *h
 		restartHubPushers(prime, startPusher, runpusher.TargetRefused, func(t runpusher.Target) error { return settleRefusedParent(prime, t) })
 		tickAutonomy(ctx, module)
 		windowHomes.Tick(ctx, input.Now)
-		return false, errors.Join(carrier.Tick(), ensureSlackRelay(prime, &relayEpisodes))
+		return false, errors.Join(carrier.Tick(), ensureSlackRelay(prime, &relayEpisodes), ensureCreelWhileTenting(prime))
 	}
 }
 

@@ -279,6 +279,13 @@
 // It holds the run's driver lock for its whole life, so a settling driver reads as live and a second driver refuses.
 // The driver's detached stdout and stderr go to the driver log, never to start's output.
 //
+// `lym loom broker-run <run-directory>` is the hidden verb the strand broker spawns.
+// It runs detached and outside every tent.
+// It holds one brokered strand start or relaunch.
+// It reads the request and prompt in the run directory and refuses, as a failed result, when no tenter is found.
+// It then runs the request's kind whole, as the same code runs in a fresh process, and always records the result there.
+// It exits 0 once the result is written, and 1 when the result itself cannot be written.
+//
 // A step at a row waiting on the operator reads as active to the step watchdog and as a live wait to dobby.
 // Those rows are Beam-Await, PR-Review and Sampler-Session.
 //

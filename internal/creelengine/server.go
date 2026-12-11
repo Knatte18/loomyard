@@ -64,6 +64,8 @@ type Options struct {
 	// Tenting tells the daemon the hub's tenting switch, each launch's tenting and the tented senders' Slack budget.
 	// When nil, every launch is untented and no Slack budget is spent.
 	Tenting Tenting
+	// Broker serves the strand broker's verbs; nil means a daemon that carries no broker, which refuses them.
+	Broker Broker
 	// FallbackAfter is how long a program may leave mail that carries a fallback untended.
 	// The sweep then moves the mail to that strand.
 	// Zero moves none.
@@ -282,6 +284,14 @@ func (d *daemon) serve(conn *net.UnixConn) {
 	}
 	if req.Verb == VerbDeliver || req.Verb == VerbConfirm {
 		if err := d.serveHubCall(conn, req); err != nil {
+			d.fail(conn, err)
+		}
+		return
+	}
+	// A broker verb is routed ahead of resolve:
+	// the broker places the caller itself, and the peer's pidfd must stay open for it.
+	if IsBrokerVerb(req.Verb) {
+		if err := d.serveBroker(conn, req); err != nil {
 			d.fail(conn, err)
 		}
 		return

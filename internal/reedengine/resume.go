@@ -151,6 +151,7 @@ func (e *Engine) Resume() (ResumeResult, error) {
 		if err != nil {
 			return fmt.Errorf("list panes: %w", err)
 		}
+		e.restoreRecordBindingsLocked(st, sessionPanes(live, windows))
 		killed, err := e.reconcileLocked(st, live, windows)
 		if err != nil {
 			return fmt.Errorf("reconcile: %w", err)
@@ -176,40 +177,9 @@ func (e *Engine) Resume() (ResumeResult, error) {
 			}
 		}
 
-		launch := make(map[string]bool, len(toLaunch))
-		for _, s := range toLaunch {
-			launch[s.GUID] = true
-		}
-		launched := 0
-		var refused []error
-		for i := range st.Strands {
-			if !launch[st.Strands[i].GUID] {
-				continue
-			}
-			if err := e.launchRevivedLocked(st, &st.Strands[i]); err != nil {
-				// A scope that does not start usually fails for the whole host.
-				// The strands that do not require one still launch, so a refusal holds back that strand alone.
-				if errors.Is(err, ErrPaneScopeRequired) {
-					logger.Warn("reed: resume refused a strand whose required pane scope did not start", "guid", st.Strands[i].GUID, "name", st.Strands[i].Name, "err", err)
-					refused = append(refused, fmt.Errorf("resume strand %s: %w", st.Strands[i].GUID, err))
-					continue
-				}
-				return fmt.Errorf("resume strand %s: %w", st.Strands[i].GUID, err)
-			}
-			// Persist after each launch, before the apply below, so the pane is tracked at once.
-			// If a later launch or apply fails, the pane is already recorded:
-			// the next resume then neither reaps it as untracked nor launches it twice.
-			if err := SaveState(e.stateDir(), st); err != nil {
-				return fmt.Errorf("persist strand: %w", err)
-			}
-			// Re-apply the layout after each launch.
-			// Consecutive splits without a re-apply halve the same target pane until tmux silently refuses to split it;
-			// a re-apply re-stretches the bottom or active pane,
-			// so the next launch splits the tallest pane the policy just sized.
-			if _, err := e.reconcileApplyPersistLocked(st); err != nil {
-				return err
-			}
-			launched++
+		launched, refused, err := e.launchPlannedStrandsLocked(st, toLaunch)
+		if err != nil {
+			return err
 		}
 
 		if _, err := e.reconcileApplyPersistLocked(st); err != nil {

@@ -293,13 +293,15 @@ func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName
 	if err != nil {
 		return nil, fmt.Errorf("list panes: %w", err)
 	}
-	if e.engineAliveIDSet(presentPanes(st.Strands, live, windows))[holder.PaneID] {
+	e.restoreRecordBindingsLocked(st, sessionPanes(live, windows))
+	if e.engineAliveIDSet(presentPanes(st.Strands, live, windows))[st.Strands[idx].PaneID] {
 		return nil, nil
 	}
 	removed, paneIDs, err := e.removeStrandLocked(st, holder.GUID, false)
 	if err != nil {
 		return nil, err
 	}
+	paneIDs = e.removedPaneIDsLocked(paneIDs, removed.guids())
 	reapPIDs, _, _ := e.killStrandPanes(st, paneIDs, false)
 	reapPaneChildren(reapPIDs, e.reapTimeout)
 	logger.Info("reed: reclaimed a dead strand's name", "socket", e.Socket(), "session", e.SessionName(), "name", name, "guid", holder.GUID)
@@ -630,6 +632,7 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 			if err != nil {
 				return fmt.Errorf("list panes: %w", err)
 			}
+			e.restoreRecordBindingsLocked(st, sessionPanes(live, windows))
 			// Only panes whose strand's engine still runs count as alive, so a pane left holding just a shell does not.
 			decision, idx := classifyIfAbsent(st.Strands, explicitName, e.engineAliveIDSet(presentPanes(st.Strands, live, windows)))
 			switch decision {
@@ -912,6 +915,7 @@ func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 			return err
 		}
 
+		paneIDs = e.removedPaneIDsLocked(paneIDs, removed.guids())
 		reapPIDs, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
 		removed.ConfigWarning = e.relayoutSharedWindowsLocked(leftWindows)
 

@@ -81,6 +81,17 @@ type ServerPanes struct {
 	engineAlive func(present []LivePane) map[string]bool
 }
 
+// Bindings answers the id and the process pid of every live, not dead, pane of the listing.
+func (p ServerPanes) Bindings() []PaneBinding {
+	var bindings []PaneBinding
+	for _, pane := range p.panes {
+		if !pane.Pane.Dead {
+			bindings = append(bindings, PaneBinding{PaneID: pane.Pane.PaneID, PanePID: pane.Pane.PID})
+		}
+	}
+	return bindings
+}
+
 // StrandLiveness is whether a strand's engine runs, as a server listing shows it.
 type StrandLiveness struct {
 	GUID string

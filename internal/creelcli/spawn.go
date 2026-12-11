@@ -18,6 +18,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
+// ErrDaemonNotSpawnedUnderTest is the refusal spawnDaemon returns under go test, where it starts nothing.
+var ErrDaemonNotSpawnedUnderTest = errors.New("creel: the daemon is not spawned under go test")
+
 // daemonLogCap is the size above which a spawn truncates the daemon log before appending to it.
 const daemonLogCap = 1 << 20
 
@@ -57,10 +60,10 @@ func openAppendCapped(path string) (*os.File, error) {
 // A log that cannot be opened leaves the daemon's stderr null.
 // For a hub that runs in an area, a process outside that area is refused before anything starts.
 // So is a process inside a tent, where the daemon would end with the tent's session.
-// Under go test it starts nothing and returns an error, so no test re-executes the test binary.
+// Under go test it starts nothing and returns ErrDaemonNotSpawnedUnderTest, so no test re-executes the test binary.
 func spawnDaemon(hubPath, logPath string) (creelengine.Spawn, error) {
 	if testing.Testing() {
-		return creelengine.Spawn{}, errors.New("creel: the daemon is not spawned under go test")
+		return creelengine.Spawn{}, ErrDaemonNotSpawnedUnderTest
 	}
 	if err := hubgeom.RefuseSpawnOutsideArea(hubPath); err != nil {
 		return creelengine.Spawn{}, fmt.Errorf("creel: %w", err)

@@ -131,15 +131,19 @@ func TestSmokeSessionReconcile(t *testing.T) {
 	// up and resume fail on every later call with `split Selvage pane: exit status 1: no space for new pane`.
 	// Meanwhile `lym reed status` still reports the session healthy.
 	// The recovering `up` must exit 0 and converge on that `up` itself, not one verb later.
-	// The session must hold exactly one pane, the newly persisted Selvage, and the old Selvage and strand panes are gone.
-	// The pane at the top of the window is vacuous with one pane, so it is not asserted.
-	// The Selvage-only, full-height end state is the accepted outcome, not a defect to fix by synthesizing a spacer pane.
+	// It rebuilds Selvage under a new pane id and reaps the old Selvage pane.
+	// Each strand pane survives: the strand's identity record, kept outside the worktree, still binds it live.
+	// So the session holds exactly the new Selvage and the strand panes it held before the scrub, each alive.
 	// The following add shows the session is usable again, not only that it runs without error.
 	if !t.Run("UpSurvivesAScrubbedStateFileWhileTheSessionIsUp", func(t *testing.T) {
 		oldSelvage := selvage
-		guid := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "before-scrub")
-		oldStrandPaneID := paneIDForStrandIn(t, prime, guid)
-		oldStrandPID := paneRootPID(t, tmuxPath, socket, session, oldStrandPaneID)
+		addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "before-scrub")
+		var strandPaneIDs []string
+		for _, l := range listPaneLines(t, tmuxPath, socket, session) {
+			if id := strings.Fields(l)[0]; id != oldSelvage {
+				strandPaneIDs = append(strandPaneIDs, id)
+			}
+		}
 
 		statePath := filepath.Join(prime, ".lym", "reed.json")
 		if err := os.Remove(statePath); err != nil {
@@ -154,11 +158,22 @@ func TestSmokeSessionReconcile(t *testing.T) {
 		if selvage == oldSelvage {
 			t.Fatalf("SelvagePaneID after the recovering up = %s; want a NEW id distinct from the pre-scrub Selvage pane", selvage)
 		}
+		wantPaneIDs := append(slices.Clone(strandPaneIDs), selvage)
 		panes := listPaneLines(t, tmuxPath, socket, session)
-		if len(panes) != 1 || !paneLiveOnSession(panes, selvage) {
-			t.Fatalf("panes after the recovering up = %v; want exactly the freshly rebuilt Selvage pane %s", panes, selvage)
+		var gotPaneIDs []string
+		for _, l := range panes {
+			gotPaneIDs = append(gotPaneIDs, strings.Fields(l)[0])
 		}
-		pollProcessGone(t, oldStrandPID, 20*time.Second)
+		slices.Sort(wantPaneIDs)
+		slices.Sort(gotPaneIDs)
+		allLive := true
+		for _, id := range wantPaneIDs {
+			allLive = allLive && paneLiveOnSession(panes, id)
+		}
+		if !slices.Equal(gotPaneIDs, wantPaneIDs) || !allLive {
+			t.Fatalf("panes after the recovering up = %v; want exactly the new Selvage pane %s and the record-bound strand panes %v, each alive",
+				panes, selvage, strandPaneIDs)
+		}
 
 		addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "after-scrub")
 	}) {

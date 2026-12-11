@@ -9,6 +9,7 @@
 // The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
 // A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
 // A Go caller with no request to send starts the daemon through `StartHubDaemon`.
+// Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //
 // `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.
 // The flag is not named `--json`, which would shadow the root's global `--json` help flag.
@@ -101,4 +102,11 @@
 // It reads whether a strand's last launch ran inside tenter from its shuttle run record.
 // For an orch it reads the run directory its orch state names.
 // It places the hub's Slack budget file under the per-user state directory, outside every tent.
+//
+// The daemon also mounts the strand broker, built over each worktree's reed and shuttle read per call.
+// The broker places a caller by its kernel credentials and its pane's strand identity record, never by a name it sends.
+// A task strand lists the strands of its own slug and starts strands only in its own worktree.
+// It ends or relaunches only strands it started.
+// An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
+// No caller starts a strand in the orchestrator role.
 package creelcli

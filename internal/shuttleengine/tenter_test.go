@@ -120,9 +120,11 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 
 	tests := []struct {
-		name          string
-		cfg           Config
-		tenter        string
+		name   string
+		cfg    Config
+		tenter string
+		// required sets RequireTenter on the runner.
+		required      bool
 		check         tenting.Check
 		checkErr      error
 		wantCmd       func(worktree string) string
@@ -141,6 +143,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		{name: "SwitchOffStartsOutsideAnInstalledTenter", cfg: fastConfig, tenter: tenter, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
 		{name: "SwitchOnStartsInTenter", cfg: tentingCfg, tenter: tenter, wantCmd: fixed(wrappedCmd), wantResumeCmd: fixed(wrappedResumeCmd)},
 		{name: "SwitchOnWithNoTenterStartsOutside", cfg: tentingCfg, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
+		{name: "SwitchOnWithNoTenterAndRequiredStartsNoSession", cfg: tentingCfg, required: true, wantErrText: []string{"is on but", "way forward: restart creel's daemon from a host shell"}},
+		{name: "SwitchOffAndRequiredStartsOutside", cfg: fastConfig, tenter: tenter, required: true, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
 		{
 			name:          "InAHubReadsBoltsConfigWithThisMachinesPathsAndProbesTheGuardedPaths",
 			cfg:           inHub,
@@ -205,6 +209,9 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			fx := newFixture(t, reed, engine, withConfig(tt.cfg), withTenter(tt.tenter))
 			if err := os.Mkdir(filepath.Join(fx.Worktree, ".git"), 0o755); err != nil {
 				t.Fatalf("create the worktree's git directory: %v", err)
+			}
+			if tt.required {
+				fx.Runner.RequireTenter()
 			}
 			var guarded []string
 			fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths, _ []string) (tenting.Check, error) {
@@ -444,6 +451,8 @@ func TestRevivalLine(t *testing.T) {
 		// gitCheck revives under the policy of a Bolt checkout whose policy holds a git_check section.
 		gitCheck bool
 		tenter   string
+		// required refuses a line that would run without tenter for want of one.
+		required bool
 		checkErr error
 		line     string
 		filter   func(string) string
@@ -512,13 +521,16 @@ func TestRevivalLine(t *testing.T) {
 		{name: "SwitchOnWithNoTenterRunsTheLineWithoutItsWrap", on: true, line: wrapped, want: "claude --resume s1"},
 		{name: "SwitchOnWithNoTenterMarksTheTentedRunUntented", on: true, line: wrapped, want: "claude --resume s1", record: true, startTented: true},
 		{name: "ARefusedStartReplaysNothing", on: true, tenter: tenter, checkErr: refusal, line: wrapped, wantErr: "tenter approve"},
+		{name: "SwitchOnWithNoTenterAndRequiredReplaysNothing", on: true, required: true, line: wrapped, wantErr: "way forward: restart creel's daemon from a host shell", record: true, startTented: true, wantTented: true},
+		{name: "SwitchOffAndRequiredRunsTheLineWithoutItsWrap", tenter: tenter, required: true, line: wrapped, want: "claude --resume s1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			checkedFrom := ""
 			seams := quietTentSockets(t, tenterSeams{
-				find: func() string { return tt.tenter },
+				find:     func() string { return tt.tenter },
+				required: tt.required,
 				check: func(_ tenting.Confinement, dir string, _, _ []string) (tenting.Check, error) {
 					checkedFrom = dir
 					return tenting.Check{}, tt.checkErr

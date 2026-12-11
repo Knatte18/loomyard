@@ -62,6 +62,11 @@
 // fix-plan runs the cold plan fixer after begin-batch refuses with `plan_conflict`.
 // A dead fixer exits non-zero with a message naming the way forward.
 //
+// # Run as a library call
+//
+// RunAndSync runs the hub worktree's webster run and its records' fabric commit, as `lym webster run` does.
+// Its one production caller is the host runner that runs a brokered webster run for a confined session.
+//
 // # Run ownership
 //
 // A bracket verb, begin, await, record and recover-batch, fix-verify and fix-plan, is Master's own call under a live run.

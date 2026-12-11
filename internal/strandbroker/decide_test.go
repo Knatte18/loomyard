@@ -1,0 +1,377 @@
+// decide_test.go covers the broker's rules of placement, scope and start spec, over hand-built facts.
+
+package strandbroker_test
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/strandbroker"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+const testSocket = "/state/reed.sock"
+
+// record builds an identity record on the test server, bound to the pane id and pid when paneID is not empty.
+func record(name, worktree, starter, paneID string, panePID int) strandbroker.Record {
+	return strandbroker.Record{
+		GUID: "guid-" + name, Name: name, Worktree: worktree, Starter: starter, Socket: testSocket, PaneID: paneID, PanePID: panePID,
+	}
+}
+
+// baseFacts holds a prime and three task worktrees, strands in them, and a switch on with a tenter found.
+func baseFacts() strandbroker.Facts {
+	driverA := record("ly:a:driver", "/hub/a", "ly:a:orch", "%5", 105)
+	driverA.Driver = true
+	driverB := record("ly:b:driver", "/hub/b", "ly:b:orch", "%6", 106)
+	driverB.Driver = true
+	return strandbroker.Facts{
+		GOOS: "linux", Tenting: true, TenterFound: true, TentingKeyName: "shuttle.tenting",
+		TenterAbsence:   "the running binary's path does not resolve",
+		ProviderEngines: []string{"claude"},
+		Panes: []strandbroker.Pane{
+			{ID: "%1", PID: 101}, {ID: "%2", PID: 102}, {ID: "%3", PID: 103}, {ID: "%4", PID: 104}, {ID: "%5", PID: 105}, {ID: "%6", PID: 106},
+		},
+		Records: []strandbroker.Record{
+			record("ly:orch", "/hub/main", "", "%1", 101),
+			record("ly:a:orch", "/hub/a", "ly:orch", "", 0),
+			record("ly:a:impl", "/hub/a", "ly:a:orch", "%2", 102),
+			record("ly:a:helper", "/hub/a", "ly:a:impl", "", 0),
+			record("ly:a:other", "/hub/a", "ly:a:orch", "%4", 104),
+			record("ly:a:held", "/hub/a", "ly:a:orch", "%9", 999),
+			driverA,
+			record("ly:b:impl", "/hub/b", "ly:b:orch", "%3", 103),
+			driverB,
+		},
+		Worktrees: []strandbroker.Worktree{
+			{Name: "main", Path: "/hub/main"},
+			{Name: "a", Path: "/hub/a", Slug: "a", Parent: "main"},
+			{Name: "b", Path: "/hub/b", Slug: "b", Parent: "elsewhere"},
+			{Name: "o", Path: "/hub/o", Slug: "o"},
+		},
+		Runs: []strandbroker.BrokeredRun{
+			{ID: "run-webster", Kind: strandbroker.KindWebster, Target: "a", RunnerLive: true},
+			{ID: "run-step-2", Kind: strandbroker.KindLoomStep, Target: "a", Attempt: 2, RunnerLive: true},
+			{ID: "run-gone", Kind: strandbroker.KindLoomStep, Target: "a", Attempt: 1},
+			{ID: "run-done", Target: "a", Result: &strandbroker.RunResult{Outcome: "done"}},
+			{ID: "run-b", Target: "b", RunnerLive: true},
+		},
+	}
+}
+
+// validSpec is an ungated spec that every rule admits in the worktree /hub/a.
+func validSpec(change func(*strandbroker.Spec)) strandbroker.Request {
+	spec := &strandbroker.Spec{Role: "helper", Engine: "claude", OutputFiles: []string{"out/report.md", "/hub/a/out/other.md"}}
+	if change != nil {
+		change(spec)
+	}
+	return strandbroker.Request{Spec: spec, Prompt: "do the work"}
+}
+
+func gated(kind strandbroker.GatedKind, target string, attempt int) strandbroker.Request {
+	return strandbroker.Request{Gated: kind, Target: target, Attempt: attempt}
+}
+
+// wantAction is the part of an Action a served row asserts.
+type wantAction struct {
+	worktree string
+	starter  string
+	owner    string
+	target   strandbroker.StrandTarget
+	join     string
+	strands  []string
+	listed   []string
+	runs     []string
+	ended    []string
+}
+
+type placeCase struct {
+	ancestry []int
+	panes    []strandbroker.Pane
+	records  []strandbroker.Record
+	socket   string
+}
+
+func TestDecide(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	taskA := record("ly:a:impl", "/hub/a", "ly:a:orch", "%2", 102)
+	orchMain := record("ly:orch", "/hub/main", "", "%1", 101)
+	orchA := record("ly:a:orch", "/hub/a", "ly:orch", "", 0)
+	orchO := record("ly:o:orch", "/hub/o", "", "", 0)
+	taskB := record("ly:b:impl", "/hub/b", "ly:b:orch", "%3", 103)
+	endRequest := func(target string) strandbroker.Request { return strandbroker.Request{Target: target} }
+	relaunch := func(target string, kind strandbroker.RelaunchKind) strandbroker.Request {
+		return strandbroker.Request{Target: target, Relaunch: kind}
+	}
+	switchOff := func(f *strandbroker.Facts) { f.Tenting = false }
+	noTenter := func(f *strandbroker.Facts) { f.TenterFound = false }
+	paneGone := func(f *strandbroker.Facts) {
+		f.Panes = slices.DeleteFunc(f.Panes, func(p strandbroker.Pane) bool { return p.ID == "%5" })
+	}
+	panePIDChanged := func(f *strandbroker.Facts) {
+		for i := range f.Panes {
+			if f.Panes[i].ID == "%5" {
+				f.Panes[i].PID = 555
+			}
+		}
+	}
+	placePanes := []strandbroker.Pane{{ID: "%2", PID: 102}}
+	placeRecord := record("ly:a:impl", "/hub/a", "", "%2", 102)
+
+	tests := []struct {
+		name     string
+		verb     string
+		caller   strandbroker.Record
+		req      strandbroker.Request
+		facts    func(*strandbroker.Facts)
+		place    *placeCase
+		wantRule strandbroker.Rule
+		want     wantAction
+	}{
+		{name: "TaskStartsInItsOwnWorktree", verb: strandbroker.VerbStart, caller: taskA, req: validSpec(nil),
+			want: wantAction{worktree: "a", starter: "ly:a:impl", owner: "a"}},
+		{name: "TaskStartInAnotherWorktreeRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: func() strandbroker.Request { r := validSpec(nil); r.Target = "b"; return r }(), wantRule: strandbroker.RuleScope},
+		{name: "OrchStartsInItsOwnWorktree", verb: strandbroker.VerbStart, caller: orchMain, req: func() strandbroker.Request {
+			r := validSpec(func(s *strandbroker.Spec) { s.OutputFiles = []string{"out/x.md"} })
+			return r
+		}(), want: wantAction{worktree: "main", starter: "ly:orch", owner: lymcwd.BoltDirName}},
+		{name: "OrchStartInAParentedWorktreeWithATypedSpecRefused", verb: strandbroker.VerbStart, caller: orchMain,
+			req: func() strandbroker.Request { r := validSpec(nil); r.Target = "a"; return r }(), wantRule: strandbroker.RuleScope},
+		{name: "StartInTheOrchRoleRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.Role = "orch" }), wantRule: strandbroker.RuleStartRole},
+		{name: "StartInTheDriverRoleRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.Role = "driver" }), wantRule: strandbroker.RuleStartRole},
+		{name: "StartInAMalformedRoleRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.Role = "Bad Role" }), wantRule: strandbroker.RuleStartRole},
+		{name: "OutputFileOutsideThePairRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.OutputFiles = []string{"/hub/b/out.md"} }), wantRule: strandbroker.RuleOutputFile},
+		{name: "OutputFileEscapingByDotsRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.OutputFiles = []string{"../b/out.md"} }), wantRule: strandbroker.RuleOutputFile},
+		{name: "NonProviderEngineRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.Engine = "shell" }), wantRule: strandbroker.RuleEngine},
+		{name: "UnknownDisplayAnchorRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.DisplayAnchor = "sideways" }), wantRule: strandbroker.RuleSpecField},
+		{name: "NameOverrideRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.NameOverride = "x" }), wantRule: strandbroker.RuleSpecField},
+		{name: "ParentRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.Parent = "ly:orch" }), wantRule: strandbroker.RuleSpecField},
+		{name: "ResumeRunDirRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.ResumeRunDir = "/x" }), wantRule: strandbroker.RuleSpecField},
+		{name: "TurnHookCommandRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.TurnHookCommand = "rm" }), wantRule: strandbroker.RuleSpecField},
+		{name: "AllowRawTmuxRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.AllowRawTmux = true }), wantRule: strandbroker.RuleSpecField},
+		{name: "AwaitedShellPrefixesRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.AwaitedShellPrefixes = []string{"go"} }), wantRule: strandbroker.RuleSpecField},
+		{name: "RequiresRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req:      validSpec(func(s *strandbroker.Spec) { s.Requires = []json.RawMessage{json.RawMessage(`{}`)} }),
+			wantRule: strandbroker.RuleSpecField},
+		{name: "StartWithTheSwitchOffRefused", verb: strandbroker.VerbStart, caller: taskA, req: validSpec(nil),
+			facts: switchOff, wantRule: strandbroker.RuleTenting},
+		{name: "StartWithNoTenterRefused", verb: strandbroker.VerbStart, caller: taskA, req: validSpec(nil),
+			facts: noTenter, wantRule: strandbroker.RuleTenter},
+		{name: "GatedStartOfAnUnnamedKindRefused", verb: strandbroker.VerbStart, caller: orchA,
+			req: gated("seat", "", 0), wantRule: strandbroker.RuleGatedKind},
+		{name: "GatedStartWithAPromptRefused", verb: strandbroker.VerbStart, caller: orchA,
+			req: strandbroker.Request{Gated: strandbroker.KindWebster, Prompt: "hi"}, wantRule: strandbroker.RuleGatedBody},
+		{name: "GatedDriverStartOfAParentedRunServed", verb: strandbroker.VerbStart, caller: orchMain,
+			req: gated(strandbroker.KindLoomDriver, "a", 0), want: wantAction{worktree: "a", starter: "ly:orch", owner: "a"}},
+		{name: "GatedDriverStartFromATaskOfAnotherSlugRefused", verb: strandbroker.VerbStart, caller: taskB,
+			req: gated(strandbroker.KindLoomDriver, "a", 0), wantRule: strandbroker.RuleScope},
+		{name: "GatedStartMatchingALiveRunJoinsIt", verb: strandbroker.VerbStart, caller: orchA,
+			req: gated(strandbroker.KindWebster, "", 0), want: wantAction{worktree: "a", starter: "ly:a:orch", owner: "a", join: "run-webster"}},
+		{name: "LoomStepOfALiveAttemptJoinsIt", verb: strandbroker.VerbStart, caller: orchA,
+			req: gated(strandbroker.KindLoomStep, "", 2), want: wantAction{worktree: "a", starter: "ly:a:orch", owner: "a", join: "run-step-2"}},
+		{name: "LoomStepOfAnotherAttemptStartsARunOfItsOwn", verb: strandbroker.VerbStart, caller: orchA,
+			req: gated(strandbroker.KindLoomStep, "", 3), want: wantAction{worktree: "a", starter: "ly:a:orch", owner: "a"}},
+
+		{name: "TaskListsItsSlugAndItsRuns", verb: strandbroker.VerbList, caller: taskA, want: wantAction{
+			worktree: "a", starter: "ly:a:impl", owner: "a",
+			listed: []string{"ly:a:orch", "ly:a:impl", "ly:a:helper", "ly:a:other", "ly:a:held", "ly:a:driver"},
+			runs:   []string{"run-webster", "run-step-2", "run-gone", "run-done"}, ended: []string{"run-gone"}}},
+		{name: "OrchListsItsOwnWorktreeAndTheOnesItParents", verb: strandbroker.VerbList, caller: orchMain, want: wantAction{
+			worktree: "main", starter: "ly:orch", owner: lymcwd.BoltDirName,
+			listed: []string{"ly:orch", "ly:a:orch", "ly:a:impl", "ly:a:helper", "ly:a:other", "ly:a:held", "ly:a:driver"},
+			runs:   []string{"run-webster", "run-step-2", "run-gone", "run-done"}, ended: []string{"run-gone"}}},
+
+		{name: "TaskEndsAStrandItStartedWithNoBinding", verb: strandbroker.VerbEnd, caller: taskA, req: endRequest("ly:a:helper"),
+			want: wantAction{worktree: "a", starter: "ly:a:impl", owner: "a", target: strandbroker.StrandTarget{GUID: "guid-ly:a:helper", Name: "ly:a:helper"}}},
+		{name: "TaskEndOfAStrandItDidNotStartRefused", verb: strandbroker.VerbEnd, caller: taskA, req: endRequest("ly:a:other"),
+			wantRule: strandbroker.RuleScope},
+		{name: "TaskEndOfAnotherSlugsStrandRefused", verb: strandbroker.VerbEnd, caller: taskA, req: endRequest("ly:b:impl"),
+			wantRule: strandbroker.RuleScope},
+		{name: "EndOfAnUnknownStrandRefused", verb: strandbroker.VerbEnd, caller: orchMain, req: endRequest("ly:a:ghost"),
+			wantRule: strandbroker.RuleTarget},
+		{name: "OrchEndsAParentedRunsStrandWithItsLiveBinding", verb: strandbroker.VerbEnd, caller: orchMain, req: endRequest("ly:a:other"),
+			want: wantAction{worktree: "a", starter: "ly:orch", owner: "a", target: strandbroker.StrandTarget{GUID: "guid-ly:a:other", Name: "ly:a:other", PaneID: "%4", PanePID: 104}}},
+		{name: "OrchEndOfAStaleBindingKillsNoPane", verb: strandbroker.VerbEnd, caller: orchMain, req: endRequest("ly:a:held"),
+			want: wantAction{worktree: "a", starter: "ly:orch", owner: "a", target: strandbroker.StrandTarget{GUID: "guid-ly:a:held", Name: "ly:a:held"}}},
+		{name: "OrchEndOfAStrandOfAnUnparentedRunRefused", verb: strandbroker.VerbEnd, caller: orchMain, req: endRequest("ly:b:impl"),
+			wantRule: strandbroker.RuleScope},
+		{name: "OrchEndsEveryStrandOfAParentedRun", verb: strandbroker.VerbEnd, caller: orchMain, req: strandbroker.Request{Target: "a", All: true},
+			want: wantAction{worktree: "a", starter: "ly:orch", owner: "a",
+				strands: []string{"ly:a:orch", "ly:a:impl", "ly:a:helper", "ly:a:other", "ly:a:held", "ly:a:driver"}}},
+		{name: "TaskRunWideEndRefused", verb: strandbroker.VerbEnd, caller: taskA, req: strandbroker.Request{Target: "a", All: true},
+			wantRule: strandbroker.RuleRunWideEnd},
+		{name: "RunWideEndFromAnOrchThatDoesNotParentTheTargetRefused", verb: strandbroker.VerbEnd, caller: orchO,
+			req: strandbroker.Request{Target: "a", All: true}, wantRule: strandbroker.RuleRunWideEnd},
+
+		{name: "TaskReplaysAnUnboundStrandItStarted", verb: strandbroker.VerbRelaunch, caller: taskA,
+			req:  relaunch("ly:a:helper", strandbroker.RelaunchReplay),
+			want: wantAction{worktree: "a", starter: "ly:a:impl", owner: "a", target: strandbroker.StrandTarget{GUID: "guid-ly:a:helper", Name: "ly:a:helper"}}},
+		{name: "OrchMovesAHeldStrandToAnAccount", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req:  relaunch("ly:a:held", strandbroker.RelaunchAccount),
+			want: wantAction{worktree: "a", starter: "ly:orch", owner: "a", target: strandbroker.StrandTarget{GUID: "guid-ly:a:held", Name: "ly:a:held"}}},
+		{name: "ReplayOfAStrandBoundToALivePaneRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:other", strandbroker.RelaunchReplay), wantRule: strandbroker.RuleBinding},
+		{name: "AccountMoveOfAStrandBoundToALivePaneRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:other", strandbroker.RelaunchAccount), wantRule: strandbroker.RuleBinding},
+		{name: "RelaunchOfAStrandItDidNotStartRefused", verb: strandbroker.VerbRelaunch, caller: taskA,
+			req: relaunch("ly:a:held", strandbroker.RelaunchReplay), wantRule: strandbroker.RuleScope},
+		{name: "RelaunchOfAnUnnamedKindRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:held", "shell"), wantRule: strandbroker.RuleRelaunchKind},
+		{name: "ReplayWithTheSwitchOffRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:held", strandbroker.RelaunchReplay), facts: switchOff, wantRule: strandbroker.RuleTenting},
+		{name: "ReplayWithNoTenterRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:held", strandbroker.RelaunchReplay), facts: noTenter, wantRule: strandbroker.RuleTenter},
+		{name: "LoomResumeOfTheLiveDriverServed", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:driver", strandbroker.RelaunchLoomResume),
+			want: wantAction{worktree: "a", starter: "ly:orch", owner: "a",
+				target: strandbroker.StrandTarget{GUID: "guid-ly:a:driver", Name: "ly:a:driver", PaneID: "%5", PanePID: 105}}},
+		{name: "LoomResumeOfANonDriverRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:other", strandbroker.RelaunchLoomResume), wantRule: strandbroker.RuleBinding},
+		{name: "LoomResumeOfADriverWhosePaneIsGoneRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:driver", strandbroker.RelaunchLoomResume), facts: paneGone, wantRule: strandbroker.RuleBinding},
+		{name: "LoomResumeOfADriverWhosePidDiffersRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:a:driver", strandbroker.RelaunchLoomResume), facts: panePIDChanged, wantRule: strandbroker.RuleBinding},
+		{name: "LoomResumeOfADriverOutsideTheScopeRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
+			req: relaunch("ly:b:driver", strandbroker.RelaunchLoomResume), wantRule: strandbroker.RuleScope},
+
+		{name: "RequestFromAProgramRefused", verb: strandbroker.VerbList, caller: taskA,
+			facts: func(f *strandbroker.Facts) { f.Program = true }, wantRule: strandbroker.RuleProgram},
+		{name: "RequestOffLinuxRefused", verb: strandbroker.VerbList, caller: taskA,
+			facts: func(f *strandbroker.Facts) { f.GOOS = "darwin" }, wantRule: strandbroker.RulePlatform},
+		{name: "CallerThatIsNeitherOrchNorATaskStrandRefused", verb: strandbroker.VerbList,
+			caller: record("ly:planner", "/hub/main", "", "%1", 101), wantRule: strandbroker.RuleCaller},
+
+		{name: "PlaceFindsTheRecordOfThePaneHoldingTheProcess", place: &placeCase{[]int{4242, 102, 1}, placePanes, []strandbroker.Record{placeRecord}, testSocket},
+			want: wantAction{target: strandbroker.StrandTarget{GUID: "guid-ly:a:impl"}}},
+		{name: "PlaceOfAProcessInNoPaneRefused", place: &placeCase{[]int{4242, 1}, placePanes, []strandbroker.Record{placeRecord}, testSocket},
+			wantRule: strandbroker.RulePlacement},
+		{name: "PlaceOfARecordOnAnotherSocketRefused", place: &placeCase{[]int{102}, placePanes, []strandbroker.Record{placeRecord}, "/state/other.sock"},
+			wantRule: strandbroker.RulePlacement},
+		{name: "PlaceOfARecordWhosePidDiffersRefused", place: &placeCase{[]int{102}, placePanes, []strandbroker.Record{record("ly:a:impl", "/hub/a", "", "%2", 777)}, testSocket},
+			wantRule: strandbroker.RulePlacement},
+		{name: "PlaceIgnoresAStaleRecordBesideAMatchingOne", place: &placeCase{[]int{102}, placePanes,
+			[]strandbroker.Record{record("ly:c:old", "/hub/c", "", "%2", 777), placeRecord}, testSocket},
+			want: wantAction{target: strandbroker.StrandTarget{GUID: "guid-ly:a:impl"}}},
+		{name: "PlaceOfTwoRecordsBindingOnePaneAndPidRefused", place: &placeCase{[]int{102}, placePanes,
+			[]strandbroker.Record{record("ly:c:twin", "/hub/c", "", "%2", 102), placeRecord}, testSocket},
+			wantRule: strandbroker.RulePlacement},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			facts := baseFacts()
+			if tt.facts != nil {
+				tt.facts(&facts)
+			}
+			var action strandbroker.Action
+			var err error
+			if tt.place != nil {
+				var placed strandbroker.Record
+				placed, err = strandbroker.Place(tt.place.ancestry, tt.place.panes, tt.place.records, tt.place.socket)
+				action.Target.GUID = placed.GUID
+			} else {
+				action, err = strandbroker.Decide(tt.verb, tt.caller, tt.req, facts)
+			}
+			if tt.wantRule != "" {
+				var refusal *strandbroker.Refusal
+				if !errors.As(err, &refusal) || refusal.Rule != tt.wantRule {
+					t.Fatalf("refusal = %v; want rule %q", err, tt.wantRule)
+				}
+				if !strings.Contains(err.Error(), "way forward:") {
+					t.Errorf("refusal %q names no way forward", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			assertAction(t, action, tt.want, tt.place != nil)
+		})
+	}
+}
+
+func assertAction(t *testing.T, got strandbroker.Action, want wantAction, placeOnly bool) {
+	t.Helper()
+	if placeOnly {
+		if got.Target.GUID != want.target.GUID {
+			t.Errorf("placed GUID = %q; want %q", got.Target.GUID, want.target.GUID)
+		}
+		return
+	}
+	if got.Worktree.Name != want.worktree || got.Starter != want.starter || got.Owner != want.owner {
+		t.Errorf("worktree, starter, owner = %q, %q, %q; want %q, %q, %q",
+			got.Worktree.Name, got.Starter, got.Owner, want.worktree, want.starter, want.owner)
+	}
+	if got.Target != want.target {
+		t.Errorf("target = %+v; want %+v", got.Target, want.target)
+	}
+	if got.Join != want.join {
+		t.Errorf("join = %q; want %q", got.Join, want.join)
+	}
+	var strands, listed, runs, ended []string
+	for _, strand := range got.Strands {
+		strands = append(strands, strand.Name)
+	}
+	for _, strand := range got.Listing.Strands {
+		listed = append(listed, strand.Name)
+	}
+	for _, run := range got.Listing.Runs {
+		runs = append(runs, run.ID)
+		if run.EndedNoResult {
+			ended = append(ended, run.ID)
+		}
+	}
+	for _, check := range []struct {
+		what      string
+		got, want []string
+	}{{"run-wide strands", strands, want.strands}, {"listed strands", listed, want.listed}, {"listed runs", runs, want.runs}, {"ended runs", ended, want.ended}} {
+		if !slices.Equal(check.got, check.want) {
+			t.Errorf("%s = %v; want %v", check.what, check.got, check.want)
+		}
+	}
+}
+
+func TestRunFiles(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	dir := t.TempDir()
+	request := strandbroker.RunRequest{
+		Worktree: "a", WorktreePath: "/hub/a", Starter: "ly:a:impl", Owner: "a", Kind: strandbroker.KindLoomStep, Attempt: 2, Hub: "/hub",
+	}
+	if err := strandbroker.WriteRunRequest(dir, request, "do the work\n"); err != nil {
+		t.Fatalf("WriteRunRequest() = %v", err)
+	}
+	gotRequest, gotPrompt, err := strandbroker.ReadRunRequest(dir)
+	if err != nil || gotRequest != request || gotPrompt != "do the work\n" {
+		t.Errorf("ReadRunRequest() = %+v, %q, %v; want %+v, %q, nil", gotRequest, gotPrompt, err, request, "do the work\n")
+	}
+	if _, found, err := strandbroker.ReadRunResult(dir); found || err != nil {
+		t.Errorf("ReadRunResult() before a result = found %v, err %v; want none", found, err)
+	}
+	result := strandbroker.RunResult{Outcome: "done", GateVerdict: "pass", ShuttleRunDir: "/hub/a/.lym/shuttle/x"}
+	if err := strandbroker.WriteRunResult(dir, result); err != nil {
+		t.Fatalf("WriteRunResult() = %v", err)
+	}
+	if got, found, err := strandbroker.ReadRunResult(dir); !found || err != nil || got.Outcome != "done" || got.GateVerdict != "pass" || got.ShuttleRunDir != result.ShuttleRunDir {
+		t.Errorf("ReadRunResult() = %+v, %v, %v; want %+v", got, found, err, result)
+	}
+}
