@@ -7,7 +7,8 @@ A hub neither overrides a row nor adds one: only a lym release changes the table
 
 ## What a row holds
 
-A row has a `name`, a `files` group, a `gate` group, an optional `plan` group and an optional `session` group,
+A row has a `name`, a `files` group, a `gate` group, an optional `plan` group, an optional `session` group
+and an optional `preset`,
 and either a `farm` block of its own, a `farm_from` naming the row whose block it uses, or neither.
 `internal/langtable` parses it and refuses an unknown key, so a misspelt fact never reads as its zero value.
 Every extension is a dot followed by lowercase letters and digits.
@@ -88,6 +89,23 @@ and npx there would otherwise run whatever registry package bears the name.
 With `yes` off npx fetches none unasked, and the sessions' own cache starts with none.
 [typescript-hub.md](typescript-hub.md) states the bounds.
 
+## The preset
+
+A row's `preset` is the hub config a new hub of the language starts from, which `lym config preset <language>` writes.
+It maps each config module's name to the module's dotted keys and their values,
+as `lym config <module> --set` takes them.
+A mapping or a list is written whole, as one flow YAML value.
+A key whose value is one scalar spells it unquoted, since a config set reads its bare text,
+and the table refuses a quoted one.
+Where YAML cannot hold the text unquoted, as an empty string or a text opening with `{`, it is a `|-` block scalar.
+The verb writes the modules into the hub's default layer from the prime, in the preset's order.
+Each module is one committed write.
+A module's write that its loader refuses stops the verb there,
+so a preset holds only values every hub of the row may take.
+A value that depends on the project, such as `gate.tiers.<tier>.all_targets`, is a common default the operator then sets.
+The `python` and `typescript` rows hold one each.
+Each holds the setup its hub doc gives, [python-hub.md](python-hub.md) or [typescript-hub.md](typescript-hub.md).
+
 ## The farm group
 
 A row that owns a `farm` block is a farm language: a gate farm takes its tier runs.
@@ -159,6 +177,8 @@ A language takes these steps:
 5. A lens set: a language layer of the review lenses, a file under `internal/lenses/sets/`, which a hub picks with `lenses.lens_set`.
 6. A hub doc under `docs/`, such as [python-hub.md](python-hub.md), that sets a hub of the row up.
    It covers the scoper, the build step, the tiers, red-first and the farm.
+7. The row's `preset`, holding the doc's config so `lym config preset` writes it.
+   `TestApplyPreset` in `internal/configcli` names each row with a preset and checks the hub config it writes.
 
 A language a farm runs also needs a `farm` block.
 The hub then names the row in `gate.scoper`.

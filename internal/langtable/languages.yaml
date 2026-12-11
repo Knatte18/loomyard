@@ -1,5 +1,7 @@
 # languages.yaml is lym's language table: one row per language a hub names through gate.scoper.
 # docs/languages.md says what a row holds and how to add one.
+# A row's preset is the hub config a new hub of the language starts from, module by module,
+# each dotted key and value as `lym config <module> --set` takes it; `lym config preset <language>` writes it.
 languages:
   - name: go
     files:
@@ -169,6 +171,36 @@ languages:
       # A uv-managed CPython is self-contained and loads no library the farm machine's base install lacks.
       system_packages: []
       dependencies: uv-lock
+    # docs/python-hub.md's setup: a uv-made .venv, one pytest tier without the slow tests, rope as the rename tool,
+    # and Python let through the shell guard.
+    preset:
+      gate:
+        scoper: python
+        build:
+          about: make the worktree's .venv from uv.lock, without the project
+          command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
+          timeout_min: 10
+        tiers.tier0:
+          about: the pytest suite without the slow tests
+          command: .venv/bin/python -m pytest {targets} -m "not slow" {args}
+          all_targets: tests
+          counter: pytest
+          results: junit
+          shared_build: true
+          timeout_min: 20
+        gates.webster.scope: diff
+        inert_paths: ["*.md", "docs/*"]
+        refuse_raw: [pytest, python -m pytest]
+      lenses:
+        lens_set: python
+      language:
+        skills: [scribe:python-comments, scribe:python-testing, scribe:python-build]
+        rename_tools:
+          - For a Python symbol, rename it with rope through `uv run --no-project --with rope python <script>` from the worktree root, one rope rename per symbol pair.
+        rename_checks:
+          - uv run --no-project --with rope python -c "import rope"
+      shuttle:
+        deny_python: false
 
   - name: typescript
     files:
@@ -227,3 +259,25 @@ languages:
       prebuilds: false
       system_packages: []
       dependencies: npm-lock
+    # docs/typescript-hub.md's setup: node_modules installed from package-lock.json and type checked, and one vitest tier.
+    preset:
+      gate:
+        scoper: typescript
+        build:
+          about: install the lock into node_modules when it changed, then type check
+          command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit"
+          timeout_min: 10
+        tiers.tier0:
+          about: the vitest suite
+          command: npx vitest run {targets} {args}
+          all_targets: src tests
+          counter: vitest
+          results: junit
+          shared_build: true
+          dir: .
+          timeout_min: 20
+        gates.webster.scope: diff
+        inert_paths: ["*.md", "docs/*"]
+        refuse_raw: [vitest, npx vitest]
+      lenses:
+        lens_set: typescript

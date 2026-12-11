@@ -294,6 +294,40 @@ func TestParse_AFarmReferenceTakesTheOwnersBlock(t *testing.T) {
 	}
 }
 
+// TestParse_APresetKeepsItsOrderAndRendersEachValueForAConfigSet pins a preset as the parser returns it:
+// its modules and keys in file order, a scalar as its text,
+// and a mapping or a list as one flow YAML node with its comments dropped and its quoting kept.
+func TestParse_APresetKeepsItsOrderAndRendersEachValueForAConfigSet(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	file := "languages:\n" + validRow + `    preset:
+      gate:
+        scoper: extra
+        tiers.tier0:
+          command: "run {targets}"
+          # A comment a flow node cannot hold.
+          timeout_min: 5
+        refuse_raw: [run, other run]
+      lenses:
+        lens_set: extra
+`
+	table, err := langtable.Parse([]byte(file))
+	if err != nil {
+		t.Fatalf("Parse() error = %v; want nil", err)
+	}
+	want := langtable.Preset{
+		{Module: "gate", Settings: []langtable.PresetSetting{
+			{Key: "scoper", Value: "extra"},
+			{Key: "tiers.tier0", Value: `{command: "run {targets}", timeout_min: 5}`},
+			{Key: "refuse_raw", Value: "[run, other run]"},
+		}},
+		{Module: "lenses", Settings: []langtable.PresetSetting{{Key: "lens_set", Value: "extra"}}},
+	}
+	if diff := cmp.Diff(want, table.Rows()[0].Preset); diff != "" {
+		t.Errorf("Parse() preset mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // validRow is one row the parser takes, which each refusal case breaks in one place.
 const validRow = `  - name: extra
     files:
@@ -355,6 +389,12 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"AGlyphAlphabetNamedAsAnotherRow", "languages:\n" + validRow + "    plan: {glyph_alphabet: other}\n" +
 			strings.ReplaceAll(strings.Replace(validRow, "name: extra", "name: other", 1), ".ex", ".ey"),
 			`its glyph alphabet "other" is another row's name`},
+		{"APresetThatIsNoMapping", "languages:\n" + validRow + "    preset: [gate]\n", "its preset is no mapping"},
+		{"APresetModuleWithNoKey", "languages:\n" + validRow + "    preset: {gate: {}}\n", "its preset module gate holds no mapping of keys"},
+		{"APresetModuleNamedTwice", "languages:\n" + validRow + "    preset:\n      gate: {a: 1}\n      gate: {b: 2}\n", "its preset names the module gate twice"},
+		{"APresetKeyNamedTwice", "languages:\n" + validRow + "    preset:\n      gate:\n        a: 1\n        a: 2\n", "its preset names the key gate.a twice"},
+		{"APresetKeyWithNoValue", "languages:\n" + validRow + "    preset:\n      gate:\n        a:\n", "its preset key gate.a holds no value"},
+		{"APresetScalarInQuotes", "languages:\n" + validRow + "    preset:\n      gate:\n        a: \"null\"\n", "its preset key gate.a holds a quoted scalar"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

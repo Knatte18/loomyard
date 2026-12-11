@@ -3,10 +3,22 @@
 This guide sets a hub up so a card, batch or diff gate tests only the pytest files a change reaches,
 red-first judges a `bug` run on the base's code, and the farm can take the tier runs.
 lym's side of a Python hub is the language table's `python` row in `internal/langtable/languages.yaml`.
-The hub's side is its `gate.yaml`, `language.yaml` and `shuttle.yaml`.
-The operator or the hub's orch sets them from the prime, and lym writes none of them.
+The hub's side is its `gate.yaml`, `language.yaml`, `lenses.yaml` and `shuttle.yaml`.
+The operator or the hub's orch sets them from the prime, and lym writes them only when asked, through the preset below.
 lym supports pytest as the one runner, and uv with its `uv.lock` for farm runs.
 A project that must be built or installed to be imported, such as one with C extensions, is outside this setup.
+
+## The preset
+
+`lym config preset python`, run from the hub's prime, writes this guide's setup into the hub's config:
+`gate.scoper`, the build step, the `tier0` tier, `gate.gates.webster` at scope `diff`, `gate.inert_paths`,
+`gate.refuse_raw`, `lenses.lens_set`, `language.skills`, `language.rename_tools`, `language.rename_checks`
+and `shuttle.deny_python` false.
+The other gate keys keep the template's tiers and scopes.
+Those are the ones [below](#inert-paths-and-gate-keys) recommends.
+Each key the preset names replaces the value the hub file held, and each module's write is committed as a `--set` is.
+The tier's `gate.tiers.tier0.all_targets` is `tests`; set it to the directories that hold the project's tests.
+The preset sets no farm key, since a hub sends tier runs to a farm only once [the farm](#the-farm) is paired.
 
 ## The python scoper
 
