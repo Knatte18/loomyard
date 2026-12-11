@@ -513,6 +513,9 @@
 // lock → load → mutate → save board.json → move or remove decision record files → render → write files.
 // A render that fails after the save fails no write, since board.json already holds it:
 // the write returns its result and logs a warning naming `lym board rerender`.
+// The writes the board CLI and the web server report on return that warning with the render's cause.
+// Those are the upserts, the batch upsert, the merge, the promote and SetDeps;
+// so are SetStatusReleasingProject, RemoveTaskReporting, Rename, Prune, ImportIssue and MoveInQueue.
 // The run claim, the owner write, a landing's `done` and the plan-ahead mark are exceptions to the background push.
 // After every other write, spawn.go starts the board's pusher.
 // That process commits and pushes the changes to the remote, and the write returns without waiting for it.

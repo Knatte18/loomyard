@@ -57,7 +57,7 @@ func TestSetStatusReleasingProject_ReleasesDraftMembers(t *testing.T) {
 		`{"id":8,"slug":"d2","title":"D2","kind":"task","labels":["bug"],"project":"p","status":"draft"}`,
 	)
 
-	released, err := b.SetStatusReleasingProject("p", nil)
+	released, _, err := b.SetStatusReleasingProject("p", nil)
 	if err != nil {
 		t.Fatalf("SetStatusReleasingProject(p, nil) error = %v; want nil", err)
 	}
@@ -134,7 +134,7 @@ func TestSetStatusReleasingProject_Refusals(t *testing.T) {
 			}
 			b := newReleaseBoard(t, append(entries, tt.extra...)...)
 			wantProjectStatus := statusOf(t, b, "p")
-			released, err := b.SetStatusReleasingProject("p", nil)
+			released, _, err := b.SetStatusReleasingProject("p", nil)
 			if err == nil {
 				t.Fatalf("SetStatusReleasingProject(p, nil) = %v, nil; want a refusal", released)
 			}
@@ -177,17 +177,21 @@ func TestSetStatusReleasingProject_OtherWritesReleaseNoMember(t *testing.T) {
 			return nil, err
 		}, "<none>", "draft", "done"},
 		{"ProjectWithAHandSetStatus", `"paused"`, func(b *boardengine.Board) ([]string, error) {
-			return b.SetStatusReleasingProject("p", nil)
+			released, _, err := b.SetStatusReleasingProject("p", nil)
+			return released, err
 		}, "<none>", "draft", "done"},
 		{"NonNullStatusOnProject", `""`, func(b *boardengine.Board) ([]string, error) {
-			return b.SetStatusReleasingProject("p", &paused)
+			released, _, err := b.SetStatusReleasingProject("p", &paused)
+			return released, err
 		}, "paused", "draft", "done"},
 		{"NullStatusOnTask", `""`, func(b *boardengine.Board) ([]string, error) {
-			return b.SetStatusReleasingProject("d1", nil)
+			released, _, err := b.SetStatusReleasingProject("d1", nil)
+			return released, err
 		}, "", "<none>", "done"},
 		// A done task is not refused as a done project is: only a project takes the refusal.
 		{"NullStatusOnDoneTask", `""`, func(b *boardengine.Board) ([]string, error) {
-			return b.SetStatusReleasingProject("d3", nil)
+			released, _, err := b.SetStatusReleasingProject("d3", nil)
+			return released, err
 		}, "", "draft", "<none>"},
 	}
 	for _, tt := range writes {

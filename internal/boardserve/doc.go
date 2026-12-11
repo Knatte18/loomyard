@@ -28,8 +28,9 @@
 // the refusal to release a task a run holds; and the rule that release, draft and undraft take a task.
 // A refusal that the entry changed or vanished answers 409 with the fresh entry, and any other refusal answers 422.
 // A write that landed answers 200 with the entry as the board holds it.
-// A create, edit or promote that lands answers its warnings under "warning" beside the entry, one per line.
+// Every write that lands answers its warnings under "warning" beside the entry, one per line.
 // A warning names, for one, steps the body names that a run's session is refused; the page shows it on the entry.
+// Another names board files the saved write failed to write.
 // The 200 carries a warning in the entry's place when the board cannot be read back.
 // It does too when the board lists the entry apart from its entries, as it does a project.
 //

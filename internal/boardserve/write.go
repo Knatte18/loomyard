@@ -136,11 +136,11 @@ func (s *Server) applyWrite(request writeRequest) (entry *boardengine.ViewEntry,
 		}
 		var result boardengine.UpsertResult
 		result, err = expecting.UpsertTaskReporting(fields)
-		warning = joinWarnings(result.RecordWarning, result.StepsWarning)
+		warning = joinWarnings(result.RecordWarning, result.StepsWarning, result.RenderWarning)
 	case opPromote:
 		warning, err = s.promote(expecting, request)
 	default:
-		err = s.setStatus(expecting, request)
+		warning, err = s.setStatus(expecting, request)
 	}
 	if err != nil {
 		return nil, "", err
@@ -191,29 +191,30 @@ func (s *Server) promote(expecting *boardengine.Board, request writeRequest) (st
 	if err != nil {
 		return "", err
 	}
-	return joinWarnings(result.RecordWarning, result.StepsWarning), nil
+	return joinWarnings(result.RecordWarning, result.StepsWarning, result.RenderWarning), nil
 }
 
 // setStatus runs release, draft or undraft of the task request.Slug.
 // Their rule reads the entry's kind and status, so it reads them from the current view,
 // and the write section re-checks the revision of the entry the rule judged.
-func (s *Server) setStatus(expecting *boardengine.Board, request writeRequest) error {
+// It returns the warning of a render that failed after the save, empty when the render wrote the files.
+func (s *Server) setStatus(expecting *boardengine.Board, request writeRequest) (string, error) {
 	view, err := s.cfg.Board.View()
 	if err != nil {
-		return fmt.Errorf("read the board: %w", err)
+		return "", fmt.Errorf("read the board: %w", err)
 	}
 	entry, found := entryOf(view, request.Slug)
 	if !found {
-		return &staleView{message: fmt.Sprintf("entry %q was removed since the page read it, so nothing was written: way forward: reload the board and act on what it holds now", request.Slug)}
+		return "", &staleView{message: fmt.Sprintf("entry %q was removed since the page read it, so nothing was written: way forward: reload the board and act on what it holds now", request.Slug)}
 	}
 	if entry.Revision != request.Revision {
-		return &staleView{
+		return "", &staleView{
 			message: fmt.Sprintf("entry %q changed since the page read it, so nothing was written: way forward: compare the fresh entry and send the edit again", request.Slug),
 			fresh:   &entry,
 		}
 	}
 	if entry.Kind != boardengine.KindTask {
-		return fmt.Errorf("entry %q is a %s, and the page's %s takes a task: way forward: set a note's or project's status with lym board set-status", request.Slug, entry.Kind, request.Op)
+		return "", fmt.Errorf("entry %q is a %s, and the page's %s takes a task: way forward: set a note's or project's status with lym board set-status", request.Slug, entry.Kind, request.Op)
 	}
 	status := entry.Status
 	held := boardengine.IsRunStatus(&status)
@@ -222,24 +223,24 @@ func (s *Server) setStatus(expecting *boardengine.Board, request writeRequest) e
 	switch request.Op {
 	case opRelease:
 		if held {
-			return fmt.Errorf("entry %q is held by a run (status %q), and a release from the page would let its parent's dobby start it while the run holds its pair: way forward: release it with lym board set-status", request.Slug, status)
+			return "", fmt.Errorf("entry %q is held by a run (status %q), and a release from the page would let its parent's dobby start it while the run holds its pair: way forward: release it with lym board set-status", request.Slug, status)
 		}
 	case opDraft:
 		if status != "" {
-			return fmt.Errorf("draft takes a task with no status; entry %q has status %q: way forward: release it first, or leave it", request.Slug, status)
+			return "", fmt.Errorf("draft takes a task with no status; entry %q has status %q: way forward: release it first, or leave it", request.Slug, status)
 		}
 		draft := boardengine.StatusDraft
 		target = &draft
 	case opUndraft:
 		switch {
 		case status == "":
-			return fmt.Errorf("entry %q has no status, so it is released already and nothing was written", request.Slug)
+			return "", fmt.Errorf("entry %q has no status, so it is released already and nothing was written", request.Slug)
 		case held:
-			return fmt.Errorf("entry %q is held by a run (status %q): way forward: clear it with lym board set-status", request.Slug, status)
+			return "", fmt.Errorf("entry %q is held by a run (status %q): way forward: clear it with lym board set-status", request.Slug, status)
 		case status != boardengine.StatusDraft:
-			return fmt.Errorf("undraft takes a draft task; entry %q has status %q: way forward: release it with the page's release", request.Slug, status)
+			return "", fmt.Errorf("undraft takes a draft task; entry %q has status %q: way forward: release it with the page's release", request.Slug, status)
 		}
 	}
-	_, err = expecting.SetStatusReleasingProject(request.Slug, target)
-	return err
+	_, renderWarning, err := expecting.SetStatusReleasingProject(request.Slug, target)
+	return renderWarning, err
 }

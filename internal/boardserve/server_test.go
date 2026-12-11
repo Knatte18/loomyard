@@ -53,11 +53,11 @@ func newTestBoard(t *testing.T) (*boardengine.Board, string) {
 	seed(map[string]any{"slug": "status-task", "kind": "task", "title": "Status task", "labels": []any{"bug"}})
 	seed(map[string]any{"slug": "run-task", "kind": "task", "title": "Run task", "labels": []any{"bug"}})
 	seed(map[string]any{"slug": "a-note", "kind": "note", "title": "A note", "labels": []any{"bug"}})
-	if _, err := board.SetStatusReleasingProject("ready-task", nil); err != nil {
+	if _, _, err := board.SetStatusReleasingProject("ready-task", nil); err != nil {
 		t.Fatalf("release ready-task: %v", err)
 	}
 	handStatus := "waiting"
-	if _, err := board.SetStatusReleasingProject("status-task", &handStatus); err != nil {
+	if _, _, err := board.SetStatusReleasingProject("status-task", &handStatus); err != nil {
 		t.Fatalf("set status-task: %v", err)
 	}
 	if err := board.SetRunStatus("run-task", boardengine.RunStatus("running", "loom")); err != nil {
@@ -305,7 +305,7 @@ func TestServer(t *testing.T) {
 			{"Release", func(revision string) map[string]any {
 				return map[string]any{"op": "release", "slug": "draft-task", "revision": revision}
 			}, "draft-task", func(b *boardengine.Board) error {
-				_, err := b.SetStatusReleasingProject("draft-task", nil)
+				_, _, err := b.SetStatusReleasingProject("draft-task", nil)
 				return err
 			}},
 			{"Promote", func(revision string) map[string]any {
@@ -317,13 +317,13 @@ func TestServer(t *testing.T) {
 			{"Draft", func(revision string) map[string]any {
 				return map[string]any{"op": "draft", "slug": "ready-task", "revision": revision}
 			}, "ready-task", func(b *boardengine.Board) error {
-				_, err := b.SetStatusReleasingProject("ready-task", &draftStatus)
+				_, _, err := b.SetStatusReleasingProject("ready-task", &draftStatus)
 				return err
 			}},
 			{"Undraft", func(revision string) map[string]any {
 				return map[string]any{"op": "undraft", "slug": "draft-task", "revision": revision}
 			}, "draft-task", func(b *boardengine.Board) error {
-				_, err := b.SetStatusReleasingProject("draft-task", nil)
+				_, _, err := b.SetStatusReleasingProject("draft-task", nil)
 				return err
 			}},
 		}
@@ -463,7 +463,7 @@ func TestServer(t *testing.T) {
 		t.Parallel()
 		server, board, boardPath := newTestServer(t, time.Minute)
 		old := viewEntry(t, board, "draft-task").Revision
-		if _, err := board.SetStatusReleasingProject("draft-task", nil); err != nil {
+		if _, _, err := board.SetStatusReleasingProject("draft-task", nil); err != nil {
 			t.Fatalf("release draft-task: %v", err)
 		}
 		before := boardJSON(t, boardPath)

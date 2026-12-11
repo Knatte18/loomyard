@@ -116,7 +116,7 @@ func TestParkGuards(t *testing.T) {
 		{name: "the operator releases a parked project's members",
 			refusal: []string{`task "member" belongs to project "area", which is parked: waits for a kernel`, `"slug":"area"`},
 			act: func(b *boardengine.Board) error {
-				_, err := b.SetStatusReleasingProject("area", nil)
+				_, _, err := b.SetStatusReleasingProject("area", nil)
 				return err
 			}},
 		{name: "the orch releases a parked task", strandName: orch, refusal: []string{`task "solo" is parked`},

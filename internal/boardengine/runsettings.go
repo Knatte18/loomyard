@@ -41,7 +41,7 @@ func RewriteEntrySettings(boardDir string, rewrite func(slug string, entry Entry
 	path := filepath.Join(boardDir, boardFile)
 	var before []byte
 	var lines []string
-	_, err = board.boardCriticalSectionRollingBack(func(store *Store) (any, error) {
+	_, _, err = board.boardCriticalSectionRollingBack(func(store *Store) (any, error) {
 		data, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err

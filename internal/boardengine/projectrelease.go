@@ -16,14 +16,16 @@ import (
 // A null status on a project whose status is a run status or done is refused.
 // The refusal names the release of each draft member as the way forward.
 // It returns the slugs of the released members in store order, empty for any other write.
-func (b *Board) SetStatusReleasingProject(idOrSlug any, status *string) ([]string, error) {
+// It also returns the warning of a render that failed after the save, which names the cause and `lym board rerender`,
+// and it is empty when the render wrote the files.
+func (b *Board) SetStatusReleasingProject(idOrSlug any, status *string) ([]string, string, error) {
 	var released []string
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		var err error
 		released, err = store.setStatusReleasingProject(idOrSlug, status)
 		return nil, err
 	}, nil)
-	return released, err
+	return released, renderWarning, err
 }
 
 // setStatusReleasingProject applies the write SetStatusReleasingProject describes to the store, in memory.

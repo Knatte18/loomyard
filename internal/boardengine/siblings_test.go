@@ -34,7 +34,10 @@ func TestWriteSiblings(t *testing.T) {
 	pair := boardengine.Sibling{Task: "X", Sibling: "Y", Deps: []string{"D"}, Labels: []string{"board"}}
 
 	setDeps := func(selector string, deps ...string) func(b *boardengine.Board) ([]boardengine.Sibling, error) {
-		return func(b *boardengine.Board) ([]boardengine.Sibling, error) { return b.SetDeps(selector, deps) }
+		return func(b *boardengine.Board) ([]boardengine.Sibling, error) {
+			report, err := b.SetDeps(selector, deps)
+			return report.Siblings, err
+		}
 	}
 	upsert := func(fields map[string]any) func(b *boardengine.Board) ([]boardengine.Sibling, error) {
 		return func(b *boardengine.Board) ([]boardengine.Sibling, error) {

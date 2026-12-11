@@ -257,7 +257,7 @@ func TestMoveInQueue(t *testing.T) {
 				t.Fatalf("read board.json: %v", err)
 			}
 
-			slots, err := b.MoveInQueue(tt.selector, tt.place)
+			slots, _, err := b.MoveInQueue(tt.selector, tt.place)
 
 			unchanged := func() {
 				t.Helper()
@@ -336,11 +336,11 @@ func TestMoveInQueue(t *testing.T) {
 			`{"id":2,"slug":"m1","title":"M1","kind":"task","labels":["bug"],"project":"beam","released":"2026-11-02T08:00:01Z"}`,
 			`{"id":3,"slug":"m2","title":"M2","kind":"task","labels":["bug"],"project":"beam","released":"2026-11-02T08:00:02Z"}`,
 		)
-		slots, err := b.MoveInQueue("m2", boardengine.QueuePlace{})
+		slots, _, err := b.MoveInQueue("m2", boardengine.QueuePlace{})
 		if want := []string{"m2", "m1"}; err != nil || !slices.Equal(slugsOf(slots), want) {
 			t.Errorf("MoveInQueue(m2, first) = %v, %v; want %v", slugsOf(slots), err, want)
 		}
-		if _, err := b.MoveInQueue("prime", boardengine.QueuePlace{Anchor: "m1"}); err == nil || !strings.Contains(err.Error(), "does not stand in the release queue") {
+		if _, _, err := b.MoveInQueue("prime", boardengine.QueuePlace{Anchor: "m1"}); err == nil || !strings.Contains(err.Error(), "does not stand in the release queue") {
 			t.Errorf("MoveInQueue(prime, before m1) = %v; want the refusal of an anchor outside the queue", err)
 		}
 	})
@@ -352,7 +352,7 @@ func TestMoveInQueue(t *testing.T) {
 			`{"id":1,"slug":"u1","title":"U1","kind":"task","labels":["bug"]}`,
 			`{"id":2,"slug":"u2","title":"U2","kind":"task","labels":["bug"]}`,
 		)
-		slots, err := b.MoveInQueue("dated", boardengine.QueuePlace{Anchor: "u1", After: true})
+		slots, _, err := b.MoveInQueue("dated", boardengine.QueuePlace{Anchor: "u1", After: true})
 		if want := []string{"u1", "dated", "u2"}; err != nil || !slices.Equal(slugsOf(slots), want) {
 			t.Fatalf("MoveInQueue(dated, after u1) = %v, %v; want %v", slugsOf(slots), err, want)
 		}

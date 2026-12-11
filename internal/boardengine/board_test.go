@@ -133,23 +133,36 @@ func TestRerender(t *testing.T) {
 
 // TestRenderFailureAfterTheSaveKeepsTheWrite asserts that a write whose board files cannot be written still succeeds:
 // board.json already holds the write when the render runs, so the write returns its entry and the entry stays saved.
+// The write's result carries a render warning naming the rerender, and a write whose render succeeds carries none.
 // A rerender changes nothing, so the same failed render fails it.
 func TestRenderFailureAfterTheSaveKeepsTheWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	var boardPath string
 	b := newProjectBoard(t, func(cfg *boardengine.Config) { boardPath = cfg.Path })
+	rendered, err := b.UpsertTaskReporting(map[string]any{"slug": "rendered", "title": "Rendered", "kind": "note", "labels": bugLabels})
+	if err != nil || rendered.RenderWarning != "" {
+		t.Fatalf("UpsertTaskReporting() on a renderable board = render warning %q, error %v; want no warning and no error", rendered.RenderWarning, err)
+	}
 	// A directory where the README goes fails the render's file write, and no check before the save reads the disk.
-	if err := os.Mkdir(filepath.Join(boardPath, "Home.md"), 0o755); err != nil {
+	readme := filepath.Join(boardPath, "Home.md")
+	if err := os.Remove(readme); err != nil {
+		t.Fatalf("remove the rendered README: %v", err)
+	}
+	if err := os.Mkdir(readme, 0o755); err != nil {
 		t.Fatalf("make the README path a directory: %v", err)
 	}
 
-	task, err := b.UpsertTask(map[string]any{"slug": "fresh", "title": "Fresh", "kind": "note", "labels": bugLabels})
+	result, err := b.UpsertTaskReporting(map[string]any{"slug": "fresh", "title": "Fresh", "kind": "note", "labels": bugLabels})
 	if err != nil {
-		t.Fatalf("UpsertTask() error = %v; want nil, since board.json holds the write before the render", err)
+		t.Fatalf("UpsertTaskReporting() error = %v; want nil, since board.json holds the write before the render", err)
 	}
-	if task.Slug != "fresh" || task.Title != "Fresh" {
-		t.Errorf("UpsertTask() = slug %q, title %q; want fresh, Fresh", task.Slug, task.Title)
+	if result.Task.Slug != "fresh" || result.Task.Title != "Fresh" {
+		t.Errorf("UpsertTaskReporting() = slug %q, title %q; want fresh, Fresh", result.Task.Slug, result.Task.Title)
+	}
+	wantPrefix := "the write is saved, but writing the board files failed; `lym board rerender` writes them again (cause: "
+	if !strings.HasPrefix(result.RenderWarning, wantPrefix) || !strings.Contains(result.RenderWarning, "Home.md") {
+		t.Errorf("UpsertTaskReporting() render warning = %q; want it to open %q and name Home.md", result.RenderWarning, wantPrefix)
 	}
 	if got, found, err := b.GetTask("fresh"); err != nil || !found || got.Title != "Fresh" {
 		t.Errorf("GetTask(fresh) = %+v, %t, %v; want the saved entry titled Fresh", got, found, err)

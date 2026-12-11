@@ -495,6 +495,9 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 	if len(result.LocalPaths) > 0 {
 		short["local_paths"] = result.LocalPaths
 	}
+	if result.RenderWarning != "" {
+		short["warning"] = result.RenderWarning
+	}
 	comment := importPointer(result.Entry.Slug)
 	closePayload := map[string]any{"issue": number, "reason": comment, "completed": true}
 	if caller.tented {

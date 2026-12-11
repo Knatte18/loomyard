@@ -19,6 +19,9 @@ type RenameResult struct {
 	Task     Task
 	From     string
 	Mentions []string
+	// RenderWarning is set when the rename is saved but writing the board files failed;
+	// it names the cause and `lym board rerender`.
+	RenderWarning string
 }
 
 // Rename changes the slug of the entry that selector names to the slug to, under the write lock.
@@ -36,14 +39,16 @@ type RenameResult struct {
 // That error comes after the entry is saved under the new slug, and the result accompanies it.
 // Any other error returns an empty result.
 func (b *Board) Rename(selector any, to string) (RenameResult, error) {
-	result, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	result, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		return store.Rename(selector, to)
 	}, nil)
 	var recordErr *DecisionRecordError
 	if err != nil && !errors.As(err, &recordErr) {
 		return RenameResult{}, err
 	}
-	return result.(RenameResult), err
+	renamed := result.(RenameResult)
+	renamed.RenderWarning = renderWarning
+	return renamed, err
 }
 
 // Rename changes the slug of the entry that selector names to the slug to.

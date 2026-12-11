@@ -120,6 +120,9 @@ type WriteReport struct {
 	// and it is new, its body changed or it did not warn before.
 	// Each line names those steps as the operator's or the hub orch's.
 	StepsWarning string
+	// RenderWarning is set when the write is saved but writing the board files failed;
+	// it names the cause and `lym board rerender`.
+	RenderWarning string
 }
 
 // report returns the report of one write, from the entries as loaded and as the write left them.
@@ -131,10 +134,11 @@ func (b *Board) report(before, after []Task) WriteReport {
 // It returns fn's result with the write's report.
 // The report is computed inside the locked mutation from the entries as loaded and as fn left them,
 // so it describes the board the write saves.
+// The report also carries the warning of a render that failed after the save.
 // A refused write returns its error and an empty report; the report's checks themselves never refuse.
 func (b *Board) writeReporting(fn func(store *Store) (any, error)) (any, WriteReport, error) {
 	var report WriteReport
-	result, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	result, renderWarning, err := b.boardCriticalSectionRollingBack(func(store *Store) (any, error) {
 		loaded := cloneTasks(store.Tasks())
 		result, err := fn(store)
 		if err != nil {
@@ -142,10 +146,11 @@ func (b *Board) writeReporting(fn func(store *Store) (any, error)) (any, WriteRe
 		}
 		report = b.report(loaded, store.Tasks())
 		return result, nil
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		return nil, WriteReport{}, err
 	}
+	report.RenderWarning = renderWarning
 	return result, report, nil
 }
 
@@ -164,6 +169,9 @@ type UpsertResult struct {
 	// and the task is new, its body changed or it did not warn before;
 	// it names those steps as the operator's or the hub orch's.
 	StepsWarning string
+	// RenderWarning is set when the write is saved but writing the board files failed;
+	// it names the cause and `lym board rerender`.
+	RenderWarning string
 }
 
 // UpsertTaskReporting creates or updates the task identified by fields["slug"] under the write lock.
@@ -174,7 +182,8 @@ type UpsertResult struct {
 // It also warns when the task's body names a step a run's session is refused,
 // and the task is new, its body changed or it did not warn before.
 // Such a step, cloning a hub for one, belongs among the steps taken before the run starts.
-// Neither warning refuses the write.
+// It also warns when the write is saved but writing the board files failed.
+// No warning refuses the write.
 // Field validation (allowlist, slug shape) is the store's job.
 func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error) {
 	var warning string
@@ -192,5 +201,8 @@ func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error)
 	if err != nil {
 		return UpsertResult{}, err
 	}
-	return UpsertResult{Task: result.(Task), Siblings: report.Siblings, RecordWarning: warning, StepsWarning: report.StepsWarning}, nil
+	return UpsertResult{
+		Task: result.(Task), Siblings: report.Siblings,
+		RecordWarning: warning, StepsWarning: report.StepsWarning, RenderWarning: report.RenderWarning,
+	}, nil
 }

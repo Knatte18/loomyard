@@ -84,7 +84,7 @@ func endsAsSketch(before, now Task, vocab Vocabulary, removedDone map[string]boo
 // An entry that another depends on becomes a Sketch too, and its dependents keep waiting.
 // A refusal of the write matches ErrSketchRefused.
 func (b *Board) MakeSketch(slug string) error {
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		i, found := store.index(slug)
 		if !found || isDone(store.tasks[i]) || IsSketch(store.tasks[i].Kind, store.tasks[i].Labels) {
 			return noWrite{}, nil

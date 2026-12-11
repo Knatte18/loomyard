@@ -51,6 +51,9 @@
 // The same four verbs add a `warning` naming each step a task's body names that a run's session is refused:
 // cloning a hub, writing hub-wide config or creating tasks on another hub.
 // Only the operator or the hub orch takes such a step, before the task's run starts.
+// A saved write whose board files failed to write adds a `warning`.
+// Those four verbs, `set-deps`, `set-status`, `remove`, `rename`, `queue`, `intake import` and `prune --apply` add it.
+// It names the cause and `lym board rerender`.
 //
 // A payload's `run_settings` is validated by `configreg.PrepareRunSettings` before the store write.
 // A payload's `profile` must name a run profile in the hub's `profiles.yaml`, and `""` clears it.

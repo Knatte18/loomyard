@@ -62,6 +62,9 @@ type ImportResult struct {
 	Dropped    []string
 	EmptyBody  bool
 	LocalPaths []string
+	// RenderWarning is set when the import is saved but writing the board files failed;
+	// it names the cause and `lym board rerender`.
+	RenderWarning string
 	// issue is the number of the issue the import wrote, which the write section judges an intake strand's import by.
 	issue int
 }
@@ -100,7 +103,7 @@ func (b *Board) RecordedIssues() (map[int][]string, error) {
 // ImportIssue records req.Issue on the board under the write lock.
 // An issue that an entry already records is a no-op that returns the recording slugs.
 func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
-	result, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	result, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		res, err := store.importIssue(req)
 		if err != nil {
 			return nil, err
@@ -113,7 +116,9 @@ func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
 	if err != nil {
 		return ImportResult{}, err
 	}
-	return result.(ImportResult), nil
+	imported := result.(ImportResult)
+	imported.RenderWarning = renderWarning
+	return imported, nil
 }
 
 // importIssue applies req to the store and checks it in a fixed order.

@@ -285,7 +285,7 @@ Examples:
 				return outputError(out, err.Error())
 			}
 			return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task},
-				joinNotices(accountNotice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning))
+				joinNotices(accountNotice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
 		}),
 	}
 	promoteCmd.Flags().StringVar(&promoteRecipe, "recipe", "", "set the promoted task's recipe in the same write; a Sketch takes raddle when none is given, and no other")
@@ -338,12 +338,16 @@ Example:
 			result, err := b.WithWhy(why).Rename(selector, to)
 			var recordErr *boardengine.DecisionRecordError
 			if errors.As(err, &recordErr) {
-				return output.ErrFields(out, err.Error(), map[string]any{"task": result.Task, "mentions": result.Mentions})
+				fields := map[string]any{"task": result.Task, "mentions": result.Mentions}
+				if result.RenderWarning != "" {
+					fields["warning"] = result.RenderWarning
+				}
+				return output.ErrFields(out, err.Error(), fields)
 			}
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return output.Ok(out, map[string]any{"task": result.Task, "mentions": result.Mentions})
+			return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task, "mentions": result.Mentions}, "", result.RenderWarning)
 		}),
 	}
 
@@ -369,7 +373,8 @@ Example:
 			if pruned.Removed == nil {
 				pruned.Removed = []string{}
 			}
-			return output.Ok(out, map[string]any{"removed": pruned.Removed, "raddle_stores": pruned.RaddleStores, "applied": pruneApply})
+			return outputOkWithNoticeAndWarning(out, map[string]any{"removed": pruned.Removed, "raddle_stores": pruned.RaddleStores, "applied": pruneApply},
+				"", pruned.RenderWarning)
 		}),
 	}
 	pruneCmd.Flags().BoolVar(&pruneApply, "apply", false, "remove the done tasks (default is dry-run/report)")
@@ -560,11 +565,11 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			queue, err := b.WithWhy(why).MoveInQueue(selector, place)
+			queue, renderWarning, err := b.WithWhy(why).MoveInQueue(selector, place)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return output.Ok(out, map[string]any{"queue": queue})
+			return outputOkWithNoticeAndWarning(out, map[string]any{"queue": queue}, "", renderWarning)
 		}),
 	}
 
@@ -776,7 +781,7 @@ Example:
 				if recordFile != "" {
 					var report boardengine.WriteReport
 					result.Task, report, err = board().WithWhy(why).UpsertTaskWithRecord(fields, record, recordsBranchLive)
-					result.Siblings, result.StepsWarning = report.Siblings, report.StepsWarning
+					result.Siblings, result.StepsWarning, result.RenderWarning = report.Siblings, report.StepsWarning, report.RenderWarning
 				} else {
 					result, err = board().WithWhy(why).UpsertTaskReporting(fields)
 				}
@@ -784,7 +789,7 @@ Example:
 					return outputError(out, err.Error())
 				}
 				return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task},
-					joinNotices(notice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning))
+					joinNotices(notice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
 			})(cmd, args)
 		},
 	}
@@ -861,7 +866,7 @@ Example:
 				return outputError(out, err.Error())
 			}
 			return outputOkWithNoticeAndWarning(out, map[string]any{"count": len(tasks)},
-				joinNotices(append(notices, siblingNotice(report.Siblings))...), report.StepsWarning)
+				joinNotices(append(notices, siblingNotice(report.Siblings))...), joinNotices(report.StepsWarning, report.RenderWarning))
 		}),
 	}
 
@@ -905,14 +910,15 @@ Examples:
 				status = &s
 			}
 
-			released, err := board().WithWhy(why).SetStatusReleasingProject(selector, status)
+			released, renderWarning, err := board().WithWhy(why).SetStatusReleasingProject(selector, status)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			if len(released) == 0 {
-				return outputSuccess(out)
+			notice := ""
+			if len(released) > 0 {
+				notice = "released the project's draft member tasks with it: " + strings.Join(released, ", ")
 			}
-			return outputSuccessWithNotice(out, "released the project's draft member tasks with it: "+strings.Join(released, ", "))
+			return outputOkWithNoticeAndWarning(out, map[string]any{}, notice, renderWarning)
 		}),
 	}
 
@@ -945,10 +951,11 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			if err := board().WithWhy(why).RemoveTask(selector); err != nil {
+			renderWarning, err := board().WithWhy(why).RemoveTaskReporting(selector)
+			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return outputSuccess(out)
+			return outputOkWithNoticeAndWarning(out, map[string]any{}, "", renderWarning)
 		}),
 	}
 
@@ -1262,7 +1269,7 @@ Example:
 					return outputError(out, err.Error())
 				}
 				return outputOkWithNoticeAndWarning(out, map[string]any{"task": task},
-					joinNotices(notice, siblingNotice(report.Siblings)), report.StepsWarning)
+					joinNotices(notice, siblingNotice(report.Siblings)), joinNotices(report.StepsWarning, report.RenderWarning))
 			})(cmd, args)
 		},
 	}
@@ -1308,11 +1315,11 @@ Example:
 				return outputError(out, err.Error())
 			}
 
-			siblings, err := board().WithWhy(why).SetDeps(selector, dependsOn)
+			report, err := board().WithWhy(why).SetDeps(selector, dependsOn)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return outputSuccessWithNotice(out, siblingNotice(siblings))
+			return outputOkWithNoticeAndWarning(out, map[string]any{}, siblingNotice(report.Siblings), report.RenderWarning)
 		}),
 	}
 
@@ -1473,15 +1480,6 @@ func outputError(out io.Writer, message string) int {
 // outputSuccess writes {"ok":true} and returns exit code 0.
 func outputSuccess(out io.Writer) int {
 	return output.Ok(out, map[string]any{})
-}
-
-// outputSuccessWithNotice writes {"ok":true} with exit code 0, plus a "notice" field when notice is not empty.
-func outputSuccessWithNotice(out io.Writer, notice string) int {
-	envelope := map[string]any{}
-	if notice != "" {
-		envelope["notice"] = notice
-	}
-	return output.Ok(out, envelope)
 }
 
 // siblingNotice formats siblings as one line per pair, joined by newlines, and is empty when there are none.

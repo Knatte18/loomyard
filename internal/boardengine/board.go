@@ -94,8 +94,11 @@ type rerenderOnly struct{}
 // the write unwraps it, and the promotion keeps the note's dates.
 type promoted struct{ task Task }
 
+// renderFailedWarning names a render that failed after the write's save, and the command that writes the files again.
+const renderFailedWarning = "the write is saved, but writing the board files failed; `lym board rerender` writes them again"
+
 // boardCriticalSection runs the locked write of boardCriticalSectionRollingBack with no rollback.
-func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSave func() error) (any, error) {
+func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSave func() error) (any, string, error) {
 	return b.boardCriticalSectionRollingBack(fn, afterSave, nil)
 }
 
@@ -124,32 +127,33 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // When afterSave fails, a non-nil rollback runs before the lock is released,
 // and its own failure is joined to the returned error.
 // A render that fails after the save fails nothing, since board.json and the decision records already hold the write:
-// the write returns its result and logs a warning naming `lym board rerender`.
+// the write returns its result and logs a warning naming `lym board rerender`,
+// and it returns that warning with the render's cause, empty when the render wrote the files.
 // A fn returning a rerenderOnly changed nothing, so its failed render is returned as the write's error.
 // A *DecisionRecordError does not stop the render or the sync;
 // it is returned last, with the write saved and the mutation's result.
 // A fn returning a noWrite skips every step after the mutation.
-func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, error), afterSave, rollback func() error) (any, error) {
+func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, error), afterSave, rollback func() error) (any, string, error) {
 	// Guard before any disk mutation.
 	// A Board built without output filenames, the --board-path shape, carries only the data dir;
 	// it can sync and read but must not write.
 	// Otherwise the store would be saved and then the render would fail on an empty filename;
 	// that would leave a half-applied write that is never synced.
 	if b.out.Readme == "" {
-		return nil, fmt.Errorf("board outputs not configured; write commands require board config (not --board-path)")
+		return nil, "", fmt.Errorf("board outputs not configured; write commands require board config (not --board-path)")
 	}
 
 	if err := os.MkdirAll(b.boardPath, 0o755); err != nil {
-		return nil, fmt.Errorf("mkdir board: %w", err)
+		return nil, "", fmt.Errorf("mkdir board: %w", err)
 	}
 
 	lockPath, err := fabricengine.BoltLockPath(b.boardPath, writeLockFile)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	lock, err := flock.AcquireWriteLock(lockPath)
 	if err != nil {
-		return nil, fmt.Errorf("acquire lock: %w", err)
+		return nil, "", fmt.Errorf("acquire lock: %w", err)
 	}
 	defer lock.Release()
 
@@ -158,22 +162,22 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	store.parentOf = b.parentOf
 	store.pairExists = b.pairExists
 	if err := store.Load(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	loaded := cloneTasks(store.Tasks())
 	if err := b.checkExpected(loaded, store.primeOwner); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// Read before fn mutates, so the slug rule judges the raddle store as it stood before the write.
 	raddleStore, raddleStoreErr := ReadRaddleStore(b.boardPath)
 
 	result, err := fn(store)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if skipped, ok := result.(noWrite); ok {
-		return skipped.result, nil
+		return skipped.result, "", nil
 	}
 
 	now := b.now()
@@ -207,11 +211,11 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		importedIssue = r.issue
 	}
 	if err := b.checkIntakeStrand(loaded, store, importedIssue, renamedFrom); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	triageStrand, err := b.checkTriageStrand(loaded, store.tasks, renamedFrom)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// A returned entry was copied before the stamp, so it is read again to carry its dates and handle.
 	switch r := result.(type) {
@@ -229,36 +233,36 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	}
 
 	if err := checkRunLocks(loaded, store.Tasks(), b.vocab, isOperatorOrOrchSession(b.strandName)); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkProjectRules(loaded, store.Tasks(), store.pairExists); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkDiscussedPromotion(loaded, store.Tasks(), b.recordStored); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkRaddleWaits(loaded, store.Tasks()); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkNewSlugs(loaded, store.Tasks(), renamedTo, b.validateSlug, raddleStore, raddleStoreErr); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkTaskCreation(b.strandName, triageStrand, loaded, store.Tasks()); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkParkChanges(b.strandName, loaded, store.Tasks()); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkParkedReleases(loaded, store.Tasks()); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkRenders(store.Tasks(), store.primeOwner, store.holds, b.out, now); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	// Save before the derived .md view (JSON is authoritative).
 	if err := store.Save(); err != nil {
-		return nil, fmt.Errorf("save store: %w", err)
+		return nil, "", fmt.Errorf("save store: %w", err)
 	}
 
 	rolledBack := func(failure error) error {
@@ -272,19 +276,21 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	}
 	if afterSave != nil {
 		if err := afterSave(); err != nil {
-			return nil, rolledBack(err)
+			return nil, "", rolledBack(err)
 		}
 	}
 
 	recordErr := followDecisionRecords(b.boardPath, loaded, store.Tasks(), renamedFrom, renamedTo)
 
+	renderWarning := ""
 	if err := RenderToDisk(b.boardPath, store.Tasks(), store.primeOwner, store.holds, b.out, now); err != nil {
 		if _, ok := result.(rerenderOnly); ok {
-			return nil, fmt.Errorf("render: %w", err)
+			return nil, "", fmt.Errorf("render: %w", err)
 		}
 		// An error here would send the caller to retry a write that already landed,
 		// and the retry would meet the saved entry as already there or already gone.
-		logger.Warn("boardengine: the write is saved, but writing the board files failed; `lym board rerender` writes them again", "cause", err)
+		logger.Warn("boardengine: "+renderFailedWarning, "cause", err)
+		renderWarning = fmt.Sprintf("%s (cause: %v)", renderFailedWarning, err)
 	}
 
 	if !b.noEvent {
@@ -298,7 +304,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		_ = spawnSync(b.boardPath)
 	}
 
-	return result, recordErr
+	return result, renderWarning, recordErr
 }
 
 // checkRenders refuses entries the board cannot render into files in its directory:
@@ -327,7 +333,7 @@ func (b *Board) UpsertTask(fields map[string]any) (Task, error) {
 // SetStatus sets or clears the status field of the task identified by idOrSlug.
 // It acquires the write lock, mutates the store, and triggers a render.
 func (b *Board) SetStatus(idOrSlug any, status *string) error {
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		return nil, store.SetStatus(idOrSlug, status)
 	}, nil)
 	return err
@@ -418,7 +424,7 @@ func (b *Board) writePushed(message, what string, mutate func(store *Store) (cha
 func (b *Board) SetRunStatus(slug, status string) error {
 	silent := *b
 	silent.noEvent = true
-	_, err := silent.boardCriticalSection(func(store *Store) (any, error) {
+	_, _, err := silent.boardCriticalSection(func(store *Store) (any, error) {
 		task, found := store.GetTask(slug)
 		if !found || isDone(task) || (task.Status != nil && *task.Status == status) {
 			return noWrite{}, nil
@@ -430,10 +436,18 @@ func (b *Board) SetRunStatus(slug, status string) error {
 
 // RemoveTask removes the entry that idOrSlug names under the write lock, and renders the outputs.
 func (b *Board) RemoveTask(idOrSlug any) error {
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, err := b.RemoveTaskReporting(idOrSlug)
+	return err
+}
+
+// RemoveTaskReporting removes the entry that idOrSlug names under the write lock, and renders the outputs.
+// It returns the warning of a render that failed after the save, which names the cause and `lym board rerender`,
+// and it is empty when the render wrote the files.
+func (b *Board) RemoveTaskReporting(idOrSlug any) (string, error) {
+	_, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		return nil, store.RemoveTask(idOrSlug)
 	}, nil)
-	return err
+	return renderWarning, err
 }
 
 // RemoveCommand returns the `lym board remove` command line that removes the entry slug names.
@@ -450,6 +464,7 @@ func RemoveCommand(slug string) string {
 // A status update that targets a missing task fails the entire merge, and the in-memory mutation is discarded.
 // A merge that would leave a decision id of a removed raddle part in no part's record is refused.
 // It also returns the merge's report: the siblings it created and the steps warning of the task it upserted.
+// The report also carries the warning of a render that failed after the save.
 func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatus *MergeStatusUpdate) (Task, WriteReport, error) {
 	result, report, err := b.writeReporting(func(store *Store) (any, error) {
 		if kept, ok := upsert["slug"].(string); ok {
@@ -471,16 +486,17 @@ func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 type mergeResult struct{ task Task }
 
 // SetDeps replaces the depends_on of the task identified by selector under the write lock.
-// It returns the siblings the write created.
-func (b *Board) SetDeps(selector any, dependsOn []string) ([]Sibling, error) {
+// It returns the write's report: the siblings it created and the warning of a render that failed after its save.
+func (b *Board) SetDeps(selector any, dependsOn []string) (WriteReport, error) {
 	_, report, err := b.writeReporting(func(store *Store) (any, error) {
 		return nil, store.SetDeps(selector, dependsOn)
 	})
-	return report.Siblings, err
+	return report, err
 }
 
 // UpsertTasksBatch upserts every task in tasks in one write under the write lock.
 // It returns the write's report: the siblings it created and the steps warning of each task it left warning.
+// The report also carries the warning of a render that failed after the save.
 func (b *Board) UpsertTasksBatch(tasks []map[string]any) (WriteReport, error) {
 	_, report, err := b.writeReporting(func(store *Store) (any, error) {
 		return nil, store.UpsertTasksBatch(tasks)
@@ -491,7 +507,7 @@ func (b *Board) UpsertTasksBatch(tasks []map[string]any) (WriteReport, error) {
 // Rerender re-renders the board's output files under the write lock, without changing any entry.
 // It returns the render's error, so a caller learns the files were not written.
 func (b *Board) Rerender() error {
-	_, err := b.boardCriticalSection(func(*Store) (any, error) {
+	_, _, err := b.boardCriticalSection(func(*Store) (any, error) {
 		return rerenderOnly{}, nil
 	}, nil)
 	return err
@@ -669,6 +685,9 @@ type PromoteResult struct {
 	// StepsWarning is set when the promote made an entry a task whose body names steps a run's session is refused;
 	// it names those steps as the operator's or the hub orch's.
 	StepsWarning string
+	// RenderWarning is set when the promote is saved but writing the board files failed;
+	// it names the cause and `lym board rerender`.
+	RenderWarning string
 }
 
 // PromoteTo makes the entry identified by idOrSlug a task under the write lock.
@@ -676,7 +695,8 @@ type PromoteResult struct {
 // It also returns a warning for a Sketch whose decision record was stored against a different body.
 // The body compared is the one loaded before the write.
 // It also warns when the new task's body names a step a run's session is refused, such as cloning a hub.
-// Neither warning refuses the promote.
+// It warns too when the promote is saved and writing the board files failed.
+// No warning refuses the promote.
 // When recipe is not empty, the same write sets the task's recipe to recipe.
 // When account is not empty, the same write sets the task's account; with none the task keeps the note's.
 // A non-nil dependsOn replaces the task's depends_on in the same write,
@@ -708,7 +728,10 @@ func (b *Board) PromoteTo(idOrSlug any, recipe, account string, dependsOn []stri
 	if err != nil {
 		return PromoteResult{}, err
 	}
-	return PromoteResult{Task: result.(Task), Siblings: report.Siblings, RecordWarning: warning, StepsWarning: report.StepsWarning}, nil
+	return PromoteResult{
+		Task: result.(Task), Siblings: report.Siblings,
+		RecordWarning: warning, StepsWarning: report.StepsWarning, RenderWarning: report.RenderWarning,
+	}, nil
 }
 
 // PruneResult is what a prune removed or, in a dry run, would remove.
@@ -717,6 +740,9 @@ type PruneResult struct {
 	Removed []string
 	// RaddleStores holds the Sketch slug of each removed raddle store directory.
 	RaddleStores []string
+	// RenderWarning is set when the prune is saved but writing the board files failed;
+	// it names the cause and `lym board rerender`.
+	RenderWarning string
 }
 
 // Prune removes every done entry under the write lock, except an abandoned entry and a project a kept entry names.
@@ -730,7 +756,7 @@ type PruneResult struct {
 // A dry run still takes the board write lock, creating the board directory and the lock file when they are absent.
 func (b *Board) Prune(apply bool) (PruneResult, error) {
 	var result PruneResult
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		result.Removed = store.Prune()
 		raddleStore, err := ReadRaddleStore(b.boardPath)
 		if err != nil {
@@ -759,6 +785,7 @@ func (b *Board) Prune(apply bool) (PruneResult, error) {
 	if err != nil {
 		return PruneResult{}, err
 	}
+	result.RenderWarning = renderWarning
 	return result, nil
 }
 

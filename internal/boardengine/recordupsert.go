@@ -14,7 +14,8 @@ import (
 // UpsertTaskWithRecord upserts fields onto the existing entry fields["slug"] names.
 // It replaces the entry's stored decision record with record.
 // Both land in one write under the board lock.
-// It returns the written entry and the write's report: the siblings it created and the entry's steps warning.
+// It returns the written entry and the write's report:
+// the siblings it created, the entry's steps warning and the warning of a render that failed after the save.
 // It refuses, with nothing written and each refusal naming its way forward:
 // a run agent's session, as the board's strand name classifies it;
 // a slug the board does not hold, an entry with no stored record and a done entry;
@@ -49,7 +50,7 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 	var report WriteReport
 	recordWritten, saved := false, false
 	recording := *b
-	result, err := recording.boardCriticalSection(func(store *Store) (any, error) {
+	result, renderWarning, err := recording.boardCriticalSectionRollingBack(func(store *Store) (any, error) {
 		if err := b.judgeRecordReplaceIn(store, slug); err != nil {
 			return nil, err
 		}
@@ -75,13 +76,14 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 	}, func() error {
 		saved = true
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		if recordWritten && !saved {
 			_ = fsx.AtomicWriteBytes(path, former)
 		}
 		return Task{}, WriteReport{}, err
 	}
+	report.RenderWarning = renderWarning
 	return result.(Task), report, nil
 }
 

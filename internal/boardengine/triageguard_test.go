@@ -149,7 +149,7 @@ func TestTriageStrandGuard(t *testing.T) {
 		{name: "ReleaseOfATaskTheWriteDidNotCreate", act: func(b *boardengine.Board) error { return b.SetStatus("waiting", nil) },
 			wayForward: "lym board merge"},
 		{name: "ProjectRelease", act: func(b *boardengine.Board) error {
-			_, err := b.SetStatusReleasingProject("proj", nil)
+			_, _, err := b.SetStatusReleasingProject("proj", nil)
 			return err
 		}, wayForward: "lym board merge"},
 		{name: "ClearedProject", act: upsert(darn("member", map[string]any{"project": ""})), wayForward: "the project of"},

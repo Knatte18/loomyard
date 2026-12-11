@@ -150,6 +150,7 @@ func TestCLI(t *testing.T) {
 		{"ProjectRunSettings", stepProjectRunSettings},
 		{"Profiles", stepProfiles},
 		{"SiblingWarning", stepSiblingWarning},
+		{"RenderFailureWarning", stepRenderFailureWarning},
 		{"Projects", stepProjects},
 		{"ProjectMembers", stepProjectMembers},
 		{"ProjectRelease", stepProjectRelease},
@@ -241,6 +242,51 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 			t.Errorf("notice = %q; want the run-settings line and the sibling line", notice)
 		}
 	})
+}
+
+// stepRenderFailureWarning tests each reporting write verb whose save lands while its board files fail to write.
+// The verb exits 0 and carries the render warning, naming `lym board rerender`, under the envelope's "warning".
+func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
+	tests := []struct {
+		name    string
+		args    []string
+		wantKey string
+	}{
+		{"upsert", []string{"upsert", `{"slug":"X","title":"Retitled"}`}, "task"},
+		{"upsert-batch", []string{"upsert-batch", `{"tasks":[{"slug":"X","title":"Retitled"}]}`}, "count"},
+		{"merge", []string{"merge", `{"upsert":{"slug":"X","title":"Retitled"}}`}, "task"},
+		{"set-deps", []string{"set-deps", `{"slug":"X","depends_on":["D"]}`}, ""},
+		{"promote", []string{"promote", `{"slug":"N"}`}, "task"},
+		{"set-status", []string{"set-status", `{"slug":"X","status":null}`}, ""},
+		{"remove", []string{"remove", `{"slug":"X"}`}, ""},
+		{"rename", []string{"rename", `{"slug":"X","to":"renamed"}`}, "task"},
+		{"prune", []string{"prune", "--apply"}, "removed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f.reset(t)
+			mustUpsert(t, `{"slug":"D","title":"D","kind":"task","labels":["bug"]}`)
+			mustUpsert(t, `{"slug":"X","title":"X","kind":"task","labels":["bug"]}`)
+			mustUpsert(t, `{"slug":"N","title":"N","kind":"note","labels":["bug"]}`)
+			// A directory where the README goes fails the render's file write after the save.
+			readme := filepath.Join(fabriclayout.BoardDir(filepath.Dir(f.cwd)), "Home.md")
+			if err := os.Remove(readme); err != nil {
+				t.Fatalf("remove the rendered README: %v", err)
+			}
+			if err := os.Mkdir(readme, 0o755); err != nil {
+				t.Fatalf("make the README path a directory: %v", err)
+			}
+
+			result := runJSON(t, 0, tt.args...)
+			warning, _ := result["warning"].(string)
+			if !strings.Contains(warning, "writing the board files failed") || !strings.Contains(warning, "`lym board rerender`") {
+				t.Errorf("%s warning = %q; want the render warning naming `lym board rerender`", tt.name, warning)
+			}
+			if _, has := result[tt.wantKey]; tt.wantKey != "" && !has {
+				t.Errorf("%s envelope = %v; want its %q field beside the warning", tt.name, result, tt.wantKey)
+			}
+		})
+	}
 }
 
 // stepContract tests the JSON envelope shape and exit code behavior for each happy-path verb:

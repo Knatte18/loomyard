@@ -78,7 +78,7 @@ func TestExpectingRevision(t *testing.T) {
 		t.Parallel()
 		board, boardPath := newExpectingBoard(t)
 		stale := entryRevision(t, board, "alpha")
-		if _, err := board.SetStatusReleasingProject("alpha", nil); err != nil {
+		if _, _, err := board.SetStatusReleasingProject("alpha", nil); err != nil {
 			t.Fatalf("release alpha: %v", err)
 		}
 		before := dataFiles(t, boardPath)

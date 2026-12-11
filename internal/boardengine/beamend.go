@@ -8,7 +8,7 @@ package boardengine
 // The project keeps its status, its order and its members, whose project field is untouched.
 // It reports whether it cleared a flag, and it writes nothing for an absent entry or one that is no beam.
 func (b *Board) EndBeam(slug string) (bool, error) {
-	result, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	result, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		i, found := store.index(slug)
 		if !found || store.tasks[i].Kind != KindProject || !store.tasks[i].Beam {
 			return noWrite{result: false}, nil

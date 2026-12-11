@@ -46,7 +46,7 @@ func DecisionFileName(slug string) string {
 // It refuses an absent entry, and a done entry with an error that matches ErrRecordEntryDone.
 func (b *Board) StoreDecisionRecord(slug string, record []byte) error {
 	recording := *b
-	_, err := recording.boardCriticalSection(func(store *Store) (any, error) {
+	_, _, err := recording.boardCriticalSection(func(store *Store) (any, error) {
 		i, found := store.index(slug)
 		if !found {
 			return nil, fmt.Errorf("no board entry %q to store the decision record on: restore the entry with `lym board upsert`, then re-run the step that stored", slug)

@@ -114,7 +114,7 @@ func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 	var filed []string
 	var stepsWarning string
 	saved := false
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		held, err := ReadRaddleStore(b.boardPath)
 		if err != nil {
 			return nil, err
@@ -237,7 +237,7 @@ func unparkedParts(store *Store, parts []RaddleEntry) []string {
 // A raddle filing that holds its tasks draft until its project is made a beam releases them through it.
 // It writes nothing when no such task is left, so a retry after a landed release is a no-op.
 func (b *Board) ReleaseRaddleParts(slugs []string) error {
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		parks := NewParks(store.tasks)
 		released := false
 		for _, slug := range slugs {
@@ -410,7 +410,7 @@ func (b *Board) HoldsRaddleFiling(sketch string, slugs []string) (bool, error) {
 // The run lock admits the write since status is no scope.
 // It writes nothing for an absent or done entry.
 func (b *Board) EndRaddleEntry(slug string) error {
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		i, found := store.index(slug)
 		if !found || isDone(store.tasks[i]) {
 			return noWrite{}, nil
