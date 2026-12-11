@@ -1,4 +1,4 @@
-// layers.go implements a module's layer stack: where each layer's file lives and which keys the local layer may hold.
+// layers.go implements a module's layer stack: where each layer's file lives and which keys each upper layer may hold.
 // It merges the present layers into one unexpanded document, which the loaders in config.go resolve through.
 
 package configengine
@@ -71,6 +71,7 @@ const (
 // Category is why a config key may not be set in the local layer.
 // CategoryNone means the key meets no category and the local layer may hold it.
 // CategoryMachine is the one category that opens a key to another layer, the machine layer.
+// CategoryExecutable, CategorySourcedFile and CategoryConfinement also close a key to a hub worktree's tracked file.
 type Category string
 
 const (
@@ -89,6 +90,9 @@ const (
 	// It may also be a machine fact such as its desktop or disk path.
 	// It may also be a convention of the person working on the machine, such as the prefix of the branches made there.
 	CategoryMachine Category = "machine"
+	// CategoryConfinement is a key that decides whether lym confines the programs it starts.
+	// Only the hub's default layer sets it, so no worktree turns its own confinement off or on.
+	CategoryConfinement Category = "confinement"
 )
 
 // Spec describes one module to the layered loaders.
@@ -405,10 +409,50 @@ func ValidateLocal(spec Spec, doc []byte) error {
 		}
 		category, covered := coveringCategory(spec, path)
 		if covered && category != CategoryNone {
-			return MarkInvalid(fmt.Errorf("key %q is %s and cannot be set in a local override", name, category))
+			message := fmt.Sprintf("key %q is %s and cannot be set in a local override", name, category)
+			if category == CategoryConfinement {
+				message += "; way forward: " + defaultLayerWayForward(spec.Name, path)
+			}
+			return MarkInvalid(errors.New(message))
 		}
 		if !covered && spec.HubWide {
 			return MarkInvalid(fmt.Errorf("key %q is not classified for a local override", name))
+		}
+	}
+	return nil
+}
+
+// defaultLayerWayForward is the way forward of a refusal whose key only the hub's default layer may hold.
+func defaultLayerWayForward(module, path string) string {
+	return fmt.Sprintf("set it in the hub's default layer with \"lym config %s --layer default --set %s=<value>\" from the hub's prime worktree%s", module, path, boardDirWayForwardClause)
+}
+
+// closedToWorktree reports whether a hub worktree's tracked file refuses a key of category.
+func closedToWorktree(category Category) bool {
+	return category == CategoryExecutable || category == CategorySourcedFile || category == CategoryConfinement
+}
+
+// ValidateWorktree checks a hub worktree's tracked file against the spec.
+// The file is tracked and lands with its task, and every worktree forked after it inherits it,
+// so it may not hold a key that runs a program, sources a file or decides confinement.
+// It refuses a unit whose longest covering Categories entry is executable, sourced-file or confinement.
+// Every other unit passes, a retired key and a key the template lacks included, since no loader reads those.
+// A failure is marked [ErrInvalid] and names the key, the unset that removes it and the default-layer set;
+// an empty or comment-only document passes.
+// A standalone worktree's file is its base layer, which this rule never judges.
+func ValidateWorktree(spec Spec, doc []byte) error {
+	paths, err := yamlengine.LeafPaths(doc, spec.OpenMaps, spec.WholeEntries)
+	if err != nil {
+		return MarkInvalid(err)
+	}
+	for _, path := range paths {
+		if _, _, retired := retiredCovering(spec, path); retired {
+			continue
+		}
+		category, covered := coveringCategory(spec, path)
+		if covered && closedToWorktree(category) {
+			return MarkInvalid(fmt.Errorf("key %q is %s and cannot be set in a worktree's tracked config file; way forward: remove it with \"lym config %s --layer worktree --unset %s\", then %s",
+				KeyName(spec.Name, path), category, spec.Name, path, defaultLayerWayForward(spec.Name, path)))
 		}
 	}
 	return nil
@@ -550,7 +594,9 @@ type LayerDoc struct {
 
 // Layers returns the present file layers in stack order, base first:
 // default, worktree, machine, local.
-// Each file is parsed, the machine one is checked by [ValidateMachine] and the local one by [ValidateLocal];
+// Each file is parsed.
+// A worktree file above a default file is checked by [ValidateWorktree].
+// The machine file is checked by [ValidateMachine] and the local one by [ValidateLocal];
 // a failure is marked [ErrInvalid] and names the file.
 // An absent file is skipped, and an empty or comment-only machine or local file is dropped.
 // No reconcile reads or writes the machine file.
@@ -588,6 +634,11 @@ func readLayers(dirs Dirs, spec Spec, anchorLayers bool) ([]LayerDoc, error) {
 		case LayerDefault:
 			defaultBytes = data
 		case LayerWorktree:
+			if dirs.Board != "" {
+				if err := ValidateWorktree(spec, data); err != nil {
+					return nil, MarkInvalid(fmt.Errorf("worktree config file %s: %w", path, err))
+				}
+			}
 			// Only the base picks a layer:
 			// a hub worktree file holding another value than the base's would change the template the base is judged against.
 			if dirs.Board != "" && spec.Overlay.Selector != "" {

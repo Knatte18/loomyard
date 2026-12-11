@@ -762,7 +762,7 @@ User-facing modules each get one `lym <module>` namespace:
   and names the layers on the strand's status bar button.
   With the switch on and no `tenter` on PATH, the session starts without tenter and the launch logs a warning;
   with it off, every session starts as before.
-  A worktree's local layer may turn it on for that worktree alone.
+  Only the hub's default layer sets it: a worktree's tracked or local file that sets it is refused when loaded or written.
   A change of the switch reaches running sessions: a waiting run, and the orch's watcher for the orch's session,
   resume a session that runs inside tenter where a launch now would not, or the other way, once it is idle.
   A restart into tenter that tenter refuses leaves the session running as it is.

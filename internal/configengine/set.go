@@ -5,7 +5,8 @@
 // Each write replaces the file whole through a rename, so a reader never sees it part-written.
 // A hub's base and every layer above it are sparse and hold only the keys set.
 // A local write is checked against the local rule, and a machine write against the machine rule.
-// Both checks run before anything is written.
+// A hub worktree write is checked against the worktree rule.
+// Each check runs before anything is written.
 // An overlay module's base scaffold holds empty per-name maps,
 // and a hub worktree write that picks a layer the base does not pick is refused.
 
@@ -42,6 +43,7 @@ func layerPath(dirs Dirs, spec Spec, layer Layer) (path, owner string, err error
 // A hub's base layer and every layer above the base are sparse:
 // only the keys set are written, and nothing is scaffolded.
 // A local-layer write is checked against the local rule, and a machine-layer write against the machine rule.
+// A worktree-layer write above a hub's default file is checked against the worktree rule.
 // A refused write writes nothing.
 // A pair whose key is an old name of the spec's MovedKeys is refused, naming the set of the new path.
 // An old name that is also the area its new path lies under is not refused as moved when its value is a flow mapping;
@@ -164,7 +166,7 @@ func Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error {
 // setEntries writes each pair into the layer file at path:
 // an undotted key as a whole top-level entry, a dotted key as the one value below an entry it names.
 // An absent base file starts from the template and any other absent file from nothing;
-// a local or machine write is checked against its layer's rule first, and a refused write leaves the file as it was.
+// a write above the base is checked against its layer's rule first, and a refused write leaves the file as it was.
 func setEntries(spec Spec, layer Layer, path string, base bool, pairs []yamlengine.KV) error {
 	existing, err := os.ReadFile(path)
 	switch {
@@ -177,7 +179,7 @@ func setEntries(spec Spec, layer Layer, path string, base bool, pairs []yamlengi
 	if err != nil {
 		return err
 	}
-	if err := validateOverride(spec, layer, merged); err != nil {
+	if err := validateOverride(spec, layer, base, merged); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -186,14 +188,20 @@ func setEntries(spec Spec, layer Layer, path string, base bool, pairs []yamlengi
 	return fsx.AtomicWriteBytes(path, merged)
 }
 
-// validateOverride checks doc against the rule of layer:
-// the machine rule for the machine layer, the local rule for the local layer, and nothing for any other.
-func validateOverride(spec Spec, layer Layer, doc []byte) error {
+// validateOverride checks doc against the rule of layer, and checks nothing when layer is the base.
+// The machine layer takes the machine rule, the local layer the local rule and the worktree layer the worktree rule;
+// any other layer takes none.
+func validateOverride(spec Spec, layer Layer, base bool, doc []byte) error {
+	if base {
+		return nil
+	}
 	switch layer {
 	case LayerMachine:
 		return ValidateMachine(spec, doc)
 	case LayerLocal:
 		return ValidateLocal(spec, doc)
+	case LayerWorktree:
+		return ValidateWorktree(spec, doc)
 	}
 	return nil
 }
@@ -244,7 +252,7 @@ func setSparse(dirs Dirs, spec Spec, layer Layer, path string, pairs []yamlengin
 			return nil, err
 		}
 	}
-	if err := validateOverride(spec, layer, result.Merged); err != nil {
+	if err := validateOverride(spec, layer, layer == BaseLayer(dirs, spec), result.Merged); err != nil {
 		return nil, err
 	}
 

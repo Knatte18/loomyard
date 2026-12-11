@@ -18,7 +18,7 @@ import (
 )
 
 // gateConfinement returns the tenter a gate call at location runs its local shells inside, with the gate's own policy.
-// The tenting switch is read through the worktree's config layers, so a worktree may turn it on for itself alone.
+// The tenting switch is read through the worktree's config layers, of which only the hub's default layer may set it.
 // The policy is the gate config directory in the hub's Bolt checkout, outside every worktree,
 // so no agent edits the policy that confines its own code.
 // With the switch off it returns the zero Confinement.

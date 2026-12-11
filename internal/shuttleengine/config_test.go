@@ -331,6 +331,59 @@ func TestLoadConfig_RetiredClaudeKeys(t *testing.T) {
 	}
 }
 
+// TestLoadConfig_TentingOnlyFromTheHubDefault pins that only the hub's default layer sets shuttle.tenting:
+// a hub worktree's tracked file or local file that sets it fails the load, naming the key and the default-layer set.
+func TestLoadConfig_TentingOnlyFromTheHubDefault(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name                      string
+		defaultBody, worktreeBody string
+		localBody                 string
+		wantTenting               bool
+		wantErr                   bool
+	}{
+		{name: "the default layer turns it on", defaultBody: "tenting: true\n", worktreeBody: "# none\n", wantTenting: true},
+		{name: "a worktree file turning it off is refused", defaultBody: "tenting: true\n", worktreeBody: "tenting: false\n", wantErr: true},
+		{name: "a local file turning it on is refused", defaultBody: "# none\n", worktreeBody: "# none\n", localBody: "tenting: true\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			board, anchor := t.TempDir(), t.TempDir()
+			seedLymConfig(t, board, "shuttle", tt.defaultBody)
+			seedLymConfig(t, anchor, "shuttle", tt.worktreeBody)
+			if tt.localBody != "" {
+				localFile := configengine.LocalFile(anchor, "shuttle")
+				if err := os.MkdirAll(filepath.Dir(localFile), 0o755); err != nil {
+					t.Fatalf("mkdir local dir: %v", err)
+				}
+				if err := os.WriteFile(localFile, []byte(tt.localBody), 0o644); err != nil {
+					t.Fatalf("write local file: %v", err)
+				}
+			}
+
+			cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "shuttle")
+			if tt.wantErr {
+				for _, want := range []string{`"shuttle.tenting"`, `"lym config shuttle --layer default --set tenting=<value>"`} {
+					if !errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), want) {
+						t.Errorf("LoadConfig err = %v; want ErrInvalid holding %s", err, want)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.Tenting != tt.wantTenting {
+				t.Errorf("LoadConfig Tenting = %v; want %v", cfg.Tenting, tt.wantTenting)
+			}
+		})
+	}
+}
+
 func TestLoadConfig_EngineKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

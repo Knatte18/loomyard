@@ -169,9 +169,10 @@ func worktreeSelectorRefusal(dirs Dirs, spec Spec, path string, document []byte,
 // A layer above the base is sparse, so an absent file there is scaffolded empty.
 // On abort it removes any scaffolded file and returns ErrAborted.
 // Validation is syntactic only;
-// known keys are not enforced, except that a saved local override must pass [ValidateLocal],
-// and a saved machine override must pass [ValidateMachine],
-// and a saved hub worktree file may not hold a spec's overlay selector with a value other than the default file's.
+// known keys are not enforced, save by the rule of the layer above the base that the edit saves.
+// A saved local override must pass [ValidateLocal], and a saved machine override must pass [ValidateMachine].
+// A saved hub worktree file must pass [ValidateWorktree],
+// and it may not hold a spec's overlay selector with a value other than the default file's.
 // A refused save is put back to its previous bytes, or removed when the call created it.
 func Edit(dirs Dirs, spec Spec, layer Layer, edit EditorFunc) error {
 	path, owner, err := layerPath(dirs, spec, layer)
@@ -186,9 +187,6 @@ func Edit(dirs Dirs, spec Spec, layer Layer, edit EditorFunc) error {
 		return EditPath(path, BaseScaffold(dirs, spec), edit)
 	}
 	selectorGuarded := hubWorktreeGuardsSelector(dirs, spec, layer)
-	if layer != LayerLocal && layer != LayerMachine && !selectorGuarded {
-		return EditPath(path, "", edit)
-	}
 
 	previous, readErr := os.ReadFile(path)
 	if readErr != nil && !os.IsNotExist(readErr) {
@@ -201,7 +199,7 @@ func Edit(dirs Dirs, spec Spec, layer Layer, edit EditorFunc) error {
 	if err != nil {
 		return fmt.Errorf("read config file after edit: %w", err)
 	}
-	refusal := validateOverride(spec, layer, saved)
+	refusal := validateOverride(spec, layer, false, saved)
 	if refusal == nil && selectorGuarded {
 		_, previousHeld, _ := selectorValue(spec, previous)
 		refusal = worktreeSelectorRefusal(dirs, spec, path, saved, previousHeld)

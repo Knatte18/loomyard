@@ -252,7 +252,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 		"claude":  {"account_letters", "account_numbers", "binary", "deny_ask_user_question", "pacing"},
 		"codex":   {"binary", "sandbox_mode", "writable_roots"},
 		"reed":    {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},
-		"shuttle": {"deny_python", "run_dir"},
+		"shuttle": {"deny_python", "run_dir", "tenting"},
 		"loom":    {"code.auto_accept", "code.fixer_fan"},
 		"motif":   {"discussion.advisors", "discussion.auto_accept", "discussion.fixer_fan", "discussion.lenses", "discussion.reviewer_fan"},
 		"arras":   {"plan.auto_accept", "plan.fixer_fan", "plan.reviewer_fan"},

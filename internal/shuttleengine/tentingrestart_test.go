@@ -19,40 +19,40 @@ func TestRunner_TentingChanged(t *testing.T) {
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
 		name string
-		// localBefore is the local layer the runner loads, and localNow the one it holds by the comparison.
-		localBefore, localNow string
-		tenter                string
+		// defaultBefore is the hub's default layer the runner loads, and defaultNow the one it holds by the comparison.
+		defaultBefore, defaultNow string
+		tenter                    string
 		// checkErr is what the check start of tenter fails with.
 		checkErr error
 		want     bool
 		wantErr  error
 	}{
-		{name: "ASwitchTurnedOnAfterTheLoadIsRead", localBefore: "tenting: false\n", localNow: "tenting: true\n", tenter: "/opt/bin/tenter", want: true},
-		{name: "AnUnchangedSwitchOffMatchesASessionOutsideTenter", localBefore: "tenting: false\n", localNow: "tenting: false\n", tenter: "/opt/bin/tenter"},
-		{name: "NoTenterToRunMatchesASessionOutsideTenter", localBefore: "tenting: false\n", localNow: "tenting: true\n"},
+		{name: "ASwitchTurnedOnAfterTheLoadIsRead", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/tenter", want: true},
+		{name: "AnUnchangedSwitchOffMatchesASessionOutsideTenter", defaultBefore: "tenting: false\n", defaultNow: "tenting: false\n", tenter: "/opt/bin/tenter"},
+		{name: "NoTenterToRunMatchesASessionOutsideTenter", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n"},
 		{
-			name: "ASwitchTurnedOnOverARefusingTenterIsTheRefusal", localBefore: "tenting: false\n", localNow: "tenting: true\n", tenter: "/opt/bin/tenter",
+			name: "ASwitchTurnedOnOverARefusingTenterIsTheRefusal", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/tenter",
 			checkErr: refusal, wantErr: tenting.ErrRefused,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			anchor := t.TempDir()
-			localFile := configengine.LocalFile(anchor, "shuttle")
-			if err := os.MkdirAll(filepath.Dir(localFile), 0o755); err != nil {
-				t.Fatalf("create the local layer's directory: %v", err)
+			board := t.TempDir()
+			defaultFile := configengine.ConfigFile(board, "shuttle")
+			if err := os.MkdirAll(filepath.Dir(defaultFile), 0o755); err != nil {
+				t.Fatalf("create the default layer's directory: %v", err)
 			}
-			if err := os.WriteFile(localFile, []byte(tt.localBefore), 0o644); err != nil {
-				t.Fatalf("write the local layer: %v", err)
+			if err := os.WriteFile(defaultFile, []byte(tt.defaultBefore), 0o644); err != nil {
+				t.Fatalf("write the default layer: %v", err)
 			}
-			cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor}, "shuttle")
+			cfg, err := LoadConfig(configengine.Dirs{Board: board}, "shuttle")
 			if err != nil {
 				t.Fatalf("LoadConfig() error = %v", err)
 			}
 			fx := newFixture(t, &fakeReed{}, &fakeEngine{}, withConfig(cfg), withTenter(tt.tenter), withTenterCheck(tenting.Check{}, tt.checkErr), withStrand("strand-1"))
-			if err := os.WriteFile(localFile, []byte(tt.localNow), 0o644); err != nil {
-				t.Fatalf("rewrite the local layer: %v", err)
+			if err := os.WriteFile(defaultFile, []byte(tt.defaultNow), 0o644); err != nil {
+				t.Fatalf("rewrite the default layer: %v", err)
 			}
 
 			got, err := fx.Runner.TentingChanged("strand-1")

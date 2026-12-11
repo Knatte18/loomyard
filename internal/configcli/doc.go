@@ -25,6 +25,7 @@
 // `--layer default` writes the Bolt checkout's file of any module through the hub write path.
 // `--layer worktree` writes the worktree file and syncs fabric.
 // A hub-wide module has none, nor has the prime, and the refusal names the way forward.
+// In a hub it refuses a key the worktree's tracked file closes (`configengine.ValidateWorktree`) and writes nothing.
 // `--layer machine` and `--layer local` never commit and run no fabric sync.
 // Each refuses a key its layer closes (`configengine.ValidateLocal`, `configengine.MachineKeys`) and writes nothing.
 // `--layer machine` is refused on a module with no machine key.

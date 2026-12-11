@@ -370,6 +370,18 @@ func TestLoad_LayerStack(t *testing.T) {
 			want: map[string]string{"name": "d", "port": "5"},
 		},
 		{
+			name:    "a hub worktree file holding an executable key is refused naming the unset and the default-layer set",
+			files:   map[configengine.Layer]string{configengine.LayerDefault: fullDefault, configengine.LayerWorktree: "port: 5\nrun: evil\n"},
+			refusal: []string{"worktree config file", `"mod.run" is executable`, `"lym config mod --layer worktree --unset run"`, `"lym config mod --layer default --set run=<value>"`},
+		},
+		{
+			name:        "a retired executable key in a hub worktree file is warned as an unknown key, not refused",
+			files:       map[configengine.Layer]string{configengine.LayerDefault: fullDefault, configengine.LayerWorktree: "gone_run: evil\nport: 5\n"},
+			retired:     map[string]configengine.Category{"gone_run": configengine.CategoryExecutable},
+			wantUnknown: map[configengine.Layer]string{configengine.LayerWorktree: "gone_run"},
+			want:        map[string]string{"port": "5", "run": "sh"},
+		},
+		{
 			name: "a retired key in the worktree layer is warned as an unknown key and a none-category one in the local layer loads",
 			files: map[configengine.Layer]string{
 				configengine.LayerDefault:  fullDefault,
@@ -621,6 +633,7 @@ func TestLoad_LayerStack(t *testing.T) {
 // for a hub-wide module, an unclassified key too; each refusal names the key.
 // An open-map entry, a whole-entry alias, a per-name key some template entry holds under any name;
 // the longest covering entry and an empty document pass.
+// It pins the hub worktree rule too: an executable, sourced-file or confinement key is refused, any other key passes.
 func TestValidateLocal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -656,6 +669,11 @@ func TestValidateLocal(t *testing.T) {
 
 	moved := configengine.Spec{Name: "mod", Template: []byte(areaTemplate), MovedKeys: areaMoves()}
 
+	confined := layerSpec()
+	confined.Categories["port"] = configengine.CategorySourcedFile
+	confined.Categories["name"] = configengine.CategoryConfinement
+	const defaultSet = `"lym config mod --layer default --set name=<value>"`
+
 	movedAway := configengine.Spec{Name: "loom", Template: []byte("name: x\n"), MovedAway: map[string]string{"discussion": "motif.discussion"}}
 
 	profiles := configengine.Spec{
@@ -668,7 +686,7 @@ func TestValidateLocal(t *testing.T) {
 	tests := []struct {
 		name string
 		spec configengine.Spec
-		// validator is the rule the row runs, local when empty.
+		// validator is the rule the row runs: machine, worktree, or local when empty.
 		validator string
 		doc       string
 		wantErr   string
@@ -688,6 +706,13 @@ func TestValidateLocal(t *testing.T) {
 		{name: "machine admits a retired machine key", spec: machine, validator: "machine", doc: "gone_machine: 1\n"},
 		{name: "machine refuses a retired guard key", spec: machine, validator: "machine", doc: "gone_guard: 1\n", wantErr: "retired", wantMore: []string{removal}},
 		{name: "local still refuses a machine key", spec: machine, doc: "port: 8\n", wantErr: "port"},
+		{name: "local refuses a confinement key naming the default-layer set", spec: confined, doc: "name: x\n", wantErr: `"mod.name" is confinement`, wantMore: []string{defaultSet}},
+		{name: "worktree refuses an executable key", spec: confined, validator: "worktree", doc: "run: evil\n", wantErr: `"mod.run" is executable`, wantMore: []string{`"lym config mod --layer worktree --unset run"`}},
+		{name: "worktree refuses a sourced-file key", spec: confined, validator: "worktree", doc: "port: 1\n", wantErr: `"mod.port" is sourced-file`},
+		{name: "worktree refuses a confinement key naming the default-layer set", spec: confined, validator: "worktree", doc: "name: x\n", wantErr: `"mod.name" is confinement`, wantMore: []string{defaultSet}},
+		{name: "worktree admits guard, cross-pair and open-map keys", spec: confined, validator: "worktree", doc: "list: [x]\nnested:\n  deep: 3\nlabels:\n  a: b\n"},
+		{name: "worktree admits a retired executable key", spec: retired, validator: "worktree", doc: "gone_run: x\n"},
+		{name: "worktree empty document", spec: confined, validator: "worktree", doc: ""},
 		{name: "retired none scalar", spec: retired, doc: "gone_scalar: 1\n"},
 		{name: "units under a retired none map", spec: retired, doc: "gone_map:\n  a: 1\n  b: 2\n"},
 		{name: "retired none key holding a mapping the template never held", spec: retired, doc: "gone_scalar:\n  a: 1\n"},
@@ -725,8 +750,11 @@ func TestValidateLocal(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			validate := configengine.ValidateLocal
-			if tc.validator == "machine" {
+			switch tc.validator {
+			case "machine":
 				validate = configengine.ValidateMachine
+			case "worktree":
+				validate = configengine.ValidateWorktree
 			}
 			err := validate(tc.spec, []byte(tc.doc))
 			if tc.wantErr == "" {

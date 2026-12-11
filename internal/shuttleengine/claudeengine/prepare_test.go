@@ -86,7 +86,8 @@ func engineWithAnchor(t testing.TB) (*Claude, string) {
 }
 
 // engineWith returns an engine whose claude.yaml holds claude, written as the worktree layer of a temp anchor.
-// The file leaves out the empty account letters, which only the hub's default layer may hold.
+// The file leaves out the empty account letters, which only the hub's default layer may hold,
+// and the empty binary, which a hub worktree's file may not hold.
 func engineWith(t testing.TB, claude Config) *Claude {
 	t.Helper()
 	engine, anchor := engineWithAnchor(t)
@@ -94,7 +95,9 @@ func engineWith(t testing.TB, claude Config) *Claude {
 	if err != nil {
 		t.Fatalf("marshal claude config: %v", err)
 	}
-	document = []byte(strings.Replace(string(document), "account_letters: []\n", "", 1))
+	for _, line := range []string{"account_letters: []\n", "binary: \"\"\n"} {
+		document = []byte(strings.Replace(string(document), line, "", 1))
+	}
 	writeClaudeLayer(t, configengine.ConfigFile(anchor, "claude"), string(document))
 	return engine
 }

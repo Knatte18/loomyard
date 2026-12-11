@@ -95,7 +95,7 @@ func providerlessPairsRegistration(key string, reedConfig func(testing.TB) strin
 		Key:  key,
 		Base: hubforge.Shape{Anchor: "."},
 		Build: func(tb testing.TB, h *hubforge.Hub) {
-			hubforge.SeedConfig(tb, h, map[string]string{
+			seedPushedBoltConfig(tb, h, map[string]string{
 				"claude":  claudeConfigWithBinary(providerlessBinary),
 				"motif":   fastDeadlineMotifConfig(),
 				"reed":    reedConfig(tb),
@@ -130,10 +130,18 @@ func verbsStubProviderRegistration(key, slug string, extraConfig func(testing.TB
 			for module, content := range extraConfig(tb) {
 				configs[module] = content
 			}
-			hubforge.SeedConfig(tb, h, configs)
+			seedPushedBoltConfig(tb, h, configs)
 			hubforge.AddPair(tb, h, slug)
 		},
 	}
+}
+
+// seedPushedBoltConfig writes each module's config into h's Bolt checkout, the default layer every pair stacks,
+// then pushes the commit, since a hub template's build requires the board to sit at its branch's tip in the bare.
+func seedPushedBoltConfig(tb testing.TB, h *hubforge.Hub, configByModule map[string]string) {
+	tb.Helper()
+	hubforge.SeedBoltConfig(tb, h, configByModule)
+	gitkit.Git(tb, h.BoardDir(), "push", "--quiet", "origin", "HEAD")
 }
 
 // recordsPathspecStatus returns dir's `git status --porcelain` output scoped to relPath.

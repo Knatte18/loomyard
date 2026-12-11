@@ -156,6 +156,17 @@ func TestEdit(t *testing.T) {
 			restores:      true,
 		},
 		{
+			name:       "a hub worktree save of an executable key is refused and restores the previous bytes",
+			state:      baseWithFile,
+			board:      true,
+			categories: map[string]configengine.Category{"key2": configengine.CategoryExecutable},
+			existing:   "key1: mine\n",
+			steps:      []editStep{{write: "key1: mine\nkey2: evil\n"}},
+			wantErr:    `"testmod.key2" is executable`,
+			wantFile:   ptr("key1: mine\n"),
+			restores:   true,
+		},
+		{
 			name:        "missing worktree file under a board is scaffolded empty and an editor that leaves it empty aborts and removes it",
 			state:       baseLym,
 			board:       true,

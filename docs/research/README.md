@@ -340,6 +340,7 @@ and leaves the rest of the report as it was.
   path 9's change in gitexec is acted on,
   so lym's git runs only lym's own hooks and none of the repository's hooks, filters, merge drivers, ssh commands, credential helpers or signing programs;
   path 15 is closed as far as VS Code allows: lym launches task worktrees with no trust flag and records no trust, and the operator declines trust for them;
+  proposed changes 10 and 11 are made: a hub worktree's tracked config file refuses executable and sourced-file keys, on load and on write, and `shuttle.tenting` is set only in the hub's default layer;
   path 9's read-only session policy and the other proposed changes are not made.
 
 ## quarry — code search

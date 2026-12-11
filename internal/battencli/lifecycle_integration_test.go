@@ -48,7 +48,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -406,6 +405,8 @@ func TestBattenIntegration_Rows(t *testing.T) {
 			{"CommandRows_ResumeAtARowAnOlderBinaryLeftStanding", posixOnly(stepCommandRows_ResumeAtARowAnOlderBinaryLeftStanding)},
 			{"RunRowCommand_ReportsATimeoutAndAnExitCode", posixOnly(stepRunRowCommand_ReportsATimeoutAndAnExitCode)},
 			{"StartCost_CommandRowsCostUnderTheBoundBeyondTheCommitAndTheProcess", posixOnly(stepStartCost_CommandRowsCostUnderTheBoundBeyondTheCommitAndTheProcess)},
+			// It runs last in its group: it leaves an uncommitted tracked batten.yaml in its pair.
+			{"CommandRows_RefuseACommandSetInTheTasksTrackedLayer", posixOnly(stepCommandRows_RefuseACommandSetInTheTasksTrackedLayer)},
 		}},
 	}
 	for _, group := range groups {
@@ -422,18 +423,6 @@ func TestBattenIntegration_Rows(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestBattenIntegration_CommandRowsIgnoreACommandSetInTheTasksTrackedLayer runs the tracked-layer step on its own hub.
-// It does not call t.Parallel: logcapture redirects the process-global logger.
-func TestBattenIntegration_CommandRowsIgnoreACommandSetInTheTasksTrackedLayer(t *testing.T) {
-	tiergate.Require(t, 1)
-
-	run := posixOnly(stepCommandRows_IgnoreACommandSetInTheTasksTrackedLayer)
-	if run == nil {
-		return
-	}
-	run(t, copyHub(t, hubforge.Shape{Anchor: "."}))
 }
 
 // stepSeedChild_WritesASeedTheChildBootstrapAgreesWith drives Worktree-Create and Seed-Child for real.
@@ -1391,9 +1380,10 @@ func stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn(t *testing.T, h
 	}
 }
 
-// stepCommandRows_IgnoreACommandSetInTheTasksTrackedLayer asserts a command set in the tracked layer does not run.
-// The board default's command still runs, and the ignored value is warned about.
-func stepCommandRows_IgnoreACommandSetInTheTasksTrackedLayer(t *testing.T, h *hubforge.Hub) {
+// stepCommandRows_RefuseACommandSetInTheTasksTrackedLayer asserts a command set in the task's tracked layer stops its row.
+// The row's config load refuses the key and names the unset that removes it;
+// neither that command nor the board default's command runs.
+func stepCommandRows_RefuseACommandSetInTheTasksTrackedLayer(t *testing.T, h *hubforge.Hub) {
 	const slug = "batten-command-tracked"
 	c, markers, pair := newCommandRowFixture(t, h, slug)
 	trackedMarker := filepath.Join(t.TempDir(), "tracked")
@@ -1404,18 +1394,23 @@ func stepCommandRows_IgnoreACommandSetInTheTasksTrackedLayer(t *testing.T, h *hu
 	if err := os.WriteFile(configengine.ConfigFile(pair, "batten"), []byte(tracked), 0o644); err != nil {
 		t.Fatalf("write the tracked batten.yaml: %v", err)
 	}
-	logs := logcapture.Capture(t)
-
-	stepCommandRow(t, c, battenrecipe.NameOpenWindow)
-
-	if got, found := readCommandMarker(t, markers["open_window_command"]); !found || got != slug {
-		t.Errorf("board default marker = %q (found %v); want %q", got, found, slug)
+	seedEntryStatus(t, c, battenrecipe.NameOpenWindow, shedengine.StateRunning, nil)
+	shed, err := battenrecipe.New(c.env, c.shedPaths)
+	if err != nil {
+		t.Fatalf("battenrecipe.New: %v", err)
 	}
-	if got, found := readCommandMarker(t, trackedMarker); found {
-		t.Errorf("the tracked layer's command ran and wrote %q; want it ignored", got)
+
+	_, err = shed.Step(context.Background())
+
+	for _, want := range []string{`"batten.open_window_command"`, "lym config batten --layer worktree --unset open_window_command"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Step (%s) error = %v; want it to name %q", battenrecipe.NameOpenWindow, err, want)
+		}
 	}
-	if !strings.Contains(logs.String(), "ignores a command set in another layer") {
-		t.Errorf("trace = %q; want the ignored-value warning", logs.String())
+	for _, marker := range []string{trackedMarker, markers["open_window_command"]} {
+		if got, found := readCommandMarker(t, marker); found {
+			t.Errorf("marker %s = %q; want no command run past the refused load", marker, got)
+		}
 	}
 }
 
