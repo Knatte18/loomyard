@@ -1,0 +1,4 @@
+command: "journalctl --user -u plasma-kwin_wayland.service, standard error, as a domain (AD/SSSD) user of UID 1856216086 with no user journal, whose messages journald files in the system journal; quoted in GitHub issue #445"
+date: 2026-12-11
+machine: "the issue reporter's Plasma 6 Wayland machine"
+systemd: "259 (Ubuntu 259.9-0ubuntu0.1)"

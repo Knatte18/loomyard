@@ -1,7 +1,8 @@
 // apply.js moves the told windows to a desktop of the tiling output, snaps the told windows into the tiles that stand there
-// and reports the result to the journal.
+// and reports the result.
 // It never splits, removes or resizes a tile.
 // Each line is the marker, the run id, a kind and one JSON object; the "end" line is the last.
+// Each line goes to the journal, and with the "end" line the whole report goes to the told report target, if any.
 
 const input = __LYM_KWINPLACE_INPUT__;
 
@@ -9,8 +10,16 @@ const input = __LYM_KWINPLACE_INPUT__;
     // workspace.clientArea's option for the area windows are placed in, which leaves out panels.
     const PLACEMENT_AREA = 0;
 
+    // reported holds the lines logged so far.
+    const reported = [];
+
     function report(kind, value) {
-        console.log("lym-kwinplace " + input.runId + " " + kind + " " + JSON.stringify(value));
+        const line = "lym-kwinplace " + input.runId + " " + kind + " " + JSON.stringify(value);
+        console.log(line);
+        reported.push(line);
+        if (kind === "end" && input.report.destination !== "") {
+            callDBus(input.report.destination, input.report.path, input.report.interface, input.report.method, reported.join("\n"));
+        }
     }
 
     function rectOf(r) {

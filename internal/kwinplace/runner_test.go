@@ -1,5 +1,5 @@
 // runner_test.go pins the script runs and the script lock.
-// Recordings answer for qdbus6, journalctl and kscreen-doctor.
+// Recordings answer for qdbus6, journalctl, kscreen-doctor and the report channel on the session bus.
 
 package kwinplace
 
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,12 @@ type recordedExec struct {
 
 	// journal is what journalctl answers.
 	journal []byte
+	// journalStderr is what journalctl writes to standard error.
+	journalStderr []byte
+	// journalReads counts the journalctl calls.
+	journalReads int
+	// scripts are the scripts loaded, in order.
+	scripts []string
 	// refuseLoad answers every load as one of a plugin name already loaded.
 	refuseLoad bool
 	// sticky keeps a script loaded through its unload.
@@ -59,7 +66,19 @@ func newRecordedExec(t *testing.T) *recordedExec {
 	return &recordedExec{t: t, loaded: map[string]bool{}, journal: journal}
 }
 
-func (e *recordedExec) run(ctx context.Context, name string, args ...string) ([]byte, error) {
+func (e *recordedExec) run(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+	if name == journalctlProgram {
+		output, err := e.answer(ctx, name, args...)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return output, e.journalStderr, err
+	}
+	output, err := e.answer(ctx, name, args...)
+	return output, nil, err
+}
+
+// answer returns the recorded standard output of one call.
+func (e *recordedExec) answer(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -84,8 +103,13 @@ func (e *recordedExec) run(ctx context.Context, name string, args ...string) ([]
 		if e.hangLoad {
 			<-ctx.Done()
 		}
+		script, err := os.ReadFile(args[3])
+		if err != nil {
+			e.t.Errorf("read the loaded script: %v", err)
+		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
+		e.scripts = append(e.scripts, string(script))
 		if e.refuseLoad || e.loaded[plugin] {
 			return readRecording(e.t, "neve-qdbus/load-taken.txt"), nil
 		}
@@ -123,6 +147,7 @@ func (e *recordedExec) run(ctx context.Context, name string, args ...string) ([]
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		e.journalArgs = slices.Clone(args)
+		e.journalReads++
 		if e.lateEnd {
 			e.lateEnd = false
 			return e.journal[:bytes.Index(e.journal, []byte(queryRunID+" end "))], nil
@@ -149,6 +174,65 @@ func (e *recordedExec) isLoaded(plugin string) bool {
 	defer e.mu.Unlock()
 	return e.loaded[plugin]
 }
+
+func (e *recordedExec) readsOfTheJournal() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.journalReads
+}
+
+func (e *recordedExec) loadedScripts() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.scripts)
+}
+
+// reportDestination is the bus name the report channel stand-in gives, which the runner only hands to the script.
+const reportDestination = ":1.42"
+
+// errNoSessionBus is why a test runner opens no report channel on the session bus.
+var errNoSessionBus = errors.New("no session bus in this test")
+
+// recordedReports stands in for the report channel on the session bus, over the production inbox a script reports to.
+// A script sends over the bus the very lines it logs to the journal, so a journal recording stands in for its report.
+type recordedReports struct {
+	inbox *reportInbox
+
+	mu sync.Mutex
+	// later is the report the inbox receives once its first Lines call has answered.
+	later string
+}
+
+// newRecordedReports returns a channel whose inbox holds the report sent, and receives the report later after one read.
+func newRecordedReports(sent, later string) *recordedReports {
+	inbox := &reportInbox{}
+	if sent != "" {
+		inbox.Report(sent)
+	}
+	return &recordedReports{inbox: inbox, later: later}
+}
+
+// splitBeforeEndLine cuts the recorded report of the query run at the start of its end marker's line.
+func splitBeforeEndLine(report []byte) (head, tail string) {
+	end := bytes.Index(report, []byte(queryRunID+" end "))
+	lineStart := bytes.LastIndexByte(report[:end], '\n') + 1
+	return string(report[:lineStart]), string(report[lineStart:])
+}
+
+func (r *recordedReports) Destination() string { return reportDestination }
+
+func (r *recordedReports) Lines(runID string) ([]string, bool) {
+	lines, ended := r.inbox.lines(runID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.later != "" {
+		r.inbox.Report(r.later)
+		r.later = ""
+	}
+	return lines, ended
+}
+
+func (r *recordedReports) Close() error { return nil }
 
 // armRunID is the run id of the arm runs the tests script, which no recording holds.
 const armRunID = "a1b2c3d4e5f6"
@@ -182,6 +266,7 @@ func newTestRunner(stateDir, runID string, answers *recordedExec) *Runner {
 	return &Runner{
 		stateDir:       stateDir,
 		exec:           answers.run,
+		openReports:    func(context.Context, time.Duration) (reportChannel, error) { return nil, errNoSessionBus },
 		now:            clock.now,
 		sleep:          clock.sleep,
 		newRunID:       func() string { return runID },
@@ -349,6 +434,82 @@ func TestRunner_ScriptRuns(t *testing.T) {
 		answers.journal = answers.journal[:strings.Index(string(answers.journal), queryRunID+" end ")]
 		if err := query(runner, t.Context()); !errors.Is(err, ErrScriptTimeout) {
 			t.Errorf("Query() = %v; want ErrScriptTimeout", err)
+		}
+		requireUnloaded(t, stateDir, answers)
+	})
+
+	t.Run("ReportOnTheSessionBusStandsInForAnUnreadableJournal", func(t *testing.T) {
+		t.Parallel()
+		stateDir, answers, runner := setup(t)
+		answers.journal = nil
+		answers.journalStderr = readRecording(t, "domain-user-journal/stderr.txt")
+		// The script has not reported its end when the first poll runs, as on a real run.
+		head, tail := splitBeforeEndLine(readRecording(t, "neve-query/journal.txt"))
+		runner.openReports = func(context.Context, time.Duration) (reportChannel, error) {
+			return newRecordedReports(head, tail), nil
+		}
+		snapshot, _, err := runner.Query(t.Context(), "DP-2", time.Time{}, time.Minute)
+		if err != nil || len(snapshot.Desktops) != 10 {
+			t.Fatalf("Query() = %d desktops, %v; want 10 from the report on the session bus", len(snapshot.Desktops), err)
+		}
+		// The first poll reads the journal once, finds it unreadable and drops it; the next poll ends the run from the bus.
+		if got := answers.readsOfTheJournal(); got != 1 {
+			t.Errorf("journal reads = %d; want 1", got)
+		}
+		scripts := answers.loadedScripts()
+		if len(scripts) != 1 {
+			t.Fatalf("scripts loaded = %d; want 1", len(scripts))
+		}
+		want := map[string]any{
+			"destination": ":1.42",
+			"path":        "/org/loomyard/KWinPlace",
+			"interface":   "org.loomyard.KWinPlace",
+			"method":      "Report",
+		}
+		if got := scriptInput(t, scripts[0])["report"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("script's report target = %v; want %v", got, want)
+		}
+		requireUnloaded(t, stateDir, answers)
+	})
+
+	t.Run("ReportInTheJournalAloneEndsARunThatHasABusChannel", func(t *testing.T) {
+		t.Parallel()
+		stateDir, answers, runner := setup(t)
+		runner.openReports = func(context.Context, time.Duration) (reportChannel, error) {
+			return newRecordedReports("", ""), nil
+		}
+		if err := query(runner, t.Context()); err != nil {
+			t.Errorf("Query() = %v; want the journal to end the run", err)
+		}
+		requireUnloaded(t, stateDir, answers)
+	})
+
+	t.Run("NoReportOnTheBusWithAnUnreadableJournalTimesOutNamingTheJournal", func(t *testing.T) {
+		t.Parallel()
+		stateDir, answers, runner := setup(t)
+		answers.journal = nil
+		answers.journalStderr = readRecording(t, "domain-user-journal/stderr.txt")
+		head, _ := splitBeforeEndLine(readRecording(t, "neve-query/journal.txt"))
+		runner.openReports = func(context.Context, time.Duration) (reportChannel, error) {
+			return newRecordedReports(head, ""), nil
+		}
+		err := query(runner, t.Context())
+		if !errors.Is(err, ErrScriptTimeout) || !errors.Is(err, ErrJournalUnreadable) {
+			t.Errorf("Query() = %v; want ErrScriptTimeout joined with ErrJournalUnreadable", err)
+		}
+		requireUnloaded(t, stateDir, answers)
+	})
+
+	t.Run("UnreadableJournalWithNoBusChannelFailsAtOnce", func(t *testing.T) {
+		t.Parallel()
+		stateDir, answers, runner := setup(t)
+		answers.journalStderr = readRecording(t, "domain-user-journal/stderr.txt")
+		err := query(runner, t.Context())
+		if !errors.Is(err, ErrJournalUnreadable) || !strings.Contains(err.Error(), errNoSessionBus.Error()) {
+			t.Errorf("Query() = %v; want ErrJournalUnreadable naming why the bus channel failed", err)
+		}
+		if got := answers.readsOfTheJournal(); got != 1 {
+			t.Errorf("journal reads = %d; want 1", got)
 		}
 		requireUnloaded(t, stateDir, answers)
 	})

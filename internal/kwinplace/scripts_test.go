@@ -15,7 +15,7 @@ func TestApplyScript_AddressesWindowsByInternalID(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	script := ApplyScript("run1", ApplyOrder{
+	script := ApplyScript("run1", reportTargetFor(":1.7"), ApplyOrder{
 		TilingOutput: "DP-2",
 		Desktop:      "desktop-3",
 		Moved:        []string{"{c}", "{a}"},
@@ -24,7 +24,13 @@ func TestApplyScript_AddressesWindowsByInternalID(t *testing.T) {
 
 	got := scriptInput(t, script)
 	want := map[string]any{
-		"runId":        "run1",
+		"runId": "run1",
+		"report": map[string]any{
+			"destination": ":1.7",
+			"path":        "/org/loomyard/KWinPlace",
+			"interface":   "org.loomyard.KWinPlace",
+			"method":      "Report",
+		},
 		"tilingOutput": "DP-2",
 		"desktop":      "desktop-3",
 		"moved":        []any{"{c}", "{a}"},
@@ -42,11 +48,12 @@ func TestArmScript_CarriesTheWindowTheDesktopAndTheScriptsOwnName(t *testing.T) 
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	script := ArmScript("run3", "lym-kwinplace-run3", "DP-2", "desktop-3", "T1 [ly:P0] slug")
+	script := ArmScript("run3", ReportTarget{}, "lym-kwinplace-run3", "DP-2", "desktop-3", "T1 [ly:P0] slug")
 
 	got := scriptInput(t, script)
 	want := map[string]any{
 		"runId":         "run3",
+		"report":        map[string]any{"destination": "", "path": "", "interface": "", "method": ""},
 		"plugin":        "lym-kwinplace-run3",
 		"tilingOutput":  "DP-2",
 		"desktop":       "desktop-3",

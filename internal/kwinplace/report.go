@@ -1,4 +1,4 @@
-// report.go reads the marker lines the KWin scripts log to the journal.
+// report.go reads the marker lines the KWin scripts report over the session bus or log to the journal.
 
 package kwinplace
 

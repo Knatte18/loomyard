@@ -1,8 +1,9 @@
 // arm.js waits for KWin to add the told Konsole window and keeps the focus where it was, so the window opens in the background.
 // Told a desktop, it puts the window on that desktop and output as KWin manages it, before its first frame shows.
 // It unloads itself once KWin has activated the window and the focus is handed back, or once the focus guard runs out.
-// It reports to the journal only that it waits, or why it does not.
+// It reports only that it waits, or why it does not.
 // Each line is the marker, the run id, a kind and one JSON object; the "end" line is the last.
+// Each line goes to the journal, and with the "end" line the whole report goes to the told report target, if any.
 
 const input = __LYM_KWINPLACE_INPUT__;
 
@@ -12,8 +13,16 @@ const input = __LYM_KWINPLACE_INPUT__;
     // and the guard ends before the placement that follows unloads the script, which counts a loaded script as a miss.
     const FOCUS_GUARD_MS = 200;
 
+    // reported holds the lines logged so far.
+    const reported = [];
+
     function report(kind, value) {
-        console.log("lym-kwinplace " + input.runId + " " + kind + " " + JSON.stringify(value));
+        const line = "lym-kwinplace " + input.runId + " " + kind + " " + JSON.stringify(value);
+        console.log(line);
+        reported.push(line);
+        if (kind === "end" && input.report.destination !== "") {
+            callDBus(input.report.destination, input.report.path, input.report.interface, input.report.method, reported.join("\n"));
+        }
     }
 
     function unloadSelf() {

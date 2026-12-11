@@ -1,8 +1,9 @@
-// runner.go runs the KWin scripts through qdbus6, one at a time per user, and reads their reports from the journal.
+// runner.go runs the KWin scripts through qdbus6, one at a time per user, and reads their reports.
 
 package kwinplace
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -39,6 +40,9 @@ const (
 	kwinJournalUnit  = "plasma-kwin_wayland.service"
 )
 
+// journalAccessDeniedHint is what journalctl writes to standard error when it may open none of the user's journal files.
+const journalAccessDeniedHint = "No journal files were opened due to insufficient permissions"
+
 // The production bounds of a script run.
 const (
 	defaultCallTimeout    = 5 * time.Second
@@ -49,8 +53,15 @@ const (
 	defaultUnloadPoll     = 250 * time.Millisecond
 )
 
-// ErrScriptTimeout reports that a script's end marker did not reach the journal in time.
+// ErrScriptTimeout reports that a script's end marker did not reach the session bus or the journal in time.
 var ErrScriptTimeout = errors.New("kwinplace: no end marker within the bound")
+
+// ErrJournalUnreadable reports that this user may not read the user journal a script logs its report to.
+// It is returned alone only when no report channel on the session bus stood in for the journal;
+// with one open, it comes joined with ErrScriptTimeout when the report then never arrives.
+// journald files the messages of a user whose UID it counts as a container's in the system journal.
+// Such a user cannot read them back.
+var ErrJournalUnreadable = errors.New("kwinplace: the user journal is not readable by this user")
 
 // ErrScriptMissedWindow reports that a script armed before a launch was still loaded when it was disarmed.
 // Such a script unloads itself once it has moved its window, so it has not moved the window it was loaded for.
@@ -86,10 +97,12 @@ func (e *LeftoverScriptError) Unwrap() error {
 // Runners sharing a state directory, in one process or many, run their scripts one at a time.
 type Runner struct {
 	stateDir string
-	exec     func(ctx context.Context, name string, args ...string) ([]byte, error)
-	now      func() time.Time
-	sleep    func(time.Duration)
-	newRunID func() string
+	exec     func(ctx context.Context, name string, args ...string) (stdout, stderr []byte, err error)
+	// openReports opens the back channel a script run's report arrives on past the journal, within the bound given.
+	openReports func(ctx context.Context, within time.Duration) (reportChannel, error)
+	now         func() time.Time
+	sleep       func(time.Duration)
+	newRunID    func() string
 
 	callTimeout    time.Duration
 	scriptLockWait time.Duration
@@ -108,6 +121,7 @@ func NewRunner() (*Runner, error) {
 	return &Runner{
 		stateDir:       stateDir,
 		exec:           execLogged,
+		openReports:    openSessionBusReports,
 		now:            time.Now,
 		sleep:          time.Sleep,
 		newRunID:       randomRunID,
@@ -120,11 +134,14 @@ func NewRunner() (*Runner, error) {
 	}, nil
 }
 
-func execLogged(ctx context.Context, name string, args ...string) ([]byte, error) {
+func execLogged(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
 	logger.Debug("kwinplace: spawning", "program", name, "args", args)
-	output, err := exec.CommandContext(ctx, name, args...).Output()
+	var stderr bytes.Buffer
+	command := exec.CommandContext(ctx, name, args...)
+	command.Stderr = &stderr
+	output, err := command.Output()
 	logger.Debug("kwinplace: ended", "program", name, "error", err)
-	return output, err
+	return output, stderr.Bytes(), err
 }
 
 func randomRunID() string {
@@ -161,7 +178,7 @@ func (r *Runner) Query(ctx context.Context, tilingOutput string, after time.Time
 		return cached.Snapshot, cached.EndedAt, nil
 	}
 
-	lines, err := r.runLocked(ctx, func(runID string) string { return QueryScript(runID, tilingOutput) }, false)
+	lines, err := r.runLocked(ctx, func(runID string, to ReportTarget) string { return QueryScript(runID, to, tilingOutput) }, false)
 	if err != nil {
 		return Snapshot{}, time.Time{}, err
 	}
@@ -178,7 +195,7 @@ func (r *Runner) Query(ctx context.Context, tilingOutput string, after time.Time
 
 // Apply carries out order in KWin and returns what the script reports.
 func (r *Runner) Apply(ctx context.Context, order ApplyOrder) (ApplyReport, error) {
-	lines, err := r.runScript(ctx, func(runID string) string { return ApplyScript(runID, order) }, r.scriptLockWait)
+	lines, err := r.runScript(ctx, func(runID string, to ReportTarget) string { return ApplyScript(runID, to, order) }, r.scriptLockWait)
 	if err != nil {
 		return ApplyReport{}, err
 	}
@@ -198,9 +215,9 @@ func (r *Runner) Arm(ctx context.Context, tilingOutput, desktop, title string, w
 	}
 	defer scriptLock.Release()
 	var plugin string
-	lines, err := r.runLocked(ctx, func(runID string) string {
+	lines, err := r.runLocked(ctx, func(runID string, to ReportTarget) string {
 		plugin = pluginNamePrefix + runID
-		return ArmScript(runID, plugin, tilingOutput, desktop, title)
+		return ArmScript(runID, to, plugin, tilingOutput, desktop, title)
 	}, true)
 	if err != nil {
 		return "", err
@@ -264,7 +281,7 @@ func (r *Runner) ReadTilingOutput(ctx context.Context) (string, error) {
 
 // runScript loads, runs and unloads one script under the script lock and returns the lines of its report.
 // It waits at most within for the lock.
-func (r *Runner) runScript(ctx context.Context, script func(runID string) string, within time.Duration) ([]string, error) {
+func (r *Runner) runScript(ctx context.Context, script func(runID string, to ReportTarget) string, within time.Duration) ([]string, error) {
 	scriptLock, err := r.lockScripts(ctx, within)
 	if err != nil {
 		return nil, err
@@ -291,7 +308,9 @@ func (r *Runner) lockScripts(ctx context.Context, within time.Duration) (*lock.F
 // A script is loaded only once the one an earlier run recorded as loaded has left KWin.
 // A script run with keep stays loaded once its report has ended, and is then no longer recorded as loaded;
 // every other run unloads its script however it ends.
-func (r *Runner) runLocked(ctx context.Context, script func(runID string) string, keep bool) ([]string, error) {
+// The script is told to send its report to a report channel on the session bus.
+// With no such channel the report is read from the journal alone.
+func (r *Runner) runLocked(ctx context.Context, script func(runID string, to ReportTarget) string, keep bool) ([]string, error) {
 	loadedPath := filepath.Join(r.stateDir, loadedScriptFileName)
 	leftover, err := os.ReadFile(loadedPath)
 	if err != nil && !os.IsNotExist(err) {
@@ -303,9 +322,18 @@ func (r *Runner) runLocked(ctx context.Context, script func(runID string) string
 		}
 	}
 
+	reports, busErr := r.openReports(ctx, r.callTimeout)
+	target := ReportTarget{}
+	if busErr != nil {
+		logger.Warn("kwinplace: no report channel on the session bus, so the report is read from the journal alone", "error", busErr)
+	} else {
+		defer reports.Close()
+		target = reportTargetFor(reports.Destination())
+	}
+
 	runID := r.newRunID()
 	plugin := pluginNamePrefix + runID
-	file, err := writeScriptFile(script(runID))
+	file, err := writeScriptFile(script(runID, target))
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +362,10 @@ func (r *Runner) runLocked(ctx context.Context, script func(runID string) string
 	if _, err := r.call(ctx, qdbusProgram, kwinService, scriptingObject+"/Script"+strconv.Itoa(id), "run"); err != nil {
 		return nil, err
 	}
-	lines, err := r.readReport(ctx, runID, loadedAt)
+	lines, err := r.readReport(ctx, runID, loadedAt, reports)
+	if errors.Is(err, ErrJournalUnreadable) && busErr != nil {
+		err = fmt.Errorf("%w; no report channel on the session bus stood in for it: %v", err, busErr)
+	}
 	if err != nil || !keep {
 		return lines, err
 	}
@@ -358,17 +389,48 @@ func writeScriptFile(script string) (string, error) {
 	return file.Name(), nil
 }
 
-func (r *Runner) readReport(ctx context.Context, runID string, since time.Time) ([]string, error) {
+// readReport returns the report lines of the run runID once its end marker has arrived.
+// Every poll looks on reports, nil for a run with no report channel, and in the unit's journal lines from since on.
+// The first that holds the end marker ends the wait.
+// With no report channel, a journalctl that fails fails the run,
+// and a user journal this user may not read fails it at once as ErrJournalUnreadable.
+// With one, the journal is no longer read for the run once either happens,
+// and a run whose report then never arrives ends with ErrScriptTimeout joined with the journal's error.
+func (r *Runner) readReport(ctx context.Context, runID string, since time.Time, reports reportChannel) ([]string, error) {
 	deadline := r.now().Add(r.journalWait)
+	readJournal := true
+	var journalErr error
 	for {
-		journal, err := r.call(ctx, journalctlProgram, "--user", "-u", kwinJournalUnit, "--since", "@"+strconv.FormatInt(since.Unix(), 10), "-o", "cat")
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if lines, ended := ReportLines(journal, runID); ended {
-			return lines, nil
+		if reports != nil {
+			if lines, ended := reports.Lines(runID); ended {
+				return lines, nil
+			}
+		}
+		if readJournal {
+			journal, stderr, err := r.callCapturing(ctx, journalctlProgram, "--user", "-u", kwinJournalUnit, "--since", "@"+strconv.FormatInt(since.Unix(), 10), "-o", "cat")
+			if bytes.Contains(stderr, []byte(journalAccessDeniedHint)) {
+				err = fmt.Errorf("%w: journalctl says %q", ErrJournalUnreadable, strings.TrimSpace(string(stderr)))
+			}
+			switch {
+			case err != nil && reports == nil:
+				return nil, err
+			case err != nil:
+				logger.Info("kwinplace: the journal is not read for this run, whose report is awaited on the session bus", "error", err)
+				journalErr = err
+				readJournal = false
+			default:
+				if lines, ended := ReportLines(journal, runID); ended {
+					return lines, nil
+				}
+			}
 		}
 		if !r.now().Before(deadline) {
+			if journalErr != nil {
+				return nil, fmt.Errorf("%w; the journal was dropped from the wait: %w", ErrScriptTimeout, journalErr)
+			}
 			return nil, ErrScriptTimeout
 		}
 		r.sleep(r.journalPoll)
@@ -410,18 +472,27 @@ func (r *Runner) unloadPlugin(ctx context.Context, plugin string) error {
 	}
 }
 
-// call runs one program under the per-call timeout; an answer that arrives past it is a failure.
+// call runs one program under the per-call timeout and returns its standard output.
+// An answer that arrives past the timeout is a failure.
 func (r *Runner) call(ctx context.Context, name string, args ...string) ([]byte, error) {
+	output, _, err := r.callCapturing(ctx, name, args...)
+	return output, err
+}
+
+// callCapturing runs one program under the per-call timeout and returns its standard output and standard error.
+// Standard error is returned whether the program fails or not, since a program may say there what it could not do.
+// An answer that arrives past the timeout is a failure.
+func (r *Runner) callCapturing(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
 	callCtx, cancel := context.WithTimeout(ctx, r.callTimeout)
 	defer cancel()
-	output, err := r.exec(callCtx, name, args...)
+	output, stderr, err := r.exec(callCtx, name, args...)
 	if ctxErr := callCtx.Err(); ctxErr != nil {
 		err = ctxErr
 	}
 	if err != nil {
-		return nil, fmt.Errorf("kwinplace: %s %s: %w", name, strings.Join(args, " "), err)
+		return nil, stderr, fmt.Errorf("kwinplace: %s %s: %w", name, strings.Join(args, " "), err)
 	}
-	return output, nil
+	return output, stderr, nil
 }
 
 // acquireWithin takes the lock at path through one blocking call of acquire.

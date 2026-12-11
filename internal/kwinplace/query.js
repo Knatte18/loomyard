@@ -1,11 +1,20 @@
-// query.js reports KWin's desktops, outputs, tiles and normal windows to the journal, and changes nothing.
+// query.js reports KWin's desktops, outputs, tiles and normal windows, and changes nothing.
 // Each line is the marker, the run id, a kind and one JSON object; the "end" line is the last.
+// Each line goes to the journal, and with the "end" line the whole report goes to the told report target, if any.
 
 const input = __LYM_KWINPLACE_INPUT__;
 
 (function () {
+    // reported holds the lines logged so far.
+    const reported = [];
+
     function report(kind, value) {
-        console.log("lym-kwinplace " + input.runId + " " + kind + " " + JSON.stringify(value));
+        const line = "lym-kwinplace " + input.runId + " " + kind + " " + JSON.stringify(value);
+        console.log(line);
+        reported.push(line);
+        if (kind === "end" && input.report.destination !== "") {
+            callDBus(input.report.destination, input.report.path, input.report.interface, input.report.method, reported.join("\n"));
+        }
     }
 
     function rectOf(r) {

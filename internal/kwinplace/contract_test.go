@@ -4,7 +4,9 @@
 package kwinplace
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -81,6 +83,10 @@ func requireOutputFields(t *testing.T, source string, kscreenJSON []byte) {
 	}
 }
 
+// TestContract_TheRealKWinAnswersAsRecorded runs the query script in the real KWin with the journal left unread,
+// so its report must come over the session bus, and compares that report and qdbus6's answers with the recordings:
+//
+//	lym gate test --tier 3 ./internal/kwinplace -- -run TestContract_TheRealKWinAnswersAsRecorded
 func TestContract_TheRealKWinAnswersAsRecorded(t *testing.T) {
 	tiergate.Require(t, 3)
 	t.Parallel()
@@ -88,6 +94,13 @@ func TestContract_TheRealKWinAnswersAsRecorded(t *testing.T) {
 	runner, err := NewRunner()
 	if err != nil {
 		t.Fatal(err)
+	}
+	busOnly := *runner
+	busOnly.exec = func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		if name == journalctlProgram {
+			return nil, nil, errors.New("the journal is left unread in this test")
+		}
+		return execLogged(ctx, name, args...)
 	}
 	ctx := t.Context()
 	tilingOutput, err := runner.ReadTilingOutput(ctx)
@@ -101,7 +114,7 @@ func TestContract_TheRealKWinAnswersAsRecorded(t *testing.T) {
 	requireOutputFields(t, "real", kscreenJSON)
 	requireOutputFields(t, "recorded", readRecording(t, "neve-kscreen/kscreen.json"))
 
-	lines, err := runner.runScript(ctx, func(runID string) string { return QueryScript(runID, tilingOutput) }, time.Minute)
+	lines, err := busOnly.runScript(ctx, func(runID string, to ReportTarget) string { return QueryScript(runID, to, tilingOutput) }, time.Minute)
 	if err != nil {
 		t.Fatalf("query run error = %v", err)
 	}
@@ -147,7 +160,7 @@ func TestContract_TheRealKWinAnswersAsRecorded(t *testing.T) {
 	}
 	defer func(held *lock.FileLock) { held.Release() }(scriptLock)
 	plugin := pluginNamePrefix + "contract-" + randomRunID()
-	file, err := writeScriptFile(QueryScript(randomRunID(), tilingOutput))
+	file, err := writeScriptFile(QueryScript(randomRunID(), ReportTarget{}, tilingOutput))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +262,7 @@ func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
 		Moved:        ids,
 		Snaps:        []Snap{{Window: ids[0], Tile: 0}},
 	}
-	lines, err := runner.runScript(ctx, func(runID string) string { return ApplyScript(runID, order) }, time.Minute)
+	lines, err := runner.runScript(ctx, func(runID string, to ReportTarget) string { return ApplyScript(runID, to, order) }, time.Minute)
 	if err != nil {
 		t.Fatalf("apply run error = %v", err)
 	}

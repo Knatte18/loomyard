@@ -4,8 +4,15 @@
 // It owns the KWin and kscreen boundary, the placement flow and the retile.
 //
 // It reaches KWin only by loading a generated script through qdbus6.
-// A script returns nothing to its caller, so each script logs marker lines carrying a run id, ending with an end marker,
-// and the package reads them from the user journal of the plasma-kwin_wayland.service unit.
+// A script returns nothing to its caller, so each script logs marker lines carrying a run id, ending with an end marker.
+// With the end marker it sends the whole report over the session bus to the running process.
+// That process exports the method the script calls on a connection it opens for the run.
+// The package takes the report from there or from the user journal of the plasma-kwin_wayland.service unit.
+// It takes it from whichever holds the end marker first.
+// The journal is the only channel left when the connection cannot be opened.
+// journald files the messages of a user whose UID it counts as a container's in the system journal.
+// SSSD may map a domain user to such a UID, and that user cannot read the system journal.
+// Such a user's run with no bus connection fails at once and names that cause.
 //
 // A window is placed only when the environment of the process that opens it passes the pre-launch checks.
 // A caller opens a window through Session.OpenWindow over ThisSession, which runs the checks first.
@@ -14,8 +21,7 @@
 // Every script run holds a per-user script lock from before its load until its script has left KWin,
 // so no two runs of this package overlap.
 // A run records its plugin name beside the lock, and the next one unloads what a killed run left behind.
-// The journal is the only channel back.
-// A run reads the unit's lines from just before its load until its end marker shows.
+// A run reads the unit's journal lines from just before its load until its end marker shows on either channel.
 // The one script that outlives its run is the arm script, which the run stops recording once it reports that it waits.
 //
 // The package never builds, splits or changes a desktop's tiling, and never creates a desktop.
