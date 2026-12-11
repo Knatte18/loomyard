@@ -342,6 +342,52 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 				t.Errorf("the true tuple stored %d messages; want 1", got)
 			}
 		}},
+		{"AReplyFromAStrandTheAnsweredMessageWasNotSentToIsRefusedAndTheAskedStrandsReplyIsAccepted", func(t *testing.T, p *hubPair) {
+			// The receiving hub sent message 3 from rcvAlpha to alpha alone.
+			p.receiving.writeJournal("2026-10-01",
+				fmt.Sprintf(`{"event":"outbound","at":"2026-10-01T11:00:00Z","id":3,"from":%q,"to":%q,"receiving_hub":%q,"kind":"mail","body":"q","expect_reply":true}`, rcvAlpha, alpha, p.sending.geom.HubPath),
+				`{"event":"remote-delivered","at":"2026-10-01T11:00:01Z","id":3,"remote_id":9}`)
+			p.startReceiving()
+			listenHubFake(t, p.sending, confirmYes)
+			const stranger = "ly:beta:driver"
+			wantRefused(t, p.deliver(creelengine.HubMail{SendingID: 1, Sender: stranger, Receiver: rcvAlpha, ReplyTo: 3, Posted: epoch, Body: "not asked"}), "#3", "never sent to "+stranger)
+			if got := p.count(p.receiving, "inbound"); got != 0 {
+				t.Fatalf("the stranger's reply stored %d messages; want none", got)
+			}
+			wantAccepted(t, p.deliver(creelengine.HubMail{SendingID: 2, Sender: alpha, Receiver: rcvAlpha, ReplyTo: 3, Posted: epoch, Body: "the answer"}))
+			if got := p.count(p.receiving, "inbound"); got != 1 {
+				t.Errorf("the asked strand's reply stored %d messages; want 1", got)
+			}
+		}},
+		{"AReplyFromTheStrandTheAnsweredMessageWasForwardedToIsRefusedAndLeavesTheWaitOpen", func(t *testing.T, p *hubPair) {
+			p.unpark()
+			p.startSending()
+			p.startReceiving()
+			waiting := callAsync(p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbPost, Receiver: alpha, Text: "question", Wait: true}, 0)
+			asked := p.awaitEvents(p.sending, "inbound", 1)[0]
+			mustCall(t, p.client(p.sending), creelengine.Request{Verb: creelengine.VerbForward, ID: asked.ID, Receiver: beta})
+			// The test process moves to beta's pane for the reply, so the reply is the forwardee's, and then back to alpha's.
+			inPane := func(name string) creelengine.Strand {
+				strand := creelfake.LiveStrand(name)
+				strand.PanePID = os.Getpid()
+				return strand
+			}
+			p.sending.del.SetStrands(creelfake.LiveStrand(alpha), inPane(beta), creelfake.LiveStrand(orch), creelfake.LiveStrand(orch2))
+			mustCall(t, p.sending.client(strandClaim(beta), nil, creelfake.NewClock(epoch)), creelengine.Request{Verb: creelengine.VerbReply, ID: asked.ID, Text: "from the forwardee"})
+			p.sending.del.SetStrands(inPane(alpha), creelfake.LiveStrand(beta), creelfake.LiveStrand(orch), creelfake.LiveStrand(orch2))
+			returned := p.awaitEvents(p.sending, "outbound-returned", 1)
+			if !strings.Contains(returned[0].Reason, "never sent to "+beta) {
+				t.Errorf("the forwardee's reply returned with %q; want the refusal naming %s", returned[0].Reason, beta)
+			}
+			if got := p.count(p.receiving, "inbound"); got != 0 {
+				t.Errorf("the forwardee's reply stored %d messages; want none", got)
+			}
+			select {
+			case got := <-waiting:
+				t.Errorf("the asking post's wait ended with %+v; want it still open", got)
+			default:
+			}
+		}},
 		{"AFloodFromOneHubPostsFiveNoticesAndTheFirstDropPastTheHourCountsTheRest", func(t *testing.T, p *hubPair) {
 			p.startSending()
 			p.startReceiving()

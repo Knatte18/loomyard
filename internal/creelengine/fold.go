@@ -308,7 +308,7 @@ func (p *pool) newID() int64 {
 }
 
 // foldJournal folds the day files in dir, oldest first, into a pool; a missing or empty directory folds to an empty pool.
-// A torn last line of the newest file, left by a crash, is skipped with one Warn.
+// A torn last line of the newest file is skipped with one Warn.
 // A malformed line anywhere else fails the load, since skipping it could drop a message silently.
 func foldJournal(dir string) (*pool, error) {
 	p := newPool()
@@ -331,7 +331,7 @@ func foldJournal(dir string) (*pool, error) {
 			rec, err := parseRecord(line)
 			if err != nil {
 				if fileIndex == len(names)-1 && index == last {
-					logger.Warn("creel journal: skipping a torn last line left by a crash", "file", path, "line", index+1)
+					logger.Warn("creel journal: skipping a torn last line", "file", path, "line", index+1)
 					continue
 				}
 				return nil, fmt.Errorf("creel journal: %s line %d is not a valid record (%v); way forward: repair or remove that line by hand, then start the daemon again", path, index+1, err)

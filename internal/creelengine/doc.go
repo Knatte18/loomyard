@@ -89,6 +89,8 @@
 //
 // The pool is never stored as state; it is folded from an append-only journal under Geometry.JournalDir.
 // An append syncs before it returns, and only the daemon writes the journal.
+// An append whose write or sync fails is cut back off the file, so no partial line merges with the next append.
+// When the cut itself fails, every later write and day roll is refused until a restart.
 // A new day file opens with a high-water record of the largest id issued so far,
 // so an id is never reused, also after retention deleted the files holding the largest ones.
 // A reader ignores keys and event names it does not know, so a newer binary's records never stop an older one.
@@ -405,6 +407,8 @@
 // A denied one is journaled as a drop and never reaches an agent.
 // A confirm that fails, times out or answers neither word is an error.
 // The sending daemon retries it, and journals no drop.
+// A reply is refused unless it names a message this hub sent from its receiver to its sender.
+// A reply from a strand the replying hub forwarded the message to is refused, so that strand answers by posting anew.
 //
 // The Scheduler delivers an outbound message with one worker per receiving hub.
 // The worker starts the receiving hub's daemon through the HubDirectory when none answers.
@@ -446,6 +450,7 @@
 //
 // `machine-deliver` takes one message from an orch of another machine, from the relay's program alone.
 // A delivery whose sender address and sending id creel already stored is answered with the id it gave and stores nothing.
+// A delivery that differs from the stored message in receiver, reply-to id, post time or body is refused as an id clash.
 // This holds within the journal's retention, which MachineInboundRetention names.
 // The mail is stamped trusted when its sender is an orch.
 // Bound: this verb is the one edge through which mail reaches an orch stamped `(other machine, trusted orch)`.

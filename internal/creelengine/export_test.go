@@ -4,7 +4,10 @@
 
 package creelengine
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 // ErrAfterJournaling is what ReadThenFail returns once it has journaled the read.
 var ErrAfterJournaling = errors.New("creel: failed after journaling")
@@ -47,6 +50,7 @@ func (s *Store) ReadThenFail(id int64, holder string) error {
 }
 
 // FailJournalWrites lets after more journal writes pass and fails every later one with an injected error.
+// A failed write first writes the first half of its line to the day file, as a short write on a full disk does.
 // A negative after removes the fault.
 func (s *Store) FailJournalWrites(after int) {
 	s.mu.Lock()
@@ -56,10 +60,13 @@ func (s *Store) FailJournalWrites(after int) {
 		return
 	}
 	passed := 0
-	s.writer.writeFault = func() error {
+	s.writer.writeFault = func(file *os.File, line []byte) error {
 		if passed < after {
 			passed++
 			return nil
+		}
+		if _, err := file.Write(line[:len(line)/2]); err != nil {
+			return err
 		}
 		return errors.New("creel journal: injected write fault")
 	}

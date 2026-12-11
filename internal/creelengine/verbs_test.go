@@ -347,6 +347,18 @@ func TestStore_Mail(t *testing.T) {
 				t.Errorf("Post of a line at the budget once the longest repository leads the stamp: %v; want it accepted", err)
 			}
 		}},
+		{"Post_AShortJournalWriteLeavesNoPartialLineSoARestartKeepsEveryAcknowledgedPost", func(t *testing.T, e *env) {
+			e.post(t, strand(beta), alpha, "before")
+			e.store.FailJournalWrites(0)
+			if _, err := e.store.Post(strand(beta), alpha, "failed"); err == nil {
+				t.Fatal("Post with a short journal write returned nil; want the write error")
+			}
+			e.store.FailJournalWrites(-1)
+			e.post(t, strand(beta), alpha, "after")
+			e.post(t, strand(beta), alpha, "last")
+			e.reopen(t)
+			wantBodies(t, e.readBodies(t, strand(alpha), ""), "before", "after", "last")
+		}},
 		{"WaitReply_OnAnOutboundMessageResumesForItsSenderAndAnswersReturnedAndStoredReplies", func(t *testing.T, e *env) {
 			const sender = `"from":"` + alpha + `","to":"zz:orch","receiving_hub":"/hubs/zz","kind":"mail","body":"hi","expect_reply":true`
 			e.writeJournal(t, "2026-10-01",

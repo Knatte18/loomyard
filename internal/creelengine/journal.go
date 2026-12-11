@@ -203,12 +203,16 @@ type journalWriter struct {
 	file  *os.File
 	// appended counts the records append folded into the pool, so a caller tells whether a change of its own reached the pool.
 	appended uint64
-	// writeFault, when set, is called before each line write and fails the write with its error; a test seam, nil in production.
-	writeFault func() error
+	// failed, once set, refuses every later write and day roll: a failed write is still on the day file's tail.
+	failed error
+	// writeFault, when set, is called before each line write with the day file and the line.
+	// It may write part of the line before failing the write with its error.
+	// It is a test seam, nil in production.
+	writeFault func(file *os.File, line []byte) error
 }
 
 // openJournal prepares the writer over the pool folded from dir.
-// A torn last line left by a crash in the newest file is cut off, so the next append starts on a clean line.
+// A torn last line in the newest file is cut off, so the next append starts on a clean line.
 // The day file itself is opened by the first append.
 func openJournal(dir string, clock Clock, state *pool) (*journalWriter, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -250,7 +254,7 @@ func repairTail(path string) error {
 	for _, line := range lines[:tail] {
 		cut += len(line) + 1
 	}
-	logger.Warn("creel journal: cutting a torn last line left by a crash", "file", path, "bytes", len(data)-cut)
+	logger.Warn("creel journal: cutting a torn last line", "file", path, "bytes", len(data)-cut)
 	if err := os.Truncate(path, int64(cut)); err != nil {
 		return fmt.Errorf("creel journal: cut the torn last line of %s: %w", path, err)
 	}
@@ -303,17 +307,42 @@ func (w *journalWriter) close() error {
 	return err
 }
 
+// writeLine appends rec as one synced line to the day file.
+// A write or sync that fails is cut back off the file.
+// Partial bytes would otherwise merge with the next append into a line the fold refuses,
+// and a written but unsynced line would come back after a restart as a record the pool never applied.
+// A cut that fails stops every later write.
 func (w *journalWriter) writeLine(rec record) error {
-	if w.writeFault != nil {
-		if err := w.writeFault(); err != nil {
-			return err
-		}
+	if w.failed != nil {
+		return w.failed
 	}
 	line, err := json.Marshal(rec)
 	if err != nil {
 		return fmt.Errorf("creel journal: encode a %s record: %w", rec.Event, err)
 	}
-	if _, err := w.file.Write(append(line, '\n')); err != nil {
+	info, err := w.file.Stat()
+	if err != nil {
+		return fmt.Errorf("creel journal: stat %s: %w", w.file.Name(), err)
+	}
+	if err := w.writeAndSync(append(line, '\n')); err != nil {
+		if cutErr := w.file.Truncate(info.Size()); cutErr != nil {
+			w.failed = fmt.Errorf("creel journal: a failed write could not be cut off %s, so every later write is refused; way forward: end the creel daemon, process %d, and the next creel verb starts one that cuts a torn last line: %w",
+				w.file.Name(), os.Getpid(), errors.Join(err, cutErr))
+			return w.failed
+		}
+		return err
+	}
+	return nil
+}
+
+// writeAndSync writes line to the day file and syncs it.
+func (w *journalWriter) writeAndSync(line []byte) error {
+	if w.writeFault != nil {
+		if err := w.writeFault(w.file, line); err != nil {
+			return err
+		}
+	}
+	if _, err := w.file.Write(line); err != nil {
 		return fmt.Errorf("creel journal: write %s: %w", w.file.Name(), err)
 	}
 	if err := w.file.Sync(); err != nil {
@@ -326,6 +355,10 @@ func (w *journalWriter) writeLine(rec record) error {
 // An empty file opens with a high-water record, which carries the largest ID seen so far.
 // Then it applies retention.
 func (w *journalWriter) rotate(now time.Time, day string) error {
+	// A newer day file would leave a torn tail mid-journal, where it stops the load.
+	if w.failed != nil {
+		return w.failed
+	}
 	if err := w.close(); err != nil {
 		return fmt.Errorf("creel journal: close the previous day file: %w", err)
 	}
@@ -342,7 +375,9 @@ func (w *journalWriter) rotate(now time.Time, day string) error {
 	w.file, w.day = file, day
 	if info.Size() == 0 {
 		if err := w.writeLine(record{Event: eventHighWater, At: now, ID: w.pool.maxID}); err != nil {
-			return err
+			// Forgetting the day makes the next roll open it again, so the file still gets its high-water record.
+			w.day = ""
+			return errors.Join(err, w.close())
 		}
 	}
 	return w.retain(now)

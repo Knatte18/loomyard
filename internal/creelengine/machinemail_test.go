@@ -383,6 +383,28 @@ func TestStore_MachineInbound(t *testing.T) {
 				t.Errorf("unread mail = %+v; want one trusted message from %s with sending id 7 on osl", unread, remoteOrch)
 			}
 		}},
+		{"ADeliverOfAHeldSendingIdDifferingInOneFieldIsRefusedAsAClashStoringNothing", func(t *testing.T, e *env) {
+			first := e.deliverMachine(t, machineMail(remoteOrch, 7, "hello"))
+			mutations := []struct {
+				name   string
+				mutate func(mail *creelengine.MachineMail)
+			}{
+				{"Body", func(mail *creelengine.MachineMail) { mail.Body = "a new message under a reused id" }},
+				{"ReplyTo", func(mail *creelengine.MachineMail) { mail.ReplyTo = 3 }},
+				{"PostTime", func(mail *creelengine.MachineMail) { mail.Posted = epoch.Add(time.Second) }},
+			}
+			for _, mutation := range mutations {
+				mail := machineMail(remoteOrch, 7, "hello")
+				mutation.mutate(&mail)
+				_, err := e.store.DeliverMachine(program(slack), mail)
+				if err == nil || !strings.Contains(err.Error(), "id clash") || !strings.Contains(err.Error(), remoteOrch) {
+					t.Errorf("%s: DeliverMachine = %v; want an id clash naming %s", mutation.name, err, remoteOrch)
+				}
+			}
+			if unread := e.unreadOf(t, orch); len(unread) != 1 || unread[0].ID != first {
+				t.Errorf("unread mail = %+v; want only the first message #%d", unread, first)
+			}
+		}},
 		{"DeliversOfTheSameSendingIdFromTwoSendersBothStore", func(t *testing.T, e *env) {
 			first := e.deliverMachine(t, machineMail(remoteOrch, 7, "from zz"))
 			second := e.deliverMachine(t, machineMail("osl::yy:orch", 7, "from yy"))

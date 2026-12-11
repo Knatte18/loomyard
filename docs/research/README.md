@@ -62,7 +62,7 @@ and leaves the rest of the report as it was.
 - [bug-hunt-gate](bug-hunt-gate.md) — faults read in the gate, gate slot, cold fixer, farm and drift packages, with the eleven filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; nothing has yet acted on the study.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — faults read in the session, mail, orch, autonomy, dobby and beam packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
-  Outcome: open; three of the twelve filed faults are fixed (dobby-tidy-notice-stalls-tick, dobby-land-notice-ends-episode, dobby-watch-drop-hides-stop), and the other nine stay open.
+  Outcome: open; `creel-cross-hub-reply-sender`, `creel-journal-torn-mid-file`, `creel-machine-dedup-loses-mail`, `dobby-tidy-notice-stalls-tick`, `dobby-land-notice-ends-episode` and `dobby-watch-drop-hides-stop` are fixed, and the other filed faults are not yet acted on.
 
 ## burler — review rounds, lenses and fixers
 

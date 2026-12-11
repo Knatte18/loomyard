@@ -1,6 +1,6 @@
 // machineinbound.go implements the receiving half of mail across machines: the relay's deliver verb.
 // It checks the sender and the receiver.
-// It answers a repeated delivery with the id it already gave.
+// It answers a repeated delivery with the id it already gave, and refuses a different message under a held id.
 // It stores the mail as unread, stamped with its sending machine.
 
 package creelengine
@@ -38,6 +38,7 @@ type MachineMail struct {
 // DeliverMachine stores one message from an orch of another machine as unread mail for an orch of this hub.
 // It answers the id the message has here.
 // A message the sender and sending id already delivered is answered with its id and stored again never.
+// One that differs from the held message in receiver, reply-to id, post time or body is refused as an id clash.
 // It refuses a sender other than the relay's program.
 // It refuses a sender address that does not parse or names this machine.
 // It refuses a receiver that is no orch of this hub, an empty body and a line over the cap.
@@ -70,10 +71,21 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	var id int64
 	err = s.do(func() error {
 		for _, held := range s.state.messages {
-			if held.SendingMachine != "" && held.From == mail.Sender && held.SendingID == mail.SendingID {
-				id = held.ID
-				return nil
+			if held.SendingMachine == "" || held.From != mail.Sender || held.SendingID != mail.SendingID {
+				continue
 			}
+			if held.DeliveredTo != mail.Receiver || held.ReplyTo != mail.ReplyTo || held.Body != mail.Body || !held.RemotePosted.Equal(mail.Posted) {
+				highest := mail.SendingID
+				for _, other := range s.state.messages {
+					if other.SendingMachine != "" && other.From == mail.Sender {
+						highest = max(highest, other.SendingID)
+					}
+				}
+				return fmt.Errorf("creel: id clash: this hub holds message #%d from %s under the sending id %d with another receiver, reply-to, post time or body, within its %d-day retention; way forward: the sender posts the text anew until its sending id passes %d, the highest this hub holds from it",
+					held.ID, mail.Sender, mail.SendingID, int(MachineInboundRetention/(24*time.Hour)), highest)
+			}
+			id = held.ID
+			return nil
 		}
 		kind := kindMail
 		if mail.ReplyTo != 0 {
