@@ -46,6 +46,7 @@ The plan writer writes a flat plan and never groups its cards.
 
 - **Commits on the task branch** that build the plan, leaving a clean tree.
   The implementer never pushes: the landing rows push the branch.
+  Once the row reports Done, Go may add one commit that formats the changed source files.
 - **A durable run directory** of the implementer's own under `_lym/`, holding its state file and run record.
   An implementer may commit its run directory and the plan directory during the run, and still never pushes.
   Go commits the directory once the row reports Done.

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
@@ -26,6 +27,7 @@ var implementers = map[string]Constructor{
 // implementerEntry is the Constructor for the "Implementer" registry row.
 // It reads the setting that the row's implementer_setting key names, through Env.Setting.
 // It builds the row with that implementer's Constructor, which gets every other key of the row's Config.
+// The built row runs the format step once it reports Done.
 // It refuses a row whose implementer_setting is absent, empty or not a string.
 // It also refuses a setting that holds anything but one implementer name.
 // Each refusal names the way forward.
@@ -54,5 +56,18 @@ func implementerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProd
 	}
 	rest := maps.Clone(cfg)
 	delete(rest, implementerSettingKey)
-	return build(row, rest, env)
+	producer, err := build(row, rest, env)
+	if err != nil {
+		return nil, err
+	}
+	return formatWhenDone(producer, row, env), nil
+}
+
+// formatWhenDone returns a build row's producer with the format step run once it reports Done.
+// An env with no format step or no merge base reader gets producer back.
+func formatWhenDone(producer shedengine.ShedProducer, row RowIdentity, env Env) shedengine.ShedProducer {
+	if env.FormatStep == nil || env.VerifyMergeBase == nil {
+		return producer
+	}
+	return loomshed.WithFormatStepOnDone(producer, row.Name, env.VerifyMergeBase, env.FormatStep, env.NotifyParent)
 }

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -23,16 +22,6 @@ const (
 	misformattedGo = "package p\nfunc  F( ) {}\n"
 	formattedGo    = "package p\n\nfunc F() {}\n"
 )
-
-func TestFormatters_CoverEveryDeclaredKind(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	for _, kind := range langtable.FormatterKinds() {
-		if _, ok := formatters[kind]; !ok {
-			t.Errorf("formatters has no entry for the formatter kind %s; want one per declared kind", kind)
-		}
-	}
-}
 
 // TestFmtCmd drives fmtCmd over a temporary worktree.
 // The receiver is set the way the pre-run leaves it: only env.WorktreeRoot and cwd set.
@@ -187,10 +176,10 @@ func TestFmtCmd(t *testing.T) {
 			},
 		},
 		{
-			name: "a path of a language row whose formatter kind is none",
+			name: "a path of a language row whose formatter kind runs a program",
 			setup: func(t *testing.T, dir string) ([]string, []string) {
 				write(t, filepath.Join(dir, "Program.cs"), "class P {}\n", 0o644)
-				return []string{"Program.cs"}, []string{"Program.cs: lym ships no formatter for the dotnet language"}
+				return []string{"Program.cs"}, []string{"Program.cs: lym loom fmt has no in-process formatter for the dotnet language"}
 			},
 		},
 		{
@@ -256,7 +245,7 @@ func TestFmtCmd(t *testing.T) {
 			if exitCode != 1 || env.OK {
 				t.Fatalf("exit code = %d, ok = %v; want 1, false", exitCode, env.OK)
 			}
-			wantEnd := `way forward: name only files inside the worktree ` + dir + `, of a language lym ships a formatter for, that parse, then re-run "lym loom fmt"`
+			wantEnd := `way forward: name only files inside the worktree ` + dir + `, of a language with an in-process formatter, that parse, then re-run "lym loom fmt"`
 			if !strings.HasSuffix(env.Error, wantEnd) {
 				t.Errorf("error = %q; want it to end %q", env.Error, wantEnd)
 			}

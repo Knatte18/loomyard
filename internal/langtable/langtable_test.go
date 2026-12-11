@@ -103,10 +103,10 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"", planFacts{"go", "go", langtable.PlanGo, langtable.FormatterGoFormat}},
 		{"go", planFacts{"go", "go", langtable.PlanGo, langtable.FormatterGoFormat}},
 		{"none", planFacts{"none", "", langtable.PlanNone, langtable.FormatterNone}},
-		{"dotnet", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterNone}},
-		{"csharp", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterNone}},
-		{"python", planFacts{"python", "python", langtable.PlanPython, langtable.FormatterNone}},
-		{"typescript", planFacts{"typescript", "typescript", langtable.PlanNone, langtable.FormatterNone}},
+		{"dotnet", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterDotnetWhitespace}},
+		{"csharp", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterDotnetWhitespace}},
+		{"python", planFacts{"python", "python", langtable.PlanPython, langtable.FormatterRuffFormat}},
+		{"typescript", planFacts{"typescript", "typescript", langtable.PlanNone, langtable.FormatterNodePackage}},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().PlanRow(tt.language)

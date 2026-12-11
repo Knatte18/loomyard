@@ -2,9 +2,12 @@
 
 package shedrecipe
 
-import "testing"
+import (
+	"reflect"
+	"testing"
 
-import "github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
 
 // TestSamplerSessionEntry asserts the entry refuses an unset required Env.Sampler value naming its field, and builds when only Watch is nil.
 // The built producer and the refused unknown config key are covered by TestEveryEntry_RejectsUnknownConfigKey.
@@ -39,4 +42,17 @@ func TestSamplerSessionEntry(t *testing.T) {
 			assertErrContains(t, err, tt.field)
 		})
 	}
+
+	t.Run("AToldFormatStepRunsOnceTheRowIsDone", func(t *testing.T) {
+		t.Parallel()
+		env := newTestEnv(t)
+		want := withFormatStep(&env)
+		producer, err := samplerSessionEntry(RowIdentity{Name: "Row"}, Config{}, env)
+		if err != nil {
+			t.Fatalf("samplerSessionEntry() error = %v; want nil", err)
+		}
+		if got := reflect.TypeOf(producer); got != want {
+			t.Errorf("samplerSessionEntry() producer type = %v; want %v", got, want)
+		}
+	})
 }

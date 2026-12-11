@@ -93,7 +93,7 @@ languages:
         name_suffixes: [Tests.cs, Test.cs]
         dir_suffixes: [Tests]
       kind: csharp
-      formatter: none
+      formatter: dotnet-whitespace
     farm:
       toolchain: dotnet-sdk
       programs: [dotnet]
@@ -152,7 +152,7 @@ languages:
         name_suffixes: [_test.py]
         dir_suffixes: [tests]
       kind: python
-      formatter: none
+      formatter: ruff-format
     farm:
       toolchain: uv-python
       programs: [python3, uv]
@@ -232,7 +232,7 @@ languages:
         dir_suffixes: []
       # A card names a TypeScript file by its path or by a glyph whose unit is that path; the none kind seeds that file.
       kind: none
-      formatter: none
+      formatter: node-package
     session:
       # A fresh worktree holds no node_modules until the gate's build installs the lock,
       # and `npx tsc` there takes the unrelated registry package of that name.

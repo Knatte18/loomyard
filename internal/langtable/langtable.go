@@ -174,10 +174,17 @@ const (
 	FormatterNone FormatterKind = iota
 	// FormatterGoFormat rewrites a Go source file in-process to its go/format form.
 	FormatterGoFormat
+	// FormatterRuffFormat rewrites Python source files with `ruff format` from the worktree's own environment.
+	FormatterRuffFormat
+	// FormatterNodePackage rewrites source files with the formatter the worktree's package manifest declares:
+	// prettier, else Biome's formatter, else none.
+	FormatterNodePackage
+	// FormatterDotnetWhitespace rewrites C# source files with `dotnet format whitespace`, which changes only whitespace.
+	FormatterDotnetWhitespace
 )
 
 // formatterKindNames are the formatter kinds' names in the table file, indexed by kind.
-var formatterKindNames = []string{"none", "go-format"}
+var formatterKindNames = []string{"none", "go-format", "ruff-format", "node-package", "dotnet-whitespace"}
 
 // ScopeKinds returns every scope kind: the names a row may spell, and the kinds a registry must cover.
 func ScopeKinds() []ScopeKind {

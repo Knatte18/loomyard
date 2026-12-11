@@ -69,8 +69,12 @@ The `plan` group, each key absent for a language whose plans have none:
   A row without patterns reads every path as a test file, and adds nothing to every row's.
 - `kind` is the plan kind: the code a plan of the language turns on,
   its checks beside the checks every glyph alphabet shares and the card-target seeds a test scoper starts from.
-- `formatter` is the formatter kind: the code `lym loom fmt` rewrites a source file of the language with.
-  `lym loom fmt` picks the row whose source extensions hold a file's extension.
+- `formatter` is the formatter kind: the code that rewrites a source file of the language to its canonical formatting.
+  Before a run's verify gate, and once a build row is done,
+  lym formats each file the task branch changed with the kind of the row whose source extensions hold the file's extension,
+  and commits the rewrite.
+  That step leaves a Go file under a `testdata` directory as it is.
+  `lym loom fmt` runs an in-process kind over named files, whatever directory holds them.
 
 ## The session group
 
@@ -155,7 +159,7 @@ bar the scope kinds' packages, the test kits and lym's own Go tooling that runs 
 | build cache | `none` keeps no cache; `go` trims the go command's build cache | `trims` in `internal/buildcache/buildcache.go` |
 | farm toolchain | `go-env` reads the toolchain `go env` names and keeps its build cache on the farm; `dotnet-sdk` reads the SDK `dotnet --version` names, sends that one SDK of the distribution and sets `DOTNET_ROOT` from the program a run uses; `uv-python` reads the uv-managed CPython install the interpreter `uv python find` prints resolves into, and sends it with this machine's `uv` in its `bin`; `node-dist` reads the official Node.js tarball two levels above the resolved `node`, keeps a system node, a version manager's shim or another layout local, and sends `node` and npm's package alone, with `npm` and `npx` written as scripts that run npm's own files with that `node` | `hubToolchains` in `internal/farmlisten/language.go`; `serverToolchains` in `internal/farmserve/language.go` |
 | plan | `none` runs no check of its own and seeds a `--card` scope through the hub row's plan kind, or, on a hub whose kind is `none` too, from the files a card names by path or by a glyph whose unit is a source file of the hub's row; `go` runs the checks that read Go source or the Go toolchain, the method signature check among them; `csharp` rebinds a re-signed C# member to its minted glyph, and a re-sign draws a batch boundary; `python` runs no check of its own and seeds a `--card` scope from the Python files and modules a card names | `planKinds` in `internal/planparser/plankind.go` |
-| formatter | `none` ships no formatter, so `lym loom fmt` refuses the file; `go-format` rewrites a Go file to its go/format form | `formatters` in `internal/loomcli/fmtverb.go` |
+| formatter | `none` ships no formatter; `go-format` rewrites a Go file to its go/format form in-process; `ruff-format` runs `ruff format` from the worktree's `.venv`; `node-package` runs prettier, else `biome format`, whichever the worktree's `package.json` declares, from its `node_modules`, and nothing when it declares neither; `dotnet-whitespace` runs `dotnet format whitespace` in folder mode | `formatters` in `internal/sourceformat/format.go` |
 | farm dependencies | `none` names none; `go-sum` sends the module versions of the go.sum into the farm's module cache; `nuget-lock` sends the NuGet packages of the lock and assets files into the farm's global packages folder; `uv-lock` sends the wheels that fit the farm of the registry packages an install from the worktree's `uv.lock` reaches, fetched from the lock's URLs, into the farm's flat wheel directory; `npm-lock` sends the registry tarballs of the worktree's `package-lock.json` that an install on the farm takes, fetched from the lock's URLs and checked against its SHA-512, into an npm cache's content directory by digest, and gives each run its own npm cache linked to it | `dependencyLayouts` in `internal/farmwire/dependency.go`; `hubDependencyKinds` in `internal/farmlisten/language.go`; `serverDependencyKinds` in `internal/farmserve/language.go` |
 | counter | a hub's tier names the kind, not a row; `go-json` reads `go test -json` events; `vstest` reads VSTest's console summaries, or its TRX files with `results: trx`; `pytest` and `vitest` read the JUnit XML file their tier asks for with `results: junit` | `counterKinds` in `internal/gatecli/counterkinds.go` |
 

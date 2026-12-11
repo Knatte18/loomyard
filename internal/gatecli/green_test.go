@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/sourceformat"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -76,6 +77,45 @@ func TestGreenRecord(t *testing.T) {
 		}
 		if tierFingerprint(base, build, nil) != tierFingerprint(base, otherBuild, nil) {
 			t.Error("tierFingerprint changed with the build of a tier without shared_build; want it ignored")
+		}
+	})
+
+	t.Run("a pass carries to a tree formatting alone made from its tree, keeping whether a run passed it", func(t *testing.T) {
+		t.Parallel()
+		gateDir := t.TempDir()
+		fingerprint := tierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
+		passed := greenEntry{Fingerprint: fingerprint, Tree: "unformatted", Commit: "c1", ModuleDir: ".", Whole: true, Runs: []string{"run.log"}, RanOnTree: true}
+		now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+		if err := recordGreen(filepath.Join(gateDir, greenFileName), passed, now); err != nil {
+			t.Fatalf("recordGreen: %v", err)
+		}
+		if err := sourceformat.RecordFormatted(gateDir, "unformatted", "formatted", now); err != nil {
+			t.Fatalf("RecordFormatted: %v", err)
+		}
+		inert := greenEntry{Fingerprint: fingerprint, Tree: "inert", Commit: "c3", ModuleDir: ".", Whole: true}
+		if err := recordGreen(filepath.Join(gateDir, greenFileName), inert, now); err != nil {
+			t.Fatalf("recordGreen: %v", err)
+		}
+		if err := sourceformat.RecordFormatted(gateDir, "inert", "inert-formatted", now); err != nil {
+			t.Fatalf("RecordFormatted: %v", err)
+		}
+		g := openGreen(gateDir, "", startTree{root: t.TempDir(), tree: "formatted", commit: "c2"}, "go", gateslot.Config{}, "")
+		whole, _ := g.record.covered(fingerprint, "formatted", ".", nil, nil, false)
+		if whole == nil {
+			t.Fatal("covered(formatted tree) = nil; want the unformatted tree's whole entry carried to it")
+		}
+		if whole.Commit != "c2" || !whole.RanOnTree || !slices.Equal(whole.Runs, []string{"run.log"}) {
+			t.Errorf("carried entry = commit %q, ran on tree %v, runs %v; want commit c2, run on the tree, runs [run.log]", whole.Commit, whole.RanOnTree, whole.Runs)
+		}
+		if exact, _ := g.record.covered(fingerprint, "formatted", ".", nil, nil, true); exact == nil {
+			t.Error("covered(formatted tree, exact tree) = nil; want the carried pass that ran on the unformatted tree")
+		}
+		fromInert := openGreen(gateDir, "", startTree{root: t.TempDir(), tree: "inert-formatted", commit: "c4"}, "go", gateslot.Config{}, "")
+		if carried, _ := fromInert.record.covered(fingerprint, "inert-formatted", ".", nil, nil, false); carried == nil {
+			t.Fatal("covered(tree formatted from an inert carry) = nil; want the inert carry copied to it")
+		}
+		if exact, _ := fromInert.record.covered(fingerprint, "inert-formatted", ".", nil, nil, true); exact != nil {
+			t.Error("covered(tree formatted from an inert carry, exact tree) found an entry; want nil, since no run passed it")
 		}
 	})
 

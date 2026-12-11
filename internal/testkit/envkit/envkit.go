@@ -471,6 +471,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		CommentLintExtensions: func() ([]string, error) { return []string{".go"}, nil },
 		VerifyTreeScope:       func(string) (string, bool, error) { return "", false, nil },
 		VerifyHold:            verifytree.NewPauseHold(pauserecord.Geometry{}, nil),
+		FormatStep:            func(string) ([]string, error) { return nil, nil },
 		EntryLabels:           func() ([]string, error) { return nil, nil },
 		RedFirstCommand:       func(key string) string { return "lym gate red-first --gate " + key },
 		StatusPath:            filepath.Join(dir, "status.json"),

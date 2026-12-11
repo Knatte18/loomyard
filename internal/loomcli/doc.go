@@ -188,10 +188,16 @@
 //
 // `lym loom fmt <file>...` rewrites each named source file in place to its language's canonical formatting.
 // The language row whose source extensions hold the file's extension picks the formatter through its formatter kind;
-// lym ships one for Go, the `go/format` form, and runs it in-process with no `gofmt` binary.
+// the verb runs only an in-process kind, Go's `go/format` form, with no `gofmt` binary.
 // A path that is missing, outside the worktree, unreadable or unparseable refuses the whole call.
-// So does a path of an extension no row holds or of a row with no formatter.
+// So does a path of an extension no row holds or of a row with no in-process formatter.
 // Such a call writes nothing, and its refusal names the worktree.
+// lym also formats on its own in a run that records a parent branch:
+// each verify gate first runs the format step, and a build row runs it once it reports Done.
+// The run's parent is told each language or file the step left unformatted.
+// `internal/sourceformat` formats the files the task branch changed since its merge base.
+// Every row of the shipped table takes part.
+// It runs inside the tenter the worktree's code runs inside, then commits the rewrite.
 // `fmt` and `lint-comments` run from the anchored directory, any directory below it, or anywhere in the records sibling.
 // From each they act on the same worktree's code checkout;
 // a relative path `fmt` is given resolves against the directory the caller stands in.

@@ -35,6 +35,7 @@ var literalExemptions = []scankit.Entry{
 	{Key: "internal/planparser/targetdirs.go", Why: "the Go target directory reads of the go plan kind"},
 	{Key: "internal/planparser/nestedmodules.go", Why: "the nested Go module check of the go plan kind"},
 	{Key: "internal/planparser/verifypackage.go", Why: "the verify-package check of the go plan kind"},
+	{Key: "internal/sourceformat/nodepackage.go", Why: "the package manifest read of the node-package formatter kind"},
 	{Key: "internal/planglyph/buildenv.go", Why: "the build environment reference check of the go plan kind"},
 	{Key: "internal/planglyph/callercoverage.go", Why: "the caller coverage reference check of the go plan kind"},
 	{Key: "internal/planglyph/deleteorder.go", Why: "the delete order reference check of the go plan kind"},

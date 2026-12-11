@@ -29,7 +29,7 @@ Rule: Code that a row cannot say as data sits behind a kind the row names, and a
   - gate extras kinds: `goExtrasByKind` in `internal/gateslot`;
   - build cache kinds: `trims` in `internal/buildcache`;
   - plan kinds: `planKinds` in `internal/planparser`;
-  - formatter kinds: `formatters` in `internal/loomcli`;
+  - formatter kinds: `formatters` in `internal/sourceformat`;
   - farm toolchain kinds: `hubToolchains` in `internal/farmlisten` and `serverToolchains` in `internal/farmserve`;
   - farm dependency kinds: `dependencyLayouts` in `internal/farmwire`, `hubDependencyKinds` in `internal/farmlisten`
     and `serverDependencyKinds` in `internal/farmserve`;

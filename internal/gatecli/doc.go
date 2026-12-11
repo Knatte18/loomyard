@@ -319,8 +319,9 @@
 // This holds when the newest whole entry of an ancestor has an inert-only diff to the working tree;
 // the entry is taken under the tier's fingerprint and module, and a whole entry is written for the current tree.
 // The carry runs only on a clean tree, and the inert list is part of the fingerprint.
-// A `--gate` call of `gateslot.FinalizeGateKey` takes no such carry and reuses a pass only on the exact tree,
-// so the gate that lands a change, or a landing batch's chain commit, never stands on a pass of another tree.
+// A `--gate` call of `gateslot.FinalizeGateKey` takes no such carry.
+// It reuses a pass only of the exact tree, or of a tree that formatting alone turned into it, as Green record below says.
+// The gate that lands a change, or a landing batch's chain commit, takes no pass of a tree differing beyond formatting.
 // The record marks an entry a run on its tree passed as `ran_on_tree`, and such a call reuses only those,
 // so it skips the entry a carry writes for the current tree.
 // Bound: a Finalize row whose `gate_key` names another key takes the carry of that key.
@@ -567,6 +568,13 @@
 // It adds the hub's `gate.build` declaration for a `shared_build` tier.
 // It adds the hub's `gate.inert_paths` when non-empty.
 // A changed command, env, targets, counter, filter, build or inert list therefore never carries.
+//
+// A pass also carries to a tree that the format step made from the pass's tree by formatting alone.
+// `internal/sourceformat`'s formatted-trees record in the same gate directory names such trees, over any number of steps.
+// A formatter keeps behaviour, so no tier runs again over the formatting.
+// A carried entry keeps the `ran_on_tree` of the entry it copies,
+// so a call of Finalize's gate key takes a pass that ran on the earlier tree, and still no inert carry.
+// Bound: a test that reads source text, such as a line cap, is not rerun when only formatting changes that text.
 //
 // A worktree dirty at the call's start, as `verifytree.DirtyPaths` judges it, neither reads nor writes the record.
 // On a clean worktree each listed tier subtracts what the record holds green for the current tree:

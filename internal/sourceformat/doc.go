@@ -1,0 +1,32 @@
+// Package sourceformat rewrites source files to their language's canonical formatting,
+// so no agent spends a turn on formatting and no gate checks it.
+//
+// # Formatters
+//
+// A file's extension picks its language row, and the row's formatter kind picks the formatter.
+// Each kind is a formatter alone, never a linter or a lint fix:
+// a formatter keeps the code's behaviour, while a lint fix such as import sorting can change it.
+//
+//   - `go-format` rewrites a Go file in-process to its go/format form, with no `gofmt` binary.
+//   - `ruff-format` runs `ruff format` from the worktree's `.venv`.
+//   - `node-package` runs the formatter the worktree's package manifest declares:
+//     prettier, else Biome's formatter, from the worktree's `node_modules`; a manifest that declares neither formats nothing.
+//   - `dotnet-whitespace` runs `dotnet format whitespace` in folder mode, which changes only whitespace.
+//
+// A program comes from the worktree's own environment or, for `dotnet`, from PATH; nothing is downloaded.
+// The repository's own formatter config decides the style.
+// A Go file under a `testdata` directory is a fixture a test reads, so it is never rewritten.
+// A missing program skips its language, and the outcome names the skip.
+// A program that fails leaves its files as it left them and adds a note; formatting never fails its caller.
+// Each program runs from the worktree root inside the tenter the caller names, bounded by a timeout.
+//
+// # The format step
+//
+// Step formats the files a branch changed since a base, as a step of its own where a row ends.
+// It runs only on a clean worktree and commits every rewritten file in one commit.
+// A rewrite it cannot commit is put back.
+// It records the tree before that commit and the tree after it in the formatted-trees record.
+// A gate reads the record to carry a pass of the earlier tree to the later one.
+// The two differ by formatting alone, and a formatter keeps behaviour.
+// The record keeps the pairs written last and never refuses a key it does not know.
+package sourceformat

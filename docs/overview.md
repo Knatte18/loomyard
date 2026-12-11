@@ -454,7 +454,8 @@ github.com/Knatte18/loomyard/
 ├── internal/weaverengine/       Weaver, the cold-start implementer with model escalation
 ├── internal/weavercli/          Weaver's cobra module, mounted on the root: `lym weaver reset`
 ├── internal/verifytree/         the one plan-verify function: clean-tree check, verified-tree record and running marker, used by landing, both webster gates and `lym webster verify`
-└── internal/verifyrun/          in-process shell-command runner behind `internal/verifytree` and webster's card-verify rerun
+├── internal/verifyrun/          in-process shell-command runner behind `internal/verifytree` and webster's card-verify rerun
+└── internal/sourceformat/       the formatter kinds' code and the format step a run's verify gates and build rows run: formats the files a branch changed, commits the rewrite and records the formatted trees a green pass carries to
 ```
 
 `cmd/lym` is `package main`;
@@ -1626,7 +1627,7 @@ User-facing modules each get one `lym <module>` namespace:
   `fmt <file>...` rewrites each named source file inside the worktree to its language's canonical formatting in-process,
   the language row whose source extensions hold the file's extension picking the formatter.
   It refuses the whole call and writes nothing.
-  A named path that is missing, outside the worktree, of an extension no language row holds, of a row with no formatter, or unparsable triggers the refusal.
+  A named path that is missing, outside the worktree, of an extension no language row holds, of a row with no in-process formatter, or unparsable triggers the refusal.
   The refusal names the worktree.
   `fmt` and `lint-comments` run from the anchored directory, any directory below it, or anywhere in the records sibling,
   and from each they act on the same worktree's code checkout.

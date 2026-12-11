@@ -133,6 +133,11 @@ type Env struct {
 	// VerifyBudget is the told time budget of the "verify" gate; its zero value turns the budget off.
 	// A darn run tells darn.verify_budget_min and a notice to the run's parent.
 	VerifyBudget loomshed.VerifyBudget
+	// FormatStep is the told format step, run before the "verify" gate at each arrival and once a build row reports Done.
+	// It formats the files the branch changed since the base VerifyMergeBase reads.
+	// It answers one note per language or file it left unformatted, which NotifyParent posts.
+	// Its error is logged and never fails the row; nil, or a nil VerifyMergeBase, formats nothing.
+	FormatStep func(base string) ([]string, error)
 	// EntryLabels is the told reader of the run's board entry labels, read by the "red-first" gate at each arrival.
 	EntryLabels func() ([]string, error)
 	// RedFirstCommand is the told renderer of the red-first call for a row's gate key, read by the "red-first" gate.
@@ -399,6 +404,7 @@ type Env struct {
 	ParentName string
 	// NotifyParent is the told poster of one line to the run's parent.
 	// The BurlerFix entry reads it; its rows send a round's decision-class findings through it.
+	// The format step's notes go through it too.
 	// Nil sends nothing, and those rows keep the findings as fixer work.
 	NotifyParent func(line string) error
 	// SegmentBounces answers a row's segment bounce count and budget from the run's persisted history.

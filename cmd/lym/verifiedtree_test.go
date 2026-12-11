@@ -31,6 +31,7 @@ var verifyRunAllowed = map[string]string{
 	"internal/cardverify/runner.go":          "reruns a card's own **Verify:** command, which is not a plan-verify site",
 	"internal/battencli/land.go":             "runs the landing config's deploy command in the prime after a pull and the Command rows' commands, neither of which verifies a tree",
 	"internal/languageconfig/renamecheck.go": "runs the language config's rename check commands, which prove a rename tool runs and verify no tree",
+	"internal/sourceformat/format.go":        "runs a language's formatting program over named files, which verifies no tree",
 }
 
 const retiredMarkerName = "verify-pending"

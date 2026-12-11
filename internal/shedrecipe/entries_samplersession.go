@@ -18,6 +18,7 @@ const samplerSessionKeyWayForward = "way forward: remove the key; a SamplerSessi
 // the session's agent comes from the sampler module's settings, and its paths and seams from Env.Sampler.
 // It validates the two absolute record paths and every seam of Env.Sampler but Watch;
 // then it builds the row over Env.Sampler.
+// The built row runs the format step once it reports Done.
 func samplerSessionEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, fmt.Errorf("%w; row %q: %s", err, row.Name, samplerSessionKeyWayForward)
@@ -52,5 +53,5 @@ func samplerSessionEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedP
 			return nil, err
 		}
 	}
-	return loomshed.NewSamplerSession(row.Name, sampler), nil
+	return formatWhenDone(loomshed.NewSamplerSession(row.Name, sampler), row, env), nil
 }

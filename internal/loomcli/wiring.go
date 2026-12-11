@@ -956,6 +956,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		VerifyMergeBase: verifyMergeBase,
 		ReviewBase:      verifyMergeBase,
 		VerifyHold:      verifytree.NewPauseHold(pauseGeom, nil),
+		FormatStep:      formatStepOf(location),
 		// EntryLabels opens the board at each red-first gate arrival, never at wire time.
 		EntryLabels:     entryLabels(location),
 		RedFirstCommand: gateslot.RedFirstCall,
@@ -989,9 +990,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			planDir:            planDir,
 			lensReviewPath:     filepath.Join(planDir, planparser.LensReviewFileName),
 		}),
-		WebsterRecord: func() string {
-			return loomshed.WebsterRecordNote(anchorPath)
-		},
+		WebsterRecord:      func() string { return loomshed.WebsterRecordNote(anchorPath) },
 		GateTiers:          gateTiers,
 		RenameTools:        language.RenameTools,
 		RefuseRaw:          refuseRaw,

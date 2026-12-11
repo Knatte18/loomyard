@@ -38,6 +38,28 @@ func TestImplementerEntry_WebsterBuildsTheWebsterProducer(t *testing.T) {
 	}
 }
 
+// withFormatStep fills env's format step and merge base reader.
+// It returns the producer type of a row that runs the step once it reports Done.
+func withFormatStep(env *Env) reflect.Type {
+	env.VerifyMergeBase = func() (string, error) { return "base", nil }
+	env.FormatStep = func(string) ([]string, error) { return nil, nil }
+	return reflect.TypeOf(loomshed.WithFormatStepOnDone(nil, "", env.VerifyMergeBase, env.FormatStep, nil))
+}
+
+func TestImplementerEntry_AToldFormatStepRunsOnceTheRowIsDone(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	env := newImplementerTestEnv(t)
+	want := withFormatStep(&env)
+	producer, err := implementerEntry(RowIdentity{Name: "Webster"}, implementerTestConfig(t, env), env)
+	if err != nil {
+		t.Fatalf("implementerEntry() error = %v; want nil", err)
+	}
+	if got := reflect.TypeOf(producer); got != want {
+		t.Errorf("implementerEntry() producer type = %v; want %v", got, want)
+	}
+}
+
 func TestImplementerEntry_ForwardsTheRestOfTheRowConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

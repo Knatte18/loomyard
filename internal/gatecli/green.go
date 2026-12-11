@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/sourceformat"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -56,7 +57,7 @@ const greenWholeCommitsKept = 20
 // A longer remainder runs whole instead, since a shell refuses an overlong command line.
 const greenCommandBudget = 6000
 
-// greenEntry is one tier pass the green record holds, run on its tree or carried to it over inert history.
+// greenEntry is one tier pass the green record holds, run on its tree or carried to it over inert history or formatting.
 // It records the tier's fingerprint, the tree and commit it stands for, and the module directory and args it ran with.
 // Whole or the package list says which targets passed.
 type greenEntry struct {
@@ -81,7 +82,8 @@ type greenEntry struct {
 	// "" stands for a run that named no log, and an entry with no Runs names none.
 	// An entry carried over inert history keeps the runs of the ancestor's entry.
 	Runs []string `json:"runs,omitempty"`
-	// RanOnTree means a run on Tree passed the entry's targets; an entry an inert carry writes leaves it unset.
+	// RanOnTree means a run passed the entry's targets on Tree, or on a tree that formatting alone turned into Tree;
+	// an entry an inert carry writes leaves it unset.
 	// A call that needs a pass of its own tree counts only the entries that set it.
 	RanOnTree bool      `json:"ran_on_tree,omitempty"`
 	Written   time.Time `json:"written"`
@@ -390,9 +392,10 @@ type greenRun struct {
 	// noReuse is set for a call whose gate key sets `gate.gates.<key>.reuse` to false:
 	// it carries nothing, yet still records its passes.
 	noReuse bool
-	// exactTreeOnly is set for a call of Finalize's gate key, which stands only on passes run on its own tree.
+	// exactTreeOnly is set for a call of Finalize's gate key.
+	// It stands only on passes run on its own tree, or on a tree that formatting alone turned into it.
 	// Such a call takes no carry over inert-only history.
-	// It reuses only entries that a run on the tree passed.
+	// It reuses only entries marked as run on the tree.
 	// It takes no green ancestor as its diff base.
 	exactTreeOnly bool
 }
@@ -415,7 +418,8 @@ func (g *greenRun) reuses(run tierRun) bool {
 // It returns nil when the worktree is dirty, so the call runs every tier.
 // gate is the call's gate key, empty for a call with manual flags.
 // A key that sets `gate.gates.<key>.reuse` to false carries nothing.
-// Finalize's gate key carries only a pass of the exact tree.
+// Finalize's gate key carries only a pass of the exact tree, or of a tree formatting alone turned into it.
+// An entry of a tree the formatted-trees record in gateDir names as formatted into start's tree is carried to it.
 func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg gateslot.Config, gate string) *greenRun {
 	opening := gatecore.OpenGreen(gatecore.OpenFacts{
 		Dirty: len(start.dirty) > 0, InHub: hubGateDir != "", GateKeySet: gate != "", KeyReuses: cfg.Gates[gate].Reuses(), FinalizeKey: gate == gateslot.FinalizeGateKey,
@@ -426,6 +430,7 @@ func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg
 	}
 	recordPath := filepath.Join(gateDir, greenFileName)
 	record := readGreen(recordPath)
+	record.Entries = append(record.Entries, formattedCarries(record, sourceformat.TreesFormattedInto(gateDir, start.tree), start)...)
 	var hubPath string
 	if opening.ReadsHub {
 		hubPath = filepath.Join(hubGateDir, hubGreenFileName)
@@ -435,6 +440,20 @@ func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg
 		path: recordPath, hubPath: hubPath, root: start.root, tree: start.tree, commit: start.commit, record: record, scoperGo: cfg.GoExtras(), goBinary: goBinary, cfg: cfg,
 		noReuse: opening.NoReuse, exactTreeOnly: opening.ExactTreeOnly,
 	}
+}
+
+// formattedCarries returns a copy, for start's tree and commit, of each entry of record that stands for a tree in from.
+// Formatting alone made start's tree from each tree in from, and a formatter keeps behaviour, so the pass still holds.
+// A copy keeps whether a run passed on the tree it copies from, and none is written to a record.
+func formattedCarries(record greenRecord, from []string, start startTree) []greenEntry {
+	var carried []greenEntry
+	for _, tree := range from {
+		for _, held := range record.onTree(tree) {
+			held.Tree, held.Commit = start.tree, start.commit
+			carried = append(carried, held)
+		}
+	}
+	return carried
 }
 
 // hubGateDirOf returns the gate directory of location's hub for a call in a hub, and empty for any other call.
@@ -560,7 +579,7 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 // not the guard or vet step, not a run with args, not a partial invocation.
 // A hub with no gate.inert_paths carries nothing this way.
 // A call of Finalize's gate key carries nothing this way either.
-// The gate that lands a change stands only on a pass of its own tree.
+// The gate that lands a change takes no pass of a tree that differs from its own by more than formatting.
 func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) (greenEntry, bool) {
 	if !gatecore.CarriesOverInert(gatecore.InertCarryFacts{
 		ExactTreeOnly: g.exactTreeOnly, InertConfigured: len(g.cfg.InertPaths) > 0, HasArgs: len(run.greenArgs()) > 0,

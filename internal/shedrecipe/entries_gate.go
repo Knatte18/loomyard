@@ -55,6 +55,7 @@ const gateDrift = "drift"
 // env.VerifyTreeScope alone selects the darn form;
 // it requires env.VerifyMergeBase, the base of all three lints in that form;
 // otherwise env.VerifyMergeBase is the base of the headroom lint and the notebook lint;
+// when env.FormatStep and env.VerifyMergeBase are set, loomshed.WithFormatStep runs the step first at each arrival;
 // "drift" requires the env.Drift seams Config, Status, Head, CaptureCurrent, TrailerCommit, FileAt and Compare;
 // it returns driftengine.NewDriftGate over them;
 // "expectation" requires the env.Drift seams Config, TrailerCommit and FileAt;
@@ -302,7 +303,11 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		if env.VerifyTreeScope != nil {
 			treeScope = func() (string, bool, error) { return env.VerifyTreeScope(gateKey) }
 		}
-		return loomshed.NewVerifyGate(env.WorktreeRoot, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget), nil
+		gate := loomshed.NewVerifyGate(env.WorktreeRoot, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget)
+		if env.FormatStep == nil || env.VerifyMergeBase == nil {
+			return gate, nil
+		}
+		return loomshed.WithFormatStep(gate, row+" gate", env.VerifyMergeBase, env.FormatStep, env.NotifyParent), nil
 	case gateDrift:
 		d := env.Drift
 		err := requireDriftSeams(entry, driftSeams{

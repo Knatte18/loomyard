@@ -137,7 +137,8 @@ inert_paths: ["*.md", "docs/*"]
 A pattern without a slash matches a path's base name and one with a slash matches the worktree-relative path.
 A diff whose changed paths are all inert, untracked files included, runs no listed tier's command,
 and a whole gate carries a tier over history that changed only inert files.
-Finalize's gate takes no such carry: it reuses a pass only of the exact tree it lands.
+Finalize's gate takes no such carry:
+it reuses a pass only of the exact tree it lands, or of a tree that the format step alone turned into it.
 Bound: a test that reads an inert file is skipped when only that file changes, so list only files no test reads.
 The list joins every tier's fingerprint, so changing it voids the green entries written under the old one.
 
