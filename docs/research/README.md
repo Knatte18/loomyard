@@ -62,7 +62,7 @@ and leaves the rest of the report as it was.
 - [bug-hunt-gate](bug-hunt-gate.md) — faults read in the gate, gate slot, cold fixer, farm and drift packages, with the eleven filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; card-line-kill-reused-pgid, gate-slot-inherit-any-holder, gate-run-record-name-collision, gate-slot-hold-bound-doc and card-verify-plan-edit-doc are fixed; the other filed faults are open.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — faults read in the session, mail, orch, autonomy, dobby and beam packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
-  Outcome: open; `creel-cross-hub-reply-sender`, `creel-journal-torn-mid-file`, `creel-machine-dedup-loses-mail`, `dobby-tidy-notice-stalls-tick`, `dobby-land-notice-ends-episode`, `dobby-watch-drop-hides-stop`, `beam-ready-skips-owner-check`, `beam-merge-parent-after-ready` and `shuttle-run-record-stale-save` are fixed, and the other filed faults are not yet acted on.
+  Outcome: open; `creel-cross-hub-reply-sender`, `creel-journal-torn-mid-file`, `creel-machine-dedup-loses-mail`, `dobby-tidy-notice-stalls-tick`, `dobby-land-notice-ends-episode`, `dobby-watch-drop-hides-stop`, `beam-ready-skips-owner-check`, `beam-merge-parent-after-ready`, `orch-usage-limit-lost-on-save` and `shuttle-run-record-stale-save` are fixed, and the other filed faults are not yet acted on.
 
 ## burler — review rounds, lenses and fixers
 

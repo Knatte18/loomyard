@@ -339,8 +339,7 @@ func (w *Watcher) tick() (done bool, err error) {
 			}
 		}
 	}
-	// No error point remains before the events are committed to memory.
-	w.cursor = next
+	// No error point remains before the events are committed to memory; the cursor waits until their state is saved.
 	if lastTurnEnd != nil {
 		w.compactedAt = compactedAt
 	}
@@ -358,7 +357,7 @@ func (w *Watcher) tick() (done bool, err error) {
 		}
 	}
 	if lastTurnEnd != nil && w.restart != nil {
-		// A restart rebinds the state to a new strand, so nothing of this tick's state is saved after it.
+		// A restart rebinds the state to a new strand or ends the watcher, so the cursor stays and nothing is saved after it.
 		if restarted, ended, err := w.restartOnTurnEnd(st, limit, *lastTurnEnd); restarted {
 			return ended, err
 		}
@@ -373,6 +372,7 @@ func (w *Watcher) tick() (done bool, err error) {
 			return false, err
 		}
 	}
+	w.cursor = next
 	if limitEnded {
 		if err := w.releaseHold(&st); err != nil {
 			return false, err

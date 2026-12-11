@@ -8,8 +8,8 @@ status: open
 outcome: >-
   open; `creel-cross-hub-reply-sender`, `creel-journal-torn-mid-file`, `creel-machine-dedup-loses-mail`,
   `dobby-tidy-notice-stalls-tick`, `dobby-land-notice-ends-episode`, `dobby-watch-drop-hides-stop`,
-  `beam-ready-skips-owner-check`, `beam-merge-parent-after-ready` and `shuttle-run-record-stale-save` are fixed,
-  and the other filed faults are not yet acted on.
+  `beam-ready-skips-owner-check`, `beam-merge-parent-after-ready`, `orch-usage-limit-lost-on-save`
+  and `shuttle-run-record-stale-save` are fixed, and the other filed faults are not yet acted on.
 ```
 
 A read-only hunt for faults no test caught in the packages that run agent sessions, carry mail between them and drive runs from the dobby.

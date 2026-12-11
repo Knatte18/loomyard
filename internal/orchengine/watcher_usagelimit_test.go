@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -91,6 +92,27 @@ func limitedWatchEnv(t *testing.T, resetsAt func(readAt time.Time) time.Time) (*
 	e.s.events = append(e.s.events, stop("limited"))
 	e.tick()
 	return e, readAt
+}
+
+func TestWatcher_UsageLimitSurvivesAFailedSaveOfTheTickThatReadIt(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	e := newWatchEnv(t)
+	e.tick()
+	readAt := e.clock.now
+	e.s.usage["limited"] = 2000
+	e.s.limits = map[string]shuttleengine.UsageLimit{"limited": {Limited: true, ResetsAt: readAt.Add(time.Hour)}}
+	e.s.events = append(e.s.events, stop("limited"))
+
+	// A read-only state directory fails the save's temporary file.
+	permkit.Chmod(t, e.paths.Dir, 0o555)
+	e.tickErr()
+	permkit.Chmod(t, e.paths.Dir, 0o755)
+
+	e.tick()
+	if st := e.state(); !st.UsageLimitAt.Equal(readAt) || !slices.Contains(e.c.calls, "hold:"+fakeOrchStrandName) {
+		t.Errorf("state = %+v, creel calls = %v; want the limit recorded at %v and the orch held by the tick after the failed save", st, e.c.calls, readAt)
+	}
 }
 
 func TestWatcher_UsageLimitReadAfterItsResetWakesTheOrchAtOnce(t *testing.T) {
