@@ -27,6 +27,8 @@
 // These are the porcelain status and the ref, reflog, config and remote listings.
 // They also include commit walks and counts and the ahead-and-behind count of a pair of commits.
 // The tree and diff listings, line counts, the index, the ignore rules and the worktree list run git too.
+// So does the fast-import chain writer, which writes commits over existing trees and touches no working tree.
+// So does the reflog expiry, which drops the entries a ref's tip no longer reaches.
 // Each parses git's output once here, so a caller gets typed values and never reads git's text.
 //
 // goGit never calls git.PlainOpen or sets DetectDotGit, and keeps KeepDescriptors false:

@@ -66,6 +66,8 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"FirstParentPathCommits",
 	"FirstParentMessagesContaining",
 	"FirstParentChain",
+	"ImportChain",
+	"ExpireUnreachableReflog",
 	"WriteWorktreeTar",
 	"ExcludePatterns",
 	"InitEmpty",
