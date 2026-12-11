@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 const (
@@ -110,8 +111,8 @@ func handsOff(request detachRequest, cfg gateslot.Config, slug string) (string, 
 // It is built over one worktree's geometry.
 type strandRig struct {
 	runner     *shuttleengine.Runner
-	reed       *reedengine.Engine
-	engines    shuttleengine.EngineSet
+	reed       shuttleengines.Reed
+	engines   shuttleengine.EngineSet
 	shuttleCfg shuttleengine.Config
 	anchorRoot string
 }
@@ -127,10 +128,6 @@ func newStrandRig(location *lymcwd.Location) (strandRig, error) {
 	if err != nil {
 		return strandRig{}, err
 	}
-	engines, err := shuttleengines.NewForWorktree(shuttleCfg, dirs, hubgeom.EngineWorktree(location))
-	if err != nil {
-		return strandRig{}, err
-	}
 	reedGeom, err := hubgeom.ReedGeometry(location)
 	if err != nil {
 		return strandRig{}, err
@@ -139,13 +136,23 @@ func newStrandRig(location *lymcwd.Location) (strandRig, error) {
 	if err != nil {
 		return strandRig{}, err
 	}
-	reed := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
-	runner := shuttleengine.NewRunner(reed, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
+	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
+		ReedConfig:    reedCfg,
+		ReedGeometry:  reedGeom,
+		ShuttleConfig: shuttleCfg,
+		Dirs:          dirs,
+		Worktree:      hubgeom.EngineWorktree(location),
+		Broker:        creelcli.BrokerDial(location),
+	})
+	if err != nil {
+		return strandRig{}, err
+	}
+	runner := access.Runner
 	runner.SetPause(pauseGeom)
 	runner.SetGateWaits(CallWaitsIn(location.AnchorPath()))
 	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(dirs))
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, cardFixerProgram))
-	return strandRig{runner: runner, reed: reed, engines: engines, shuttleCfg: shuttleCfg, anchorRoot: reedGeom.AnchorPath}, nil
+	return strandRig{runner: runner, reed: access.Reed, engines: access.Engines, shuttleCfg: shuttleCfg, anchorRoot: reedGeom.AnchorPath}, nil
 }
 
 // newCardFixer builds the kit of a request that hands its red verdict to a cold fixer.
@@ -197,6 +204,11 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 	if err != nil {
 		return cardFixerKit{}, false, err
 	}
+	owner := slug
+	if tenting.Inside() {
+		// The broker registers the host runner under the run's slug, and its listing carries no pane pid to register.
+		owner = ""
+	}
 	fixer := gatefixer.NewStrandFixer(gatefixer.Deps{
 		Starter:    rig.runner,
 		Stopper:    rig.runner,
@@ -205,7 +217,7 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 		ShuttleCfg: rig.shuttleCfg,
 		AnchorRoot: rig.anchorRoot,
 		Clock:      wallClock{},
-		Register:   gatefixer.Registrar(rig.reed, fabriclayout.RunProcDir(location.HubPath), slug, gatefixer.RoleGateFixer),
+		Register:   gatefixer.Registrar(rig.reed, fabriclayout.RunProcDir(location.HubPath), owner, gatefixer.RoleGateFixer),
 	})
 	model := shuttleengine.NewModelChoice(resolved)
 	return cardFixerKit{
