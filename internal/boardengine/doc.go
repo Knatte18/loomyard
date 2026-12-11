@@ -316,8 +316,12 @@
 // and the write that lifts the park releases each draft task it held that the raddle store lists as filed.
 // A task released before stays draft, as does a part of a beam-shape filing while its project is no beam.
 // While that store is unreadable, a write lifting a park over a never-released draft task is refused.
-// A park is no scope change, so a run-held entry takes it, and the replay merges it as a field and releases nothing:
-// a part whose filing and park lift meet only in a cross-machine replay stays draft until someone releases it by hand.
+// A park is no scope change, so a run-held entry takes it, and the replay merges it as a field.
+// The replay of a local commit releases such a part too, when its filing and the park lift come from two machines.
+// It judges the part parked when origin's entries or the commit's put it under a park.
+// A park the commit adds counts only when its parent held it.
+// It reads the raddle store as the commit's store files leave it.
+// While that store is unreadable, the replay releases none and logs a warning.
 // A merge that upserts a removed slug again keeps its park unless the payload names `parked`.
 // `lym board list` carries the park each entry stands under as `parked` and the entry carrying it as `parked_by`.
 // The triage_skip field holds a note's reason full autonomy's triage leaves it out; empty means none.
@@ -586,6 +590,7 @@
 // Removals and those kind changes apply after the other entry changes, so their order in the commit decides nothing.
 // A removal that lands drops the removed slug from every ahead_of and order.
 // The promotion, park, task-creation and raddle store rules run only on a direct write.
+// The one exception is the release of a raddle-filed draft whose park the replay leaves lifted.
 // An added entry takes the next id of origin's board.json and a handle free there, never its local one.
 // A decision record the commit writes for an entry origin does not hold is reported lost and not written.
 // A path of any other shape is refused.

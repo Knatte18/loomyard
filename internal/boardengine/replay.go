@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/entrymerge"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // File names a replay recognises at the Bolt root:
@@ -461,6 +462,11 @@ func (r *replayRun) changeRegistry() {
 // A commit whose holds differ from its parent's is refused whole when origin gained a hold of another machine.
 // None of its board.json change is applied then.
 // A commit that changes neither key replays as before, even when origin gained a hold.
+// Once the store files are applied, it releases each raddle-filed draft task whose park the replay leaves lifted.
+// Such a task stood under a park in origin's entries or in the commit's,
+// so a filing and a park lift made on two machines meet here.
+// A park the commit itself adds counts as a standing park only when it was held in the commit's parent.
+// It stamps each release, and a raddle store it cannot read releases nothing and logs a warning.
 // It saves board.json and re-renders the board's output files when anything was applied;
 // and writes nothing otherwise.
 // It takes no lock and spawns no sync, since its caller holds the board and push locks.
@@ -605,6 +611,12 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 			designsApplied = designsApplied || applied
 		}
 	}
+	// The release goes after the store files, since the store as the commit leaves it decides which drafts are owed one.
+	released, err := releaseReplayedRaddleParts(run.origin, parentTasks, commitTasks, store.tasks, req.Dir, time.Now())
+	if err != nil {
+		logger.Warn("boardengine: the replay lifted a park over a draft task and released none, since the raddle store cannot be read", "cause", err)
+	}
+	run.applied = run.applied || len(released) > 0
 
 	run.result.Empty = !run.applied && !designsApplied
 	if run.result.Empty {

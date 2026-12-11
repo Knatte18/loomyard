@@ -237,7 +237,7 @@ func unparkedParts(store *Store, parts []RaddleEntry) []string {
 }
 
 // releaseUnparkedRaddleParts releases each raddle-filed draft task whose park the write from loaded to after lifts.
-// Such a task is a draft in both with no release stamp.
+// Such a task is a draft in both with no release stamp in either.
 // It stands under a park in loaded and under none in after, and store lists it as filed.
 // A released task keeps its stamp, so one set back to draft stays draft.
 // A part held for a beam stays draft while its filing's project is no beam in after.
@@ -256,7 +256,7 @@ func releaseUnparkedRaddleParts(loaded, after []Task, store RaddleStore, storeEr
 	var released []string
 	for i, task := range after {
 		before, existed := loadedBySlug[task.Slug]
-		if task.Kind != KindTask || !isDraft(task) || !existed || !isDraft(before) || !before.Released.IsZero() {
+		if task.Kind != KindTask || !isDraft(task) || !task.Released.IsZero() || !existed || !isDraft(before) || !before.Released.IsZero() {
 			continue
 		}
 		if _, parkedBy := loadedParks.Of(task.Slug); parkedBy == "" {
@@ -279,6 +279,46 @@ func releaseUnparkedRaddleParts(loaded, after []Task, store RaddleStore, storeEr
 		}
 		after[i].Status = nil
 		released = append(released, task.Slug)
+	}
+	return released, nil
+}
+
+// releaseReplayedRaddleParts releases each raddle-filed draft task whose park a board replay lifted.
+// It stamps each release with now.
+// The park lift and the filing may each come from either side of the replay,
+// so a task counts as parked before when origin's pre-replay entries or the commit's entries put it under a park.
+// A park on the commit's side counts only when the commit's parent held it.
+// A park the commit adds may not land, and then it lifts nothing.
+// after is the board the replay leaves, changed in place.
+// The raddle store is read from boardDir, where the replay has already applied the commit's store files.
+// It returns the released slugs.
+// A lifted park over such a task while the store is unreadable releases nothing.
+// It returns the read error wrapped then.
+func releaseReplayedRaddleParts(origin, parent, commit, after []Task, boardDir string, now time.Time) ([]string, error) {
+	store, storeErr := ReadRaddleStore(boardDir)
+	parentParked := make(map[string]string, len(parent))
+	for _, task := range parent {
+		parentParked[task.Slug] = task.Parked
+	}
+	commitBefore := cloneTasks(commit)
+	for i := range commitBefore {
+		if parentParked[commitBefore[i].Slug] == "" {
+			commitBefore[i].Parked = ""
+		}
+	}
+	var released []string
+	for _, loaded := range [][]Task{origin, commitBefore} {
+		slugs, err := releaseUnparkedRaddleParts(loaded, after, store, storeErr)
+		if err != nil {
+			return nil, err
+		}
+		released = append(released, slugs...)
+	}
+	stamp := entryTime(now)
+	for i := range after {
+		if slices.Contains(released, after[i].Slug) {
+			after[i].Released = stamp
+		}
 	}
 	return released, nil
 }

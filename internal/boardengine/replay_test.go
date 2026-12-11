@@ -1067,6 +1067,69 @@ func TestFabricReplay(t *testing.T) {
 			check:     wantOriginFile("raddle/plan/deeper/store.json", ""),
 		},
 		{
+			name:        "AParkLiftTheCommitMadeReleasesADraftPartOriginFiledUnderThePark",
+			base:        []Task{replayEntry("p1", withStatus(StatusDraft), withParked("waits")), replayEntry("c", withStatus(StatusDraft), withParked("waits"))},
+			origin:      []Task{replayEntry("p1", withStatus(StatusDraft), withParked("waits")), replayEntry("c", withStatus(StatusDraft), withParked("waits"))},
+			parent:      []Task{replayEntry("p1", withStatus(StatusDraft), withParked("waits")), replayEntry("c", withStatus(StatusDraft), withParked("waits"))},
+			commit:      []Task{replayEntry("p1", withStatus(StatusDraft)), replayEntry("c", withStatus(StatusDraft))},
+			originFiles: map[string]string{storeJSONPath: storeJSON},
+			wantEntries: map[string]string{"p1": "p1", "c": "c"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				t.Helper()
+				if got["p1"].Status != nil || got["p1"].Released.IsZero() {
+					t.Errorf("p1 status, released = %v, %v; want released and stamped", got["p1"].Status, got["p1"].Released)
+				}
+				if !isDraft(got["c"]) {
+					t.Errorf("c status = %v; want draft, since the raddle store files no c", got["c"].Status)
+				}
+			},
+		},
+		{
+			name:   "ADraftPartTheCommitFiledUnderAParkOriginLiftedIsReleased",
+			base:   []Task{replayEntry("proj", asProject, withParked("waits"))},
+			origin: []Task{replayEntry("proj", asProject)},
+			parent: []Task{replayEntry("proj", asProject, withParked("waits"))},
+			commit: []Task{replayEntry("proj", asProject, withParked("waits")),
+				replayEntry("p1", withStatus(StatusDraft), withProject("proj")), replayEntry("p2", withStatus(StatusDraft), withProject("proj"))},
+			designs:     storeFiles,
+			wantEntries: map[string]string{"proj": "proj", "p1": "p1", "p2": "p2"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				t.Helper()
+				for _, slug := range []string{"p1", "p2"} {
+					if got[slug].Status != nil || got[slug].Released.IsZero() {
+						t.Errorf("%s status, released = %v, %v; want released and stamped", slug, got[slug].Status, got[slug].Released)
+					}
+				}
+			},
+		},
+		{
+			name:   "AParkTheCommitAddsThatDoesNotLandReleasesNoDraftPart",
+			base:   []Task{replayEntry("proj", asProject, asBeam), replayEntry("p1", withStatus(StatusDraft), withProject("proj")), replayEntry("p2", withStatus(StatusDraft), withProject("proj"))},
+			origin: []Task{replayEntry("proj", asProject, asBeam), replayEntry("p1", withStatus(StatusDraft), withProject("proj")), replayEntry("p2", withStatus(StatusDraft), withProject("proj"))},
+			parent: []Task{replayEntry("proj", asProject, asBeam), replayEntry("p1", withStatus(StatusDraft), withProject("proj")), replayEntry("p2", withStatus(StatusDraft), withProject("proj"))},
+			commit: []Task{replayEntry("proj", asProject, asBeam), replayEntry("p1", withStatus(StatusDraft), withProject("proj"), withParked("waits")),
+				replayEntry("p2", withStatus(StatusDraft), withProject("proj"))},
+			originHolds:    []Hold{adoptHold("box", "beam")},
+			commitHolds:    []Hold{adoptHold("neve", "beam")},
+			originMachines: Registry{"id-box": {Name: "box"}},
+			commitMachines: Registry{"id-neve": {Name: "neve"}},
+			wantHolds:      []Hold{adoptHold("box", "beam")},
+			wantMachines:   Registry{"id-box": {Name: "box"}},
+			designs: []fabriclayout.ReplayFile{
+				{Path: storeJSONPath, After: []byte(`{"created":"2026-10-01T08:00:00Z","hash":"h","filed":["p1","p2"],"project":"proj","held_for_beam":true}`)},
+			},
+			wantRefused: map[string]string{"holds": `machine "box" written at 2026-11-16T10:00:00Z`},
+			wantEntries: map[string]string{"proj": "proj", "p1": "p1", "p2": "p2"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				t.Helper()
+				for _, slug := range []string{"p1", "p2"} {
+					if !isDraft(got[slug]) || !got[slug].Released.IsZero() {
+						t.Errorf("%s status, released = %v, %v; want draft and unreleased", slug, got[slug].Status, got[slug].Released)
+					}
+				}
+			},
+		},
+		{
 			name:        "BodyEditMadeBeforeTheProjectRecordIsRefusedOnceOriginHoldsIt",
 			base:        []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Preflight")), withBody("old"))},
 			parent:      []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Preflight")), withBody("old"))},
@@ -1114,6 +1177,9 @@ func TestFabricReplay(t *testing.T) {
 				t.Fatalf("WriteFile(board.json) = %v; want nil", err)
 			}
 			for name, content := range tt.originFiles {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+					t.Fatalf("MkdirAll(%q) = %v; want nil", name, err)
+				}
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 					t.Fatalf("WriteFile(%q) = %v; want nil", name, err)
 				}
