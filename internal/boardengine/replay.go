@@ -778,6 +778,11 @@ func (r *replayRun) settle(steps []replayStep) {
 	}
 }
 
+// replayCorrectsBody skips the run lock's body refusal during a replay.
+// The lock judges every entry against origin, so it would otherwise refuse each change after an applied body correction.
+// The replay judges an entry's own body change where it applies that change.
+const replayCorrectsBody = true
+
 // changeEntry applies the fields commit changed against before onto origin's entry as one change.
 // A field origin already holds is skipped.
 // A field origin changed since the merge base to a third value keeps origin's value and is reported lost.
@@ -825,8 +830,14 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 			return label, err
 		}
 	}
-	if err := checkRunLocks(r.origin, after, *r.store.vocab); err != nil {
+	if err := checkRunLocks(r.origin, after, *r.store.vocab, replayCorrectsBody); err != nil {
 		return label, err
+	}
+	// A commit names no writer.
+	// Its parent stands for the state the local write was judged against.
+	// That write checked its writer only if the parent held the record.
+	if !ProjectRecordHeld(before) && ProjectRecordHeld(origin) && origin.Body != incoming.Body {
+		return label, &ProjectRecordLockedError{Slug: origin.Slug, Status: *origin.Status}
 	}
 	r.store.tasks[index] = incoming
 	r.applied = true
@@ -856,7 +867,7 @@ func (r *replayRun) removeEntry(before Task) error {
 	}
 	// The run lock judges the board without the references the removal drops.
 	dropReferences(after, []string{before.Slug})
-	if err := checkRunLocks(r.origin, after, *r.store.vocab); err != nil {
+	if err := checkRunLocks(r.origin, after, *r.store.vocab, replayCorrectsBody); err != nil {
 		return err
 	}
 	r.store.tasks = slices.Delete(r.store.tasks, index, index+1)

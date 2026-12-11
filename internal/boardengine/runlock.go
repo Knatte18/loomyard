@@ -75,7 +75,7 @@ func RunHolds(task Task) bool {
 }
 
 // ProjectRecordHeld reports whether task is a beam project whose run has begun its project record.
-// Its body then changes only through the record.
+// Its scope then changes only through the record, and its body takes a correction from the operator or an orch alone.
 // It is true for a beam project whose run status has a producer half past the record-free rows, a halt included.
 // The pawl run writes the record from the body at Record-Write,
 // and only `lym loom decision add` or `lym loom decision replace` on the beam's slug changes the record after that.
@@ -133,16 +133,20 @@ func (e *BeamRunLockedError) Is(target error) bool {
 }
 
 // ProjectRecordLockedError is the refusal of a write that changes the body of a beam project whose run holds its project record.
+// A write gets it from a session other than the operator's or an orch's.
+// So does a replayed body change whose writer was never checked.
 type ProjectRecordLockedError struct {
 	Slug   string
 	Status string
 }
 
-// Error names the entry, its status and the verb that records a change of the project's scope.
+// Error names the entry, its status, the verb that records a change of the project's scope,
+// and the writers that may correct the body's wording.
 func (e *ProjectRecordLockedError) Error() string {
-	return fmt.Sprintf("beam project %q has a project record (status %q), so its body takes no edit: "+
-		"record the scope change with `lym loom decision add %s` from the orch that drives the beam, "+
-		"which appends it to the project record and tells the live agents of every member run under the beam",
+	return fmt.Sprintf("beam project %q has a project record (status %q), so this edit of its body is refused: "+
+		"record a scope change with `lym loom decision add %s` from the orch that drives the beam, "+
+		"which appends it to the project record and tells the live agents of every member run under the beam; "+
+		"a correction of the body's wording that leaves its scope as it is goes through the operator or an orch, who make it with `lym board upsert`",
 		e.Slug, e.Status, e.Slug)
 }
 
@@ -159,10 +163,12 @@ func (e *ProjectRecordLockedError) Is(target error) bool {
 // That change ends its Discussion-only run; a title, body or other scope change alongside it is refused.
 // A beam project whose run holds nothing is refused only when it is absent from after.
 // It is refused with a BeamRunLockedError also when its project, kind, recipe or beam differs.
-// Its body change is refused with a ProjectRecordLockedError once ProjectRecordHeld accepts it.
+// Its body change is refused with a ProjectRecordLockedError once ProjectRecordHeld accepts it;
+// that refusal is skipped when correctsBody is set.
+// correctsBody is set for a writer that may correct such a body's wording: the operator or an orch.
 // A dependency on a done entry that the same write removes does not count as a change, so prune passes.
 // It returns the first refusal in loaded order.
-func checkRunLocks(loaded, after []Task, vocab Vocabulary) error {
+func checkRunLocks(loaded, after []Task, vocab Vocabulary, correctsBody bool) error {
 	afterBySlug := make(map[string]Task, len(after))
 	for _, task := range after {
 		afterBySlug[task.Slug] = task
@@ -186,7 +192,7 @@ func checkRunLocks(loaded, after []Task, vocab Vocabulary) error {
 		if !kept || before.Project != now.Project || before.Kind != now.Kind || before.Recipe != now.Recipe || before.Beam != now.Beam {
 			return &BeamRunLockedError{Slug: before.Slug, Status: *before.Status}
 		}
-		if ProjectRecordHeld(before) && before.Body != now.Body {
+		if !correctsBody && ProjectRecordHeld(before) && before.Body != now.Body {
 			return &ProjectRecordLockedError{Slug: before.Slug, Status: *before.Status}
 		}
 	}

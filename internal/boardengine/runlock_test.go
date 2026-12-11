@@ -5,6 +5,7 @@ package boardengine_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -57,6 +58,8 @@ func TestRunLock(t *testing.T) {
 		beamRefusal bool
 		// recordRefusal requires a refused row to be the *ProjectRecordLockedError of a beam project whose run holds its record.
 		recordRefusal bool
+		// strand is the writing session's agent name; empty is the operator.
+		strand string
 	}{
 		{name: "upsert body", refused: true, act: upsertLocked(map[string]any{"body": "new"})},
 		{name: "upsert brief", refused: true, act: upsertLocked(map[string]any{"brief": "new"})},
@@ -140,9 +143,12 @@ func TestRunLock(t *testing.T) {
 		{name: "beam at Beam-Await takes a title edit", unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"title": "new"})},
 		{name: "beam at Beam-Await takes a brief edit", unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"brief": "new"})},
 		{name: "beam at Preflight takes a body edit, before its project record", unknown: beamKey, locked: heldBeam("running · Preflight"), act: upsertLocked(map[string]any{"body": "new"})},
-		{name: "beam at Record-Write refuses a body edit", refused: true, recordRefusal: true, unknown: beamKey, locked: heldBeam("running · Record-Write"), act: upsertLocked(map[string]any{"body": "new"})},
-		{name: "beam at Beam-Await refuses a body edit", refused: true, recordRefusal: true, unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"body": "new"})},
-		{name: "beam blocked at Beam-Await refuses a body edit", refused: true, recordRefusal: true, unknown: beamKey, locked: heldBeam("blocked · Beam-Await"), act: upsertLocked(map[string]any{"body": "new"})},
+		{name: "beam at Record-Write refuses a run agent's body edit", refused: true, recordRefusal: true, strand: runAgent, unknown: beamKey, locked: heldBeam("running · Record-Write"), act: upsertLocked(map[string]any{"body": "new"})},
+		{name: "beam at Beam-Await refuses a run agent's body edit", refused: true, recordRefusal: true, strand: runAgent, unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"body": "new"})},
+		{name: "beam blocked at Beam-Await refuses a run agent's body edit", refused: true, recordRefusal: true, strand: runAgent, unknown: beamKey, locked: heldBeam("blocked · Beam-Await"), act: upsertLocked(map[string]any{"body": "new"})},
+		{name: "beam at Beam-Await takes the operator's body correction and warns it misses the record", unknown: beamKey, locked: heldBeam(awaiting), act: upsertBodyWarning},
+		{name: "beam at Beam-Await takes an orch's body correction", strand: "ly:orch", unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"body": "new"})},
+		{name: "beam at Beam-Await takes a beam orch's body correction", strand: "ly:locked:orch", unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"body": "new"})},
 		{name: "beam at Beam-Await takes a labels edit", unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"labels": []string{"enhancement"}})},
 		{name: "beam blocked at Beam-Await takes an edit", unknown: beamKey, locked: heldBeam("blocked · Beam-Await"), act: upsertLocked(map[string]any{"title": "new"})},
 		{name: "beam at Beam-Await takes a member and its order", unknown: beamKey, locked: heldBeam(awaiting), act: func(b *boardengine.Board) error {
@@ -193,7 +199,12 @@ func TestRunLock(t *testing.T) {
 				t.Fatalf("read board.json: %v", err)
 			}
 
-			err = tc.act(b)
+			writer := b
+			if tc.strand != "" {
+				writer = boardengine.New(boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true,
+					StrandName: tc.strand})
+			}
+			err = tc.act(writer)
 
 			after, readErr := os.ReadFile(filepath.Join(boardPath, "board.json"))
 			if readErr != nil {
@@ -228,7 +239,7 @@ func TestRunLock(t *testing.T) {
 				if !errors.As(err, &recordErr) {
 					t.Fatalf("err = %v, want a *ProjectRecordLockedError", err)
 				}
-				for _, want := range []string{`"locked"`, status, "lym loom decision add locked"} {
+				for _, want := range []string{`"locked"`, status, "lym loom decision add locked", "the operator or an orch", "lym board upsert"} {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("message %q lacks %q", err.Error(), want)
 					}
@@ -371,7 +382,7 @@ func TestRunLock_BeamKindAndBeamChange(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := boardengine.CheckRunLocks([]boardengine.Task{before}, []boardengine.Task{tt.after}, boardengine.Vocabulary{})
+			err := boardengine.CheckRunLocks([]boardengine.Task{before}, []boardengine.Task{tt.after}, boardengine.Vocabulary{}, false)
 			var beamErr *boardengine.BeamRunLockedError
 			if !errors.As(err, &beamErr) || !errors.Is(err, boardengine.ErrRunLocked) || !strings.Contains(err.Error(), "lym batten cancel locked") {
 				t.Errorf("CheckRunLocks error = %v; want a *BeamRunLockedError matching ErrRunLocked and naming lym batten cancel locked", err)
@@ -479,6 +490,22 @@ func setPrimeOwner(t *testing.T, boardPath, owner string) {
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
 	}
+}
+
+// runAgent is the agent name of a run's session, whose write the board judges as a run agent's.
+const runAgent = "ly:task-a:loom"
+
+// upsertBodyWarning changes the locked entry's body through the reporting upsert.
+// It fails unless the write's record warning names the verb that records a scope change on the project record.
+func upsertBodyWarning(b *boardengine.Board) error {
+	result, err := b.UpsertTaskReporting(map[string]any{"slug": "locked", "body": "new"})
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(result.RecordWarning, "lym loom decision add locked") {
+		return fmt.Errorf("RecordWarning = %q; want it to name lym loom decision add locked", result.RecordWarning)
+	}
+	return nil
 }
 
 // upsertLocked returns an action upserting patch onto the entry "locked".

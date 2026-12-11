@@ -1066,6 +1066,32 @@ func TestFabricReplay(t *testing.T) {
 			wantEmpty: true,
 			check:     wantOriginFile("raddle/plan/deeper/store.json", ""),
 		},
+		{
+			name:        "BodyEditMadeBeforeTheProjectRecordIsRefusedOnceOriginHoldsIt",
+			base:        []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Preflight")), withBody("old"))},
+			parent:      []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Preflight")), withBody("old"))},
+			commit:      []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Preflight")), withBody("new"))},
+			origin:      []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Beam-Await")), withBody("old"))},
+			wantEmpty:   true,
+			wantRefused: map[string]string{"a": "has a project record"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if got["a"].Body != "old" {
+					t.Errorf("body = %q; want %q", got["a"].Body, "old")
+				}
+			},
+		},
+		{
+			name:   "BodyCorrectionOfAHeldProjectRecordLandsWithALaterRemoval",
+			base:   []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Beam-Await")), withBody("old")), replayEntry("b")},
+			parent: []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Beam-Await")), withBody("old")), replayEntry("b")},
+			origin: []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Beam-Await")), withBody("old")), replayEntry("b")},
+			commit: []Task{replayEntry("a", asProject, asBeam, withStatus(RunStatus("running", "Beam-Await")), withBody("new"))},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if _, held := got["b"]; held || got["a"].Body != "new" {
+					t.Errorf("body = %q, b held = %v; want %q and b removed", got["a"].Body, held, "new")
+				}
+			},
+		},
 	}
 
 	for _, tt := range rows {

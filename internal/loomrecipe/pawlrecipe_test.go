@@ -129,7 +129,9 @@ func TestPawlRecipe_HoldLiftsOnlyBeforeFinalize(t *testing.T) {
 // TestPawlRecipe_BodyLocksFromRecordWrite pins boardengine's body lock of a beam project against the recipe's rows.
 // boardengine imports no recipe package.
 // The project's body takes an edit at batten's claim row and at Preflight.
-// Record-Write writes the project record from the body, and the body takes no edit from Record-Write on.
+// Record-Write writes the project record from the body.
+// From Record-Write on the body takes no edit from a run's session.
+// Before Finalize it takes only a wording correction from the operator or an orch.
 func TestPawlRecipe_BodyLocksFromRecordWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

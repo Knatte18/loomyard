@@ -155,8 +155,10 @@ type UpsertResult struct {
 	Task     Task
 	Siblings []Sibling
 	// RecordWarning is set when the write changed the body of an entry whose decision record is stored,
-	// and the record was not stored against the new body;
-	// it names the ways to carry the edit into the record.
+	// and the record was not stored against the new body.
+	// It is also set when the write corrected the body of a beam project whose run holds its project record.
+	// For a stored decision record it names the ways to carry the edit into the record.
+	// For a held project record it names `lym loom decision add` for an edit that changes the project's scope.
 	RecordWarning string
 	// StepsWarning is set when the write leaves a task whose body names steps a run's session is refused,
 	// and the task is new, its body changed or it did not warn before;
@@ -168,6 +170,7 @@ type UpsertResult struct {
 // It returns the task with the siblings the write created beside it.
 // It also returns a warning when the write changed the body of an open entry whose decision record is stored:
 // a run of such an entry reads the record and never the body, so the edit does not reach the run.
+// It warns the same way when the write corrected the body of a beam project whose run holds its project record.
 // It also warns when the task's body names a step a run's session is refused,
 // and the task is new, its body changed or it did not warn before.
 // Such a step, cloning a hub for one, belongs among the steps taken before the run starts.

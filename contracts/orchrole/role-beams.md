@@ -211,7 +211,10 @@ Work the fresh run keeps is written again through its own plan and gates.
 A change of a beam project's scope, from its run's Record-Write on, is recorded on the beam
 with `lym loom decision add`, as on a task a run holds.
 The beam's own orch records it, and any other orch passes the call to it.
-The board refuses an edit of the project's body once its project record exists.
+Once the project record exists, the board takes an edit of the project's body only from the operator or an orch,
+as a correction of its wording that never reaches the record, made with `lym board upsert`;
+a change of scope still goes through `lym loom decision add`.
+From the run's Finalize on, the board takes no edit of the body.
 The project record holds only what binds the whole project, its goal, bounds and constraints every member follows;
 a member landing never touches it.
 

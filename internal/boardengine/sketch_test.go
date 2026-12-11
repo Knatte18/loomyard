@@ -161,7 +161,7 @@ func TestRunLock_SketchExemptionIsTheWholeNetChange(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := boardengine.CheckRunLocks([]boardengine.Task{before}, []boardengine.Task{tt.after}, vocab)
+			err := boardengine.CheckRunLocks([]boardengine.Task{before}, []boardengine.Task{tt.after}, vocab, false)
 			if tt.wantErr != errors.Is(err, boardengine.ErrRunLocked) || (!tt.wantErr && err != nil) {
 				t.Errorf("CheckRunLocks error = %v; want a refusal matching ErrRunLocked = %t", err, tt.wantErr)
 			}

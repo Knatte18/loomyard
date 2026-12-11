@@ -275,8 +275,15 @@
 // `boardengine` imports no recipe package, so the recipe's own test pins the rows.
 // Such a beam project refuses only its removal and a change of `project`, `kind`, `recipe` or `beam`.
 // The refusal is a *BeamRunLockedError that matches ErrRunLocked.
-// `ProjectRecordHeld` is true once the pawl run stands past Preflight, and the body then takes no edit.
-// The refusal is a *ProjectRecordLockedError that matches ErrRunLocked and names `lym loom decision add <slug>`.
+// `ProjectRecordHeld` is true once the pawl run stands past Preflight.
+// The body then takes an edit from the operator or an orch alone.
+// Such an edit corrects its wording and never reaches the record;
+// the upsert reports so in its record warning, naming `lym loom decision add <slug>` for a change of scope.
+// A body edit from any other session is refused with a *ProjectRecordLockedError that matches ErrRunLocked.
+// It names `lym loom decision add <slug>` and the operator or an orch as the writer of a wording correction.
+// A replayed commit names no writer.
+// Onto an entry that holds its project record, its body change passes only when the commit's parent held the record too.
+// The replay takes that parent as the state the local write was judged against.
 // From Finalize on the full run lock applies.
 //
 // # Draft

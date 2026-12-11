@@ -92,8 +92,15 @@ func recordBodyChanged(task Task) bool {
 // and the entry's record_body_sha256 stamp is not the new body's digest, an absent stamp included.
 // It names the upsert that replaces the stored record before the run starts.
 // It also names the verb that amends the record of a started run.
+// It is also set when the write corrected the body of a beam project whose run holds its project record:
+// the member runs read that record, never the body, so it names the verb that records a scope change on the record.
 // It is empty for every other write.
 func (b *Board) bodyEditRecordWarning(before, after Task) string {
+	if before.Body != after.Body && ProjectRecordHeld(before) {
+		return fmt.Sprintf("beam project %q has a project record, and the runs under the beam read that record, never the body, so this body edit does not reach them; "+
+			"when the edit changes the project's scope, record it with `lym loom decision add %s` from the orch that drives the beam",
+			after.Slug, after.Slug)
+	}
 	if before.Body == after.Body || !after.Discussed || isDone(after) ||
 		after.RecordBodySHA256 == bodySHA256(after.Body) || !b.recordStored(after.Slug) {
 		return ""

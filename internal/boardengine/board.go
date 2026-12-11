@@ -215,7 +215,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		result = r
 	}
 
-	if err := checkRunLocks(loaded, store.Tasks(), b.vocab); err != nil {
+	if err := checkRunLocks(loaded, store.Tasks(), b.vocab, isOperatorOrOrchSession(b.strandName)); err != nil {
 		return nil, err
 	}
 	if err := checkProjectRules(loaded, store.Tasks(), store.pairExists); err != nil {
