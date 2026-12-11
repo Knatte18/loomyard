@@ -100,8 +100,9 @@ A window is not taken home while its placement still runs, when window
 placement is off for its worktree, when it is minimized, when it has no
 home desktop or its home is no longer a desktop, and when its home has no
 free tile left for it. A window moved by hand to another desktop takes
-that desktop as its home once another window is placed, and retile then
-leaves it there. Last, each of the hub's windows that sits in no tile goes
+that desktop as its home once another window is placed, or within a few
+minutes when it stands in a tile there, and retile then leaves it there.
+Last, each of the hub's windows that sits in no tile goes
 into the first free tile of the desktop it is on or a later one, and stays
 where it is when none has one.
 

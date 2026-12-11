@@ -78,7 +78,16 @@
 //
 // A placement runs in a detached process of its own, which Spawn starts,
 // so the verb that opened the window returns at once.
-// Nothing watches a placed window once its placement ends.
+// Nothing watches a placed window once its placement ends, but a read on a timer records where the hub's windows stand.
+// It records a window that stands in a tile of another desktop than its home as homed there,
+// so the next placement or retile puts it back where the operator moved it.
+// It finds each window through its session's terminal clients, as a placement finds its parent orch's window.
+// While the window an entry names is open, it takes no other window for that entry.
+// It holds the placement lock while it queries and writes, and it moves no window.
+// A window keeps its home while its placement runs or it is minimized.
+// It keeps it too while its worktree's mode is off or cannot be read.
+// So does one on several desktops or on all, on another screen or in no tile.
+// So does one that stands where it was last placed or seen, so a window put past its full home keeps that home.
 //
 // A retile, run by hand, puts the hub's open windows back on their home desktops under the same placement lock.
 // A window already in a tile of its home stays in it.

@@ -632,12 +632,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		if err != nil {
 			return dobbyengine.Deps{}, err
 		}
-		var relayEpisodes logger.EpisodeSet
-		deps.Tick = func(ctx context.Context, _ dobbyengine.TickInput) (bool, error) {
-			restartHubPushers(prime, startPusher, runpusher.TargetRefused, func(t runpusher.Target) error { return settleRefusedParent(prime, t) })
-			tickAutonomy(ctx, module)
-			return false, errors.Join(carrier.Tick(), ensureSlackRelay(prime, &relayEpisodes))
-		}
+		deps.Tick = primeTick(prime, module, carrier, startPusher)
 		deps.CheckBinary = holdReexec(carrier.HoldsReexec, deps.CheckBinary)
 		deps.PushSummary = hubPushSummary(prime)
 		if intake, err := hubIntakeDeps(prime, boardDir); err != nil {

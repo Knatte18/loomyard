@@ -53,4 +53,8 @@
 // `retile`, run by hand, puts the hub's open terminal windows back into free tiles of their home desktops.
 // It reads each window's placement mode as `place-window` does.
 // A window whose mode is off or cannot be read stays where it is.
+//
+// WindowHomeReader, which the prime's dobby ticks, reads every few minutes where the hub's terminal windows stand.
+// It records a window the operator moved into a tile of another desktop as homed there.
+// It reads the desktop config and placement modes `retile` reads.
 package reedcli
