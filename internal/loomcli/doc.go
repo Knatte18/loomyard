@@ -287,6 +287,21 @@
 // An ungated start also records the strand it holds in that directory as soon as the run has one, so a list names it.
 // It exits 0 once the result is written, and 1 when the result itself cannot be written.
 //
+// # Inside a tent
+//
+// A tented process reaches no reed socket, so loom's verbs there ask the strand broker, which a host runner answers.
+// Each branch builds its runner through `pairShuttleRunner`, a brokered runner inside a tent.
+// `lym loom step` reaches the broker's `loom-step` kind for the worktree's own run and prints the recorded envelope.
+// A step without `--until-stop`, or one naming a run other than the worktree's own, is refused naming the host shell.
+// `lym loom start` reaches the `loom-driver` kind after the bootstrap lock, before reed's session comes up.
+// It refuses a Go-driver run naming the host shell, since the broker starts only the llm driver.
+// A live driver is answered as joined: the envelope carries `joined` and `driver_guid`,
+// and a driver that waits parked is resumed through `lym loom resume`.
+// `lym loom resume` relaunches the run's listed driver strand through the broker's `loom-resume` relaunch.
+// It refuses a run with no listed driver strand as a host resume does.
+// The Go driver's tackler starts through the brokered runner, and its arbiter settles through the `loom-arbiter` kind.
+// Outside a tent every branch is skipped.
+//
 // A step at a row waiting on the operator reads as active to the step watchdog and as a live wait to dobby.
 // Those rows are Beam-Await, PR-Review and Sampler-Session.
 //

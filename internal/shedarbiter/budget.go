@@ -129,6 +129,9 @@ func (c *Call) withdrawClosedDecision(attempt loomengine.ArbiterAttempt) (string
 // so the findings its fixer deferred are filed for a new task instead of landing unrecorded.
 // An error is a facts or scope read that failed.
 func (c *Call) DeferredNote() (*sheddriver.ArbiterNote, error) {
+	if c.deps.Brokered != nil {
+		return nil, nil
+	}
 	facts, budget, err := c.budgetFacts()
 	if err != nil || !budget || facts.Decision != shedadapters.CirclingAccept || len(facts.OpenBlocking) == 0 {
 		return nil, err

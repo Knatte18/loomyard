@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // resumeRefusal is one refusal the verb reports.
@@ -336,6 +337,13 @@ Example:
 			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
+
+			if tenting.Inside() {
+				if err := c.tentedResume(ctx, out); err != nil {
+					clihelp.SetExit(ctx, output.Err(out, err.Error()))
+				}
+				return nil
+			}
 
 			bootstrapLockPath := loomengine.LoomBootstrapLock(c.location)
 			if err := os.MkdirAll(filepath.Dir(bootstrapLockPath), 0o755); err != nil {

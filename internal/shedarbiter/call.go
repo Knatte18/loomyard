@@ -91,6 +91,10 @@ type Deps struct {
 	// HandBackWayForward is the clause every refusal of the call ends with, naming how the run's parent finds the stop.
 	// Empty takes arbiterstop.HandBackWayForward.
 	HandBackWayForward string
+	// Brokered settles the stop on the host, where the attempt records live, and answers the envelope it recorded.
+	// Nil settles in this process.
+	// A call that sets it spawns nothing and files no note, since the host's own call filed them.
+	Brokered func() (loomengine.ArbiterEnvelope, error)
 }
 
 // stopEnvelope is the part of the driver's stop envelope the call reads.
@@ -148,6 +152,9 @@ func NewCall(deps Deps, in Input) (*Call, error) {
 // A call for the stop an attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on its live arbiter.
 func (c *Call) Settle() (loomengine.ArbiterEnvelope, error) {
+	if c.deps.Brokered != nil {
+		return c.deps.Brokered()
+	}
 	attempts, err := loomengine.ListArbiterAttempts(c.deps.ArbiterDir)
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err

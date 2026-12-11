@@ -90,6 +90,13 @@
 // it records the call through the recipe's repair verbs and resumes the run, and hands the stop on otherwise.
 // The stop is eligible only where the settlement table gives lym that call at the run's level.
 //
+// # A brokered call
+//
+// A tented caller reaches no attempt record, so it sets Deps.Brokered to a closure that settles the stop on the host.
+// Settle then answers that closure's envelope and spawns nothing.
+// DeferredNote and SettleRulings answer no note and no error.
+// The host's own call already filed the deferred-findings and ruling notes before it recorded the envelope.
+//
 // # The resume
 //
 // ConsumeAttempt applies a resume verdict when the driver re-launches the loop naming its attempt:

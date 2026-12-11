@@ -5,6 +5,8 @@
 package loomcli
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -25,6 +27,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedworktree"
+	"github.com/Knatte18/loomyard/internal/strandbroker"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
@@ -177,7 +181,12 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 		}
 		return filepath.Join(reviewsDir, subdir), true, nil
 	}
+	brokered, err := c.brokeredArbiter()
+	if err != nil {
+		return shedarbiter.Deps{}, err
+	}
 	return shedarbiter.Deps{
+		Brokered:    brokered,
 		ReadStatus:  circlingStatusReader(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath),
 		Settings:    settings,
 		ArbiterDir:  shedrun.ArbiterDir(location, c.runID),
@@ -219,6 +228,33 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 		Now:                time.Now,
 		RelaunchRunID:      runID,
 		HandBackWayForward: arbiterHandBackWayForward,
+	}, nil
+}
+
+// brokeredArbiter returns the call that settles the run's stop through the broker, or nil outside a tent.
+// The host runner's arbiter verb settles the stop, and the closure decodes the envelope it recorded.
+func (c *loomCLI) brokeredArbiter() (func() (loomengine.ArbiterEnvelope, error), error) {
+	if !tenting.Inside() {
+		return nil, nil
+	}
+	runner, err := pairShuttleRunner(c.location)
+	if err != nil {
+		return nil, err
+	}
+	worktreeName := c.location.WorktreeName
+	return func() (loomengine.ArbiterEnvelope, error) {
+		result, err := runner.RunKind(string(strandbroker.KindLoomArbiter), worktreeName, 0)
+		if err != nil {
+			return loomengine.ArbiterEnvelope{}, err
+		}
+		if result.Error != "" {
+			return loomengine.ArbiterEnvelope{}, errors.New(result.Error)
+		}
+		var envelope loomengine.ArbiterEnvelope
+		if err := json.Unmarshal(result.Answer, &envelope); err != nil {
+			return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: read the host runner's envelope: %w", err)
+		}
+		return envelope, nil
 	}, nil
 }
 

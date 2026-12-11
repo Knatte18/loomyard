@@ -165,6 +165,8 @@ type callFixture struct {
 	worktree *fakeWorktree
 	// stencilsDir, when set, is where the call reads its stencils; empty reads a seeded copy.
 	stencilsDir string
+	// brokered, when set, is the deps' host settlement.
+	brokered func() (loomengine.ArbiterEnvelope, error)
 }
 
 // fakeWorktree is a scripted worktree seam over one current snapshot and changed-path list.
@@ -272,6 +274,7 @@ func (f *callFixture) deps() Deps {
 		stencilsDir = seededStencils(f.t)
 	}
 	return Deps{
+		Brokered: f.brokered,
 		Worktree: worktree,
 		ReadStatus: func() (shedengine.Status, bool, error) {
 			if f.statusErr != nil {
@@ -677,6 +680,37 @@ func TestCall_SpawnPath(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("brokered call answers the host's envelope, spawns nothing and files no note", func(t *testing.T) {
+		t.Parallel()
+		f := newCallFixture(t, "Plan-Bouncer", shedengine.StateAwaiting)
+		f.escalateOverBudget(dobbyengine.AutonomyHalts, deferredBlockingRound(shedadapters.CirclingAccept))
+		f.scopeClosed = true
+		want := loomengine.ArbiterEnvelope{Verdict: "hand-on", Reason: "the host settled it", Attempt: 2}
+		f.brokered = func() (loomengine.ArbiterEnvelope, error) { return want, nil }
+		if err := os.WriteFile(f.envelopePath, []byte(f.stopEnvelope), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		call, err := NewCall(f.deps(), Input{RunID: testRun, EnvelopePath: f.envelopePath})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := call.Settle()
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Settle() = %+v, %v; want %+v, nil", got, err, want)
+		}
+		if len(f.fake.starts) != 0 || len(f.fake.attaches) != 0 {
+			t.Errorf("starts = %d, attaches = %d; want none of either", len(f.fake.starts), len(f.fake.attaches))
+		}
+		if note, err := call.DeferredNote(); note != nil || err != nil {
+			t.Errorf("DeferredNote() = %+v, %v; want no note and no error", note, err)
+		}
+		notes, err := call.SettleRulings([]loomengine.ArbiterRuling{{Finding: "F1", Call: "in scope"}})
+		if len(notes) != 0 || err != nil {
+			t.Errorf("SettleRulings() = %+v, %v; want no note and no error", notes, err)
+		}
+	})
 }
 
 // TestCall_StartFailureReleasesTheHold covers a call whose agent does not start:
