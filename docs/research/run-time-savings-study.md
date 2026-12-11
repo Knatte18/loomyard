@@ -6,7 +6,14 @@ commit: 8d54ca18f
 by: run-time-savings-study, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; rank 3 is declined, since the Bouncer already verifies the BLOCKING findings a fixer reports fixed
+  before it escalates a round.
+  Of the week's 67 round-1 continues of every kind, 64 answered a decision-class escalation, which needs a fixer, not a verify pass,
+  and 3 were budget continues over open BLOCKING entries.
+  Of the 31 runs whose round 2 raised a BLOCKING finding, 14 held a round-1 finding still open,
+  mostly one the parent held; 8 held a defect the round-1 fix introduced, 8 one round 1 missed,
+  and 1 a MEDIUM finding fixed in part.
+  Ranks 1, 2, 4 and 5 are still open.
 ```
 
 A landed darn run now takes a median of 34 minutes of active time.
