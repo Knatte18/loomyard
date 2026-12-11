@@ -144,6 +144,80 @@ func UnsettledMoveSourceMessage(slug, anchor, weftPath, markerName string, conte
 	return ""
 }
 
+// MoveChange is one changed path of a status read of a weft, under the paths an anchor move rewrites.
+type MoveChange struct {
+	// Index and Worktree are git's two status letters for the path.
+	Index, Worktree byte
+	// Path is the slash path relative to the weft root, and From the source of a rename.
+	Path, From string
+	// SameAsSource reports that the file at Path holds what HEAD holds at the path the move takes it from.
+	SameAsSource bool
+}
+
+// UnaccountedMoveChanges returns the changed paths that an interrupted move from anchor from to anchor to did not make.
+// changes are the changes under both anchors' wired names, names, and in the marker file markerName.
+// The move starts on a clean source.
+// It renames tracked files from under from to the same paths under to, and it rewrites the marker.
+// A kill or a failed undo can leave those renames staged or unstaged, and undone in part.
+// So a change of the marker is its own, as is a copy under to that holds its source's content.
+// So is a deletion under from, staged or not, whose copy is listed.
+// Any other change came from a writer after the move, and restoring the move's paths would discard it.
+func UnaccountedMoveChanges(changes []MoveChange, from, to string, names []string, markerName string) []string {
+	copies := map[string]bool{}
+	for _, change := range changes {
+		if isUnchangedMoveCopy(change, from, to, names, markerName) {
+			copies[change.Path] = true
+		}
+	}
+	var unaccounted []string
+	for _, change := range changes {
+		status := string([]byte{change.Index, change.Worktree})
+		movedSource := (status == "D " || status == " D") && underAnchorNames(change.Path, from, names) &&
+			copies[MoveUnderAnchor(change.Path, from, to, names, markerName)]
+		if change.Path != markerName && !copies[change.Path] && !movedSource {
+			unaccounted = append(unaccounted, change.Path)
+		}
+	}
+	return unaccounted
+}
+
+// isUnchangedMoveCopy reports whether change is a file the move put under to that still holds its source's content.
+func isUnchangedMoveCopy(change MoveChange, from, to string, names []string, markerName string) bool {
+	if !change.SameAsSource || !underAnchorNames(change.Path, to, names) {
+		return false
+	}
+	switch string([]byte{change.Index, change.Worktree}) {
+	case "A ", "??":
+		return true
+	case "R ":
+		return underAnchorNames(change.From, from, names) &&
+			MoveUnderAnchor(change.From, from, to, names, markerName) == change.Path
+	}
+	return false
+}
+
+// underAnchorNames reports whether the slash path filePath is one of names under anchor, or lies below one.
+func underAnchorNames(filePath, anchor string, names []string) bool {
+	for _, name := range names {
+		root := AnchorJoin(anchor, name)
+		if filePath == root || strings.HasPrefix(filePath, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// UnaccountedMoveChangesMessage words the refusal to finish an interrupted anchor change of slug.
+// The weft at weftPath holds the changes paths, which the change did not make, and rerun is the command that finishes it.
+// It returns the empty string when paths is empty.
+func UnaccountedMoveChangesMessage(slug, weftPath, rerun string, paths []string) string {
+	if len(paths) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the weft of %s at %s holds changes the interrupted anchor change did not make (%s), which finishing the change would discard; save them outside the weft and undo them in it, then run %s",
+		slug, weftPath, strings.Join(paths, ", "), rerun)
+}
+
 // MoveRecordWayForward words the way forward of a standing move record of slug.
 // A held move lock with a live holder is a change in progress, and one without is a change still starting.
 // A free lock is an interrupted change, which a re-run finishes.

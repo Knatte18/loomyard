@@ -6,7 +6,10 @@ commit: 61479d0b2
 by: bug-hunt-fabric, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; seven of the twelve filed faults are fixed
+  (anchor-resume-drops-edits, droplocal-resets-unread-tip, archive-tag-noop-recorded, pull-replays-ended-runs,
+  prune-failed-probe-reads-clean, remove-any-error-reads-no-origin, ledger-prune-drops-handovers),
+  and the five board and board-server faults stay open.
 ```
 
 A read-only hunt for faults no test caught in the fabric and records layer.

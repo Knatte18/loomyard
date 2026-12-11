@@ -1,5 +1,6 @@
 // originreconcilemoves.go holds the origin reconcile's moving half.
 // It fast-forwards or replays the local branches a judging pass found behind origin, and reads the ended set.
+// It also holds what a local drop reads and tags around its move of a branch to origin's tip.
 
 package fabricengine
 
@@ -147,6 +148,76 @@ func pathsChangedBetween(repo *gitrepo.Repo, dir, from, to string) ([]string, er
 		return nil, fmt.Errorf("list the paths that differ between %s and %s in %s: %w", from, to, dir, err)
 	}
 	return paths, nil
+}
+
+// untrackedOnPaths returns the untracked, unignored files of the checkout at worktree that paths names.
+// It returns them as slash paths relative to worktree.
+// An ignored file is left out, since git overwrites one without refusing.
+// repo is the handle on worktree.
+func untrackedOnPaths(repo *gitrepo.Repo, worktree string, paths []string) ([]string, error) {
+	untracked, err := repo.Files(gitrepo.FileQuery{Untracked: true})
+	if err != nil {
+		return nil, fmt.Errorf("list the untracked files of %s: %w", worktree, err)
+	}
+	var found []string
+	for _, path := range untracked {
+		if slices.Contains(paths, path) {
+			found = append(found, path)
+		}
+	}
+	return found, nil
+}
+
+// dropLocalAfterTipReadHook is a test hook, nil in production.
+// It runs after each time a local drop reads a branch's tip again, before the drop acts on what it read.
+var dropLocalAfterTipReadHook func()
+
+// requireTipStands refuses when the branch checked out at worktree no longer stands at tip, the tip a local drop tagged.
+// A commit made on the branch since would leave it untagged once the branch moves to origin's tip.
+// repo is the handle on worktree.
+func requireTipStands(repo *gitrepo.Repo, worktree, tip string) error {
+	head, err := repo.CurrentSHA()
+	if err != nil {
+		return fmt.Errorf("read the tip of %s again before it moves to origin's tip: %w", worktree, err)
+	}
+	if dropLocalAfterTipReadHook != nil {
+		dropLocalAfterTipReadHook()
+	}
+	if head != tip {
+		return fmt.Errorf("the branch of %s moved from %s to %s after its tip was read, so moving it to origin's tip would drop a commit no tag keeps; run the verb again",
+			worktree, tip, head)
+	}
+	return nil
+}
+
+// keepTipMovedOff tags the commit a local drop's reset moved the branch of worktree off, when it is not tip.
+// A session commits under no lock, so a commit can land between the last read of the tip and the reset.
+// It then returns an error naming that commit and its tag, and nil when the reset moved the branch off tip.
+// repo is the handle on worktree, and slug the pair the tag is kept for.
+func keepTipMovedOff(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, worktree, slug, tip string) error {
+	previous, err := repo.ResolveSHA("ORIG_HEAD")
+	if err != nil {
+		return fmt.Errorf("read the commit the reset moved %s off: %w", worktree, err)
+	}
+	if previous == tip {
+		return nil
+	}
+	tag, err := keepArchiveTag(rec, reader, repo, slug, previous)
+	if err != nil {
+		return fmt.Errorf("keep %s, committed in %s as it moved to origin's tip: %w", previous, worktree, err)
+	}
+	rec.Append(fabriclayout.KindCommitsDropped, worktree, previous)
+	return fmt.Errorf("%s was committed in %s as it moved to origin's tip; it is kept under the tag %s, so bring it back from there",
+		previous, worktree, tag)
+}
+
+// restoreReplayTip puts repo's branch back on tip with `reset --keep` after a replay failed past its pick.
+// Git may refuse the reset over a file the failed replay wrote; the error then names the tag that holds tip.
+func restoreReplayTip(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, tip string) error {
+	if err := resetKeepOrTag(rec, reader, repo, tip); err != nil {
+		return fmt.Errorf("restore %s after a failed board replay: %w", tip, err)
+	}
+	return nil
 }
 
 // ffWorktree fast-forwards the checkout at worktree to originHead, a descendant of its tip.

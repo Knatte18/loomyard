@@ -24,7 +24,7 @@ type PruneResult struct {
 }
 
 // Prune identifies stale or orphaned warp↔weft pairs, and with apply removes their stale weft worktrees.
-// A weft worktree with uncommitted tracked changes is protected unless force is true.
+// A weft worktree with uncommitted tracked changes, or whose changes cannot be read, is protected unless force is true.
 // Per-entry removal errors and protection reasons are recorded in PruneEntry.Error.
 // A hub directory named as a pair slug that is not a registered worktree is reported Unowned and never removed.
 func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult, err error) {
@@ -111,7 +111,8 @@ func applyStalePairOwnership(l *lymcwd.Location, candidate *fabriccore.PruneCand
 // applyStalePairProtection reads whether the candidate's records worktree is dirty, when force is unset.
 // The probe checks tracked files only, since `git worktree remove --force` discards those silently.
 // Untracked files are the ordinary residue of an abandoned pair that prune exists to clear.
-// A probe that cannot run reads not dirty: git cannot read such a worktree, so it has no tracked work to lose.
+// A probe that cannot run is kept as the candidate's DirtyErr.
+// A transient git failure or a damaged index fails it on a worktree whose tracked files still stand.
 func applyStalePairProtection(reader *snapshotReader, force bool, candidate *fabriccore.PruneCandidate) {
 	if force {
 		return
@@ -121,4 +122,7 @@ func applyStalePairProtection(reader *snapshotReader, force bool, candidate *fab
 	}
 	dirty, _, err := worktreeDirty(scopeTracked, reader.repo(candidate.RecordsPath), candidate.RecordsPath)
 	candidate.Dirty = err == nil && dirty
+	if err != nil {
+		candidate.DirtyErr = err.Error()
+	}
 }

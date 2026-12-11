@@ -1,6 +1,6 @@
 // anchor_integration_test.go drives `lym fabric anchor` through clihelp.ExecuteIn over hubforge hubs.
-// It covers the print and the move of a pair, the refusal of a verb from the moved pair's records sibling,
-// and a child forked before its parent's move.
+// It covers the print and the move of a pair and the refusal of a verb from the moved pair's records sibling.
+// It covers a child forked before its parent's move, and the resume of a killed move.
 // It also covers the integration of a prime's move on a second clone.
 // A hub's prime warp tracks sub/ and is pushed before any second clone is made.
 // That makes sub a directory git tracks in every checkout.
@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -57,16 +58,65 @@ func requireAnchorOK(t *testing.T, cwd string, args ...string) envelope.Envelope
 }
 
 // TestCommand_Anchor drives the anchor verb over two hubs that run in parallel.
-// On one, pairs move and a child forks across its parent's move.
+// On one, pairs move, a child forks across its parent's move and a killed move is resumed.
 // On the other, a second clone integrates the prime's move, which needs a hub of its own.
 func TestCommand_Anchor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// The first two steps share one hub: each adds pairs of its own and moves only those.
+	// The steps of this group share one hub: each adds pairs of its own and moves only those.
 	t.Run("Pairs move and a child forks across its parent's move", func(t *testing.T) {
 		t.Parallel()
 		h := newAnchorCLIHub(t)
+
+		t.Run("A killed move keeps a file written after the kill, and finishes once it is gone", func(t *testing.T) {
+			hubforge.AddPair(t, h, "killed")
+			weft := h.PairRecordsSibling("killed")
+			gitkit.CommitFile(t, weft, lymdirs.LymDirName+"/staged.md", "staged\n", "a record the kill leaves staged")
+			gitkit.CommitFile(t, weft, lymdirs.LymDirName+"/unstaged.md", "unstaged\n", "a record the kill leaves unstaged")
+			if err := os.MkdirAll(filepath.Join(weft, "sub"), 0o755); err != nil {
+				t.Fatalf("create sub in the weft: %v", err)
+			}
+			gitkit.Git(t, weft, "mv", lymdirs.LymDirName, "sub/"+lymdirs.LymDirName)
+			gitkit.Git(t, weft, "reset", "-q", "--", lymdirs.LymDirName+"/unstaged.md", "sub/"+lymdirs.LymDirName+"/unstaged.md")
+			recordPath := fabriclayout.MoveRecordPath(weft)
+			record := fabriclayout.MoveRecord{A: ".", B: "sub", Kind: fabriclayout.MoveKindMove}
+			if err := state.WriteJSON(recordPath, recordPath+".lock", record); err != nil {
+				t.Fatalf("write the killed move's record: %v", err)
+			}
+			afterKill := filepath.Join(weft, lymdirs.LymDirName, "after-kill.md")
+			if err := os.MkdirAll(filepath.Dir(afterKill), 0o755); err != nil {
+				t.Fatalf("create the old anchor's records directory: %v", err)
+			}
+			if err := os.WriteFile(afterKill, []byte("after\n"), 0o644); err != nil {
+				t.Fatalf("write the file after the kill: %v", err)
+			}
+
+			code, output := runFabric(t, h.PrimeWorktree(), "anchor", "killed", "--set", "sub")
+
+			if code == 0 {
+				t.Fatalf("Execute(anchor killed --set sub) over a file written after the kill = 0; want a refusal\noutput: %s", output)
+			}
+			envelope.RequireErr(t, output, "("+lymdirs.LymDirName+"/after-kill.md)")
+			if got, err := os.ReadFile(afterKill); err != nil || string(got) != "after\n" {
+				t.Fatalf("the file written after the kill = (%q, %v); want it kept", got, err)
+			}
+
+			if err := os.Remove(afterKill); err != nil {
+				t.Fatalf("remove the file written after the kill: %v", err)
+			}
+			requireAnchorOK(t, h.PrimeWorktree(), "killed", "--set", "sub")
+
+			if marker := gitkit.Git(t, weft, "show", "HEAD:"+lymcwd.AnchorFileName); marker != "sub" {
+				t.Errorf("committed marker after the resume = %q; want sub", marker)
+			}
+			if got := gitkit.Git(t, weft, "show", "HEAD:sub/"+lymdirs.LymDirName+"/unstaged.md"); got != "unstaged" {
+				t.Errorf("sub/_lym/unstaged.md at HEAD = %q; want the record moved", got)
+			}
+			if _, found, err := fabricengine.ReadMoveRecord(weft); err != nil || found {
+				t.Errorf("ReadMoveRecord() after the resume = (found %v, %v); want the record gone", found, err)
+			}
+		})
 
 		t.Run("The verb prints the anchor and moves a pair to sub", func(t *testing.T) {
 			hubforge.AddPair(t, h, "mover")

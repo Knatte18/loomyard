@@ -139,6 +139,16 @@ func (r *Repo) Blob(sha string) ([]byte, error) {
 	return []byte(content), nil
 }
 
+// HashFile returns the SHA of the blob that staging the file at relPath, relative to the checkout, would record.
+// The filters and line-ending conversion of that path apply, and no object is written.
+func (r *Repo) HashFile(relPath string) (string, error) {
+	stdout, err := r.runChecked("hash-object", "--", relPath)
+	if err != nil {
+		return "", fmt.Errorf("gitrepo: hash %s in %s: %w", relPath, r.path, err)
+	}
+	return strings.TrimSpace(stdout), nil
+}
+
 // DiffQuery shapes a read of the paths that differ between two revisions.
 type DiffQuery struct {
 	// Filter, when set, keeps only the changes of the kinds its letters name, as git's --diff-filter does, such as "D".

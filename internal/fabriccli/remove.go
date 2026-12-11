@@ -238,6 +238,7 @@ func readLocalReading(prime *lymcwd.Location, slug string) (localReading, error)
 // It uses the seams pairteardown builds for a hub and logs each entry of the report's mutation record.
 // A hub whose warp or weft repository has no origin remote has nothing to judge against,
 // so it reads as an unreachable origin and the local board decides.
+// Any other failure to read the remote, such as a config git cannot parse, fails the removal.
 // The run scope tears no pair down, so the report never shows the slug's pair already removed.
 func reconcileForRemove(prime *lymcwd.Location, td *pairteardown.Teardown, slug string) (fabriclayout.OriginReport, error) {
 	recordsRoot, err := fabricengine.RecordsRepoRoot(prime)
@@ -245,9 +246,13 @@ func reconcileForRemove(prime *lymcwd.Location, td *pairteardown.Teardown, slug 
 		return fabriclayout.OriginReport{}, err
 	}
 	for _, repoPath := range []string{prime.WorktreePath(), recordsRoot} {
-		if _, err := gitrepo.New(repoPath).RemoteURL("origin"); err != nil {
+		_, err := gitrepo.New(repoPath).RemoteURL("origin")
+		if errors.Is(err, gitrepo.ErrRemoteNotConfigured) {
 			logger.Info("fabriccli: no origin remote to reconcile against", "slug", slug, "repo", repoPath, "cause", err)
 			return fabriclayout.OriginReport{Unreachable: true}, nil
+		}
+		if err != nil {
+			return fabriclayout.OriginReport{}, fmt.Errorf("read the origin remote of %s to reconcile %s against origin: %w", repoPath, slug, err)
 		}
 	}
 

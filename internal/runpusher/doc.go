@@ -26,7 +26,7 @@
 // The board is ahead while it holds an uncommitted file or an unpushed commit,
 // and every target is ahead while its entry holds a landing.
 // The landing target is also ahead while the prime's code branch carries an unsettled landing commit.
-// PruneLedger drops the entries of worktrees that no longer stand.
+// PruneLedger drops the entries of worktrees that no longer stand, keeping any that still owe work.
 // A process of an area session narrowed to one pair starts only that pair's pusher and the board's.
 // A pusher it started for another target would serve it from the session's domain, which reaches no other pair;
 // the board's pusher needs only the Bolt checkout, which the domain grants.

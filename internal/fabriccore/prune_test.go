@@ -104,6 +104,14 @@ func TestPruneEntries(t *testing.T) {
 			want: []fabriclayout.PruneEntry{entry(missingReason, func(e *fabriclayout.PruneEntry) { e.Protected, e.Error = true, dirtyText })}},
 		{name: "ForceLiftsProtection", facts: stale(true, dirty),
 			want: []fabriclayout.PruneEntry{entry(missingReason, nil)}, wantSteps: cleared},
+		{name: "AFailedDirtinessReadProtects", facts: stale(false, func(c *fabriccore.PruneCandidate) { c.DirtyErr = "index damaged" }),
+			want: []fabriclayout.PruneEntry{entry(missingReason, func(e *fabriclayout.PruneEntry) {
+				e.Protected, e.Error = true, "cannot read whether the weft worktree has uncommitted changes (index damaged); "+
+					"fix what stops git reading it, or re-run with --force to discard any"
+			})}},
+		{name: "AFailedDirtinessReadLeavesAnUnownedDirectoryUnowned",
+			facts: stale(false, func(c *fabriccore.PruneCandidate) { c.Registered, c.DirtyErr = false, "not a repository" }),
+			want:  wantUnowned},
 		{name: "AFailedRemovalFillsTheErrorAndEndsThePair", facts: stale(false, nil),
 			outcomes: failedRemoval, want: []fabriclayout.PruneEntry{refusedByGit}, wantSteps: cleared},
 		{name: "AFailedPairDoesNotStopTheNext", facts: twoStale, outcomes: failedRemoval,

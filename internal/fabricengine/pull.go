@@ -681,20 +681,13 @@ type endedCandidates struct {
 
 // weftEndedCandidates reads the runs the local weft commits ahead touch, with their local created stamps.
 // It returns no slug for a hub with no Bolt checkout or no upstream, and reads no network.
+// A failed read of origin's board tip is returned when a local commit touches a run.
+// Going on without it would send that commit even when origin ended the run.
 // It returns ErrReplayerMissing when a local commit touches a run and no run ledger is registered.
 func (f *Fabric) weftEndedCandidates(l *lymcwd.Location, ahead []string, repoAt func(dir string) *gitrepo.Repo) (endedCandidates, error) {
 	none := endedCandidates{}
 	boardDir := filepath.Join(l.HubPath, fabriclayout.BoltDirName)
 	if _, err := os.Stat(boardDir); err != nil {
-		return none, nil
-	}
-	boardRepo := repoAt(boardDir)
-	boltTip, err := boardRepo.UpstreamSHA()
-	if errors.Is(err, gitrepo.ErrNoUpstream) {
-		return none, nil
-	}
-	if err != nil {
-		logger.Warn("fabricengine: origin's board tip could not be read, so no run origin ended is set aside", "board", boardDir, "error", err)
 		return none, nil
 	}
 
@@ -712,6 +705,14 @@ func (f *Fabric) weftEndedCandidates(l *lymcwd.Location, ahead []string, repoAt 
 	}
 	if len(slugs) == 0 {
 		return none, nil
+	}
+	boardRepo := repoAt(boardDir)
+	boltTip, err := boardRepo.UpstreamSHA()
+	if errors.Is(err, gitrepo.ErrNoUpstream) {
+		return none, nil
+	}
+	if err != nil {
+		return none, fmt.Errorf("read origin's board tip in %s, which names the runs origin ended: %w", boardDir, err)
 	}
 
 	ledger, _, err := runLedger()

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -631,5 +632,72 @@ func TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected(t *testing
 	}
 	if wantRetries := pushedBefore + 1; res.Retries != wantRetries {
 		t.Errorf("TakeOverRun() Retries = %d; want %d, two for the first landing and one for the second", res.Retries, wantRetries)
+	}
+}
+
+// TestDropLocal_KeepsACommitMadeAfterItTaggedTheTip drives DropLocal over a pair with a code commit origin lacks.
+// An archive tag already standing on that tip is kept and not recorded as created.
+// A commit made after the tip was tagged refuses the move, and both commits stay on the branch.
+// The next drop tags the new tip and moves the branch onto origin's tip.
+// A commit made after the last read of the tip is moved off the branch, and is tagged, recorded and reported.
+func TestDropLocal_KeepsACommitMadeAfterItTaggedTheTip(t *testing.T) {
+	tiergate.Require(t, 1)
+	// Not parallel: the hook after the drop reads the tip again is process-global.
+
+	const slug = "dropped-run"
+	b := newBroadTakeoverHub(t, slug)
+	h := b.hub
+	code := h.PairCodeWorktree(slug)
+	local := commitFile(t, code, "local-code.txt", "code\n")
+	standing := fabriclayout.ArchiveTagName(slug, local)
+	mustGit(code, "tag", standing, local)
+	// The hook commits once, after the read of the tip that commitAtRead numbers.
+	var late string
+	reads, commitAtRead := 0, 1
+	fabricengine.SetDropLocalAfterTipReadHookForTest(t, func() {
+		if reads++; reads == commitAtRead {
+			late = commitFile(t, code, fmt.Sprintf("late-%d.txt", commitAtRead), "late\n")
+		}
+	})
+
+	refused := fabricengine.NewMutations(h.Location.HubPath)
+	_, err := fabricengine.DropLocalForTest(refused, h.Location, slug)
+	if err == nil || !strings.Contains(err.Error(), late) || !strings.Contains(err.Error(), standing) {
+		t.Fatalf("DropLocal() over a commit made after the tag error = %v; want a refusal naming %s and the tag %s", err, late, standing)
+	}
+	requireSyncTip(t, code, "HEAD", late)
+	for _, entry := range refused.Snapshot().Entries() {
+		if entry.Kind == fabriclayout.KindTagCreated || entry.Kind == fabriclayout.KindCommitsDropped {
+			t.Errorf("DropLocal() refused with the mutation %+v; want no tag created and no commit dropped", entry)
+		}
+	}
+
+	res, err := fabricengine.DropLocalForTest(fabricengine.NewMutations(h.Location.HubPath), h.Location, slug)
+	if err != nil {
+		t.Fatalf("DropLocal() error = %v", err)
+	}
+	moved := fabriclayout.ArchiveTagName(slug, late)
+	if len(res.Tags) != 1 || res.Tags[0] != moved {
+		t.Errorf("DropLocal() Tags = %v; want [%s]", res.Tags, moved)
+	}
+	requireSyncTip(t, code, "refs/tags/"+moved, late)
+	requireSyncTip(t, code, "HEAD", refAt(t, h.CodeBare, "refs/heads/"+b.codeBranch))
+	requireMutations(t, "DropLocal", res.Mutations,
+		fabriclayout.Mutation{Kind: fabriclayout.KindTagCreated},
+		fabriclayout.Mutation{Kind: fabriclayout.KindCommitsDropped},
+	)
+
+	commitFile(t, code, "again.txt", "again\n")
+	reads, commitAtRead = 0, 2
+	movedOff, err := fabricengine.DropLocalForTest(fabricengine.NewMutations(h.Location.HubPath), h.Location, slug)
+	kept := fabriclayout.ArchiveTagName(slug, late)
+	if err == nil || !strings.Contains(err.Error(), late) || !strings.Contains(err.Error(), kept) {
+		t.Fatalf("DropLocal() over a commit made after the last read error = %v; want one naming %s and the tag %s", err, late, kept)
+	}
+	requireSyncTip(t, code, "refs/tags/"+kept, late)
+	if !slices.ContainsFunc(movedOff.Mutations.Entries(), func(entry fabriclayout.Mutation) bool {
+		return entry.Kind == fabriclayout.KindCommitsDropped && entry.Detail == late
+	}) {
+		t.Errorf("DropLocal() mutations = %+v; want %s recorded as dropped", movedOff.Mutations.Entries(), late)
 	}
 }

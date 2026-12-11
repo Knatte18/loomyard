@@ -51,6 +51,8 @@ type PruneCandidate struct {
 	Registered bool
 	// Dirty reports uncommitted changes to tracked files; it is read only without force.
 	Dirty bool
+	// DirtyErr is why the read of Dirty failed, empty when it succeeded.
+	DirtyErr string
 }
 
 // pruneStale is one candidate as the listings show it.
@@ -94,7 +96,7 @@ func PruneCandidateSlugs(facts PruneFacts) []string {
 
 // PruneEntries returns the entry of each stale pair, then one for each hub directory that blocks a pair slug.
 // A records worktree path that is there and is not a registered linked worktree is unowned, force included.
-// One with uncommitted tracked changes is protected unless force is set.
+// One with uncommitted tracked changes, or whose changes could not be read, is protected unless force is set.
 // A pair's entry is removed when its records worktree's removal succeeded, and carries the error of a step that failed.
 // A directory named as a pair slug that no worktree registration covers is unowned.
 // The result is never nil.
@@ -149,6 +151,7 @@ func PruneEntries(snapshot Snapshot) []fabriclayout.PruneEntry {
 // Ownership asks whether fabric may delete the path at all, so no flag lifts it.
 // The candidates are picked by directory name alone, and an operator's directory or clone can carry such a name.
 // Protection asks whether there is work to lose, so force lifts it, and its text replaces the ownership one.
+// A failed read of the changes may hide such work, so it protects an owned candidate too.
 func judgePruneCandidate(entry *fabriclayout.PruneEntry, candidate PruneCandidate, force bool, outcomes []Outcome) {
 	switch {
 	case !candidate.Exists:
@@ -162,9 +165,15 @@ func judgePruneCandidate(entry *fabriclayout.PruneEntry, candidate PruneCandidat
 			"%q is not a linked worktree of this hub's weft repo at %s; its name merely ends in the weft suffix, so fabric will not remove it — delete it yourself if it really is debris",
 			candidate.RecordsPath, candidate.RecordsRoot)
 	}
-	if !force && candidate.Dirty {
+	switch {
+	case force:
+	case candidate.Dirty:
 		entry.Protected = true
 		entry.Error = "weft worktree has uncommitted changes; commit them or re-run with --force to discard them"
+	case candidate.DirtyErr != "" && !entry.Unowned:
+		entry.Protected = true
+		entry.Error = fmt.Sprintf("cannot read whether the weft worktree has uncommitted changes (%s); fix what stops git reading it, or re-run with --force to discard any",
+			candidate.DirtyErr)
 	}
 	for _, outcome := range outcomes {
 		switch {

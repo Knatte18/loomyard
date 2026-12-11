@@ -322,7 +322,8 @@ func seedEntry(t *testing.T, hub string, key pushledger.Key, entry pushledger.En
 	}
 }
 
-// TestPruneLedger covers which entries the pruning drops: only that of a worktree no longer standing, with no landing.
+// TestPruneLedger covers which entries the pruning drops: only that of a worktree no longer standing that owes no work.
+// A landing, a hand-over, a dropped landing and held records each keep the entry of a gone worktree.
 // An entry whose worktree cannot be read is kept and its failure returned.
 func TestPruneLedger(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -344,13 +345,16 @@ func TestPruneLedger(t *testing.T) {
 	// A name past the file system's length limit fails the read for every user, root included.
 	unreadable := filepath.Join(hub, strings.Repeat("u", 300))
 	entries := map[pushledger.Key]pushledger.Entry{
-		"unreadable":          {Worktree: unreadable, Slug: "unreadable"},
-		"standing":            {Worktree: standing, Slug: "standing"},
-		"gone":                {Worktree: gone, Slug: "gone"},
-		"leftover":            {Worktree: leftover, Slug: "leftover"},
-		"gone-with-a-landing": {Worktree: gone, Slug: "landed", Landings: []pushledger.Landing{{Run: "landed"}}},
-		pushledger.BoardKey:   {},
-		pushledger.LandingKey: {},
+		"unreadable":                  {Worktree: unreadable, Slug: "unreadable"},
+		"standing":                    {Worktree: standing, Slug: "standing"},
+		"gone":                        {Worktree: gone, Slug: "gone"},
+		"leftover":                    {Worktree: leftover, Slug: "leftover"},
+		"gone-with-a-landing":         {Worktree: gone, Slug: "landed", Landings: []pushledger.Landing{{Run: "landed"}}},
+		"gone-with-a-hand-over":       {Worktree: gone, Slug: "parent", HandOvers: map[string]string{"run": "oslo"}},
+		"gone-with-a-dropped-landing": {Worktree: gone, Slug: "parent", Dropped: map[string]string{"run": "abc123"}},
+		"gone-with-held-records":      {Worktree: gone, Slug: "held", HeldRecords: "def456"},
+		pushledger.BoardKey:           {},
+		pushledger.LandingKey:         {},
 	}
 	for key, entry := range entries {
 		seedEntry(t, hub, key, entry)

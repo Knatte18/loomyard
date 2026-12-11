@@ -161,6 +161,57 @@ func TestAnchorRules(t *testing.T) {
 		}
 	})
 
+	t.Run("UnaccountedMoveChanges", func(t *testing.T) {
+		t.Parallel()
+		const rerun = "`lym fabric anchor beam --set sub`"
+		renamed := fabriccore.MoveChange{Index: 'R', Worktree: ' ', Path: "sub/_lym/a.md", From: "_lym/a.md", SameAsSource: true}
+		unstagedDeletion := fabriccore.MoveChange{Index: ' ', Worktree: 'D', Path: "_lym/a.md"}
+		untrackedCopy := fabriccore.MoveChange{Index: '?', Worktree: '?', Path: "sub/_lym/a.md", SameAsSource: true}
+		marker := fabriccore.MoveChange{Index: ' ', Worktree: 'M', Path: "m"}
+		tests := []struct {
+			name    string
+			changes []fabriccore.MoveChange
+			want    []string
+		}{
+			{"TheMovesRenameAndMarkerAreItsOwn", []fabriccore.MoveChange{renamed, marker}, nil},
+			{"AStagedDeletionUnderTheOldAnchorAndAdditionUnderTheNewAreItsOwn", []fabriccore.MoveChange{
+				{Index: 'D', Worktree: ' ', Path: "_lym/a.md"}, {Index: 'A', Worktree: ' ', Path: "sub/_lym/a.md", SameAsSource: true},
+			}, nil},
+			{"AnUnstagedDeletionAndItsUntrackedCopyAreItsOwn", []fabriccore.MoveChange{unstagedDeletion, untrackedCopy}, nil},
+			{"ACopyWhoseSourceAnUndoRestoredIsItsOwn", []fabriccore.MoveChange{untrackedCopy}, nil},
+			{"ACopyWithOtherContentAccountsForNeitherHalf", []fabriccore.MoveChange{
+				unstagedDeletion, {Index: '?', Worktree: '?', Path: "sub/_lym/a.md"},
+			}, []string{"_lym/a.md", "sub/_lym/a.md"}},
+			{"ADeletionWithNoCopyIsNot", []fabriccore.MoveChange{
+				unstagedDeletion, {Index: 'D', Worktree: ' ', Path: "_lym/b.md"},
+			}, []string{"_lym/a.md", "_lym/b.md"}},
+			{"AStagedAdditionWithNoSourceIsNot", []fabriccore.MoveChange{{Index: 'A', Worktree: ' ', Path: "sub/_lym/c.md"}}, []string{"sub/_lym/c.md"}},
+			{"ARenameWithOtherContentIsNot", []fabriccore.MoveChange{{Index: 'R', Worktree: ' ', Path: "sub/_lym/a.md", From: "_lym/a.md"}}, []string{"sub/_lym/a.md"}},
+			{"AnEditWrittenAfterTheKillIsNot", []fabriccore.MoveChange{renamed, {Index: ' ', Worktree: 'M', Path: "_lym/run.json"}}, []string{"_lym/run.json"}},
+			{"AnUntrackedFileIsNot", []fabriccore.MoveChange{{Index: '?', Worktree: '?', Path: "_lym/new.md"}}, []string{"_lym/new.md"}},
+			{"AnEditOfAMovedFileIsNot", []fabriccore.MoveChange{{Index: 'R', Worktree: 'M', Path: "sub/_lym/a.md", From: "_lym/a.md"}}, []string{"sub/_lym/a.md"}},
+			{"ARenameToAnotherPathIsNot", []fabriccore.MoveChange{{Index: 'R', Worktree: ' ', Path: "sub/_lym/b.md", From: "_lym/a.md", SameAsSource: true}}, []string{"sub/_lym/b.md"}},
+			{"AStagedAdditionUnderTheOldAnchorIsNot", []fabriccore.MoveChange{{Index: 'A', Worktree: ' ', Path: "_lym/b.md"}}, []string{"_lym/b.md"}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				got := fabriccore.UnaccountedMoveChanges(tt.changes, ".", "sub", []string{"_lym"}, "m")
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("UnaccountedMoveChanges(%+v) = %q; want %q", tt.changes, got, tt.want)
+				}
+			})
+		}
+		want := "the weft of beam at /w holds changes the interrupted anchor change did not make (_lym/run.json, _lym/new.md), " +
+			"which finishing the change would discard; save them outside the weft and undo them in it, then run " + rerun
+		if got := fabriccore.UnaccountedMoveChangesMessage("beam", "/w", rerun, []string{"_lym/run.json", "_lym/new.md"}); got != want {
+			t.Errorf("UnaccountedMoveChangesMessage() = %q; want %q", got, want)
+		}
+		if got := fabriccore.UnaccountedMoveChangesMessage("beam", "/w", rerun, nil); got != "" {
+			t.Errorf("UnaccountedMoveChangesMessage(no paths) = %q; want empty", got)
+		}
+	})
+
 	t.Run("MoveRecord", func(t *testing.T) {
 		t.Parallel()
 		record := fabriclayout.MoveRecord{A: "a", B: "b", Kind: fabriclayout.MoveKindMove, PID: 42}

@@ -309,6 +309,7 @@ func (endedLedger) CommitRuns(_, _ []byte, _ []string) ([]string, error) { retur
 // TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection drives PushPairAnchored on a pair, one hub per row.
 // A landing sends both sides and records a push of each, and a records side that diverged without conflict is replayed.
 // A replay keeps the local commit of a run origin ended under a set-aside tag instead of sending it.
+// It stops, sending nothing, while origin's board tip cannot be read.
 // The row for it needs a run ledger, which the test registers in the process-wide replayer registry.
 // Each rejection row asserts the error's class, the record the hub keeps, and that no commit was lost:
 // the local heads stay as they were and origin holds only what it held or what another machine pushed.
@@ -343,6 +344,21 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireStands(t, filepath.Join(p.records, filepath.FromSlash(endedRecord)), false)
 			requireStands(t, filepath.Join(p.records, "local.md"), true)
 			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, refAt(t, p.records, "HEAD"))
+		}},
+		{"ReplayStopsWhileOriginsBoardTipIsUnreadable", func(t *testing.T, p syncPair) {
+			board := fabriclayout.BoltDir(p.hub.Location.HubPath)
+			local := commitFile(t, p.records, "_lym/shed/ended-run/notes.md", "notes\n")
+			pushCommitToOrigin(t, p.hub.RecordsBare, p.recordsBranch)
+			originBefore := refAt(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch)
+			// The push's own fetch of the board still succeeds, and the upstream the branch names has no tracking ref.
+			mustGit(board, "config", "branch."+syncGit(t, board, "rev-parse", "--abbrev-ref", "HEAD")+".merge", "refs/heads/absent")
+
+			if _, err := syncPush(t, p); err == nil || !strings.Contains(err.Error(), "read origin's board tip") {
+				t.Fatalf("PushPairAnchored() with origin's board tip unreadable error = %v; want the failed read of that tip", err)
+			}
+
+			requireSyncTip(t, p.records, "HEAD", local)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, originBefore)
 		}},
 		{"LandsBothSidesAndReplaysADivergedRecordsSide", func(t *testing.T, p syncPair) {
 			codeTip := commitFile(t, p.code, "code.txt", "code\n")

@@ -1,5 +1,5 @@
 // export_test.go exposes to the package's broad tests the few unexported names they read.
-// Those are the lock-wait hook, the takeover landing's push hook and lock paths.
+// Those are the lock-wait hook, the takeover landing's push hook, the local drop with its hook, and lock paths.
 // They also include the merge record, the hook sentinel and the run-records seam's paths.
 
 package fabricengine
@@ -127,6 +127,21 @@ func SetTakeoverBeforePushHookForTest(t *testing.T, hook func(attempt int)) {
 
 	takeoverBeforePushHook = hook
 	t.Cleanup(func() { takeoverBeforePushHook = nil })
+}
+
+// DropLocalForTest runs DropLocal for the run slug from the prime l, reading through a fresh snapshot reader.
+func DropLocalForTest(rec *Mutations, l *lymcwd.Location, slug string) (DropLocalResult, error) {
+	return DropLocal(rec, newSnapshotReader(l.HubPath, nil), l, slug)
+}
+
+// SetDropLocalAfterTipReadHookForTest installs hook to run after each time DropLocal reads a branch's tip again.
+// It removes the hook when the test ends.
+// The hook is process-global, so a test that installs it is not parallel.
+func SetDropLocalAfterTipReadHookForTest(t *testing.T, hook func()) {
+	t.Helper()
+
+	dropLocalAfterTipReadHook = hook
+	t.Cleanup(func() { dropLocalAfterTipReadHook = nil })
 }
 
 // lockWaitWaiters maps a lock path to the channel its test waits on.

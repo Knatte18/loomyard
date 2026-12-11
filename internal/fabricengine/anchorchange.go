@@ -67,7 +67,7 @@ func (c *AnchorChange) To() string { return c.to }
 // Nothing is moved before every refusal has been judged, and each refusal names its next step.
 // A change of any kind but none writes the move record with this process's pid and start time.
 // It keeps a standing record's other fields.
-// A standing record whose change did not land is recovered here, before the clean tree is judged.
+// A standing record whose change did not land is recovered here, unless the weft holds a change the change did not make.
 // The caller ends the change with Close.
 func (t *Topology) BeginAnchorChange(pair *lymcwd.Location, target string) (*AnchorChange, error) {
 	slug := pair.WorktreeName
@@ -215,6 +215,8 @@ func (c *AnchorChange) upstreamCarriesAnotherAnchor() (bool, string, error) {
 
 // resume takes up the change a standing record names, which a killed run left, and recovers it when it did not land.
 // The record's anchors, kind and upstream tip govern; a target other than the record's is refused.
+// A change under its paths that it did not make, such as a file written after the kill, refuses the recovery.
+// The recovery would discard that change.
 func (c *AnchorChange) resume(reader *snapshotReader, record fabriclayout.MoveRecord) error {
 	slug := c.pair.WorktreeName
 	c.facts.RecordStanding, c.facts.Record = true, record
@@ -232,10 +234,11 @@ func (c *AnchorChange) resume(reader *snapshotReader, record fabriclayout.MoveRe
 		c.landed = true
 		return nil
 	}
-	if err := c.recoverUnlanded(reader.repo(c.weftPath)); err != nil {
+	weft := reader.repo(c.weftPath)
+	if err := refuseUnaccountedMoveChanges(weft, c.weftPath, slug, c.from, c.to, c.facts.Rerun(), c.names); err != nil {
 		return err
 	}
-	return refuseUnsettledMoveSource(reader.repo(c.weftPath), c.weftPath, slug, c.from, c.names)
+	return c.recoverUnlanded(weft)
 }
 
 func (c *AnchorChange) changeLanded() (bool, error) {

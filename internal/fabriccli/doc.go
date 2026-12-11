@@ -63,6 +63,7 @@
 // A stop made only by gone branches of the slug is no refusal, since the removal is what clears them.
 // A hub with no origin remote, or a pair whose task worktree is already gone, reads as an unreachable origin:
 // the local board decides.
+// Any other failure to read the origin remote fails the removal.
 // An ended or owned_elsewhere verdict removes the pair in local mode:
 // no archive-tag push, no remote branch step, no board write.
 // A `--remote` it drops is named in `remote_skipped_reason`.

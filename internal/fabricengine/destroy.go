@@ -2389,6 +2389,8 @@ type dropLocalPlan struct {
 // DropLocal moves the code and records branches of the pair slug to the tips origin last held for them.
 // Before each move it keeps the local tip under a local `archive/<slug>/<tip>` tag.
 // A later remote teardown of the slug may push that tag.
+// A branch found past the tip it tagged is refused before a file under it is removed or it moves.
+// A commit that lands between the last read of the tip and the move is tagged after it and returned as an error.
 // Only a branch holding commits its tracking ref lacks is moved; one with no tracking ref, or a detached pair, is left.
 // The gate runs against every branch before any is tagged or moved, so a refusal changes nothing.
 // A records branch whose anchor is empty or differs from the origin tip's refuses wrapping ErrAnchorChange.
@@ -2463,6 +2465,10 @@ func DropLocal(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug 
 			return res, err
 		}
 		res.Tags = append(res.Tags, tag)
+		// Checked here too, so a branch that already moved on keeps its untracked files.
+		if err := requireTipStands(plan.repo, plan.req.target, plan.tip); err != nil {
+			return res, fmt.Errorf("%w; the local tip is kept under the tag %s", err, tag)
+		}
 		for _, rel := range plan.untracked {
 			removal := pathRequest{
 				what:      "remove an untracked weft file origin's tip tracks",
@@ -2476,35 +2482,23 @@ func DropLocal(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug 
 				return res, fmt.Errorf("clear the way for %s to move to origin's tip %s: %w; the local tip is kept under the tag %s", plan.req.target, plan.onto, err, tag)
 			}
 		}
+		if err := requireTipStands(plan.repo, plan.req.target, plan.tip); err != nil {
+			return res, fmt.Errorf("%w; the local tip is kept under the tag %s", err, tag)
+		}
 		if err := plan.repo.ResetKeep(plan.onto); err != nil {
 			return res, fmt.Errorf("move %s to origin's tip %s: %w; the local tip is kept under the tag %s", plan.req.target, plan.onto, err, tag)
 		}
 		own.Append(fabriclayout.KindCommitsDropped, plan.req.target, strings.Join(plan.localOnly, " "))
+		if err := keepTipMovedOff(own, reader, plan.repo, plan.req.target, slug, plan.tip); err != nil {
+			return res, err
+		}
 	}
 	return res, nil
 }
 
-// untrackedOnPaths returns the untracked, unignored files of the checkout at worktree that paths names.
-// It returns them as slash paths relative to worktree.
-// An ignored file is left out, since git overwrites one without refusing.
-// repo is the handle on worktree.
-func untrackedOnPaths(repo *gitrepo.Repo, worktree string, paths []string) ([]string, error) {
-	untracked, err := repo.Files(gitrepo.FileQuery{Untracked: true})
-	if err != nil {
-		return nil, fmt.Errorf("list the untracked files of %s: %w", worktree, err)
-	}
-	var found []string
-	for _, path := range untracked {
-		if slices.Contains(paths, path) {
-			found = append(found, path)
-		}
-	}
-	return found, nil
-}
-
 // keepArchiveTag puts the local archive tag for slug on sha in repo and returns its name.
 // A tag already on sha is kept, and one on another commit is an error.
-// It appends KindTagCreated, targeting the repository root with the tag name as detail, once the tag exists.
+// It appends KindTagCreated, targeting the repository root with the tag name as detail, only when it created the tag.
 func keepArchiveTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, slug, sha string) (string, error) {
 	tag := fabriclayout.ArchiveTagName(slug, sha)
 	commonDir, err := repo.CommonDir()
@@ -2521,20 +2515,11 @@ func keepArchiveTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, 
 		if err := common.CreateTag(tag, sha); err != nil {
 			return "", fmt.Errorf("create archive tag %q at %s: %w", tag, sha, err)
 		}
+		rec.Append(fabriclayout.KindTagCreated, filepath.Dir(commonDir), tag)
 	case existing != sha:
 		return "", fmt.Errorf("archive tag %q already exists at %s, not %s", tag, existing, sha)
 	}
-	rec.Append(fabriclayout.KindTagCreated, filepath.Dir(commonDir), tag)
 	return tag, nil
-}
-
-// restoreReplayTip puts repo's branch back on tip with `reset --keep` after a replay failed past its pick.
-// Git may refuse the reset over a file the failed replay wrote; the error then names the tag that holds tip.
-func restoreReplayTip(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, tip string) error {
-	if err := resetKeepOrTag(rec, reader, repo, tip); err != nil {
-		return fmt.Errorf("restore %s after a failed board replay: %w", tip, err)
-	}
-	return nil
 }
 
 // resetKeepOrTag resets repo to tip with `reset --keep`.

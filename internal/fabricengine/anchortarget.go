@@ -5,6 +5,7 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,4 +127,78 @@ func refuseUnsettledMoveSource(weft *gitrepo.Repo, weftPath, slug, anchor string
 		return errors.New(refusal)
 	}
 	return nil
+}
+
+// refuseUnaccountedMoveChanges refuses to recover the interrupted anchor change of slug from `from` to `to`.
+// It refuses while the weft holds a change under the change's paths that the change did not make.
+// The recovery would discard that change.
+// rerun is the command that finishes the change.
+func refuseUnaccountedMoveChanges(weft *gitrepo.Repo, weftPath, slug, from, to, rerun string, names []string) error {
+	specs := movePathspecs(from, to, names)
+	for i, spec := range specs {
+		specs[i] = ":(literal)" + spec
+	}
+	changes, err := weft.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: specs})
+	if err != nil {
+		return fmt.Errorf("list the changes under the anchor change's paths in %s: %w", weftPath, err)
+	}
+	headFiles, err := weft.TreeFiles("HEAD")
+	if err != nil {
+		return fmt.Errorf("read what HEAD holds in %s: %w", weftPath, err)
+	}
+	headBlobs := make(map[string]string, len(headFiles))
+	for _, file := range headFiles {
+		headBlobs[file.Path] = file.Object
+	}
+	root, err := os.OpenRoot(weftPath)
+	if err != nil {
+		return fmt.Errorf("open the weft root %s: %w", weftPath, err)
+	}
+	defer func() { _ = root.Close() }()
+
+	fromSlash, toSlash := filepath.ToSlash(from), filepath.ToSlash(to)
+	moveChanges := make([]fabriccore.MoveChange, len(changes))
+	for i, change := range changes {
+		moveChanges[i] = fabriccore.MoveChange{Index: change.Index, Worktree: change.Worktree, Path: change.Path, From: change.From}
+		source := fabriccore.MoveUnderAnchor(change.Path, toSlash, fromSlash, names, lymcwd.AnchorFileName)
+		blob, tracked := headBlobs[source]
+		if source == change.Path || !tracked {
+			continue
+		}
+		if moveChanges[i].SameAsSource, err = fileStagesAs(weft, root, change.Path, blob); err != nil {
+			return fmt.Errorf("compare %s with %s at HEAD in %s: %w", change.Path, source, weftPath, err)
+		}
+	}
+	unaccounted := fabriccore.UnaccountedMoveChanges(moveChanges, fromSlash, toSlash, names, lymcwd.AnchorFileName)
+	if refusal := fabriccore.UnaccountedMoveChangesMessage(slug, weftPath, rerun, unaccounted); refusal != "" {
+		return errors.New(refusal)
+	}
+	return nil
+}
+
+// fileStagesAs reports whether the checkout under root holds at rel a file or link that git would stage as blob.
+// An absent path and anything else report false.
+// repo is the handle on that checkout.
+func fileStagesAs(repo *gitrepo.Repo, root *os.Root, rel, blob string) (bool, error) {
+	info, err := root.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	// A link's blob is its target, which hashing the path would follow.
+	if info.Mode()&fs.ModeSymlink != 0 {
+		target, err := root.Readlink(rel)
+		if err != nil {
+			return false, err
+		}
+		content, err := repo.Blob(blob)
+		return string(content) == target, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	hashed, err := repo.HashFile(rel)
+	return hashed == blob, err
 }

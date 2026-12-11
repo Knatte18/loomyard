@@ -140,8 +140,9 @@ func boardRefused(hubPath string) (bool, error) {
 }
 
 // PruneLedger removes each ledger entry whose worktree no longer stands, holding no `.git` entry.
-// An entry holding landings is kept, since its pending writes wait for the push.
+// An entry that still owes work is kept, since a push or a parent pass still has to make it.
 // The board and landing entries name no worktree of their own and are kept.
+// The worktree is read again under the ledger lock, so the entry of a worktree made again at the same path is kept.
 // A failed worktree read keeps its entry and is returned with every other failure.
 func PruneLedger(hubPath string) error {
 	entries, err := pushledger.List(hubPath)
@@ -150,7 +151,7 @@ func PruneLedger(hubPath string) error {
 	}
 	var failures []error
 	for key, entry := range entries {
-		if key == pushledger.BoardKey || key == pushledger.LandingKey || entry.Worktree == "" || len(entry.Landings) > 0 {
+		if key == pushledger.BoardKey || key == pushledger.LandingKey || entry.Worktree == "" || ledgerEntryOwesWork(entry) {
 			continue
 		}
 		gone, err := worktreeGone(entry.Worktree)
@@ -159,9 +160,19 @@ func PruneLedger(hubPath string) error {
 			failures = append(failures, err)
 		case gone:
 			failures = append(failures, pushledger.Update(hubPath, key, func(current pushledger.Entry, found bool) (pushledger.Entry, bool, error) {
-				return current, found && len(current.Landings) > 0, nil
+				if !found || ledgerEntryOwesWork(current) || current.Worktree != entry.Worktree {
+					return current, found, nil
+				}
+				stillGone, err := worktreeGone(current.Worktree)
+				return current, !stillGone, err
 			}))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// ledgerEntryOwesWork reports whether entry holds work that removing it would lose.
+// That is a landing still to push, a hand-over still to make, a dropped landing still standing or held records.
+func ledgerEntryOwesWork(entry pushledger.Entry) bool {
+	return len(entry.Landings) > 0 || len(entry.HandOvers) > 0 || len(entry.Dropped) > 0 || entry.HeldRecords != ""
 }
