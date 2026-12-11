@@ -42,8 +42,8 @@ Always deploy before a run (step 2); `deploy-dev.cmd` is the fast path because i
 
 ## Prerequisites (one-time)
 
-1. **Sandbox wiki initialized** — the board repo is the records repo's GitHub wiki.
-   The records repo must have Wikis enabled and at least one page, or the clone fails and the Hub is torn down.
+1. **Sandbox repositories exist** — the code repo and the records repo, which also holds the task board.
+   A new records repo must be empty, or the clone refuses it.
    See [sandbox-hub.md#prerequisites](sandbox-hub.md#prerequisites).
 2. **The Go bin dir is on PATH (production only)** — `update-plugins.cmd` installs the production `lym` into `go env GOBIN`, else `GOPATH\bin`.
    To install elsewhere, set it once per machine: `go env -w GOBIN=C:\Code\tools\bin`.
@@ -228,7 +228,7 @@ you run the report-to-tasks triage skill against that file:
 ```
 
 The path (the `.scratch/sandbox-report-<fingerprint>.json` that fetch printed) is a required positional argument.
-The skill groups the findings into wiki tasks;
+The skill groups the findings into tasks;
 nothing is written until you approve.
 Then groom/spawn as usual.
 
@@ -237,7 +237,7 @@ Then groom/spawn as usual.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `lym` not found / old behaviour | dev binary in `.dev-bin` is stale, or (prod fallback) the Go bin dir (`go env GOBIN`, else `GOPATH\bin`) not on PATH | rerun `deploy-dev.cmd`; check the fingerprint header's `Source:` line — `dev` confirms the `.dev-bin` build ran, `prod` means the dev binary was missing and the suite fell back to PATH |
-| the clone fails during build | sandbox wiki not initialized | enable Wikis + add a page on the records repo, then `sandbox/win/build.cmd -reset` (`sandbox/posix/build.sh -reset`) |
+| the clone fails during build | a sandbox repo is missing or inaccessible, or the records repo is neither empty nor a lym records repo | create or fix the repo, then `sandbox/win/build.cmd -reset` (`sandbox/posix/build.sh -reset`) |
 | Hub looks corrupt / half-cloned | interrupted earlier run | `sandbox/win/build.cmd -reset` (`sandbox/posix/build.sh -reset`) |
 | `build -reset` fails: "being used by another process" (Windows) / "text file busy" (POSIX) | orphaned tmux from an earlier suite session still holds Hub handles | the launcher runs `lym reed down` after reed-backed suites **except the reed watch suite, which never auto-tears-down (see 4d)**; if hit anyway, find the Hub-scoped tmux PIDs by start time (Windows: `Get-Process -Name tmux \| Select Id,StartTime`; POSIX: `ps -o pid,lstart,cmd -C tmux`) and kill only those — never blanket-kill by image name |
 | agent session ends early, scenarios abandoned, no report | launcher was backgrounded/redirected (no TTY) | rerun in a real attached terminal; heed the launcher's non-console stdio warning |

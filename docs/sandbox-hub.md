@@ -15,8 +15,7 @@ Its purpose is **dogfooding**: running lym against itself to catch regressions e
 The Hub consists of two dedicated GitHub repositories and a local working directory on disk:
 
 - **Code repo:** `https://github.com/Knatte18/lym-test` — the source repository
-- **Records repo:** the companion overlay repository, named after the code repo with a records suffix
-- **Board repo:** the task board, the records repo's GitHub wiki
+- **Records repo:** the companion overlay repository, named after the code repo with a records suffix; it holds the records and the task board
 
 ## Hub Location and Structure
 
@@ -31,7 +30,7 @@ The Hub directory structure mirrors the lym topology model:
 C:\Code\lym-test-LYMHUB/
   ├── lym-test/           (code repo worktree)
   ├── lym-test-<records>/ (records repo worktree)
-  └── _bolt/             (board repo with task store)
+  └── _bolt/             (second records repo worktree, holding the board)
 ```
 
 ### Disposing of a pre-rename container
@@ -58,16 +57,16 @@ The procedure is, in order:
 
 ## Prerequisites
 
-### GitHub Wiki Initialization
+### Code and records repositories
 
-The board repo is the records repo's GitHub wiki.
-**This wiki must already exist and be initialized** before cloning:
+`lym fabric clone` takes the records repository's URL first and the code repository's URL second.
+Both repositories must exist on GitHub before cloning; `tools/sandbox/main.go` holds their URLs.
+The records and the task board both live in the records repository.
 
-1. The records repo must have **Wikis enabled** in its GitHub settings.
-2. The wiki must have **at least one page** created (a dedicated page can be the only content initially).
-
-If the wiki does not exist or is not initialized, `lym fabric clone` fails when it clones the board,
-and the Hub is torn down.
+A new records repository must be **empty**: create it without a README, license or `.gitignore`.
+An existing lym records repository is accepted too.
+The sandbox tool does not pass `--force-bootstrap`,
+so `lym fabric clone` refuses any other content before it creates the Hub.
 
 ### Current lym Binary
 
@@ -192,7 +191,7 @@ This command:
 
 On success it prints the fetched path.
 When there are findings, it also prints the exact `/mill-report-to-tasks "<path>"` triage command to run next;
-nothing is written to the wiki until you approve.
+nothing is written until you approve.
 A clean run says so and points at nothing.
 
 If the agent produced no report, `fetch` fails with a distinct "not found" error so the operator can tell "the agent wrote nothing" from "the agent wrote garbage".
