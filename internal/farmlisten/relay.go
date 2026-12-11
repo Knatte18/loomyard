@@ -58,9 +58,11 @@ type runRelay struct {
 	over chan struct{}
 
 	// mu guards the fields below.
-	mu       sync.Mutex
-	buffer   []relayFrame
-	buffered int
+	mu     sync.Mutex
+	buffer []relayFrame
+	// buffered and resultsBuffered count the bytes of the buffered output and results chunk frames, each under its own bound.
+	buffered        int
+	resultsBuffered int
 	// ended is set once the farm ended the run, after which over closes when the buffer is drained.
 	ended  bool
 	closed bool
@@ -223,8 +225,15 @@ func (r *runRelay) receive(frame farmwire.Frame) {
 		return
 	}
 	r.buffer = append(r.buffer, relayFrame{frameType: frame.Type, body: frame.Body})
-	r.buffered += len(frame.Body)
-	overflowed := r.buffered > farmwire.RunBufferBytes
+	var overflowed bool
+	// A finished run sends its whole results file at once, which the output's bound would cut short.
+	if frame.Type == farmwire.FrameResultsChunk {
+		r.resultsBuffered += len(frame.Body)
+		overflowed = r.resultsBuffered > farmwire.ResultsBufferBytes
+	} else {
+		r.buffered += len(frame.Body)
+		overflowed = r.buffered > farmwire.RunBufferBytes
+	}
 	r.mu.Unlock()
 	if !overflowed {
 		r.signal()
@@ -284,7 +293,7 @@ func (r *runRelay) close() {
 		return
 	}
 	r.closed = true
-	r.buffer, r.buffered = nil, 0
+	r.buffer, r.buffered, r.resultsBuffered = nil, 0, 0
 	close(r.over)
 }
 
@@ -335,6 +344,10 @@ func (r *runRelay) next() (frame relayFrame, ended, ok bool) {
 		return relayFrame{}, r.ended, false
 	}
 	frame, r.buffer = r.buffer[0], r.buffer[1:]
-	r.buffered -= len(frame.body)
+	if frame.frameType == farmwire.FrameResultsChunk {
+		r.resultsBuffered -= len(frame.body)
+	} else {
+		r.buffered -= len(frame.body)
+	}
 	return frame, false, true
 }

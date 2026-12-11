@@ -7,6 +7,7 @@ package gatecli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -56,16 +57,38 @@ func (sourcedTree) Toolchain(context.Context) (farmwire.Toolchain, error) {
 	return farmwire.Toolchain{Language: farmwire.LanguageGo}, nil
 }
 
-// endedLease is a lease of the farm septim whose run prints output and ends with result.
+// stalledTree is a farm tree whose dependency gathering of language stalls until its context ends;
+// the empty language is the run's own, and every other language's gathering sends nothing.
+// A registry that stalls mid-body does the same.
+type stalledTree struct {
+	sourcedTree
+	language farmwire.Language
+}
+
+// Dependencies implements farmTree.
+func (s stalledTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
+	if language != s.language {
+		return &farmlisten.DependencyArchive{}, nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(time.Minute):
+		return nil, errors.New("the dependency gathering was never ended")
+	}
+}
+
+// endedLease is a lease of the farm septim, lacking missing, whose run prints output and ends with result.
 type endedLease struct {
 	farmLease
-	output string
-	result farmwire.RunResult
+	missing []farmwire.Dependency
+	output  string
+	result  farmwire.RunResult
 }
 
 // Answer implements farmLease.
-func (endedLease) Answer() farmwire.LeaseAnswer {
-	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree"}
+func (l endedLease) Answer() farmwire.LeaseAnswer {
+	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree", MissingDependencies: l.missing}
 }
 
 // Run implements farmLease.
@@ -106,8 +129,28 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		lease   endedLease
 		tierEnv map[string]string
 		env     []string
-		check   func(t *testing.T, got tierResult, stderr string)
+		// tree replaces the tree whose dependency source sends nothing; nil keeps it.
+		tree             farmTree
+		farmDependencies time.Duration
+		check            func(t *testing.T, got tierResult, stderr string)
 	}{
+		{
+			name:             "a dependency gathering that stalls past its bound falls back with no record",
+			tree:             stalledTree{},
+			farmDependencies: time.Millisecond,
+			check: func(t *testing.T, got tierResult, _ string) {
+				checkFallback(t, got, "gathering the dependencies the farm lacks took longer than 1ms")
+			},
+		},
+		{
+			name:             "a dependency gathering of another language that stalls past its bound falls back with no record",
+			lease:            endedLease{missing: []farmwire.Dependency{{Name: "NUnit", Version: "4.3.2", Language: "dotnet"}}},
+			tree:             stalledTree{language: "dotnet"},
+			farmDependencies: time.Millisecond,
+			check: func(t *testing.T, got tierResult, _ string) {
+				checkFallback(t, got, "gathering the dependencies the farm lacks took longer than 1ms")
+			},
+		},
 		{
 			name: "a run request over the frame cap falls back with no record",
 			env:  []string{"BIG=" + strings.Repeat("x", farmwire.MaxFrameBytes)},
@@ -163,9 +206,12 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			// The farm names no missing dependency, so the source's archive is empty and starts no program.
-			tree := sourcedTree{sources: map[farmwire.Language]farmlisten.DependencySource{
+			var tree farmTree = sourcedTree{sources: map[farmwire.Language]farmlisten.DependencySource{
 				"": {Language: farmwire.LanguageGo, Languages: langtable.Shipped(), Dir: root, Env: append(os.Environ(), "GOMODCACHE="+root)},
 			}}
+			if tt.tree != nil {
+				tree = tt.tree
+			}
 			var out, stderr bytes.Buffer
 			run := tierRun{
 				number:      6,
@@ -174,7 +220,7 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			}
 			request := testRequest{
 				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},
-				timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute, goNotices: true,
+				timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute, farmDependencies: tt.farmDependencies, goNotices: true,
 			}
 
 			got := runFarmAttempt(t.Context(), &out, run, tt.env, request, farmBuildStep{}, tt.lease, tree)

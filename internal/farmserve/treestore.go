@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -35,10 +36,12 @@ var objectName = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 // It is safe for concurrent use.
 type treeStore struct {
 	dir string
-	// mu guards the making of the repository, the list of held trees and active.
+	// mu guards the making of the repository, the list of held trees, leases and broken.
 	mu sync.Mutex
-	// active counts the checkouts in progress.
-	active int
+	// leases counts the granted leases that may check a tree out of the store, each told at its grant which trees it held.
+	leases int
+	// broken is set once a checkout failed while another lease relied on the store; the last lease to end removes it.
+	broken bool
 }
 
 // newTreeStore returns the store of hub in the RAM root at root, which its first checkout makes.
@@ -46,11 +49,26 @@ func newTreeStore(root, hub string) *treeStore {
 	return &treeStore{dir: filepath.Join(root, lymdirs.FarmTreeStoreDirName, hub)}
 }
 
-// held returns the trees the store holds whole, newest first; none when it holds none or its list cannot be read.
-func (s *treeStore) held() []string {
+// joinLease counts a newly granted lease among the store's users.
+// It returns the trees the store holds whole, newest first, for the lease's grant;
+// none when it holds none or its list cannot be read.
+// The repository stays until the lease leaves, so a caller told of a held tree never finds the store gone.
+func (s *treeStore) joinLease() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.leases++
 	return s.readHeld()
+}
+
+// leaveLease takes an ended lease off the store's users.
+// A store a failed checkout left broken is removed once no lease relies on it, so the next run makes it anew.
+func (s *treeStore) leaveLease() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.leases--
+	if s.leases == 0 && s.broken {
+		s.removeRepository()
+	}
 }
 
 // readHeld reads the list of held trees; the caller holds mu.
@@ -79,14 +97,6 @@ func (s *treeStore) checkOut(stream io.Reader, packBytes int64, tree, dir, index
 	if packBytes < 0 || packBytes > farmwire.MaxPackBytes {
 		return fmt.Errorf("farmserve: a pack of %d bytes lies outside 0 to %d bytes", packBytes, farmwire.MaxPackBytes)
 	}
-	s.mu.Lock()
-	s.active++
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		s.active--
-		s.mu.Unlock()
-	}()
 	repo, err := s.open()
 	if err != nil {
 		return err
@@ -110,20 +120,28 @@ func (s *treeStore) checkOut(stream io.Reader, packBytes int64, tree, dir, index
 }
 
 // discardBroken removes the store's repository after a checkout failed in it, so the next run makes it anew.
-// While another checkout is in progress it removes only the list of held trees.
+// While another granted lease relies on the store it removes only the list of held trees,
+// and the last lease to end removes the repository.
 // The list then names none until a later run lists one.
-// The caller's checkout is counted in active.
+// The failed checkout's own lease is counted in leases.
 func (s *treeStore) discardBroken() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.active <= 1 {
-		if err := os.RemoveAll(s.dir); err != nil {
-			logger.Warn("farmserve: a broken tree store was not removed", "dir", s.dir, "err", err)
-		}
+	if s.leases <= 1 {
+		s.removeRepository()
 		return
 	}
+	s.broken = true
 	if err := os.Remove(filepath.Join(s.dir, lymdirs.FarmTreeListName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logger.Warn("farmserve: a broken tree store's list was not removed", "dir", s.dir, "err", err)
+	}
+}
+
+// removeRepository removes the store whole; the caller holds mu.
+func (s *treeStore) removeRepository() {
+	s.broken = false
+	if err := os.RemoveAll(s.dir); err != nil {
+		logger.Warn("farmserve: a broken tree store was not removed", "dir", s.dir, "err", err)
 	}
 }
 
@@ -150,6 +168,7 @@ func (s *treeStore) open() (*gitrepo.Repo, error) {
 
 // markHeld lists tree first among the held trees and keeps at most maxHeldTrees of them.
 // Writing the list marks the store's last use.
+// The list is replaced whole, so a crash or a full RAM root never leaves it torn.
 // A list that cannot be written is logged, and the store then names fewer trees than it holds.
 func (s *treeStore) markHeld(tree string) {
 	s.mu.Lock()
@@ -158,7 +177,7 @@ func (s *treeStore) markHeld(tree string) {
 	trees = slices.Insert(trees, 0, tree)
 	trees = trees[:min(len(trees), maxHeldTrees)]
 	content := strings.Join(trees, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(s.dir, lymdirs.FarmTreeListName), []byte(content), 0o600); err != nil {
+	if err := fsx.AtomicWriteBytes(filepath.Join(s.dir, lymdirs.FarmTreeListName), []byte(content)); err != nil {
 		logger.Warn("farmserve: a tree store's list was not written", "dir", s.dir, "err", err)
 	}
 }

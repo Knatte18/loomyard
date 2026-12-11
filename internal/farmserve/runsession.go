@@ -39,9 +39,17 @@ func junitFilePath(runDir string) string {
 // resultsFileChunks reads the JUnit results file of the run in runDir.
 // It splits the file into chunks of at most farmwire.MaxChunkBytes, the last one marked;
 // an empty file gives one chunk with no data.
-// The file is opened below runDir, so no link leads outside it.
-// It returns an error for a file that is missing, is not a regular file, or is longer than limit bytes.
+// It opens a regular file alone, below runDir:
+// the run's commands own the file's directory, and opening a FIFO there blocks until a writer comes.
+// It returns an error for a file that is missing, is a link or another kind than a regular file, or is over limit bytes.
 func resultsFileChunks(runDir string, limit int64) ([]farmwire.ResultsChunk, error) {
+	linked, err := os.Lstat(junitFilePath(runDir))
+	if err != nil {
+		return nil, fmt.Errorf("farmserve: stat the results file: %w", err)
+	}
+	if !linked.Mode().IsRegular() {
+		return nil, fmt.Errorf("farmserve: the results file is no regular file, its mode is %s", linked.Mode())
+	}
 	file, err := os.OpenInRoot(runDir, filepath.Join(lymdirs.FarmRunTmpName, junitFileName))
 	if err != nil {
 		return nil, fmt.Errorf("farmserve: open the results file: %w", err)
@@ -108,7 +116,7 @@ type runSession struct {
 // Otherwise the copy of the tree its build left, when the runner made one, is kept under the key.
 // A build key that is no single name, or one beside no command, is dropped, so the run neither reuses nor keeps a build.
 // A request that asks for the JUnit results file has it sent through sendResults once the runner gave a result.
-// A file that is missing, linked or over farmwire.MaxResultsFileBytes sends nothing and is logged.
+// A file that is missing, linked, of another kind or over farmwire.MaxResultsFileBytes sends nothing and is logged.
 func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree io.Reader) (farmwire.RunResult, bool) {
 	defer func() {
 		err := s.dir.empty()

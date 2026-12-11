@@ -1,9 +1,11 @@
 // relay_test.go covers what a lease refuses before it sends the held farm anything.
+// It also covers how much of a run a relay buffers for a client that lags behind.
 
 package farmlisten
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"strconv"
 	"strings"
@@ -12,6 +14,57 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestRelayBuffersForALaggingClient(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	// laggingRelay returns the relay of a run whose client takes nothing, since no drain runs.
+	laggingRelay := func() *runRelay {
+		return &runRelay{hub: newHub(Options{}, State{}), farm: &heldFarm{}, more: make(chan struct{}, 1), over: make(chan struct{})}
+	}
+	cancelled := func(relay *runRelay) bool {
+		select {
+		case <-relay.done():
+			return true
+		default:
+			return false
+		}
+	}
+
+	t.Run("AWholeResultsFileIsBuffered", func(t *testing.T) {
+		t.Parallel()
+		relay := laggingRelay()
+		chunk, err := json.Marshal(farmwire.ResultsChunk{Data: make([]byte, farmwire.MaxChunkBytes)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for range farmwire.MaxResultsFileBytes / farmwire.MaxChunkBytes {
+			relay.receive(farmwire.Frame{Type: farmwire.FrameResultsChunk, Body: chunk})
+		}
+
+		if cancelled(relay) {
+			t.Errorf("relay after a results file of %d bytes is cancelled; want it buffered", farmwire.MaxResultsFileBytes)
+		}
+	})
+
+	t.Run("OutputPastItsBoundCancelsTheRun", func(t *testing.T) {
+		t.Parallel()
+		relay := laggingRelay()
+		output := make([]byte, farmwire.RunBufferBytes/2)
+
+		relay.receive(farmwire.Frame{Type: farmwire.FrameRunData, Body: output})
+		relay.receive(farmwire.Frame{Type: farmwire.FrameRunData, Body: output})
+		if cancelled(relay) {
+			t.Fatalf("relay after %d bytes of output is cancelled; want it buffered", farmwire.RunBufferBytes)
+		}
+		relay.receive(farmwire.Frame{Type: farmwire.FrameRunData, Body: []byte("x")})
+
+		if !cancelled(relay) {
+			t.Errorf("relay after output past %d bytes is not cancelled; want it cancelled", farmwire.RunBufferBytes)
+		}
+	})
+}
 
 func TestLeaseOfAFarmThatIsDownNamesItsCauseBeforeTheProtocol(t *testing.T) {
 	tiergate.Require(t, 0)

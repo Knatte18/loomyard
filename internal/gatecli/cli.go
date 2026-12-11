@@ -55,6 +55,10 @@ const defaultFarmGrace = 30 * time.Second
 // defaultFarmSetup is what a farm attempt's deadline allows the farm to unpack the tree and set up its repository.
 const defaultFarmSetup = 2 * time.Minute
 
+// defaultFarmDependencies bounds a farm attempt's gathering of the dependencies the farm lacks.
+// The bound covers its fetches and toolchain programs.
+const defaultFarmDependencies = 10 * time.Minute
+
 // Command builds the cobra command tree for the gate module.
 func Command() *cobra.Command {
 	return newCommand(defaultGoBinary, defaultSamplePeriod, defaultPreTierCeiling, time.Minute, defaultRerunDelay, defaultPipeWaitDelay, defaultDetachSeams())
@@ -187,6 +191,9 @@ type testRequest struct {
 	farmGrace time.Duration
 	// farmSetup is what a farm attempt's deadline allows the farm to unpack the tree and set up its repository.
 	farmSetup time.Duration
+	// farmDependencies bounds a farm attempt's gathering of the dependencies the farm lacks;
+	// zero takes defaultFarmDependencies.
+	farmDependencies time.Duration
 	// slotPoll is the pause between slot acquire attempts while every slot is held; zero takes the pool's own.
 	slotPoll time.Duration
 	// niceness is the nice value of a tier's or the build's shell on Unix; 0 is the default.

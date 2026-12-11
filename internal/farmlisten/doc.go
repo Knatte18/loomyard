@@ -116,7 +116,8 @@
 // A registry that refuses the fetch as unauthorized or forbidden fails it with an error naming the entry and the host.
 // A package travels whole, the files that mark it whole last, so a farm never fetches one from a feed.
 // A farm that speaks another protocol version is held but given no lease.
-// The output a client has not yet taken is buffered per run.
+// The output and results chunks a client has not yet taken are buffered per run, each under its own bound.
+// The results chunks' bound holds a whole results file, which a finished run sends at once.
 // A run whose buffer passes its bound is cancelled, so one stalled client never stalls the connection.
 // A lost connection ends every run on it with no result.
 // A run whose tree was still being sent is refused instead, since the farm had started nothing of it.

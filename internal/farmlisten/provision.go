@@ -7,6 +7,7 @@ import (
 	"archive/tar"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -107,6 +108,7 @@ func ProbeContext(ctx context.Context) context.Context {
 // runToolchain runs the toolchain program with args in the directory dir and returns its standard output.
 // An empty dir is the directory of this process.
 // env is the program's environment; nil means this process's.
+// Once ctx ends, it returns within a few seconds of the program's kill, even while a child of the program lives on.
 func runToolchain(ctx context.Context, dir string, env []string, program string, args ...string) (string, error) {
 	logProgram := logger.Info
 	if ctx.Value(probeContextKey{}) != nil {
@@ -114,8 +116,12 @@ func runToolchain(ctx context.Context, dir string, env []string, program string,
 	}
 	logProgram("farmlisten: spawn toolchain program", "program", program, "args", strings.Join(args, " "))
 	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Dir, cmd.Env = dir, env
+	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, env, toolchainWaitDelay
 	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// The program itself succeeded and its output is whole; only a child of it still held the pipes.
+		err = nil
+	}
 	logProgram("farmlisten: toolchain program ended", "program", program, "err", err)
 	if err != nil {
 		return "", fmt.Errorf("farmlisten: run `%s %s`: %w", program, strings.Join(args, " "), err)

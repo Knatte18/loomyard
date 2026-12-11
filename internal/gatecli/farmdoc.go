@@ -197,6 +197,8 @@
 // When this machine cannot read or send such a language's, the run goes without all of that language's, with a warning.
 // The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
 // For Go it first runs `go mod download` for the modules the cache lacks.
+// Gathering them, fetches and toolchain programs included, has a deadline of its own,
+// so a registry that stalls never holds the farm's slots; an attempt that passes it runs the tier here.
 // A .NET hub's package that the farm needs and the global packages folder lacks refuses the call, naming the package.
 // The refusal's way forward is `dotnet restore`, or `--host local` for a package that a restore does not fetch.
 // A .NET project with no lock file and no assets file as new as itself keeps the tier local.

@@ -4,9 +4,11 @@ package farmserve
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -66,19 +68,52 @@ func TestResultsFileChunks(t *testing.T) {
 		}
 	})
 
-	t.Run("ALinkToAFileOutsideTheRunDirectoryIsRefused", func(t *testing.T) {
+	t.Run("ALinkIsRefusedEvenToAFileInsideTheRunDirectory", func(t *testing.T) {
 		t.Parallel()
-		outside := filepath.Join(t.TempDir(), "outside.xml")
-		if err := os.WriteFile(outside, []byte("<testsuites/>"), 0o600); err != nil {
+		runDir := runDirWith(t, nil)
+		inside := filepath.Join(runDir, lymdirs.FarmRunTmpName, "inside.xml")
+		if err := os.WriteFile(inside, []byte("<testsuites/>"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		runDir := runDirWith(t, nil)
-		if err := os.Symlink(outside, junitFilePath(runDir)); err != nil {
+		if err := os.Symlink(inside, junitFilePath(runDir)); err != nil {
 			t.Fatal(err)
 		}
 
 		if got, err := resultsFileChunks(runDir, farmwire.MaxResultsFileBytes); err == nil {
 			t.Errorf("resultsFileChunks() = %+v, nil; want an error", got)
+		}
+	})
+
+	t.Run("AFIFOIsRefusedWithoutWaitingForAWriter", func(t *testing.T) {
+		t.Parallel()
+		runDir := runDirWith(t, nil)
+		path := junitFilePath(runDir)
+		err := makeFIFO(path)
+		if errors.Is(err, errors.ErrUnsupported) {
+			t.Skip("this platform makes no FIFO")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		returned := make(chan error, 1)
+		go func() {
+			_, err := resultsFileChunks(runDir, farmwire.MaxResultsFileBytes)
+			returned <- err
+		}()
+
+		select {
+		case err := <-returned:
+			if err == nil {
+				t.Error("resultsFileChunks() of a FIFO error = nil; want an error")
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("resultsFileChunks() of a FIFO still waits for a writer; want it refused at once")
+			// A writer frees the blocked open, so the call ends before the test does.
+			writer, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err == nil {
+				writer.Close()
+			}
+			<-returned
 		}
 	})
 

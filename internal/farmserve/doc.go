@@ -230,6 +230,9 @@
 // The paths the request names as removed are removed,
 // and a tar stream of the files that differ is unpacked over the tree.
 // Each hub's tree store is a repository under the RAM root's tree store directory, and it holds no commit.
+// A checkout that fails in the store removes it, so the next run makes it anew.
+// While another granted lease was told which trees it holds, only its list is emptied;
+// the last of those leases to end removes it.
 // The unpack writes only below the run's tree, whatever the stream holds, and the tree becomes an empty repository.
 // A request may name a build key, which names its first command as the caller's build.
 // Once that command passed, the runner copies the tree into the run directory,
@@ -244,7 +247,7 @@
 // A run whose request names the JUnit results format sends back its JUnit file of at most 32 MiB.
 // The file travels in results chunks ahead of the run's end frame.
 // The file is junit.xml in the run's temporary directory, outside its tree,
-// and a file that is missing, linked or larger sends nothing.
+// and a file that is missing, linked, of another kind than a regular file or larger sends nothing.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.

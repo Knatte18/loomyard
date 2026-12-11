@@ -473,19 +473,28 @@ func (s DependencySource) packageArchive(ctx context.Context, missing []farmwire
 	return archive.measured()
 }
 
+// toolchainWaitDelay bounds how long a toolchain program's output is still read once the program exits or is killed.
+// A child that inherited its pipes, such as a git that `go mod download` starts, would otherwise hold the read open.
+const toolchainWaitDelay = 5 * time.Second
+
 // run runs the toolchain program with args in the worktree and returns its standard output.
 // A command that fails returns an error carrying its standard error.
+// Once ctx ends, it returns within a few seconds of the program's kill, even while a child of the program lives on.
 func (s DependencySource) run(ctx context.Context, args ...string) (string, error) {
 	program := s.Program
 	if program == "" {
 		program = string(s.Language)
 	}
 	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Dir, cmd.Env = s.Dir, s.Env
+	cmd.Dir, cmd.Env, cmd.WaitDelay = s.Dir, s.Env, toolchainWaitDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	logger.Info("farmlisten: spawn toolchain program", "program", program, "args", strings.Join(args, " "))
 	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// The program itself succeeded and its output is whole; only a child of it still held the pipes.
+		err = nil
+	}
 	logger.Info("farmlisten: toolchain program ended", "program", program, "args", strings.Join(args, " "), "err", err)
 	if err != nil {
 		return "", fmt.Errorf("farmlisten: run `%s %s`: %w: %s", s.Language, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))

@@ -350,7 +350,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 		} else {
 			answer.MissingDependencies = missingDependencies(request.Language, c.dialer.root.dir, request.Dependencies)
 			markHeldDependenciesUsed(request.Language, c.dialer.root.dir, request.Dependencies, answer.MissingDependencies)
-			answer.Trees = c.dialer.trees.held()
+			answer.Trees = c.dialer.trees.joinLease()
 		}
 		dir = created
 	}
@@ -367,7 +367,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 	}
 	c.mu.Unlock()
 	if cancelled {
-		c.removeRunDir(dir)
+		c.endLease(dir)
 		return
 	}
 	c.send(farmwire.FrameLeaseAnswer, answer.RunID, answer)
@@ -445,7 +445,7 @@ func (c *connection) endRun(runID uint32, run *callerRun, emptied bool) {
 	}
 	c.mu.Unlock()
 	if over {
-		c.removeRunDir(run.dir)
+		c.endLease(run.dir)
 		c.dialer.sched.release(c.caller, runID)
 	}
 }
@@ -468,15 +468,20 @@ func (c *connection) cancelRun(runID uint32) {
 	}
 	delete(c.runs, runID)
 	c.mu.Unlock()
-	c.removeRunDir(run.dir)
+	c.endLease(run.dir)
 	c.dialer.sched.cancel(c.caller, runID)
 }
 
-// removeRunDir removes the run directory of a lease that ended; a zero dir is no directory.
-func (c *connection) removeRunDir(dir runDir) {
+// endLease removes the run directory of a lease that ended and takes the lease off the hub's tree store.
+// A zero dir is a lease that was never granted, which holds neither.
+func (c *connection) endLease(dir runDir) {
+	if dir.path == "" {
+		return
+	}
 	if err := dir.remove(); err != nil {
 		logger.Warn("farmserve: a run directory is left behind", "dir", dir.path, "err", err)
 	}
+	c.dialer.trees.leaveLease()
 }
 
 // sendRunEnd ends the run for the caller, with result as its body, or with an empty one for a run that has none.

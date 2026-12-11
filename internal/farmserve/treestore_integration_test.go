@@ -28,7 +28,14 @@ func commitTree(t *testing.T, dir, name, content string) string {
 	return strings.TrimSpace(gitkit.Git(t, dir, "rev-parse", "HEAD^{tree}"))
 }
 
-func TestTreeStoreIsMadeAnewAfterAFailedCheckout(t *testing.T) {
+// held returns the trees the store lists as held, newest first.
+func (s *treeStore) held() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.readHeld()
+}
+
+func TestTreeStoreIsMadeAnewAfterAFailedCheckoutOnceNoLeaseReliesOnIt(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	source := t.TempDir()
@@ -40,19 +47,40 @@ func TestTreeStoreIsMadeAnewAfterAFailedCheckout(t *testing.T) {
 	pack, err := repo.TreePack(first, nil)
 	mustDo(t, err)
 	mustDo(t, store.checkOut(bytes.NewReader(pack), int64(len(pack)), first, t.TempDir(), index))
-
 	garbage := []byte("not a pack")
+
+	// Two leases are told the store holds the first tree, and the one whose pack is broken fails first.
+	for range 2 {
+		if told := store.joinLease(); !slices.Equal(told, []string{first}) {
+			t.Fatalf("joinLease() = %q; want %q", told, []string{first})
+		}
+	}
 	if err := store.checkOut(bytes.NewReader(garbage), int64(len(garbage)), first, t.TempDir(), index); err == nil {
 		t.Fatal("checkOut(garbage pack) error = nil; want the pack refused")
 	}
-
-	if _, err := os.Stat(store.dir); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("Stat(store) error = %v; want the broken store removed", err)
+	sibling := t.TempDir()
+	if err := store.checkOut(bytes.NewReader(nil), 0, first, sibling, index); err != nil {
+		t.Errorf("checkOut() of the tree the sibling lease was told of = %v; want it checked out with no pack", err)
+	} else if content, err := os.ReadFile(filepath.Join(sibling, "a.txt")); err != nil || string(content) != "first\n" {
+		t.Errorf("ReadFile(a.txt) of the sibling's checkout = %q, %v; want %q", content, err, "first\n")
 	}
+	store.leaveLease()
+	store.leaveLease()
+	if _, err := os.Stat(store.dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Stat(store) after the last lease ended error = %v; want the broken store removed", err)
+	}
+
 	dir := t.TempDir()
 	mustDo(t, store.checkOut(bytes.NewReader(pack), int64(len(pack)), first, dir, index))
 	if content, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(content) != "first\n" {
 		t.Errorf("ReadFile(a.txt) after the store was made anew = %q, %v; want %q", content, err, "first\n")
+	}
+	// With no other lease relying on the store, a failed checkout removes it at once.
+	if err := store.checkOut(bytes.NewReader(garbage), int64(len(garbage)), first, t.TempDir(), index); err == nil {
+		t.Fatal("checkOut(garbage pack) error = nil; want the pack refused")
+	}
+	if _, err := os.Stat(store.dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Stat(store) error = %v; want the broken store removed", err)
 	}
 }
 

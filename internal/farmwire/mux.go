@@ -4,8 +4,12 @@ package farmwire
 
 import "sync"
 
-// RunBufferBytes is how many bytes of one run's incoming frames are buffered for a reader that lags behind.
+// RunBufferBytes is how many bytes of one run's incoming output frames are buffered for a reader that lags behind.
 const RunBufferBytes = 8 << 20
+
+// ResultsBufferBytes is how many bytes of one run's incoming results chunk frames are buffered for a lagging reader.
+// It holds a whole results file of MaxResultsFileBytes, whose chunks carry their data base64-encoded in JSON.
+const ResultsBufferBytes = 2 * MaxResultsFileBytes
 
 // Mux multiplexes runs over one connection.
 // Register and Unregister are safe to call while Serve runs.
