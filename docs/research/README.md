@@ -55,6 +55,11 @@ and leaves the rest of the report as it was.
 - [bolt-readme-settings-study](bolt-readme-settings-study.md) — which hub and beam settings the Bolt README should show, where each is read from, and what showing them costs.
   Outcome: the Bolt README got the `## Settings` section, and a `lym config` write that may change a shown value re-renders the board (`62f846495`, `board-readme-views`).
 
+## bug-hunt — code read for faults no test caught
+
+- [bug-hunt-fabric](bug-hunt-fabric.md) — faults read in the fabric, board, push and hub reconcile packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
+  Outcome: open; nothing has yet acted on the study.
+
 ## burler — review rounds, lenses and fixers
 
 - [arras-code-perch-yield](arras-code-perch-yield.md) — what the Code-Review perch found on 35 plan-reviewed arras runs and 40 darn runs of the same weeks: defects against test, docs, convention and scope findings, by round and lens, its cost, and a cheaper perch per recipe.
