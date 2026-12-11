@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -49,9 +50,24 @@ func (m *Module) Tick(ctx context.Context, now time.Time) error {
 	return errors.Join(failures...)
 }
 
+// maxMessageAttempts is how many consecutive mailbox reads may fail before the module drops what fails on the last.
+// A dobby's ticks come at most the longer of its notice probe interval and one minute apart.
+// After a wake they may come a second apart.
+// So the bound keeps the module's tick record fresh only while maxMessageAttempts times that gap stays under StaleAfter.
+// The count is shared, so a message first read on the last read is dropped on its first failure.
+const maxMessageAttempts = 3
+
+// errSentUnrecorded marks a handling failure that came after the message already went out,
+// so a drop of the message reports it as sent rather than lost.
+var errSentUnrecorded = errors.New("the message went out, but recording that it did failed")
+
 // readMailbox hands the module's unread mail, read at now, to handleMessage in id order.
-// A message whose handling fails ends the handler, so the whole read stays unread for the next tick.
-// Once the read is acknowledged its ids leave the record's Sent list.
+// A message whose handling fails either is dropped and the read goes on, or ends the read, as dropFailedMessage decides.
+// An ended read stays unread for the next tick.
+// A message the record's Dropped list holds, dropped by an earlier read that was not acknowledged, is skipped.
+// A read that gets past every message clears the record's count of failed reads before it is acknowledged.
+// A read of an empty mailbox clears it too.
+// Once the read is acknowledged its ids leave the record's Sent and Dropped lists.
 func (m *Module) readMailbox(ctx context.Context, now time.Time) error {
 	var handled []int64
 	err := m.deps.Creel.ReadAll(func(messages []creelengine.Message) error {
@@ -59,25 +75,115 @@ func (m *Module) readMailbox(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
+		attempt := record.FailedReads + 1
 		ordered := slices.Clone(messages)
 		slices.SortFunc(ordered, func(a, b creelengine.Message) int { return int(a.ID - b.ID) })
 		for _, message := range ordered {
-			if err := m.handleMessage(ctx, now, message, record.Sent); err != nil {
-				return err
+			if !slices.Contains(record.Dropped, message.ID) {
+				if err := m.handleMessage(ctx, now, message, record.Sent); err != nil {
+					if err := m.dropFailedMessage(message, attempt, err); err != nil {
+						return err
+					}
+				}
 			}
 			handled = append(handled, message.ID)
 		}
-		return nil
+		return m.clearFailedReads(record)
 	})
 	if err != nil {
 		return fmt.Errorf("read the mailbox: %w", err)
 	}
 	if len(handled) == 0 {
-		return nil
+		record, err := m.readRecord()
+		if err != nil {
+			return err
+		}
+		return m.clearFailedReads(record)
 	}
 	return m.updateRecord(func(record *relayRecord) {
-		record.Sent = slices.DeleteFunc(record.Sent, func(id int64) bool { return slices.Contains(handled, id) })
+		inRead := func(id int64) bool { return slices.Contains(handled, id) }
+		record.Sent = slices.DeleteFunc(record.Sent, inRead)
+		record.Dropped = slices.DeleteFunc(record.Dropped, inRead)
 	})
+}
+
+// clearFailedReads clears the relay record's count of failed reads, and writes nothing when record already counts none.
+func (m *Module) clearFailedReads(record relayRecord) error {
+	if record.FailedReads == 0 {
+		return nil
+	}
+	return m.updateRecord(func(record *relayRecord) { record.FailedReads = 0 })
+}
+
+// dropFailedMessage settles a message whose handling failed with handleErr on the attempt'th consecutive failed read.
+// Before the last read maxMessageAttempts allows, it counts the failed read in the relay record and returns handleErr,
+// so the read ends and stays unread for the next tick.
+// On the last read it drops the message and returns nil, so the read goes on past it.
+// A dropped orch reply ends the wait of the question its forward stands for.
+// A drop lists the message in the relay record's Dropped list and records a hub event.
+// A failure of the drop's own steps is returned, so the read ends and nothing is reported dropped.
+func (m *Module) dropFailedMessage(message creelengine.Message, attempt int, handleErr error) error {
+	if attempt < maxMessageAttempts {
+		countErr := m.updateRecord(func(record *relayRecord) { record.FailedReads = attempt })
+		return errors.Join(handleErr, countErr)
+	}
+	replyRun, err := m.settleDroppedReply(message)
+	if err != nil {
+		return errors.Join(handleErr, err)
+	}
+	if err := m.updateRecord(func(record *relayRecord) { record.Dropped = append(record.Dropped, message.ID) }); err != nil {
+		return errors.Join(handleErr, err)
+	}
+	slug := message.Run
+	if slug == "" {
+		slug = replyRun
+	}
+	if slug == "" {
+		slug = agentname.TaskSlug(message.From)
+	}
+	what := fmt.Sprintf("dropped %s's message #%d", message.From, message.ID)
+	if errors.Is(handleErr, errSentUnrecorded) {
+		what = fmt.Sprintf("sent on %s's message #%d but could not record it", message.From, message.ID)
+	}
+	logger.Warn("autonomyengine: a mailbox message failed to be handled, so it is dropped",
+		"id", message.ID, "from", message.From, "attempt", attempt, "error", handleErr)
+	m.record(slug, what, fmt.Sprintf("its handling failed on read %d: %v", attempt, handleErr))
+	return nil
+}
+
+// settleDroppedReply ends the wait a dropped orch reply would otherwise leave standing for good.
+// It returns the run of the reply's forward, empty for none.
+// A reply to a forward the relay record holds settles the forward's held original unanswered and drops the entry.
+// A settle that fails is logged and the entry is still dropped, so the drop never blocks the read.
+// Creel refuses a settle only for an original no asker waits on, such as one already answered or with no fallback.
+// Once the entry is gone, creel's fallback sweep may move an original that still stands open.
+// Any other message is left alone.
+func (m *Module) settleDroppedReply(message creelengine.Message) (string, error) {
+	if message.ReplyTo == 0 {
+		return "", nil
+	}
+	record, err := m.readRecord()
+	if err != nil {
+		return "", err
+	}
+	entry, forwarded := record.Forwards[message.ReplyTo]
+	if !forwarded {
+		return "", nil
+	}
+	standing, err := m.originalStateOf(entry.OriginalID)
+	if err != nil {
+		return "", err
+	}
+	if standing == originalHeld {
+		if err := m.deps.Creel.SettleUnanswered(entry.OriginalID); err != nil {
+			logger.Warn("autonomyengine: the question of a dropped orch reply could not be settled unanswered",
+				"original", entry.OriginalID, "reply", message.ID, "error", err)
+		} else {
+			m.record(entry.Run, fmt.Sprintf("settled question #%d unanswered", entry.OriginalID),
+				fmt.Sprintf("the orch's reply #%d to its forward was dropped", message.ID))
+		}
+	}
+	return entry.Run, m.removeForward(message.ReplyTo)
 }
 
 // handleMessage takes one message of the mailbox at now.
@@ -123,6 +229,7 @@ func (m *Module) handleReply(ctx context.Context, now time.Time, reply creelengi
 // A held-turn notice of an agent within its wait, or whose question an answerer works on, is batched instead.
 // It is batched only where lym takes the item at the run's level.
 // It records the message in the relay record's Sent list once it went out or was batched.
+// A failure of that record after the message went out wraps errSentUnrecorded.
 func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelengine.Message) error {
 	item := Item{
 		Kind:   KindRunPost,
@@ -159,7 +266,7 @@ func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelen
 	if orch == "" {
 		strand, recorded := m.deps.Orch()
 		if !recorded {
-			return fmt.Errorf("forward message #%d: no orch strand is recorded", message.ID)
+			return fmt.Errorf("forward message #%d: %w", message.ID, dobbyengine.ErrNoOrchStrand)
 		}
 		orch = strand
 	}
@@ -169,7 +276,10 @@ func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelen
 			return err
 		}
 	}
-	return markSent()
+	if err := markSent(); err != nil {
+		return fmt.Errorf("%w: %w", errSentUnrecorded, err)
+	}
+	return nil
 }
 
 // markHeld marks as tended every original the relay record holds, forwarded or with an answerer.

@@ -148,6 +148,7 @@ func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
 // send writes the forward file of item under the instruction in.
 // It mails orch one line naming the file and records a hub event for it.
 // A question goes out as a question and enters the relay record; any other item carries its topic.
+// A failure of that record after the question went out wraps errSentUnrecorded.
 // A forward carries the item's run, or its slug when the item's tags name none;
 // an item about no entry, such as an offer of several drafts, carries neither.
 func (m *Module) send(item Item, orch string, in instruction) error {
@@ -168,7 +169,7 @@ func (m *Module) send(item Item, orch string, in instruction) error {
 			return fmt.Errorf("ask %s the %s item of %q: %w", orch, item.Kind, item.Slug, err)
 		}
 		if err := m.addForward(forwardID, relayEntry{OriginalID: item.ID, Asker: item.Sender, Run: item.Slug, Kind: string(item.Kind)}); err != nil {
-			return fmt.Errorf("record the forward of question #%d: %w", item.ID, err)
+			return fmt.Errorf("record the forward of question #%d: %w: %w", item.ID, errSentUnrecorded, err)
 		}
 	} else if _, err := m.deps.Creel.PostTagged(orch, line, tags); err != nil {
 		return fmt.Errorf("mail %s the %s item of %q: %w", orch, item.Kind, item.Slug, err)

@@ -37,6 +37,8 @@ type storeCreel struct {
 	sender creelengine.Sender
 	// refuseReplies makes Reply answer a daemon refusal while it points at true.
 	refuseReplies *bool
+	// failAcks counts the next handled reads whose acknowledgement fails, each leaving its mail unread; nil fails none.
+	failAcks *int
 }
 
 func (c storeCreel) ReadAll(handle func([]creelengine.Message) error) error {
@@ -50,6 +52,11 @@ func (c storeCreel) ReadAll(handle func([]creelengine.Message) error) error {
 	if err := handle(reading.Messages); err != nil {
 		reading.Release()
 		return err
+	}
+	if c.failAcks != nil && *c.failAcks > 0 {
+		*c.failAcks--
+		reading.Release()
+		return errors.New("creel: the acknowledgement of the read failed")
 	}
 	return reading.Ack()
 }
@@ -93,6 +100,7 @@ type moduleWorld struct {
 	orchRecords   bool
 	events        []hubevents.Draft
 	refuseReplies bool
+	failAcks      int
 	// listedRuns is the run listing the module reads, and runsUnknown makes the listing unknown.
 	listedRuns  []string
 	runsUnknown bool
@@ -136,7 +144,9 @@ func newModuleWorld(t *testing.T, level stopclass.Level) *moduleWorld {
 
 func (w *moduleWorld) newModule() *autonomyengine.Module {
 	return autonomyengine.New(autonomyengine.Deps{
-		Creel:  storeCreel{store: w.store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: &w.refuseReplies},
+		Creel: storeCreel{
+			store: w.store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: &w.refuseReplies, failAcks: &w.failAcks,
+		},
 		Sender: moduleSender,
 		Orch:   func() (string, bool) { return orchStrand, w.orchRecords },
 		Level: func(slug string) (stopclass.Level, bool) {
@@ -484,6 +494,116 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	for _, event := range w.events {
 		if event.Class != hubevents.ClassLymSettle || event.Kind != hubevents.KindSettle || event.Actor != moduleSender {
 			t.Errorf("hub event = %+v; want kind settle, class lym-settle and actor %s", event, moduleSender)
+		}
+	}
+}
+
+func TestModule_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	w := newModuleWorld(t, stopclass.LevelHalts)
+	module := w.newModule()
+	start := w.clock.Now()
+	w.tickAt(module, start)
+
+	// A file where the forwards directory belongs fails every forward, and the third read drops every post it fails.
+	if err := os.MkdirAll(w.paths.Dir, 0o755); err != nil {
+		t.Fatalf("os.MkdirAll(%q) = %v; want nil", w.paths.Dir, err)
+	}
+	if err := os.WriteFile(w.paths.ForwardsDir, nil, 0o644); err != nil {
+		t.Fatalf("os.WriteFile(%q) = %v; want nil", w.paths.ForwardsDir, err)
+	}
+	blocked := w.post("p finished its batch", false)
+	untagged, err := w.store.PostWith(creelengine.StrandSender(askerStrand), moduleSender, "p started its batch",
+		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand}})
+	if err != nil {
+		t.Fatalf("PostWith(untagged post) = %v; want nil", err)
+	}
+	for read := 1; read <= 2; read++ {
+		if err := module.Tick(context.Background(), start.Add(time.Duration(read)*time.Minute)); err == nil {
+			t.Fatalf("Tick() on read %d of the unforwardable posts = nil; want an error", read)
+		}
+	}
+	if record, _, err := autonomyengine.ReadTick(w.paths); err != nil || !record.At.Equal(start) {
+		t.Errorf("ReadTick() after two failed reads = (%v, %v); want the first tick's time %s", record.At, err, start)
+	}
+	third := start.Add(3 * time.Minute)
+	w.tickAt(module, third)
+	if record, _, err := autonomyengine.ReadTick(w.paths); err != nil || !record.At.Equal(third) {
+		t.Errorf("ReadTick() after the drop = (%v, %v); want %s", record.At, err, third)
+	}
+	if err := os.Remove(w.paths.ForwardsDir); err != nil {
+		t.Fatalf("os.Remove(%q) = %v; want nil", w.paths.ForwardsDir, err)
+	}
+
+	// A question with no fallback while no orch is recorded fails like any other message until the third read drops it.
+	// That read's acknowledgement fails, so the next read, with the orch back, takes the dropped question again:
+	// it skips the question, and only the post behind it, sent once, reaches the orch.
+	w.orchRecords = false
+	stranded, err := w.store.PostWith(creelengine.StrandSender(askerStrand), moduleSender, "which schema?",
+		creelengine.PostOptions{ExpectReply: true, Tags: creelengine.PostTags{Run: runSlug}})
+	if err != nil {
+		t.Fatalf("PostWith(question with no fallback) = %v; want nil", err)
+	}
+	w.post("p needs a review", false)
+	for read := 4; read <= 6; read++ {
+		if read == 6 {
+			w.failAcks = 1
+		}
+		if err := module.Tick(context.Background(), start.Add(time.Duration(read)*time.Minute)); err == nil {
+			t.Fatalf("Tick() on read %d of the question with no orch = nil; want an error", read)
+		}
+	}
+	w.orchRecords = true
+	w.tickAt(module, start.Add(7*time.Minute))
+	orchMail := w.readAll(orchStrand)
+	if got := forwardFileOf(t, lineOpening(t, orchMail, "[autonomy] run-post p: "), "[autonomy] run-post p: "); !strings.Contains(got, "p needs a review") {
+		t.Errorf("the forward behind the dropped question lacks its post:\n%s", got)
+	}
+	if slices.ContainsFunc(orchMail, func(message creelengine.Message) bool { return strings.HasPrefix(message.Body, "[autonomy] question") }) {
+		t.Errorf("the orch's mail = %+v; want no forward of the dropped question #%d", orchMail, stranded.ID)
+	}
+
+	// Orch replies whose relay keeps failing, their stencils gone, are dropped on the third read.
+	// A drop settles its forward's question unanswered.
+	// The question with no fallback never stands open in creel, so its settle is refused and the read still goes on.
+	question := w.post("which port?", true)
+	if _, err := w.store.PostWith(creelengine.StrandSender(askerStrand), moduleSender, "which host?",
+		creelengine.PostOptions{ExpectReply: true, Tags: creelengine.PostTags{Run: runSlug}}); err != nil {
+		t.Fatalf("PostWith(question with no fallback) = %v; want nil", err)
+	}
+	w.tickAt(module, start.Add(8*time.Minute))
+	replied := 0
+	for _, forward := range w.readAll(orchStrand) {
+		if !strings.HasPrefix(forward.Body, "[autonomy] question p: ") {
+			continue
+		}
+		if _, err := w.store.ReplyWith(creelengine.StrandSender(orchStrand), forward.ID, "use the default"); err != nil {
+			t.Fatalf("ReplyWith(orch, #%d) = %v; want nil", forward.ID, err)
+		}
+		replied++
+	}
+	if replied != 2 {
+		t.Fatalf("the orch holds %d question forwards; want 2", replied)
+	}
+	hidden := w.stencil + "-hidden"
+	if err := os.Rename(w.stencil, hidden); err != nil {
+		t.Fatalf("os.Rename(%q) = %v; want nil", w.stencil, err)
+	}
+	for read := 9; read <= 10; read++ {
+		if err := module.Tick(context.Background(), start.Add(time.Duration(read)*time.Minute)); err == nil {
+			t.Fatalf("Tick() on read %d of the unrelayable reply = nil; want an error", read)
+		}
+	}
+	w.tickAt(module, start.Add(11*time.Minute))
+	assertSettled(t, w, question)
+
+	for _, id := range []int64{blocked, untagged.ID, stranded.ID} {
+		want := fmt.Sprintf("dropped %s's message #%d", askerStrand, id)
+		drops := slices.DeleteFunc(slices.Clone(w.events), func(event hubevents.Draft) bool { return event.What != want })
+		if len(drops) != 1 || drops[0].Entry.Slug != runSlug {
+			t.Errorf("the module recorded hub events %+v for %q; want one under entry %q", drops, want, runSlug)
 		}
 	}
 }

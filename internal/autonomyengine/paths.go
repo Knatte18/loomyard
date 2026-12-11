@@ -18,9 +18,12 @@ const ProgramName = "AUTONOMY"
 // Creel's fallback sweep holds off only for as long.
 // A dobby ticks at least once per batten `notice_probe_s`, 30 seconds by default.
 // Its idle backoff stops at one minute,
-// so a live module stays fresh unless a hub sets `notice_probe_s` to StaleAfter or more.
-// Such a hub reads every module as stale.
-// Its runs' posts fall back to the orch as at off, which settles nothing without the operator.
+// so a live module whose mailbox reads succeed stays fresh unless a hub sets `notice_probe_s` to StaleAfter or more.
+// A mailbox message that keeps failing holds back the tick record through a bounded number of failed reads.
+// While one does, the module stays fresh only while `notice_probe_s` stays under StaleAfter divided by that bound.
+// A hub past the first threshold reads every module as stale.
+// One past the second reads a module as stale while a message fails.
+// Its runs' posts then fall back to the orch as at off, which settles nothing without the operator.
 const StaleAfter = 5 * time.Minute
 
 // The names of the files and directory under the module's directory.

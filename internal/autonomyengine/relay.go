@@ -48,6 +48,12 @@ type relayRecord struct {
 	Forwards map[int64]relayEntry `json:"forwards,omitempty"`
 	// Sent lists the ids of mailbox messages the module sent on whose read is not yet acknowledged.
 	Sent []int64 `json:"sent,omitempty"`
+	// Dropped lists the ids of mailbox messages the module dropped whose read is not yet acknowledged,
+	// so a later read of them skips them.
+	Dropped []int64 `json:"dropped,omitempty"`
+	// FailedReads counts the consecutive mailbox reads that failed,
+	// so every message failing on the read that reaches the bound is dropped.
+	FailedReads int `json:"failed_reads,omitempty"`
 	// Held maps each run's slug and halt key the module took up to what it holds of it, so one halt is taken up once.
 	Held map[string]heldHalt `json:"held,omitempty"`
 	// Answerers maps the id of each question an answerer works on to what the module keeps of it.

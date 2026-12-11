@@ -18,6 +18,18 @@
 // It marks every original it holds as tended, so creel's fallback sweep leaves them with the module.
 // It writes the tick record once the mailbox read succeeded.
 //
+// A mailbox message whose handling fails holds back the messages behind it, since the read stays unread.
+// So a failure ends the read, and the relay record counts the consecutive failed reads.
+// On the last read the bound allows, every message whose handling fails is dropped and the read goes on,
+// so the read is acknowledged within the bound however many messages fail.
+// The count is shared, so a message first read on that last read is dropped on its first failure.
+// The bound keeps the module fresh only while that many of the dobby's ticks pass within StaleAfter.
+// The relay record lists each dropped message until its read is acknowledged, so a later read skips it.
+// A dropped orch reply settles its forward's held original unanswered, so its asker waits no more.
+// It drops the forward's entry even when creel refuses the settle.
+// A dropped question with a fallback stays open for creel's fallback sweep.
+// Each drop is recorded as a hub event, worded as sent where the message went out but recording that it did failed.
+//
 // The relay record maps each forwarded question's id to its original.
 // It also lists the mailbox messages sent on whose read is not yet acknowledged, so a message is never forwarded twice.
 // It survives a restart, so the orch's answer is relayed whenever it arrives.
