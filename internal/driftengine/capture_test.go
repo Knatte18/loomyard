@@ -249,6 +249,9 @@ func TestCaptureCurrent(t *testing.T) {
 			waits, _ := gateslot.ReadWaits(f.req.WaitDir)
 			return len(waits) == 1
 		})
+		if active, err := Active(f.req.Paths); !active || err != nil {
+			t.Errorf("Active() while the capture waits for its slot = %v, %v; want true", active, err)
+		}
 		if err := gate.Release(); err != nil {
 			t.Fatalf("Release() = %v; want nil", err)
 		}
@@ -652,7 +655,7 @@ func TestRunCapture(t *testing.T) {
 		}
 	})
 
-	t.Run("with the only slot held the capture holds no lock and writes no record while it waits", func(t *testing.T) {
+	t.Run("with the only slot held the capture reads active but holds no capture lock and writes no record while it waits", func(t *testing.T) {
 		t.Parallel()
 		f := newCaptureFixture(t, "echo x > {baseline_dir}/p.json")
 		lease, err := f.pool.Acquire(context.Background(), gateslot.Holder{Worktree: f.req.AnchorDir, Site: "test"})
@@ -678,12 +681,18 @@ func TestRunCapture(t *testing.T) {
 		if held, _ := ProbeLock(f.req.Paths.CaptureLock); held {
 			t.Errorf("the capture lock is held while the capture waits for its slot")
 		}
+		if active, err := Active(f.req.Paths); !active || err != nil {
+			t.Errorf("Active() while the capture waits for its slot = %v, %v; want true", active, err)
+		}
 
 		if err := lease.Release(); err != nil {
 			t.Fatalf("Release() = %v; want nil", err)
 		}
 		if final := <-done; final.State != CapturePassed || final.SlotAcquiredAt == "" {
 			t.Errorf("final record = %+v; want passed with a slot time", final)
+		}
+		if active, err := Active(f.req.Paths); active || err != nil {
+			t.Errorf("Active() after the capture = %v, %v; want false", active, err)
 		}
 		if waits, _ := gateslot.ReadWaits(f.req.WaitDir); len(waits) != 0 {
 			t.Errorf("wait records after the capture = %+v; want none", waits)

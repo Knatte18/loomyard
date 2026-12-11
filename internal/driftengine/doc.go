@@ -40,8 +40,11 @@
 //
 // # Capture
 //
-// Every capture and compare takes its gate slot before any lock;
-// a run waiting for a slot holds no lock, and a lock holder always holds its slot.
+// A capture holds the capture marker and a compare the compare marker, from before its slot wait until it ends.
+// So a run queued for a slot reads as activity.
+// The capture marker is held shared, so concurrent captures each hold it.
+// A capture takes its gate slot before the capture lock;
+// a capture waiting for a slot holds no capture lock, and a capture lock holder always holds its slot.
 // A request's InheritedSlot is the slot a gate holds around the run, and the run then acquires none.
 // A request's Confine names the tenter the command runs inside, since the command runs the task's code;
 // its error refuses the command before it starts, so the command never runs outside tenter in its place.

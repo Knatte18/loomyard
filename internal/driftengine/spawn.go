@@ -445,7 +445,7 @@ func ProbeLock(path string) (bool, error) {
 
 // Active reports whether a capture or a compare is running or queued for a slot.
 func Active(p Paths) (bool, error) {
-	for _, path := range []string{p.CaptureLock, p.CompareMarker} {
+	for _, path := range []string{p.CaptureMarker, p.CaptureLock, p.CompareMarker} {
 		held, err := ProbeLock(path)
 		if err != nil || held {
 			return held, err

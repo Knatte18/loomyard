@@ -52,6 +52,8 @@ type Paths struct {
 	Capture string
 	// CaptureLock is the lock a running capture holds.
 	CaptureLock string
+	// CaptureMarker is the lock every capture holds shared from before it waits for its gate slot until it ends.
+	CaptureMarker string
 	// CompareMarker is the lock a running compare holds.
 	CompareMarker string
 	// Listing is the ephemeral identity listing of the baseline's cases, which Drift-Expect writes for the expect agent to read.
@@ -81,6 +83,7 @@ func NewPaths(anchorRoot string) Paths {
 		Findings:        filepath.Join(logsDir, findingsFileName),
 		Capture:         filepath.Join(ephemeral, "capture.json"),
 		CaptureLock:     filepath.Join(ephemeral, "capture.lock"),
+		CaptureMarker:   filepath.Join(ephemeral, "capture-marker.lock"),
 		CompareMarker:   filepath.Join(ephemeral, "compare.lock"),
 		Listing:         filepath.Join(ephemeral, "listing.yaml"),
 		JudgeRequest:    filepath.Join(ephemeral, "judge-request.json"),

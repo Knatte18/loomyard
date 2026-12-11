@@ -220,7 +220,7 @@ func pairShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error)
 // The runs come from shuttle through its registered engines, which list every strand,
 // so a MultiLLM row's chair and each of its advisors count.
 // The following read as activity now:
-// a running verify; a live parent lock wait; a held drift capture lock or compare marker;
+// a running verify; a live parent lock wait; a held drift capture marker, capture lock or compare marker;
 // a run's status running at a row of loomshed.OperatorWaitRows; or a shuttle wait that is not a held turn end.
 // A step at such a row is therefore never killed for idleness;
 // only `lym batten cancel` or the row's own halts end a wedged one.

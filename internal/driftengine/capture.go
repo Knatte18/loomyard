@@ -2,6 +2,7 @@
 // The main capture is the body of the detached capture child;
 // the current capture runs into a scratch directory for a check.
 //
+// Both hold the capture marker from before their slot wait until they end.
 // Both render the declared capture command through the shared runner and hold the capture lock while it runs;
 // only the main capture writes the capture record.
 
@@ -68,11 +69,14 @@ func lockHeldRefusal(lockPath string) error {
 }
 
 // RunCapture runs the main capture under the capture lock and returns its final record.
-// It takes its gate slot before the lock, so a capture waiting for a slot holds no lock and writes no record,
-// and a lock holder always holds its slot.
+// It holds the capture marker from before it waits for its gate slot until it ends;
+// a queued capture reads as activity.
+// It takes its gate slot before the capture lock,
+// so a capture waiting for a slot holds no capture lock and writes no record, and a lock holder always holds its slot.
 // A refusal of the lock or of Check is returned with no record written.
 // A Confine error yields a failed record and the error, and leaves the baseline where it is.
-// A command still holding the {skip_file} placeholder is refused before the slot, the lock and the baseline backup.
+// A command still holding the {skip_file} placeholder is refused first.
+// It is refused before the marker, the slot, the lock and the baseline backup.
 // No record is written for it.
 // A command that fails, times out or writes no file under the baseline directory yields a failed record.
 // That record carries no error;
@@ -102,6 +106,11 @@ func RunCapture(ctx context.Context, req CaptureRequest) (CaptureRecord, error) 
 		Now:           req.Now,
 		Confine:       req.Confine,
 	}
+	marker, err := holdCaptureMarker(p.CaptureMarker)
+	if err != nil {
+		return CaptureRecord{}, err
+	}
+	defer marker.Release()
 	slot, err := acquireSlot(ctx, run)
 	if err != nil {
 		return CaptureRecord{}, err
@@ -301,6 +310,8 @@ type CurrentCapture struct {
 
 // CaptureCurrent runs the declared capture command into a fresh directory under the current-capture directory,
 // so a check can diff the current code against the baseline.
+// It holds the capture marker from before it waits for its gate slot until it ends;
+// a queued capture reads as activity.
 // It takes its gate slot first, then waits for the capture lock without a bound of its own:
 // a lock holder already holds its slot, and this capture holds the lock while the command runs.
 // It writes no capture record and never touches the baseline directory or its backups.
@@ -337,6 +348,11 @@ func CaptureCurrent(ctx context.Context, req CaptureRequest) (CurrentCapture, er
 		OnStart:       func(int, time.Time) {},
 		Confine:       req.Confine,
 	}
+	marker, err := holdCaptureMarker(p.CaptureMarker)
+	if err != nil {
+		return result, err
+	}
+	defer marker.Release()
 	slot, err := acquireSlot(ctx, run)
 	if err != nil {
 		return result, err
@@ -398,6 +414,16 @@ func newCurrentDir(currentDir string, now time.Time) (string, error) {
 			return "", fmt.Errorf("drift: create %s: %w", candidate, err)
 		}
 	}
+}
+
+// holdCaptureMarker takes the capture marker at markerPath shared, creating its directory.
+// It is shared so concurrent captures each hold it;
+// only a probe takes it exclusive, and only for an instant, so the wait for it is unbounded.
+func holdCaptureMarker(markerPath string) (*lock.FileLock, error) {
+	if err := os.MkdirAll(filepath.Dir(markerPath), 0o755); err != nil {
+		return nil, fmt.Errorf("drift: create %s: %w", filepath.Dir(markerPath), err)
+	}
+	return lock.AcquireReadLock(markerPath)
 }
 
 // acquireCaptureLockWaiting takes the capture lock, and it waits while another holder keeps it.
