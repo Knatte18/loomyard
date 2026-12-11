@@ -1060,6 +1060,29 @@ func TestLoop_FailureStopLeavesStatusFailedUnlessBusy(t *testing.T) {
 		}
 	})
 
+	t.Run("a failed write of the stop makes it a hard stop naming the write error", func(t *testing.T) {
+		fx := newLoopFixture(t, func(fx *loopFixture, traceID string, _ ChildRequest) error {
+			fx.writeError(traceID, KindProducer, string(shedengine.TransientBoardClaim), "boom")
+			return os.WriteFile(fx.paths.StatusPath, []byte("{"), 0o644)
+		})
+		fx.spec.Loop.LeavesToDriver = shedengine.TransientClass.DriverBounded
+
+		env, code := fx.execute()
+
+		text := fmt.Sprint(env["error"])
+		wantPrefix := "shedverbs: could not record the failed stop of run run-1, so status file " + fx.paths.StatusPath + " does not record it: shedengine: read status file "
+		wantSuffix := "; unrecorded stop: boom; way forward: report the stop to the run's parent with the status file and the loop log " + fx.spec.Loop.LogPath + " before any re-run of lym shed step run-1 --until-stop"
+		if !strings.HasPrefix(text, wantPrefix) || !strings.HasSuffix(text, wantSuffix) {
+			t.Errorf("error = %q; want it to open with %q and end with %q", text, wantPrefix, wantSuffix)
+		}
+		if loop := loopOf(t, env); code != 1 || env["kind"] != "" || env["transient"] != "" || loop["stop"] != string(LoopStopError) {
+			t.Errorf("exit/kind/transient/stop = %d/%v/%v/%v; want 1, no kind, no transient class and the error stop", code, env["kind"], env["transient"], loop["stop"])
+		}
+		if data, err := os.ReadFile(fx.paths.StatusPath); err != nil || string(data) != "{" {
+			t.Errorf("status file = %q, %v; want it left as found", data, err)
+		}
+	})
+
 	t.Run("another holder of the run lock makes the stop busy and writes nothing", func(t *testing.T) {
 		fx := newLoopFixture(t, failing(KindProducer, "", "boom"))
 		held, locked, err := lock.TryAcquireWriteLock(fx.paths.LockPath)

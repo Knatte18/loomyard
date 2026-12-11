@@ -860,6 +860,29 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 		assertLoopExited(t, w, env, code)
 	})
 
+	t.Run("a failed write of a dead loop's stop makes it a hard stop naming the write error", func(t *testing.T) {
+		w := deadLoopWorld(t)
+		if err := os.WriteFile(w.paths.StatusPath, []byte("{"), 0o644); err != nil {
+			t.Fatalf("corrupt the status file: %v", err)
+		}
+
+		env, code := w.wait()
+
+		text := fmt.Sprint(env["error"])
+		wantPrefix := "shedverbs: could not record the failed stop of run run-1, so status file " + w.paths.StatusPath + " does not record it: shedengine: read status file "
+		wantSuffix := "; unrecorded stop: shedverbs: step A interrupted (loop-exited); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop" +
+			"; way forward: report the stop to the run's parent with the status file and the loop log " + w.spec.Loop.LogPath + " before any re-run of lym shed step run-1 --until-stop"
+		if !strings.HasPrefix(text, wantPrefix) || !strings.HasSuffix(text, wantSuffix) {
+			t.Errorf("error = %q; want it to open with %q and end with %q", text, wantPrefix, wantSuffix)
+		}
+		if code != 1 || env["kind"] != "" || loopOf(t, env)["stop"] != string(LoopStopInterrupted) {
+			t.Errorf("exit/kind/stop = %d/%v/%v; want 1, no kind and the interrupted stop", code, env["kind"], loopOf(t, env)["stop"])
+		}
+		if data, err := os.ReadFile(w.paths.StatusPath); err != nil || string(data) != "{" {
+			t.Errorf("status file = %q, %v; want it left as found", data, err)
+		}
+	})
+
 	t.Run("a detached run over a dead loop's pid file steps nothing and leaves the record", func(t *testing.T) {
 		w := deadLoopWorld(t)
 

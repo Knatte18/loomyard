@@ -72,14 +72,14 @@ so a fix to a halted run is made by the run's own agents, through `reject` or a 
 
 ## Error and interrupted stops
 
-The error envelope carries `kind`, one of six values, plus `transient`, `trace_file` and `envelope_path`, and its `loop.stop` is `error` or `interrupted`.
+The error envelope carries `kind`, one of six values or empty, plus `transient`, `trace_file` and `envelope_path`, and its `loop.stop` is `error` or `interrupted`.
 `transient` is a class name, or empty when the failure is not transient; read that key and never match error text.
 
 - `producer`, `bootstrap`, `unseeded`, `interrupted`: spawn the one fork below, under the repair cap.
 - `busy`: hand back.
   The lock holder may be a live driver or a sibling fork, and you never pause, kill or unlock another driver.
 - `ownership`: hand back; a slug mismatch is an operator decision, not a crash state.
-- No `kind` (an unseeded run-id, an unsupported verb): always escalate with the refusal text verbatim, after the fork has read its trace for the report.
+- No `kind` (an unseeded run-id, an unsupported verb, or a stop the status file could not record): always escalate with the refusal text verbatim, after the fork has read its trace for the report.
   Never re-seed, and no `lym` verb fixes either.
 
 Go already re-steps a transient failure once inside the loop, so a transient `kind` that reaches you has failed twice at the same producer: spawn the one fork below under the repair cap, as for a `producer` error.

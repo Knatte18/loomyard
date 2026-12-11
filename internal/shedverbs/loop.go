@@ -205,6 +205,9 @@ func (r childResult) ok() bool {
 // argv is the child's command line after the executable, the loop's own without the flag that selects the loop.
 // A transient error gets one immediate re-step, unless LoopSpec.LeavesToDriver claims its class.
 // An error or interrupted stop on a run still reading running writes it failed.
+// When that write fails, the envelope's error names the write's error, the status file and the loop log,
+// and it ends with a way forward to the run's parent.
+// The envelope then carries no kind and no transient class, so a driver hands the stop back instead of re-launching it.
 // The exception is a stop on the status read at an iteration's top, absent or unreadable: nothing can be written without destroying the evidence, so the file is left as found.
 // A read error that is not a decode failure gets the same one re-step, as a re-read.
 // LoopSpec.OnStart runs once in the loop after the start is logged and before the first step.
@@ -276,6 +279,7 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 		traceFile string
 	)
 	interrupted := stop == LoopStopInterrupted
+	unrecorded := false
 	switch stop {
 	case LoopStopInterrupted:
 		// A child that skipped gated rows moved the run on before it died, so the status file names the row it died in.
@@ -308,6 +312,9 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 		})
 		if err != nil {
 			logger.Warn("shed: loop could not write the failed stop", "error", err.Error())
+			errText = unrecordedStopError(spec, errText, err)
+			unrecorded = true
+			transient = ""
 		} else if failed.Busy {
 			stop = LoopStopBusy
 		}
@@ -319,6 +326,13 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 			friction = spec.Hooks.AfterInterrupt(ctx, lastKnown, res.cause, traceFile)
 		}
 		res.full, res.path = interruptedRecord(spec, res.traceID, errText, traceFile, friction)
+	}
+	// A stop the status file does not record leaves the envelope with no kind and no transient class:
+	// every driver hands such a stop back and never re-launches it over a status file that may still read running.
+	// The step record already on disk keeps its kind.
+	if unrecorded && res.full != nil {
+		res.full["kind"] = ""
+		res.full["transient"] = ""
 	}
 	logger.Info("shed: loop stop", "stop", string(stop), "steps", obj.Steps, "trace_id", res.traceID, "error", errText)
 
@@ -693,6 +707,15 @@ func statusStopWayForward(spec *Spec, readErr error) string {
 	default:
 		return fmt.Sprintf("way forward: re-run lym shed step %s --until-stop", spec.RunID)
 	}
+}
+
+// unrecordedStopError returns the error of a failed stop that could not be written into the status file.
+// That file then records no stop and may still read running with no loop behind it.
+// The error names writeErr and the status file, then stopText, the error the status file would have recorded.
+// It ends with a way forward that names the loop log and sends the stop to the run's parent before any re-run.
+func unrecordedStopError(spec *Spec, stopText string, writeErr error) string {
+	return fmt.Sprintf("shedverbs: could not record the failed stop of run %s, so status file %s does not record it: %v; unrecorded stop: %s; way forward: report the stop to the run's parent with the status file and the loop log %s before any re-run of lym shed step %s --until-stop",
+		spec.RunID, spec.StatusPath, writeErr, stopText, spec.Loop.LogPath, spec.RunID)
 }
 
 // traceFilesOf lists the trace files of the child under traceID, or none when the arming module told no lister or it failed.

@@ -663,6 +663,10 @@ func loopExitedEarlyStop(ctx context.Context, spec *Spec, loopID string, out io.
 
 // loopExitStop writes failed over a run a gone loop left reading running and builds the interrupted envelope of that stop.
 // A status file in any other state is left as it is and the stop is reported all the same.
+// A failed write makes the stop a hard one.
+// Its error names the write's error and ends with a way forward to the run's parent;
+// loop.detail opens with that error.
+// The envelope then carries no kind, so a driver hands the stop back instead of re-launching it.
 // The interrupt hook gets loop-exited and detail as the cause.
 // It also gets the first trace file of the child rec records in flight.
 // It gets the loop log when rec records no child in flight or that child has no trace file.
@@ -682,8 +686,11 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, detail str
 		Error:          message,
 		WayForward:     wayForward,
 	})
-	if err != nil {
+	errText := message + "; way forward: " + wayForward
+	unrecorded := err != nil
+	if unrecorded {
 		logger.Warn("shed: could not write the failed stop of a gone loop", "loop_id", rec.LoopID, "error", err.Error())
+		errText = unrecordedStopError(spec, errText, err)
 	}
 	after, _ := readStatusFile(spec)
 	obj := loopObject{
@@ -694,6 +701,9 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, detail str
 		HistoryLength:   len(after.History),
 		State:           string(after.State),
 		PauseReason:     after.PauseReason,
+	}
+	if unrecorded {
+		obj.Detail = "error: " + errText + "\n" + detail
 	}
 	obj.StatusMoved = rec.hasChild() && !rec.inFlightAt(after)
 	if spec.Hooks.InterruptPolicyFor != nil {
@@ -730,11 +740,14 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, detail str
 	// The stop keeps one under its trace id, as an interrupted child in the loop gets.
 	if rec.LoopID != TeardownLoopID && rec.hasChild() && rec.TraceID != "" && spec.StepsDir != "" {
 		if _, statErr := os.Stat(filepath.Join(spec.StepsDir, rec.TraceID+envelopeSuffix)); os.IsNotExist(statErr) {
-			interruptedRecord(spec, rec.TraceID, message+"; way forward: "+wayForward, traceFile, friction)
+			interruptedRecord(spec, rec.TraceID, errText, traceFile, friction)
 		}
 	}
 	locations := StepLocations{TraceFile: logger.TraceFile(), FrictionDir: spec.FrictionDir, ScratchDir: spec.ScratchDir, TraceID: logger.TraceID(), RunID: spec.RunID}
 	step := shortStepErrFields(stepErrFields(KindInterrupted, "", friction, locations), "")
-	output.ErrFields(&buf, message+"; way forward: "+wayForward, loopEnvelope(step, obj))
+	if unrecorded {
+		step["kind"] = ""
+	}
+	output.ErrFields(&buf, errText, loopEnvelope(step, obj))
 	return buf.Bytes(), false
 }

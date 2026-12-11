@@ -40,6 +40,9 @@
 // halted is a run that is no longer running, stop-condition a pause_before or pause_after that fired;
 // error a step that ended in an error, and interrupted a child that ended without an envelope.
 // error and interrupted write the status file failed while it still reads running.
+// When that write fails, the stop is a hard one: its error names the write's error, the status file and the loop log,
+// and a way forward sends it to the run's parent before any re-run.
+// Its envelope carries no kind and no transient class, which a driver hands back and never re-launches.
 // busy is another holder of the run lock, and it writes nothing.
 // A transient error gets one immediate re-step, reported as restep.
 // Spec.Loop.LeavesToDriver names the classes the run's driver settles itself, which get none.
@@ -108,8 +111,10 @@
 // It kills what is left of the loop's step tree from the pid file's child record.
 // It hands the in-flight child's trace id to Spec.Loop.OnStepOrphaned.
 // It writes the run failed while the status file still reads running.
+// A failed write makes the stop a hard one, with no kind.
 // It reports an interrupted stop with cause loop-exited, which Spec.Hooks.AfterInterrupt receives with the detail.
-// loop.detail names the loop log, the in-flight child, how the loop ended and an excerpt of the child's stderr.
+// loop.detail names the loop log, the in-flight child, how the loop ended and an excerpt of the child's stderr;
+// after a failed write it opens with the stop's error.
 // How the loop ended comes from the marks in the loop log.
 // With none, it says so and compares the boot ids, the pid file's against Spec.Loop.BootID.
 // The comparison tells a stop of the machine from a kill.
