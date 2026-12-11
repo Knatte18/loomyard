@@ -229,6 +229,7 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		patterns = append(patterns, extra.lang.toolchain.crashReportPattern())
 	}
 	result.CrashReports = copyCrashReportsToOutput(opts.Output, temp, patterns)
+	result.ExtraToolchains = request.ExtraToolchains
 	return result, nil
 }
 

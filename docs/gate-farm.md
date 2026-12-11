@@ -306,10 +306,10 @@ whatever `beam.gate_host` and a tier's `gate.tiers.<tier>.farm` say;
 they run on the hub's machine while no farm is up, or when a bar or a failed farm attempt keeps a tier run there.
 A test of theirs that skips on the farm for a program or host capability the farm lacks stays skipped there,
 named in the call's output, and is not run again on the hub's machine.
-A test that skips there for a program the farm run carries fails the run instead:
-the toolchain program of the hub's language, or of a language `gate.farm.toolchains` names.
-Such a language counts only when the run could read the dependencies its lock files name,
-so `typescript` does not count without a readable `package-lock.json`.
+A test that skips there for a program the farm run had on PATH fails the run instead:
+the toolchain program of the hub's language, or of another language whose toolchain the run got.
+The farm's result of the run names those toolchains,
+so a language `gate.farm.toolchains` names counts only when the farm listener could read its toolchain on the hub's machine.
 A call's own `--host` replaces that placement.
 
 On any other call, a passing farm run whose tests skipped for a program or host capability the farm lacks

@@ -375,7 +375,7 @@ func TestFarmDependencies(t *testing.T) {
 			}
 			e := &execution{request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper, Languages: langtable.Shipped()}}
 
-			dependencies, _, cause := e.farmDependencies(tierRun{number: 1})
+			dependencies, cause := e.farmDependencies(tierRun{number: 1})
 
 			if len(dependencies) != tt.wantModules || (tt.wantCause == "") != (cause == "") || !strings.Contains(cause, tt.wantCause) {
 				t.Errorf("farmDependencies() = %d dependencies, cause %q; want %d dependencies and a cause holding %q",

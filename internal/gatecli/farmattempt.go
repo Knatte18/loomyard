@@ -752,6 +752,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	farm.record.Host = answer.Machine
 	farm.record.TransferSec = transfer.Seconds()
+	farm.farmExtraToolchains = result.ExtraToolchains
 	if dependenciesSent {
 		for _, dep := range sentMissing {
 			farm.record.SentDependencies = append(farm.record.SentDependencies, dep.Name+"@"+dep.Version)

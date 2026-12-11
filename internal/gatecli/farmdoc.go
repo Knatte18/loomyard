@@ -226,9 +226,9 @@
 // A tier whose counter kind cannot select tests is rerun whole instead.
 // So is one whose command takes no targets or no `{args}`.
 // The pass of an upkeep call with no `--host` that holds such skips stands on the farm, the skips named.
-// It fails when a test skipped for a program the farm run carries:
-// the program of the hub's language, or of a language `gate.farm.toolchains` names.
-// Such a language counts when this machine could read its dependencies, even if it then could not send them.
+// It fails when a test skipped for a program the farm run had on PATH:
+// the program of the hub's language, or of another language whose toolchain the farm's run result names the run got.
+// A language `gate.farm.toolchains` names counts only when the listener gave the run its toolchain.
 // A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
 // A host capability is missing when the reason names Landlock or the user bus.
 // That rerun is the tier's one rerun in the call.

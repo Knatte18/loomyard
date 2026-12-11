@@ -100,6 +100,7 @@
 // A caller sends no Provision to a farm whose Hello names another protocol version.
 // The farm answers with a ProvisionState once it holds what the Provision named, or once it failed to.
 // A run request names the toolchain its builds and commands use, and the toolchains of other languages it also gets.
+// The run's RunResult names those other toolchains again, as the run had them on PATH.
 // A lease request's dependency of such a language names its language,
 // and the run's data then carries a dependency stream per language that has missing ones, the run's own first.
 //

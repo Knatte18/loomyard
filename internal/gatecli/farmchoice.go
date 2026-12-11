@@ -42,8 +42,6 @@ type placement struct {
 	farmThreads int
 	// choice is the weighing that placed the run, nil when it weighed none.
 	choice *gateslot.ChoiceRecord
-	// toolchains are the languages besides the hub's whose dependencies the farm request carries.
-	toolchains []string
 }
 
 // machineWait is a tier run's wait for slots on one machine, running in its own goroutine.
@@ -94,7 +92,7 @@ func (e *execution) placeTier(run tierRun) placement {
 	case err != nil:
 		return placement{cause: err.Error()}
 	}
-	dependencies, toolchains, cause := e.farmDependencies(run)
+	dependencies, cause := e.farmDependencies(run)
 	if cause != "" {
 		return placement{cause: cause}
 	}
@@ -113,9 +111,7 @@ func (e *execution) placeTier(run tierRun) placement {
 	var last *gateslot.ChoiceRecord
 	farmUp := true
 	place := func(grant machineGrant, choice *gateslot.ChoiceRecord) placement {
-		placed := e.placed(grant, view, choice, farmUp)
-		placed.toolchains = toolchains
-		return placed
+		return e.placed(grant, view, choice, farmUp)
 	}
 	for {
 		choice, record, weighed := e.weighMachines(run, records, host, view, farmUp, current)
@@ -249,17 +245,15 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 
 // farmDependencies returns the dependencies of the hub's language that the worktree names, which a farm request carries.
 // It adds those of each other language whose toolchain the farm config names, each naming its language.
-// toolchains are the languages besides the hub's whose dependencies it read, which the request so carries.
 // A non-empty cause says why the run cannot go to the farm: a file naming the hub language's that cannot be read,
 // or a request that would not fit in one frame.
-// Another language's that cannot be read are left out with a warning, and that language is not among toolchains.
-func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, []string, string) {
+// Another language's that cannot be read are left out with a warning.
+func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string) {
 	language := farmLanguage(e.cfg)
 	dependencies, err := farmlisten.WorktreeDependencies(e.cfg.Languages, language, e.request.root, e.worktreeToolchain)
 	if err != nil {
-		return nil, nil, err.Error()
+		return nil, err.Error()
 	}
-	var toolchains []string
 	for _, name := range e.cfg.Farm.Toolchains {
 		extra := farmwire.Language(name)
 		if extra == language {
@@ -270,7 +264,6 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, []stri
 			logger.Warn("gate test: the farm run gets no dependency of a language besides the hub's", "language", extra, "cause", err)
 			continue
 		}
-		toolchains = append(toolchains, name)
 		for _, dep := range found {
 			dep.Language = extra
 			dependencies = append(dependencies, dep)
@@ -285,10 +278,10 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, []stri
 	}
 	// The listener relays the request to the farm as one frame.
 	if len(encoded) > farmwire.MaxFrameBytes {
-		return nil, nil, fmt.Sprintf("the lease request naming the %d dependencies of the worktree takes %d bytes, over the farm's cap of %d bytes",
+		return nil, fmt.Sprintf("the lease request naming the %d dependencies of the worktree takes %d bytes, over the farm's cap of %d bytes",
 			len(dependencies), len(encoded), farmwire.MaxFrameBytes)
 	}
-	return dependencies, toolchains, ""
+	return dependencies, ""
 }
 
 // worktreeToolchain returns this machine's toolchain of the hub's farm language as it resolves in the worktree.
