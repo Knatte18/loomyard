@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -39,12 +40,16 @@ func resetDepsFor(loc *lymcwd.Location) (weaverengine.ResetDeps, error) {
 	if err != nil {
 		return weaverengine.ResetDeps{}, err
 	}
-	reedEngine := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
-	engines, err := shuttleengines.New(shuttleCfg, fabricengine.ConfigDirs(loc))
+	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
+		ReedConfig:    reedCfg,
+		ReedGeometry:  reedGeom,
+		ShuttleConfig: shuttleCfg,
+		Dirs:          fabricengine.ConfigDirs(loc),
+		Broker:        creelcli.BrokerDial(loc),
+	})
 	if err != nil {
 		return weaverengine.ResetDeps{}, err
 	}
-	runner := shuttleengine.NewRunner(reedEngine, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
 
 	planRel, err := filepath.Rel(geom.AnchorRoot, geom.PlanDir)
 	if err != nil {
@@ -56,8 +61,8 @@ func resetDepsFor(loc *lymcwd.Location) (weaverengine.ResetDeps, error) {
 
 	return weaverengine.ResetDeps{
 		Geom:   geom,
-		Runner: runner,
-		Reed:   reedEngine,
+		Runner: access.Runner,
+		Reed:   access.Reed,
 		StateHistory: func() ([]weaverengine.StateVersion, error) {
 			versions, err := fabricengine.AnchoredFileFirstParentHistory(loc, weaverengine.StateRel())
 			if err != nil {

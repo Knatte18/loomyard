@@ -35,7 +35,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -43,7 +42,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shedworktree"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
@@ -547,15 +545,7 @@ func (c *battenCLI) promptParentName() string {
 // so an agent's strand lives in the prime's reed session and the task worktree's session shutdown never ends it.
 func (c *battenCLI) primeShuttle(dirs configengine.Dirs) (sheddriver.AgentShuttle, error) {
 	location := c.location
-	reedConfig, err := reedengine.LoadConfig(dirs, "reed")
-	if err != nil {
-		return nil, err
-	}
-	shuttleConfig, err := shuttleengine.LoadConfig(dirs, "shuttle")
-	if err != nil {
-		return nil, err
-	}
-	reedGeometry, err := hubgeom.ReedGeometry(location)
+	access, err := primeAccess(location, dirs)
 	if err != nil {
 		return nil, err
 	}
@@ -563,11 +553,7 @@ func (c *battenCLI) primeShuttle(dirs configengine.Dirs) (sheddriver.AgentShuttl
 	if err != nil {
 		return nil, err
 	}
-	engines, err := shuttleengines.NewForWorktree(shuttleConfig, dirs, hubgeom.EngineWorktree(location))
-	if err != nil {
-		return nil, err
-	}
-	runner := shuttleengine.NewRunner(reedengine.New(reedConfig, reedGeometry, shuttleengines.EnvScrub()), engines, reedGeometry.AnchorPath, reedGeometry.WorktreeRoot, shuttleConfig)
+	runner := access.Runner
 	runner.SetPause(pauseGeometry)
 	runner.SetNotifier(func(line string) error {
 		_, err := notifyRunParent(location, c.slug, line)

@@ -18,18 +18,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -202,11 +199,7 @@ func ArbiterStrandLive(prime *lymcwd.Location, slug string, battenRun bool) (boo
 	if err != nil || !found {
 		return false, err
 	}
-	reedConfig, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
-	if err != nil {
-		return false, err
-	}
-	reedGeometry, err := hubgeom.ReedGeometry(location)
+	access, err := primeAccess(location, fabricengine.ConfigDirs(location))
 	if err != nil {
 		return false, err
 	}
@@ -214,7 +207,7 @@ func ArbiterStrandLive(prime *lymcwd.Location, slug string, battenRun bool) (boo
 	if battenRun {
 		strandSlug = ""
 	}
-	live, err := shuttleengine.LiveStrandsOf(reedengine.New(reedConfig, reedGeometry, shuttleengines.EnvScrub()), strandSlug, loomengine.ArbiterRole)
+	live, err := shuttleengine.LiveStrandsOf(access.Reed, strandSlug, loomengine.ArbiterRole)
 	return len(live) > 0, err
 }
 

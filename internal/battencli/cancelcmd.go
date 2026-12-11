@@ -20,6 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -569,18 +571,34 @@ func pairSessionLive(location *lymcwd.Location, slug string) (bool, error) {
 	return slices.Contains(live, reedengine.SessionName(fabricengine.WorktreePath(location, slug))), nil
 }
 
-// primeShuttleRunner builds the shuttle runner over the prime's reed geometry, which stops a strand by guid.
-func primeShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
-	dirs := fabricengine.ConfigDirs(location)
+// primeAccess builds the reed access over the reed geometry of the worktree location names, through the seam:
+// the in-process reed engine outside a tent, the broker inside one.
+func primeAccess(location *lymcwd.Location, dirs configengine.Dirs) (shuttleengines.ReedAccess, error) {
 	reedConfig, err := reedengine.LoadConfig(dirs, "reed")
 	if err != nil {
-		return nil, err
+		return shuttleengines.ReedAccess{}, err
 	}
 	shuttleConfig, err := shuttleengine.LoadConfig(dirs, "shuttle")
 	if err != nil {
-		return nil, err
+		return shuttleengines.ReedAccess{}, err
 	}
 	reedGeometry, err := hubgeom.ReedGeometry(location)
+	if err != nil {
+		return shuttleengines.ReedAccess{}, err
+	}
+	return shuttleengines.Access(shuttleengines.AccessSpec{
+		ReedConfig:    reedConfig,
+		ReedGeometry:  reedGeometry,
+		ShuttleConfig: shuttleConfig,
+		Dirs:          dirs,
+		Worktree:      hubgeom.EngineWorktree(location),
+		Broker:        creelcli.BrokerDial(location),
+	})
+}
+
+// primeShuttleRunner builds the shuttle runner over the prime's reed geometry, which stops a strand by guid.
+func primeShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
+	access, err := primeAccess(location, fabricengine.ConfigDirs(location))
 	if err != nil {
 		return nil, err
 	}
@@ -588,13 +606,8 @@ func primeShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error
 	if err != nil {
 		return nil, err
 	}
-	engines, err := shuttleengines.NewForWorktree(shuttleConfig, dirs, hubgeom.EngineWorktree(location))
-	if err != nil {
-		return nil, err
-	}
-	runner := shuttleengine.NewRunner(reedengine.New(reedConfig, reedGeometry, shuttleengines.EnvScrub()), engines, reedGeometry.AnchorPath, reedGeometry.WorktreeRoot, shuttleConfig)
-	runner.SetPause(pauseGeometry)
-	return runner, nil
+	access.Runner.SetPause(pauseGeometry)
+	return access.Runner, nil
 }
 
 // hubPauseLive reports whether record holds a live hub-scope entry, the one pause that refuses a cancel.
