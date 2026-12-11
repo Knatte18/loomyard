@@ -78,6 +78,8 @@ and leaves the rest of the report as it was.
   Outcome: open; the proposed cuts to the assistant wait and its strand teardown have not been made; the mutation survivor note later went away with the coverage maps (`077e1f48a`).
 - [concrete-review-findings-2026-11-03](burler/concrete-review-findings-2026-11-03/report.md) — whether Plan and Discussion reviewers already write concrete findings.
   Outcome: declined; no stricter rule was added to the review stencils and the review bench was not run, since the findings already named their place and change (`524d7a931`).
+- [edit-loop-notice-fires-on-fixers](edit-loop-notice-fires-on-fixers.md) — why every edit-loop notice came from a fix session that went on: the red-check's restoring edits, each counted as a return to earlier content.
+  Outcome: open; nothing has yet acted on the study.
 - [fixers-on-sonnet-2026-11-03](burler/fixers-on-sonnet-2026-11-03/report.md) — Plan and Discussion fixers on Sonnet against Opus.
   Outcome: open; the recommended `sonnet[medium]` Plan-Review fixer has not been made the template default, which still resolves to `opus[medium]`; the Discussion fixer stays on Opus, as recommended.
 - [hardener-works-study.md](hardener-works-study.md) — whether the hardener's two fabric campaigns found and fixed real faults, kept focus and converged, and what they cost.

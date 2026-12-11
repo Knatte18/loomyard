@@ -1,4 +1,4 @@
-// editloop_test.go covers the notice Wait sends a parent when one agent keeps editing one file back to earlier content.
+// editloop_test.go covers the notice Wait sends a parent when one agent keeps undoing and redoing its edits of one file.
 // It pins when the notice is sent, what it names, and the EditLoopNotifiedOffset it persists.
 
 package shuttleengine
@@ -17,7 +17,7 @@ import (
 )
 
 // TestWait_EditLoopNotice pins the edit-loop watch through Wait.
-// The config is two repeat edits within one minute, a repeat leaving a file with content an earlier edit left.
+// The config is two repeat edits within one minute, a repeat redoing content an earlier edit of the file undid.
 // The watch reads the run's edit records file, not its events file.
 // The run clock moves dialogTick per sleep, and an edit with no stamp takes the run clock's time.
 func TestWait_EditLoopNotice(t *testing.T) {
@@ -28,9 +28,12 @@ func TestWait_EditLoopNotice(t *testing.T) {
 	loopOf := func(agentID string, repeats int) editLoop {
 		return editLoop{key: editLoopKey{agentID: agentID, filePath: "a.go"}, repeats: repeats}
 	}
-	// flip is four edits of a.go that swap it between two contents, so the last two are repeats.
-	flip := "EDIT::a.go:h1\nEDIT::a.go:h2\nEDIT::a.go:h1\nEDIT::a.go:h2\n"
+	// half is two edits of a.go; an edit after it that returns a.go to h1 undoes the second.
+	half := "EDIT::a.go:h1\nEDIT::a.go:h2\n"
+	// flip is six edits that swap a.go between two contents, so the fourth and the sixth redo h2 and are repeats.
+	flip := strings.Repeat(half, 3)
 	flipLen := int64(len(flip))
+	subagentFlip := strings.Repeat("EDIT:agent-1:a.go:h1\nEDIT:agent-1:a.go:h2\n", 3)
 	appendEdit := func(hash string) func(*dialogEnv) {
 		return func(env *dialogEnv) { env.appendEvents("EDIT::a.go:" + hash) }
 	}
@@ -79,35 +82,44 @@ func TestWait_EditLoopNotice(t *testing.T) {
 		},
 		{name: "edits whose file the hook could not read never count", events: "EDIT::a.go\nEDIT::a.go\nEDIT::a.go\nEDIT::a.go\n"},
 		{
-			name: "a subagent's loop names the subagent", events: "EDIT:agent-1:a.go:h1\nEDIT:agent-1:a.go:h2\nEDIT:agent-1:a.go:h1\nEDIT:agent-1:a.go:h2\n",
-			wantLoops: []editLoop{loopOf("agent-1", 2)}, wantAt: []time.Duration{0},
-			wantPersisted: []int64{int64(len("EDIT:agent-1:a.go:h1\n") * 4)}, wantFinal: int64(len("EDIT:agent-1:a.go:h1\n") * 4),
+			name:   "a break restored after each test check undoes the break and does not notify",
+			events: "EDIT::a.go:h1\nEDIT::a.go:h2\nEDIT::a.go:h1\nEDIT::a.go:h3\nEDIT::a.go:h1\nEDIT::a.go:h4\nEDIT::a.go:h1\n",
 		},
-		{name: "the session's and a subagent's edits of one file count apart", events: "EDIT::a.go:h1\nEDIT:agent-1:a.go:h1\nEDIT::a.go:h1\n"},
-		{name: "edits of two files count apart", events: "EDIT::a.go:h1\nEDIT::b.go:h1\nEDIT::a.go:h1\n"},
 		{
-			name: "edits across ticks within the window notify at the edit that reaches the count", events: "EDIT::a.go:h1\nEDIT::a.go:h2\n",
+			name:   "a run of edits walked back one by one undoes them and does not notify",
+			events: "EDIT::a.go:h1\nEDIT::a.go:h2\nEDIT::a.go:h3\nEDIT::a.go:h4\nEDIT::a.go:h3\nEDIT::a.go:h2\nEDIT::a.go:h1\n",
+		},
+		{
+			name: "a subagent's loop names the subagent", events: subagentFlip,
+			wantLoops: []editLoop{loopOf("agent-1", 2)}, wantAt: []time.Duration{0},
+			wantPersisted: []int64{int64(len(subagentFlip))}, wantFinal: int64(len(subagentFlip)),
+		},
+		{name: "the session's and a subagent's edits of one file count apart", events: strings.Repeat("EDIT::a.go:h1\nEDIT:agent-1:a.go:h2\n", 3)},
+		{name: "edits of two files count apart", events: strings.Repeat("EDIT::a.go:h1\nEDIT::b.go:h2\n", 3)},
+		{
+			name: "edits across ticks within the window notify at the edit that reaches the count", events: half + half,
 			steps:     map[int]func(*dialogEnv){5: appendEdit("h1"), 10: appendEdit("h2")},
 			wantLoops: []editLoop{loopOf("", 2)}, wantAt: []time.Duration{55 * time.Second}, wantPersisted: []int64{flipLen}, wantFinal: flipLen,
 		},
 		{
-			name: "content older than the window before the latest edit drops out of the count", events: "EDIT::a.go:h1\nEDIT::a.go:h2\n",
+			name: "undone content older than the window before the latest edit drops out of the count", events: half + half,
 			steps: map[int]func(*dialogEnv){5: appendEdit("h1"), 12: appendEdit("h2")},
 		},
 		{
 			name: "a repeat older than the window drops out of the count", markEvents: true,
-			events: stamped(0, "h1") + stamped(1, "h2") + stamped(2, "h1") + stamped(100, "h3") + stamped(101, "h4") + stamped(102, "h3"),
+			events: stamped(0, "h1") + stamped(1, "h2") + stamped(2, "h1") + stamped(3, "h2") +
+				stamped(100, "h3") + stamped(101, "h4") + stamped(102, "h3") + stamped(103, "h4"),
 		},
 		{
 			name: "edits read in one batch but stamped further apart than the window do not notify", markEvents: true,
-			events: stamped(0, "h1") + stamped(120, "h2") + stamped(240, "h1") + stamped(360, "h2"),
+			events: stamped(0, "h1") + stamped(120, "h2") + stamped(240, "h1") + stamped(360, "h2") + stamped(480, "h1") + stamped(600, "h2"),
 		},
 		{
 			name: "edits stamped within the window notify though the run clock read them further apart", markEvents: true,
-			events:    stamped(0, "h1") + stamped(5, "h2"),
+			events:    stamped(0, "h1") + stamped(5, "h2") + stamped(6, "h1") + stamped(7, "h2"),
 			steps:     map[int]func(*dialogEnv){12: appendStamped(10, "h1"), 13: appendStamped(20, "h2")},
 			wantLoops: []editLoop{loopOf("", 2)}, wantAt: []time.Duration{70 * time.Second},
-			wantPersisted: []int64{4 * stampedLen}, wantFinal: 4 * stampedLen,
+			wantPersisted: []int64{6 * stampedLen}, wantFinal: 6 * stampedLen,
 		},
 		{
 			name: "a loop twice as long notifies twice, the count restarting after each notice", events: flip + flip,

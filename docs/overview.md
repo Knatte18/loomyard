@@ -803,7 +803,8 @@ User-facing modules each get one `lym <module>` namespace:
   A turn end that would end a run, or start its gate's evaluation, is held too while creel's `awaits-reply` reports the run's strand awaiting the reply to a question it asked, so the reply starts a turn in a live session; every runner that notifies a parent asks it.
   An autonomous run notifies its parent once per held turn end as creel mail to the orch,
   and once per permission or input dialog its pane shows past 60 s,
-  and once per edit loop, one file edited back to content it held earlier `shuttle.edit_loop_edits` times within `shuttle.edit_loop_window_s`,
+  and once per edit loop, one file edited back to content an earlier edit of it undid `shuttle.edit_loop_edits` times within `shuttle.edit_loop_window_s`,
+  where an edit back to content the file held earlier, such as a restored break, undoes the edits since and never counts,
   and an interactive run is answered in its pane;
   a line typed into a run's pane goes through `lym creel post`, `lym creel inject` or `lym creel interrupt`, never a shuttle verb.
   A run whose spec sets a deadline notice, which has a lead time, also notifies its parent when the run deadline is that lead away,

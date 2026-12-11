@@ -91,7 +91,9 @@ type Config struct {
 	Tenting bool `yaml:"tenting"`
 
 	// EditLoopEdits is how many repeat edits of one file by one agent within EditLoopWindowS make an edit loop.
-	// A repeat is an edit that leaves the file with content an earlier edit of it in the window left.
+	// A repeat is an edit that redoes content an earlier edit of the file in the window undid.
+	// An edit back to content the file held earlier undoes the edits since, and is no repeat itself,
+	// so a break restored after a test check, or edits walked back one by one, never count.
 	// An agent that makes progress leaves new content with each edit, however often it edits the file.
 	// An autonomous run's Wait reports the loop to its parent.
 	// 0 turns the watch off, and an engine then installs no edit hook.
