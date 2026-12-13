@@ -15,12 +15,22 @@ The [README](../README.md) explains the concepts this page uses.
 A hub needs your project's repository on a remote, and a home for LoomYard's records.
 The records go in a second empty-or-existing repository, or in the project's own repository.
 
+From a checkout of this repository, install the plugin once, then build `lym`:
+
 ```bash
-./update-plugins.sh                  # builds lym into your Go bin dir and installs the plugins
+claude plugin marketplace add ./     # registers this checkout as the loomyard marketplace
+claude plugin install ly@loomyard
+./update-plugins.sh                  # builds lym into your Go bin dir and refreshes the installed plugin
 lym fabric clone --shortname <short> <records-url> <project-url>
 ```
 
+`update-plugins.sh` only refreshes a plugin that is already installed; it skips any other and prints its install command.
+
 That is the two-repository hub.
+The first clone of a two-repository hub expects a records repository that is empty or already holds LoomYard's records.
+It refuses one that holds anything else, such as a README, to catch swapped URLs.
+When the order is right, add `--force-bootstrap`.
+
 For one repository, seed the hub from the project's URL alone:
 
 ```bash
@@ -31,7 +41,8 @@ The records and the board then live in the project's repository under `refs/lym/
 The archive tags of removed code branches live beside them, under `refs/lym/code-tags/`.
 On another machine, a plain `lym fabric clone <project-url>` joins such a hub.
 
-`update-plugins.sh` refuses a dirty tree and is the route to production.
+`update-plugins.sh` is the route to production.
+It refuses a dirty tree, and a `HEAD` that is not on `origin/main`.
 `./deploy-dev` builds the working tree into `.dev-bin` instead, to try a change without touching production.
 `lym fabric clone --help` describes `--shortname`, `--subpath` for a monorepo, `--reset` and `--single-repo`.
 
