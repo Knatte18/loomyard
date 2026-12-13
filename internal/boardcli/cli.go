@@ -415,7 +415,7 @@ Examples:
 		Long: `Print the approved proposal.yaml of the raddle run that split a Sketch, verbatim, with no envelope.
 The slug is the Sketch's own or any slug its run filed, a project's included. It reads only.
 The raddle store stays until prune leaves neither the Sketch nor any entry it filed on the board, so the lookup works after the run's landing pruned the Sketch, and on another machine once its board pulled the store commit.
-An error for a slug the store does not hold: "lym report raddle" lists every Sketch ever stored.
+An error for a slug the store does not hold: "lym report raddle" lists the stored Sketches and the removed ones the board's history still shows.
 
 Example:
   lym board raddle my-sketch`,
@@ -426,7 +426,7 @@ Example:
 				return outputError(out, err.Error())
 			}
 			if !found {
-				return outputError(out, fmt.Sprintf("the raddle store holds no Sketch or filed entry %q: `lym report raddle` lists every Sketch ever stored", args[0]))
+				return outputError(out, fmt.Sprintf("the raddle store holds no Sketch or filed entry %q: `lym report raddle` lists the stored Sketches and the removed ones the board's history still shows", args[0]))
 			}
 			if _, err := out.Write(proposal); err != nil {
 				return outputError(out, err.Error())

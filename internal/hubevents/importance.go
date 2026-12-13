@@ -35,6 +35,7 @@ var decidingCallers = []string{
 // An event of any other kind is important when its actor is a deciding caller:
 // the operator, the orch, an arbiter, a tackler, a piecer or a triage agent.
 // Such kinds are a settled stop, a triage, a board write, an intake import or close, and a refused replay.
+// A board squash attempt is also such a kind.
 // The event of such a kind that a lym program or a run's own agent made is routine.
 // A mechanical restep by lym's rules and a triage mail are examples.
 func Important(event Event) bool {

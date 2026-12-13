@@ -304,7 +304,7 @@ github.com/Knatte18/loomyard/
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while `shuttle.tenting` is on)
-├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while `shuttle.tenting` is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
+├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while `shuttle.tenting` is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
@@ -515,6 +515,12 @@ User-facing modules each get one `lym <module>` namespace:
   `lym board raddle <slug>` prints the approved proposal from the raddle store on the Bolt.
   The store keeps a filed Sketch's proposal until prune leaves neither the Sketch nor any entry it filed on the board,
   and then removes the store; `lym report raddle` still reads it from the board branch's history.
+  Once `fabric.bolt_squash` has folded the days, the history read misses some removed stores.
+  It misses a store added and removed within one folded group, or removed before the baseline.
+  It also misses an earlier group's store whose slug a later group removes and files again,
+  and the new store then takes the missed store's filing time.
+  Any other store takes the commit time of the group that added it as its filing time.
+  A store added in the baseline has no filing time, so it counts every tag before the next store of the part was filed.
   `lym board intake` lists the open issues of the hub's own GitHub repository not yet on the board.
   It imports one as a note or folds it into an entry, and it closes noise with a stated reason.
   The hub's repository is the one its recorded binding names, else its origin remote,
@@ -1022,6 +1028,7 @@ User-facing modules each get one `lym <module>` namespace:
   Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted and a stop told only once the run's arbiter no longer holds it and a stop of batten's own only once its live batten driver lets go of the run, unless a pause or a cancel covers it, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer.
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
+  The prime's dobby also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`, where this machine does not read the root as owned elsewhere and no hub pause stands, and records each changed outcome as a hub event.
   While `shuttle.tenting` is on, the prime's dobby also reads the Bolt checkout's `_tenter/` policy at most once a minute,
   and it tells the orch the `lym tenter approve` line once for each change of its content it sees.
   While `shuttle.tenting` is on, the prime's dobby also renews the hub's account logins from outside every tent:
@@ -1064,6 +1071,12 @@ User-facing modules each get one `lym <module>` namespace:
   a cell under `report.cost_min_runs` reads "too few runs".
   The digest summarizes a span of the hub's event record, grouped by entry.
   The raddle report says, per Sketch a raddle run filed, the cost its approved proposal predicted against the summed cost of its filed parts' runs, the parts not yet landed and whether its approver changed the proposal, read from the raddle store on the board branch and, for a store a prune removed, from the branch's history.
+  Once `fabric.bolt_squash` has folded the days, the history read misses some removed stores.
+  It misses a store added and removed within one folded group, or removed before the baseline.
+  It also misses an earlier group's store whose slug a later group removes and files again,
+  and the new store then takes the missed store's filing time.
+  Any other store takes the commit time of the group that added it as its filing time.
+  A store added in the baseline has no filing time, so it counts every tag before the next store of the part was filed.
   The replies report counts, per receiver role over the creel journal's seven days, the replies creel was asked for, the replies it got, the chases it sent and the messages left unanswered.
   Convergence and timing cover tapestry, arras, darn and hardener runs, each tagged with its recipe, and read records lym already writes.
   ✅ Implemented. See the `internal/reportengine` package documentation.

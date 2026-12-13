@@ -1,7 +1,8 @@
 // dobbyprime.go fills seams the hub wiring gives the prime's dobby alone.
 // They are its Tick, and the upkeep checks' gate call and the build cache trim, which read the hub's gate config.
 // They are also the watch of the hub's tenter policy and the alerts on its budget events.
-// The last is the keep of the hub's account logins.
+// The keep of the hub's account logins is another.
+// The last is the daily squash of the board branch.
 
 package beamcli
 
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/buildcache"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -146,6 +148,37 @@ func hubUpkeepCall(prime *lymcwd.Location) func() (string, error) {
 			return "", nil
 		}
 		return cfg.AgentGateCall(gateslot.UpkeepGateKey)
+	}
+}
+
+// hubBoltSquash returns the seams of the daily squash of the board branch of prime's hub.
+// Enabled reads the hub's squash switch from the layered fabric config at each call.
+// Squash runs the fabric verb on the hub's Bolt, with the skip switches of the environment, and maps its result.
+// Each local change the verb's replays lost or refused is recorded in the hub's event record, with the dobby as actor.
+func hubBoltSquash(prime *lymcwd.Location, geom dobbyengine.Geometry) dobbyengine.BoltSquashDeps {
+	return dobbyengine.BoltSquashDeps{
+		Enabled: func() (bool, error) {
+			cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(prime))
+			if err != nil {
+				return false, fmt.Errorf("load the fabric config: %w", err)
+			}
+			return cfg.BoltSquash, nil
+		},
+		Squash: func(_ context.Context, now time.Time) (dobbyengine.BoltSquashReport, error) {
+			result, err := fabricengine.NewBolt(geom.BoardDir).Squash(now, fabricengine.EnvSyncOptions())
+			if len(result.Losses) > 0 {
+				boardengine.AppendReplayLosses(geom.BoardDir, dobbyActor(geom.HubRoot, geom.Slug), result.Losses)
+			}
+			report := dobbyengine.BoltSquashReport{
+				Outcome: string(result.Outcome),
+				OldTip:  result.OldTip,
+				NewTip:  result.NewTip,
+			}
+			for _, fold := range result.Folds {
+				report.Folds = append(report.Folds, dobbyengine.BoltSquashFold{Value: fold.Value, Commits: fold.Commits})
+			}
+			return report, err
+		},
 	}
 }
 

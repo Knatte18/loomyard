@@ -191,6 +191,12 @@
 // ComputeRaddle reports, per Sketch a raddle run filed, its predicted cost against what its filed parts cost.
 // It reads each store.json through boardengine.ParseRaddleStoreEntry.
 // It reads the stores at the board tip and, from the board's history, every store a prune removed.
+// Once fabric.bolt_squash has folded the days, the history read misses some removed stores.
+// It misses a store added and removed within one folded group, or removed before the baseline.
+// It also misses an earlier group's store whose slug a later group removes and files again,
+// and the new store then takes the missed store's filing time.
+// Any other store takes the commit time of the group that added it as its filing time.
+// A store added in the baseline has no filing time, so it counts every tag before the next store of the part was filed.
 // A part with no archive tag is listed as unlanded.
 // The actual cost is partial when a run holds a session of unknown cost, no session or an undecodable usage directory.
 // It is nil when no session cost is known.

@@ -62,6 +62,9 @@ const (
 	KindRunNotice = "run-notice"
 	// KindReportFlush is the dobby's batched report mail to the orch.
 	KindReportFlush = "report-flush"
+	// KindBoltSquash is an attempt of the dobby's daily squash of the board branch's history.
+	// The line's what names the outcome, the folded groups and the old and new tips.
+	KindBoltSquash = "bolt-squash"
 )
 
 // The kinds of the web log's lines.

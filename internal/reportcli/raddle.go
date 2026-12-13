@@ -26,6 +26,13 @@ cost of its filed parts' runs, the parts not yet landed and whether the approved
 proposal differs from the cold one. An actual cost that leaves out a session of
 unknown cost is marked partial.
 
+Once fabric.bolt_squash has folded the days, a store added and removed within
+one folded group, or removed before the baseline, is no longer read. Nor is an
+earlier group's store whose slug a later group removed and filed again, and the
+new store then takes its filing time. Any other store takes the commit time of
+the group that added it as its filing time. A store added in the baseline has
+none, so it counts every tag before the next store of the part was filed.
+
   --format <form>     json (default) or markdown
 
 It runs from the hub's prime worktree only and reads git history, with the

@@ -8,6 +8,7 @@ package gitrepo_test
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -19,6 +20,23 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// commitApart commits everything staged in dir under message, with the author and the committer set apart:
+// distinct names and emails, the author dated authored and the committer dated committed.
+func commitApart(t *testing.T, dir, message string, authored, committed time.Time) {
+	t.Helper()
+
+	cmd := exec.Command("git", "commit", "-m", message)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Ada Author", "GIT_AUTHOR_EMAIL=ada@author.example",
+		"GIT_AUTHOR_DATE="+authored.Format(time.RFC3339),
+		"GIT_COMMITTER_NAME=Cid Committer", "GIT_COMMITTER_EMAIL=cid@committer.example",
+		"GIT_COMMITTER_DATE="+committed.Format(time.RFC3339))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git commit %q in %s: %v; output: %s", message, dir, err, out)
+	}
+}
 
 // TestFirstParentReads walks a main line of root, m1, a merge of a side commit, m2 and m3.
 // The side commit edits dir/b.txt and carries the searched text, so a read that leaves the first-parent chain shows it.
@@ -41,7 +59,9 @@ func TestFirstParentReads(t *testing.T) {
 	gitkit.Git(t, dir, "checkout", "main")
 
 	writeFile(t, dir, "other.txt", "m1")
-	commitAll(t, dir, "m1\n\nKey: one")
+	gitkit.Git(t, dir, "add", ".")
+	commitApart(t, dir, "m1\n\nKey: one",
+		time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC), time.Date(2024, 1, 3, 4, 5, 6, 0, time.UTC))
 	m1 := resolveRevOrFatal(t, dir, "HEAD")
 	gitkit.Git(t, dir, "merge", "--no-ff", "-m", "merge side", "side")
 	merge := resolveRevOrFatal(t, dir, "HEAD")
@@ -97,7 +117,7 @@ func TestFirstParentReads(t *testing.T) {
 		if want := []string{root, m1, merge, m2, m3}; !slices.Equal(shas, want) {
 			t.Fatalf("FirstParentChain(m3) SHAs = %v; want %v", shas, want)
 		}
-		identity := strings.Split(strings.TrimSpace(gitkit.Git(t, dir, "show", "-s", "--format=%an|%ae|%at|%ct", m1)), "|")
+		identity := strings.Split(strings.TrimSpace(gitkit.Git(t, dir, "show", "-s", "--format=%an|%ae|%at|%ct|%cn|%ce", m1)), "|")
 		authored, err := strconv.ParseInt(identity[2], 10, 64)
 		if err != nil {
 			t.Fatalf("parse the author date %q: %v", identity[2], err)
@@ -107,13 +127,15 @@ func TestFirstParentReads(t *testing.T) {
 			t.Fatalf("parse the committer date %q: %v", identity[3], err)
 		}
 		want := gitrepo.ChainCommit{
-			SHA:         m1,
-			Tree:        resolveRevOrFatal(t, dir, m1+"^{tree}"),
-			AuthorName:  identity[0],
-			AuthorEmail: identity[1],
-			Authored:    time.Unix(authored, 0).UTC(),
-			Committed:   time.Unix(committed, 0).UTC(),
-			Message:     "m1\n\nKey: one\n",
+			SHA:            m1,
+			Tree:           resolveRevOrFatal(t, dir, m1+"^{tree}"),
+			AuthorName:     identity[0],
+			AuthorEmail:    identity[1],
+			Authored:       time.Unix(authored, 0).UTC(),
+			CommitterName:  identity[4],
+			CommitterEmail: identity[5],
+			Committed:      time.Unix(committed, 0).UTC(),
+			Message:        "m1\n\nKey: one\n",
 		}
 		if chain[1] != want {
 			t.Errorf("FirstParentChain(m3)[1] = %+v; want %+v", chain[1], want)

@@ -234,6 +234,10 @@ type Action struct {
 	// On a board records replay it is the commit a realign counts and applies the local commits from.
 	Before string
 	Base   string
+	// Chain is the commits an ActionBoltSquashImport writes, oldest first, each with its tree, identities and message.
+	Chain []ChainCommit
+	// KeptTip is the commit the first of Chain's commits goes on top of, empty for a chain that starts a history.
+	KeptTip string
 }
 
 // Ownership names the proof of ownership a destructive action presents to the engine's gate.

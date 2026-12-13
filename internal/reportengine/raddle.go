@@ -70,6 +70,12 @@ type storeRecord struct {
 // It sets each Sketch's predicted cost against the cost of its filed parts.
 // A removed store is read at the first parent of each first-parent board commit that deleted its store.json,
 // so a Sketch whose slug a later store reused shows once per store.
+// Once fabric.bolt_squash has folded the days, the history read misses some removed stores.
+// It misses a store added and removed within one folded group, or removed before the baseline.
+// It also misses an earlier group's store whose slug a later group removes and files again,
+// and the new store then takes the missed store's filing time.
+// Any other store takes the commit time of the group that added it as its filing time.
+// A store added in the baseline has no filing time, so it counts every tag before the next store of the part was filed.
 // Rows are in Sketch slug order, a Sketch's store at the tip first and then its removed stores newest first.
 // A filed part's runs are the archive tags of its slug, each read through its usage files.
 // A store is filed by the first-parent board commit that added its store.json.

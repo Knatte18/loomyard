@@ -1,6 +1,7 @@
 // export_test.go exposes to the package's broad tests the few unexported names they read.
 // Those are the lock-wait hook, the takeover landing's push hook, the local drop with its hook, and lock paths.
 // They also include the merge record, the hook sentinel and the run-records seam's paths.
+// The board squash's hooks are exposed too.
 
 package fabricengine
 
@@ -142,6 +143,13 @@ func SetDropLocalAfterTipReadHookForTest(t *testing.T, hook func()) {
 
 	dropLocalAfterTipReadHook = hook
 	t.Cleanup(func() { dropLocalAfterTipReadHook = nil })
+}
+
+// SetSquashHooks sets the points a squash of b reaches into: after its pull, before its import and before its push.
+// A nil hook is not run.
+// The hooks belong to b alone, so tests that set them share no state.
+func SetSquashHooks(b *Bolt, afterPull func(), beforeImport func([]fabriccore.ChainCommit) []fabriccore.ChainCommit, beforePush func()) {
+	b.squash = squashHooks{afterPull: afterPull, beforeImport: beforeImport, beforePush: beforePush}
 }
 
 // lockWaitWaiters maps a lock path to the channel its test waits on.

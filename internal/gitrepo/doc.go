@@ -20,12 +20,15 @@
 //   - never invokes a git credential helper and ships no rebase;
 //   - reads no `core.excludesFile` in its status, so HasUncommittedChanges, a read, asks the CLI.
 //
-// The walks of a first-parent history by path or message, and the read of a whole first-parent chain, run git too:
+// The walks of a first-parent history by path or message run git too.
+// So does the read of a whole first-parent chain with each commit's author and committer identity:
 // go-git decodes every commit and diffs whole trees, which grows to tens of seconds on a long history.
 // So do the reads whose answer is git's own judgment or listing.
 // These are the porcelain status and the ref, reflog, config and remote listings.
 // They also include commit walks and counts and the ahead-and-behind count of a pair of commits.
 // The tree and diff listings, line counts, the index, the ignore rules and the worktree list run git too.
+// So does the fast-import chain writer, which writes commits over existing trees and touches no working tree.
+// So does the reflog expiry, which drops the entries a ref's tip no longer reaches.
 // Each parses git's output once here, so a caller gets typed values and never reads git's text.
 //
 // goGit never calls git.PlainOpen or sets DetectDotGit, and keeps KeepDescriptors false:
