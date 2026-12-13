@@ -1075,6 +1075,7 @@ User-facing modules each get one `lym <module>` namespace:
   The timing report says where run time went, per run, per phase and per day or week, with machine sleep, waits and the time a run stood paused apart, and who settled each stop.
   The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours, read from the usage records each run keeps, with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;
   a cell under `report.cost_min_runs` reads "too few runs".
+  It also splits the same runs' spend by session role, by model and by role and model together.
   The digest summarizes a span of the hub's event record, grouped by entry.
   The raddle report says, per Sketch a raddle run filed, the cost its approved proposal predicted against the summed cost of its filed parts' runs, the parts not yet landed and whether its approver changed the proposal, read from the raddle store on the board branch and, for a store a prune removed, from the branch's history.
   Once `fabric.bolt_squash` has folded the days, the history read misses some removed stores.

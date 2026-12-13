@@ -73,10 +73,15 @@ type CostCell struct {
 }
 
 // CostReport is the result of ComputeCost.
+// ByRole, ByModel and ByRoleModel split the landed runs' spend by session role, by model and by both.
+// Each lists the highest cost first.
 type CostReport struct {
-	Selection CostSelection `json:"selection"`
-	Cells     []CostCell    `json:"cells"`
-	Findings  []Finding     `json:"findings"`
+	Selection   CostSelection `json:"selection"`
+	Cells       []CostCell    `json:"cells"`
+	ByRole      []CostShare   `json:"by_role"`
+	ByModel     []CostShare   `json:"by_model"`
+	ByRoleModel []CostShare   `json:"by_role_model"`
+	Findings    []Finding     `json:"findings"`
 }
 
 // costCellKey is what groups runs into a cell.
@@ -110,6 +115,9 @@ type costRun struct {
 // they are absent when it has no session or any session has an unknown cost.
 // A run's hours are its active time from the timing report when that report times the run;
 // otherwise they are the union of its sessions' spans.
+// The same landed runs feed the splits by role and model, which no minimum run count hides.
+// There a session counts under its recorded role, its forks included,
+// and a session that ran on several models counts each model's cost under that model.
 // An error is a failed read of the repositories themselves.
 func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	since := opts.Since.UTC()
@@ -131,6 +139,7 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	}
 
 	groups := map[costCellKey][]costRun{}
+	split := newCostSplit()
 	for _, tag := range src.Tags {
 		if tag.Committed.UTC().Before(since) {
 			continue
@@ -164,7 +173,11 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 
 		key := costCellKey{recipe: costCellRecipe(usage.Run), profile: usage.Run.Profile, storedRecord: usage.Run.StoredRecord}
 		groups[key] = append(groups[key], priceRun(usage, activeSeconds, tag.Name))
+		split.addRun(usage.Sessions)
 	}
+	report.ByRole = split.shares(split.byRole)
+	report.ByModel = split.shares(split.byModel)
+	report.ByRoleModel = split.shares(split.byRoleModel)
 
 	keys := make([]costCellKey, 0, len(groups))
 	for key := range groups {

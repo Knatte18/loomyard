@@ -188,6 +188,17 @@
 // A cell with fewer runs than CostOptions.MinRuns carries the note "too few runs" and no figure.
 // A cell's least-squares fit needs two sized runs of distinct sizes and is absent otherwise.
 //
+// The same landed runs split the window's spend by session role, by model and by role and model together.
+// A session counts under the role its usage record names, so a fork's spend counts under the session that spawned it.
+// A session that ran on several models counts each model's cost under that model.
+// Each group gives the runs it appears in, its known cost and its share of the window's known cost.
+// It also gives its mean cost per run.
+// That mean is the group's known cost over every run it appears in, unpriced sessions included.
+// Each model part of a session adds its own known cost, and a part of unknown cost adds no dollars.
+// A group holding such a part counts its session among its unpriced sessions.
+// The split's window total can therefore include dollars of runs the cells give no dollar figure.
+// No minimum run count hides a group.
+//
 // # Raddle
 //
 // ComputeRaddle reports, per Sketch a raddle run filed, its predicted cost against what its filed parts cost.

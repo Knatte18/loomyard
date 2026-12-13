@@ -1,5 +1,6 @@
 // cost_test.go tests ComputeCost over a fake records repository:
 // the tags that enter a cell, a run's dollars and hours from its usage files, and the cell means and fits.
+// It also tests the spend split by role and model.
 
 package reportengine
 
@@ -281,6 +282,80 @@ func TestComputeCost(t *testing.T) {
 			}
 			if fmt.Sprint(gotFindings) != fmt.Sprint(tt.wantFindings) {
 				t.Errorf("ComputeCost() finding tags = %v; want %v", gotFindings, tt.wantFindings)
+			}
+		})
+	}
+}
+
+// roleSessionText is the text of a session record of role and model costing cost, a JSON number or null.
+// models, when not empty, is the JSON text of its models list.
+func roleSessionText(role, model, cost, models string) string {
+	text := fmt.Sprintf(`{"session_id":"s","row":"r","role":%q,"model":%q,"cost_usd":%s`, role, model, cost)
+	if models != "" {
+		text += `,"models":` + models
+	}
+	return text + "}"
+}
+
+// TestComputeCostSplitsSpendByRoleAndModel covers the three splits over the landed runs:
+// a multi-model session's per-model costs, an unpriced session, the shares, the means and the order.
+func TestComputeCostSplitsSpendByRoleAndModel(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	w := newWorld(t)
+	motifRun(w, "r1", 40, usageFiles(map[string]string{
+		"a": roleSessionText("writer", "opus", "3", ""),
+		"b": roleSessionText("reviewer", "opus", "1", `[{"model":"opus","cost_usd":0.5},{"model":"sonnet","cost_usd":0.5}]`),
+	}, runText("motif", "p", false), ""))
+	motifRun(w, "r2", 41, usageFiles(map[string]string{
+		"a": roleSessionText("writer", "sonnet", "2", ""),
+		"b": roleSessionText("reviewer", "sonnet", "null", ""),
+	}, runText("motif", "p", false), ""))
+	status := statusJSON(w.t, shedengine.Status{State: shedengine.StateFailed, History: historyOf("Plan-Write")})
+	cancelled := usageFiles(map[string]string{"a": roleSessionText("writer", "opus", "100", "")}, runText("tapestry", "p", false), "")
+	w.tagWith("g1", "sha-g1", at(42), seedText("tapestry"), status, cancelled)
+
+	got, err := ComputeCost(w.sources(), CostOptions{Since: at(0), MinRuns: 1})
+
+	if err != nil {
+		t.Fatalf("ComputeCost() error = %v; want nil", err)
+	}
+	tests := []struct {
+		name string
+		got  []CostShare
+		want []CostShare
+	}{
+		{"ByRole", got.ByRole, []CostShare{
+			{Role: "writer", Runs: 2, CostUSD: 5, Share: figure(5.0 / 6), MeanUSD: 2.5},
+			{Role: "reviewer", Runs: 2, CostUSD: 1, Share: figure(1.0 / 6), MeanUSD: 0.5, UnpricedSessions: 1},
+		}},
+		{"ByModel", got.ByModel, []CostShare{
+			{Model: "opus", Runs: 1, CostUSD: 3.5, Share: figure(3.5 / 6), MeanUSD: 3.5},
+			{Model: "sonnet", Runs: 2, CostUSD: 2.5, Share: figure(2.5 / 6), MeanUSD: 1.25, UnpricedSessions: 1},
+		}},
+		{"ByRoleModel", got.ByRoleModel, []CostShare{
+			{Role: "writer", Model: "opus", Runs: 1, CostUSD: 3, Share: figure(3.0 / 6), MeanUSD: 3},
+			{Role: "writer", Model: "sonnet", Runs: 1, CostUSD: 2, Share: figure(2.0 / 6), MeanUSD: 2},
+			{Role: "reviewer", Model: "opus", Runs: 1, CostUSD: 0.5, Share: figure(0.5 / 6), MeanUSD: 0.5},
+			{Role: "reviewer", Model: "sonnet", Runs: 2, CostUSD: 0.5, Share: figure(0.5 / 6), MeanUSD: 0.25, UnpricedSessions: 1},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if len(tt.got) != len(tt.want) {
+				t.Fatalf("ComputeCost() %s = %+v; want %d groups", tt.name, tt.got, len(tt.want))
+			}
+			for i, want := range tt.want {
+				share := tt.got[i]
+				same := share.Role == want.Role && share.Model == want.Model && share.Runs == want.Runs &&
+					share.UnpricedSessions == want.UnpricedSessions &&
+					math.Abs(share.CostUSD-want.CostUSD) < costTolerance &&
+					math.Abs(share.MeanUSD-want.MeanUSD) < costTolerance &&
+					sameFigure(share.Share, want.Share)
+				if !same {
+					t.Errorf("%s[%d] = %+v (share %s); want %+v (share %s)", tt.name, i, share, deref(share.Share), want, deref(want.Share))
+				}
 			}
 		})
 	}

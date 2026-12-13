@@ -20,7 +20,7 @@ func costCommand() *cobra.Command {
 	var since, format string
 	cmd := &cobra.Command{
 		Use:         "cost",
-		Short:       "report what landed runs cost in dollars and hours, per recipe, profile and stored record, with a fixed cost and a cost per 100 changed lines",
+		Short:       "report what landed runs cost in dollars and hours, per recipe, profile and stored record, with a fixed cost and a cost per 100 changed lines, and the spend split by role and model",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `cost reads the usage records every run keeps and reports, per recipe, profile
 and stored-record flag, what the landed runs cost: the mean dollars and hours,
@@ -28,6 +28,15 @@ and, over the runs that landed code, a least-squares fit of a fixed cost plus a
 cost per 100 changed lines, in dollars and in hours, with each fit's correlation.
 A cell with fewer runs than ` + costMinRunsName() + ` reads "too few runs" and
 carries no figure. A run with an unknown session cost enters no dollar figure.
+
+It also splits the same runs' spend by session role, by model and by role and
+model together: per group the runs it appears in, its cost, its share of the
+window's cost and its mean cost per run, which is its known cost over every run
+it appears in, unpriced sessions included. A fork counts under the session that
+spawned it. A known cost adds its dollars even when another cost of the same
+run is unknown, while such a run gives the cells no dollar figure, so the split
+can total more than the cells over the same window. A part of unknown cost adds
+no dollars and counts its session as unpriced.
 
   --since <date>      UTC date (YYYY-MM-DD) the window opens at
                       (default: seven days ago)
@@ -82,9 +91,12 @@ Example:
 				return nil
 			}
 			clihelp.SetExit(ctx, output.Ok(out, map[string]any{
-				"selection": report.Selection,
-				"cells":     report.Cells,
-				"findings":  report.Findings,
+				"selection":     report.Selection,
+				"cells":         report.Cells,
+				"by_role":       report.ByRole,
+				"by_model":      report.ByModel,
+				"by_role_model": report.ByRoleModel,
+				"findings":      report.Findings,
 			}))
 			return nil
 		},
