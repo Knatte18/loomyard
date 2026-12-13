@@ -280,6 +280,9 @@ type Deps struct {
 	// BoltSquash squashes the board branch's history daily behind the hub's squash switch.
 	// The hub wiring gives it to the prime's dobby alone; a nil BoltSquash.Squash runs no job.
 	BoltSquash BoltSquashDeps
+	// ArchiveTagExpiry expires the records store's archive tags on origin daily past the hub-wide retention.
+	// The hub wiring gives it to the prime's dobby alone; a nil ArchiveTagExpiry.Expire runs no job.
+	ArchiveTagExpiry ArchiveTagExpiryDeps
 }
 
 // reexecLockWait is how long a re-exec waits for the dobby lock, which the process it replaced releases as it execs.
@@ -628,6 +631,9 @@ type daemon struct {
 	// boltSquash delivers the outcome of the board squash in flight, nil when none is; boltSquashFailures guards its step.
 	boltSquash         <-chan boltSquashOutcome
 	boltSquashFailures logger.Episode
+	// archiveTagExpiry delivers the outcome of the expiry in flight, nil when none is; the failures field guards its step.
+	archiveTagExpiry         <-chan archiveTagExpiryOutcome
+	archiveTagExpiryFailures logger.Episode
 }
 
 // releaseLock releases the dobby lock when it is held.
@@ -825,9 +831,9 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 		}
 		d.rememberKeptAgents(keptTidy, keptDescribe, readErr)
 
-		// A re-exec would cut a teardown, a build cache trim or a board squash in flight short,
+		// A re-exec would cut a teardown, a build cache trim, a board squash or an archive tag expiry in flight short,
 		// so the check waits for each to end.
-		if d.teardown == nil && d.cacheTrim == nil && d.boltSquash == nil {
+		if d.teardown == nil && d.cacheTrim == nil && d.boltSquash == nil && d.archiveTagExpiry == nil {
 			d.deps.CheckBinary(
 				func() { d.logOwn(d.deps.Now(), "re-exec onto the changed lym binary") },
 				func(err error) {
@@ -952,6 +958,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	}
 	stepFailed(&d.cacheTrimFailures, d.geom.WorktreeName, "trim the build cache", d.trimBuildCache(ctx, now))
 	stepFailed(&d.boltSquashFailures, d.geom.WorktreeName, "squash the board branch", d.squashBoard(ctx, now))
+	stepFailed(&d.archiveTagExpiryFailures, d.geom.WorktreeName, "expire origin's archive tags", d.expireArchiveTags(ctx, now))
 	stepFailed(&d.tenterPolicyFailures, d.geom.WorktreeName, "watch the tenter policy", d.watchTenterPolicy(ctx, now))
 	stepFailed(&d.tenterBudgetFailures, d.geom.WorktreeName, "alert on tenter's budget events", d.alertTenterBudgets(ctx, now))
 	stepFailed(&d.loginKeepFailures, d.geom.WorktreeName, "keep the hub's logins", d.keepLogins(ctx, now))

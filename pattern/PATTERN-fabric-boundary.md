@@ -96,7 +96,10 @@ The entry binds lym's own code only.
 ### Destruction chokepoint
 
 `internal/fabricengine/destroy.go` is the only file in `package fabricengine` permitted a destructive primitive.
-The one exception is the allowlisted leased push of `boltsquash.go`, which rewrites the board branch's history.
+There are two exceptions.
+The allowlisted leased push of `boltsquash.go` rewrites the board branch's history.
+The leased delete of the records store's archive tags on origin in `housekeeping.go` passes the destructive guard
+through a token-scoped exemption, which admits that one call and no other banned token.
 
 - Every executor checks, in order, stopping at the first failure: containment, ownership, dirtiness, force.
   There are three exceptions.
@@ -129,6 +132,8 @@ The one exception is the allowlisted leased push of `boltsquash.go`, which rewri
 The hub's code store and records store never auto-gc.
 Only `internal/fabricengine/housekeeping.go` runs `gc` or `repack` on them, expires reflog entries after a Bolt's realign,
 deletes their local archive tags, or writes their `gc.*` and `maintenance.*` keys.
+It is also the one file that expires the records store's archive tags on origin,
+past `fabric.origin_archive_tag_retention_days`.
 
 - Both stores hold more unreferenced loose objects than git's auto-gc threshold,
   so a commit, merge or fetch by an agent or the operator would otherwise start a detached repack under live steps.
@@ -144,10 +149,17 @@ deletes their local archive tags, or writes their `gc.*` and `maintenance.*` key
   The pruning full gc is recorded apart, and also runs on the first removal with no other pair live once it is a day old,
   so a geometric repack earlier that day does not hold it off.
   It first deletes each local `archive/` tag dated, by the commit it names, past `fabric.archive_tag_retention_days`,
-  and only one that origin holds at the same commit; origin's copy is never deleted.
-  It reads origin only when a tag is past retention, and an origin it cannot read keeps every tag.
+  and only one that origin holds at the same commit.
+  With `fabric.origin_archive_tag_retention_days` on, it also deletes local tags in the records store.
+  It deletes each one past that retention that origin no longer holds, since origin's expiry deleted it.
+  The removed pair, a pending or running teardown, or an origin records branch of its slug keeps such a tag.
+  It reads origin only when a tag is past a retention, and an origin it cannot read keeps every tag.
   It then runs a full `git gc` while no other pair is live,
   and otherwise a geometric repack with a multi-pack index, which deletes no object and is safe under concurrent git work.
+- The prime dobby's daily job runs `ExpireOriginArchiveTags`,
+  which deletes the records store's archive tags on origin past `fabric.origin_archive_tag_retention_days`.
+  It keeps a tag whose date cannot be read and every tag of a slug with an origin records branch,
+  and its deletes are leased on the tag refs as it read them, in batches through the records store's push round.
 - Between two daily compactions a store gets `git gc --auto`, and only while no other pair is live.
 - Another pair counts as live while an in-flight probe reports its live reed session or fails:
   a live step may hold objects no ref reaches yet, so no object is pruned then.
@@ -159,17 +171,21 @@ deletes their local archive tags, or writes their `gc.*` and `maintenance.*` key
 - Housekeeping also expires, after a Bolt's realign, the reflog entries of the board branch, its tracking ref,
   the Bolt worktree's HEAD and, in the two-repository layout, `refs/remotes/origin/HEAD`.
   It drops only entries the ref's own tip no longer reaches, and for HEAD those no ref reaches, and prunes nothing.
-- Housekeeping is no destructive primitive under the destruction chokepoint above:
+- Housekeeping's gc and repack destroy nothing live:
   gc deletes only unreachable loose objects older than a day, through `gc.pruneExpire=1.day.ago`;
   it drops at once, after a realign, the reflog entries the ref's own tip no longer reaches,
   and for HEAD those no ref reaches.
   Otherwise it drops only those past git's default expiry,
   and housekeeping passes `gc.worktreePruneExpire=never`,
   so a worktree's admin entry stays under the destruction gate.
-  An archive tag it deletes stays fetchable from origin, and the delete names the commit it expects,
-  so git refuses a tag that moved since it was read.
-  That is why it lives in its own file and not in `destroy.go`,
-  and it holds none of the destructive guard's banned tokens.
+- Housekeeping's archive tag deletes are irreversible once origin's copy is gone, so the lease is their gate.
+  Every delete, local or on origin, names the commit it read, so git refuses a tag that moved since.
+  The destructive guard bans the origin delete's call token in every file of the package.
+  That includes the whole-file allowlisted ones;
+  a token-scoped exemption lets `housekeeping.go` call it and holds every other banned token out of the file.
+  `housekeeping.go` is the only file in the package that may hold that token.
+  The deletes need no containment, ownership or dirtiness check of a path,
+  which is why they live apart from `destroy.go`.
 - The keys disable git's automatic gc and maintenance for everyone using the store, operators' manual git included.
   A manual `git gc` still works,
   and maintenance an operator registers with `git maintenance start` stays outside lym's control.

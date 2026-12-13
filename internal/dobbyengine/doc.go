@@ -676,9 +676,25 @@
 //     so a stuck retry records its repeated outcome once a day and a day's first attempt always records.
 //     The event names the outcome, each fold with its commit count, the old and new tips and the error's text.
 //
+// The archive tag expiry:
+//
+//   - Only the dobby wired with Deps.ArchiveTagExpiry.Expire, the prime's, runs it, right after the board squash.
+//   - An attempt is due once per UTC day, and State.ArchiveTagExpiry keeps the last start, the day that ended
+//     and the last outcome with its day.
+//   - A due attempt starts only with the origin retention on, which Deps.ArchiveTagExpiry.Enabled reads,
+//     the root not read as owned by another machine through Deps.Owner, and no hub pause.
+//   - An attempt that listed origin's tags and branches ends the day whatever the outcomes of its deletes.
+//     One that could not list them, or a pause or a shutdown stopped before its deletes,
+//     is tried again at most hourly.
+//   - The verb runs on its own goroutine, one attempt at a time, and its outcome is finished at a later tick.
+//     The binary check waits for an attempt in flight, so a re-exec never cuts one short.
+//   - A finished attempt writes one dobby log line naming its outcome.
+//     It records one event when its outcome differs from the last attempt's or that one started on another UTC day.
+//     The event names the outcome and the counts of tags deleted, kept and refused.
+//
 // The tenter policy watch:
 //
-//   - Only the dobby wired with Deps.TenterPolicy.Fingerprint, the prime's, runs it, right after the board squash.
+//   - Only the dobby wired with Deps.TenterPolicy.Fingerprint, the prime's, runs it, right after the archive tag expiry.
 //   - It reads a digest of the hub's tenter policy at most once a minute, so a change any pull brought in is seen.
 //     A read while sessions start outside tenter answers no digest and watches nothing.
 //   - A digest that differs from the one State.TenterPolicy records posts the change line to the orch through Deps.Notice,
@@ -924,8 +940,8 @@
 //   - Deps.RecordEvents takes the drafts of the dobby's acts and readings, and a nil one records nothing.
 //     It returns the append's error, which only a batched event acts on.
 //   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a run notice, a knock-off post,
-//     a report mail, an intake start, an intake conclusion, a triage line and a board squash attempt whose outcome changed,
-//     each at the site where the act is made.
+//     a report mail, an intake start, an intake conclusion, a triage line,
+//     and a board squash or archive tag expiry attempt whose outcome changed, each at the site where the act is made.
 //   - It leaves every draft's Actor empty, and the hub wiring names the dobby as actor.
 //   - A halt is recorded once: RunState.HaltEvent keeps the halt's key, so a restart reads the same halt and writes nothing.
 //   - The halt's What carries its settle stamp.

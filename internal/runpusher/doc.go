@@ -65,7 +65,8 @@
 // A records target that sees no milestone pushes once its work reaches the max age.
 // The age counts from when the target became owed or from its last attempt, and that attempt marks a milestone too.
 // Every owed pusher of the hub so wakes at the same milestone.
-// Each push joins its repository's push round, which sends every branch queued for one remote in one git push.
+// Each push joins its repository's push round, which sends the branches queued for one remote in one git push.
+// Past a capped count of refs they go out in several.
 // A detached pusher's start passes the verb's round-window flag,
 // and the verb then sets RoundWindow as the time a round waits for the other pushes to queue.
 // Each attempt reads the pause first, then runs the guard, reads the pause again and pushes.

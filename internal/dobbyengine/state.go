@@ -85,6 +85,8 @@ type State struct {
 	CacheTrim CacheTrimState `json:"cache_trim,omitzero"`
 	// BoltSquash is the prime's dobby's memory of its daily squash attempts of the board branch.
 	BoltSquash BoltSquashState `json:"bolt_squash,omitzero"`
+	// ArchiveTagExpiry is the prime's dobby's memory of its daily expiry attempts of the records store's archive tags.
+	ArchiveTagExpiry ArchiveTagExpiryState `json:"archive_tag_expiry,omitzero"`
 	// TenterPolicy is the prime's dobby's memory of the hub's tenter policy it last saw.
 	TenterPolicy TenterPolicyState `json:"tenter_policy,omitzero"`
 	// TenterBudget is the prime's dobby's memory of its reads of tenter's events file.

@@ -25,7 +25,9 @@
 // The engine runs git only through typed `gitrepo` methods and parses no git output.
 // Two files run git through `gitexec` themselves: destroy.go for its destructive calls and housekeeping.go.
 // housekeeping.go runs gc and repack, and deletes a local archive tag origin holds at the same commit.
+// With the origin retention on, it also deletes a records store's local archive tag that origin's expiry discarded.
 // It also expires a realigned Bolt's reflog entries for the old board history.
+// It holds the daily expiry of the records store's archive tags on origin, whose leased deletes go through gitrepo.
 // A store whose ref storage is `files` has its refs read in process; any other is read through git.
 //
 // # The runner registry
@@ -41,7 +43,9 @@
 // # Guards
 //
 // destroy.go is the one file that performs a destructive primitive.
-// The one exception is the allowlisted leased push of boltsquash.go described below.
+// One exception is the allowlisted leased push of boltsquash.go described below.
+// The other is housekeeping.go's leased delete of archive tags on origin.
+// The guard admits that call by a token-scoped exemption.
 // The primitives are:
 // a removal of a path, a worktree, a link or a branch;
 // a branch delete or leased force push on a remote;
@@ -50,6 +54,7 @@
 // so a raw primitive is bannable everywhere else.
 // Another file may remove fabric's own bookkeeping, scratch or generated files, or a directory it has just emptied.
 // A local archive tag that origin holds at the same commit is no primitive: its tip stays fetchable from origin.
+// A local copy of a tag origin's expiry already deleted follows that expiry.
 // Where the destructive guard matches the call, the file needs a reasoned allowlist entry there.
 // Ownership is a closed set of kinds the gate resolves; a call site picks the kind, never the check.
 // Containment resolves symlinks up to the target's last component.

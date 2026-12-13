@@ -6,6 +6,7 @@ package fabricengine
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -246,17 +247,26 @@ func remoteArchiveTags(reader *snapshotReader, weftRoot, slug string) (map[strin
 // It prefers a peeled ^{} line, so an annotated tag maps to the commit it names.
 // A positive deadline bounds the read of origin; zero leaves git's usual remote bound.
 func remoteTagsUnder(reader *snapshotReader, dir, namePrefix string, deadline time.Duration) (map[string]string, error) {
+	_, commits, err := remoteTagRefsUnder(reader, dir, namePrefix, deadline)
+	return commits, err
+}
+
+// remoteTagRefsUnder reads each archive tag on dir's origin whose name starts with namePrefix, by name.
+// refs holds the object each tag's ref names, and commits the commit the tag names;
+// the two differ for an annotated tag, whose ref names the tag object.
+// A positive deadline bounds the read of origin; zero leaves git's usual remote bound.
+func remoteTagRefsUnder(reader *snapshotReader, dir, namePrefix string, deadline time.Duration) (refs, commits map[string]string, err error) {
 	repo := reader.repo(dir)
 	ns, err := archiveTagNamespaceAt(reader, dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	localPrefix := "refs/tags/" + namePrefix
 	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Tag(namePrefix) + "*"}, Deadline: deadline})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	plain := map[string]string{}
+	refs = map[string]string{}
 	peeled := map[string]string{}
 	for _, advertised := range listing.Refs {
 		local, mapped := ns.LocalRef(advertised.Name)
@@ -266,13 +276,12 @@ func remoteTagsUnder(reader *snapshotReader, dir, namePrefix string, deadline ti
 		if advertised.Peeled {
 			peeled[strings.TrimPrefix(local, "refs/tags/")] = advertised.SHA
 		} else {
-			plain[strings.TrimPrefix(local, "refs/tags/")] = advertised.SHA
+			refs[strings.TrimPrefix(local, "refs/tags/")] = advertised.SHA
 		}
 	}
-	for name, sha := range peeled {
-		plain[name] = sha
-	}
-	return plain, nil
+	commits = maps.Clone(refs)
+	maps.Copy(commits, peeled)
+	return refs, commits, nil
 }
 
 // isAncestorOrEqual reports whether sha equals or is an ancestor of ref in repo.

@@ -24,12 +24,17 @@
 // The junction.go and hook.go entries are whole-file allowlists for their audited call sites.
 // They are not a blanket exemption for later removals in those files.
 //
-// Two exemption mechanisms answer two different questions:
+// Three exemption mechanisms answer three different questions:
 // destructiveGuardAllowlist asks whether one file's one audited call site is safe.
 // destructiveGuardExcludedDirs asks whether a whole subdirectory is a different package outside the invariant's subject.
+// destructiveGuardTokenExemptions asks whether one file may hold one named token while every other token stays barred.
 // They are not interchangeable.
 // A directory exclusion skips a whole subtree at the walk level;
 // per-file allowlist rows cannot do that for a package scope.
+//
+// The tokens in destructiveGuardAlwaysScannedTokens are checked in every scanned file, allowlisted ones included.
+// A whole-file allowlist row never exempts them; only a destructiveGuardTokenExemptions row does.
+// Each token exemption row must name an existing file that still holds its token, or the guard fails as stale.
 //
 // This file also carries TestMutationRecord_FabricengineProductionSource, the Mutation Record Invariant's guard.
 // It pins two shapes by raw source inspection alone.
@@ -48,6 +53,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,7 +71,7 @@ var destructiveGuardScanPackages = []string{
 // They name the destructive calls and the reset, replay and remote-branch primitives.
 // They also name the literals that construct the gate's tokens.
 // The token literals are banned because this guard, not the type system, keeps the tokens unforgeable.
-// A file on destructiveGuardAllowlist is exempt.
+// A file on destructiveGuardAllowlist is exempt from every token except destructiveGuardAlwaysScannedTokens.
 var destructiveGuardBannedTokens = []string{
 	"RemoveAll(",
 	"os.Remove(",
@@ -80,6 +86,25 @@ var destructiveGuardBannedTokens = []string{
 	".UpdateRemoteBranchLeased(",
 	".CherryPick(",
 	".ResetKeep(",
+	".DeleteRemoteTagsLeased(",
+}
+
+// destructiveGuardAlwaysScannedTokens are the banned tokens checked in every scanned file, allowlisted ones included.
+// Only a destructiveGuardTokenExemptions row exempts a file from one of them.
+var destructiveGuardAlwaysScannedTokens = []string{
+	".DeleteRemoteTagsLeased(",
+}
+
+// destructiveGuardTokenExemptions exempts one file from one banned token, leaving every other token barred in it.
+// Each row gives the reason the file's use of the token is safe.
+// The file must exist and contain the token, or the guard reports the row as stale.
+var destructiveGuardTokenExemptions = []struct{ file, token, why string }{
+	{
+		file:  "internal/fabricengine/housekeeping.go",
+		token: ".DeleteRemoteTagsLeased(",
+		why: "its one call is the leased, batched delete of the records store's archive tags on origin past the hub-wide retention; " +
+			"git refuses a tag that moved off the commit the verb read",
+	},
 }
 
 // destructiveGuardAllowlist exempts files from this guard, keyed by module-relative, slash-separated path.
@@ -206,6 +231,7 @@ func TestNoDestructiveBypass_FabricengineProductionSource(t *testing.T) {
 
 	var scanned int
 	var failures []string
+	matchedExemptions := make([]bool, len(destructiveGuardTokenExemptions))
 
 	for _, pkgRel := range destructiveGuardScanPackages {
 		scanned += scankit.Walk(t, scankit.Options{Roots: []string{pkgRel}}, func(f *scankit.File) {
@@ -214,26 +240,113 @@ func TestNoDestructiveBypass_FabricengineProductionSource(t *testing.T) {
 					return
 				}
 			}
-			if allow.Allowed(f.Rel) {
-				return
-			}
 			content := string(f.Data)
-			for _, tok := range destructiveGuardBannedTokens {
-				if strings.Contains(content, tok) {
-					failures = append(failures, fmt.Sprintf(
-						"%s: contains banned destructive-bypass token %q — a destructive primitive must be reached only through internal/fabricengine/destroy.go's gate (see `PATTERN-fabric-boundary`), or add a destructiveGuardAllowlist entry in cmd/lym/destructiveguard_test.go with a reason if this is a new audited exemption",
-						f.Rel, tok,
-					))
+			for i, row := range destructiveGuardTokenExemptions {
+				if f.Rel == row.file && strings.Contains(content, row.token) {
+					matchedExemptions[i] = true
 				}
 			}
+			failures = append(failures, destructiveGuardFailures(f.Rel, content, allow.Allowed(f.Rel))...)
 		})
 	}
 
 	scankit.RequireFloor(t, scanned, destructiveGuardMinScannedFiles, "destructive bypass guard")
 	allow.RequireNoStale(t)
+	for i, row := range destructiveGuardTokenExemptions {
+		if !matchedExemptions[i] {
+			failures = append(failures, fmt.Sprintf(
+				"destructiveGuardTokenExemptions row %s / %q is stale: the file is missing or no longer contains the token",
+				row.file, row.token,
+			))
+		}
+	}
 
 	if len(failures) > 0 {
 		t.Errorf("`PATTERN-fabric-boundary` violated:\n%s", strings.Join(failures, "\n"))
+	}
+}
+
+// destructiveGuardFailures returns one failure message per banned token the file rel may not hold.
+// content is the file's source.
+// A (file, token) pair in destructiveGuardTokenExemptions is skipped.
+// A whole-file allowlisted file is checked against destructiveGuardAlwaysScannedTokens only.
+// Any other file is checked against every banned token.
+func destructiveGuardFailures(rel, content string, allowlisted bool) []string {
+	var failures []string
+	for _, tok := range destructiveGuardBannedTokens {
+		if !strings.Contains(content, tok) || destructiveGuardTokenExempt(rel, tok) {
+			continue
+		}
+		if slices.Contains(destructiveGuardAlwaysScannedTokens, tok) {
+			failures = append(failures, fmt.Sprintf(
+				"%s: contains banned destructive-bypass token %q, which no whole-file allowlist entry exempts — add a row to destructiveGuardTokenExemptions in cmd/lym/destructiveguard_test.go with a reason if this is a new audited exemption",
+				rel, tok,
+			))
+			continue
+		}
+		if allowlisted {
+			continue
+		}
+		failures = append(failures, fmt.Sprintf(
+			"%s: contains banned destructive-bypass token %q — a destructive primitive must be reached only through internal/fabricengine/destroy.go's gate (see `PATTERN-fabric-boundary`), or add a destructiveGuardAllowlist entry in cmd/lym/destructiveguard_test.go with a reason if this is a new audited exemption",
+			rel, tok,
+		))
+	}
+	return failures
+}
+
+// destructiveGuardTokenExempt reports whether destructiveGuardTokenExemptions exempts the file rel from the token tok.
+func destructiveGuardTokenExempt(rel, tok string) bool {
+	for _, row := range destructiveGuardTokenExemptions {
+		if row.file == rel && row.token == tok {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDestructiveGuardFailures(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const deleteTags = "err := repo.DeleteRemoteTagsLeased(ctx, tags)\n"
+	tests := []struct {
+		name        string
+		rel         string
+		content     string
+		allowlisted bool
+		wantCount   int
+		wantMention string
+		wantAbsent  string
+	}{
+		{"DeleteTagsInUnlistedFileFails", "internal/fabricengine/prune.go", deleteTags, false, 1,
+			"destructiveGuardTokenExemptions", ""},
+		{"DeleteTagsInAllowlistedFileFailsNamingTokenExemptions", "internal/fabricengine/boltsquash.go", deleteTags, true, 1,
+			"destructiveGuardTokenExemptions", "destructiveGuardAllowlist"},
+		{"DeleteTagsInHousekeepingPasses", "internal/fabricengine/housekeeping.go", deleteTags, false, 0, "", ""},
+		{"RemoveInHousekeepingFails", "internal/fabricengine/housekeeping.go", "os.Remove(path)\n", false, 1,
+			"destructiveGuardAllowlist", ""},
+		{"LeasedBranchUpdateInHousekeepingFails", "internal/fabricengine/housekeeping.go", "repo.UpdateRemoteBranchLeased(ctx)\n", false, 1,
+			"destructiveGuardAllowlist", ""},
+		{"RemoveInAllowlistedFilePasses", "internal/fabricengine/boltsquash.go", "os.Remove(path)\n", true, 0, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := destructiveGuardFailures(tt.rel, tt.content, tt.allowlisted)
+			if len(got) != tt.wantCount {
+				t.Fatalf("destructiveGuardFailures(%q) = %d failures %q; want %d", tt.rel, len(got), got, tt.wantCount)
+			}
+			if tt.wantCount == 0 {
+				return
+			}
+			if !strings.Contains(got[0], tt.wantMention) {
+				t.Errorf("destructiveGuardFailures(%q) = %q; want it to name %q", tt.rel, got[0], tt.wantMention)
+			}
+			if tt.wantAbsent != "" && strings.Contains(got[0], tt.wantAbsent) {
+				t.Errorf("destructiveGuardFailures(%q) = %q; want it not to name %q", tt.rel, got[0], tt.wantAbsent)
+			}
+		})
 	}
 }
 

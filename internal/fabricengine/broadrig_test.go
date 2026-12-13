@@ -104,6 +104,12 @@ func newBroadHub(t *testing.T) *hubforge.Hub {
 	return hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 }
 
+// newBroadOneRepoHub returns a fresh one-repository hub, holding no pair.
+func newBroadOneRepoHub(t *testing.T) *hubforge.Hub {
+	t.Helper()
+	return hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
+}
+
 // addBroadPair adds slug to h and pushes both of its branches.
 // It returns the location of the pair's code worktree and the pair's code branch.
 func addBroadPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {

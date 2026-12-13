@@ -33,6 +33,8 @@
 // Every archive tag whose slug parses is one run, so a reused slug yields one run per tag.
 // The archive tags read are the records repository's own and those only its origin holds,
 // so a run whose local tag was deleted past `fabric.archive_tag_retention_days` still reports.
+// Origin expires a tag past `fabric.origin_archive_tag_retention_days`.
+// Its run no longer reports once that happened and this machine holds no local copy of the tag.
 // A tag committed before Options.Since is left out; a tag whose slug does not parse is a Finding.
 // A run is full when the seed at the tag names the tapestry, arras, darn or hardener recipe;
 // its status history must also hold a Finalize entry.

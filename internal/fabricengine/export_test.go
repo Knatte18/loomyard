@@ -1,7 +1,7 @@
 // export_test.go exposes to the package's broad tests the few unexported names they read.
 // Those are the lock-wait hook, the takeover landing's push hook, the local drop with its hook, and lock paths.
 // They also include the merge record, the hook sentinel and the run-records seam's paths.
-// The board squash's hooks are exposed too.
+// The board squash's hooks are exposed too, and so is the batch size of the origin archive tag expiry.
 
 package fabricengine
 
@@ -39,6 +39,9 @@ func (s *SnapshotReaderForTest) HeadRef(dir string) (string, bool, error) {
 func (s *SnapshotReaderForTest) HeadCommit(dir string) (string, error) {
 	return s.reader.headCommit(dir)
 }
+
+// OriginArchiveTagDeleteBatchForTest is how many tags one leased delete of the origin archive tag expiry carries.
+const OriginArchiveTagDeleteBatchForTest = originArchiveTagDeleteBatch
 
 // PostCheckoutScriptForTest is the post-checkout hook fabric installs.
 var PostCheckoutScriptForTest = postCheckoutScript

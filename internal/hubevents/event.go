@@ -65,6 +65,9 @@ const (
 	// KindBoltSquash is an attempt of the dobby's daily squash of the board branch's history.
 	// The line's what names the outcome, the folded groups and the old and new tips.
 	KindBoltSquash = "bolt-squash"
+	// KindArchiveTagExpiry is an attempt of the dobby's daily expiry of the records store's archive tags on origin.
+	// The line's what names the outcome and how many tags were deleted, kept and refused.
+	KindArchiveTagExpiry = "archive-tag-expiry"
 )
 
 // The kinds of the web log's lines.

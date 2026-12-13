@@ -46,7 +46,8 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   A loopback host and a local path cross no network and never wait.
 - Pushes are gathered per hub and per repository, so a busy hub opens few connections to origin.
   Every plain push joins its repository's push round in `internal/gitrepo`:
-  one git push per remote carries every branch queued for it, and each push gets its own ref's outcome.
+  one git push per remote carries the branches queued for it, up to a capped count of refs per push,
+  and each push gets its own ref's outcome.
   A ref the remote refused in a push of several is pushed again alone, so it holds back no other.
   A push made outside the pushers, as a landing's or a teardown's, joins the round open on its repository or starts one.
 - An owed push is retried in the pusher with no record and no notice:
@@ -188,14 +189,42 @@ the rule constrains which directory a running process is driven from, which has 
   so a relocation under the managed worktree fails there.
 - Neither proves the driver's own working directory, which stays a review obligation.
 
-## Archive tags are kept
+## Archive tags expire only through housekeeping
 
-Rule: No code deletes an `archive/<slug>/*` tag on origin.
-Only `internal/fabricengine/housekeeping.go` deletes a local one,
-when it is past `fabric.archive_tag_retention_days` and origin holds it at the same commit.
-`CleanupRemoteWarp` pushes the tags origin lacks and deletes none;
-the run reports and the gate report's fixer tally read the local ones and those only origin holds,
-fetching the commits of the latter by SHA and writing no tag for them.
+Rule: Only `internal/fabricengine/housekeeping.go` deletes an `archive/<slug>/*` tag, on origin or locally.
+On origin it deletes only the records store's tags past `fabric.origin_archive_tag_retention_days`,
+each leased on its ref as it read it;
+locally it deletes a tag past `fabric.archive_tag_retention_days` that origin holds at the same commit,
+or one past the origin retention that origin no longer holds and nothing keeps.
 
-Held by review alone; no test enforces it.
-The code review reads each diff for any other deletion of an `archive/` tag.
+- `fabric.origin_archive_tag_retention_days` is hub-wide and ships at `0`, which is off.
+  The prime dobby runs the origin expiry once per UTC day.
+  It runs only while the hub's root is not owned by another machine and no pause covers the hub.
+- A tag's age is the committer date of the commit it names, its run's last record commit, not when it was archived.
+  So a run idle past the value loses its records at the first attempt after its teardown deletes its origin branch.
+- The origin expiry lists origin's archive tags, then its records branches, through the records store's namespace.
+  So both hub layouts run the same code.
+  It deletes a tag only when its slug parses and its date was read and lies before the cut.
+  Origin must also hold no records branch of its slug.
+  A records branch protects its slug whatever prefix it was made under:
+  a branch whose name, its records suffix removed, ends in the slug.
+  A commit only origin holds is fetched by SHA to date it, and a tag whose date cannot be read is kept.
+  An origin that cannot be listed deletes nothing.
+- The deletes go out in batches through the records store's push round, each tag leased on its ref as the expiry read it,
+  so origin refuses a tag that moved since, and the refusal fails no other tag.
+- With the origin retention on, the records store's daily compaction also deletes the local copies origin expired:
+  a local tag past the origin retention that origin no longer holds.
+  It keeps the removed pair's own tags, a slug with a pending-teardown record or a held teardown lock,
+  and a slug with an origin records branch; an origin it cannot read keeps every tag.
+  A clone's existing-hub check counts such a discarded copy as no work.
+- The code store's archive tags and the `archive-owner/` tags are never deleted on origin.
+- `CleanupRemoteWarp`, a teardown child and the owed-tag push still push a slug's local tags origin lacks.
+  A stale copy one of them pushes back is past the retention, so the next daily attempt deletes it again.
+- The run reports and the gate report's fixer tally read the local tags and those only origin holds,
+  fetching the commits of the latter by SHA and writing no tag for them.
+  A run whose tag origin expired drops out of them once the reading machine holds no local copy of it.
+
+Within `internal/fabricengine`, `cmd/lym/destructiveguard_test.go` enforces it:
+the origin delete's call token is banned in every file of the package, the whole-file allowlisted ones included,
+and a token-scoped exemption admits it in `housekeeping.go` alone.
+Outside the package, `PATTERN-fabric-boundary` keeps the call out by review.

@@ -74,11 +74,17 @@
 //     It queues its refspec in the common git dir and takes the round lock, passing the pause gate first.
 //     The lock's holder sends every refspec queued for one URL in one git push and answers each push its own outcome,
 //     so the pushes of every worktree and process of a repository share one connection per round.
+//     One git push carries a capped count of refs, which keeps its command line within Windows' limit;
+//     a larger batch for one URL goes out in several pushes.
 //     A ref the remote refused in a push of several is pushed again alone, so it fails no other ref.
 //     SetPushRoundWindow sets how long a process holding the lock waits for more pushes to queue; at zero it pushes at once.
 //   - UpdateRemoteBranchLeased and DeleteRemoteBranchLeased act only while the remote branch sits at the expected SHA;
 //     a moved branch is ErrLeaseRejected, distinct from any other push failure,
 //     and an update refused for want of authentication or permission matches ErrPushAuthRefused.
+//   - DeleteRemoteTagsLeased deletes several remote tags in one call, each under its own lease.
+//     It queues every tag in the push round before the round runs, and answers each tag its own error;
+//     a tag whose lease failed is ErrLeaseRejected and holds back no other tag.
+//     It writes no local ref and takes no remote-refs lock.
 //   - RefNamespace maps local branch and tag names to the ref names they take on the remote.
 //     Its zero value is the identity namespace; gitrepo holds no other layout and follows the remote's refspecs.
 //   - A push whose recovery rebase failed and was aborted satisfies errors.Is(err, ErrPullRebaseFailed).

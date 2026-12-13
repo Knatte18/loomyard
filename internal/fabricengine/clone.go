@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -509,8 +510,14 @@ func hubWorkOriginLacks(reader *snapshotReader, hubPath string) (fabriccore.HubW
 		{dir: weftname.SiblingPath(hubPath, prime), ownsRefs: true, mayHoldEarlierLocks: true},
 		{dir: fabriclayout.BoltDir(hubPath), written: []string{fabriclayout.BoardRenderManifestFile}, mayHoldEarlierLocks: true},
 	}
+	recordsDir := weftname.SiblingPath(hubPath, prime)
+	discarded := originDiscardedArchiveTags(reader, hubPath, prime, recordsDir, time.Now())
 	for _, store := range stores {
-		storeWork, err := storeWorkOriginLacks(reader.repo(store.dir), store.dir, store.ownsRefs, store.written, store.mayHoldEarlierLocks)
+		var storeDiscarded []string
+		if store.dir == recordsDir {
+			storeDiscarded = discarded
+		}
+		storeWork, err := storeWorkOriginLacks(reader.repo(store.dir), store.dir, store.ownsRefs, store.written, store.mayHoldEarlierLocks, storeDiscarded)
 		if err != nil {
 			return fabriccore.HubWork{}, err
 		}
@@ -549,8 +556,9 @@ func lymWrittenInPrime(hubPath, prime string) []string {
 // storeWorkOriginLacks names the work in the checkout at dir that origin does not hold.
 // With ownsRefs that includes a stash and every ref's commits; without, only the commits its HEAD alone holds.
 // With mayHoldEarlierLocks the ignored lock files earlier layouts left are no work.
+// discarded names, in full, the local tags whose commits are no work, since origin's expiry discarded them.
 // A dir holding no repository names nothing.
-func storeWorkOriginLacks(store *gitrepo.Repo, dir string, ownsRefs bool, written []string, mayHoldEarlierLocks bool) ([]string, error) {
+func storeWorkOriginLacks(store *gitrepo.Repo, dir string, ownsRefs bool, written []string, mayHoldEarlierLocks bool, discarded []string) ([]string, error) {
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	} else if err != nil {
@@ -594,7 +602,7 @@ func storeWorkOriginLacks(store *gitrepo.Repo, dir string, ownsRefs bool, writte
 	if len(stash) > 0 {
 		work = append(work, "a stash in "+dir)
 	}
-	count, err := countCommitsOriginLacks(store)
+	count, err := countCommitsOriginLacks(store, discarded)
 	if err != nil {
 		return nil, fmt.Errorf("count the commits of %s that origin lacks: %w", dir, err)
 	}
@@ -667,7 +675,8 @@ func mayHoldWork(dir, entry string, written []string, mayHoldEarlierLocks bool) 
 // An origin that cannot be read holds nothing more than the tracking refs do.
 // A local tag counts as pushed when origin holds a tag of the same name whose commit records the same tree.
 // A rewrite of origin's history leaves such tags.
-func countCommitsOriginLacks(store *gitrepo.Repo) (int, error) {
+// The tags discarded names in full count as no work once origin is read.
+func countCommitsOriginLacks(store *gitrepo.Repo, discarded []string) (int, error) {
 	// IgnoreMissing passes over an unborn HEAD, and an advertised object this repository never fetched.
 	query := gitrepo.CommitQuery{
 		Tips:          []string{"HEAD"},
@@ -698,6 +707,7 @@ func countCommitsOriginLacks(store *gitrepo.Repo) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	tagTips = slices.DeleteFunc(tagTips, func(name string) bool { return slices.Contains(discarded, name) })
 	query.TipRefs = []gitrepo.RefSet{gitrepo.LocalBranches}
 	query.Tips = append(query.Tips, tagTips...)
 	return store.CountCommits(query)

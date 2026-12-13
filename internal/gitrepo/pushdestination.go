@@ -81,7 +81,7 @@ func (r *Repo) resolvePushDestination(remote, branch string, ns RefNamespace) (p
 		return dest, nil
 	})
 	if err != nil {
-		return pushDestination{}, fmt.Errorf("gitrepo: resolve the push destination of %s in %s: %w", branch, r.path, err)
+		return pushDestination{}, fmt.Errorf("gitrepo: resolve the push destination of branch %q on remote %q in %s: %w", branch, remote, r.path, err)
 	}
 	if dest.url != "" {
 		return dest, nil

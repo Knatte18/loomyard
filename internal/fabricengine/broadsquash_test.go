@@ -36,7 +36,7 @@ func TestBoltSquash_FoldsOriginAndRealignsBothClones(t *testing.T) {
 		squashBoardFlow(t, newBroadHub(t))
 	})
 	t.Run("OneRepository", func(t *testing.T) {
-		squashBoardFlow(t, hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{}))
+		squashBoardFlow(t, newBroadOneRepoHub(t))
 	})
 }
 

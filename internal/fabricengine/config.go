@@ -34,18 +34,22 @@ const PushMaxAgeKey = "push_max_age_min"
 // ArchiveTagRetentionKey is fabric.yaml's key holding the days a local archive tag is kept.
 const ArchiveTagRetentionKey = "archive_tag_retention_days"
 
+// OriginArchiveTagRetentionKey is fabric.yaml's key holding the days the records store's archive tags are kept on origin.
+const OriginArchiveTagRetentionKey = "origin_archive_tag_retention_days"
+
 // Config holds the keys of fabric.yaml.
 type Config struct {
-	BranchPrefix            string `yaml:"branch_prefix"`
-	Pathspec                string `yaml:"pathspec"`
-	WarpExclude             string `yaml:"warp_exclude"`
-	SecretPaths             string `yaml:"secret_paths"`
-	PushIntervalS           int    `yaml:"push_interval_s"`
-	PushCeilingS            int    `yaml:"push_ceiling_s"`
-	PushNoticeAfterMin      int    `yaml:"push_notice_after_min"`
-	PushMaxAgeMin           int    `yaml:"push_max_age_min"`
-	ArchiveTagRetentionDays int    `yaml:"archive_tag_retention_days"`
-	BoltSquash              bool   `yaml:"bolt_squash"`
+	BranchPrefix                  string `yaml:"branch_prefix"`
+	Pathspec                      string `yaml:"pathspec"`
+	WarpExclude                   string `yaml:"warp_exclude"`
+	SecretPaths                   string `yaml:"secret_paths"`
+	PushIntervalS                 int    `yaml:"push_interval_s"`
+	PushCeilingS                  int    `yaml:"push_ceiling_s"`
+	PushNoticeAfterMin            int    `yaml:"push_notice_after_min"`
+	PushMaxAgeMin                 int    `yaml:"push_max_age_min"`
+	ArchiveTagRetentionDays       int    `yaml:"archive_tag_retention_days"`
+	OriginArchiveTagRetentionDays int    `yaml:"origin_archive_tag_retention_days"`
+	BoltSquash                    bool   `yaml:"bolt_squash"`
 }
 
 // maxArchiveTagRetentionDays keeps a large configured retention from overflowing time.Duration.
@@ -56,6 +60,17 @@ const maxArchiveTagRetentionDays = 100 * 365
 func (c Config) ArchiveTagRetention() time.Duration {
 	days := min(max(c.ArchiveTagRetentionDays, 1), maxArchiveTagRetentionDays)
 	return time.Duration(days) * 24 * time.Hour
+}
+
+// OriginArchiveTagRetention returns how long the records store's archive tags are kept on origin.
+// on reports whether that expiry runs at all.
+// A value below one day, the shipped zero included, turns it off; one over a hundred years of 365 days is lowered to it.
+func (c Config) OriginArchiveTagRetention() (retention time.Duration, on bool) {
+	if c.OriginArchiveTagRetentionDays < 1 {
+		return 0, false
+	}
+	days := min(c.OriginArchiveTagRetentionDays, maxArchiveTagRetentionDays)
+	return time.Duration(days) * 24 * time.Hour, true
 }
 
 // PushTiming is how often lym pushes and retries.
@@ -129,8 +144,9 @@ func (c Config) WarpExcludePaths() []string {
 
 // ConfigSpec returns fabric's layered-load spec.
 // The pathspec, the warp exclude list, the secret-file key and the board squash switch reach every worktree of the hub.
+// So does the origin archive tag retention.
 // Every pair therefore converges to one value of each.
-// The branch prefix, the push timing and the archive tag retention are machine conventions,
+// The branch prefix, the push timing and the local archive tag retention are machine conventions,
 // so a machine's override may set them over the hub file.
 // No key may be set in the local layer.
 func ConfigSpec() configengine.Spec {
@@ -139,16 +155,17 @@ func ConfigSpec() configengine.Spec {
 		Template: []byte(ConfigTemplate()),
 		HubWide:  true,
 		Categories: map[string]configengine.Category{
-			"branch_prefix":        configengine.CategoryMachine,
-			"pathspec":             configengine.CategoryCrossPair,
-			ExcludeListKey:         configengine.CategoryCrossPair,
-			SecretPathsKey:         configengine.CategoryGuard,
-			PushIntervalKey:        configengine.CategoryMachine,
-			PushCeilingKey:         configengine.CategoryMachine,
-			PushNoticeAfterKey:     configengine.CategoryMachine,
-			PushMaxAgeKey:          configengine.CategoryMachine,
-			ArchiveTagRetentionKey: configengine.CategoryMachine,
-			BoltSquashKey:          configengine.CategoryCrossPair,
+			"branch_prefix":              configengine.CategoryMachine,
+			"pathspec":                   configengine.CategoryCrossPair,
+			ExcludeListKey:               configengine.CategoryCrossPair,
+			SecretPathsKey:               configengine.CategoryGuard,
+			PushIntervalKey:              configengine.CategoryMachine,
+			PushCeilingKey:               configengine.CategoryMachine,
+			PushNoticeAfterKey:           configengine.CategoryMachine,
+			PushMaxAgeKey:                configengine.CategoryMachine,
+			ArchiveTagRetentionKey:       configengine.CategoryMachine,
+			OriginArchiveTagRetentionKey: configengine.CategoryCrossPair,
+			BoltSquashKey:                configengine.CategoryCrossPair,
 		},
 	}
 }

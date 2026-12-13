@@ -8,5 +8,8 @@ const PushRoundLockFileName = pushRoundLockFileName
 // PushRoundDirName is the name of the directory in a repository's common git dir that holds queued pushes.
 const PushRoundDirName = pushRoundDirName
 
+// MaxRefsPerPush is the most refs one git push of a round sends.
+const MaxRefsPerPush = maxRefsPerPush
+
 // RoundRequestSuffix ends the file name of a queued push.
 const RoundRequestSuffix = roundRequestSuffix

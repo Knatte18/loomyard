@@ -1,7 +1,9 @@
 // pushround.go gathers the pushes of one repository into push rounds.
 // A round carries plain pushes, tag pushes, remote-branch deletes and leased updates.
 // A push queues its refspec in the repository's common git dir and takes the round lock;
-// the holder pushes every refspec queued for one URL in one git push and answers each queued push its own outcome.
+// the holder pushes every refspec queued for one URL, and it answers each queued push its own outcome.
+// One git push carries at most maxRefsPerPush refs.
+// One caller may queue several pushes before it takes the lock.
 
 package gitrepo
 
@@ -36,6 +38,10 @@ const (
 	staleRoundFileAge = time.Hour
 	// pushRoundGateOp names the pause-gate operation a process marks while it waits for or runs a push round.
 	pushRoundGateOp = "push-round"
+	// maxRefsPerPush caps the refs one git push of a round sends.
+	// It keeps one push's command line within Windows' command-line limit:
+	// the lease argument and refspec of a namespaced archive tag run to a few hundred characters.
+	maxRefsPerPush = 64
 )
 
 // shownRefPrefixes are the ref prefixes git leaves out when it shows a pushed ref in its per-ref lines.
@@ -89,59 +95,104 @@ type queuedPush struct {
 
 // pushInRound pushes refspec to url in this repository's push round and returns the push's own outcome.
 // A non-empty lease is the `--force-with-lease=<ref>:<sha>` argument the push carries.
-// It passes the pause gate, queues the push and takes the round lock, waiting while another process holds it.
-// An outcome a round wrote while it waited is its answer.
-// Otherwise it runs rounds itself, the first after this process's round window, until one answers it.
-// It fails when a round dropped its queued push without answering it.
-// A relative url naming a local path is queued as an absolute path, since another checkout may make the push.
 func (r *Repo) pushInRound(url, refspec, lease string) error {
+	return r.pushManyInRound([]roundRequest{{URL: url, Refspec: refspec, Lease: lease}})[0]
+}
+
+// pushManyInRound pushes every request in this repository's push round and returns each request's own outcome, in order.
+// It passes the pause gate once, queues every request and then takes the round lock.
+// It waits while another process holds the lock.
+// An outcome a round wrote while it waited is that request's answer.
+// Otherwise it runs rounds itself, the first after this process's round window, until every request is answered.
+// A request a round dropped without answering fails with that fact.
+// A failure of the round itself fails every request not yet answered.
+// A relative url naming a local path is queued as an absolute path, since another checkout may make the push.
+func (r *Repo) pushManyInRound(requests []roundRequest) []error {
+	outcomes := make([]error, len(requests))
+	failAll := func(err error) []error {
+		for i := range outcomes {
+			outcomes[i] = err
+		}
+		return outcomes
+	}
 	commonDir, err := r.CommonDir()
 	if err != nil {
-		return err
+		return failAll(err)
 	}
 	leaveGate := pauserecord.Admit(pushRoundGateOp)
 	defer leaveGate()
 
 	dir := filepath.Join(commonDir, pushRoundDirName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("gitrepo: create the push round directory of %s: %w", r.path, err)
+		return failAll(fmt.Errorf("gitrepo: create the push round directory of %s: %w", r.path, err))
 	}
-	id := fmt.Sprintf("%d-%d-%d", time.Now().UnixNano(), os.Getpid(), roundSequence.Add(1))
-	requestPath := filepath.Join(dir, id+roundRequestSuffix)
-	if err := writeRoundFile(requestPath, roundRequest{URL: absoluteLocalURL(r.path, url), Refspec: refspec, Lease: lease}); err != nil {
-		return err
+	requestPaths := make([]string, len(requests))
+	outcomePaths := make([]string, len(requests))
+	removeRequests := func() {
+		for _, path := range requestPaths {
+			if path != "" {
+				_ = os.Remove(path)
+			}
+		}
+	}
+	for i, request := range requests {
+		id := fmt.Sprintf("%d-%d-%d", time.Now().UnixNano(), os.Getpid(), roundSequence.Add(1))
+		request.URL = absoluteLocalURL(r.path, request.URL)
+		path := filepath.Join(dir, id+roundRequestSuffix)
+		if err := writeRoundFile(path, request); err != nil {
+			removeRequests()
+			return failAll(err)
+		}
+		requestPaths[i] = path
+		outcomePaths[i] = filepath.Join(dir, id+roundOutcomeSuffix)
 	}
 
 	held, err := lock.AcquireWriteLock(filepath.Join(commonDir, pushRoundLockFileName))
 	if err != nil {
-		_ = os.Remove(requestPath)
-		return fmt.Errorf("gitrepo: take the push round lock of %s: %w", r.path, err)
+		removeRequests()
+		return failAll(fmt.Errorf("gitrepo: take the push round lock of %s: %w", r.path, err))
 	}
 	defer func() { _ = held.Release() }()
 	// Removed before the lock is released, so no later round makes a push whose caller has gone.
-	defer func() { _ = os.Remove(requestPath) }()
+	defer removeRequests()
 
-	outcomePath := filepath.Join(dir, id+roundOutcomeSuffix)
+	answered := make([]bool, len(requests))
 	window := time.Duration(pushRoundWindow.Load())
 	for {
-		// A round writes an outcome before it removes its request, so a request gone before the outcome is read was dropped.
-		_, requestErr := os.Stat(requestPath)
-		pushErr, answered, err := takeRoundOutcome(outcomePath)
-		if err != nil {
-			return err
+		pending := 0
+		for i := range requests {
+			if answered[i] {
+				continue
+			}
+			// A round writes an outcome before it removes its request, so a request gone before the outcome is read was dropped.
+			_, requestErr := os.Stat(requestPaths[i])
+			pushErr, taken, err := takeRoundOutcome(outcomePaths[i])
+			switch {
+			case err != nil:
+				outcomes[i], answered[i] = err, true
+			case taken:
+				outcomes[i], answered[i] = pushErr, true
+			case errors.Is(requestErr, os.ErrNotExist):
+				outcomes[i] = fmt.Errorf("gitrepo: the queued push %s was dropped unanswered", requestPaths[i])
+				answered[i] = true
+			default:
+				pending++
+			}
 		}
-		if answered {
-			return pushErr
-		}
-		if errors.Is(requestErr, os.ErrNotExist) {
-			return fmt.Errorf("gitrepo: the queued push %s was dropped unanswered", requestPath)
+		if pending == 0 {
+			return outcomes
 		}
 		if window > 0 {
 			time.Sleep(window)
 			window = 0
 		}
 		if err := r.runPushRound(dir); err != nil {
-			return err
+			for i := range outcomes {
+				if !answered[i] {
+					outcomes[i] = err
+				}
+			}
+			return outcomes
 		}
 	}
 }
@@ -160,6 +211,7 @@ func absoluteLocalURL(dir, url string) string {
 }
 
 // runPushRound makes one round over the pushes queued in dir: one git push per URL, and each push answered its outcome.
+// A URL with more than maxRefsPerPush queued refs gets several git pushes of at most that many refs each.
 // A push to a remote ref another push of the round already sends waits for a later round.
 // Git takes one update per ref in a push.
 // A queued push whose file cannot be read is dropped and logged, since no round could make it.
@@ -208,17 +260,20 @@ func (r *Repo) runPushRound(dir string) error {
 	}
 
 	for _, url := range urls {
-		batch := batches[url]
-		requests := make([]roundRequest, len(batch))
-		for i, push := range batch {
-			requests[i] = push.request
-		}
-		if len(batch) > 1 {
-			logger.Info("gitrepo: a push round sends several refs in one push", "repo", r.path, "url", url, "refs", len(batch))
-		}
-		for i, pushErr := range r.pushBatch(url, requests) {
-			if err := answerQueuedPush(batch[i].path, pushErr); err != nil {
-				return err
+		for rest := batches[url]; len(rest) > 0; {
+			batch := rest[:min(maxRefsPerPush, len(rest))]
+			rest = rest[len(batch):]
+			requests := make([]roundRequest, len(batch))
+			for i, push := range batch {
+				requests[i] = push.request
+			}
+			if len(batch) > 1 {
+				logger.Info("gitrepo: a push round sends several refs in one push", "repo", r.path, "url", url, "refs", len(batch))
+			}
+			for i, pushErr := range r.pushBatch(url, requests) {
+				if err := answerQueuedPush(batch[i].path, pushErr); err != nil {
+					return err
+				}
 			}
 		}
 	}

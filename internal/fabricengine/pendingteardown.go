@@ -138,6 +138,25 @@ func pendingTeardowns(reader *snapshotReader, hubPath string) ([]fabriclayout.Pe
 	return pending, nil
 }
 
+// pendingTeardownSlugs returns the slugs with a pending-teardown record in the hub, a running teardown's included.
+// It reads only the records' file names.
+func pendingTeardownSlugs(hubPath string) (map[string]bool, error) {
+	slugs := map[string]bool{}
+	entries, err := os.ReadDir(filepath.Join(fabriclayout.HubScratchDir(hubPath), fabriclayout.TeardownLockDirName))
+	if errors.Is(err, os.ErrNotExist) {
+		return slugs, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list the pending teardowns: %w", err)
+	}
+	for _, entry := range entries {
+		if slug, isRecord := strings.CutSuffix(entry.Name(), pendingTeardownSuffix); isRecord && !entry.IsDir() {
+			slugs[slug] = true
+		}
+	}
+	return slugs, nil
+}
+
 // pendingTeardownRecords reads every pending-teardown record of the hub in slug order, a running teardown's included.
 func pendingTeardownRecords(reader *snapshotReader, hubPath string) ([]fabriclayout.PendingTeardown, error) {
 	dir := filepath.Join(fabriclayout.HubScratchDir(hubPath), fabriclayout.TeardownLockDirName)

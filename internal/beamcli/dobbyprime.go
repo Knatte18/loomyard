@@ -2,7 +2,7 @@
 // They are its Tick, and the upkeep checks' gate call and the build cache trim, which read the hub's gate config.
 // They are also the watch of the hub's tenter policy and the alerts on its budget events.
 // The keep of the hub's account logins is another.
-// The last is the daily squash of the board branch.
+// The last are the daily squash of the board branch and the daily expiry of the records store's archive tags on origin.
 
 package beamcli
 
@@ -178,6 +178,37 @@ func hubBoltSquash(prime *lymcwd.Location, geom dobbyengine.Geometry) dobbyengin
 				report.Folds = append(report.Folds, dobbyengine.BoltSquashFold{Value: fold.Value, Commits: fold.Commits})
 			}
 			return report, err
+		},
+	}
+}
+
+// hubArchiveTagExpiry returns the seams of the daily expiry of the records store's archive tags on origin of prime's hub.
+// Enabled reads whether the hub's origin retention is on, from the layered fabric config at each call.
+// Expire reads the retention again and runs the fabric verb with it; a retention turned off since then expires nothing.
+func hubArchiveTagExpiry(prime *lymcwd.Location) dobbyengine.ArchiveTagExpiryDeps {
+	retention := func() (time.Duration, bool, error) {
+		cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(prime))
+		if err != nil {
+			return 0, false, fmt.Errorf("load the fabric config: %w", err)
+		}
+		kept, on := cfg.OriginArchiveTagRetention()
+		return kept, on, nil
+	}
+	return dobbyengine.ArchiveTagExpiryDeps{
+		Enabled: func() (bool, error) {
+			_, on, err := retention()
+			return on, err
+		},
+		Expire: func(_ context.Context, now time.Time, proceed func() error) (dobbyengine.ArchiveTagExpiryReport, error) {
+			kept, on, err := retention()
+			if err != nil || !on {
+				return dobbyengine.ArchiveTagExpiryReport{Listed: err == nil}, err
+			}
+			result, err := fabricengine.ExpireOriginArchiveTags(prime, now, kept, proceed)
+			return dobbyengine.ArchiveTagExpiryReport{
+				Listed: result.Listed, Stopped: result.Stopped,
+				Deleted: result.Deleted, Kept: result.Kept, Refused: result.Refused,
+			}, err
 		},
 	}
 }
