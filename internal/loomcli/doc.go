@@ -187,24 +187,18 @@
 // A failure undoes the call; one whose undo fails keeps the journal, and `restore-renumber` completes the undo from it.
 // The restore discards any edit made to the journaled files since the interrupted call.
 //
-// # Format verb
+// # Format step
 //
-// `lym loom fmt <file>...` rewrites each named source file in place to its language's canonical formatting.
-// The language row whose source extensions hold the file's extension picks the formatter through its formatter kind;
-// the verb runs only an in-process kind, Go's `go/format` form, with no `gofmt` binary.
-// A path that is missing, outside the worktree, unreadable or unparseable refuses the whole call.
-// So does a path of an extension no row holds or of a row with no in-process formatter.
-// Such a call writes nothing, and its refusal names the worktree.
-// lym also formats on its own in a run that records a parent branch:
+// A run that records a parent branch formats on its own:
 // each verify gate first runs the format step, and a build row runs it once it reports Done.
+// The step reads `gate.format` at each run and formats nothing while it is false.
 // The run's parent is told each language or file the step left unformatted.
 // `internal/sourceformat` formats the files the task branch changed since its merge base.
 // Every row of the shipped table takes part.
 // It runs inside the tenter the worktree's code runs inside, then commits the rewrite.
-// `fmt` and `lint-comments` run from the anchored directory, any directory below it, or anywhere in the records sibling.
-// From each they act on the same worktree's code checkout;
-// a relative path `fmt` is given resolves against the directory the caller stands in.
-// A file already formatted is left untouched and unreported.
+//
+// `lint-comments` runs from the anchored directory, any directory below it, or anywhere in the records sibling.
+// From each it acts on the same worktree's code checkout.
 //
 // # Validate plan card checks
 //

@@ -74,7 +74,7 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 }
 
 var templateDefaults = Config{
-	Slots: 2, BusyQuitSec: 120, MemoryQuitMB: 4096, FixerTimeoutMin: 30, PlanTier0BudgetSec: 60, PackageBudgetSec: 60,
+	Slots: 2, BusyQuitSec: 120, MemoryQuitMB: 4096, FixerTimeoutMin: 30, PlanTier0BudgetSec: 60, PackageBudgetSec: 60, Format: true,
 	Gates: map[string]GateKey{
 		"card":            {Tiers: []int{0}, Scope: "card", Lints: []string{"comments", "pattern"}, Fixer: "sonnet[medium]"},
 		"batch":           {Tiers: []int{0}, Scope: "card"},
@@ -379,6 +379,7 @@ func TestLoadConfig(t *testing.T) {
 		{"retired report-step keys still load", baseKeys + "redundancy_budget_min: 10\nmutation_max_mutants: 40\n", hubWith(func(*Config) {}), ""},
 		{"busy_quit_sec zero turns the watchdog off", "slots: 2\nbusy_quit_sec: 0\n", hubWith(func(c *Config) { c.BusyQuitSec = 0 }), ""},
 		{"memory_quit_mb zero turns the memory guard off", "slots: 2\nmemory_quit_mb: 0\n", hubWith(func(c *Config) { c.MemoryQuitMB = 0 }), ""},
+		{"format false turns the format step off", baseKeys + "format: false\n", hubWith(func(c *Config) { c.Format = false }), ""},
 		{"negative memory_quit_mb", baseKeys + "memory_quit_mb: -1\n", Config{}, `config key "gate.memory_quit_mb": -1; want at least 0` + fixIt},
 		{"tier with memory_mb 0", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest, memory_mb: 0}}`, Config{}, `config key "gate.tiers.tier0.memory_mb": 0; want at least 1, or no memory_mb for a tier with no cap of its own` + fixIt},
 		{

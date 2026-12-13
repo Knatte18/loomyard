@@ -57,11 +57,6 @@ func underTestdata(file string) bool {
 	return slices.Contains(strings.Split(file, "/"), "testdata")
 }
 
-// InProcess returns the in-process formatter of kind, nil for a kind that runs a program or ships no formatter.
-func InProcess(kind langtable.FormatterKind) func(source []byte) ([]byte, error) {
-	return formatters[kind].source
-}
-
 // Request names the files one Format call rewrites.
 type Request struct {
 	// Root is the worktree's absolute root; each formatting program runs from it.

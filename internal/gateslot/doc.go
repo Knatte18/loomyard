@@ -150,6 +150,8 @@
 // An entry under a farm machine that is no mapping of tiers is refused, naming the per-farm form.
 // `gate.farm.slots` is the run slots a start of the farm's server tells it to offer, 0 in the template.
 // 0 keeps the count the farm derives from its hardware threads, and LoadConfig refuses a negative count.
+// `gate.format` is true in the template, and false turns a run's format step off.
+// The step formats and commits the source files a branch changed, before each verify gate and once a build row is done.
 // LoadConfig reads the file strictly and refuses a retired key naming it.
 // It also refuses an invalid or inconsistent tier, build, gate key or bound naming the key and `lym config gate`.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.

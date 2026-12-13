@@ -10,6 +10,9 @@ const configModule = "gate"
 // busyQuitSecKey is the gate.yaml key the CPU watchdog reads.
 const busyQuitSecKey = "busy_quit_sec"
 
+// formatKey is the gate.yaml key that turns a run's format step on or off.
+const formatKey = "format"
+
 // tiersKey is the gate.yaml key that holds the tiers.
 const tiersKey = "tiers"
 

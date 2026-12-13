@@ -451,85 +451,21 @@ func wiringWebsterParentBranch(t *testing.T) {
 	}
 }
 
-// wiringArmWorktreeFileVerbs arms fmt and lint-comments with the cwd at a worktree's records sibling.
-// Both act on the code checkout beside it, over a pair hub copy of their own.
-// fmt rewrites a checkout file named by its absolute path, and lint-comments names the checkout as its worktree.
-// Armed below the anchor, fmt reads a relative path from the caller's directory.
-// The steps commit and write files, so they run in order over the copy.
+// wiringArmWorktreeFileVerbs arms lint-comments with the cwd at a worktree's records sibling.
+// Over a pair hub copy of its own, the verb acts on the code checkout beside it and names the checkout as its worktree.
 func wiringArmWorktreeFileVerbs(t *testing.T) {
 	hub, _ := wiringPairHub(t)
 	root := hub.PairCodeWorktree(hubforge.TemplatePairSlug)
 	sibling := hub.PairRecordsSibling(hubforge.TemplatePairSlug)
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%s): %v", path, err)
-		}
-	}
-	write(filepath.Join(root, "clean.go"), formattedGo)
-	gitkit.Git(t, root, "add", "-A")
-	gitkit.Git(t, root, "commit", "-q", "-m", "clean")
-	misformatted := filepath.Join(root, "b.go")
-	write(misformatted, misformattedGo)
-
-	execute := func(t *testing.T, cwd, verb string, args ...string) (int, envelope.Envelope) {
-		t.Helper()
-		c := newLoomCLI()
-		if _, err := c.arm(cwd, verb, args); err != nil {
-			t.Fatalf("arm(%s, %q) = %v; want nil", cwd, verb, err)
-		}
-		cmd := c.fmtCmd()
-		if verb == "lint-comments" {
-			cmd = c.lintCommentsCmd()
-		}
-		var out bytes.Buffer
-		exitCode := clihelp.Execute(cmd, &out, args)
-		return exitCode, envelope.Decode(t, out.String())
-	}
-
-	t.Run("FmtRewritesAFileOfTheCheckout", func(t *testing.T) {
-		exitCode, env := execute(t, sibling, "fmt", misformatted)
-
-		if exitCode != 0 || !env.OK {
-			t.Fatalf("exit code = %d, ok = %v, error = %q; want 0, true", exitCode, env.OK, env.Error)
-		}
-		got, err := os.ReadFile(misformatted)
-		if err != nil {
-			t.Fatalf("ReadFile(%s): %v", misformatted, err)
-		}
-		if string(got) != formattedGo {
-			t.Errorf("b.go = %q; want %q", got, formattedGo)
-		}
-	})
-
-	t.Run("FmtReadsARelativePathFromTheCallersDirectory", func(t *testing.T) {
-		sub := filepath.Join(root, "sub")
-		if err := os.Mkdir(sub, 0o755); err != nil {
-			t.Fatalf("Mkdir(%s): %v", sub, err)
-		}
-		below := filepath.Join(sub, "a.go")
-		atAnchor := filepath.Join(root, "a.go")
-		write(below, misformattedGo)
-		write(atAnchor, misformattedGo)
-
-		exitCode, env := execute(t, sub, "fmt", "a.go")
-
-		if exitCode != 0 || !env.OK {
-			t.Fatalf("exit code = %d, ok = %v, error = %q; want 0, true", exitCode, env.OK, env.Error)
-		}
-		for path, want := range map[string]string{below: formattedGo, atAnchor: misformattedGo} {
-			got, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("ReadFile(%s): %v", path, err)
-			}
-			if string(got) != want {
-				t.Errorf("%s = %q; want %q", path, got, want)
-			}
-		}
-	})
 
 	t.Run("LintCommentsLintsTheCheckout", func(t *testing.T) {
-		exitCode, env := execute(t, sibling, "lint-comments")
+		c := newLoomCLI()
+		if _, err := c.arm(sibling, "lint-comments", nil); err != nil {
+			t.Fatalf("arm(%s, lint-comments) = %v; want nil", sibling, err)
+		}
+		var out bytes.Buffer
+		exitCode := clihelp.Execute(c.lintCommentsCmd(), &out, nil)
+		env := envelope.Decode(t, out.String())
 
 		if exitCode != 0 || !env.OK {
 			t.Fatalf("exit code = %d, ok = %v, error = %q; want 0, true", exitCode, env.OK, env.Error)

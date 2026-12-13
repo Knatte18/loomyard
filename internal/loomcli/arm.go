@@ -66,8 +66,7 @@ func genericShedVerb(verb string) bool {
 func (c *loomCLI) resolveRunID(location *lymcwd.Location, verb string, args []string) error {
 	runID := shedrun.SelfRunID
 	// insert-card's and remove-card's first positional is a card position.
-	// fmt's arguments are the Go files to format, not a run-id.
-	if len(args) > 0 && verb != "insert-card" && verb != "remove-card" && verb != "fmt" {
+	if len(args) > 0 && verb != "insert-card" && verb != "remove-card" {
 		runID = args[0]
 	}
 	c.runID = runID
@@ -240,7 +239,7 @@ func (c *loomCLI) armServing(cwd string, verb string, args []string, servesLoomO
 // From each it acts on the same checkout:
 // a session anchored at the records sibling reaches the code it edits without changing directory.
 func verbActsOnWorktreeFiles(name string) bool {
-	return name == "fmt" || name == "lint-comments"
+	return name == "lint-comments"
 }
 
 // armAt resolves and records the addressed run-id.

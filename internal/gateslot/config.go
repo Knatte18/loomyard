@@ -53,6 +53,9 @@ type Config struct {
 	// PackageBudgetExempt holds the packages with a budget of their own above PackageBudgetSec, in file order.
 	// The load drops an entry whose budget is not above PackageBudgetSec, with a warning that it can go.
 	PackageBudgetExempt []BudgetExemption `yaml:"package_budget_exempt"`
+	// Format is whether a run formats and commits the source files its branch changed.
+	// The run does so before each verify gate and once a build row is done.
+	Format bool `yaml:"format"`
 	// Tiers are the declared test tiers keyed tier0, tier1, and so on.
 	Tiers map[string]Tier `yaml:"tiers"`
 	// Gates maps a gate key to the tiers and scope that site runs.
@@ -212,6 +215,7 @@ type configFile struct {
 	PlanTier0BudgetSec int                   `yaml:"plan_tier0_budget_sec"`
 	PackageBudgetSec   int                   `yaml:"package_budget_sec"`
 	PackageBudget      []budgetExemptionFile `yaml:"package_budget_exempt"`
+	Format             bool                  `yaml:"format"`
 	Tiers              map[string]tierFile   `yaml:"tiers"`
 	Gates              map[string]yaml.Node  `yaml:"gates"`
 	Scoper             string                `yaml:"scoper"`
@@ -249,6 +253,7 @@ func ConfigPerNameMaps() []string {
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
 // a gate key's `fixer` sits inside `gate.gates`, a guard key.
+// `gate.format` is cross-pair too, since the formatting commit it switches lands with the change.
 // `gate.tiers` and `gate.build` run any shell command in a task worktree, so they are executable.
 // The gate lists, the scoper, the refused commands and the inert paths switch off or hollow a guard.
 // `cli_wait_sec`, `go_parallel`, `guard_tier` and `test_map_max_age_days` are retired;
@@ -274,6 +279,7 @@ func ConfigSpec() configengine.Spec {
 			"busy_quit_sec":         configengine.CategoryCrossPair,
 			"memory_quit_mb":        configengine.CategoryCrossPair,
 			"fixer_timeout_min":     configengine.CategoryCrossPair,
+			formatKey:               configengine.CategoryCrossPair,
 			"plan_tier0_budget_sec": configengine.CategoryGuard,
 			PackageBudgetSecKey:     configengine.CategoryGuard,
 			PackageBudgetExemptKey:  configengine.CategoryGuard,
@@ -536,6 +542,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 		PlanTier0BudgetSec:  file.PlanTier0BudgetSec,
 		PackageBudgetSec:    file.PackageBudgetSec,
 		PackageBudgetExempt: exempt,
+		Format:              file.Format,
 		Tiers:               tiers,
 		Gates:               gates,
 		Scoper:              file.Scoper,

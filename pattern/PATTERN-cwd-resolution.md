@@ -6,7 +6,7 @@
 - `Resolve` requires cwd to be a git worktree root and to equal `Join(worktreeRoot, AnchorRel)`.
 - `ResolveWithin` accepts cwd at or below `Join(worktreeRoot, AnchorRel)` or anywhere in the records sibling.
   Only a verb a session runs from wherever its harness moved the cwd calls it,
-  and only one that reads, or rewrites only files its caller names inside the worktree, as `lym loom fmt` does.
+  and only one that reads, or rewrites only files its caller names inside the worktree.
 - It exposes only `RepoName`, `HubPath`, `WorktreeName`, `AnchorRel`, `WorktreePath()` and `AnchorPath()`.
 - Every cwd or worktree-root query goes through `lymcwd.Getwd()` or `Resolve()`;
   raw `os.Getwd` and `git rev-parse --show-toplevel` are banned elsewhere.

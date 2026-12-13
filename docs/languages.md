@@ -74,7 +74,10 @@ The `plan` group, each key absent for a language whose plans have none:
   lym formats each file the task branch changed with the kind of the row whose source extensions hold the file's extension,
   and commits the rewrite.
   That step leaves a Go file under a `testdata` directory as it is.
-  `lym loom fmt` runs an in-process kind over named files, whatever directory holds them.
+  A hub turns the step off with `gate.format: false`, set by `lym config gate --set format=false`;
+  it is on by default.
+  lym ships no verb that formats files on demand:
+  a file is formatted by hand with the language's own tool, such as `gofmt` or `ruff format`.
 
 ## The session group
 
