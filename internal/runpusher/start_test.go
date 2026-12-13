@@ -109,12 +109,23 @@ func TestStart(t *testing.T) {
 			"board":   {"loom", "pusher", "--worktree", filepath.Join(hub, "prime"), "--board", "--round-window"},
 			"landing": {"loom", "pusher", "--worktree", filepath.Join(hub, "prime"), "--landing", "--round-window"},
 		}[name]
+		targets := targetsOfHub(hub)
+		recordsStderr := func(target Target) string {
+			return filepath.Base(fabricengine.RecordsWorktree(target.Location)) + ".stderr"
+		}
+		stderr := map[string]string{
+			"pair":    recordsStderr(targets.pair),
+			"prime":   recordsStderr(targets.prime),
+			"board":   "board.stderr",
+			"landing": "landing.stderr",
+		}[name]
 		return spawnRequest{
 			Args:       args,
 			Dir:        filepath.Join(hub, lymcwd.BoltDirName),
 			RunProcDir: filepath.Join(hub, lymcwd.BoltDirName, ".lym", "runproc"),
 			Owner:      lymcwd.BoltDirName,
 			Role:       "push",
+			Stderr:     filepath.Join(hub, lymcwd.BoltDirName, ".lym", "pusher", stderr),
 		}
 	}
 

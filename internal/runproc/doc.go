@@ -30,7 +30,7 @@
 // Where no start time can be read, as on Windows, a record with an empty start time lives while its pid runs.
 // Owners lists every owner directory the same way.
 //
-// End, EndSparing, EndRole, EndRecord and EndSubject are the only ways registered processes are ended;
+// End, EndSparing, EndRole, EndRecord, EndSubject and QuitRecord are the only ways registered processes are signalled;
 // End is the base sequence.
 // For an owner's live records, leaving out the caller and its ancestors, End reads every process once.
 // It then sends SIGTERM to each recorded leader's group and each recorded non-leader by pid.
@@ -56,11 +56,16 @@
 // It leaves every teardown child alone.
 // In the subject's own pass it also leaves alone what serves the whole hub:
 // the board syncs, the detached pushes, the Slack relay and the farm listener.
+// QuitRecord sends SIGQUIT to one live record under an owner, that process alone.
+// It waits up to `endGrace` for the process to exit.
+// Once it has exited, QuitRecord runs the caller's exit hook and then ends the group and the processes below it.
+// A Go program prints its goroutine stacks to its standard error on SIGQUIT,
+// so a caller that ends a stalled process captures where it was blocked by a QuitRecord before its EndRecord.
 // EndProcess runs the same sequence on one unregistered pid.
 // It serves the orphans `lym tender reap` ends and those the Hardener sandbox reaper ends under a sandbox root.
 //
 // On Windows no start time can be read and no group can be signalled.
-// End, EndSparing, EndRole, EndRecord, EndSubject and EndProcess therefore signal nothing.
+// End, EndSparing, EndRole, EndRecord, EndSubject, QuitRecord and EndProcess therefore signal nothing.
 //
 // The package imports only the standard library and these internal packages:
 // `internal/proc`, `internal/state`, `internal/logger` and `internal/lymcwd`.

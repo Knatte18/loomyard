@@ -6,8 +6,11 @@ package runpusher
 
 import (
 	"bufio"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,10 +34,13 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 		// staleRecord writes a holder record naming the holder's pid under another start time.
 		staleRecord bool
 		// asPusher registers the holder under a pusher's command line, and otherwise under another process's.
-		asPusher  bool
-		wantTaken bool
+		asPusher bool
+		// stderrElsewhere discards the holder's standard error and leaves other text in the target's stderr file.
+		stderrElsewhere bool
+		wantTaken       bool
 	}{
 		{name: "TheRecordedHolder", recorded: true, wantTaken: true},
+		{name: "AHolderWhoseStderrGoesElsewhere", recorded: true, stderrElsewhere: true, wantTaken: true},
 		{name: "AHolderThatRecordedNothing", asPusher: true, wantTaken: true},
 		{name: "ABystanderAStaleRecordNames", staleRecord: true},
 	}
@@ -50,7 +56,14 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 			if tt.recorded {
 				child.Env = append(child.Env, recordHolderEnv+"=1")
 			}
-			child.Stderr = os.Stderr
+			stderr, err := openStderrFile(stderrPath(target))
+			if err != nil {
+				t.Fatalf("open the holder's stderr file: %v", err)
+			}
+			defer stderr.Close()
+			if !tt.stderrElsewhere {
+				child.Stderr = stderr
+			}
 			proc.Detach(child)
 			stdin, err := child.StdinPipe()
 			if err != nil {
@@ -75,6 +88,12 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 			})
 			if line != lockHeldLine {
 				t.Fatalf("holder printed %q, %v; want %q", line, readErr, lockHeldLine)
+			}
+			// Written once the holder has the lock, since taking it empties the file.
+			if tt.stderrElsewhere {
+				if _, err := stderr.WriteString("a line of another pusher\n"); err != nil {
+					t.Fatalf("write to the stderr file: %v", err)
+				}
 			}
 
 			argv := []string{"lym", "reed", "watchdog"}
@@ -113,6 +132,16 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 				case <-exited:
 				case <-time.After(time.Minute):
 					t.Error("the holder still runs after the takeover")
+				}
+				stacks, err := os.ReadFile(stalledStderrPath(target))
+				if tt.stderrElsewhere {
+					if !errors.Is(err, fs.ErrNotExist) {
+						t.Errorf("kept stderr = %q, %v; want no kept file", stacks, err)
+					}
+					return
+				}
+				if err != nil || !strings.Contains(string(stacks), "SIGQUIT: quit") || !strings.Contains(string(stacks), ".holdPusherLock(") {
+					t.Errorf("kept stderr = %q, %v; want the holder's goroutine stacks", stacks, err)
 				}
 				return
 			}

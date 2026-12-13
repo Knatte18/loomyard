@@ -116,6 +116,14 @@ func (w *world) ender(goos string, ancestors []int) ender {
 			}
 			return nil
 		},
+		quitProcess: func(pid int) error {
+			if _, found := w.table[pid]; !found {
+				return syscall.ESRCH
+			}
+			w.signals = append(w.signals, fmt.Sprintf("quit pid %d", pid))
+			w.react(pid, false)
+			return nil
+		},
 		sleep: func(d time.Duration) {
 			w.clock = w.clock.Add(d)
 			if !w.slept && len(w.signals) > 0 {
@@ -457,6 +465,99 @@ func TestEnd(t *testing.T) {
 				}
 			case err != nil:
 				t.Errorf("end error = %v; want none", err)
+			}
+			if !slices.Equal(ended, tt.wantEnded) {
+				t.Errorf("ended = %v; want %v", ended, tt.wantEnded)
+			}
+			if !slices.Equal(w.signals, tt.wantSignals) {
+				t.Errorf("signals = %v; want %v", w.signals, tt.wantSignals)
+			}
+			if spent := w.clock.Sub(w.start); spent < tt.wantSpent {
+				t.Errorf("clock advanced %v; want at least %v", spent, tt.wantSpent)
+			}
+		})
+	}
+}
+
+func TestQuitRecord_SignalsOnlyTheRecordedProcessAndEndsWhatItsExitLeaves(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		table       []proc.StatEntry
+		record      Record
+		pid         int
+		caller      int
+		ancestors   []int
+		immortal    []int
+		wantSignals []string
+		wantEnded   []Ended
+		wantSpent   time.Duration
+	}{
+		{
+			name:        "ALeaderThatExitsHasTheGroupItLeftEnded",
+			table:       []proc.StatEntry{entry(10, 1, 10, "100"), entry(11, 10, 10, "110")},
+			record:      Record{PID: 10, PGID: 10, StartTime: "100", Role: RoleLoop},
+			pid:         10,
+			wantSignals: []string{"quit pid 10", "exit hook", "term group 10"},
+			wantEnded:   []Ended{{10, RoleLoop}, {11, "descendant of loop"}},
+		},
+		{
+			name:   "TheCallerIsNotSignalled",
+			table:  []proc.StatEntry{entry(20, 1, 5, "200")},
+			record: Record{PID: 20, StartTime: "200", Role: RoleLoop},
+			pid:    20,
+			caller: 20,
+		},
+		{
+			name:      "AnAncestorOfTheCallerIsNotSignalled",
+			table:     []proc.StatEntry{entry(21, 1, 5, "210")},
+			record:    Record{PID: 21, StartTime: "210", Role: RoleLoop},
+			pid:       21,
+			ancestors: []int{21},
+		},
+		{
+			name:   "APidUnderAnotherStartTimeIsNotSignalled",
+			table:  []proc.StatEntry{entry(22, 1, 5, "999")},
+			record: Record{PID: 22, StartTime: "220", Role: RoleLoop},
+			pid:    22,
+		},
+		{
+			name:   "AnUnlistedPidIsNotSignalled",
+			table:  []proc.StatEntry{entry(23, 1, 5, "230"), entry(24, 1, 5, "240")},
+			record: Record{PID: 23, StartTime: "230", Role: RoleLoop},
+			pid:    24,
+		},
+		{
+			name:        "AProcessThatOutlivesTheGraceIsNotReportedEnded",
+			table:       []proc.StatEntry{entry(30, 1, 30, "300"), entry(31, 30, 30, "310")},
+			record:      Record{PID: 30, PGID: 30, StartTime: "300", Role: RoleLoop},
+			pid:         30,
+			immortal:    []int{30},
+			wantSignals: []string{"quit pid 30"},
+			wantSpent:   endGrace,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			begin := time.Unix(1_000_000, 0)
+			w := &world{start: begin, clock: begin, table: map[int]proc.StatEntry{}, immortal: pidSet(tt.immortal)}
+			for _, current := range tt.table {
+				w.table[current.PID] = current
+			}
+			if err := Register(dir, "slug", tt.record); err != nil {
+				t.Fatalf("Register(%+v): %v", tt.record, err)
+			}
+
+			// The hook is logged among the signals, which pins that it runs before what the process left is ended.
+			onExit := func() { w.signals = append(w.signals, "exit hook") }
+			ended, err := w.ender("linux", tt.ancestors).quitRecord(dir, "slug", tt.pid, tt.caller, onExit)
+
+			if err != nil {
+				t.Errorf("quitRecord error = %v; want none", err)
 			}
 			if !slices.Equal(ended, tt.wantEnded) {
 				t.Errorf("ended = %v; want %v", ended, tt.wantEnded)

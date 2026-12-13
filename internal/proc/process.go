@@ -1,6 +1,10 @@
-// process.go declares the process-listing type every platform shares; ListProcesses itself is per-platform.
+// process.go declares the process-listing types and the SIGQUIT dump header every platform shares.
+// ListProcesses itself is per-platform.
 
 package proc
+
+// QuitDumpHeader is the header of the goroutine dump a Go program prints on SIGQUIT.
+const QuitDumpHeader = "SIGQUIT: quit"
 
 // Process is one process with its identity, executable, working directory and command line.
 type Process struct {

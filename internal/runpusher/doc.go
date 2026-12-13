@@ -16,6 +16,11 @@
 // Its due time is the latest time a live holder starts the owed attempt.
 // A holder waiting on the push-now mark records each wake of that wait, and its due time is the next wake.
 // The second pusher then ends the stalled holder through runproc and takes the lock.
+// A spawned pusher appends its standard error to a stderr file per target beside the lock,
+// and a holder empties that file once it takes the lock.
+// Before the end, the second pusher sends the holder SIGQUIT, on which a Go process prints its goroutine stacks there.
+// A file that then holds the dump is copied to the target's stalled-stderr file.
+// Its takeover's log line names that file, so the wait the holder blocked in shows.
 // A record can be missing, or name a process that no longer runs.
 // The second pusher then ends the target's pushers registered over an hour ago.
 // Runproc ends only a process registered under the hub's owner.

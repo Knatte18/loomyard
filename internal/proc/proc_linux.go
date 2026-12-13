@@ -303,6 +303,13 @@ func SignalGroup(pgid int, kill bool) error {
 	return syscall.Kill(-pgid, signalFor(kill))
 }
 
+// QuitProcess sends SIGQUIT to the process identified by pid.
+// On SIGQUIT a Go program prints its goroutine stacks and exits.
+// It returns the raw syscall error, so a caller tells syscall.ESRCH (already gone) from a real failure.
+func QuitProcess(pid int) error {
+	return syscall.Kill(pid, syscall.SIGQUIT)
+}
+
 // signalFor returns SIGKILL when kill is set and SIGTERM otherwise.
 func signalFor(kill bool) syscall.Signal {
 	if kill {

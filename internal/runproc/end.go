@@ -1,5 +1,6 @@
 // end.go implements the one end sequence of a run's processes.
 // It holds End, EndSparing, EndRole, EndRecord and EndSubject for an owner's registered processes.
+// QuitRecord asks one of them for its goroutine stacks before an end.
 // It also holds EndProcess for one unregistered pid.
 
 package runproc
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -83,6 +85,21 @@ func EndRole(dir, owner, role string, callerPID int) ([]Ended, error) {
 // It serves the end of one child while another of the same role goes on.
 func EndRecord(dir, owner string, pid, callerPID int) ([]Ended, error) {
 	return productionEnder().end(dir, owner, callerPID, endsOnlyPID(pid))
+}
+
+// QuitRecord sends SIGQUIT to the live process registered under owner with the given pid, and to that process alone.
+// It then waits up to the grace for the process to exit.
+// A Go program prints its goroutine stacks to its standard error and exits on SIGQUIT,
+// so the quit shows where a stalled process was blocked.
+// Once the process has exited, it calls onExit and then ends the group and the processes below it as End ends them.
+// No record names them by then.
+// onExit is the caller's chance to read what the process wrote, before those ends take their time.
+// It never signals callerPID or its ancestors.
+// It returns each process that exited or was ended and, when some survive SIGKILL, a *SurvivorsError.
+// A process still running after the grace, and the processes below it, are left for EndRecord.
+// On Windows, which has no SIGQUIT, it signals nothing.
+func QuitRecord(dir, owner string, pid, callerPID int, onExit func()) ([]Ended, error) {
+	return productionEnder().quitRecord(dir, owner, pid, callerPID, onExit)
 }
 
 // EndSubject ends every process this machine runs for a subject that another machine now owns.
@@ -159,6 +176,7 @@ type ender struct {
 	isAncestor    func(pid int) bool
 	signalProcess func(pid int, kill bool) error
 	signalGroup   func(pgid int, kill bool) error
+	quitProcess   func(pid int) error
 	sleep         func(time.Duration)
 	now           func() time.Time
 	goos          string
@@ -172,6 +190,7 @@ func productionEnder() ender {
 		isAncestor:    proc.IsAncestor,
 		signalProcess: proc.SignalProcess,
 		signalGroup:   proc.SignalGroup,
+		quitProcess:   proc.QuitProcess,
 		sleep:         time.Sleep,
 		now:           time.Now,
 		goos:          runtime.GOOS,
@@ -254,6 +273,59 @@ func (e ender) end(dir, owner string, callerPID int, ends func(Record) bool) ([]
 		}
 	}
 	logger.Info("runproc: ended the processes of an owner", "owner", owner, "ended", len(ended), "survivors", len(survivors))
+	if len(survivors) > 0 {
+		return ended, &SurvivorsError{Survivors: survivors}
+	}
+	return ended, nil
+}
+
+func (e ender) quitRecord(dir, owner string, pid, callerPID int, onExit func()) ([]Ended, error) {
+	skip := func(candidate int) bool { return candidate == callerPID || e.isAncestor(candidate) }
+	if e.goos == "windows" || skip(pid) {
+		return nil, nil
+	}
+	records, err := e.recordLister().list(dir, owner)
+	if err != nil {
+		return nil, err
+	}
+	at := slices.IndexFunc(records, func(record Record) bool { return record.PID == pid })
+	if at < 0 {
+		return nil, nil
+	}
+	target := watched{pid: pid, startTime: records[at].StartTime, role: records[at].Role}
+	stats, err := e.stats()
+	if errors.Is(err, errors.ErrUnsupported) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("runproc: read processes: %w", err)
+	}
+	if !hasRunning(target, stats) {
+		return nil, nil
+	}
+	// Planned before the quit: once the process has exited, its children no longer name it as their parent.
+	units := planRecords([]Record{records[at]}, stats, skip)
+	err = e.quitProcess(pid)
+	logger.Info("runproc: signalled a process", "signal", "SIGQUIT", "pid", pid, "err", err)
+	// A process already gone is awaited like a signalled one, so what it left is still ended.
+	if err != nil && !errors.Is(err, syscall.ESRCH) {
+		return nil, fmt.Errorf("runproc: send SIGQUIT to %d: %w", pid, err)
+	}
+	remaining, latest, err := e.await([]watched{target}, endGrace)
+	if err != nil || len(remaining) > 0 {
+		return nil, err
+	}
+	onExit()
+	left, survivors, err := e.runUnits(units, latest)
+	ended := []Ended{{PID: pid, Role: target.role}}
+	for _, process := range left {
+		if process.PID != pid {
+			ended = append(ended, process)
+		}
+	}
+	if err != nil {
+		return ended, err
+	}
 	if len(survivors) > 0 {
 		return ended, &SurvivorsError{Survivors: survivors}
 	}

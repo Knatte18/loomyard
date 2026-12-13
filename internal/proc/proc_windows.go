@@ -121,6 +121,11 @@ func SignalProcess(pid int, kill bool) error {
 	return errors.ErrUnsupported
 }
 
+// QuitProcess always reports errors.ErrUnsupported, since Windows has no SIGQUIT.
+func QuitProcess(pid int) error {
+	return errors.ErrUnsupported
+}
+
 // SignalGroup always reports ErrNoProcessGroup on Windows, where a process group cannot be signalled.
 func SignalGroup(pgid int, kill bool) error {
 	return ErrNoProcessGroup

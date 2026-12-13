@@ -24,6 +24,7 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
 - Every detached push spawn starts the pusher of its target, or leaves the commit to the one running.
   No spawn pushes in its own process.
   A start over a stalled pusher starts a new one, which ends it through runproc and takes its lock.
+  Before the end it sends the stalled pusher SIGQUIT and keeps the goroutine stacks it prints beside the lock.
   A pusher is stalled once it has had its lock, and its owed attempt has been due, for over an hour.
   For an hour after a takeover that could not end it, a start spawns none.
 - The prime's and a pair's records push at the hub's milestones, not on a timer.

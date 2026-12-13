@@ -103,6 +103,8 @@ const HandOverDirName = "hand-over"
 // PusherDirName is the directory under the hub's board-level `.lym` that holds the pusher locks and their holder records.
 // It holds, per push target, the lock the target's one background pusher holds while it runs,
 // and the record of the process holding it.
+// It also holds the file the target's pushers write their standard error to,
+// and the copy of it a takeover keeps from a stalled holder.
 const PusherDirName = "pusher"
 
 // PushLedgerDirName is the directory under the hub's board-level `.lym` that holds the ledger of owed pushes.

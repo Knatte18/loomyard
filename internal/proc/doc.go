@@ -27,8 +27,8 @@
 // On Windows TreeSample, ResidentInCgroup, ListProcesses, ListStats and PIDsWithEnv return errors.ErrUnsupported.
 // ReadProcess is false there.
 // IsAncestor walks the parent pids of a process snapshot there instead of /proc.
-// SignalProcess only kills, and SignalGroup returns ErrNoProcessGroup.
-// SignalProcess and SignalGroup return the raw syscall error.
+// SignalProcess only kills, SignalGroup returns ErrNoProcessGroup and QuitProcess returns errors.ErrUnsupported.
+// SignalProcess, SignalGroup and QuitProcess return the raw syscall error.
 // CreationTime is the exception: it reads a process's creation time by pid on Windows, where StartTime is unreadable.
 // Elsewhere it is always the zero time and false.
 //

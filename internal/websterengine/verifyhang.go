@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -18,7 +19,7 @@ const (
 	// testTimeoutMarker is go test's report of a package that outlived its -timeout.
 	testTimeoutMarker = "panic: test timed out after"
 	// sigquitMarker is the header of the goroutine dump a Go program prints after SIGQUIT.
-	sigquitMarker = "SIGQUIT: quit"
+	sigquitMarker = proc.QuitDumpHeader
 	// signalLinePrefix starts go test's report of a test binary ended by a signal.
 	signalLinePrefix = "signal: "
 	// firstSignalExit is the lowest shell exit code that reports death by a signal.

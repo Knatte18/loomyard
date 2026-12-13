@@ -135,9 +135,9 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 			f.locksTaken++
 			return func() { f.locksFreed++ }, true, nil
 		},
-		EndHolder: func(time.Time) (bool, error) {
+		EndHolder: func(time.Time) (bool, string, error) {
 			f.holdersEnded++
-			return !f.holderKept, nil
+			return !f.holderKept, "", nil
 		},
 		Holder:       func() (runpusher.HolderState, error) { return f.holder, nil },
 		NoteMarkWait: func(at time.Time) { f.markWaits = append(f.markWaits, at) },

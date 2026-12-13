@@ -114,8 +114,9 @@ type Deps struct {
 	Lock func() (release func(), acquired bool, err error)
 	// EndHolder ends the pusher holding the lock, once Lock found the lock held and that pusher reads as stalled.
 	// It reports ended false when it found no process to end.
+	// stacks names the file that keeps the goroutine stacks the holder printed before its end, empty when none were captured.
 	// Nil leaves every holder to its push.
-	EndHolder func(now time.Time) (ended bool, err error)
+	EndHolder func(now time.Time) (ended bool, stacks string, err error)
 	// Holder reads what the pusher holding the lock recorded about itself.
 	// Nil reads a holder that recorded nothing.
 	Holder func() (HolderState, error)
@@ -169,7 +170,7 @@ func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
 	key := ledgerKey(t)
 	deps := Deps{
 		Lock:         func() (func(), bool, error) { return lockAsHolder(t) },
-		EndHolder:    func(now time.Time) (bool, error) { return endHolder(t, now) },
+		EndHolder:    func(now time.Time) (bool, string, error) { return endHolder(t, now) },
 		Holder:       func() (HolderState, error) { return readHolderState(t) },
 		NoteMarkWait: func(at time.Time) { recordMarkWait(t, at) },
 		Ahead:        func() (bool, error) { return targetAhead(t) },

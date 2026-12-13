@@ -38,6 +38,8 @@ type spawnRequest struct {
 	Owner string
 	// Role is the role the process is registered as.
 	Role string
+	// Stderr is the file the process appends its standard error to.
+	Stderr string
 }
 
 // starter carries the reads and the spawn a start decides over, so a test drives it with fakes.
@@ -282,6 +284,7 @@ func declineStart(ledger Deps, reason string) error {
 // pusherRequest returns the detached process that serves t.
 // It starts in the hub's Bolt directory, outside the pair, so a removal of the pair leaves it standing.
 // It is registered under the hub's owner, so no run's teardown, cancel or hand-over reaches it.
+// Its standard error goes to the target's stderr file, so a takeover finds the stacks it prints on SIGQUIT there.
 func pusherRequest(t Target) spawnRequest {
 	args := fabriclayout.PusherCommand(fabriclayout.PusherFlags{
 		Worktree:    t.Location.WorktreePath(),
@@ -296,12 +299,14 @@ func pusherRequest(t Target) spawnRequest {
 		RunProcDir: fabriclayout.RunProcDir(t.Location.HubPath),
 		Owner:      runproc.HubOwner,
 		Role:       runproc.RolePush,
+		Stderr:     stderrPath(t),
 	}
 }
 
 // spawnPusher starts the detached process req describes and registers it.
 // It returns an error under go test, where the lym binary is the test binary, and starts nothing.
 // A failed registration is logged and never fails the spawn, since the pusher is already running.
+// A stderr file that cannot be opened is logged too, and the process starts with its standard error discarded.
 func spawnPusher(req spawnRequest) error {
 	exe, err := selfexec.LymBinary()
 	if err != nil {
@@ -309,6 +314,13 @@ func spawnPusher(req spawnRequest) error {
 	}
 	cmd := exec.Command(exe, req.Args...)
 	cmd.Dir = req.Dir
+	if stderr, err := openStderrFile(req.Stderr); err != nil {
+		logger.Warn("runpusher: the pusher's standard error is discarded, so a takeover captures no goroutine stacks of it",
+			"path", req.Stderr, "error", err)
+	} else {
+		defer stderr.Close()
+		cmd.Stderr = stderr
+	}
 	proc.Detach(cmd)
 	if err := cmd.Start(); err != nil {
 		logger.Warn("runpusher: spawn the pusher failed", "exe", exe, "args", req.Args, "dir", req.Dir, "error", err)

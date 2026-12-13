@@ -4,8 +4,11 @@
 package runpusher
 
 import (
+	"bytes"
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +25,11 @@ import (
 const (
 	// holderSuffix ends the name of the file that records the process holding a target's pusher lock.
 	holderSuffix = ".holder.json"
+	// stderrSuffix ends the name of the file a spawned pusher of a target appends its standard error to.
+	stderrSuffix = ".stderr"
+	// stalledStderrSuffix ends the name of the file a takeover keeps a stalled holder's standard error in.
+	// The holder's goroutine stacks end that file.
+	stalledStderrSuffix = ".stalled.stderr"
 	// stalledHolderGrace is how far an owed attempt may run past its latest due time before its lock holder reads as stalled.
 	// A live pusher's attempt may first wait out the machine's wait on its host, which grows to half an hour, and then push.
 	// It is also the least age of a stalled holder's lock, and a start's wait after a takeover that ended nothing.
@@ -54,6 +62,24 @@ func holderPath(t Target) string {
 	return strings.TrimSuffix(LockPath(t), pusherLockSuffix) + holderSuffix
 }
 
+// stderrPath returns the file the spawned pushers of t append their standard error to.
+func stderrPath(t Target) string {
+	return strings.TrimSuffix(LockPath(t), pusherLockSuffix) + stderrSuffix
+}
+
+// stalledStderrPath returns the file a takeover keeps the standard error of the stalled holder of t in.
+func stalledStderrPath(t Target) string {
+	return strings.TrimSuffix(LockPath(t), pusherLockSuffix) + stalledStderrSuffix
+}
+
+// openStderrFile opens the stderr file at path for appending, creating it and its directory when absent.
+func openStderrFile(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+}
+
 // readHolder reads the holder record of t, reporting false when there is none.
 func readHolder(t Target) (holderRecord, bool, error) {
 	path := holderPath(t)
@@ -67,7 +93,10 @@ func readHolderState(t Target) (HolderState, error) {
 }
 
 // lockAsHolder takes the pusher lock of t without waiting, and records this process as its holder once it has it.
+// It then empties the stderr file of t, which every spawned pusher of t appends to,
+// so the file holds only what was written since this holder took the lock.
 // A holder record that cannot be written is logged and keeps the lock, since only a takeover reads it.
+// So does a stderr file that cannot be emptied.
 func lockAsHolder(t Target) (release func(), acquired bool, err error) {
 	release, acquired, err = tryLock(LockPath(t))
 	if err != nil || !acquired {
@@ -78,6 +107,9 @@ func lockAsHolder(t Target) (release func(), acquired bool, err error) {
 	record := holderRecord{PID: os.Getpid(), StartTime: startTime, Since: time.Now()}
 	if err := state.WriteJSON(path, path+pusherLockSuffix, record); err != nil {
 		logger.Warn("runpusher: the pusher lock's holder is not recorded", "target", ledgerKey(t), "error", err)
+	}
+	if err := os.Truncate(stderrPath(t), 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		logger.Warn("runpusher: the pushers' stderr file is not emptied", "target", ledgerKey(t), "error", err)
 	}
 	return release, true, nil
 }
@@ -101,36 +133,87 @@ func recordMarkWait(t Target, at time.Time) {
 // With no such record, it ends each registered pusher of t that is old enough at now to be a stalled holder.
 // Only a process registered under the hub's owner is ended.
 // A holder registered nowhere, as one an operator started by hand, is left running and logged.
-func endHolder(t Target, now time.Time) (ended bool, err error) {
+// Each process is first sent SIGQUIT, on which a Go pusher prints its goroutine stacks to its standard error.
+// stacks is the file those stacks are kept in, empty when the stderr file of t holds no SIGQUIT dump.
+func endHolder(t Target, now time.Time) (ended bool, stacks string, err error) {
 	record, found, err := readHolder(t)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	dir := fabriclayout.RunProcDir(t.Location.HubPath)
 	var pids []int
 	if startTime, running := proc.StartTime(record.PID); found && running && startTime == record.StartTime {
 		pids = []int{record.PID}
 	} else if pids, err = registeredPushers(dir, t, now.Add(-stalledHolderGrace)); err != nil {
-		return false, err
+		return false, "", err
+	}
+	// An exited pusher's lock is free, and the next holder empties the stderr file,
+	// so the copy is taken as soon as the pusher is gone.
+	// A later copy that finds no dump leaves the earlier one standing.
+	keep := func() {
+		if kept := keepStalledStderr(t); kept != "" {
+			stacks = kept
+		}
+	}
+	var leftErrs []error
+	for _, pid := range pids {
+		processes, err := runproc.QuitRecord(dir, runproc.HubOwner, pid, os.Getpid(), keep)
+		ended = ended || len(processes) > 0
+		switch {
+		case err == nil:
+		case len(processes) == 0:
+			logger.Warn("runpusher: the SIGQUIT of the stalled pusher failed, so its goroutine stacks may not be captured",
+				"target", ledgerKey(t), "pid", pid, "error", err)
+		default:
+			// The pusher exited on the quit, so no later end finds what it left.
+			leftErrs = append(leftErrs, err)
+		}
+	}
+	// A pusher that outlived the grace has printed its dump and not exited.
+	if len(pids) > 0 {
+		keep()
 	}
 	for _, pid := range pids {
 		processes, err := runproc.EndRecord(dir, runproc.HubOwner, pid, os.Getpid())
 		ended = ended || len(processes) > 0
 		if err != nil {
-			return ended, err
+			return ended, stacks, err
 		}
+	}
+	if err := errors.Join(leftErrs...); err != nil {
+		return ended, stacks, err
 	}
 	if !ended {
 		logger.Warn("runpusher: the stalled pusher holding the lock cannot be ended, since neither its holder record "+
 			"nor the process records name a process to end", "target", ledgerKey(t))
-		return false, nil
+		return false, "", nil
 	}
 	// A process reads as gone once its main thread has exited, while its other threads may still hold the lock.
 	held, free, err := lock.AcquireWriteLockWithin(LockPath(t), endedHolderReleaseWait)
 	if err != nil || !free {
-		return true, err
+		return true, stacks, err
 	}
-	return true, held.Release()
+	return true, stacks, held.Release()
+}
+
+// keepStalledStderr copies the stderr file of t to the stalled-stderr file of t and returns the copy's path.
+// It copies only a file that holds a SIGQUIT goroutine dump.
+// Without one, as a holder whose standard error goes elsewhere leaves the file, it returns empty.
+// A failed copy is logged and returns empty, since the takeover goes on either way.
+func keepStalledStderr(t Target) string {
+	content, err := os.ReadFile(stderrPath(t))
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !bytes.Contains(content, []byte(proc.QuitDumpHeader))) {
+		return ""
+	}
+	kept := stalledStderrPath(t)
+	if err == nil {
+		err = os.WriteFile(kept, content, 0o644)
+	}
+	if err != nil {
+		logger.Warn("runpusher: the stalled pusher's goroutine stacks are not kept", "target", ledgerKey(t), "error", err)
+		return ""
+	}
+	return kept
 }
 
 // registeredPushers returns the pids of the pushers of t registered under the hub's owner in dir before cutoff.
@@ -182,7 +265,14 @@ func lockOrTakeOver(deps Deps) (release func(), acquired bool, err error) {
 	if err != nil || !stalled {
 		return nil, false, err
 	}
-	ended, endErr := deps.EndHolder(deps.Now())
+	ended, stacks, endErr := deps.EndHolder(deps.Now())
+	// The took-over line below names the kept stacks, so every other way out names them here.
+	defer func() {
+		if !acquired && stacks != "" {
+			logger.Warn("runpusher: the stalled pusher holding the lock was sent SIGQUIT, and its goroutine stacks are kept",
+				"target", deps.Key, "stacks", stacks, "error", endErr)
+		}
+	}()
 	if endErr == nil {
 		release, acquired, err = deps.Lock()
 		if err != nil {
@@ -190,7 +280,7 @@ func lockOrTakeOver(deps Deps) (release func(), acquired bool, err error) {
 		}
 		if acquired {
 			logger.Warn("runpusher: the pusher holding the lock made no attempt long past its due time, so this pusher took the lock over",
-				"target", deps.Key, "ended", ended)
+				"target", deps.Key, "ended", ended, "stacks", stacks)
 			return release, true, nil
 		}
 	}
