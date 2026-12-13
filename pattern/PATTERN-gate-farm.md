@@ -27,3 +27,20 @@ Each clause below names what holds it.
 - Dialling out, and which of the caller's files travel: held by review alone; no test enforces them.
   Under the SSH transport the farm still dials out, to a port on its own loopback,
   which the reverse forward of the SSH session the hub's listener keeps carries to the listener.
+
+## Tented gate calls
+
+A tented session reaches the listener's unix socket like any other process of the user.
+
+- A tented call's lease names its own worktree: the listener reads the connecting process with SO_PEERCRED,
+  holds it by its SO_PEERPIDFD, where the kernel hands one out, and then refuses one that has exited,
+  counts one in another network namespace as tented, and places it in its strand through `strandbroker.Placer`.
+  The placement reads the reed server's panes and the strand identity records, which no tent writes.
+  `TestSocket_TentedPeer` in `internal/farmlisten` holds the refusals given a placement.
+  The refusal of an exited process, the placement through `strandbroker.Placer` and the records it reads
+  are held by review alone.
+  An untented call's worktree goes unchecked, since such a process can already do whatever a lease does.
+- The listener relays a run's commands as the call sent them, checking only their toolchain.
+  Rendering them in the listener from the hub's config would bound nothing:
+  the call's own tree's tests run any code on the farm, so the farm's sandbox above is the bound on a run.
+  Held by review alone.

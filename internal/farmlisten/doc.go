@@ -146,8 +146,17 @@
 // A call whose protocol version differs is refused, as is one with no farm that can take it.
 // A connection whose first message is no lease request is closed with no answer.
 // So is one whose message after its grant is no run request.
-// A tented session reaches the socket like any other process of the user,
-// and the listener neither checks the worktree a lease request names nor renders a run's commands itself.
+// A tented session reaches the socket like any other process of the user.
+// The listener reads the connecting process with SO_PEERCRED and holds it by its SO_PEERPIDFD.
+// Where the kernel hands out that pidfd, a lease request of a process that has exited is refused.
+// A process in another network namespace than the listener's is tented, as is one it cannot read.
+// A tented call's lease request must name the worktree of the strand whose pane holds the process.
+// Options.PeerWorktree places the process by records no tent writes, and a call it places nowhere is refused.
+// Any other call's worktree goes unchecked.
+// A process of the user outside every tent can already do what a lease does.
+// The listener relays a run's commands as the call sent them, checking only the toolchain they name.
+// Rendering them in the listener would bound nothing:
+// the call's own tree's tests run any code on the farm, and the farm's sandbox is what bounds that code.
 // A call that closes its connection cancels its lease or run.
 // A socket path past the system's limit leaves the listener holding its farm with no socket.
 //

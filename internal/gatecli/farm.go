@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -36,6 +37,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/strandbroker"
 )
 
 // farmCmd builds the `lym gate farm` group.
@@ -94,6 +96,10 @@ or a toolchain in the hub's anchor worktree that resolves to another version tha
 // runFarmListen serves the farm of the hub that contains the seam cwd, and returns the verb's exit code.
 // A farm is told to dial candidates, or this machine's own addresses when candidates is empty.
 func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int {
+	// The listener tells a tented caller by a network namespace other than its own, so it never serves from a tent.
+	if err := hubgeom.RefuseHubDaemonFromSession("farm listener", farmStartFromHost); err != nil {
+		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
+	}
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the working directory: %v; way forward: re-run the same command", err))
@@ -220,6 +226,8 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		Draining:   draining,
 		DrainFiles: append(gateslot.ConfigFiles(dirs), tokenPath),
 		DrainWait:  farmlisten.TestWait(),
+		// The listener runs outside every tent, so its reading of the process table is the host's.
+		PeerWorktree: strandbroker.Placer{HubPath: location.HubPath, ParentPID: proc.ParentPID}.Worktree,
 	})
 	switch {
 	case errors.Is(err, farmlisten.ErrRunning):

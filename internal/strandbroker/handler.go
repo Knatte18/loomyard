@@ -107,23 +107,7 @@ func (h *Handler) placeCaller(peer creelengine.BrokerPeer, facts Facts) (Record,
 	if facts.GOOS != "linux" || facts.Program {
 		return Record{}, nil
 	}
-	return Place(h.ancestryOf(peer.PID), facts.Panes, facts.Records, facts.Socket)
-}
-
-// ancestryOf lists pid and its parents, pid first, up to the first process with no readable parent.
-func (h *Handler) ancestryOf(pid int) []int {
-	seen := map[int]bool{}
-	var ancestry []int
-	for pid > 0 && !seen[pid] {
-		seen[pid] = true
-		ancestry = append(ancestry, pid)
-		parent, ok := h.deps.ParentPID(pid)
-		if !ok {
-			break
-		}
-		pid = parent
-	}
-	return ancestry
+	return Place(ancestryOf(peer.PID, h.deps.ParentPID), facts.Panes, facts.Records, facts.Socket)
 }
 
 // carryOut runs the effects of an admitted action and answers what the verb answers.
@@ -189,7 +173,7 @@ func (h *Handler) runDirOf(strand ListedStrand) (string, error) {
 	return runDir, nil
 }
 
-// primeLocation resolves the location of the hub's prime worktree.
-func (h *Handler) primeLocation() (*lymcwd.Location, error) {
-	return lymcwd.NamedWorktree(h.deps.HubPath, strings.TrimSuffix(filepath.Base(h.deps.HubPath), fabriclayout.HubSuffix))
+// primeLocation resolves the location of the prime worktree of the hub at hubPath.
+func primeLocation(hubPath string) (*lymcwd.Location, error) {
+	return lymcwd.NamedWorktree(hubPath, strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix))
 }

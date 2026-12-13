@@ -23,6 +23,8 @@
 // Place keeps the identity records of the daemon's own server whose binding names that pane and that pane's live pid.
 // A caller is never placed by a name, a worktree or an environment value the caller sends.
 // A peer in no pane, a pane no record binds, a program sender and any platform but Linux are refused.
+// Placer places a process the same way for a host service a tented session reaches outside the broker.
+// It answers the root of the worktree the process's strand belongs to.
 //
 // # Scope
 //

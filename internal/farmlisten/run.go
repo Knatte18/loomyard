@@ -61,6 +61,11 @@ type Options struct {
 	// DrainWait, when positive, replaces the drain wait's one-second first period and its eight-second ceiling.
 	// One below a second counts as a second.
 	DrainWait time.Duration
+	// PeerWorktree returns the root of the worktree of the strand whose pane holds the process pid.
+	// It places the process by records no tented session can write.
+	// An error says why the process places nowhere.
+	// Nil places no process, so every tented gate call is refused.
+	PeerWorktree func(pid int) (string, error)
 }
 
 // Run serves farms and gate calls until ctx ends, or until a drain has no active run left.

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 
@@ -134,6 +135,14 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 
+	// The peer is read before anything it sends, so the caller sets no delay between its connect and this read.
+	peer, err := readPeer(conn)
+	if err != nil {
+		logger.Warn("farmlisten: a gate call's peer cannot be read, so it counts as tented", "err", err)
+		peer.tented = true
+	}
+	defer peer.close()
+
 	// The socket is read all along, so a call that closes it is noticed whatever its lease waits for.
 	messages := make(chan farmwire.SocketMessage)
 	reading.Go(func() {
@@ -166,6 +175,10 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 	if first.Protocol != farmwire.ProtocolVersion {
 		client.refuse(fmt.Sprintf("the gate call speaks protocol %d and the farm listener protocol %d",
 			first.Protocol, farmwire.ProtocolVersion))
+		return
+	}
+	if refusal := h.peerRefusal(ctx, peer, first.LeaseRequest.Worktree); refusal != "" {
+		client.refuse(refusal)
 		return
 	}
 	if !h.admit(client) {
@@ -270,6 +283,89 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		}
 		h.runEnded(client)
 	}
+}
+
+// socketPeer is the process at the other end of a gate call's connection, as it was when it connected.
+type socketPeer struct {
+	pid int
+	// pidfd keeps naming the process that connected once pid may name another; nil when the kernel handed out none.
+	pidfd *os.File
+	// reaped reports that the process was reaped before the kernel could hand out a pidfd for it.
+	reaped bool
+	// tented reports that the process lives in another network namespace than the listener, as a tented session does.
+	tented bool
+}
+
+// close releases the peer's pidfd.
+func (p socketPeer) close() {
+	if p.pidfd != nil {
+		p.pidfd.Close()
+	}
+}
+
+// peerRefusal returns why peer may not lease under the worktree its gate call names, or "" when it may.
+// A peer whose process has exited is refused, since its pid may since name another process.
+// Only a tented peer's worktree is checked, since any other process of the user can already do whatever a lease does.
+// A tented peer must place in a strand whose worktree is the one it names.
+// The call is refused when ctx ends before the peer is placed.
+func (h *hub) peerRefusal(ctx context.Context, peer socketPeer, worktree string) string {
+	if refusal := exitedPeerRefusal(peer); refusal != "" {
+		return refusal
+	}
+	if !peer.tented {
+		return ""
+	}
+	if h.opts.PeerWorktree == nil {
+		return "the gate call runs inside a tent, and this listener places no tented caller; " +
+			"way forward: run the gate call outside the tent"
+	}
+
+	type placement struct {
+		own string
+		err error
+	}
+	placed := make(chan placement, 1)
+	// The placement takes no context and may never return, so it runs aside and nothing waits for it to end.
+	go func() {
+		own, err := h.opts.PeerWorktree(peer.pid)
+		placed <- placement{own, err}
+	}()
+	var found placement
+	select {
+	case found = <-placed:
+	case <-ctx.Done():
+		return "the gate call ended before its worktree was placed"
+	}
+
+	// The placement reads the process by its pid, so a process that exited meanwhile voids it.
+	if refusal := exitedPeerRefusal(peer); refusal != "" {
+		return refusal
+	}
+	if found.err == nil && found.own == "" {
+		found.err = errors.New("the placement names an empty worktree")
+	}
+	if found.err != nil {
+		return fmt.Sprintf("the gate call runs inside a tent, and its worktree cannot be placed: %v; "+
+			"way forward: run the gate call from its strand's own pane, or outside the tent", found.err)
+	}
+	if filepath.Clean(found.own) != filepath.Clean(worktree) {
+		return fmt.Sprintf("the gate call runs inside a tent of the worktree %s, and its lease names the worktree %q; "+
+			"way forward: run the gate call in its own worktree", found.own, worktree)
+	}
+	return ""
+}
+
+// exitedPeerRefusal returns the refusal of a peer whose process has exited, or cannot be told to run, and "" otherwise.
+func exitedPeerRefusal(peer socketPeer) string {
+	gone, err := peer.gone()
+	switch {
+	case err != nil:
+		return fmt.Sprintf("the listener cannot tell whether the gate call's process still runs: %v; "+
+			"way forward: re-run the gate call", err)
+	case gone:
+		return "the gate call's process exited before the listener read it; way forward: re-run the gate call"
+	}
+	return ""
 }
 
 // relayTree writes to tree the pieces the client sends, until the client ends its tree.

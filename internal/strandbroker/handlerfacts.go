@@ -25,7 +25,7 @@ import (
 // It reads the prime's reed server and identity records, and the hub's worktrees with their parents.
 // It also reads the tenting switch and tenter, the registered provider engines and the brokered runs of this hub.
 func (h *Handler) facts() (Facts, error) {
-	prime, err := h.primeLocation()
+	prime, err := primeLocation(h.deps.HubPath)
 	if err != nil {
 		return Facts{}, err
 	}
@@ -33,16 +33,7 @@ func (h *Handler) facts() (Facts, error) {
 	if err != nil {
 		return Facts{}, fmt.Errorf("strand broker: wire the prime's reed engine: %w", err)
 	}
-	serverPanes, err := engine.ListServerPanes()
-	if err != nil {
-		return Facts{}, fmt.Errorf("strand broker: list the panes of reed's server: %w", err)
-	}
-	socket := reedengine.ServerSocketPath(engine.Socket())
-	identities, err := reedengine.ScanStrandIdentities(socket)
-	if err != nil {
-		return Facts{}, err
-	}
-	worktrees, err := h.hubWorktrees(prime)
+	found, err := gatherPlacement(prime, engine)
 	if err != nil {
 		return Facts{}, err
 	}
@@ -54,21 +45,18 @@ func (h *Handler) facts() (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	facts := Facts{
+	return Facts{
 		Tenting:         cfg.Tenting,
 		TenterFound:     tenting.Look() != "",
 		TenterAbsence:   tenting.Absence(),
 		TentingKeyName:  configengine.KeyName(shuttleengine.ConfigSpec().Name, shuttleengine.TentingKey),
 		ProviderEngines: shuttleengines.Names(),
-		Socket:          socket,
-		Records:         recordsOf(identities, worktrees),
-		Worktrees:       worktrees,
+		Socket:          found.socket,
+		Panes:           found.panes,
+		Records:         found.records,
+		Worktrees:       found.worktrees,
 		Runs:            runs,
-	}
-	for _, binding := range serverPanes.Bindings() {
-		facts.Panes = append(facts.Panes, Pane{ID: binding.PaneID, PID: binding.PanePID})
-	}
-	return facts, nil
+	}, nil
 }
 
 // shuttleConfig loads the shuttle config of the worktree at location.
@@ -91,7 +79,7 @@ func (h *Handler) shuttleRunRoot(worktree Worktree) (string, error) {
 
 // hubWorktrees lists the hub's present worktrees, each non-prime one with the parent its origin record names.
 // A worktree whose origin record cannot be read keeps no parent, so no orchestrator's scope reaches it.
-func (h *Handler) hubWorktrees(prime *lymcwd.Location) ([]Worktree, error) {
+func hubWorktrees(prime *lymcwd.Location) ([]Worktree, error) {
 	entries, err := fabricengine.List(prime.AnchorPath())
 	if err != nil {
 		return nil, fmt.Errorf("strand broker: list the hub's worktrees: %w", err)
