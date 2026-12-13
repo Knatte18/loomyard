@@ -16,7 +16,7 @@ func TestDaemonOptions_FallBackAfterTheModulesStaleBound(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	geometry := creelengine.Geometry{Shortname: "ly", HubPath: filepath.Join(root, "hub")}
-	opts := daemonOptions(geometry, geometry.HubPath, root, "key")
+	opts := daemonOptions(geometry, geometry.HubPath, root)
 	if want := 5 * time.Minute; opts.FallbackAfter != want {
 		t.Errorf("daemonOptions().FallbackAfter = %v; want %v", opts.FallbackAfter, want)
 	}

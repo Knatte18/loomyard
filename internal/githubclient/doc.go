@@ -3,7 +3,7 @@
 //
 // # Scope
 //
-// The package exposes auth, client construction, the area token file's reader and one read, Login.
+// The package exposes auth, client construction and one read, Login.
 // Consumers call go-github's typed API directly on the returned *github.Client.
 // Login returns the login of the account the token belongs to, the auth's own identity.
 // A consumer judges authors against it.
@@ -21,7 +21,7 @@
 // # The credential directory
 //
 // CredentialDir names lym's per-user credential directory, under its per-user state directory.
-// It holds the cache file, the Slack token file and each closed area's token directory, and no tent may read it.
+// It holds the cache file and the Slack token file, and no tent may read it.
 // An older lym kept those token files in the per-user config directory.
 // A tent's policy grants that directory for reading, since a tented lym reads the machine record there;
 // a read grant cannot leave out a file inside it.
@@ -35,14 +35,6 @@
 // That URL is the policy's GitHub API route, which adds the operator's credential.
 // It sets no Authorization header, resolves no token and never runs gh.
 // With the variable unset every call is refused with ErrNoTentRoute.
-//
-// # Inside a closed area
-//
-// A process inside a closed area installs the area's token file with InstallAreaToken.
-// That file is then the only source: no environment variable, no cache and no shell-out,
-// so the operator's own GitHub reach stays out of the area.
-// A file that yields no token is ErrTokenUnresolvable.
-// ReadAreaToken reads the same file for git's HTTPS credential.
 //
 // # Why WithAuthToken is banned
 //

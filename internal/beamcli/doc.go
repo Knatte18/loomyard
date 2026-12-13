@@ -5,8 +5,7 @@
 //   - `lym beam ready <slug>` flags that a beam is ready to merge;
 //   - `lym beam land <slug>` lands a beam into its parent;
 //   - `lym beam merge-parent <slug>` files a task that merges a beam's parent branch into it;
-//   - `lym beam start [slug] [--all]` brings up a beam's dobby and orch,
-//     and from a host shell over a hub whose area is on starts the area and runs inside it;
+//   - `lym beam start [slug] [--all]` brings up a beam's dobby and orch;
 //   - `lym beam stop [slug] [--all]` brings them down, and with `--all` the whole hub on this machine;
 //   - `lym beam status` shows every local dobby and orch;
 //   - `lym beam autonomy` prints the worktree's `beam.autonomy` level and the resolved settlement table's action rows,
@@ -330,7 +329,6 @@
 // It also tells the orch of an account near its re-login.
 // Its `Tick` alone also starts a read of where the hub's terminal windows stand, at most every few minutes.
 // The read records a window moved by hand into a tile of another desktop as homed there.
-// Inside a closed area its relay starts and its presence reads go through the area's supervisor.
 // It also restarts the hub's pushers at the start of its `Tick`, the one hub-wide pusher restart:
 // the prime's, the board's, the landing target's and that of each beam pair with parent work.
 // A parent target whose push is refused is settled instead.

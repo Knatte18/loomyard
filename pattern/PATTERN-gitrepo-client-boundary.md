@@ -73,8 +73,6 @@ outside every tent.
 - lym's hooks directory sits under the per-user lym state directory, outside every worktree,
   and holds fabric's post-checkout hook alone.
   A hook in a repository's own hooks directory, or one its `core.hooksPath` names, never runs under lym's git.
-  A closed area grants no access to lym's hooks directory,
-  so lym's post-checkout hook is neither installed nor run inside an area.
 - The overridden keys are the ssh command, the signing programs, every filter and merge driver,
   and the credential helpers, set in the local or worktree config or a file either includes.
   Each takes the operator's own value from the system, global or command scope,

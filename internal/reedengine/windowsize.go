@@ -7,13 +7,11 @@ package reedengine
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/shell"
 )
 
 // ResolveShellPath is the absolute path of the configured shell, found through the executable search path.
@@ -27,60 +25,18 @@ func ResolveShellPath(shell string) (string, error) {
 	return path, nil
 }
 
-// AreaShellRCEnv names the variable that carries the path of the area shell's rc file into a closed area.
-const AreaShellRCEnv = "LYM_AREA_SHELL_RC"
-
-// noStartupFileFlags maps a shell's executable name to the flag that starts it interactive with no startup file read.
-// A closed area grants no read on the home folder that holds those files,
-// and a startup file may export a token the area's environment keeps out.
-// tmux starts the line through the configured shell with `-c`, and bash reads no startup file for that.
-// A file that BASH_ENV names is the exception.
-// Under zsh the wrapper still reads `~/.zshenv`, and under fish it still reads `config.fish`.
-var noStartupFileFlags = map[string]string{"bash": "--norc", "zsh": "--no-rcs", "fish": "--no-config"}
-
-// bashShellName is the executable name of the one shell that starts from the area's own rc file.
-const bashShellName = "bash"
-
-// posixShell quotes the rc file's path in a pane's start line, which tmux runs through sh's dialect.
-var posixShell = shell.Posix()
-
-// shellStartLine returns the line that starts the shell at shell in a pane.
-// Outside an area, inArea false, it is shell alone.
-// In an area bash starts from rcFile with `--rcfile` when rcFile is not empty,
-// and every other shell with its noStartupFileFlags entry when it has one.
-// So zsh and fish take no prompt and no history file of the area's.
-func shellStartLine(shell string, inArea bool, rcFile string) string {
-	if !inArea {
-		return shell
-	}
-	name := shellBaseName(shell)
-	if name == bashShellName && rcFile != "" {
-		return shell + " --rcfile " + posixShell.Quote(rcFile)
-	}
-	if flag, known := noStartupFileFlags[name]; known {
-		return shell + " " + flag
-	}
-	return shell
-}
-
 // shellOptionArgvs returns the two session-scoped pins that make tmux start a pane's shell without the login flag.
-// They set `default-shell` to shellPath and `default-command` to startLine, the line that starts it.
+// They set `default-shell` and `default-command` to shellPath.
 // They are never global, because one server serves every worktree of the hub.
 // An empty shellPath yields no pins.
-func shellOptionArgvs(target, shellPath, startLine string) [][]string {
+func shellOptionArgvs(target, shellPath string) [][]string {
 	if shellPath == "" {
 		return nil
 	}
 	return [][]string{
 		{"set-option", "-t", target, "default-shell", shellPath},
-		{"set-option", "-t", target, "default-command", startLine},
+		{"set-option", "-t", target, "default-command", shellPath},
 	}
-}
-
-// paneShellLine returns the line that starts shell in a pane of this engine's session:
-// in a closed area from the rc file AreaShellRCEnv names, else shell alone.
-func (e *Engine) paneShellLine(shell string) string {
-	return shellStartLine(shell, e.geom.BootArea != nil, os.Getenv(AreaShellRCEnv))
 }
 
 // primeGeometry reports whether this engine's geometry is the hub's prime session.
@@ -111,7 +67,6 @@ func statusFormatPinArgvs() [][]string {
 
 // pinGeometryOptionsLocked pins the status bar's lines and this session's window to "window-size latest".
 // It pins the session shell options when shellPath is non-empty.
-// In a hub that runs in a closed area those options start the shell with no startup file.
 // It also marks a prime session with "@lym_prime_session", which line 2 of the bar lists first.
 // It re-renders the button row.
 // A config edit or a pair marked a beam after boot reaches a live session at its next attach.
@@ -157,7 +112,7 @@ func (e *Engine) pinGeometryOptionsLocked(target, shellPath string) {
 		logger.Warn("reed: failed to pin window-size latest", "socket", e.Socket(), "session", e.SessionName(), "option", "window-size", "err", err)
 	}
 
-	for _, argv := range shellOptionArgvs(target, shellPath, e.paneShellLine(shellPath)) {
+	for _, argv := range shellOptionArgvs(target, shellPath) {
 		if err := e.tmux.run(argv...); err != nil {
 			logger.Warn("reed: failed to pin a session shell option", "socket", e.Socket(), "session", e.SessionName(), "option", argv[3], "err", err)
 		}

@@ -13,8 +13,6 @@ import (
 // The socket lock and the presence live in the per-user config directory.
 // Every hub of the machine shares them.
 // The rest live in the hub's Slack directory.
-// A hub that runs in a closed area keeps only the forwarding file there,
-// and its other files in directories of its area state directory.
 const (
 	// TokenFileName is the machine's credential file: the bot token, the app-level token and the app id.
 	TokenFileName = lymdirs.SlackTokenFileName
@@ -68,9 +66,6 @@ type MachinePaths struct {
 type Geometry struct {
 	// HubPath is the hub's directory.
 	HubPath string
-	// AreaHub is true for a hub that runs in a closed area, whose agents write what lies under HubPath.
-	// The forwarding file is then read with no symbolic link followed, and the relay never writes it.
-	AreaHub bool
 	// Shortname is the hub's recorded shortname, the prefix of the relay's creel program name.
 	Shortname string
 	// Machine is this machine's name, which is part of every channel name.

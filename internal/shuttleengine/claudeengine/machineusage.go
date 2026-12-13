@@ -1,6 +1,6 @@
 // machineusage.go reads the machine-wide usage records the account picks judge.
 // A record with no reading takes the newest reading of the per-hub records an older build wrote, once,
-// and every hub's per-hub block still counts beside the machine-wide one, inside an area only the own hub's.
+// and every hub's per-hub block still counts beside the machine-wide one.
 
 package claudeengine
 
@@ -14,8 +14,7 @@ import (
 
 // accountUsage returns the machine-wide usage record of each account accounts holds, keyed by the account's id.
 // An account whose machine-wide record holds no reading and has never taken one first takes the newest per-hub reading.
-// It is judged by its read time, across every hub the machine's hub record names;
-// inside an area, only the told worktree's own hub counts.
+// It is judged by its read time, across every hub the machine's hub record names.
 // After that the per-hub readings stay unread.
 // Each record's block reads as the latest of its own and every such hub's per-hub block.
 // An account with no record maps to the zero usageRecord.
@@ -102,7 +101,6 @@ func newestHubReading(id string, hubDirs []string) (map[string]usageWindow, erro
 
 // knownHubAccountDirs returns the Claude account directory of every hub the machine's hub record names,
 // and the told worktree's own account directory, each once.
-// Inside an area it returns only the told worktree's own.
 func (c *Claude) knownHubAccountDirs() ([]string, error) {
 	dirs, err := c.recordedHubAccountDirs()
 	if err != nil {
@@ -116,14 +114,7 @@ func (c *Claude) knownHubAccountDirs() ([]string, error) {
 
 // recordedHubAccountDirs returns the Claude account directory of every hub that the machine's hub record names.
 // That record sits under the per-user lym state directory.
-// It leaves out every area hub, whose files its agents write.
-// Inside an area it returns none:
-// the area grants no write on another hub's files, and reading a usage record takes a lock file beside it.
 func (c *Claude) recordedHubAccountDirs() ([]string, error) {
-	_, inside, err := c.areaConfigDir(defaultAreaAccount)
-	if err != nil || inside {
-		return nil, err
-	}
 	stateDir, err := c.userStateDir()
 	if err != nil {
 		return nil, err
@@ -138,10 +129,6 @@ func (c *Claude) recordedHubAccountDirs() ([]string, error) {
 	}
 	dirs := make([]string, 0, len(hubs))
 	for _, hub := range hubs {
-		// Outside an area the live hubs are the area registry's entries, marked Area, and hubs judged no area hub.
-		if hub.Area {
-			continue
-		}
 		dirs = append(dirs, fabriclayout.ClaudeAccountsDir(hub.HubPath))
 	}
 	return dirs, nil

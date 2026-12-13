@@ -78,8 +78,6 @@ var unboundedWaitFiles = []string{
 	"internal/farmlisten/drain.go",
 	"internal/farmlisten/forward.go",
 	"internal/farmserve/handoff.go",
-	"internal/areaengine/supervisor_linux.go",
-	"internal/areacli/beamstart.go",
 }
 
 // oneShotMarker opens the comment that lets a sub-second literal through on its own line, followed by the reason.

@@ -122,41 +122,19 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 		}
 	})
 
-	t.Run("AnAreaSessionStartsItsShellWithNoHostStartupFile", func(t *testing.T) {
-		tests := []struct {
-			name        string
-			shell       string
-			inArea      bool
-			rcFile      string
-			wantCommand string
-		}{
-			{"BashInAnAreaWithItsRCFile", "/usr/bin/bash", true, "/h/.lym/area/shell/bashrc", "/usr/bin/bash --rcfile '/h/.lym/area/shell/bashrc'"},
-			{"BashInAnAreaWithNoRCFile", "/usr/bin/bash", true, "", "/usr/bin/bash --norc"},
-			{"ZshInAnAreaWithAnRCFile", "/usr/bin/zsh", true, "/h/.lym/area/shell/bashrc", "/usr/bin/zsh --no-rcs"},
-			{"FishInAnArea", "/usr/bin/fish", true, "", "/usr/bin/fish --no-config"},
-			{"AShellWithNoSuchFlagInAnArea", "/bin/sh", true, "", "/bin/sh"},
-			{"BashOutsideAnAreaWithAnRCFile", "/usr/bin/bash", false, "/h/.lym/area/shell/bashrc", "/usr/bin/bash"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Setenv(AreaShellRCEnv, tt.rcFile)
-				e := newTestEngine(t)
-				if tt.inArea {
-					e.geom.BootArea = func() error { return nil }
-				}
-				fake := installFakeTmux(t, e)
+	t.Run("ASessionStartsItsShellThroughDefaultCommand", func(t *testing.T) {
+		e := newTestEngine(t)
+		fake := installFakeTmux(t, e)
 
-				e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), tt.shell)
-				var got []string
-				for _, call := range fake.ArgvFor("set-option") {
-					if slices.Contains(call, "default-command") {
-						got = append(got, call[len(call)-1])
-					}
-				}
-				if want := []string{tt.wantCommand}; !slices.Equal(got, want) {
-					t.Errorf("pinGeometryOptionsLocked default-command pins = %q, want %q", got, want)
-				}
-			})
+		e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "/usr/bin/bash")
+		var got []string
+		for _, call := range fake.ArgvFor("set-option") {
+			if slices.Contains(call, "default-command") {
+				got = append(got, call[len(call)-1])
+			}
+		}
+		if want := []string{"/usr/bin/bash"}; !slices.Equal(got, want) {
+			t.Errorf("pinGeometryOptionsLocked default-command pins = %q, want %q", got, want)
 		}
 	})
 

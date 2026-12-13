@@ -8,9 +8,8 @@ status: acted-on
 outcome: >-
   creel's area groundwork landed with a socket directory per hub and no `SCM_CREDENTIALS` sender
   (`12d67a1ed`, `area-creel-identity`);
-  the closed area's Stage 1 was built on this study: its supervisor and socket grants stand,
-  while its ABI 9 ruleset and the attach client's restriction were removed from lym,
-  the confinement moving to the tenter module.
+  the closed area's Stage 1 was built on this study,
+  and the whole area was later removed from lym, the confinement moving to the tenter module (`remove-closed-area`).
   Neve now runs 7.3.0-1007-oem, which answers Landlock ABI 11; the probe passed there on 2026-12-05,
   and the area's boot test ran there in full for the first time (`area-abi9-proof`).
 ```

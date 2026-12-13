@@ -117,9 +117,4 @@ func TestLauncher_ArgumentsOpenTitledWindowRunningAttach(t *testing.T) {
 			}
 		})
 	}
-
-	wantDirect := []string{"--separate", "-p", "tabtitle=slug", "-e", "/opt/lym", "reed", "attach", "--hub", "/hub"}
-	if got := KonsoleSeparateArguments("slug", []string{"/opt/lym", "reed", "attach", "--hub", "/hub"}); !slices.Equal(got, wantDirect) {
-		t.Errorf("KonsoleSeparateArguments = %q; want %q", got, wantDirect)
-	}
 }

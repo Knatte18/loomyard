@@ -112,9 +112,6 @@ func fakeRootFactory(rec *fakeRecorder) func() *cobra.Command {
 
 const testShortcuts = "attach: [reed, attach]\ns: [[beam, start], [reed, attach]]\n"
 
-// runsEvery keeps every argv of a shortcut.
-func runsEvery([]string) bool { return true }
-
 func TestShortcut_Run(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -129,8 +126,6 @@ func TestShortcut_Run(t *testing.T) {
 		args    []string
 		scripts map[string]fakeScript
 		input   string
-		// leftOut is the command path of the argv the shortcut is told not to run, empty to run every argv.
-		leftOut string
 		// wantRuns lists the runs in order; Cwd is filled in by the test.
 		wantRuns []fakeRun
 		wantCode int
@@ -170,10 +165,6 @@ func TestShortcut_Run(t *testing.T) {
 			wantRuns: []fakeRun{beamStart(0)}, wantCode: 1, wantErrEnvelopes: 1,
 		},
 		{name: "the outer root's input reaches the argv", args: []string{"attach"}, input: "typed", wantRuns: []fakeRun{{Path: "reed attach", Stdin: "typed"}}},
-		{
-			name: "an argv left out does not run, and the trailing words go to the last argv that runs", args: []string{"s", "extra"},
-			leftOut: "reed attach", wantRuns: []fakeRun{{Path: "beam start", Args: []string{"extra"}}},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,8 +173,7 @@ func TestShortcut_Run(t *testing.T) {
 			rec := &fakeRecorder{scripts: tt.scripts, readInput: tt.input != ""}
 			factory := fakeRootFactory(rec)
 			root := factory()
-			runs := func(argv []string) bool { return strings.Join(argv, " ") != tt.leftOut }
-			mount(root, factory, runs, []byte(testShortcuts))
+			mount(root, factory, []byte(testShortcuts))
 			if tt.input != "" {
 				root.SetIn(strings.NewReader(tt.input))
 			}
@@ -241,7 +231,7 @@ func TestMount_File(t *testing.T) {
 			logs := logcapture.Capture(t)
 			factory := fakeRootFactory(&fakeRecorder{})
 			root := factory()
-			mount(root, factory, runsEvery, tt.data)
+			mount(root, factory, tt.data)
 
 			mounted := map[string]string{}
 			for _, child := range root.Commands() {

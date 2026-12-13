@@ -456,7 +456,6 @@ func (w hubWrite) failure() string {
 }
 
 // reportHubWrite turns the outcome of a hub-commit round trip into the command's envelope.
-// A written module with a write notice carries it in the envelope's notice field.
 func reportHubWrite(out io.Writer, module configreg.Module, result hubWrite) int {
 	if failure := result.failure(); failure != "" {
 		return output.Err(out, failure)
@@ -464,9 +463,6 @@ func reportHubWrite(out io.Writer, module configreg.Module, result hubWrite) int
 	fields := map[string]any{
 		"module":  module.Name,
 		"message": fmt.Sprintf("edited and committed %s in %s", result.path, fabriclayout.BoltDirName),
-	}
-	if module.WriteNotice != "" {
-		fields["notice"] = module.WriteNotice
 	}
 	if len(result.preserved) > 0 {
 		fields["preserved"] = result.preserved

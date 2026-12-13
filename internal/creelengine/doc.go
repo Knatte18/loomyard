@@ -29,24 +29,19 @@
 // <h> is the first eight hex digits of the hub path's hash, so two hubs sharing a shortname never meet.
 // A daemon of an older binary binds another path and holds the hub's lock until its binary-replaced poll,
 // so a daemon that finds the lock held while none answers on its own socket waits up to Options.LockWait for it.
-// Inside an area the daemon takes its socket path from the host-written area registry, through the Geometry it is told.
 // DialSocket is the connect to a daemon's socket:
-// a process outside every area follows no symbolic link at the socket or at its hub's directory.
+// it follows no symbolic link at the socket or at its hub's directory.
 //
 // # Hub events
 //
 // Options.RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program.
 // The draft names the board entry when the message opens `[operator] <kind phrase> <slug>`.
 //
-// # Peers inside an area
+// # Peers
 //
-// Options.OtherArea applies the inside test to a peer's pid.
-// A peer it puts inside another hub's area is served deliver and confirm alone.
-// So is a peer whose process cannot be read or exited before the daemon read it.
+// A peer whose pidfd poll fails, or shows it exited before the daemon read it, is served deliver and confirm alone.
 // The daemon holds the peer's process by its SO_PEERPIDFD and polls it after every read of the peer's /proc entries,
 // so a pid reused after the sender exits never stands for it; a kernel that hands out no pidfd skips the poll.
-// The outbound worker starts a receiving hub's daemon only when the told HubDirectory reports it Startable:
-// inside an area it never starts another hub's, and outside one it never starts an area hub's, and it retries meanwhile.
 // The protocol is JSON lines: a request line, and one or more response lines.
 // Every response carries the hub path, and the client refuses a socket that answers for another hub.
 // A waiting verb gets a pending response with its id at once and its outcome as a later response.
@@ -317,7 +312,6 @@
 // and a poll of the peer's pidfd that stays valid until the call returns.
 // The daemon resolves no sender and lists no strands for a broker verb,
 // so no worktree's unreadable state blocks a broker request, and the broker places the caller itself.
-// A peer inside another hub's area is refused before the Broker is called.
 // The request line stays under the same byte limit as every other verb.
 // The engine still reaches no pane: it imports neither reed nor shuttle, and the broker's rules live behind the seam.
 // The creel CLI package fills the seam with the strand broker over each worktree's reed and shuttle.

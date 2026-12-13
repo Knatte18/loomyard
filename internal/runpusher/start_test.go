@@ -29,9 +29,6 @@ type startFake struct {
 	runPaused bool
 	marked    bool
 	ahead     bool
-	// narrowed and sessionSlug are the area session this process belongs to.
-	narrowed    bool
-	sessionSlug string
 	// tented is whether this process runs inside a tent.
 	tented bool
 	// failing names the read that fails: gone, lock, stands, paused, marked, ahead or spawn.
@@ -53,7 +50,6 @@ func (f *startFake) starter() starter {
 	}
 	return starter{
 		skipped: func() bool { return f.skipped },
-		session: func() (string, bool) { return f.sessionSlug, f.narrowed },
 		tented:  func() bool { return f.tented },
 		pairGone: func(Target) (bool, error) {
 			if f.failing == "gone" {
@@ -186,22 +182,6 @@ func TestStart(t *testing.T) {
 		{name: "PauseAndMarkDoNotApplyToTheBoard", target: "board", wantSpawn: true, setup: func(f *startFake) { f.paused, f.marked = true, true }},
 		{name: "PauseAndMarkDoNotApplyToTheLandingTarget", target: "landing", wantSpawn: true, setup: func(f *startFake) { f.paused, f.marked = true, true }},
 		{name: "GitOrPushesOffReadsNothing", target: "pair", setup: func(f *startFake) { f.skipped = true }, wantNoReads: true},
-		{
-			name: "ANarrowedSessionStartsItsOwnPair", target: "pair", wantSpawn: true,
-			setup: func(f *startFake) { f.narrowed, f.sessionSlug = true, "pair-slug" },
-		},
-		{
-			name: "ANarrowedSessionReadsNothingForAnotherPair", target: "pair", wantNoReads: true,
-			setup: func(f *startFake) { f.narrowed, f.sessionSlug = true, "other-slug" },
-		},
-		{
-			name: "ANarrowedSessionStartsTheBoard", target: "board", wantSpawn: true,
-			setup: func(f *startFake) { f.narrowed, f.sessionSlug = true, "pair-slug" },
-		},
-		{
-			name: "ANarrowedSessionReadsNothingForThePrime", target: "prime", wantNoReads: true,
-			setup: func(f *startFake) { f.narrowed, f.sessionSlug = true, "pair-slug" },
-		},
 		{name: "InsideATentReadsNothingForItsPair", target: "pair", ifAhead: true, setup: func(f *startFake) { f.tented = true }, wantNoReads: true},
 		{name: "InsideATentReadsNothingForTheBoard", target: "board", setup: func(f *startFake) { f.tented = true }, wantNoReads: true},
 		{name: "AGonePairReadsNothingElse", target: "pair", setup: func(f *startFake) { f.gone = true }, wantNoReads: true},

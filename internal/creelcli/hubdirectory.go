@@ -1,6 +1,6 @@
 // hubdirectory.go implements the creelengine HubDirectory seam.
-// It serves the machine record and the area registry of hubs, the hub geometry, the daemon spawn and the trusted hubs.
-// It also resolves the creel geometry of this process's own hub, inside an area or outside one.
+// It serves the machine record of hubs, the hub geometry, the daemon spawn and the trusted hubs.
+// It also resolves the creel geometry of this process's own hub.
 
 package creelcli
 
@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -102,14 +101,10 @@ func (d *hubDirectory) unreadableRegistry() error {
 }
 
 // Record writes this hub's shortname, creel socket path and repository name into the machine record.
-// Inside an area it writes nothing, since the hub directory is read-only there and the host records the area hub.
 // It refuses, naming the cause, when the state directory could not be read.
 func (d *hubDirectory) Record() error {
 	if d.registryErr != nil {
 		return d.unreadableRegistry()
-	}
-	if d.records.Inside {
-		return nil
 	}
 	repository, err := hubregistry.RepositoryName(d.own.HubPath)
 	if err != nil {
@@ -134,40 +129,9 @@ func (d *hubDirectory) Lookup(shortname string) (string, error) {
 	return path, err
 }
 
-// recorded answers the entry of the hub at hubPath when its record alone names the hub:
-// an area hub's area-registry entry, and inside an area any hub's entry.
-// Inside an area a hub no record lists is refused, since no hub's own files are read there.
-func (d *hubDirectory) recorded(hubPath string) (hubregistry.Entry, bool, error) {
-	if d.registryErr != nil {
-		return hubregistry.Entry{}, false, nil
-	}
-	entry, found, err := d.records.Find(hubPath)
-	switch {
-	case err != nil:
-		return hubregistry.Entry{}, false, err
-	case found && (entry.Area || d.records.Inside):
-		return entry, true, nil
-	case d.records.Inside:
-		return hubregistry.Entry{}, false, fmt.Errorf("creel: the hub %s is in no record of hubs, and inside an area another hub is reached only through the records the host writes; way forward: run lym creel inbox in that hub once", hubPath)
-	}
-	return hubregistry.Entry{}, false, nil
-}
-
-// Geometry returns the geometry of the hub at hubPath.
-// An area hub's, and inside an area every hub's, comes from its record;
-// any other hub's socket is derived under this directory's temp root.
+// Geometry returns the geometry of the hub at hubPath, whose socket is derived under this directory's temp root.
 func (d *hubDirectory) Geometry(hubPath string) (creelengine.Geometry, error) {
-	entry, found, err := d.recorded(hubPath)
-	if err != nil {
-		return creelengine.Geometry{}, err
-	}
-	if !found {
-		return hubgeom.CreelGeometry(hubPath, d.tempRoot)
-	}
-	if entry.SocketPath == "" {
-		return creelengine.Geometry{}, fmt.Errorf("creel: the record of the hub %s names no creel socket, so its daemon runs an older binary that a process inside an area cannot reach; way forward: let that hub's daemon restart on the current binary", hubPath)
-	}
-	return hubgeom.CreelGeometryAt(entry.HubPath, entry.Shortname, entry.SocketPath), nil
+	return hubgeom.CreelGeometry(hubPath, d.tempRoot)
 }
 
 // Spawn starts the daemon of the hub at hubPath through the client seam, so each start is logged and reaped.
@@ -175,35 +139,9 @@ func (d *hubDirectory) Spawn(hubPath, logPath string) (creelengine.Spawn, error)
 	return seam.spawn(hubPath, logPath)
 }
 
-// Startable reports whether this daemon may start the daemon of the hub at hubPath.
-// Inside an area it starts no other hub's daemon.
-// Outside one it starts no area hub's daemon, and none while the records cannot tell whether the hub is one.
-func (d *hubDirectory) Startable(hubPath string) bool {
-	if d.records.Inside {
-		return hubPath == d.own.HubPath
-	}
-	if d.registryErr != nil {
-		return true
-	}
-	entry, found, err := d.records.Find(hubPath)
-	return err == nil && !(found && entry.Area)
-}
-
-// RepositoryName answers the repository name of the hub at hubPath.
-// An area hub's, and inside an area every hub's, comes from its record, never from its origin remote;
-// any other hub's is read from its origin remote.
+// RepositoryName answers the repository name of the hub at hubPath, read from its origin remote.
 func (d *hubDirectory) RepositoryName(hubPath string) (string, error) {
-	entry, found, err := d.recorded(hubPath)
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		return hubregistry.RepositoryName(hubPath)
-	}
-	if entry.Repository == "" {
-		return "", fmt.Errorf("creel: the record of the hub %s names no repository", hubPath)
-	}
-	return entry.Repository, nil
+	return hubregistry.RepositoryName(hubPath)
 }
 
 // TrustedHubs reads this hub's creel.yaml at each call, so a changed list applies with no daemon restart.
@@ -217,38 +155,12 @@ func (d *hubDirectory) TrustedHubs() ([]string, error) {
 
 // hubGeometry builds the creel geometry of the hub at hubPath for this process.
 // It also returns the host lymtemp root it derived the geometry under.
-// Outside an area the socket of a hub with no area is derived under the creel root of the lymtemp root.
-// Inside an area, and for an area hub outside one, the shortname and socket path come from the hub's area-registry entry.
-// Only the host writes that entry, and no file under the hub is read.
+// The socket is derived under the creel root of the lymtemp root.
 func hubGeometry(hubPath string) (creelengine.Geometry, string, error) {
 	root, err := lymtemp.ProcessRoot()
 	if err != nil {
 		return creelengine.Geometry{}, "", fmt.Errorf("open the lymtemp root: %w", err)
 	}
-	_, inside, err := areaengine.HostProc().Self()
-	if err != nil {
-		return creelengine.Geometry{}, "", fmt.Errorf("creel: tell whether this process runs inside an area: %w", err)
-	}
-	records, err := openRecords()
-	if err != nil {
-		return creelengine.Geometry{}, "", err
-	}
-	byRegistry := inside
-	if !inside {
-		if byRegistry, err = records.IsAreaHub(hubPath); err != nil {
-			return creelengine.Geometry{}, "", fmt.Errorf("creel: tell whether the hub %s runs in an area: %w", hubPath, err)
-		}
-	}
-	if !byRegistry {
-		geometry, err := hubgeom.CreelGeometry(hubPath, root.Path())
-		return geometry, root.Path(), err
-	}
-	entry, found, err := records.Find(hubPath)
-	if err != nil {
-		return creelengine.Geometry{}, "", err
-	}
-	if !found || !entry.Area || entry.SocketPath == "" {
-		return creelengine.Geometry{}, "", fmt.Errorf("creel: an area hub, and any hub inside an area, is reached only through its area-registry entry, and the registry lists none with a socket for the hub %s; way forward: run lym area start from a host shell", hubPath)
-	}
-	return hubgeom.CreelGeometryAt(hubPath, entry.Shortname, entry.SocketPath), root.Path(), nil
+	geometry, err := hubgeom.CreelGeometry(hubPath, root.Path())
+	return geometry, root.Path(), err
 }

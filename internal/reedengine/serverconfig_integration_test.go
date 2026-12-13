@@ -152,7 +152,7 @@ func TestKitConfigSharesReedsShellPins(t *testing.T) {
 	}
 
 	var reedShellOptions []string
-	for _, argv := range shellOptionArgvs("target", shell, shell) {
+	for _, argv := range shellOptionArgvs("target", shell) {
 		reedShellOptions = append(reedShellOptions, argv[3])
 	}
 	if strings.Join(kitShellOptions, ",") != strings.Join(reedShellOptions, ",") {

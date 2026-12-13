@@ -332,8 +332,7 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// Such a holder is a stale helper, a dying server, or an unreachable zombie.
 	// It is never a healthy shared server: sibling worktrees' sessions would list.
 	// Force-reaping it before spawning is therefore safe.
-	// An area's server is started with no session and stays up with none, so one that answers there is never stale.
-	if (e.geom.BootArea == nil || !e.serverAnswersLocked()) && e.sessionlessSocketHolderPersists() {
+	if e.sessionlessSocketHolderPersists() {
 		if err := e.reapSocketProcesses(); err != nil {
 			logger.Warn("reed: failed to reap stale tmux socket-holder", "socket", e.Socket(), "err", err)
 			return false, nil, fmt.Errorf("stale tmux socket-holder: %w", err)
@@ -381,15 +380,8 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// LYM_TRACE_ID is neither engine-injected nor meant to be recorded there.
 	clean = StripSpawnIdentity(clean)
 	spawnSession := func() error {
-		bootsArea := e.geom.BootArea != nil && !e.serverAnswersLocked()
-		if bootsArea {
-			if err := e.geom.BootArea(); err != nil {
-				return fmt.Errorf("start tmux: %w", err)
-			}
-		}
-		if e.toldTmux || bootsArea {
-			// A told tmux addresses its server itself, and an area's server is already started:
-			// either is handed the spawn's subcommands without the server flags.
+		if e.toldTmux {
+			// A told tmux addresses its server itself, so it is handed the spawn's subcommands without the server flags.
 			argv := e.serverSpawnArgv(runtime.GOOS, debugArgs)
 			if err := e.tmux.run(argv[slices.Index(argv, "new-session"):]...); err != nil {
 				return fmt.Errorf("start tmux: %w", err)
@@ -424,9 +416,7 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// the error reports the unexpected state instead.
 	// A server that never boots fails at bootOverallTimeout, or at maxBootAttempts when the attempts fail fast.
 	identityBefore := ""
-	// An area's server starts without the operator's tmux config, so any session boot there is a candidate to source it.
-	// The server's own claim keeps the source to one.
-	if runtime.GOOS != "windows" && e.geom.BootArea == nil {
+	if runtime.GOOS != "windows" {
 		identityBefore = e.serverIdentityLocked()
 	}
 	bootStart := time.Now()

@@ -18,7 +18,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -938,9 +937,6 @@ the same hub it says so and exits 0.`,
 			}
 			if !filepath.IsAbs(hubPath) {
 				return refuse(cmd, fmt.Errorf("daemon: --hub-path %q is not an absolute path; way forward: pass the hub's absolute path", hubPath))
-			}
-			if err := areacli.GuardPath(hubPath); err != nil {
-				return refuse(cmd, err)
 			}
 			err := runDaemon(cmd.Context(), hubPath, cmd.ErrOrStderr())
 			if errors.Is(err, creelengine.ErrDaemonRunning) {

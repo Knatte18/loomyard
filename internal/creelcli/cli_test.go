@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -78,10 +77,10 @@ func TestHubDirectoryRecordsRepository(t *testing.T) {
 	gitkit.Git(t, prime, "init", "-b", "main")
 	gitkit.Git(t, prime, "remote", "add", "origin", "git@github.com:Owner/Repo.git")
 	own := creelengine.Geometry{HubPath: hub, Shortname: "xx", SocketPath: "/tmp/creel/xx-1/creel.sock"}
-	if err := newHubDirectory(own, root, recordsOutside(registry), nil).Record(); err != nil {
+	if err := newHubDirectory(own, root, recordsOf(registry), nil).Record(); err != nil {
 		t.Fatalf("Record() = %v", err)
 	}
-	entry, found, err := recordsOutside(registry).Find(hub)
+	entry, found, err := recordsOf(registry).Find(hub)
 	if err != nil || !found {
 		t.Fatalf("Find(%q) = (%+v, %v, %v); want the recorded entry", hub, entry, found, err)
 	}
@@ -508,7 +507,7 @@ func TestCreelCLI(t *testing.T) {
 			if err != nil {
 				t.Fatalf("registryDir() = %v", err)
 			}
-			records := hubregistry.Records{StateDir: registry, AreaOff: fixedAreaCheck(true)}
+			records := hubregistry.Records{StateDir: registry}
 			for _, other := range hubs {
 				entry := hubregistry.Entry{HubPath: other.hub.Path, Shortname: other.short, SocketPath: other.geometry.SocketPath, RecordedAt: epoch}
 				if err := records.Record(entry); err != nil {
@@ -558,49 +557,6 @@ func TestCreelCLI(t *testing.T) {
 				if entry["trusted"] != false || entry["repository"] != nil || !strings.Contains(reason, why) {
 					t.Errorf("creel hubs entry of %s = %v; want it untrusted with no repository and a reason containing %q", shortname, entry, why)
 				}
-			}
-		})
-
-		t.Run("an area hub is listed with the repository its area-registry entry holds", func(t *testing.T) {
-			r := newRig(t)
-			// The registry lists an area hub only while its area file exists and its switch is on.
-			// The verb looks for the file under XDG_CONFIG_HOME.
-			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-			areaHub := filepath.Join(t.TempDir(), "area-hub")
-			configDir, err := areaengine.UserConfigDir()
-			if err != nil {
-				t.Fatalf("UserConfigDir() = %v", err)
-			}
-			areaFile := areaengine.AreaFilePath(configDir, areaengine.HubKey(areaHub))
-			if err := os.MkdirAll(filepath.Dir(areaFile), 0o755); err != nil {
-				t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(areaFile), err)
-			}
-			if err := os.WriteFile(areaFile, nil, 0o644); err != nil {
-				t.Fatalf("WriteFile(%q) = %v", areaFile, err)
-			}
-			// The hub's area is on only while its switch is on too.
-			switchFile := configengine.ConfigFile(fabriclayout.BoltDir(areaHub), areaengine.ConfigModule)
-			if err := os.MkdirAll(filepath.Dir(switchFile), 0o755); err != nil {
-				t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(switchFile), err)
-			}
-			if err := os.WriteFile(switchFile, []byte(areaengine.EnabledKey+": true\n"), 0o644); err != nil {
-				t.Fatalf("WriteFile(%q) = %v", switchFile, err)
-			}
-			registry, err := seam.registryDir()
-			if err != nil {
-				t.Fatalf("registryDir() = %v", err)
-			}
-			records, err := hubregistry.Open(registry)
-			if err != nil {
-				t.Fatalf("Open() = %v", err)
-			}
-			entry := hubregistry.Entry{HubPath: areaHub, Shortname: "ar", SocketPath: filepath.Join(t.TempDir(), "creel.sock"), Repository: "Owner/area-repo", RecordedAt: epoch}
-			if err := records.RecordArea(entry); err != nil {
-				t.Fatalf("RecordArea() = %v", err)
-			}
-			byName := listed(t, runCreel(r.cwd, "hubs"))
-			if got := byName["ar"]; got["hub_path"] != areaHub || got["repository"] != "Owner/area-repo" || got["daemon_answers"] != false {
-				t.Errorf("creel hubs entry of ar = %v; want the area hub at %s with the repository Owner/area-repo and no daemon answering", got, areaHub)
 			}
 		})
 

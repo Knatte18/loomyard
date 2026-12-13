@@ -154,8 +154,6 @@ func TestEnd(t *testing.T) {
 		table         []proc.StatEntry
 		records       []Record
 		process       *Record
-		listedJSON    []string
-		refuse        []int
 		ancestors     []int
 		spare         []string
 		role          string
@@ -367,20 +365,6 @@ func TestEnd(t *testing.T) {
 			statsErr: errors.ErrUnsupported,
 		},
 		{
-			name:  "EndListed signals only the admitted pids and spares the caller",
-			table: []proc.StatEntry{entry(300, 1, 5, "3000"), entry(301, 1, 5, "3010"), entry(302, 1, 5, "3020"), entry(303, 1, 5, "3030")},
-			listedJSON: []string{
-				`{"pid":300,"start_time":"3000","role":"loop","unknown_key":true}`,
-				`{"pid":301,"start_time":"3010","role":"loop"}`,
-				`{"pid":302,"start_time":"3020","role":"loop"}`,
-				`{"pid":303,"start_time":"3030","role":"loop"}`,
-			},
-			refuse:      []int{302},
-			caller:      303,
-			wantSignals: []string{"term pid 300", "term pid 301"},
-			wantEnded:   []Ended{{300, RoleLoop}, {301, RoleLoop}},
-		},
-		{
 			name:    "EndProcess leaves a pid whose start time differs alone",
 			table:   []proc.StatEntry{entry(170, 1, 5, "999")},
 			process: &Record{PID: 170, StartTime: "1700", Role: "orphan"},
@@ -454,17 +438,6 @@ func TestEnd(t *testing.T) {
 			switch {
 			case tt.process != nil:
 				ended, err = e.endProcess(tt.process.PID, tt.process.StartTime, tt.process.Role)
-			case tt.listedJSON != nil:
-				var listed []Record
-				for _, data := range tt.listedJSON {
-					record, decodeErr := DecodeRecord([]byte(data))
-					if decodeErr != nil {
-						t.Fatalf("DecodeRecord(%s): %v", data, decodeErr)
-					}
-					listed = append(listed, record)
-				}
-				refused := pidSet(tt.refuse)
-				ended, err = e.endListed(listed, tt.caller, func(pid int) bool { return !refused[pid] })
 			default:
 				ends := endsEveryRoleBut(tt.spare)
 				if tt.role != "" {

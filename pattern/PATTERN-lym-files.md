@@ -78,7 +78,7 @@ and its start is refused when a write grant covers the directory that holds that
 
 - The per-user lym state directory is `standalonestate.UserStateDir`.
   Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names.
-- The hub directory `lymdirs.HubsDirName` holds the machine record of hubs and the area registry.
+- The hub directory `lymdirs.HubsDirName` holds the machine record of hubs.
 - The machine-wide Claude account directory `lymdirs.ClaudeRegistryDirName` holds the account registry,
   each account's usage record, the session ledger, each account's sample log,
   and the cached status lines, one per launch under `lymdirs.ClaudeStatusLineDirName`.
@@ -123,8 +123,6 @@ It never lives directly in the system temp directory.
 - The root is `<system temp>/lym-<uid>` off Windows and `<system temp>\lym` on Windows.
   On Windows the system temp directory is already per user.
   The root is created 0700 and refused unless it is a real directory owned by the user; a refused root creates nothing.
-- A hub's area has a per-hub area root `lyma-<uid>-<h>` beside `lym-<uid>`, `<h>` being 8 hex of the hub path's hash.
-  It has the same creation and owner checks, and a run directory under it is taken as the root's.
 - Each process has one run directory below the root, named `r` plus four random lower-case letters or digits.
   It is created 0700 with `os.Mkdir`; a taken name is retried up to a bound and then refused, naming the root.
   The directory holds a lock file its process holds until it removes the directory.

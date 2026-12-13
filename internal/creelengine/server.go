@@ -42,11 +42,6 @@ type Options struct {
 	ParentPID func(pid int) (parent int, ok bool)
 	// GOOS is the platform the daemon runs on; only "linux" resolves identity from process ancestry.
 	GOOS string
-	// OtherArea reports whether a process is inside the area of a hub other than this daemon's.
-	// An error means the process cannot be read, a process that is gone included.
-	// Such a peer, and one OtherArea reports inside another hub's area, is served deliver and confirm alone.
-	// When nil, no peer is inside another hub's area.
-	OtherArea func(pid int) (bool, error)
 	// LockWait is how long Run waits for a held hub lock while no daemon answers on the socket; zero waits not at all.
 	LockWait time.Duration
 	// PollClock times the daemon's poll in place of Clock; nil means Clock times it.
@@ -336,7 +331,6 @@ func (d *daemon) placementChecked(peer peerProcess, sender Sender, strands []Str
 }
 
 // resolve decides who sent the request from the connecting peer and its claim, and whether it runs inside a tent.
-// It refuses a peer inside another hub's area and one whose process cannot be read.
 // It refuses a placementChecked peer whose pane reed's state places otherwise than the strand identity records.
 // It refuses such a peer whose records cannot be read too.
 // The placement refusal covers every verb that resolve serves, reads included.
@@ -348,9 +342,6 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 		return Sender{}, err
 	}
 	defer peer.close()
-	if err := d.refuseOtherArea(peer.pid, req.Verb); err != nil {
-		return Sender{}, err
-	}
 	strands, strandsErr := d.opts.Delivery.Strands()
 	sender, err := resolveSender(peer.pid, req.Claim, d.opts.Geometry.Shortname, strands, strandsErr, d.opts.ParentPID, d.opts.GOOS)
 	if err != nil {
@@ -374,22 +365,6 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 		return Sender{}, fmt.Errorf("creel: the calling process %d exited before its %s was read, so only %s and %s are served to it; nothing was done", peer.pid, req.Verb, VerbDeliver, VerbConfirm)
 	}
 	return sender, nil
-}
-
-// refuseOtherArea refuses verb from the peer pid when it is inside another hub's area or cannot be read.
-// A pid of 0, where the platform cannot tell the peer, is never refused.
-func (d *daemon) refuseOtherArea(pid int, verb string) error {
-	if d.opts.OtherArea == nil || pid <= 0 {
-		return nil
-	}
-	other, err := d.opts.OtherArea(pid)
-	if err != nil {
-		return fmt.Errorf("creel: the calling process %d cannot be read (%w), so only %s and %s are served to it; nothing was done", pid, err, VerbDeliver, VerbConfirm)
-	}
-	if other {
-		return fmt.Errorf("creel: the calling process %d runs inside the area of another hub, so only %s and %s are served to it, and %s is refused; way forward: post to %s through the creel daemon of the caller's own hub", pid, VerbDeliver, VerbConfirm, verb, d.opts.Geometry.Shortname+":orch")
-	}
-	return nil
 }
 
 // write sends one response line carrying the hub path.

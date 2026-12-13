@@ -63,21 +63,14 @@ func ReconcileBeforeLoad(l *lymcwd.Location) {
 // SpawnOrder is told as a lazy closure over l (spawnorder.go), so building the geometry reads and spawns nothing.
 // PaneEnv is likewise a lazy closure that loads the session settings of the hub's language row at each strand launch.
 // It lays the hub's env config module, with this machine's override, over them.
-// BootArea is set when the hub runs in a closed area or this process runs inside that area.
-// It is also set, to a refusal, when the hub's area.enabled is on while it has no area file.
 // It is an error to fail to tell the prime from a task worktree:
 // telling a task worktree a prime's geometry would give its strands the prime's names for life.
-// It is also an error to fail to tell whether the hub runs in an area, since reed would then start tmux outside it.
 func ReedGeometry(l *lymcwd.Location) (reedengine.Geometry, error) {
 	prime, err := isPrimeWorktree(l.WorktreePath())
 	if err != nil {
 		return reedengine.Geometry{}, err
 	}
-	geom := reedGeometry(l, prime)
-	if geom.BootArea, err = areaBoot(l.HubPath); err != nil {
-		return reedengine.Geometry{}, err
-	}
-	return geom, nil
+	return reedGeometry(l, prime), nil
 }
 
 // IsPrime reports whether l is its hub's prime worktree, the one carrying the hub's prime parent branch.

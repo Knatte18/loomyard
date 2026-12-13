@@ -3,7 +3,6 @@
 package creelcli
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -29,26 +28,14 @@ type slackBridge struct {
 	beams func() ([]string, error)
 	// names answers this machine's current name and its former names.
 	names func() (string, []string, error)
-	// areaStatus asks the area's supervisor for the relay's status inside a closed area, and reports inside false outside.
-	// A nil seam reads as outside.
-	areaStatus func() (slackengine.AreaStatus, bool, error)
-}
-
-// relayFromArea returns the area supervisor's status of the relay, and inside false outside every area.
-func (b *slackBridge) relayFromArea() (slackengine.AreaStatus, bool, error) {
-	if b.areaStatus == nil {
-		return slackengine.AreaStatus{}, false, nil
-	}
-	return b.areaStatus()
 }
 
 // newSlackBridge returns the bridge of the hub at hubPath, reading the hub's files and this machine's names.
 func newSlackBridge(hubPath string) *slackBridge {
 	return &slackBridge{
-		geometry:   func() (slackengine.Geometry, error) { return hubgeom.SlackGeometry(hubPath) },
-		beams:      func() ([]string, error) { return hubBeamSlugs(hubPath) },
-		names:      machinename.Names,
-		areaStatus: slackengine.StatusFromArea,
+		geometry: func() (slackengine.Geometry, error) { return hubgeom.SlackGeometry(hubPath) },
+		beams:    func() ([]string, error) { return hubBeamSlugs(hubPath) },
+		names:    machinename.Names,
 	}
 }
 
@@ -97,18 +84,8 @@ func (b *slackBridge) SendReady(orch string) error {
 	if !on {
 		return fmt.Errorf("creel: the slack button of %s is off, so its mail cannot cross machines; way forward: press the button on its status bar", orch)
 	}
-	status, inside, err := b.relayFromArea()
-	if err != nil {
-		return err
-	}
-	if !inside {
-		_, _, err = slackengine.RequireConfigured(geom)
-		return err
-	}
-	if !status.Configured {
-		return errors.New(status.Refusal)
-	}
-	return nil
+	_, _, err = slackengine.RequireConfigured(geom)
+	return err
 }
 
 // RelayPostReady answers whether the hub's relay runs, for a post from sender to the relay's program.
@@ -146,13 +123,6 @@ func (b *slackBridge) RelayPostReady(sender string) (bool, error) {
 	if !on {
 		return false, fmt.Errorf("creel: the slack button of %s is off, so the Slack relay drops its mail; "+
 			"way forward: press the button on its status bar, or report the text in your pane", orch)
-	}
-	status, inside, err := b.relayFromArea()
-	if err != nil {
-		return false, relayUnreadable("the relay's status", err)
-	}
-	if inside {
-		return status.Live, nil
 	}
 	live, err := slackengine.RelayLive(geom)
 	if err != nil {

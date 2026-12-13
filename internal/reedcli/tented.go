@@ -6,7 +6,6 @@ package reedcli
 import (
 	"fmt"
 
-	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -20,7 +19,7 @@ import (
 // tentedRefusedVerbs are the verbs that reach a tmux server or build a reed engine with no broker request behind them.
 // Run from a tented pane, each is refused before it resolves anything.
 var tentedRefusedVerbs = map[string]bool{
-	areacli.HostAttachVerb:  true,
+	attachVerb:              true,
 	"window":                true,
 	"follow":                true,
 	kwinplace.ChildVerbName: true,

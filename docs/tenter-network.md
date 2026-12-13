@@ -133,12 +133,6 @@ A nesting of image or document blocks that the Messages API adds later passes un
 
 A tented program reaches no loopback, LAN or metadata address, since tenter's proxy vets every address.
 
-## A hub in a closed area
-
-Inside a tent the block's `GIT_CONFIG_*` entries replace the area's.
-A fetch loses nothing, since the `github` route injects the credential the area's helper would give.
-A push from inside the tent is refused, and the pusher outside the tent pushes instead.
-
 ## What tenting disables
 
 The operator carries these out from a host shell:

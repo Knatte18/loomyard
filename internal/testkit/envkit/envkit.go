@@ -110,7 +110,6 @@ var nilLegal = map[string]bool{
 	"InnerRun.OwnerCheck":                 true,
 	"InnerRun.ParentHoldsTaskWork":        true,
 	"InnerRun.Restepped":                  true,
-	"Land.InsideArea":                     true,
 	"InnerRun.HandBack":                   true,
 	"Landing.VerifyCommand":               true,
 	"Landing.VerifyWaitMark":              true,
@@ -125,7 +124,6 @@ var nilLegal = map[string]bool{
 	"WebsterDeps.Geom.Git":                true,
 	"WebsterDeps.Geom.GateSlots":          true,
 	"ConfigDirs.Local":                    true,
-	"ConfigDirs.OpenLayer":                true,
 	"WebsterDeps.Geom.GateConfig":         true,
 	"WebsterDeps.Geom.CodeRunConfinement": true,
 	"WeaverDeps.Batcher":                  true,
@@ -781,11 +779,10 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			RunDeploy: func(context.Context, string, string, time.Duration) (battenshed.DeployResult, error) {
 				return battenshed.DeployResult{}, nil
 			},
-			RecordAreaDeploy: func() (string, error) { return "", nil },
-			LandedOnOrigin:   func(string) (bool, error) { return true, nil },
-			PushLanded:       func() error { return nil },
-			PruneBoard:       func() error { return nil },
-			PauseRequested:   func() (bool, error) { return false, nil },
+			LandedOnOrigin: func(string) (bool, error) { return true, nil },
+			PushLanded:     func() error { return nil },
+			PruneBoard:     func() error { return nil },
+			PauseRequested: func() (bool, error) { return false, nil },
 			LandLock: battenshed.PrimeLock{
 				Path: filepath.Join(dir, "land.lock"),
 				Acquire: func() (func() error, bool, error) {

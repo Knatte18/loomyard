@@ -12,8 +12,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -23,8 +21,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/adoptcli"
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areacli"
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/beamcli"
 	"github.com/Knatte18/loomyard/internal/boardcli"
@@ -33,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/claudecli"
 	"github.com/Knatte18/loomyard/internal/cleanupcli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/cliwire"
 	"github.com/Knatte18/loomyard/internal/configcli"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
@@ -43,7 +38,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/hardencli"
 	"github.com/Knatte18/loomyard/internal/heddlecli"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
@@ -60,7 +54,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinecli"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/prcli"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/quarrycli"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/reportcli"
@@ -72,7 +65,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/slackcli"
-	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/stencilcli"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -214,109 +206,6 @@ func runCommand(cmd *cobra.Command) bool {
 	return cmd.Annotations[clihelp.RunProcessAnnotation] == clihelp.AnnotationEnabled
 }
 
-// installAreaSeams installs the seams of a process inside a closed area:
-// the area's own GitHub token file, and what it asks the area's supervisor.
-// Outside an area it installs nothing.
-// A process that cannot tell where it runs installs nothing either, and logs why.
-func installAreaSeams() {
-	hubKey, inside, err := areaengine.HostProc().Self()
-	if err != nil {
-		logger.Warn("lym: cannot tell whether this process runs inside an area", "err", err)
-		return
-	}
-	if !inside {
-		return
-	}
-	credentialDir, err := githubclient.CredentialDir()
-	switch {
-	case credentialDir == "":
-		logger.Warn("lym: lym's credential directory does not resolve, so the area's GitHub token is out of reach", "err", err)
-	case err != nil:
-		logger.Warn("lym: a token file an older lym left in lym's config directory did not move to the credential directory", "err", err)
-	}
-	if credentialDir != "" {
-		githubclient.InstallAreaToken(areaengine.TokenFile(credentialDir, hubKey))
-	}
-	userStateDir, err := standalonestate.UserStateDir()
-	if err != nil {
-		logger.Warn("lym: the per-user state directory does not resolve, so the area's supervisor is out of reach", "err", err)
-		return
-	}
-	// The area refuses the user bus, so the supervisor makes the memory-capped scopes.
-	proc.InstallAreaCapper(areaengine.InsideCapper{StateDir: areaengine.StateDir(userStateDir, hubKey)})
-}
-
-// underAreaHub is set when the working directory is refused, or lies under an area hub the process is outside.
-// A process serves one invocation, so nothing clears it.
-var underAreaHub bool
-
-// checkAreaHub refuses the invocation of cmd with the positional arguments args over an area hub, and sets underAreaHub.
-// It runs ahead of every step that resolves the working directory.
-// A working directory that cannot be read names no hub.
-func checkAreaHub(cmd *cobra.Command, args []string) error {
-	cwd, err := lymcwd.CwdFrom(cmd.Context())
-	if err != nil {
-		return nil
-	}
-	canonical, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		canonical = filepath.Clean(cwd)
-	}
-	exempt := exemptOverAreaHub(cmd, args)
-	if err := areacli.RootCheck(canonical, exempt); err != nil {
-		underAreaHub = true
-		return err
-	}
-	if !exempt {
-		return nil
-	}
-	logDir, under, err := areacli.LogDirUnderAreaHub(canonical)
-	// An exempt verb that cannot tell where it stands is treated as standing under an area hub, and keeps no log file.
-	if err != nil {
-		logDir, under = os.DevNull, true
-	}
-	if under {
-		underAreaHub = true
-		// A record the verb logs would otherwise arm the file sink by resolving the cwd, and write under the hub.
-		if !testing.Testing() {
-			logger.SetDurableSinkDir(logDir)
-		}
-	}
-	return nil
-}
-
-// exemptOverAreaHub reports whether cmd may run over an area hub from outside its area.
-// args are its positional arguments.
-// A shortcut may when one of its argvs may, and there it runs only those argvs.
-func exemptOverAreaHub(cmd *cobra.Command, args []string) bool {
-	if cmd.GroupID != shortcutcli.GroupID {
-		return areacli.IsExemptCommand(cmd.CommandPath(), args)
-	}
-	shortcuts, err := shortcutcli.Load()
-	if err != nil {
-		return false
-	}
-	for _, shortcut := range shortcuts {
-		if shortcut.Name == cmd.Name() {
-			return slices.ContainsFunc(shortcut.Argvs, argvExemptOverAreaHub)
-		}
-	}
-	return false
-}
-
-// argvExemptOverAreaHub reports whether the command argv names may run over an area hub from outside its area.
-func argvExemptOverAreaHub(argv []string) bool {
-	target, args, err := newRoot().Find(argv)
-	return err == nil && areacli.IsExemptCommand(target.CommandPath(), args)
-}
-
-// shortcutRunsArgv reports whether a shortcut runs its argv in this invocation.
-// Under an area hub this process is outside, it runs only an argv that may run there,
-// so `lym s` starts the beam inside the area and attaches, and leaves its takeover out.
-func shortcutRunsArgv(argv []string) bool {
-	return !underAreaHub || argvExemptOverAreaHub(argv)
-}
-
 // newRoot builds the lym cobra root with all module subcommands, --json flag, and JSON help.
 func newRoot() *cobra.Command {
 	var verbosity int
@@ -337,43 +226,28 @@ envelope: what it did, each error and warning, and each way forward, with long
 lists collapsed to a count. --envelope prints the full envelope instead; any
 output that is no terminal, as an agent's or a script's, gets the envelope.
 
-Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, webster, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, area, help.
+Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, webster, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, help.
 Shortcuts, declared in internal/shortcutcli's embedded file, are listed under their own heading in lym --help.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		// Modules' PersistentPreRunE hooks run after root's via EnableTraverseRunHooks.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			// The area check comes first: an error here stops every module's own pre-run.
-			if err := checkAreaHub(cmd, args); err != nil {
-				return err
-			}
 			// With no -v the level LYM_LOG_LEVEL set at init stands,
 			// so a spawned daemon keeps its spawner's Debug trace.
 			if verbosity > 0 {
 				logger.SetVerbosity(verbosity)
 			}
 			if !testing.Testing() {
-				// Under an area hub, an exempt verb skips every step that resolves the cwd or reads under the hub.
-				if !underAreaHub {
-					logger.MintOrAdoptAndExport()
-					logger.Arm()
-					installPauseGate(cmd)
-					installHostWaitLimit(cmd)
-					// A push that the origin refuses reaches the prime orch as creel mail from FABRIC, whichever process pushed.
-					orchcli.InstallPushNotifier(cmd.Context())
-					// A reconcile that rewrites or flags a reinterpreted hub config value reaches the prime orch as creel mail from RECONCILE.
-					orchcli.InstallReconcileNotifier(cmd.Context())
-				}
-				installAreaSeams()
-				if !exemptOverAreaHub(cmd, args) {
-					// Every hub derived from a path passes the area check before a file under it is read.
-					lymcwd.InstallHubGuard(areacli.GuardPath)
-					cliwire.InstallToldDirGuard(areacli.GuardPath)
-				}
+				logger.MintOrAdoptAndExport()
+				logger.Arm()
+				installPauseGate(cmd)
+				installHostWaitLimit(cmd)
+				// A push that the origin refuses reaches the prime orch as creel mail from FABRIC, whichever process pushed.
+				orchcli.InstallPushNotifier(cmd.Context())
+				// A reconcile that rewrites or flags a reinterpreted hub config value reaches the prime orch as creel mail from RECONCILE.
+				orchcli.InstallReconcileNotifier(cmd.Context())
 				// Fabric takes the run records' paths, the run locks and the status codec only through these seams.
 				fabriccli.InstallRequiredSeams()
-				// A prime's anchor move inside an area starts the hub's creel daemon before it asks for the relay.
-				fabriccli.InstallHubDaemonStarter(creelcli.StartHubDaemon)
 				// A pair's teardown drops the unread creel mail about its run, so no orch reads it as live.
 				orchcli.InstallRunMailDropper()
 				// A records replay merges the board by entry through boardengine's Bolt replayer, in the detached push child and in a pull-first Bolt write.
@@ -400,9 +274,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				shuttleengine.InstallPassageReader(heddlePassageReader(heddleRenderer))
 			}
 			// Seeding must never block a command from running, regardless of its outcome.
-			if !underAreaHub {
-				seedStencils(cmd)
-			}
+			seedStencils(cmd)
 			clihelp.UseReadableOutput(cmd, clihelp.WriterIsTerminal)
 			return nil
 		},
@@ -448,15 +320,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		claudecli.Command(),
 		hardencli.Command(),
 		prcli.Command(),
-		areacli.Command(),
 	)
-
-	// The area command takes its Slack verb here, since the area module cannot import the Slack module.
-	area, _, err := root.Find([]string{"area"})
-	if err != nil {
-		panic(err)
-	}
-	area.AddCommand(slackcli.AreaSlackSetupCmd())
 
 	// SetHelpCommand replaces cobra's built-in help command;
 	// InitDefaultHelpCmd adds it now, because cobra would add it only at execution;
@@ -464,7 +328,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 	root.SetHelpCommand(helpcli.Command())
 	root.InitDefaultHelpCmd()
 
-	shortcutcli.Mount(root, newRoot, shortcutRunsArgv)
+	shortcutcli.Mount(root, newRoot)
 
 	return root
 }

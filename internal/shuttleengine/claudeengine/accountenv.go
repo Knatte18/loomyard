@@ -4,16 +4,13 @@
 package claudeengine
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -21,39 +18,19 @@ import (
 // launchedAccountFileName is the record, in a run's or an opened session's directory, of the account it launched under.
 const launchedAccountFileName = "account.json"
 
-// claudeTmpDirEnv names the variable that moves Claude Code's temp directory.
-const claudeTmpDirEnv = "CLAUDE_CODE_TMPDIR"
-
-// stateHomeEnv names the XDG Base Directory variable Claude Code finds its state directory under.
-const stateHomeEnv = "XDG_STATE_HOME"
-
-// stateHomeAreaDirName names the directory a launch in a closed area exports as Claude Code's state home.
-// It lies in the area's own directory.
-// Claude Code cannot create its default one in the home directory there.
-const stateHomeAreaDirName = "claude-state"
-
 // accountEnv is what a launch line does with CLAUDE_CONFIG_DIR.
 // The zero value does nothing.
 type accountEnv struct {
 	// dir is the config directory the line exports; empty exports nothing.
 	dir string
-	// tmpDir is the temp directory the line exports beside dir; empty exports none.
-	// It is set only together with dir.
-	tmpDir string
-	// stateHome is the state home the line sets on the Claude command alone; empty sets none.
-	// It is set only together with tmpDir.
-	stateHome string
 	// unset makes the line remove the variable, for an account on Claude Code's default directory.
 	// Setting it there would move Claude Code's `.claude.json`.
 	unset bool
 }
 
-// statement returns the standalone statement that applies the config and temp directories, empty when it does nothing.
-// It leaves the state home out, so the shell it runs in keeps its own.
+// statement returns the standalone statement that applies the config directory, empty when it does nothing.
 func (e accountEnv) statement(sh shell.Shell) string {
 	switch {
-	case e.tmpDir != "":
-		return sh.Chain(sh.ExportEnv(claudeConfigDirEnv, e.dir), sh.ExportEnv(claudeTmpDirEnv, e.tmpDir))
 	case e.dir != "":
 		return sh.ExportEnv(claudeConfigDirEnv, e.dir)
 	case e.unset:
@@ -62,21 +39,9 @@ func (e accountEnv) statement(sh shell.Shell) string {
 	return ""
 }
 
-// withStateHome returns cmd with the state home set for that command, and cmd itself when there is none.
-func (e accountEnv) withStateHome(sh shell.Shell, cmd string) string {
-	if e.stateHome == "" {
-		return cmd
-	}
-	return sh.WithEnv(stateHomeEnv, e.stateHome, cmd)
-}
-
 // wrap returns cmd with the environment applied to it.
 // An exported directory wraps the line outermost, and the unset runs as a statement ahead of it.
 func (e accountEnv) wrap(sh shell.Shell, cmd string) string {
-	cmd = e.withStateHome(sh, cmd)
-	if e.tmpDir != "" {
-		cmd = sh.WithEnv(claudeTmpDirEnv, e.tmpDir, cmd)
-	}
 	switch {
 	case e.dir != "":
 		return sh.WithEnv(claudeConfigDirEnv, e.dir, cmd)
@@ -261,124 +226,22 @@ func (c *Claude) unboundAccount(session activeLaunch, takeReadings bool) (number
 	return chosen.account, newPickRecord(order, chosen.account.number, session, now), nil
 }
 
-// defaultAreaAccount is the number areaConfigDir takes for the default account; registered numbers start at 1.
-const defaultAreaAccount = 0
-
-// areaConfigDir returns the config directory of account number inside a closed area, and false outside every area.
-// The default account's directory is the area's `claude`, and a numbered account's is `claude-<n>`.
-func (c *Claude) areaConfigDir(number int) (dir string, inside bool, err error) {
-	if c.areaDir == nil {
-		return "", false, nil
-	}
-	name := engineName
-	if number != defaultAreaAccount {
-		name += "-" + strconv.Itoa(number)
-	}
-	dir, inside, err = c.areaDir(name)
-	if err != nil {
-		return "", inside, fmt.Errorf("claudeengine: resolve the area's Claude config directory: %w", err)
-	}
-	return dir, inside, nil
-}
-
-// accountConfigDir returns the config directory a session on account number reads, and whether it lies in a closed area.
-// Outside every area it is the number's `~/.claude-account<n>` under home.
-// Inside one it is the area's directory of the account, the default account's for a number on the default directory.
-func (c *Claude) accountConfigDir(home string, number int) (dir string, inArea bool, err error) {
-	dir = numberedConfigDir(home, number)
-	areaNumber := number
-	if canonicalConfigDir(dir) == canonicalConfigDir(filepath.Join(home, claudeConfigDirName)) {
-		areaNumber = defaultAreaAccount
-	}
-	areaDir, inside, err := c.areaConfigDir(areaNumber)
-	if err != nil || !inside {
-		return dir, false, err
-	}
-	return areaDir, true, nil
-}
-
 // accountLaunch returns what a launch on account number does with CLAUDE_CONFIG_DIR, and the account to record.
 // The launch exports the number's `~/.claude-account<n>`, expanded.
 // A number whose directory resolves to the default one unsets the variable instead.
-// Inside a closed area every number exports its directory under the area's own, the default account's included,
-// and the launch exports Claude Code's temp directory at the area's temp root.
-// It also sets Claude Code's state home to the area's `claude-state`.
-// It does so only when the area's environment names lym's own state base.
-// Without one, every lym call a tool of the session runs would move its state there too.
-// There it first marks Claude Code's onboarding done in that directory.
 func (c *Claude) accountLaunch(number int) (accountEnv, launchedAccount, error) {
 	home, err := c.homeDir()
 	if err != nil {
 		return accountEnv{}, launchedAccount{}, fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)
 	}
-	dir, inArea, err := c.accountConfigDir(home, number)
-	if err != nil {
-		return accountEnv{}, launchedAccount{}, err
-	}
+	dir := numberedConfigDir(home, number)
 	launched := launchedAccount{ConfigDir: dir, Account: strconv.Itoa(number)}
-	if inArea {
-		if err := markOnboardingDone(dir); err != nil {
-			return accountEnv{}, launchedAccount{}, err
-		}
-		root, err := lymtemp.ProcessRoot()
-		if err != nil {
-			return accountEnv{}, launchedAccount{}, fmt.Errorf("claudeengine: open the temp root for Claude Code's temp directory: %w", err)
-		}
-		env := accountEnv{dir: dir, tmpDir: root.Path()}
-		if filepath.IsAbs(c.lymStateHome) {
-			env.stateHome, _, err = c.areaDir(stateHomeAreaDirName)
-			if err != nil {
-				return accountEnv{}, launchedAccount{}, fmt.Errorf("claudeengine: resolve the area's Claude state home: %w", err)
-			}
-		}
-		return env, launched, nil
-	}
 	defaultDir := filepath.Join(home, claudeConfigDirName)
 	if canonicalConfigDir(dir) == canonicalConfigDir(defaultDir) {
 		launched.ConfigDir = defaultDir
 		return accountEnv{unset: true}, launched, nil
 	}
 	return accountEnv{dir: dir}, launched, nil
-}
-
-// claudeStateFileName is Claude Code's own state file in a config directory.
-const claudeStateFileName = ".claude.json"
-
-// onboardingDoneKey is the key of Claude Code's state file that marks its first-run setup done.
-const onboardingDoneKey = "hasCompletedOnboarding"
-
-// markOnboardingDone sets onboardingDoneKey to true in the state file of the config directory dir.
-// It creates dir, at mode 0o700, and the file when absent, and keeps every other key of a file it rewrites.
-// It leaves a file that already sets the key to true untouched.
-// It refuses a file that is not valid JSON, leaving it as it is and naming the step that repairs it.
-// Claude Code opens a directory whose onboarding is not done on its theme picker, which no run answers,
-// and an area's config directory starts empty.
-func markOnboardingDone(dir string) error {
-	path := filepath.Join(dir, claudeStateFileName)
-	current, _, err := state.ReadJSON[map[string]json.RawMessage](path, lockPathOf(path))
-	if errors.Is(err, state.ErrDecode) {
-		return fmt.Errorf("claudeengine: Claude Code's state file %s is not valid JSON: %w; way forward: repair or remove %s, which Claude Code rebuilds, then run the step again", path, err, path)
-	}
-	if err != nil {
-		return fmt.Errorf("claudeengine: read Claude Code's state file %s: %w", path, err)
-	}
-	if string(current[onboardingDoneKey]) == "true" {
-		return nil
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("claudeengine: create the Claude config directory %s: %w", dir, err)
-	}
-	err = state.UpdateJSON(path, lockPathOf(path), func(fields map[string]json.RawMessage, _ bool) (map[string]json.RawMessage, error) {
-		if fields == nil {
-			fields = map[string]json.RawMessage{}
-		}
-		fields[onboardingDoneKey] = json.RawMessage("true")
-		return fields, nil
-	})
-	if err != nil {
-		return fmt.Errorf("claudeengine: mark Claude Code's onboarding done in %s: %w", path, err)
-	}
-	return nil
 }
 
 // SetupWayForward implements shuttleengine.SetupScreenGuide.
@@ -402,9 +265,6 @@ func (c *Claude) rowConfigDir() (string, error) {
 	}
 	number, numbered := parseAccountNumber(account)
 	if !numbered {
-		if dir, inside, err := c.areaConfigDir(defaultAreaAccount); err != nil || inside {
-			return dir, err
-		}
 		home, err := c.homeDir()
 		if err != nil {
 			return "", fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)

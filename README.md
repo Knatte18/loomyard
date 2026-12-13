@@ -112,7 +112,7 @@ You can ask the orch for most things, and these are the commands for doing them 
 
 | Command | What it does |
 |---|---|
-| `lym s` | Start the dobby and orch of the prime or beam worktree you are in and attach to the session, first taking over from another machine if one owns it. Over a hub whose area is on, it starts them inside the area and attaches, without the takeover. |
+| `lym s` | Start the dobby and orch of the prime or beam worktree you are in and attach to the session, first taking over from another machine if one owns it. |
 | `lym a` | Attach to this worktree's agent sessions. |
 | `lym beam stop` | Take down a dobby and its orch; `--all` stops the whole hub on this machine. |
 | `lym machine start` | After a reboot, bring back what this machine owns in its hubs. |
@@ -167,16 +167,13 @@ Every Claude Code session `lym` starts runs with bypass permissions.
 A Codex session asks for no approval either, and its writes are bounded only where Codex's own sandbox can start.
 `lym` belongs on a machine you will hand to its agents.
 
-Two confinements are under construction.
-Both are off by default, are for Linux, and are applied by tenter, a module of its own that lym is built with:
+One confinement is under construction.
+The `shuttle.tenting` setting runs each agent session, and the code `lym` runs in a worktree, inside tenter,
+under a policy you install in the hub and approve with `lym tenter approve`.
+It is off by default, is for Linux, and is applied by tenter, a module of its own that lym is built with.
 
-- The `shuttle.tenting` setting runs each agent session, and the code `lym` runs in a worktree, inside tenter,
-  under a policy you install in the hub and approve with `lym tenter approve`.
-- A closed **area** is one confinement around a hub's tmux server and every process under it,
-  so that an agent reaches only the folders it is allowed. It does not confine the network.
-
-Neither is supported yet, and tenter has not been proven on a live hub.
-Leave `shuttle.tenting` off and run every hub without an area until this section says otherwise.
+It is not supported yet, and tenter has not been proven on a live hub.
+Leave `shuttle.tenting` off until this section says otherwise.
 
 On a Linux that restricts user namespaces through AppArmor,
 boot such a hub from a Konsole window, not a VS Code terminal,
@@ -224,7 +221,6 @@ which GitHub's branch and tag lists do not show.
 | dobby | the background program that starts and drives runs; one for the prime and one per self-driven beam |
 | orch | the Claude session you talk to, which runs the hub with you; one for the prime and one per self-driven beam |
 | creel | the hub's message service between sessions |
-| area | a hub's closed area: one confinement around its tmux server and every process under it, its supervisor outside |
 | lym | the one binary behind all of it |
 
 Command groups such as `lym batten` and `lym reed` take their names from weaving.

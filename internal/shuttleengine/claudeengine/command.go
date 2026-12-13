@@ -572,7 +572,6 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	bin := claudeBinary(claude)
 	fresh := buildOpenCmd(sh, bin, skillLoadMessage, sessionID, resolvedModel, spec.Effort, settingsPath, appendPromptPath, skipPermissions, false)
 	resumeLine := buildOpenCmd(sh, bin, "", sessionID, resolvedModel, spec.Effort, settingsPath, appendPromptPath, skipPermissions, true)
-	fresh, resumeLine = account.withStateHome(sh, fresh), account.withStateHome(sh, resumeLine)
 	exportTTL := sh.ExportEnv(promptCacheTTLEnvKey, promptCacheTTL)
 	exportSubagentTTL := sh.ExportEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL)
 	accountStatement := account.statement(sh)

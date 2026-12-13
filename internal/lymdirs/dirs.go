@@ -24,7 +24,7 @@ const BoltDirName = "_bolt"
 const TenterConfigDirName = "_tenter"
 
 // CredentialDirName is the directory under the per-user lym state directory that holds lym's token files:
-// GitHub's token cache, the Slack token file and each closed area's token directory.
+// GitHub's token cache and the Slack token file.
 // No tent may read it.
 const CredentialDirName = "lym-credentials"
 
@@ -34,13 +34,6 @@ const CredentialMigrationLockName = "migration.lock"
 // SlackTokenFileName is the Slack token file in the credential directory.
 // It holds the bot token, the app-level token and the app id.
 const SlackTokenFileName = "slack.json"
-
-// AreaTokenDirPrefix opens the name of a closed area's token directory in the credential directory;
-// the area's hub key ends it.
-const AreaTokenDirPrefix = "area-token-"
-
-// AreaTokenFileName is the file in a closed area's token directory that holds the area's GitHub token.
-const AreaTokenFileName = "token"
 
 // OldLayoutBoardDirName is the board directory a hub of an earlier layout holds beside its pairs, with no Bolt checkout.
 // No lym reads such a hub; the name serves to tell one apart and name its way forward.
@@ -64,10 +57,6 @@ const BoardServeDirName = "board-serve"
 // SlackDirName is the directory under the hub's board-level `.lym` that holds the Slack setup file and channel map.
 // It also holds the inbox, outbound record, relay state, relay lock and relay log.
 const SlackDirName = "slack"
-
-// SlackRelayDirName is the directory under an area hub's area state directory that holds the Slack relay's own files:
-// its log, state, lock, outbox, inbox and bridge records.
-const SlackRelayDirName = "relay"
 
 // FailedPushDirName is the directory under the hub's board-level `.lym` that holds the failed-push records.
 // It holds one record per repository side and branch.
@@ -213,13 +202,8 @@ const CreelSocketRootName = "creel"
 // CreelSocketName is the name of a hub's creel socket inside its directory under the creel root.
 const CreelSocketName = "creel.sock"
 
-// AreaDirName is the directory that holds an area's own files.
-// It sits under the per-user lym state directory, as the area state directory of each hub.
-// It sits under the hub's board-level `.lym` too, where it holds the area's engine config directories and Go caches.
-const AreaDirName = "area"
-
 // HubsDirName is the hub directory under the per-user lym state directory.
-// It holds the machine record of hubs and the area registry with their locks, and nothing else.
+// It holds the machine record of hubs and its lock, and nothing else.
 const HubsDirName = "hubs"
 
 // GitHooksDirName is the directory under the per-user lym state directory that holds lym's own git hooks.

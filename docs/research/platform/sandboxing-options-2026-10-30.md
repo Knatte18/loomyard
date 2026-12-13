@@ -7,7 +7,7 @@ by: unknown
 status: declined
 outcome: >-
   declined; no `bwrap` area was built,
-  and the closed area is now planned on Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`).
+  and the closed area later built on Landlock was removed from lym for per-session confinement (`remove-closed-area`).
   Agent shells refuse the session bus (`2ed54e596`);
   the README warning is open.
 ```

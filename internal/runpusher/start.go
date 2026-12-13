@@ -44,8 +44,6 @@ type spawnRequest struct {
 type starter struct {
 	// skipped reports whether git or pushes are off for this process.
 	skipped func() bool
-	// session answers the slug of the pair this process's area session is narrowed to, and whether it is narrowed.
-	session func() (slug string, narrowed bool)
 	// tented reports whether this process runs inside a tent.
 	tented func() bool
 	// pairGone reports whether the pair t names no longer stands.
@@ -78,8 +76,6 @@ type starter struct {
 // A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.
 // Each is logged when that reason changes.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
-// A process of an area session narrowed to one pair starts only that pair's pusher and the board's.
-// Its domain reaches no other target, and the dobby's next tick starts the others.
 // A process inside a tent starts none and reads no condition.
 // A pusher it started would end with the tent's session, so the push waits for a start outside the tent.
 // A pair whose worktree no longer stands starts none and reads no other condition.
@@ -152,7 +148,6 @@ func newStarter() starter {
 			options := fabricengine.EnvSyncOptions()
 			return options.SkipGit || options.SkipPush
 		},
-		session:  hubgeom.NarrowedSession,
 		tented:   tenting.Inside,
 		pairGone: func(t Target) (bool, error) { return worktreeGone(t.Location.WorktreePath()) },
 		lockFree: func(path string) (bool, error) {
@@ -178,9 +173,6 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 	}
 	if s.tented() {
 		logger.Info("runpusher: no pusher starts inside a tent, so the push waits for a start outside it", "target", ledgerKey(t))
-		return false, nil
-	}
-	if slug, narrowed := s.session(); narrowed && t.Kind != KindBoard && (!t.Pair || t.Slug != slug) {
 		return false, nil
 	}
 	if t.Pair {

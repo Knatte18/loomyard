@@ -16,8 +16,7 @@ import (
 
 // TestPersistentPreRunE_InstallsSeams parses cmd/lym/main.go and checks root's PersistentPreRunE.
 // It fails naming the missing call unless the body installs the worktree seam and fabric's required seams.
-// The pair folder namer, the workspace builder, the passage reader and the in-area seams must be installed too,
-// and the guards on hubs derived from a path and on the directories a standalone run is told.
+// The pair folder namer, the workspace builder and the passage reader must be installed too.
 // It also requires one Bolt replayer each from boardengine, hubevents and heddleengine to be registered.
 func TestPersistentPreRunE_InstallsSeams(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -57,7 +56,7 @@ func TestPersistentPreRunE_InstallsSeams(t *testing.T) {
 		return true
 	})
 
-	for _, want := range []string{"fabricengine.InstallWorktreeSeam", "fabricengine.InstallPairFolderNamer", "fabricengine.SetWorkspaceBuilder", "shuttleengine.InstallPassageReader", "fabriccli.InstallRequiredSeams", "installAreaSeams", "lymcwd.InstallHubGuard", "cliwire.InstallToldDirGuard"} {
+	for _, want := range []string{"fabricengine.InstallWorktreeSeam", "fabricengine.InstallPairFolderNamer", "fabricengine.SetWorkspaceBuilder", "shuttleengine.InstallPassageReader", "fabriccli.InstallRequiredSeams"} {
 		if len(calls[want]) == 0 {
 			t.Errorf("root's PersistentPreRunE never calls %s", want)
 		}

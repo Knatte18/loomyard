@@ -8,7 +8,7 @@ status: acted-on
 outcome: >-
   the shell-guard rows landed (`2ed54e596`).
   The seccomp supervisor was dropped for Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`);
-  the closed area itself is still open.
+  the closed area later built was removed from lym for per-session confinement (`remove-closed-area`).
 ```
 
 What closes the two exposures [landlock-area-2026-11-23.md](landlock-area-2026-11-23.md) left open on Landlock ABI 8,

@@ -4,9 +4,10 @@
 date: 2026-12-05
 commit: d6e8432b9
 by: machinecost-landlock-cost, darn writer on claude-opus-5-5
-status: open
+status: declined
 outcome: >-
-  open; nothing has yet acted on the study, and the OSL-1046 half waits on that machine's kernel.
+  declined; the restriction it measured was removed from lym with the closed area,
+  for confining each session through the tenter module (`remove-closed-area`).
 ```
 
 Whether the closed area's restriction makes a test run's process starts, file operations and git steps slower on Neve.

@@ -31,18 +31,6 @@
 // So the pre-run refuses them in fabric's own checkouts through `fabricengine.RequireDrivableWorktree`.
 // Every other verb still runs there.
 // `attach` execs tmux over the lym process on Unix, so a shortcut that runs it runs it as its last argv.
-// In an area hub, `attach` run outside the area instead hands the whole verb to `areacli.Attach`.
-// It does so before it resolves a location or reads a config, and waits on the client that runs.
-// `attach` also has a host form, run by the window the area's supervisor opens.
-// It takes `--hub`, `--hub-key` and `--worktree`.
-// It takes the hub from them and never from its working directory, so the pre-run resolves nothing for it.
-// It refuses inside an area, a hub that is no absolute clean path, and a key that is not the hub's.
-// It enters the worktree through `areaengine.ChdirWorktree` before it reads anything, then runs `areacli.Attach`.
-// `window` and `watchdog` take their directory as an argument.
-// Each refuses one on or under an area hub from outside its area before it reads anything there.
-// Inside an area, `window` opens no terminal and runs no window command.
-// It asks the area's supervisor for a window on the worktree holding the directory.
-// That worktree must lie directly under the hub root.
 //
 // Inside a tent (`tenting.Inside`) no verb reaches reed's tmux server.
 // `list`, `status` and `remove` take their reed access from `shuttleengines.Access` through the strand broker.

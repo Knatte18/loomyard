@@ -101,7 +101,7 @@
 // It holds one farm at a time, which must prove it holds the hub's token.
 // It refuses a second farm while that one is connected.
 // It refuses before it binds anything in each of these cases:
-// it starts inside a tent, or from a session narrowed to its own pair;
+// it starts inside a tent;
 // it runs outside every hub;
 // `gate.farm.enabled` is false;
 // `gate.farm.listen` is empty, or the token file is missing or holds no farm token;

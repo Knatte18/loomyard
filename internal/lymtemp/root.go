@@ -59,13 +59,12 @@ func openRoot(path string, uid int, now func() time.Time) (*Root, error) {
 }
 
 // resolveRootPath returns the root path under tempDir.
-// When tempDir is itself a run or session directory under a lym root or under an area root of uid, it returns that root,
+// When tempDir is itself a run or session directory under a lym root of uid, it returns that root,
 // so a child that inherited such a directory as its system temp directory works beside its parent.
 func resolveRootPath(tempDir string, uid int) string {
 	if base := filepath.Base(tempDir); strings.HasPrefix(base, runPrefix) || strings.HasPrefix(base, sessionPrefix) {
 		parent := filepath.Dir(tempDir)
-		parentName := filepath.Base(parent)
-		if parentName == rootName(uid) || strings.HasPrefix(parentName, areaRootPrefixFor(uid)) {
+		if filepath.Base(parent) == rootName(uid) {
 			return parent
 		}
 	}

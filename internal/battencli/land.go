@@ -1,7 +1,6 @@
 // land.go wires the Land row's seams.
 // They are the prime pull, the landing config, the push of the landed tip, the deploy command and the board prune.
 // They also hand the run's friction notes on to the hub friction directory.
-// Inside an area they also record the pending deploy through the area's supervisor.
 // Every seam resolves what it touches when it runs, never at wiring time.
 
 package battencli
@@ -18,7 +17,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -128,28 +126,6 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 		},
 		RunDeploy: func(ctx context.Context, command, logPath string, timeout time.Duration) (battenshed.DeployResult, error) {
 			return RunDeploy(ctx, location.WorktreePath(), command, logPath, timeout)
-		},
-		InsideArea: func() (bool, error) {
-			_, inside, err := areaengine.HostProc().Self()
-			return inside, err
-		},
-		RecordAreaDeploy: func() (string, error) {
-			hubKey, inside, err := areaengine.HostProc().Self()
-			if err != nil {
-				return "", err
-			}
-			if !inside {
-				return "", errors.New("the row runs outside an area, which has no supervisor to record the deploy")
-			}
-			fab, err := fabricengine.Open(location)
-			if err != nil {
-				return "", err
-			}
-			commit, err := fab.HeadSHA()
-			if err != nil {
-				return "", err
-			}
-			return commit, areaengine.RecordDeployFromInside(hubKey, commit)
 		},
 		// LandedOnOrigin reads held with git or pushes off, since nothing then pushes the tip.
 		LandedOnOrigin: func(parent string) (bool, error) {

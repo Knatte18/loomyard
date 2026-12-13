@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -913,7 +912,7 @@ func waitReminderDeps(prime, worktree *lymcwd.Location, slug, pauseRecordPath st
 			if err != nil {
 				return false, err
 			}
-			presence, err := slackengine.CurrentPresence(geometry.PresencePath)
+			presence, err := slackengine.ReadPresence(geometry.PresencePath)
 			return presence == slackengine.PresenceSlack, err
 		},
 		Interval: func() (time.Duration, error) {
@@ -1074,7 +1073,7 @@ func ensureSlackRelay(prime *lymcwd.Location, episodes *logger.EpisodeSet) error
 	if err != nil {
 		return err
 	}
-	outcome, err := slackengine.EnsureRelayWhileAway(geometry, prime.WorktreeName, func() error { return creelcli.StartHubDaemon(prime) })
+	outcome, err := slackengine.EnsureRelayWhileAway(geometry, prime.WorktreeName)
 	if err != nil {
 		return err
 	}

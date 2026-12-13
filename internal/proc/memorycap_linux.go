@@ -32,8 +32,13 @@ const systemdRun = "systemd-run"
 // memoryController is the cgroup controller a scope's memory limit needs.
 const memoryController = "memory"
 
+// lowCPUWeight is the CPU weight of a scope that yields the CPU, against the default of 100.
+// Sibling cgroups share a busy CPU in proportion to their weights, whatever the nice values inside them.
+// So the processes of another cgroup, such as a desktop application, take nearly all of it before the scope's.
+const lowCPUWeight uint64 = 1
+
 // scopeCPUWeight is the low CPU weight in the form systemd-run takes it.
-var scopeCPUWeight = strconv.FormatUint(LowCPUWeight, 10)
+var scopeCPUWeight = strconv.FormatUint(lowCPUWeight, 10)
 
 // noMemoryMax is what a cgroup's memory.max holds when it sets no limit.
 const noMemoryMax = "max"
@@ -156,11 +161,7 @@ func scopeArgs(properties scopeProperties, command ...string) []string {
 }
 
 // runMemoryCappedPlatform runs cmd capped at limit bytes by the means the probe found, starting it through start.
-// Inside a closed area, the installed capper makes the scope in place of the user manager.
 func runMemoryCappedPlatform(cmd *exec.Cmd, limit int64, start StartFunc) (killed, treeKilled bool, err error) {
-	if capper := areaCapper(); capper != nil {
-		return runAreaCapped(capper, cmd, limit, AreaKindRun, start)
-	}
 	return runMemoryCapped(cmd, cappedWithoutSwap(limit), hostMemoryScope(), start)
 }
 
@@ -171,15 +172,7 @@ func runMemoryCappedPlatform(cmd *exec.Cmd, limit int64, start StartFunc) (kille
 // It starts cmd in place instead where the probe found no scope that caps memory.
 // It does so too where cmd's environment names no user bus, since systemd-run could then not reach the user manager.
 // So it does where there is no cap to keep and no scope starts with cmd's environment.
-// Inside a closed area, the installed capper makes the scope, and a limit of 0 passes the caller's own memory.max to it.
 func runScopedPlatform(cmd *exec.Cmd, limit int64, start StartFunc) (treeKilled bool, err error) {
-	if capper := areaCapper(); capper != nil {
-		if limit == 0 {
-			limit = ownMemoryLimits().memoryMax
-		}
-		_, treeKilled, err = runAreaCapped(capper, cmd, limit, AreaKindRun, start)
-		return treeKilled, err
-	}
 	scope := hostMemoryScope()
 	properties := cappedWithoutSwap(limit)
 	if limit == 0 {
@@ -378,6 +371,19 @@ func killScope(cgroup string) error {
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, unix.ENODEV) {
 		return fmt.Errorf("kill what the capped command left in its scope: %w", err)
+	}
+	return nil
+}
+
+// limitDataSegment limits the data segment of process pid to limit bytes, and does nothing for a limit of 0.
+// A process already gone is no error.
+func limitDataSegment(pid int, limit int64) error {
+	if limit <= 0 {
+		return nil
+	}
+	bound := unix.Rlimit{Cur: uint64(limit), Max: uint64(limit)}
+	if err := unix.Prlimit(pid, unix.RLIMIT_DATA, &bound, nil); err != nil && !errors.Is(err, unix.ESRCH) {
+		return err
 	}
 	return nil
 }

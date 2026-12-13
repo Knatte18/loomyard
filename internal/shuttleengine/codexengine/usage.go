@@ -22,7 +22,7 @@ func (c *Codex) SessionUsage(sessionID, _ string) shuttleengine.SessionUsage {
 	if err != nil {
 		return shuttleengine.SessionUsage{}
 	}
-	homes, err := c.homes(codex)
+	homes, err := resolveHomes(codex)
 	if err != nil {
 		return shuttleengine.SessionUsage{}
 	}

@@ -79,8 +79,8 @@
 // An orch session ended in its pane, as with Ctrl+C twice, is relaunched by its watcher, in the prime and in a beam.
 // The relaunch takes `start.lock` and resumes the recorded session, so the orch keeps its conversation;
 // it launches fresh from the last note only where this machine holds no transcript of that session.
-// Its prompt has the orch tell the operator that the beam's stop button, `lym beam stop <slug>`, ends a beam,
-// and that `lym area stop` ends the whole hub.
+// Its prompt has the orch tell the operator that the stop button on the prime's status bar ends the whole hub.
+// In a beam it also has the orch say that the beam's stop button, `lym beam stop <slug>`, ends that beam.
 //
 // # Status restarts a dead watcher
 //

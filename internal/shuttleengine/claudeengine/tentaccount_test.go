@@ -30,10 +30,8 @@ func TestTentAccountReader(t *testing.T) {
 		record *launchedAccount
 		// oneOnDefault makes account 1's directory a symlink to the default directory.
 		oneOnDefault bool
-		// inArea makes the engine run inside a closed area whose directory is AREA, a temp directory.
-		inArea bool
 		// wantDir is the account's directory and wantVar its CLAUDE_CONFIG_DIR, empty for a removal;
-		// HOME and AREA stand for the engine's home and the area's directory.
+		// HOME stands for the engine's home.
 		wantDir, wantVar string
 		// wantNotFound wants a record that names no account.
 		wantNotFound bool
@@ -43,7 +41,6 @@ func TestTentAccountReader(t *testing.T) {
 		{name: "ANumberedAccountSetsItsDirectory", record: &launchedAccount{Account: "2"}, wantDir: "HOME/.claude-account2", wantVar: "HOME/.claude-account2"},
 		{name: "ANumberedAccountOnTheDefaultDirectoryRemovesTheVariable", record: &launchedAccount{Account: "1"}, oneOnDefault: true, wantDir: "HOME/.claude"},
 		{name: "AnOlderBuildsDefaultIsTheDefaultAccount", record: &launchedAccount{Account: beamsetting.AccountLegacyDefault}, wantDir: "HOME/.claude"},
-		{name: "InsideAnAreaTheAccountsAreaDirectoryIsSet", record: &launchedAccount{Account: "2"}, inArea: true, wantDir: "AREA/claude-2", wantVar: "AREA/claude-2"},
 		{name: "AnUnregisteredNumberRefusesNamingTheRegisterVerb", record: &launchedAccount{Account: "5"}, wantErr: "lym claude account register 5"},
 		{name: "ARecordNamingNoAccountNamesNone", record: &launchedAccount{Account: "b"}, wantNotFound: true},
 		{name: "AFreshLaunchTakesTheAccountItsPickTakesNow", wantDir: "HOME/.claude-account1", wantVar: "HOME/.claude-account1"},
@@ -52,10 +49,7 @@ func TestTentAccountReader(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			engine, _ := engineWithAccounts(t, "", shuttleengine.Worktree{}, registeredOneTwo...)
-			home, areaRoot := engine.home, t.TempDir()
-			if tt.inArea {
-				engine.areaDir = func(name string) (string, bool, error) { return filepath.Join(areaRoot, name), true, nil }
-			}
+			home := engine.home
 			if tt.oneOnDefault {
 				if err := os.MkdirAll(filepath.Join(home, claudeConfigDirName), 0o700); err != nil {
 					t.Fatalf("create the default directory: %v", err)
@@ -94,7 +88,7 @@ func TestTentAccountReader(t *testing.T) {
 				}
 				return
 			}
-			under := strings.NewReplacer("HOME", home, "AREA", areaRoot)
+			under := strings.NewReplacer("HOME", home)
 			want := shuttleengine.TentAccount{Dir: under.Replace(tt.wantDir), Env: map[string]string{claudeConfigDirEnv: under.Replace(tt.wantVar)}}
 			if !found || got.Dir != want.Dir || !maps.Equal(got.Env, want.Env) {
 				t.Errorf("account = %+v, found %v; want %+v", got, found, want)

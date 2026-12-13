@@ -19,7 +19,6 @@
 // ReedIdentityDirName sits there too and holds reed's strand identity records, one directory per anchor.
 // BrokerRunDirName sits there too and holds the strand broker's runs, one directory per run.
 // AutorunApprovalDirName sits there too and holds the operator's autorun approvals, one directory per anchor.
-// AreaDirName sits there too, and under a hub's `.lym`, and names a closed area's directories.
 // FarmDirName sits there too and, with the other `Farm` constants, names the gate farm's files:
 // the listener's side under the hub's directory, and the install, memory and Go directories on the farm machine.
 // They also name the farm machine's dpkg status file and its farm user's account.

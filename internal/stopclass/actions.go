@@ -85,8 +85,6 @@ const (
 	ActionHeddleRule Action = "heddle-rule"
 	// ActionEndReview is ending a pull request's review, or landing a beam.
 	ActionEndReview Action = "end-review"
-	// ActionDeploy is deploying a landed commit with `lym area deploy`.
-	ActionDeploy Action = "deploy"
 	// ActionAdopt is taking runs over from another machine with `lym adopt`, never with `--take-hold`.
 	ActionAdopt Action = "adopt"
 	// ActionOtherHub is setting up another hub, writing its board, or asking its orch by mail to start work.
@@ -233,7 +231,7 @@ var actionOrder = []Action{
 	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal,
 	ActionMotifFromNote, ActionTaskFromNote, ActionNoteRemoveMerge, ActionProjectOrWide, ActionProfileOrProject,
 	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionHeddleRule,
-	ActionEndReview, ActionDeploy, ActionAdopt, ActionOtherHub, ActionChase, ActionKnockOff, ActionIntake, ActionIntakeByOrch,
+	ActionEndReview, ActionAdopt, ActionOtherHub, ActionChase, ActionKnockOff, ActionIntake, ActionIntakeByOrch,
 	ActionDriftJudge, ActionBeamDrained, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionNudgeAwait, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
@@ -401,11 +399,6 @@ var actionTable = map[Action]actionRow{
 		text: "end a pull request's review, or land a beam",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByRoleBeams,
-	},
-	ActionDeploy: {
-		text: "deploy a landed commit with `lym area deploy`",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
-		enforcedBy: enforcedByOrchRole,
 	},
 	ActionAdopt: {
 		text: "take runs over from another machine with `lym adopt`, never `--take-hold`",

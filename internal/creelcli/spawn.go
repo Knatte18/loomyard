@@ -58,14 +58,13 @@ func openAppendCapped(path string) (*os.File, error) {
 // It returns the daemon's pid with the channel that reports its exit.
 // A background wait reaps the daemon and sends its exit on that channel.
 // A log that cannot be opened leaves the daemon's stderr null.
-// For a hub that runs in an area, a process outside that area is refused before anything starts.
-// So is a process inside a tent, where the daemon would end with the tent's session.
+// A process inside a tent is refused before anything starts, since the daemon would end with the tent's session.
 // Under go test it starts nothing and returns ErrDaemonNotSpawnedUnderTest, so no test re-executes the test binary.
 func spawnDaemon(hubPath, logPath string) (creelengine.Spawn, error) {
 	if testing.Testing() {
 		return creelengine.Spawn{}, ErrDaemonNotSpawnedUnderTest
 	}
-	if err := hubgeom.RefuseSpawnOutsideArea(hubPath); err != nil {
+	if err := hubgeom.RefuseHubDaemonInTent("hub-wide daemon", "run `lym beam start` from a host shell outside any tent"); err != nil {
 		return creelengine.Spawn{}, fmt.Errorf("creel: %w", err)
 	}
 	exe, err := selfexec.LymBinary()

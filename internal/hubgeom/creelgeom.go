@@ -23,7 +23,17 @@ func CreelGeometry(hubPath, tempRoot string) (creelengine.Geometry, error) {
 	if !found {
 		return creelengine.Geometry{}, fmt.Errorf("hub %q has no usable shortname record %s", hubPath, filepath.Join(boltDir, fabriclayout.ShortnameFileName))
 	}
-	return CreelGeometryAt(hubPath, shortname, CreelSocketPath(tempRoot, shortname, hubPath)), nil
+	stateDir := filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.CreelDirName)
+	return creelengine.Geometry{
+		HubPath:       hubPath,
+		Shortname:     shortname,
+		StateDir:      stateDir,
+		JournalDir:    filepath.Join(stateDir, "journal"),
+		LockPath:      filepath.Join(stateDir, "daemon.lock"),
+		SocketPath:    CreelSocketPath(tempRoot, shortname, hubPath),
+		DaemonLogPath: filepath.Join(stateDir, "daemon.log"),
+		FlagDir:       filepath.Join(stateDir, lymdirs.CreelFlagDirName),
+	}, nil
 }
 
 // CreelSocketPath answers the creel socket of the hub at hubPath under shortname:
@@ -43,21 +53,4 @@ func MakeCreelSocketDir(socketPath string) error {
 		}
 	}
 	return nil
-}
-
-// CreelGeometryAt builds the creelengine.Geometry of the hub at hubPath under shortname with its socket at socketPath.
-// It reads no file.
-// A caller that takes the shortname and socket path from a record builds the geometry from them alone.
-func CreelGeometryAt(hubPath, shortname, socketPath string) creelengine.Geometry {
-	stateDir := filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.CreelDirName)
-	return creelengine.Geometry{
-		HubPath:       hubPath,
-		Shortname:     shortname,
-		StateDir:      stateDir,
-		JournalDir:    filepath.Join(stateDir, "journal"),
-		LockPath:      filepath.Join(stateDir, "daemon.lock"),
-		SocketPath:    socketPath,
-		DaemonLogPath: filepath.Join(stateDir, "daemon.log"),
-		FlagDir:       filepath.Join(stateDir, lymdirs.CreelFlagDirName),
-	}
 }

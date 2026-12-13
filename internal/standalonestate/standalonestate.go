@@ -17,7 +17,7 @@ import (
 
 // StateHomeEnv names the variable whose absolute path replaces XDG_STATE_HOME as the base of lym's state directory.
 // It counts on every platform but Windows.
-// A closed area sets it to the host's base,
+// It wins over XDG_STATE_HOME,
 // so a program that moves XDG_STATE_HOME for itself moves no lym state of the lym calls it runs.
 const StateHomeEnv = "LYM_STATE_HOME"
 
@@ -159,13 +159,6 @@ func UserStateDir() (string, error) {
 		home, _ = os.UserHomeDir()
 	}
 	return stateRootFor(goos, os.Getenv("LOCALAPPDATA"), stateHomeFromEnv(), home)
-}
-
-// UserStateHome returns the state base the per-user `lym` state directory sits in on every platform but Windows.
-// It reads the environment the same way UserStateDir does, creates nothing, and answers an absolute path or an error.
-func UserStateHome() (string, error) {
-	home, _ := os.UserHomeDir()
-	return stateHomeFor(stateHomeFromEnv(), home)
 }
 
 // stateHomeFromEnv answers the state base the environment names for lym:

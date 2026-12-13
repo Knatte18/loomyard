@@ -184,7 +184,6 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionSetHubWideKey, operator, operator, orch, operator, openCells, true},
 		{stopclass.ActionHeddleRule, operator, operator, orch, operator, openCells, true},
 		{stopclass.ActionEndReview, operator, operator, operator, operator, closedCells, false},
-		{stopclass.ActionDeploy, operator, operator, orch, operator, openCells, true},
 		{stopclass.ActionAdopt, operator, operator, orch, operator, openCells, true},
 		{stopclass.ActionOtherHub, operator, operator, orch, operator, openCells, true},
 		{stopclass.ActionChase, none, lym, lym, none, closedCells, false},

@@ -163,8 +163,6 @@ func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader Te
 // The start probes guard's paths from inside, and its report names each of them it could write or redirect.
 // It also probes lym's credential directory and everything under it for reading.
 // It probes each token file an older lym left in lym's config directory, and gh's hosts file, the same way.
-// Inside a closed area it also probes the area's token directory and file.
-// No listing of the credential directory reaches them there.
 // Resolving the credential directory first moves those token files into it.
 // With guard's socket check set, a second start then probes which sockets the start reaches through seams' reach.
 // A start tenter refuses is an error matching tenting.ErrRefused that names the operator's approval as the way forward;

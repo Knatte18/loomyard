@@ -21,11 +21,7 @@ type tentCredentials struct {
 	// dir is lym's per-user credential directory.
 	dir string
 	// oldPlace holds each token file an older lym left in lym's per-user config directory.
-	// Inside a closed area, which cannot list that directory, it holds the paths of fixed name, present or not.
 	oldPlace []string
-	// areaToken is the token file of the closed area this process runs in; empty outside an area.
-	// Inside an area the credential directory cannot be listed, so no walk beneath it finds the file.
-	areaToken string
 	// ghHosts is gh's hosts file; empty when it does not resolve.
 	ghHosts string
 }
@@ -36,7 +32,7 @@ type tentCredentials struct {
 // The credential directory is created when absent, so a grant that would reach it once made is found now.
 // Every path comes back absolute, the form a check start probes.
 // It fails when the credential directory does not resolve or cannot be created.
-// Outside a closed area it also fails when the old place cannot be listed.
+// It also fails when the old place cannot be listed.
 func resolveTentCredentials() (tentCredentials, error) {
 	dir, err := githubclient.CredentialDir()
 	if dir == "" {
@@ -57,7 +53,7 @@ func resolveTentCredentials() (tentCredentials, error) {
 			return tentCredentials{}, err
 		}
 	}
-	credentials := tentCredentials{dir: dir, oldPlace: oldPlace, areaToken: githubclient.AreaTokenFile()}
+	credentials := tentCredentials{dir: dir, oldPlace: oldPlace}
 	if hosts, ok := githubclient.GHHostsFile(); ok {
 		if credentials.ghHosts, err = absoluteCredentialPath(hosts); err != nil {
 			return tentCredentials{}, err
@@ -77,12 +73,9 @@ func absoluteCredentialPath(path string) (string, error) {
 }
 
 // paths answers the paths to probe for reading:
-// the credential directory, each old-place token file, inside an area its token directory and file, and gh's hosts file.
+// the credential directory, each old-place token file, and gh's hosts file.
 func (c tentCredentials) paths() []string {
 	paths := append([]string{c.dir}, c.oldPlace...)
-	if c.areaToken != "" {
-		paths = append(paths, filepath.Dir(c.areaToken), c.areaToken)
-	}
 	if c.ghHosts != "" {
 		paths = append(paths, c.ghHosts)
 	}
@@ -114,5 +107,5 @@ func (c tentCredentials) refusal(confinement tenting.Confinement, readable []str
 	if len(granted) > 0 {
 		ways = append(ways, fmt.Sprintf("for %s, grant no path that covers it in %s, then approve the policy with %s from your own terminal, outside %s", strings.Join(granted, ", "), confinement.GrantsFile(), confinement.ApproveLine(), tenting.Program))
 	}
-	return fmt.Errorf("shuttle: the %s policy lets the tent read %s, where lym or gh keeps GitHub, Slack or area tokens, so %s; way forward: %s", tenting.Program, strings.Join(readable, ", "), stopped, strings.Join(ways, "; "))
+	return fmt.Errorf("shuttle: the %s policy lets the tent read %s, where lym or gh keeps GitHub or Slack tokens, so %s; way forward: %s", tenting.Program, strings.Join(readable, ", "), stopped, strings.Join(ways, "; "))
 }

@@ -8,7 +8,7 @@ status: acted-on
 outcome: >-
   no ABI 8 area was built,
   and the proposed shell-guard rows against the session bus and hub tmux servers landed (`2ed54e596`);
-  the area itself is still open, now planned on Landlock ABI 9.
+  the area later built on Landlock ABI 9 was removed from lym for per-session confinement (`remove-closed-area`).
 ```
 
 Whether lym can close the two exposures in note `sandbox-closed-area-build` with no `bwrap`, no root and no AppArmor profile.

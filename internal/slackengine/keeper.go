@@ -423,7 +423,6 @@ func (k *channelKeeper) inviteBridgeOperators(ctx context.Context) error {
 // and the entry records the new name as soon as the rename stands; the archive then marks the entry archived.
 // An entry already under a dated name is not renamed again.
 // Once the archive stands, the orch's button state is dropped, so a later beam of the same slug starts with it off.
-// In a hub that runs in a closed area no button state is dropped, since only processes inside the area write it.
 // The open bridge channels of each such orch are renamed and archived the same way, and their entries marked archived.
 // An orch that still holds an open bridge entry is visited although its own channel is archived and its button dropped,
 // so a bridge archive Slack refused is tried again.
@@ -484,7 +483,7 @@ func (k *channelKeeper) retire(ctx context.Context, beams []string, retryRefused
 			err = k.retireEntry(ctx, orch, entry)
 		}
 		err = errors.Join(err, k.retireBridges(ctx, bridgeMap, bridged))
-		if err == nil && !k.geom.AreaHub {
+		if err == nil {
 			err = dropForwarding(k.geom.ForwardingPath, orch)
 		}
 		k.mu.Lock()

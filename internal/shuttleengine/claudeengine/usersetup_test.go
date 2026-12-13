@@ -99,7 +99,6 @@ func newUserSetupFixture(t *testing.T, claudeYAML string) userSetupFixture {
 	}
 	fixture.source = NewUserSetupSource(configengine.Dirs{Anchor: base})
 	fixture.source.claudeDir = fixture.configDir
-	fixture.source.areaDir = nil
 	return fixture
 }
 

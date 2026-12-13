@@ -49,8 +49,6 @@ type rig struct {
 	hubs *creelfake.Hubs
 	// goos, when set before start, is the platform the daemon runs on in place of the host's.
 	goos string
-	// otherArea, when set before start, is the daemon's answer to whether a peer is inside another hub's area.
-	otherArea func(pid int) (bool, error)
 	// tenting, when set before start, is the daemon's seam to the hub's tenting; nil judges every launch untented.
 	tenting creelengine.Tenting
 	// broker, when set before start, is the daemon's seam to the strand broker; nil leaves a daemon that carries none.
@@ -129,9 +127,6 @@ func (r *rig) options(ready func()) creelengine.Options {
 	}
 	if r.goos != "" {
 		opts.GOOS = r.goos
-	}
-	if r.otherArea != nil {
-		opts.OtherArea = r.otherArea
 	}
 	if r.tenting != nil {
 		opts.Tenting = r.tenting
@@ -1037,49 +1032,6 @@ func TestDaemon_Protocol(t *testing.T) {
 				t.Errorf("non-waiting call = %+v, %v; want ErrWaitTimeout at the timeout", got.resp, got.err)
 			}
 		}},
-		{"APeerInsideTheAreaOfAnotherHubIsRefusedEveryVerbButDeliverAndConfirmAndNothingIsJournaled", false, linuxOnly(func(t *testing.T, r *rig) {
-			// Only Linux tells the daemon the peer's process.
-			r.otherArea = func(int) (bool, error) { return true, nil }
-			r.start()
-			c := r.client(externalClaim(), nil, creelfake.NewClock(epoch))
-			for _, req := range []creelengine.Request{
-				{Verb: creelengine.VerbLog},
-				{Verb: creelengine.VerbInbox},
-				{Verb: creelengine.VerbPost, Receiver: beta, Text: "refused"},
-			} {
-				got := result(t, callAsync(c, req, 0))
-				if got.err == nil || !strings.Contains(got.err.Error(), "inside the area of another hub") {
-					t.Errorf("Call(%s) = %+v, %v; want a refusal naming the area of another hub", req.Verb, got.resp, got.err)
-				}
-			}
-			if text := journalText(t, r.geom); strings.Contains(text, `"event":"posted"`) {
-				t.Errorf("the journal holds %q; want no post from a refused peer", text)
-			}
-		})},
-		{"APeerWhoseProcessCannotBeReadIsRefused", false, linuxOnly(func(t *testing.T, r *rig) {
-			// Only Linux tells the daemon the peer's process.
-			r.otherArea = func(int) (bool, error) { return false, errors.New("no such process") }
-			r.start()
-			c := r.client(externalClaim(), nil, creelfake.NewClock(epoch))
-			got := result(t, callAsync(c, creelengine.Request{Verb: creelengine.VerbLog}, 0))
-			if got.err == nil || !strings.Contains(got.err.Error(), "cannot be read") || !strings.Contains(got.err.Error(), "no such process") {
-				t.Errorf("Call(log) = %+v, %v; want a refusal that the process cannot be read, with the cause", got.resp, got.err)
-			}
-		})},
-		{"APeerInsideTheAreaOfAnotherHubStillGetsItsOwnAnswerToDeliverAndConfirm", false, func(t *testing.T, r *rig) {
-			r.otherArea = func(int) (bool, error) { return true, nil }
-			r.start()
-			for _, verb := range []string{creelengine.VerbDeliver, creelengine.VerbConfirm} {
-				line, err := json.Marshal(creelengine.Request{Verb: verb, Mail: &creelengine.HubMail{SendingID: 1, Sender: "lyt:orch", Receiver: beta, Posted: epoch, Body: "hi"}})
-				if err != nil {
-					t.Fatalf("marshal the %s: %v", verb, err)
-				}
-				resp := r.rawExchange(string(line))
-				if resp.OK || !strings.Contains(resp.Error, "serves no other hub") || strings.Contains(resp.Error, "inside the area") {
-					t.Errorf("%s from a peer inside another hub's area answered %+v; want the answer of a daemon with no hub directory", verb, resp)
-				}
-			}
-		}},
 		{"ABrokerVerbReachesTheBrokerWithItsBytesAndPeerAndItsAnswerReturns", false, linuxOnly(func(t *testing.T, r *rig) {
 			broker := &recordingBroker{}
 			r.broker = broker
@@ -1099,22 +1051,6 @@ func TestDaemon_Protocol(t *testing.T) {
 			}
 			if broker.peer.PID != os.Getpid() || broker.peer.GOOS != runtime.GOOS || broker.gone || broker.goneErr != nil {
 				t.Errorf("broker peer = %+v, gone %v, %v; want this process, the host platform and a live peer", broker.peer, broker.gone, broker.goneErr)
-			}
-		})},
-		{"ABrokerVerbFromAPeerInsideTheAreaOfAnotherHubIsRefusedBeforeTheBroker", false, linuxOnly(func(t *testing.T, r *rig) {
-			broker := &recordingBroker{}
-			r.broker = broker
-			r.otherArea = func(int) (bool, error) { return true, nil }
-			r.start()
-			c := r.client(externalClaim(), nil, creelfake.NewClock(epoch))
-			got := result(t, callAsync(c, creelengine.Request{Verb: creelengine.VerbBrokerList}, 0))
-			if got.err == nil || !strings.Contains(got.err.Error(), "inside the area of another hub") {
-				t.Errorf("Call(broker-list) = %+v, %v; want a refusal naming the area of another hub", got.resp, got.err)
-			}
-			broker.mu.Lock()
-			defer broker.mu.Unlock()
-			if broker.calls != 0 {
-				t.Errorf("the broker was called %d times; want none", broker.calls)
 			}
 		})},
 		{"ABrokerVerbIsServedWhileTheDeliveryCannotListStrandsAndCarriesTheProgramClaim", false, linuxOnly(func(t *testing.T, r *rig) {

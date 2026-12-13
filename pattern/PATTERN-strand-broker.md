@@ -47,7 +47,7 @@ Held by `TestDaemon_Lifecycle` in `internal/creelengine/server_test.go`.
 ## Verbs with no request
 
 Rule: A verb whose reed work no broker request covers refuses inside a tent and names the host shell as the way forward:
-reed's `attach`, `window`, `follow` and server verbs, area's `attach-client` and `place-window`, orch's `watch`, `move-account` and `rc-on`, a standalone burler or webster run, and a gated start of a kind no verb owns.
+reed's `attach`, `window`, `follow` and server verbs, orch's `watch`, `move-account` and `rc-on`, a standalone burler or webster run, and a gated start of a kind no verb owns.
 
 - `lym reed list`, `status` and `remove` and `lym orch status` and `stop` do not refuse: they take the seam.
 - A caller whose reed work no broker request covers, and that does not check the tent mark itself,

@@ -65,8 +65,6 @@ type forgetResult struct {
 	References []formerReference `json:"references"`
 	// ReferenceErrors lists each hub whose references could not be read.
 	ReferenceErrors []string `json:"reference_errors,omitempty"`
-	// AreaHubsSkipped holds one notice for each area hub the forget left alone.
-	AreaHubsSkipped []string `json:"area_hubs_skipped,omitempty"`
 }
 
 // forgetRerun returns the way forward of a hub whose registration did not land.
@@ -104,7 +102,7 @@ func forgetFormer(d deps, cwd, name string) (forgetResult, error) {
 			return forgetResult{}, err
 		}
 	}
-	hubs, skipped, err := hubsToSweep(d, cwd)
+	hubs, err := hubsToSweep(d, cwd)
 	if err != nil {
 		return forgetResult{}, err
 	}
@@ -116,7 +114,7 @@ func forgetFormer(d deps, cwd, name string) (forgetResult, error) {
 		file.Forgotten = append(file.Forgotten, name)
 	}
 	file.ID = id
-	result := forgetResult{Name: name, File: cur.file, Names: file.Names, Forgotten: file.Forgotten, Hubs: []hubOutcome{}, References: []formerReference{}, AreaHubsSkipped: skipped}
+	result := forgetResult{Name: name, File: cur.file, Names: file.Names, Forgotten: file.Forgotten, Hubs: []hubOutcome{}, References: []formerReference{}}
 	if needsWrite(cur, file) {
 		if err := state.WriteJSON(cur.file, cur.lock, file); err != nil {
 			return forgetResult{}, fmt.Errorf("write the machine file %s: %w; way forward: fix the file's directory, then %s", cur.file, err, forgetRerun(name))

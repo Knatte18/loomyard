@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -79,7 +78,6 @@ func runDaemon(ctx context.Context, hubPath string, stderr io.Writer) error {
 }
 
 // serveDaemon resolves the hub's geometry, creates its socket directory and runs the engine's daemon over it.
-// The daemon serves only deliver and confirm to a peer inside another hub's area.
 func serveDaemon(ctx context.Context, hubPath string) error {
 	geometry, tempRoot, err := hubGeometry(hubPath)
 	if err != nil {
@@ -90,7 +88,7 @@ func serveDaemon(ctx context.Context, hubPath string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return creelengine.Run(ctx, daemonOptions(geometry, hubPath, tempRoot, areaengine.HubKey(hubPath)))
+	return creelengine.Run(ctx, daemonOptions(geometry, hubPath, tempRoot))
 }
 
 // wireBroker builds the reed engine and the shuttle runner over it for the worktree at location, with the real outside.
@@ -106,7 +104,7 @@ func wireBroker(location *lymcwd.Location) (*reedengine.Engine, *shuttleengine.R
 // daemonOptions builds the engine options of the daemon of the hub at hubPath.
 // A post an autonomy module holds falls back to its orch once the module's tick record would count as stale.
 // The strand broker is filled here, over each worktree's reed and shuttle.
-func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot, hubKey string) creelengine.Options {
+func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot string) creelengine.Options {
 	return creelengine.Options{
 		Geometry: geometry,
 		Delivery: NewHubDelivery(hubPath, reedengine.Outside{}),
@@ -123,7 +121,6 @@ func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot, hubKey stri
 		ParentPID:     proc.ParentPID,
 		GOOS:          runtime.GOOS,
 		Replaced:      selfexec.New().Replaced,
-		OtherArea:     func(pid int) (bool, error) { return areaengine.HostProc().InsideOtherArea(pid, hubKey) },
 		LockWait:      creelengine.PlacementLockWait,
 		FallbackAfter: autonomyengine.StaleAfter,
 	}

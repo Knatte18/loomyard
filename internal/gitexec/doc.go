@@ -78,9 +78,6 @@
 // A `.git` file's gitdir line still sends git to whatever directory it names.
 // The hooks directory sits under the per-user lym state directory, outside every worktree.
 // It holds lym's post-checkout hook alone.
-// Bound: a closed area grants no access to lym's hooks directory.
-// Inside an area lym's post-checkout hook is therefore neither installed nor run.
-// Its install logs a warning, and the add or clone goes on.
 // A diff, log, show or blame runs with no external diff program and no textconv filter.
 // Each program-running key a repository scope sets is overridden with -c:
 // the ssh command, every signing program, every filter and merge driver, and the credential helpers.

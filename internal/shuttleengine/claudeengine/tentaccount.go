@@ -86,7 +86,7 @@ func (c *Claude) NextTentAccount() (shuttleengine.TentAccount, error) {
 
 // numberedTentAccount returns the account number as a start inside tenter runs on it, the way a launch on it does.
 // CLAUDE_CONFIG_DIR is set to the account's directory.
-// It is removed for an account on the default directory outside every area.
+// It is removed for an account on the default directory.
 // Setting it there would move Claude Code's `.claude.json`.
 func (c *Claude) numberedTentAccount(number int) (shuttleengine.TentAccount, error) {
 	env, launched, err := c.accountLaunch(number)
@@ -97,16 +97,8 @@ func (c *Claude) numberedTentAccount(number int) (shuttleengine.TentAccount, err
 }
 
 // defaultTentAccount returns the default account as a start inside tenter runs on it.
-// Inside a closed area that is the area's default config directory, which CLAUDE_CONFIG_DIR is set to;
-// outside every area it is `~/.claude`, and CLAUDE_CONFIG_DIR is removed.
+// That is `~/.claude`, and CLAUDE_CONFIG_DIR is removed.
 func (c *Claude) defaultTentAccount() (shuttleengine.TentAccount, error) {
-	dir, inside, err := c.areaConfigDir(defaultAreaAccount)
-	if err != nil {
-		return shuttleengine.TentAccount{}, err
-	}
-	if inside {
-		return shuttleengine.TentAccount{Dir: dir, Env: map[string]string{claudeConfigDirEnv: dir}}, nil
-	}
 	home, err := c.homeDir()
 	if err != nil {
 		return shuttleengine.TentAccount{}, fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)

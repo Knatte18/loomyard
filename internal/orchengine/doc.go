@@ -211,7 +211,7 @@
 // # Presence
 //
 // While the machine's presence is slack, each pointer carries a presence line.
-// The caller's Paths say where the presence is read from; inside a closed area its supervisor answers it.
+// The caller's Paths say where the presence is read from.
 //
 // # The creel seam
 //

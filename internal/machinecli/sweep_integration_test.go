@@ -89,9 +89,7 @@ func newSweepFixture(t *testing.T) sweepFixture {
 	seedBeams(t, boardSecond, second.BoardDir(), "neve", "o-neve")
 
 	registryDir := t.TempDir()
-	records := hubregistry.Records{StateDir: registryDir, AreaOff: func() hubregistry.AreaCheck {
-		return func(string) (bool, error) { return true, nil }
-	}}
+	records := hubregistry.Records{StateDir: registryDir}
 	entry := hubregistry.Entry{HubPath: a.Path, Shortname: hubforge.TestShortname, RecordedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	if err := records.Record(entry); err != nil {
 		t.Fatalf("record hub a in the machine record: %v", err)

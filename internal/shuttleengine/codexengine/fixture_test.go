@@ -152,7 +152,6 @@ func newEngine(anchor string) (*Codex, *warnLog) {
 		Seams{SandboxProbe: func(string, string, string) error { return nil }},
 	)
 	engine.warn = log.warn
-	engine.areaDir = nil
 	return engine, log
 }
 

@@ -18,7 +18,7 @@ and `TestNew_InsideATentUsesThePolicyRoute` in `internal/githubclient/githubclie
 ## Credentials
 
 Rule: lym's credentials in a tent: none readable;
-GitHub's token cache, the Slack token file and each area's token live only in `lym-credentials` under lym's per-user state directory, which a start refuses a tent able to read;
+GitHub's token cache and the Slack token file live only in `lym-credentials` under lym's per-user state directory, which a start refuses a tent able to read;
 the one window is an older lym on the machine writing a token file into the config directory mid-session,
 which a tent granted that directory reads until the next start's check moves it or refuses.
 

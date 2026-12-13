@@ -1,8 +1,7 @@
 // land.go implements the land row, which lands a finished child run into the prime.
 // It first hands the run's friction notes on (landfriction.go).
 // It pulls the prime, runs the hub-wide deploy command once origin holds the landed tip, and prunes the board.
-// Inside an area it records the landed commit as a pending deploy, which the operator runs with `lym area deploy`.
-// When the pull's records side stopped, or a deploy was recorded inside an area, the row tells the orch.
+// When the pull's records side stopped, the row tells the orch.
 // A child run that landed no code only prunes the board.
 
 package battenshed
@@ -81,12 +80,6 @@ type LandDeps struct {
 	// RunDeploy runs command in the prime with its output to logPath, ending it after timeout.
 	// An error means the shell could not start.
 	RunDeploy func(ctx context.Context, command, logPath string, timeout time.Duration) (DeployResult, error)
-	// InsideArea reports whether this process runs inside a closed area, where a due deploy is recorded, not run.
-	// A nil InsideArea reads as outside.
-	InsideArea func() (bool, error)
-	// RecordAreaDeploy records the prime's HEAD commit as the pending deploy through the area's supervisor.
-	// It answers that commit, and runs only inside an area.
-	RecordAreaDeploy func() (commit string, err error)
 	// LandedOnOrigin reports whether origin's branch parent holds the prime's HEAD, the tip the pull landed.
 	// The deploy refuses a tip origin lacks.
 	LandedOnOrigin func(parent string) (bool, error)
@@ -125,8 +118,7 @@ var _ shedengine.ShedProducer = (*landProducer)(nil)
 // NewLand returns a shedengine.ShedProducer that lands the task worktree identified by slug.
 // Under the land lock it pulls the prime, runs the deploy command and prunes the board.
 // The deploy waits until origin holds the landed tip, which the row asks the landing pusher to push at once.
-// Inside an area a due deploy is recorded as pending, with a notice naming `lym area deploy`.
-// The row's only other notice is posted when the pull's records side stopped.
+// The row's only notice is posted when the pull's records side stopped.
 // A child that landed no code only prunes the board.
 // A failed step ends the row as Stuck naming the step, except a pull that failed transiently, which is its error.
 // A pause seen during a wait ends it as Stuck naming the goto that clears the pause.
@@ -140,9 +132,6 @@ func NewLand(name, slug string, deps LandDeps, primeLock PrimeLock, scratchDir s
 	}
 	if deps.PauseRequested == nil {
 		deps.PauseRequested = func() (bool, error) { return false, nil }
-	}
-	if deps.InsideArea == nil {
-		deps.InsideArea = func() (bool, error) { return false, nil }
 	}
 	return &landProducer{
 		name:       name,
@@ -324,7 +313,6 @@ func (p *landProducer) pull(ctx context.Context) (reason, recordsStop string, er
 
 // deploy runs the deploy command outside the prime lock.
 // It runs only when the landing config names one and lists parent in landing.deploy_branches.
-// Inside an area it records the landed commit as a pending deploy and posts a notice instead.
 // It first waits until origin's parent holds the landed tip, since the deploy refuses a tip origin lacks.
 // A deploy that fails while origin's parent still lacks the tip waits for it again and runs once more.
 // A non-empty reason is the Stuck reason of the failed step; paused tells a pause honoured in a wait from the failures.
@@ -341,14 +329,6 @@ func (p *landProducer) deploy(ctx context.Context, parent string) (reason string
 		logger.Info("battenshed: parent branch is not in "+configengine.KeyName("landing", "deploy_branches")+"; skipping deploy", "producer", p.name, "slug", p.slug, "parent", parent)
 		return "", false, nil
 	}
-	inside, err := p.deps.InsideArea()
-	if err != nil {
-		return "deploy failed: find out whether the row runs inside an area: " + err.Error(), false, nil
-	}
-	if inside {
-		return p.recordAreaDeploy(ctx, parent), false, nil
-	}
-
 	logPath := filepath.Join(p.scratchDir, p.name+deployLogFileSuffix)
 	if err := os.MkdirAll(p.scratchDir, 0o755); err != nil {
 		return "deploy failed: " + err.Error(), false, nil
@@ -384,22 +364,6 @@ func (p *landProducer) deploy(ctx context.Context, parent string) (reason string
 		return fmt.Sprintf("deploy failed: exit code %d; %s", result.ExitCode, wayForward), false, nil
 	}
 	return "", false, nil
-}
-
-// recordAreaDeploy records the landed commit as a pending deploy, asks for the push of the tip, and posts the notice.
-// The deploy itself runs on the host, by the operator's `lym area deploy`.
-// A non-empty reason is the Stuck reason of a failed record or push request.
-func (p *landProducer) recordAreaDeploy(ctx context.Context, parent string) (reason string) {
-	commit, err := p.deps.RecordAreaDeploy()
-	if err != nil {
-		return fmt.Sprintf("deploy failed: record the pending deploy of the landed commit through the area's supervisor: %s; way forward: run \"lym batten run %s\" from the prime once the area's supervisor runs", err.Error(), p.slug)
-	}
-	if err := p.deps.PushLanded(); err != nil {
-		return fmt.Sprintf("deploy held: ask for the push of the landed tip: %s; way forward: run \"lym batten run %s\" from the prime", err.Error(), p.slug)
-	}
-	logger.Info("battenshed: the row runs inside an area; recorded the pending deploy for the operator", "producer", p.name, "slug", p.slug, "parent", parent, "commit", commit)
-	p.notifier.deployRecorded(ctx, parent, commit)
-	return ""
 }
 
 // waitLandedOnOrigin waits, for at most a fixed time bound, until origin's branch parent holds the landed tip.
@@ -535,17 +499,6 @@ func (p *landProducer) waitCleanPrime(ctx context.Context) (stuckReason string, 
 			return "", false, cerr
 		}
 	}
-}
-
-// deployRecorded posts the notice that the deploy of the parent branch waits for the operator.
-// The deploy is recorded as pending for commit.
-// The line names the landed slug, the commit and the way forward, `lym area deploy` from a host shell.
-// A notice that could not be posted is held back or dropped with a Warn.
-func (n rowNotifier) deployRecorded(ctx context.Context, parent, commit string) {
-	if n.deps.Notify == nil || ctx.Err() != nil {
-		return
-	}
-	n.send(ctx, fmt.Sprintf("%s %s: the deploy of %s is not run inside the area; commit %s is recorded as pending; way forward: run `lym area deploy` in the hub from a host shell", noticePrefix, n.slug, parent, commit))
 }
 
 // recordsStopped posts the notice of a records side that did not pull in a landing, once per batten run.

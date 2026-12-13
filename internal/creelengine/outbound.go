@@ -334,9 +334,8 @@ func (w *outboundWorker) conclude(entry outboundEntry, answer deliverOutcome) bo
 
 // attempt makes one deliver call for entry to the daemon of its receiving hub, with no store lock held;
 // it reads the answer.
-// The call starts that daemon when none answers and the hub directory lets this daemon start it.
+// The call starts that daemon when none answers.
 // It does so at most maxHubStarts times until a daemon answers a call.
-// A daemon it may not start is retried until that hub starts its own.
 func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	scheduler := w.scheduler
 	hubs := scheduler.store.hubDirectory()
@@ -347,7 +346,7 @@ func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	capped := scheduler.hubStartsCapped(w.hubPath)
 	spawnFailed := false
 	var spawn func() (Spawn, error)
-	if !capped && hubs.Startable(w.hubPath) {
+	if !capped {
 		spawn = func() (Spawn, error) {
 			started, err := hubs.Spawn(w.hubPath, geometry.DaemonLogPath)
 			spawnFailed = err != nil

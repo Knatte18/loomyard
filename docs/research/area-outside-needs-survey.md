@@ -4,15 +4,12 @@
 date: 2026-12-07
 commit: 83b144d63
 by: area-outside-needs-survey, darn writer on claude-fable-5-2
-status: open
+status: declined
 outcome: >-
-  open; `lym claude login` now hands Claude the terminal as its standard output (`area-claude-login-print`);
-  questions 1, 2, 3, 5 and 6 are acted on, as entries of the area's grant list `area.grants`:
-  the area shell's own rc file, `/dev/tty`, the machine id written by `lym area start`,
-  `~/.ssh/config` and the public keys, and a PATH built from the execute rows with LYM_ variables kept by name;
-  question 8 is acted on, as a walk up a directory's ancestors for an area hub reads every process's cgroup
-  once instead of once per ancestor, and a pass over the hub records once instead of once per hub;
-  question 4, Claude Code's state home, waits on its own task, and questions 7 and 9 are not acted on.
+  declined; the closed area it walked was removed from lym, with the grant-list entries and the cgroup walk
+  that acted on questions 1, 2, 3, 5, 6 and 8, for confining each session through the tenter module
+  (`remove-closed-area`);
+  `lym claude login` still hands Claude the terminal as its standard output (`area-claude-login-print`).
 ```
 
 The trial of the closed area on the sandbox hub stopped at its first step:

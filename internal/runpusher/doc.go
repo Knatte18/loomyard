@@ -40,10 +40,6 @@
 // and every target is ahead while its entry holds a landing.
 // The landing target is also ahead while the prime's code branch carries an unsettled landing commit.
 // PruneLedger drops the entries of worktrees that no longer stand, keeping any that still owe work.
-// A process of an area session narrowed to one pair starts only that pair's pusher and the board's.
-// A pusher it started for another target would serve it from the session's domain, which reaches no other pair;
-// the board's pusher needs only the Bolt checkout, which the domain grants.
-// The dobby's tick starts those pushers instead.
 // A process inside a tent starts no pusher, since the pusher would end with the tent's session;
 // the push waits for a start outside the tent.
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.

@@ -20,8 +20,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areacli"
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -742,16 +740,6 @@ func Command() *cobra.Command {
 			}
 			if _, ok := configreg.Template(args[0]); !ok {
 				return fmt.Errorf("unknown subcommand %q for %q; run \"lym config\" to list modules and verbs", args[0], cmd.CommandPath())
-			}
-		}
-		if len(args) > 0 && args[0] == areaengine.ConfigModule {
-			otherFlags := printOnly || resolved || layer != "" || why != ""
-			if exitCode, ran, err := areacli.ConfigAreaFromHost(cmd.Context(), cmd.OutOrStdout(), setFlags, unsetFlags, otherFlags); ran {
-				if err != nil {
-					exitCode = output.Err(cmd.OutOrStdout(), "lym config: "+err.Error())
-				}
-				clihelp.SetExit(cmd.Context(), exitCode)
-				return nil
 			}
 		}
 		if resolved {

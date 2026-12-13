@@ -75,7 +75,7 @@ func assertAbsent(t *testing.T, path string) {
 // TestCredentialDir_MovesOldPlaceTokens pins the move of token files from the old place into the credential directory.
 // A file the credential directory lacks moves with its content intact.
 // A newer old-place file replaces the credential directory's.
-// An old-place file not newer than the credential directory's is removed, and an emptied area token directory with it.
+// An old-place file not newer than the credential directory's is removed.
 func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 	tiergate.Require(t, 0)
 	oldDir, newDir := setCredentialPlaces(t)
@@ -86,8 +86,6 @@ func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 	writeFileAt(t, filepath.Join(oldDir, "credentials.json"), "old-credentials", older)
 	writeFileAt(t, filepath.Join(oldDir, "slack.json"), "old-slack", newer)
 	writeFileAt(t, filepath.Join(newDir, "slack.json"), "new-slack", older)
-	writeFileAt(t, filepath.Join(oldDir, "area-token-k", "token"), "old-area", older)
-	writeFileAt(t, filepath.Join(newDir, "area-token-k", "token"), "new-area", newer)
 
 	got, err := CredentialDir()
 	if err != nil || got != newDir {
@@ -98,9 +96,13 @@ func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 	assertAbsent(t, filepath.Join(oldDir, "credentials.json"))
 	assertFileContent(t, filepath.Join(newDir, "slack.json"), "old-slack")
 	assertAbsent(t, filepath.Join(oldDir, "slack.json"))
-	assertFileContent(t, filepath.Join(newDir, "area-token-k", "token"), "new-area")
-	assertAbsent(t, filepath.Join(oldDir, "area-token-k", "token"))
-	assertAbsent(t, filepath.Join(oldDir, "area-token-k"))
+
+	writeFileAt(t, filepath.Join(oldDir, "credentials.json"), "stale-credentials", older.Add(-time.Hour))
+	if _, err := CredentialDir(); err != nil {
+		t.Fatalf("CredentialDir() with a stale old-place file = %v; want nil", err)
+	}
+	assertFileContent(t, filepath.Join(newDir, "credentials.json"), "old-credentials")
+	assertAbsent(t, filepath.Join(oldDir, "credentials.json"))
 
 	files, err := OldPlaceTokenFiles()
 	if err != nil || len(files) != 0 {
@@ -112,7 +114,7 @@ func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 // Inside a tent CredentialDir touches neither place.
 // It returns the directory with no error, creates nothing, and OldPlaceTokenFiles lists none.
 // Outside a tent CredentialDir moves nothing from it and returns no error.
-// OldPlaceTokenFiles then fails outside a closed area, and inside one lists the two token files of fixed name.
+// OldPlaceTokenFiles then fails.
 func TestCredentialDir_UnreadableOldPlace(t *testing.T) {
 	tiergate.Require(t, 0)
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -140,20 +142,11 @@ func TestCredentialDir_UnreadableOldPlace(t *testing.T) {
 	}
 	files, err = OldPlaceTokenFiles()
 	if !errors.Is(err, fs.ErrPermission) {
-		t.Errorf("OldPlaceTokenFiles() outside an area = (%q, %v); want an error matching fs.ErrPermission", files, err)
-	}
-
-	InstallAreaToken(filepath.Join(newDir, "area-token-k", "token"))
-	t.Cleanup(func() { InstallAreaToken("") })
-	files, err = OldPlaceTokenFiles()
-	want := []string{filepath.Join(oldDir, "credentials.json"), filepath.Join(oldDir, "slack.json")}
-	if err != nil || !slices.Equal(files, want) {
-		t.Errorf("OldPlaceTokenFiles() inside an area = (%q, %v); want (%q, nil)", files, err, want)
+		t.Errorf("OldPlaceTokenFiles() outside a tent = (%q, %v); want an error matching fs.ErrPermission", files, err)
 	}
 }
 
 // TestCredentialDir_LinkedOldPlaceTokens pins what links at the old place do.
-// A link named as an area token directory is taken as one, and the token beneath it moves.
 // A token file that is a link stays, listed among the old-place files, and the move reports ErrCredentialMigration;
 // the other token files still move.
 func TestCredentialDir_LinkedOldPlaceTokens(t *testing.T) {
@@ -165,18 +158,11 @@ func TestCredentialDir_LinkedOldPlaceTokens(t *testing.T) {
 	t.Setenv(tenting.InsideEnv, "")
 	elsewhere := t.TempDir()
 	now := time.Now()
-	writeFileAt(t, filepath.Join(elsewhere, "area", "token"), "linked-area", now)
 	writeFileAt(t, filepath.Join(elsewhere, "credentials.json"), "linked-credentials", now)
 	writeFileAt(t, filepath.Join(oldDir, "slack.json"), "old-slack", now)
-	linkedArea := filepath.Join(oldDir, "area-token-l")
 	linkedCredentials := filepath.Join(oldDir, "credentials.json")
-	for link, target := range map[string]string{
-		linkedArea:        filepath.Join(elsewhere, "area"),
-		linkedCredentials: filepath.Join(elsewhere, "credentials.json"),
-	} {
-		if err := os.Symlink(target, link); err != nil {
-			t.Fatalf("link %s: %v", link, err)
-		}
+	if err := os.Symlink(filepath.Join(elsewhere, "credentials.json"), linkedCredentials); err != nil {
+		t.Fatalf("link %s: %v", linkedCredentials, err)
 	}
 
 	got, err := CredentialDir()
@@ -184,8 +170,6 @@ func TestCredentialDir_LinkedOldPlaceTokens(t *testing.T) {
 		t.Errorf("CredentialDir() = (%q, %v); want (%q, an error matching ErrCredentialMigration)", got, err, newDir)
 	}
 
-	assertFileContent(t, filepath.Join(newDir, "area-token-l", "token"), "linked-area")
-	assertAbsent(t, linkedArea)
 	assertFileContent(t, filepath.Join(newDir, "slack.json"), "old-slack")
 	assertAbsent(t, filepath.Join(newDir, "credentials.json"))
 	files, err := OldPlaceTokenFiles()

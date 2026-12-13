@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -39,8 +38,6 @@ type Paths struct {
 
 	// SlackPresencePath is the machine's presence record, which every rendered pointer reads; empty means no presence line.
 	SlackPresencePath string
-	// PresenceReader reads the presence for the record at path; nil reads the record itself.
-	PresenceReader func(path string) (slackengine.Presence, error)
 
 	// Requests answers, per request mail, whether it can reach the orch, read each time the role renders:
 	// the orch's own config or a released task's run settings turn it on.

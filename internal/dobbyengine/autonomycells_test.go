@@ -33,7 +33,7 @@ func TestLookupAutonomyCells(t *testing.T) {
 			},
 			{
 				board: true,
-				file:  "autonomy_cells:\n  queue-move@halts: orch\n  resume@off: orch\n  accept-held@halts: held\n",
+				file:  "autonomy_cells:\n  queue-move@halts: orch\n  resume@off: orch\n  accept-held@halts: held\n  deploy@full: operator\n",
 			},
 		})
 		beamFile := configengine.ConfigFile(chain.Places[1].Anchor, beamsetting.Module)

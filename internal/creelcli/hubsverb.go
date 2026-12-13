@@ -51,12 +51,11 @@ func hubsCmd() *cobra.Command {
 		Short:       "list the other hubs of this machine that creel mail can reach",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
 		Long: `hubs lists the hubs recorded on this machine whose shortname record still reads
-the shortname they recorded, and every hub of the area registry, as
+the shortname they recorded, as
 {"hubs":[{shortname, hub_path, repository, daemon_answers, trusted}]}.
 repository is the hub's GitHub repository, owner/repo, read from its origin
-remote, or for a hub with a closed area from its area-registry entry; a hub with
-none shows no_repository, the reason, instead, and is never trusted. Inside an
-area every hub's comes from its record. daemon_answers says whether the hub's daemon
+remote; a hub with none shows no_repository, the reason, instead, and is never
+trusted. daemon_answers says whether the hub's daemon
 answers on its socket; the verb never starts a daemon and writes no record.
 trusted says whether this hub's creel.trusted_hubs lists the repository,
 so its orch's mail is obeyed here.

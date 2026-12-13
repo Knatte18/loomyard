@@ -1,6 +1,6 @@
 // hubregistry_test.go covers the machine record: Record, Lookup, Find and Live over temporary hubs.
 // The hubs hold only a Bolt shortname record.
-// It also covers an older binary's record and the Inside reading.
+// It also covers an older binary's record.
 // Nothing is spawned.
 
 package hubregistry_test
@@ -38,11 +38,9 @@ func newHub(t *testing.T, root, name, shortname string) string {
 	return hub
 }
 
-// hostRecords returns Records over dir outside an area, with no area hub on.
+// hostRecords returns Records over dir.
 func hostRecords(dir string) hubregistry.Records {
-	return hubregistry.Records{StateDir: dir, AreaOff: func() hubregistry.AreaCheck {
-		return func(string) (bool, error) { return true, nil }
-	}}
+	return hubregistry.Records{StateDir: dir}
 }
 
 // record upserts a machine-record entry of hub, shortname and at, failing the test on an error.
@@ -81,7 +79,7 @@ func writeLegacyRecord(t *testing.T, dir string, at time.Time, hubs map[string]s
 }
 
 // recordedPaths returns the hub paths of the entries in records that are still live.
-// Outside an area an entry is live when its hub's Bolt shortname record still reads the entry's own shortname.
+// An entry is live when its hub's Bolt shortname record still reads the entry's own shortname.
 func recordedPaths(t *testing.T, records hubregistry.Records) []string {
 	t.Helper()
 	live, err := records.Live()
@@ -272,7 +270,7 @@ func TestRecord(t *testing.T) {
 }
 
 // TestLookup covers the one match, both refusals, hubs that drop out, an absent file, Live and a corrupt file.
-// It also covers the Inside reading and an older binary's record.
+// It also covers an older binary's record.
 func TestLookup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -390,25 +388,18 @@ func TestLookup(t *testing.T) {
 		}
 	})
 
-	t.Run("InsideCountsAnEntryWithNoBoltShortname", func(t *testing.T) {
+	t.Run("EntryWithNoBoltShortnameIsNotLive", func(t *testing.T) {
 		t.Parallel()
 		dir, root := t.TempDir(), t.TempDir()
 		records := hostRecords(dir)
 		bare := newHub(t, root, "bare", "")
 		record(t, records, bare, "bb", now)
 		if got := recordedPaths(t, records); len(got) != 0 {
-			t.Errorf("Live() paths outside an area = %v; want none", got)
-		}
-		records.Inside = true
-		if got := recordedPaths(t, records); len(got) != 1 || got[0] != bare {
-			t.Errorf("Live() paths inside an area = %v; want only %s", got, bare)
-		}
-		if got, err := records.Lookup("bb"); err != nil || got != bare {
-			t.Errorf("Lookup(bb) inside an area = %q, %v; want %q", got, err, bare)
+			t.Errorf("Live() paths = %v; want none", got)
 		}
 	})
 
-	t.Run("OlderBinarysRecordFillsInOutsideAnArea", func(t *testing.T) {
+	t.Run("OlderBinarysRecordFillsIn", func(t *testing.T) {
 		t.Parallel()
 		dir, root := t.TempDir(), t.TempDir()
 		records := hostRecords(dir)
@@ -426,21 +417,6 @@ func TestLookup(t *testing.T) {
 		}
 		if got, err := records.Lookup("oo"); err != nil || got != older {
 			t.Errorf("Lookup(oo) = %q, %v; want %q", got, err, older)
-		}
-	})
-
-	t.Run("OlderBinarysRecordIsIgnoredInsideAnArea", func(t *testing.T) {
-		t.Parallel()
-		dir, root := t.TempDir(), t.TempDir()
-		records := hostRecords(dir)
-		records.Inside = true
-		older := newHub(t, root, "older", "oo")
-		writeLegacyRecord(t, dir, now, map[string]string{older: "oo"})
-		if got := recordedPaths(t, records); len(got) != 0 {
-			t.Errorf("Live() paths = %v; want none", got)
-		}
-		if _, err := records.Lookup("oo"); !errors.Is(err, hubregistry.ErrUnresolved) {
-			t.Errorf("Lookup(oo) error = %v; want ErrUnresolved", err)
 		}
 	})
 }

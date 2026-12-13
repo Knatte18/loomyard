@@ -49,6 +49,11 @@ func TestPrepareRunSettings(t *testing.T) {
 			wantDocs: map[string]string{},
 		},
 		{
+			name:     "the settings of a module a build removed are dropped without a refusal",
+			settings: map[string]any{"area": map[string]any{"enabled": true}},
+			wantDocs: map[string]string{},
+		},
+		{
 			name:     "the area an old key names is admitted as an object",
 			settings: map[string]any{"motif": map[string]any{"discussion": map[string]any{"timeout_min": float64(60)}}},
 			wantDocs: map[string]string{"motif": "discussion:\n    timeout_min: 60\n"},

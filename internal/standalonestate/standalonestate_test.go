@@ -402,9 +402,9 @@ func TestUserConfigDir(t *testing.T) {
 	}
 }
 
-// TestUserStateDir pins where UserStateDir answers the `lym` directory, and UserStateHome the base it sits in.
+// TestUserStateDir pins where UserStateDir answers the `lym` directory.
 // An absolute LYM_STATE_HOME wins over XDG_STATE_HOME, and a relative one is ignored.
-// Under an absolute XDG_STATE_HOME they answer there; under a relative one, under HOME's .local/state.
+// Under an absolute XDG_STATE_HOME it answers there; under a relative one, under HOME's .local/state.
 // It sets process-global environment, so it is not parallel.
 func TestUserStateDir(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -440,13 +440,6 @@ func TestUserStateDir(t *testing.T) {
 			}
 			if got != want {
 				t.Errorf("UserStateDir() = %q; want %q", got, want)
-			}
-			if runtime.GOOS == "windows" {
-				return
-			}
-			gotHome, err := UserStateHome()
-			if err != nil || gotHome != tt.wantHome {
-				t.Errorf("UserStateHome() = %q, %v; want %q, nil", gotHome, err, tt.wantHome)
 			}
 		})
 	}

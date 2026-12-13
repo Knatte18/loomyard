@@ -13,7 +13,6 @@ import (
 	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -371,8 +370,6 @@ the orch.
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
 It prints the outcome per beam and exits non-zero when any beam failed to come up.
 
-From a host shell over a hub whose area is on, it starts the area and runs inside it.
-
 Example:
   lym beam start
   lym beam start payments
@@ -388,13 +385,6 @@ Example:
 			}
 			if all && slug != "" {
 				return finishVerb[startResult](cmd, nil, fmt.Errorf("lym beam start: a slug and --all are exclusive; way forward: drop the slug to start every owned beam, or drop --all to start %s alone", slug))
-			}
-			if exitCode, ran, err := areacli.BeamStartFromHost(cmd.Context(), cmd.OutOrStdout(), slug, all); ran {
-				if err != nil {
-					exitCode = output.Err(cmd.OutOrStdout(), "lym beam start: "+err.Error())
-				}
-				clihelp.SetExit(cmd.Context(), exitCode)
-				return nil
 			}
 			result, err := start(cmd, slug, all, noPrimeClaim)
 			return finishVerb(cmd, result, err)

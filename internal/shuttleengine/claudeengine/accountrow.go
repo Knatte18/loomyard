@@ -331,13 +331,7 @@ func (c *Claude) toldCandidates(accounts []numberedAccount, letters letterMap) (
 }
 
 // loginStep returns the step that logs in to account, a hub letter or a number, as a way forward names it.
-// Inside a closed area an account's login lives in the area's own config directory,
-// so the step runs in a shell of the area, which `lym reed attach` opens from a host shell in the worktree.
 func (c *Claude) loginStep(account string) string {
-	// An area directory that does not resolve still reports the process inside, which is all the step reads.
-	if _, inside, _ := c.areaConfigDir(defaultAreaAccount); inside {
-		return fmt.Sprintf("`lym claude login %s` in a shell of the hub's area, which `lym reed attach` opens from a host shell in the worktree", account)
-	}
 	return fmt.Sprintf("`lym claude login %s`", account)
 }
 

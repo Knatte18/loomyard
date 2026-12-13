@@ -173,11 +173,7 @@ func (c *Claude) registeredAccounts() ([]numberedAccount, error) {
 	}
 	accounts := make([]numberedAccount, 0, len(numbers))
 	for _, number := range numbers {
-		dir, _, err := c.accountConfigDir(home, number)
-		if err != nil {
-			return nil, err
-		}
-		accounts = append(accounts, numberedAccount{number: number, configDir: dir})
+		accounts = append(accounts, numberedAccount{number: number, configDir: numberedConfigDir(home, number)})
 	}
 	return accounts, nil
 }

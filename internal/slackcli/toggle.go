@@ -51,12 +51,12 @@ func BarLine(dir string) string {
 // A state that cannot be read prints as off.
 func (c *slackCLI) barLine(dir string) string {
 	away := awayToggleOff
-	presence, err := c.readPresence(func() (string, error) {
-		paths, err := c.machine()
-		return paths.PresencePath, err
-	})
-	if err == nil && presence == slackengine.PresenceSlack {
-		away = reedengine.AwayToggleLit
+	paths, err := c.machine()
+	if err == nil {
+		presence, err := slackengine.ReadPresence(paths.PresencePath)
+		if err == nil && presence == slackengine.PresenceSlack {
+			away = reedengine.AwayToggleLit
+		}
 	}
 	slack, hasButton := c.barSlackWord(dir)
 	if !hasButton {

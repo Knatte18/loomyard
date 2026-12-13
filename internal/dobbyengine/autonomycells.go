@@ -44,6 +44,7 @@ func (c AutonomyCells) Reading(level AutonomyLevel, read bool) stopclass.Reading
 // or its worktree file when the prime has no Bolt directory.
 // It never reads a board entry's place, a local file or a run_settings value.
 // The first place that sets a cell with an accepted verdict decides it; a refused entry reads as unset.
+// An entry of a removed row is skipped.
 // A beam whose worktree is not on this machine is an unread place.
 // A parent the walk left out as absent is an unread place.
 // A file that does not read or parse is an unread place.
@@ -107,6 +108,9 @@ func (c *AutonomyCells) readFile(path string, hubFile bool) {
 	}
 	slices.Sort(names)
 	for _, name := range names {
+		if namesRemovedAutonomyRow(name) {
+			continue
+		}
 		cell, verdict, err := checkAutonomyCell(name, entries[name], path, hubFile)
 		if err != nil {
 			c.Refused = append(c.Refused, stopclass.RefusedOverride{
@@ -143,6 +147,17 @@ func autonomyCellCommands(name string, hubFile bool) (set, unset string) {
 	}
 	return "lym config beam --set " + entry + "=<verdict>, run in that beam's worktree by the operator or the beam's orch",
 		"lym config beam --unset " + entry + ", run in that beam's worktree by the operator or the beam's orch"
+}
+
+// removedAutonomyRows holds the settlement-table rows a build has dropped.
+// An override of one is ignored and not reported, so a leftover blocks no config write.
+// A newly written one is ignored the same way, since a check of the stacked files cannot tell it from a leftover.
+var removedAutonomyRows = map[stopclass.Action]bool{"deploy": true}
+
+// namesRemovedAutonomyRow reports whether the entry name overrides a cell of a removed row.
+func namesRemovedAutonomyRow(name string) bool {
+	action, _, found := strings.Cut(name, stopclass.CellSeparator)
+	return found && removedAutonomyRows[stopclass.Action(action)]
 }
 
 // checkAutonomyCell reads one entry of beam.autonomy_cells: the cell its name spells and the verdict its value gives it.
@@ -199,6 +214,7 @@ func verdictNames(verdicts []stopclass.Verdict) string {
 // CheckAutonomyCells refuses a stack of beam.yaml layers under dirs that holds an override its row does not allow.
 // It checks every layer's beam.autonomy_cells map, so a write over a file already holding a refused entry is refused too.
 // A value that is no map is refused, and so is each entry checkAutonomyCell refuses, naming the file that holds it.
+// An entry of a removed row is skipped.
 // The default layer's file is the prime's Bolt beam.yaml, whose way forward is a default-layer write from the prime.
 func CheckAutonomyCells(dirs configengine.Dirs) error {
 	stack, err := configengine.StackLayers(dirs, ConfigSpec())
@@ -226,6 +242,9 @@ func CheckAutonomyCells(dirs configengine.Dirs) error {
 		}
 		slices.Sort(names)
 		for _, name := range names {
+			if namesRemovedAutonomyRow(name) {
+				continue
+			}
 			if _, _, err := checkAutonomyCell(name, cells[name], layer.Path, layer.Layer == configengine.LayerDefault); err != nil {
 				return err
 			}

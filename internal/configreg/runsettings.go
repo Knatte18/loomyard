@@ -34,10 +34,15 @@ func (e *RunSettingsError) Unwrap() error {
 	return e.Cause
 }
 
+// removedModules names the modules a build dropped with no module taking their keys over.
+// A hub that still holds such a module's run settings keeps working: PrepareRunSettings drops them unread.
+var removedModules = map[string]bool{"area": true}
+
 // PrepareRunSettings validates a task's run settings.
 // The settings are decoded from JSON as module name to an object of that module's keys.
 // It returns each named module's local-layer YAML document.
 // It drops a module whose object is empty, a retired one included, and every empty area at an old name inside one.
+// A module in removedModules is dropped with all its keys.
 // A module that is not registered is refused, and so is each leaf of a retired module, naming the new full key.
 // A key another module's move table took out of a registered module is refused the same way.
 // A top-level key the module's Spec maps to a RetiredWayForward or HubOnlyWayForward text is refused with that text.
@@ -58,6 +63,9 @@ func PrepareRunSettings(settings map[string]any) (map[string][]byte, error) {
 	for _, name := range names {
 		module, ok := Lookup(name)
 		if !ok {
+			if removedModules[name] {
+				continue
+			}
 			if keys, isObject := settings[name].(map[string]any); isObject {
 				keys = withoutEmptyOldAreas(retired, name, nil, keys, "")
 				if _, isRetired := retired[name]; isRetired && len(keys) == 0 {

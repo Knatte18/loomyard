@@ -51,9 +51,6 @@ func (d *daemon) serveBroker(conn *net.UnixConn, req Request) error {
 		return err
 	}
 	defer peer.close()
-	if err := d.refuseOtherArea(peer.pid, req.Verb); err != nil {
-		return err
-	}
 	program, err := checkProgramClaim(req.Claim, d.opts.Geometry.Shortname)
 	if err != nil {
 		return err

@@ -240,7 +240,7 @@ func (c *Codex) CheckAfterStartup() {
 		c.warn("codexengine: could not check the lym Codex home's trust roots after startup", "error", err)
 		return
 	}
-	homes, err := c.homes(codex)
+	homes, err := resolveHomes(codex)
 	if err != nil {
 		c.warn("codexengine: could not check the lym Codex home's trust roots after startup", "error", err)
 		return

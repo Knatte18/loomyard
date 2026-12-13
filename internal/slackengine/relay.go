@@ -583,15 +583,14 @@ func (w *wakeLoop) watch() (<-chan struct{}, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("slack: watch the inbox %s: %w", w.geom.InboxDir, err)
 	}
-	forwardingDir, release, err := w.forwardingWatchDir()
-	if err != nil {
+	forwardingDir := filepath.Dir(w.geom.ForwardingPath)
+	if err := os.MkdirAll(forwardingDir, privateDirMode); err != nil {
 		_ = inbox.Close()
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("slack: create the directory of the forwarding file %s: %w", w.geom.ForwardingPath, err)
 	}
 	forwarding, err := w.watchOpen(forwardingDir, filepath.Base(w.geom.ForwardingPath))
 	if err != nil {
 		_ = inbox.Close()
-		release()
 		return nil, nil, fmt.Errorf("slack: watch the forwarding file %s: %w", w.geom.ForwardingPath, err)
 	}
 	signal := make(chan struct{}, 1)
@@ -615,29 +614,8 @@ func (w *wakeLoop) watch() (<-chan struct{}, func(), error) {
 		_ = inbox.Close()
 		_ = forwarding.Close()
 		forwarders.Wait()
-		release()
 	}
 	return signal, closeAll, nil
-}
-
-// forwardingWatchDir answers the path to watch for the directory of the forwarding file,
-// and the function that releases it once the watch is closed.
-// It creates that directory when it is missing.
-// In a hub that runs in a closed area it creates nothing and holds the directory open with no symbolic link followed,
-// so a missing or linked directory is an error.
-func (w *wakeLoop) forwardingWatchDir() (string, func(), error) {
-	dir := filepath.Dir(w.geom.ForwardingPath)
-	if w.geom.AreaHub {
-		held, release, err := holdDirBeneath(w.geom.HubPath, dir)
-		if err != nil {
-			return "", nil, fmt.Errorf("slack: open the directory of the forwarding file %s: %w", w.geom.ForwardingPath, err)
-		}
-		return held, release, nil
-	}
-	if err := os.MkdirAll(dir, privateDirMode); err != nil {
-		return "", nil, fmt.Errorf("slack: create the directory of the forwarding file %s: %w", w.geom.ForwardingPath, err)
-	}
-	return dir, func() {}, nil
 }
 
 // diskCheck reports whether the inbox holds a hint or the orchs whose button is on differ from the previous wake's.

@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -36,7 +35,7 @@ var ErrNoCredentialDir = errors.New("githubclient: no per-user directory for lym
 var ErrCredentialMigration = errors.New("githubclient: the token files in lym's per-user config directory did not all move to its credential directory")
 
 // CredentialDir returns lym's per-user credential directory, under its per-user state directory.
-// The GitHub token cache, the Slack token file and each closed area's token directory live there.
+// The GitHub token cache and the Slack token file live there.
 // No tent may read it.
 // Outside a tent it first moves each token file it finds at the old place, the config directory, under a lock:
 // one the credential directory lacks moves, a newer one replaces the credential directory's, and an older one is removed.
@@ -63,9 +62,7 @@ func CredentialDir() (string, error) {
 // The old place is lym's per-user config directory, where a lym older than the credential directory writes them.
 // Inside a tent it reads nothing and returns none.
 // A config directory that does not resolve holds none.
-// A closed area denies listing that directory.
-// There it returns the paths of the GitHub token cache and the Slack token file, whether or not they exist.
-// Outside an area an unlistable directory is an error, since it can hide an area token directory that opens by name.
+// An unlistable directory is an error, since it can hide a token file.
 func OldPlaceTokenFiles() ([]string, error) {
 	if tenting.Inside() {
 		return nil, nil
@@ -75,9 +72,6 @@ func OldPlaceTokenFiles() ([]string, error) {
 		return nil, nil
 	}
 	names, err := oldPlaceTokenNames(oldDir)
-	if errors.Is(err, fs.ErrPermission) && AreaTokenFile() != "" {
-		names, err = []string{credentialFileName, lymdirs.SlackTokenFileName}, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +102,7 @@ func GHHostsFile() (string, bool) {
 // migrateCredentials moves each token file at the old place into dir, under the migration lock in dir.
 // A file that does not move stays at the old place, and the others still move.
 // With no token file at the old place it creates nothing and takes no lock.
-// An old place this process may not list, as inside a closed area, is left as it is and is no error.
+// An old place this process may not list is left as it is and is no error.
 func migrateCredentials(dir string) error {
 	oldDir, ok := standalonestate.UserConfigDir()
 	if !ok {
@@ -134,20 +128,13 @@ func migrateCredentials(dir string) error {
 	for _, name := range names {
 		if err := migrateTokenFile(filepath.Join(oldDir, name), filepath.Join(dir, name)); err != nil {
 			errs = append(errs, err)
-			continue
-		}
-		if sub := filepath.Dir(name); sub != "." {
-			// An area's token directory holds its token alone; one that still holds another file stays, holding no token.
-			_ = os.Remove(filepath.Join(oldDir, sub))
 		}
 	}
 	return errors.Join(append(errs, held.Release())...)
 }
 
 // oldPlaceTokenNames answers, relative to oldDir, each token file oldDir holds:
-// the GitHub token cache, the Slack token file and the token file of each area token directory.
-// A link named as an area token directory is taken as one, so the token behind it is moved or probed too.
-// A token whose presence cannot be read is listed.
+// the GitHub token cache and the Slack token file.
 // An oldDir that does not exist holds none.
 func oldPlaceTokenNames(oldDir string) ([]string, error) {
 	entries, err := os.ReadDir(oldDir)
@@ -159,18 +146,8 @@ func oldPlaceTokenNames(oldDir string) ([]string, error) {
 	}
 	var names []string
 	for _, entry := range entries {
-		name := entry.Name()
-		switch {
-		case name == credentialFileName || name == lymdirs.SlackTokenFileName:
+		if name := entry.Name(); name == credentialFileName || name == lymdirs.SlackTokenFileName {
 			names = append(names, name)
-		case (entry.IsDir() || entry.Type()&fs.ModeSymlink != 0) && strings.HasPrefix(name, lymdirs.AreaTokenDirPrefix):
-			token := filepath.Join(name, lymdirs.AreaTokenFileName)
-			if _, err := os.Lstat(filepath.Join(oldDir, token)); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-				// A link to a file is no directory and holds no token.
-				continue
-			}
-			// A token that cannot be judged is listed too, so its move reports it and a tent check probes it.
-			names = append(names, token)
 		}
 	}
 	return names, nil

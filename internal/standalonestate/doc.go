@@ -14,8 +14,7 @@
 // So does state no confined session may reach, such as lym's credential directory.
 // On every platform but Windows both sit under a state base:
 // an absolute LYM_STATE_HOME, else an absolute XDG_STATE_HOME, else `~/.local/state`.
-// UserStateHome answers that base, which a closed area hands its processes as LYM_STATE_HOME,
-// so a program there that moves XDG_STATE_HOME for itself moves no lym state.
+// A process handed LYM_STATE_HOME that moves XDG_STATE_HOME for itself moves no lym state.
 //
 // UserConfigDir and AbsoluteUserConfigDir resolve the per-user `lym` config directory.
 // The machine's name file lives there.

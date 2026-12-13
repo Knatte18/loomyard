@@ -97,7 +97,7 @@ or a toolchain in the hub's anchor worktree that resolves to another version tha
 // A farm is told to dial candidates, or this machine's own addresses when candidates is empty.
 func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int {
 	// The listener tells a tented caller by a network namespace other than its own, so it never serves from a tent.
-	if err := hubgeom.RefuseHubDaemonFromSession("farm listener", farmStartFromHost); err != nil {
+	if err := hubgeom.RefuseHubDaemonInTent("farm listener", farmStartFromHost); err != nil {
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
 	cwd, err := lymcwd.CwdFrom(ctx)

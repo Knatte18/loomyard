@@ -7,7 +7,6 @@
 // Only list, status and remove run there, and they take their reed access through wireTented, not wireLocation.
 // None of them but retile resolves anything from the cwd;
 // arm-window and place-window resolve their worktrees from their flags.
-// So does the host form of attach, which skips it by its flags.
 
 package reedcli
 
@@ -18,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -42,9 +40,6 @@ type reedCLI struct {
 	// hubPath is the hub path of the resolved *lymcwd.Location.
 	// It holds only the path: a stored Location would invite code to re-read geometry the engine was already told.
 	hubPath string
-
-	// area is set, in place of eng, when `attach` is run outside an area from inside an area hub.
-	area *areaAttachment
 
 	// anchorPath is the invoking worktree's anchor, Location.AnchorPath().
 	// The detached remove child runs in it.
@@ -171,7 +166,7 @@ func Command() *cobra.Command {
 	c := &reedCLI{suppressWatchdogSpawn: testing.Testing(), watchdogBarSources: &sources}
 
 	parent := &cobra.Command{
-		Use:   areacli.HostAttachCommand,
+		Use:   "reed",
 		Short: "manage the tmux strand overlay for this worktree",
 		Long: `reed drives a per-hub tmux server that lays out one strand per pane for
 this worktree's session: adding, removing, resuming, and attaching to
@@ -203,13 +198,7 @@ rather than booting substrate it cannot reach.`,
 				clihelp.Abort(cmd.Context(), 1)
 				return nil
 			}
-			if cmd.Name() == areacli.HostAttachCommand || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName || cmd.Name() == tenting.SocketProbeVerb {
-				return nil
-			}
-
-			// The host form of attach is told its hub and worktree on flags, and its cwd lies outside the hub.
-			// It reads no cwd, location or config before it opens the worktree beneath the told hub.
-			if cmd.Name() == areacli.HostAttachVerb && attachNamesHub(cmd) {
+			if cmd.Name() == "reed" || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName || cmd.Name() == tenting.SocketProbeVerb {
 				return nil
 			}
 
@@ -223,20 +212,6 @@ rather than booting substrate it cannot reach.`,
 				return nil
 			}
 
-			// An area hub's agents write its config and state, so attach over one resolves nothing in it.
-			if cmd.Name() == areacli.HostAttachVerb {
-				area, err := findAreaAttachment(cwd)
-				if err != nil {
-					output.Err(out, err.Error())
-					clihelp.Abort(ctx, 1)
-					return nil
-				}
-				if area != nil {
-					c.area = area
-					return nil
-				}
-			}
-
 			location, err := lymcwd.Resolve(cwd)
 			if err != nil {
 				// lymcwd.Resolve's error is already self-describing: it is the "not a git repository" sentinel.
@@ -248,7 +223,7 @@ rather than booting substrate it cannot reach.`,
 
 			// attach and up boot a session, so they refuse fabric's own checkouts, the Bolt checkout and a records sibling.
 			// A session booted there sits on the hub's server under a name no reed listing of the hub's worktrees shows.
-			if cmd.Name() == areacli.HostAttachVerb || cmd.Name() == "up" {
+			if cmd.Name() == attachVerb || cmd.Name() == "up" {
 				if err := fabricengine.RequireDrivableWorktree(location); err != nil {
 					output.Err(out, fmt.Sprintf("reed: lym reed %s boots a session only in a worktree of the hub: %v; way forward: run it from the hub's prime or a task worktree under %s", cmd.Name(), err, location.HubPath))
 					clihelp.Abort(ctx, 1)

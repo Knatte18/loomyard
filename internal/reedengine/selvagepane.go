@@ -129,10 +129,9 @@ func (e *Engine) ensureSelvagePaneLocked(st *ReedState) error {
 		}
 	}
 
-	// The split starts the shell with the line a pane of the session takes, a closed area's rc file included:
-	// a split-window command bypasses the session's default-command.
+	// The split names the shell itself, since a split-window command bypasses the session's default-command.
 	// It is an ordinary interactive shell, never a re-exec of lym.
-	paneID, err := e.splitSelvagePaneAtBottomLocked(live, e.paneShellLine(e.cfg.Shell))
+	paneID, err := e.splitSelvagePaneAtBottomLocked(live, e.cfg.Shell)
 	if err != nil {
 		return fmt.Errorf("split Selvage pane: %w", err)
 	}

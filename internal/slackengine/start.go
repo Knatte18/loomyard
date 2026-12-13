@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -65,43 +64,11 @@ type starter struct {
 	spawn func(geom Geometry, args []string, wait bool) error
 	clock Clock
 	pid   func() int
-	// inside reports whether the process runs inside a closed area; nil reads as outside.
-	inside func() (bool, error)
-	// relay asks the area's supervisor to carry out action on the relay.
-	relay func(action string) error
-	// status asks the area's supervisor for the relay's status; a nil seam leaves every judgement to the supervisor.
-	status func() (AreaStatus, error)
-	// startCreel starts the hub's creel daemon when none runs; only a start inside a closed area calls it.
-	startCreel func() error
 }
 
-// productionStarter returns the starter that spawns real processes, and inside an area asks its supervisor instead.
-// primeName is the prime worktree's name, which a start through the supervisor carries.
-func productionStarter(primeName string) starter {
-	return starter{
-		spawn: spawnDetached, clock: SystemClock{}, pid: os.Getpid,
-		inside: insideArea,
-		relay: func(action string) error {
-			argument := ""
-			if action == areaengine.RelayActionStart {
-				argument = primeName
-			}
-			_, err := askAreaSupervisor(action, argument)
-			return err
-		},
-		status: func() (AreaStatus, error) {
-			status, _, err := StatusFromArea()
-			return status, err
-		},
-	}
-}
-
-// insideArea reports whether the process runs inside a closed area.
-func (s starter) insideArea() (bool, error) {
-	if s.inside == nil {
-		return false, nil
-	}
-	return s.inside()
+// productionStarter returns the starter that spawns real processes.
+func productionStarter() starter {
+	return starter{spawn: spawnDetached, clock: SystemClock{}, pid: os.Getpid}
 }
 
 // relayArgs returns the arguments of a relay process for the hub and prime, followed by extra.
@@ -146,24 +113,17 @@ func spawnDetached(geom Geometry, args []string, wait bool) error {
 // It also starts nothing while no orch of the hub has its slack button on, so the relay runs only for a pressed button.
 // It ignores the restart cap and resets it, so the operator's start and a prime's bring-up always start the relay.
 // primeName is the prime worktree's name, which rides the relay's arguments.
-// Inside a closed area the area's supervisor starts the relay.
-// There startCreel first starts the hub's creel daemon while some orch's button is on, unless the hub is not configured.
-func EnsureRelay(geom Geometry, primeName string, startCreel func() error) (StartOutcome, error) {
-	s := productionStarter(primeName)
-	s.startCreel = startCreel
-	return s.ensure(geom, primeName, false)
+func EnsureRelay(geom Geometry, primeName string) (StartOutcome, error) {
+	return productionStarter().ensure(geom, primeName, false)
 }
 
 // EnsureRelayWhileAway starts the hub's relay on the prime dobby's tick, and only while the presence is slack.
 // A relay that is down before its next restart is due answers OutcomeWaiting.
 // A relay that died young too many starts in a row answers OutcomeGaveUp.
 // It stays down until a start without the away gate resets the restart cap.
-// Inside a closed area startCreel starts the hub's creel daemon as it does for EnsureRelay.
 // It starts none under a presence other than slack.
-func EnsureRelayWhileAway(geom Geometry, primeName string, startCreel func() error) (StartOutcome, error) {
-	s := productionStarter(primeName)
-	s.startCreel = startCreel
-	return s.ensure(geom, primeName, true)
+func EnsureRelayWhileAway(geom Geometry, primeName string) (StartOutcome, error) {
+	return productionStarter().ensure(geom, primeName, true)
 }
 
 // RelayLive reports whether a relay runs for the hub: its lock is held.
@@ -184,16 +144,7 @@ func RelayLive(geom Geometry) (bool, error) {
 
 // StopRelay ends the hub's relay and the processes below it through the run-process records.
 // It spares callerPID and its ancestors.
-// Inside a closed area it asks the area's supervisor to end the relay, signals nothing and names no ended process.
 func StopRelay(geom Geometry, callerPID int) ([]runproc.Ended, error) {
-	s := productionStarter("")
-	inside, err := s.insideArea()
-	if err != nil {
-		return nil, err
-	}
-	if inside {
-		return nil, s.relay(areaengine.RelayActionStop)
-	}
 	return runproc.EndRole(geom.RunProcDir, runproc.HubOwner, runproc.RoleSlackRelay, callerPID)
 }
 
@@ -201,7 +152,7 @@ func StopRelay(geom Geometry, callerPID int) ([]runproc.Ended, error) {
 // it starts the relay detached in a new session and returns without waiting on it.
 // The relay is then reparented out of the starter's tree, and out of any pane's, whoever started it.
 func SpawnRelayFromIntermediate(geom Geometry, primeName string) error {
-	return productionStarter(primeName).spawnRelay(geom, primeName)
+	return productionStarter().spawnRelay(geom, primeName)
 }
 
 // spawnRelay starts the relay, told its intermediate's pid, and does not wait on it.
@@ -222,15 +173,7 @@ func (s starter) spawnRelay(geom Geometry, primeName string) error {
 // The restart comes one minute after the spawn, doubled for each counted failure.
 // A spawn that fails to start still leaves both behind.
 // A start without whileAway resets the count first.
-// Inside a closed area the start goes through ensureThroughArea instead.
 func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartOutcome, error) {
-	inside, err := s.insideArea()
-	if err != nil {
-		return "", err
-	}
-	if inside {
-		return s.ensureThroughArea(geom, whileAway)
-	}
 	credentials, err := ReadCredentials(geom.TokenPath)
 	if err != nil {
 		return "", err
@@ -304,50 +247,6 @@ func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartO
 	return OutcomeStarted, nil
 }
 
-// ensureThroughArea has the area's supervisor start the relay, and spawns nothing.
-// It asks for no start while no orch of the hub has its button on.
-// By the supervisor's status it asks for none for a hub that is not configured, or for a live relay.
-// With whileAway it asks for none under any presence but slack.
-// It applies no restart cap.
-// While some orch's button is on it first starts the hub's creel daemon, even for a live relay.
-// It starts none for a hub that is not configured, nor with whileAway under any presence but slack.
-// The relay runs outside the area, where no process may start an area hub's daemon,
-// so its creel reads wait on a daemon a process inside the area started.
-func (s starter) ensureThroughArea(geom Geometry, whileAway bool) (StartOutcome, error) {
-	forwarding, err := ReadForwarding(geom.ForwardingPath)
-	if err != nil {
-		return "", err
-	}
-	var status AreaStatus
-	if s.status != nil {
-		status, err = s.status()
-		if err != nil {
-			return "", err
-		}
-		switch {
-		case !status.Configured:
-			return OutcomeNotConfigured, nil
-		case whileAway && status.Presence != PresenceSlack:
-			return OutcomeTerminal, nil
-		}
-	}
-	if len(forwarding) > 0 {
-		if err := s.startCreel(); err != nil {
-			return "", fmt.Errorf("slack: start the hub's creel daemon for the relay outside the area: %w", err)
-		}
-	}
-	if status.Live {
-		return OutcomeLive, nil
-	}
-	if len(forwarding) == 0 {
-		return OutcomeForwardingOff, nil
-	}
-	if err := s.relay(areaengine.RelayActionStart); err != nil {
-		return "", fmt.Errorf("slack: start the relay: %w", err)
-	}
-	return OutcomeStarted, nil
-}
-
 // lifetime returns how long the relay of the last spawn lived: its last-healthy time minus the spawn time.
 // A last-healthy time that is missing or not after the spawn reads as zero.
 func lifetime(relayState RelayState) time.Duration {
@@ -375,44 +274,24 @@ func relayRunning(relayState RelayState) bool {
 // The refusal names the running relay's recorded first-read refusal, or the relay log when it recorded none.
 // A state whose relay is gone counts as not yet written, whatever refusal it records, since it belongs to an earlier relay.
 func AwaitFirstRead(geom Geometry, clock Clock, bound time.Duration) error {
-	return AwaitFirstReadOf(func() (AreaStatus, error) {
-		relayState, found, err := ReadRelayState(geom)
-		if err != nil {
-			return AreaStatus{}, err
-		}
-		return firstReadStatus(relayState, found), nil
-	}, geom.LogPath, clock, bound)
-}
-
-// AwaitFirstReadOf waits until status reports the running relay's first creel read.
-// It asks once a second and returns an error once bound has passed.
-// The error names the refusal status reports, or the relay log at logPath when it reports none.
-func AwaitFirstReadOf(status func() (AreaStatus, error), logPath string, clock Clock, bound time.Duration) error {
 	const wayForward = "way forward: fix what it names, then run `lym slack away` again; the relay keeps its lock and retries"
 	started := clock.Now()
 	for {
-		current, err := status()
+		relayState, found, err := ReadRelayState(geom)
 		if err != nil {
 			return err
 		}
-		if current.FirstRead {
+		// A state whose relay is gone belongs to an earlier relay, so it counts as not yet written.
+		current := found && relayRunning(relayState)
+		if current && !relayState.FirstReadAt.IsZero() {
 			return nil
 		}
 		if clock.Now().Sub(started) >= bound {
-			if current.FirstReadRefusal != "" {
-				return fmt.Errorf("slack: the relay's first creel read was refused: %s; %s", current.FirstReadRefusal, wayForward)
+			if current && relayState.FirstReadRefusal != "" {
+				return fmt.Errorf("slack: the relay's first creel read was refused: %s; %s", relayState.FirstReadRefusal, wayForward)
 			}
-			return fmt.Errorf("slack: the relay made no first creel read within %s; its log %s says why; %s", bound, logPath, wayForward)
+			return fmt.Errorf("slack: the relay made no first creel read within %s; its log %s says why; %s", bound, geom.LogPath, wayForward)
 		}
 		<-clock.After(time.Second)
 	}
-}
-
-// firstReadStatus returns the first-read fields of the status of the relay the state describes.
-// A state whose relay is gone counts as not yet written, since it belongs to an earlier relay.
-func firstReadStatus(relayState RelayState, found bool) AreaStatus {
-	if !found || !relayRunning(relayState) {
-		return AreaStatus{}
-	}
-	return AreaStatus{FirstRead: !relayState.FirstReadAt.IsZero(), FirstReadRefusal: relayState.FirstReadRefusal}
 }

@@ -18,7 +18,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/claudeimports"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -28,6 +27,8 @@ const (
 	// instructionFileName is the instruction file Claude Code reads in the config directory.
 	// It reads the same file in each directory above the working directory.
 	instructionFileName = "CLAUDE.md"
+	// pluginsDirName is the directory of the config directory that holds the installed plugins.
+	pluginsDirName = "plugins"
 	// skillsDirName is the directory of a skill root that holds one directory per skill.
 	skillsDirName = "skills"
 	// skillFileName is the file that defines a skill.
@@ -46,18 +47,15 @@ const skillListingRule = "A skill is used by reading its SKILL.md in full before
 type UserSetupSource struct {
 	// dirs locate the layered claude.yaml, whose claude.session_scope decides which plugins and skills a session lists.
 	dirs configengine.Dirs
-	// claudeDir is Claude Code's config directory; empty resolves it from the area or the environment for each session.
+	// claudeDir is Claude Code's config directory; empty resolves it from the environment for each session.
 	claudeDir string
-	// areaDir answers the directory called name inside a closed area, and whether this process is inside one.
-	// Nil reads as outside every area.
-	areaDir func(name string) (string, bool, error)
 }
 
 var _ shuttleengine.UserSetupSource = (*UserSetupSource)(nil)
 
 // NewUserSetupSource returns a source that reads claude.yaml through dirs.
 func NewUserSetupSource(dirs configengine.Dirs) *UserSetupSource {
-	return &UserSetupSource{dirs: dirs, areaDir: areaengine.EngineConfigDir}
+	return &UserSetupSource{dirs: dirs}
 }
 
 // UserSetup resolves what a Claude session in req.WorkDir loads from the user's Claude setup.
@@ -114,15 +112,10 @@ func (s *UserSetupSource) UserSetup(req shuttleengine.UserSetupRequest) (shuttle
 }
 
 // resolveConfigDir returns the source's Claude Code config directory.
-// When none is set, inside a closed area it is the default account's area directory.
-// Outside an area it is the one the environment names.
+// When none is set, it is the one the environment names.
 func (s *UserSetupSource) resolveConfigDir() (string, error) {
 	if s.claudeDir != "" {
 		return s.claudeDir, nil
-	}
-	dir, inside, err := (&Claude{areaDir: s.areaDir}).areaConfigDir(defaultAreaAccount)
-	if err != nil || inside {
-		return dir, err
 	}
 	return claudeConfigDir()
 }

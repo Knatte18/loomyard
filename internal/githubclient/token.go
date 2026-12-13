@@ -1,6 +1,5 @@
 // token.go implements the non-blocking GitHub token resolution chain.
-// Inside a closed area it reads the area's token file alone.
-// Elsewhere it tries GH_TOKEN, GITHUB_TOKEN, the on-disk cache (cache.go) and a bounded `gh auth token` shell-out.
+// It tries GH_TOKEN, GITHUB_TOKEN, the on-disk cache (cache.go) and a bounded `gh auth token` shell-out.
 // Every path returns quickly with a token or a typed error, never a prompt and never `gh auth login`.
 
 package githubclient
@@ -33,8 +32,6 @@ const (
 	sourceCache
 	// sourceGHCLI means the token was freshly resolved via the `gh auth token` shell-out.
 	sourceGHCLI
-	// sourceAreaFile means the token was read from the area's token file.
-	sourceAreaFile
 )
 
 // isEnvSource reports whether s is environment-sourced.
@@ -87,18 +84,9 @@ var ErrTokenRejected = errors.New("githubclient: GitHub rejected the token")
 // Callers surface it as a typed error rather than waiting or prompting; nothing here reaches `gh auth login`.
 var ErrTokenUnresolvable = errors.New("githubclient: no GitHub token available (set GH_TOKEN or GITHUB_TOKEN, or run `gh auth login`)")
 
-// resolveToken reads the area token file alone when one is installed.
-// Otherwise it tries in order: GH_TOKEN, GITHUB_TOKEN, the on-disk cache, and a bounded `gh auth token` shell-out.
+// resolveToken tries in order: GH_TOKEN, GITHUB_TOKEN, the on-disk cache, and a bounded `gh auth token` shell-out.
 // It never blocks beyond ghAuthTokenTimeout and never invokes `gh auth login`.
 func resolveToken() (string, tokenSource, error) {
-	if areaTokenFile != "" {
-		tok, err := ReadAreaToken(areaTokenFile)
-		if err != nil {
-			return "", sourceUnknown, err
-		}
-		return tok, sourceAreaFile, nil
-	}
-
 	if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
 		return tok, sourceGHTokenEnv, nil
 	}
