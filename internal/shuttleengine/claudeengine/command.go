@@ -208,20 +208,43 @@ func (c *Claude) PromptCacheLifetime(spec shuttleengine.Spec, cfg shuttleengine.
 // It sits five minutes under the Bash tool timeout ceiling, so a long wait ends before the tool kills it.
 const longKeepWarmCap = bashMaxTimeout - 5*time.Minute
 
-// minKeepWarmCap is the floor of a configured keep-warm cap.
+// minKeepWarmCap is the floor of a configured keep-warm cap in a build that stamps no floor.
 const minKeepWarmCap = 60 * time.Second
 
+// KeepWarmFloorStamp is the linker symbol of a stamped keep-warm floor.
+// A test build of lym that passes `-ldflags=-X <KeepWarmFloorStamp>=<duration>` takes that duration as its floor,
+// so a test of the built binary can shorten the keep-warm cap while no config key, flag or environment value lowers it.
+const KeepWarmFloorStamp = "github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine.stampedKeepWarmFloor"
+
+// stampedKeepWarmFloor holds the floor a test build stamps, as a Go duration; only the linker sets it.
+var stampedKeepWarmFloor string
+
+// keepWarmFloor returns the floor of a configured keep-warm cap.
+// It is the stamped floor when the build has one, else minKeepWarmCap.
+// It panics on a stamped floor that is not a positive Go duration, since only a broken test build stamps one.
+func keepWarmFloor() time.Duration {
+	if stampedKeepWarmFloor == "" {
+		return minKeepWarmCap
+	}
+	floor, err := time.ParseDuration(stampedKeepWarmFloor)
+	if err != nil || floor <= 0 {
+		panic(fmt.Sprintf("claudeengine: the stamped keep-warm floor %q is not a positive Go duration", stampedKeepWarmFloor))
+	}
+	return floor
+}
+
 // checkKeepWarmCap checks value as a keep-warm cap and returns the parsed cap, or an error.
-// A cap must parse as a Go duration, lie in [minKeepWarmCap, longKeepWarmCap] and be below lifetime.
+// A cap must parse as a Go duration, lie between the keep-warm floor and longKeepWarmCap and be below lifetime.
 // key names the claude.yaml entry the value came from, so the error points at what to fix.
 func checkKeepWarmCap(key, value string, lifetime time.Duration) (time.Duration, error) {
 	capWait, err := time.ParseDuration(value)
 	if err != nil {
 		return 0, fmt.Errorf("claudeengine: invalid %s %q; it must parse as a Go duration; fix it in claude.yaml with lym config claude", keyName(key), value)
 	}
+	floor := keepWarmFloor()
 	switch {
-	case capWait < minKeepWarmCap:
-		return 0, fmt.Errorf("claudeengine: invalid %s %q; it must be at least %s; fix it in claude.yaml with lym config claude", keyName(key), value, minKeepWarmCap)
+	case capWait < floor:
+		return 0, fmt.Errorf("claudeengine: invalid %s %q; it must be at least %s; fix it in claude.yaml with lym config claude", keyName(key), value, floor)
 	case capWait >= lifetime:
 		return 0, fmt.Errorf("claudeengine: invalid %s %q; it must be below the role's prompt-cache lifetime %s; fix it in claude.yaml with lym config claude", keyName(key), value, lifetime)
 	case capWait > longKeepWarmCap:
@@ -239,7 +262,7 @@ func keepWarmCapFor(role string, claude Config) string {
 }
 
 // ValidateKeepWarm reports an error unless every keep-warm cap in claude is usable.
-// A cap must parse as a Go duration that is at least minKeepWarmCap and at most longKeepWarmCap.
+// A cap must parse as a Go duration that is at least the keep-warm floor and at most longKeepWarmCap.
 // It must also be below its prompt-cache lifetime.
 // The prompt-cache TTLs are resolved first, so a bad TTL is reported before a bad cap.
 // The default cap is checked against the default lifetime first.

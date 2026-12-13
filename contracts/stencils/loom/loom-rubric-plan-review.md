@@ -85,6 +85,14 @@ Do not flag any of the following as a finding:
   a task session's write there is refused, so the fix names the setting and its value for the hub orch or the operator to apply from the prime worktree.
   A hub so listed takes the write from the run in that hub's prime worktree.
   That hub still refuses the run a write of its `creel` config, so a card that writes it is such a finding too.
+- **A config value against its key's limits.**
+  A card that sets a config key to a value, in a hub's config or in a test's fixture, is read against the key's limits:
+  its format, its floor and ceiling, and the values it accepts.
+  The reviewer reads them in the code that validates that key,
+  or, for a key of lym's own config where that code is not in the repository,
+  in the key's template comment where the reviewer can read it.
+  A value outside them is a finding naming the key, the value and the check or stated limit that refuses it;
+  its fix is a value inside them, or a test seam the code offers for that key, such as a linker-stamped floor.
 - **A repository-wide intent.**
   A card whose `**Intent:**` covers every instance of one kind across the repository needs a search that proves its targets complete.
   It is a finding when its Intent names no repository search that found its targets.

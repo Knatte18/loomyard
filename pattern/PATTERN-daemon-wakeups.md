@@ -213,4 +213,9 @@ the reason sits on the line itself, where review of the commit reads it.
 
 Rule: Bounding a wait an agent blocks on: the cap from `shuttleengines`' one keep-warm resolver for the caller's role, never a constant bar its fallback; a long gate run goes on in a detached runner the same command joins.
 
+A configured cap is never below the claude config's floor.
+A test that needs a shorter cap builds lym with the floor stamped through the linker, `claudeengine.KeepWarmFloorStamp`,
+and sets the cap under that floor;
+no config key, flag or environment value lowers the floor.
+
 Held by review alone; no test enforces it.

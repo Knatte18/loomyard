@@ -343,6 +343,9 @@
 // It ranks the file passed with `--settings` above the user settings,
 // so a user settings file that sets either variable does not override the role's TTL.
 // `claude.keep_warm_cap` and `claude.keep_warm_cap_roles` set the longest single wait an agent of a role blocks on.
+// A configured cap is at least 60 seconds.
+// Only a test build of lym lowers that floor, by stamping `KeepWarmFloorStamp` through the linker,
+// so a test of the built binary waits out a short cap while the floor stays closed to configuration.
 // Both lines also carry `BASH_MAX_TIMEOUT_MS` at one hour, so no Bash call stays in the foreground past that ceiling.
 // The launch, resume and open lines carry `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` at the main conversation's TTL.
 // A request that asks for one hour does not read a cache entry written at five minutes,

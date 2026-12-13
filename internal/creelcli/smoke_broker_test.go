@@ -49,10 +49,11 @@ import (
 const (
 	// brokerHelperEnv names the request the test binary runs as an in-pane broker client, before any test starts.
 	brokerHelperEnv = "LYM_TEST_BROKER_HELPER"
-	// brokerKeepWarmCap is the smallest keep-warm cap the claude config accepts.
-	brokerKeepWarmCap = 60 * time.Second
-	// brokerCallWindow bounds a tented call that waits out the keep-warm cap, more than once over.
-	brokerCallWindow = 3 * brokerKeepWarmCap
+	// brokerKeepWarmCap is the keep-warm cap of every tented call.
+	// The built binary is stamped with it as its keep-warm floor, since an unstamped build refuses a cap this short.
+	brokerKeepWarmCap = 5 * time.Second
+	// brokerCallWindow bounds a tented call that waits out the keep-warm cap more than once over, and the tent's own start.
+	brokerCallWindow = 3*brokerKeepWarmCap + 30*time.Second
 	// brokerPollTick is the interval at which the test polls a file or a pane that has no event to wait on.
 	brokerPollTick = 200 * time.Millisecond
 	// brokerPairSlug is the task pair every tented caller lives in.
@@ -139,7 +140,8 @@ func newBrokerHub(t *testing.T) *brokerHub {
 	if err != nil {
 		t.Skip("tmux is not on PATH")
 	}
-	hub := &brokerHub{smokeHub: smoke, lym: lymbin.Build(t), tmux: tmuxPath, pair: pair, quiet: t.TempDir()}
+	lym := lymbin.BuildWithLDFlags(t, "-X "+claudeengine.KeepWarmFloorStamp+"="+brokerKeepWarmCap.String())
+	hub := &brokerHub{smokeHub: smoke, lym: lym, tmux: tmuxPath, pair: pair, quiet: t.TempDir()}
 
 	// The stub lies outside lym's temp root, which a tent may not execute from, and the fitted policy lets it execute there.
 	hub.stubDir = filepath.Join(outside, "bin")
@@ -723,7 +725,14 @@ func TestSmokeTentedCallerReachesReedOnlyThroughTheBroker(t *testing.T) {
 	} else {
 		dir := filepath.Join(brokerRunRoot(t), added[0])
 		request, _, requestErr := strandbroker.ReadRunRequest(dir)
-		result, _, resultErr := strandbroker.ReadRunResult(dir)
+		// The call's join gives up at its cap, which the host runner may outlast, so the result is awaited here.
+		var result strandbroker.RunResult
+		var resultErr error
+		awaitCondition(smokePaneWindow, func() bool {
+			var found bool
+			result, found, resultErr = strandbroker.ReadRunResult(dir)
+			return found || resultErr != nil
+		})
 		if requestErr != nil || resultErr != nil || request.Kind != strandbroker.KindLoomStep || result.Outcome != "failed" {
 			t.Errorf("the step's broker run holds kind %q (%v) and outcome %q (%v); want %q and failed", request.Kind, requestErr, result.Outcome, resultErr, strandbroker.KindLoomStep)
 		}
@@ -840,17 +849,21 @@ func TestSmokeTentedCallerReachesReedOnlyThroughTheBroker(t *testing.T) {
 	if code, out = hub.tented(t, caller, runVerb(secondOutput)...); code == 0 || !strings.Contains(out, "lym shuttle join") {
 		t.Fatalf("second tented shuttle run = %d, %s; want it to exit at its cap naming lym shuttle join", code, out)
 	}
+	// The call's cap also bounds the join that waits for the strand, which the host runner may outlast,
+	// so the listing is polled.
+	var secondGUID string
+	if _, ok := awaitCondition(smokePaneWindow, func() bool {
+		for _, strand := range hub.list(t, caller).Strands {
+			if strand.Starter == hub.callerName && strand.GUID != childGUID && strand.Live {
+				secondGUID = strand.GUID
+			}
+		}
+		return secondGUID != ""
+	}); !ok {
+		t.Fatalf("the caller's listing holds no live child of the second start")
+	}
 	if !hub.paneAlive(t, siblingPane) {
 		t.Errorf("the pane of the sibling %s, whose paneId was cleared, was reaped", siblingName)
-	}
-	var secondGUID string
-	for _, strand := range hub.list(t, caller).Strands {
-		if strand.Starter == hub.callerName && strand.GUID != childGUID && strand.Live {
-			secondGUID = strand.GUID
-		}
-	}
-	if secondGUID == "" {
-		t.Fatalf("the caller's listing holds no live child of the second start")
 	}
 	for _, verb := range []string{"list", "status"} {
 		if code, out = hub.tented(t, caller, hub.lym, "reed", verb); code != 0 || !strings.Contains(out, secondGUID) {
