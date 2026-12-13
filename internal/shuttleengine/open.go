@@ -204,6 +204,7 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 		return OpenResult{}, fmt.Errorf("shuttle: open: mint the exit marker token: %w", err)
 	}
 	sessionDir := openSessionDir(r.anchorPath, token)
+	r.createGoCachesAhead()
 	launch, err := opener.OpenLaunch(sessionDir, spec, r.cfg)
 	if err != nil {
 		return OpenResult{}, err

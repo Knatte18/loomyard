@@ -1,5 +1,6 @@
 // export_test.go exposes to the external tests the reading of a check start's exit status and output,
 // and the resolving of an agent's confinement and of the events path under a temp root and a home of the test's own.
+// An agent's confinement creates the Go caches its policy names under that home.
 
 package tenting
 
@@ -14,7 +15,8 @@ const GrantsFileName = grantsFileName
 // CheckOf reads a check start's exit status and standard error.
 var CheckOf = checkOf
 
-// ForAgentUnder answers ForAgent's Confinement with lym's per-user temp root at tempRoot.
-func ForAgentUnder(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir func() (string, error), tempRoot string) (Confinement, error) {
-	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, accountDir, func() (string, error) { return tempRoot, nil })
+// ForAgentUnder answers ForAgent's Confinement with lym's per-user temp root at tempRoot and the user's home at home.
+func ForAgentUnder(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir func() (string, error), tempRoot, home string) (Confinement, error) {
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, accountDir,
+		func() (string, error) { return tempRoot, nil }, func() (string, error) { return home, nil })
 }

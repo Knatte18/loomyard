@@ -63,6 +63,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	startupEventsOffset := eventsSize(run.state.EventsPath)
 	// The record still holds the ended session's links and tenting, which the resumed launch's record write replaces.
 	runner.repairGuardedLinks(run.state)
+	runner.createGoCachesAhead()
 	launch, err := run.engine.Prepare(run.runDir, spec, runner.cfg)
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)

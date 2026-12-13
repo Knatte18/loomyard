@@ -511,6 +511,7 @@ func (r *Runner) RequireTenter() {
 // prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while the tenting switch is on.
 // Where spec asks for it, the launch's lines mark the session's end.
 func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch, error) {
+	r.createGoCachesAhead()
 	launch, err := engine.Prepare(runDir, spec, r.cfg)
 	if err != nil {
 		return Launch{}, fmt.Errorf("shuttle: prepare run: %w", err)
@@ -520,6 +521,22 @@ func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch,
 		return Launch{}, err
 	}
 	return withSessionEnd(spec, runDir, launch), nil
+}
+
+// createGoCachesAhead makes the Go caches of the hub's tent policy while the tenting switch is on.
+// It runs before an engine prepares a launch, since an engine may name only the folders that exist as writable.
+// Resolving the start's confinement makes them too and reports a failure, so a failure here is only logged.
+func (r *Runner) createGoCachesAhead() {
+	on, err := r.cfg.tentingNow()
+	if err != nil {
+		on = r.cfg.Tenting
+	}
+	if !on {
+		return
+	}
+	if err := tenting.CreateGoCaches(r.cfg.BoltDir); err != nil {
+		logger.Warn("shuttle: the Go caches of the "+tenting.Program+" policy could not be made before the launch was prepared", "error", err)
+	}
 }
 
 // launchWithTenter returns launch with its pane lines run inside tenter while the tenting switch is on.

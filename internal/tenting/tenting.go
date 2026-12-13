@@ -4,6 +4,7 @@
 // It resolves the config directory and placeholder values an agent of a hub starts with.
 // Among those values is the config directory of the account the agent runs on.
 // It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
+// It also creates the Go caches the policy's env points the agent at.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
 // A socket check probes which unix sockets the started program can connect to and which directories it can bind in.
@@ -393,10 +394,13 @@ func PolicyFingerprint(configDir string) (string, error) {
 // the temp root's sweep removes it once that path is gone.
 // The program inside the confinement takes it as TMPDIR.
 // Each directory under the temp root is created when absent, so no grant names a missing path.
+// So is the directory each of GOCACHE and GOMODCACHE names in the policy's env.set.
+// An opening `~/` there stands for the user's home directory.
 // The account placeholder takes the config directory accountDir answers, called only when the policy declares it;
 // a nil accountDir names no account.
 // An empty boltDir, for a start outside a hub, leaves tenter to find its own config directory.
 // It fails when the grants file cannot be read or parsed, or when a declared git directory cannot be found.
+// It fails when a Go cache the policy names cannot be created.
 // It fails when a records placeholder is declared and recordsRoot is empty.
 // It fails when the account placeholder is declared and the start names no account, or names one that does not resolve.
 // tenter refuses a declared placeholder with no value.
@@ -404,7 +408,7 @@ func PolicyFingerprint(configDir string) (string, error) {
 // It fails when the session directory is declared and sessionOwner does not exist,
 // or the directory is already taken by another owner whose path hashes to the same name.
 func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir func() (string, error)) (Confinement, error) {
-	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, accountDir, processTempRoot)
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, accountDir, processTempRoot, os.UserHomeDir)
 }
 
 // processTempRoot answers the path of lym's per-user temp root, creating it when absent.
@@ -416,18 +420,23 @@ func processTempRoot() (string, error) {
 	return root.Path(), nil
 }
 
-// forAgent answers ForAgent's Confinement, reading lym's per-user temp root through tempRoot.
-func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir, tempRoot func() (string, error)) (Confinement, error) {
+// forAgent answers ForAgent's Confinement.
+// It reads lym's per-user temp root through tempRoot, and the user's home directory through home.
+func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir, tempRoot, home func() (string, error)) (Confinement, error) {
 	confinement := Confinement{Tenter: tenterPath}
 	if boltDir == "" {
 		return confinement, nil
 	}
 	confinement.ConfigDir = ConfigDirOf(boltDir)
-	declared, gitCheck, err := readGrantsSections(confinement.ConfigDir)
+	sections, err := readGrantsSections(confinement.ConfigDir)
 	if err != nil {
 		return Confinement{}, err
 	}
-	confinement.GitCheck = gitCheck
+	declared := sections.declared
+	confinement.GitCheck = sections.gitCheck
+	if err := createGoCaches(sections.envSet, home); err != nil {
+		return Confinement{}, err
+	}
 	// An empty root is no path to grant, and its git data would be read from this process's working directory.
 	for _, name := range []string{PlaceholderRecords, PlaceholderRecordsGitDir} {
 		if recordsRoot == "" && declared[name] {
@@ -521,35 +530,6 @@ func declaredAccountDir(accountDir func() (string, error), grantsFile, approveLi
 		return "", fmt.Errorf("tenting: the policy declares the placeholder %s, and this start runs on no account whose config directory fills it; way forward: start it on an engine that keeps accounts, or drop %s from the placeholders in %s and approve it with %s", PlaceholderAccountDir, PlaceholderAccountDir, grantsFile, approveLine)
 	}
 	return dir, nil
-}
-
-// readGrantsSections answers the names of the placeholders the grants file in configDir declares.
-// It also answers whether the file holds a `git_check` section; one whose value is null holds none.
-// It reads those two sections alone and leaves every other check of the file to tenter.
-// A missing config directory or grants file declares nothing and holds no section.
-// Tenter refuses the start that finds either one missing.
-func readGrantsSections(configDir string) (map[string]bool, bool, error) {
-	path := filepath.Join(configDir, grantsFileName)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]bool{}, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("tenting: read %s: %w; way forward: make the file readable", path, err)
-	}
-	var file struct {
-		Placeholders map[string]yaml.Node `yaml:"placeholders"`
-		GitCheck     yaml.Node            `yaml:"git_check"`
-	}
-	if err := yaml.Unmarshal(data, &file); err != nil {
-		return nil, false, fmt.Errorf("tenting: parse %s: %w; way forward: fix the file, then approve it with %s", path, err, Confinement{ConfigDir: configDir}.ApproveLine())
-	}
-	declared := make(map[string]bool, len(file.Placeholders))
-	for name := range file.Placeholders {
-		declared[name] = true
-	}
-	gitCheck := !file.GitCheck.IsZero() && file.GitCheck.ShortTag() != "!!null"
-	return declared, gitCheck, nil
 }
 
 // homeOpening is the opening of an events path that stands for the user's home directory.

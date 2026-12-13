@@ -2,6 +2,8 @@ package tenting_test
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -330,6 +332,9 @@ func TestForAgent(t *testing.T) {
 		wantValues map[string]string
 		// wantGitCheck is the GitCheck the start's Confinement carries.
 		wantGitCheck bool
+		// wantHomeDirs holds each directory, by slash path under the home, the start creates there;
+		// no other path under the home exists after it.
+		wantHomeDirs []string
 		wantErr      bool
 	}{
 		{name: "OutsideAHubLeavesTenterItsOwnConfig", outsideHub: true},
@@ -374,6 +379,11 @@ func TestForAgent(t *testing.T) {
 		{name: "AnUnparsableGrantsFileFails", grants: "placeholders: [\n", wantErr: true},
 		{name: "AGitCheckSectionMarksTheStart", grants: "git_check:\n  trees: [src]\ngrants: {}\n", wantGitCheck: true},
 		{name: "ANullGitCheckSectionLeavesTheStartUnmarked", grants: "git_check:\ngrants: {}\n"},
+		{
+			name:         "CreatesTheGoCachesTheEnvNames",
+			grants:       "env:\n  set:\n    GOCACHE: ~/caches/build\n    GOMODCACHE: ~/caches/mod\n    GOPROXY: file://~/downloads,direct\n    OTHER: ~/other\n",
+			wantHomeDirs: []string{"caches", "caches/build", "caches/mod"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -391,11 +401,12 @@ func TestForAgent(t *testing.T) {
 				recordsRoot = ""
 			}
 			tempRoot := t.TempDir()
+			home := t.TempDir()
 			var accountDir func() (string, error)
 			if tt.account != "" || tt.accountErr != nil {
 				accountDir = func() (string, error) { return tt.account, tt.accountErr }
 			}
-			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, worktree, accountDir, tempRoot)
+			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, worktree, accountDir, tempRoot, home)
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("ForAgent() = %+v; want an error", got)
@@ -442,6 +453,21 @@ func TestForAgent(t *testing.T) {
 				if info, err := os.Stat(creel); err != nil || !info.IsDir() {
 					t.Errorf("creel_dir %s: stat error %v; want a directory created", creel, err)
 				}
+			}
+			var homeDirs []string
+			err = filepath.WalkDir(home, func(path string, entry fs.DirEntry, err error) error {
+				if err != nil || path == home {
+					return err
+				}
+				if !entry.IsDir() {
+					return fmt.Errorf("%s is no directory", path)
+				}
+				rel, err := filepath.Rel(home, path)
+				homeDirs = append(homeDirs, filepath.ToSlash(rel))
+				return err
+			})
+			if err != nil || !slices.Equal(homeDirs, tt.wantHomeDirs) {
+				t.Errorf("ForAgent() left under the home %q, walk error %v; want the directories %q", homeDirs, err, tt.wantHomeDirs)
 			}
 		})
 	}

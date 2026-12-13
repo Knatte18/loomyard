@@ -6,7 +6,7 @@
 # which tenter's escape tests run against, and a test fails when the two differ:
 # a change here goes with the same change in tenter's copy.
 # lym fills every placeholder at a start, creates each directory under its temp root that a placeholder names,
-# and sets TMPDIR to ${tmpdir}.
+# creates the Go caches ~/.cache/lym-agent/go-build and ~/.cache/lym-agent/go-mod, and sets TMPDIR to ${tmpdir}.
 #
 # What a session can still reach, beyond what each grant's comment says:
 # - every ref and object of both git common dirs, so it can move, delete or forge another worktree's branch, Bolt's
@@ -17,7 +17,9 @@
 # - in a start without the landlock layer, every pseudo-terminal of the user on the host, through /dev/pts:
 #   it reads what is typed there and writes to it;
 # - every hub's creel socket and Bolt's farm listener, and a creel post under another sender's name;
-# - the hub scratch under ${bolt}/.lym and the run dirs under ${lym_temp}, which processes outside every start read.
+# - the hub scratch under ${bolt}/.lym and the run dirs under ${lym_temp}, which processes outside every start read;
+# - the sessions' own Go caches under ~/.cache/lym-agent, which every later start builds with,
+#   so a session can plant a build-cache entry or an extracted module that a later session's build links.
 
 placeholders:
   # The task worktree the session works in.
@@ -29,7 +31,8 @@ placeholders:
   # The common dir of the worktree's repository, and that of Bolt's, which the records worktree shares.
   git_common_dir: {kind: dir}
   bolt_git_common_dir: {kind: dir}
-  # The worktree's own admin dir under git_common_dir/worktrees, and the records worktree's under bolt_git_common_dir.
+  # The git dir of the worktree and of the records worktree:
+  # a linked worktree's admin dir under its common dir's worktrees, or the common dir itself in a main checkout.
   git_dir: {kind: dir}
   records_git_dir: {kind: dir}
   # The Claude Code account dir the session runs on, CLAUDE_CONFIG_DIR.
@@ -101,18 +104,28 @@ grants:
     kind: path
     path: "${tmpdir}"
     access: [read, write, exec]
-  # The Go build and module caches; GOTOOLCHAIN=auto runs a toolchain it downloads into the module cache.
-  go-build-cache:
+  # The sessions' own Go build and module caches, which env.set points go at;
+  # GOTOOLCHAIN=auto runs a toolchain it downloads into the module cache.
+  # The host's own caches, which host builds link from, stay outside every grant.
+  # tenter gives a grant on a missing path no rule, so lym creates both before every start.
+  agent-go-build-cache:
     kind: path
-    path: ~/.cache/go-build
+    path: ~/.cache/lym-agent/go-build
     access: [read, write, exec]
-  go-module-cache:
+  agent-go-module-cache:
     kind: path
-    path: ~/go/pkg/mod
+    path: ~/.cache/lym-agent/go-mod
     access: [read, write, exec]
+  # The host's module download cache, which GOPROXY reads before proxy.golang.org.
+  # go checks each module it fetches against go.sum and the checksum database, so a planted zip fails the build.
+  go-module-downloads:
+    kind: path
+    path: ~/go/pkg/mod/cache/download
+    access: [read]
   # A linked worktree commits with writes to its own admin dir and to the common dir's objects, refs and logs alone.
-  # No grant that changes files covers the common dir's root, so its config, hooks, packed-refs, modules,
-  # every other worktree's admin dir and the name commondir at its root stay read-only.
+  # No grant that changes files covers the common dir's root there, so every other worktree's admin dir
+  # and the name commondir at its root stay read-only.
+  # A main checkout's git dir is the common dir, which its grant writes outside the read_only entries.
   git-common-dir:
     kind: path
     path: "${git_common_dir}"
@@ -195,15 +208,56 @@ grants:
     kind: path
     path: ~/.claude/CLAUDE.md
     access: [read]
-  # lym's per-user config, and its per-user state, which holds the git hooks and launch scripts unconfined lym runs.
-  # A lym verb that writes its state, such as the status line's account usage records, fails inside a session.
+  # lym's per-user config.
   lym-config:
     kind: path
     path: ~/.config/lym
     access: [read]
-  lym-state:
+  # Every entry of lym's per-user state that lym's sessions read, and never lym-credentials,
+  # which holds lym's GitHub and Slack tokens; lym refuses a start whose session could read it.
+  # The state holds the git hooks and launch scripts unconfined lym runs.
+  # A lym verb that writes its state, such as the status line's account usage records, fails inside a session.
+  # A hub's directory is named by eight lowercase hex characters;
+  # the closing `*` makes the path a pattern, and no name it matches opens with lym-credentials' l.
+  lym-state-hub-dirs:
     kind: path
-    path: ~/.local/state/lym
+    path: ~/.local/state/lym/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*
+    access: [read]
+  lym-state-hubs:
+    kind: path
+    path: ~/.local/state/lym/hubs
+    access: [read]
+  lym-state-hubs-json:
+    kind: path
+    path: ~/.local/state/lym/hubs.json
+    access: [read]
+  lym-state-hubs-lock:
+    kind: path
+    path: ~/.local/state/lym/hubs.lock
+    access: [read]
+  lym-state-claude-accounts:
+    kind: path
+    path: ~/.local/state/lym/claude-accounts
+    access: [read]
+  lym-state-git-hooks:
+    kind: path
+    path: ~/.local/state/lym/git-hooks
+    access: [read]
+  lym-state-reed-launch:
+    kind: path
+    path: ~/.local/state/lym/reed-launch
+    access: [read]
+  lym-state-reed-identity:
+    kind: path
+    path: ~/.local/state/lym/reed-identity
+    access: [read]
+  lym-state-farm-machines:
+    kind: path
+    path: ~/.local/state/lym/farm-machines
+    access: [read]
+  lym-state-host-wait:
+    kind: path
+    path: ~/.local/state/lym/host-wait
     access: [read]
   # The user's git config.
   gitconfig:
@@ -259,6 +313,11 @@ read_only:
   bolt-git-file:
     path: "${bolt}/.git"
     missing: refuse
+  # Bolt's _tenter, the hub's config directory: approved as a standing approval,
+  # a start accepts a change of its files unasked, so no session may write it.
+  bolt-tenter:
+    path: "${bolt}/_tenter"
+    missing: refuse
   # The login, so the session neither plants a token for the route to forward nor replaces the account's.
   account-login:
     path: "${account_dir}/.credentials.json"
@@ -267,19 +326,73 @@ read_only:
   worktree-claude:
     path: "${worktree}/.claude"
     missing: skip
+  # Files an editor or direnv runs or loads on its own when a person opens the worktree later, outside every start.
+  # One present at the start is read-only, and a missing one cannot appear: where .vscode is missing, .vscode cannot.
+  # A test holds these entries to cover, at the worktree's root, every pattern of lym's autorun file list.
+  worktree-vscode-tasks:
+    path: "${worktree}/.vscode/tasks.json"
+    missing: forbid
+  worktree-vscode-settings:
+    path: "${worktree}/.vscode/settings.json"
+    missing: forbid
+  worktree-envrc:
+    path: "${worktree}/.envrc"
+    missing: forbid
+  worktree-idea:
+    path: "${worktree}/.idea"
+    missing: forbid
   # The files that name each worktree's common dir and admin dir.
+  # A linked worktree's git dir holds a commondir, which is read-only.
+  # A main checkout's holds none, and one cannot appear, since git would follow it to a common dir the session chose.
   git-commondir:
     path: "${git_dir}/commondir"
-    missing: refuse
+    missing: forbid
   records-git-commondir:
     path: "${records_git_dir}/commondir"
-    missing: refuse
+    missing: forbid
+  # A linked worktree's .git file; a main checkout's .git is its git dir, which stays writable so the session commits.
   worktree-git-file:
     path: "${worktree}/.git"
+    type: file
     missing: refuse
   records-git-file:
     path: "${records}/.git"
+    type: file
     missing: refuse
+  # In a main checkout the git-dir grants cover the common dir's root,
+  # so each repository's config, hooks, modules and worktrees are read-only by name.
+  # packed-refs is left out, since the refs grants already write every ref.
+  # Host git in a linked worktree follows the commondir in its admin dir under worktrees.
+  # Each entry names the git dir, which in a main checkout is the common dir.
+  # In a linked worktree it names a path in the admin dir,
+  # so the start mounts and watches nothing on the common dir's root, where host git rewrites config by rename.
+  # A path present there is read-only, and a missing one cannot appear during a start.
+  # That covers modules, where git keeps that worktree's submodule repositories, so a session cannot plant their hooks,
+  # and it can neither initialise a submodule nor commit in an initialised one.
+  git-config:
+    path: "${git_dir}/config"
+    missing: forbid
+  git-hooks:
+    path: "${git_dir}/hooks"
+    missing: forbid
+  git-modules:
+    path: "${git_dir}/modules"
+    missing: forbid
+  bolt-git-config:
+    path: "${records_git_dir}/config"
+    missing: forbid
+  bolt-git-hooks:
+    path: "${records_git_dir}/hooks"
+    missing: forbid
+  bolt-git-modules:
+    path: "${records_git_dir}/modules"
+    missing: forbid
+  git-worktrees:
+    path: "${git_dir}/worktrees"
+    missing: forbid
+  records-git-worktrees:
+    path: "${records_git_dir}/worktrees"
+    missing: forbid
   # A worktree's own config under extensions.worktreeConfig, which overrides the common dir's config.
   # tenter ends the start when one appears, and renames it aside.
   git-config-worktree:
@@ -298,13 +411,16 @@ env:
   # which would name the hub's tmux server, and SSH_AUTH_SOCK.
   keep: [PATH, HOME, USER, LOGNAME, SHELL, TERM, COLORTERM, LANG, LC_*, TZ, LYM_*,
     XDG_STATE_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_DATA_HOME, MSBUILDDISABLENODEREUSE, DOTNET_CLI_USE_MSBUILD_SERVER,
-    GOCACHE, GOMODCACHE, GOPATH, GOFLAGS, GOTOOLCHAIN, TMPDIR]
+    GOPATH, GOFLAGS, GOTOOLCHAIN, TMPDIR]
   # lym hands the started program the account's CLAUDE_CONFIG_DIR itself, so the file sets none.
   set:
     # The port is network.proxy.port: change both together.
     ANTHROPIC_BASE_URL: http://127.0.0.1:3128/anthropic
     DISABLE_AUTOUPDATER: "1"
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+    GOCACHE: ~/.cache/lym-agent/go-build
+    GOMODCACHE: ~/.cache/lym-agent/go-mod
+    GOPROXY: file://~/go/pkg/mod/cache/download,https://proxy.golang.org
 
 network:
   access: proxy

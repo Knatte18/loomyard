@@ -958,7 +958,8 @@ func TestCheckAfterStartup(t *testing.T) {
 
 // TestLoadConfig_Template pins codex.yaml's template:
 // the codex binary on PATH, the homes under ~/, the efforts low to high;
-// the Claude plugin cache as the skill root, the auto sandbox mode and the Go build cache as the writable root.
+// the Claude plugin cache as the skill root and the auto sandbox mode.
+// The writable roots are the host's Go build cache and the build and module caches under ~/.cache/lym-agent.
 //
 //testtiming:keep pins the template's whole resolved key set, including the subagent and plugin hook defaults, which TestPrepare_InstallsGuardsFromItsInputs does not assert
 func TestLoadConfig_Template(t *testing.T) {
@@ -970,7 +971,7 @@ func TestLoadConfig_Template(t *testing.T) {
 		t.Fatalf("LoadConfig() error: %v", err)
 	}
 	want := Config{
-		Home: "~/.lym/codex", OperatorHome: "~/.codex", Efforts: []string{"low", "medium", "high"}, SkillRoots: []string{"~/.claude/plugins/cache"}, SandboxMode: sandboxAuto, WritableRoots: []string{"~/.cache/go-build"}, MaxSubagentThreads: 16, PluginHookTimeout: "10s",
+		Home: "~/.lym/codex", OperatorHome: "~/.codex", Efforts: []string{"low", "medium", "high"}, SkillRoots: []string{"~/.claude/plugins/cache"}, SandboxMode: sandboxAuto, WritableRoots: []string{"~/.cache/go-build", "~/.cache/lym-agent/go-build", "~/.cache/lym-agent/go-mod"}, MaxSubagentThreads: 16, PluginHookTimeout: "10s",
 		BatchingNudge: BatchingNudgeConfig{Enabled: true, LookupChain: true, ReadSlice: true, EditChain: true, ContextTokens: 150000, LookupRun: 3, EditRun: 2, SliceLines: 2000, MaxNudges: 5},
 	}
 	if !reflect.DeepEqual(got, want) {
