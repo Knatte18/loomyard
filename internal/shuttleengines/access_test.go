@@ -18,6 +18,51 @@ type stubBroker struct {
 	shuttleengine.Broker
 }
 
+// TestInProcessReed verifies that the in-process reed builder refuses inside a tent, naming the host shell.
+// Outside a tent it builds the engine.
+// It sets the tent mark, so it is not parallel.
+func TestInProcessReed(t *testing.T) {
+	tiergate.Require(t, 0)
+	anchor := t.TempDir()
+	reedCfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: anchor}, "reed")
+	if err != nil {
+		t.Fatalf("LoadConfig reed: %v", err)
+	}
+	geometry := reedengine.Geometry{AnchorPath: anchor, WorktreeRoot: anchor}
+
+	tests := []struct {
+		name        string
+		mark        string
+		wantRefusal string
+	}{
+		{name: "OutsideTentBuildsEngine"},
+		{
+			name: "InsideTentRefusesNamingHostShell",
+			mark: "1",
+			wantRefusal: "shuttle: no broker request covers this operation: " +
+				"lym example reaches reed's tmux server; run the verb from a host shell, outside the tent",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(tenting.InsideEnv, tt.mark)
+			engine, err := InProcessReed(reedCfg, geometry, "lym example")
+			if tt.wantRefusal == "" {
+				if err != nil || engine == nil {
+					t.Errorf("InProcessReed() = %v, %v; want an engine and no error", engine, err)
+				}
+				return
+			}
+			if engine != nil {
+				t.Errorf("InProcessReed() engine = %v; want nil", engine)
+			}
+			if !errors.Is(err, shuttleengine.ErrNoBrokerRequest) || err.Error() != tt.wantRefusal {
+				t.Errorf("InProcessReed() error = %v; want %q wrapping ErrNoBrokerRequest", err, tt.wantRefusal)
+			}
+		})
+	}
+}
+
 // TestAccess verifies the seam's choice by the tent mark.
 // It sets the tent mark, so it is not parallel.
 func TestAccess(t *testing.T) {

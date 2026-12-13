@@ -762,6 +762,8 @@ User-facing modules each get one `lym <module>` namespace:
   See the `internal/reedengine` package documentation.
 - **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` + `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`; `lym shuttle run|open|agent|join|manifest|state|await|await-forks`).
   Every verb that reaches reed takes its access through the `internal/shuttleengines` seam, which is in-process reed outside a tent and the strand broker's client inside one.
+  A caller whose reed work no broker request covers, and that does not check the tent mark itself,
+  builds the in-process engine through `shuttleengines.InProcessReed`, which refuses inside a tent, naming the host shell.
   Inside a tent a run's start and attach join a host runner's run by its output files, and the run's verdict is the result the host runner records;
   a call past its keep-warm cap exits naming the run, and `lym shuttle join <id>` joins that run by its id, running or finished.
   A gated start refuses inside a tent, naming the host shell.

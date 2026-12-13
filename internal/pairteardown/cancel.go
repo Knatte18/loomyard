@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // CancelLockWait is the bound on every wait of the cancel phase, and the one a caller's own lock and marker waits share with it.
@@ -62,8 +63,12 @@ type CancelResult struct {
 // Every refusal wraps ErrDriverBusy where a busy holder caused it.
 // It names `lym batten cancel <slug>` as the way to run the phase again.
 // While a landing the pair carries or holds is still owed, it refuses with ErrLandingStands before any process is ended.
+// Inside a tent it refuses before it ends anything, naming the host shell.
 func (t *Teardown) EndForCancel(ctx context.Context, req CancelRequest) (CancelResult, error) {
 	var res CancelResult
+	if tenting.Inside() {
+		return res, shuttleengine.NoBrokerRequest("a pair's teardown reaches reed's tmux server")
+	}
 	if err := t.refuseWhileLandingStands(req.Slug, "lym batten cancel "+req.Slug); err != nil {
 		return res, err
 	}

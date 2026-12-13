@@ -59,5 +59,7 @@
 // The mark is an environment variable a process can clear;
 // such a process takes the in-process path and fails on the socket grant a tent refuses,
 // so the mark chooses a path and grants none.
+// InProcessReed builds the in-process reed engine alone, for a caller whose reed work no broker request covers.
+// Inside a tent it refuses, naming the host shell as the way forward, so such a caller never reaches for the socket.
 // The package is told its Config and never imports internal/lymcwd.
 package shuttleengines

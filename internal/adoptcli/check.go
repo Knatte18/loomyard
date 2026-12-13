@@ -473,7 +473,7 @@ func runOfSubject(subject string) string {
 	return subject
 }
 
-// primeReed returns the reed engine of the prime's session.
+// primeReed returns the reed engine of the prime's session, and refuses inside a tent, naming the host shell.
 func primeReed(prime *lymcwd.Location) (*reedengine.Engine, error) {
 	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(prime), "reed")
 	if err != nil {
@@ -483,7 +483,7 @@ func primeReed(prime *lymcwd.Location) (*reedengine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()), nil
+	return shuttleengines.InProcessReed(cfg, geom, "the adopt check")
 }
 
 // checkCmd is the hidden `check <subject>` verb that a fix task's landing starts detached.

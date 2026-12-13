@@ -26,6 +26,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -406,6 +408,7 @@ Example:
 
 // start runs `beam start` for slug, or for every owned beam with all.
 // It resolves its targets before the reconcile, so a refusal of the target touches no state.
+// Inside a tent it refuses before the reconcile, naming the host shell.
 // A nil result is a refusal made before any beam was tried.
 // With noPrimeClaim the bring-up claims no prime that has no recorded owner.
 func start(cmd *cobra.Command, slug string, all, noPrimeClaim bool) (*startResult, error) {
@@ -416,6 +419,9 @@ func start(cmd *cobra.Command, slug string, all, noPrimeClaim bool) (*startResul
 	targets, err := startTargets(location, slug, all)
 	if err != nil {
 		return nil, err
+	}
+	if tenting.Inside() {
+		return nil, shuttleengine.NoBrokerRequest("lym beam start reaches reed's tmux server")
 	}
 	if len(targets) > 0 {
 		if geometry, inHub := hubgeom.ReconcileGeometry(targets[0].Location); inHub {

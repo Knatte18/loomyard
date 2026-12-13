@@ -268,7 +268,10 @@ func bootSession(worktree string) error {
 	if err != nil {
 		return err
 	}
-	engine := reedengine.New(cfg, geom, shuttleengines.EnvScrub())
+	engine, err := shuttleengines.InProcessReed(cfg, geom, "lym area boot-session")
+	if err != nil {
+		return err
+	}
 	dirs := fabricengine.ConfigDirs(location)
 	engine.SetRevival(shuttleengine.RevivalWrap(dirs, geom.WorktreeRoot, geom.AnchorPath, orchengine.RevivalFilter(dirs), hubgeom.TentAccounts(location)))
 	if _, err := engine.EnsureSession(); err != nil {

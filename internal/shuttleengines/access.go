@@ -77,3 +77,15 @@ func Access(spec AccessSpec) (ReedAccess, error) {
 	runner := shuttleengine.NewBrokeredRunner(broker, engines, geometry.AnchorPath, geometry.WorktreeRoot, spec.ShuttleConfig, joinCap)
 	return ReedAccess{Runner: runner, Reed: shuttleengine.NewBrokerReed(broker), Engines: engines}, nil
 }
+
+// InProcessReed builds the in-process reed engine over cfg and geometry.
+// It serves a caller whose reed work no broker request covers.
+// Inside a tent it builds nothing and refuses, since a tented process cannot reach reed's tmux server.
+// The refusal wraps shuttleengine.ErrNoBrokerRequest and says that what reaches that server.
+// It names a host shell, outside the tent, as the way forward.
+func InProcessReed(cfg reedengine.Config, geometry reedengine.Geometry, what string) (*reedengine.Engine, error) {
+	if tenting.Inside() {
+		return nil, shuttleengine.NoBrokerRequest(what + " reaches reed's tmux server")
+	}
+	return reedengine.New(cfg, geometry, EnvScrub()), nil
+}

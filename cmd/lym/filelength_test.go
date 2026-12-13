@@ -26,7 +26,7 @@ var fileLengthRoots = []string{"internal", "cmd"}
 // and the entry goes once the file is at or under the cap, or the file is gone.
 var fileLengthRatchet = map[string]int{
 	"internal/battencli/arm.go":               1157,
-	"internal/battencli/wire.go":              1778,
+	"internal/battencli/wire.go":              1772,
 	"internal/battenshed/innerrun.go":         1273,
 	"internal/beamcli/dobbydeps.go":           1305,
 	"internal/boardcli/cli.go":                1529,
@@ -46,7 +46,6 @@ var fileLengthRatchet = map[string]int{
 	"internal/loomcli/wiring.go":              1663,
 	"internal/orchcli/start.go":               1041,
 	"internal/orchengine/watcher.go":          1221,
-	"internal/pairteardown/teardown.go":       1021,
 	"internal/planparser/validate.go":         1425,
 	"internal/reedengine/lifecycle.go":        1073,
 	"internal/shedadapters/bouncer.go":        2412,

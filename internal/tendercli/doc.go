@@ -78,4 +78,8 @@
 // That gate exits the child under a pause instead of parking it.
 // A `HubScope` child is held under the empty slug,
 // so only a hub entry holds it, whichever worktree spawned it.
+//
+// The verbs that wire the hub's pairs through `HubDeps` are `status`, `pause`, `resume`, `revive` and `reap`.
+// Each builds the in-process reed engine for every pair and the prime.
+// Inside a tent such a verb refuses, naming the host shell as the way forward.
 package tendercli

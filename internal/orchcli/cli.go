@@ -239,6 +239,16 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 	return parent
 }
 
+// wireHostCLI fills c for the worktree at location, for a verb whose reed work no broker request covers.
+// Inside a tent it refuses before it reads anything.
+// The refusal says that what reaches reed's tmux server, and it names the host shell as the way forward.
+func wireHostCLI(c *orchCLI, location *lymcwd.Location, what string) error {
+	if tenting.Inside() {
+		return shuttleengine.NoBrokerRequest(what + " reaches reed's tmux server")
+	}
+	return wireCLI(c, location)
+}
+
 // wireCLI fills c for the worktree at location: the config, the reed engine, the runner, the paths and every seam.
 // It refuses a worktree that is neither the hub's prime nor a beam before it reads any config.
 func wireCLI(c *orchCLI, location *lymcwd.Location) error {

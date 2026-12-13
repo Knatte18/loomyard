@@ -22,8 +22,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -72,10 +74,13 @@ type hubStopSteps struct {
 // stopAll runs `beam stop --all` and prints its envelope.
 // The caller's process re-starts the verb detached in the prime and prints the detached process's pid;
 // the detached process runs the hub stop's sequence and prints its report.
-// A slug beside --all is refused before anything is stopped.
+// A slug beside --all is refused before anything is stopped, and so is a call from inside a tent.
 func stopAll(cmd *cobra.Command, slug string, detached bool) error {
 	if slug != "" {
 		return finishVerb[detachedStop](cmd, nil, fmt.Errorf("lym beam stop: a slug and --all are exclusive; way forward: drop the slug to stop the whole hub on this machine, or drop --all to stop %s alone", slug))
+	}
+	if tenting.Inside() {
+		return finishVerb[detachedStop](cmd, nil, shuttleengine.NoBrokerRequest("lym beam stop --all reaches reed's tmux server"))
 	}
 	location, err := actingLocation(cmd, "stop")
 	if err != nil {

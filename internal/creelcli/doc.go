@@ -35,6 +35,7 @@
 // it is refused with a receiver argument or with `--reply`, and when the resolved orch records no strand.
 // A post from a run goes to the autonomy module of the run's dobby while the module tends the run's posts.
 // The orch is the post's fallback, and the answer's `receiver` names the module.
+// Inside a tent `HubStrands` refuses, naming the host shell, since its listing reads reed's tmux server.
 // Inside a tent `post --parent` reads no reed:
 // it sends the post marked for the parent, and the daemon resolves the receiver from the sender it placed.
 // The daemon's resolver, `daemonParentReceiver`, reads a strand sender's worktree from the hub's strand listing.

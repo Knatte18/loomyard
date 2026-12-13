@@ -99,7 +99,7 @@
 // A dead watcher is not restarted there: `status` still answers, with a hint naming `lym beam start` from a host shell.
 // `watch`, `move-account` and `rc-on` reach reed's tmux server and refuse, naming the host shell as the way forward.
 // `refresh`, `distill`, `withdraw`, `rules` and `resume-context` reach no reed server and run as outside a tent.
-// `BeamUp` and `BeamDown` keep the in-process reed.
+// `BeamUp` and `BeamDown` refuse, naming the host shell, since they bring an orch up or down on reed's tmux server.
 //
 // # The orch rules
 //

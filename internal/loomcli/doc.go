@@ -290,6 +290,7 @@
 // A step without `--until-stop`, or one naming a run other than the worktree's own, is refused naming the host shell.
 // `lym loom start` reaches the `loom-driver` kind after the bootstrap lock, before reed's session comes up.
 // It refuses a Go-driver run naming the host shell, since the broker starts only the llm driver.
+// `lym loom run` refuses naming the host shell, since its rows run over the in-process reed engine.
 // A live driver is answered as joined: the envelope carries `joined` and `driver_guid`,
 // and a driver that waits parked is resumed through `lym loom resume`.
 // `lym loom resume` relaunches the run's listed driver strand through the broker's `loom-resume` relaunch.

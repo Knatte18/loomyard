@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // RemoveQuietWait is the quiet-wait bound `lym fabric remove` passes.
@@ -313,8 +314,12 @@ func removeThrough(remover pairRemover, prime *lymcwd.Location, req Request) (fa
 // and the teardown's mark stays in the loop's pid file after it,
 // so no step starts once the session end begins.
 // A failure before the session end puts the pid file back.
+// Inside a tent it refuses before it ends anything, naming the host shell.
 func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, error) {
 	var res SessionResult
+	if tenting.Inside() {
+		return res, shuttleengine.NoBrokerRequest("a pair's teardown reaches reed's tmux server")
+	}
 
 	gone, err := t.gone(req.Slug)
 	if err != nil {
@@ -410,42 +415,6 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 	logger.Warn("pairteardown: ending a pair whose driver lock is still held", "slug", req.Slug)
 	res.DriverWasLive = true
 	return nil
-}
-
-// survivorNames renders each survivor as "pid (role)".
-func survivorNames(survivors []runproc.Ended) string {
-	names := make([]string, len(survivors))
-	for i, survivor := range survivors {
-		names[i] = fmt.Sprintf("%d (%s)", survivor.PID, survivor.Role)
-	}
-	return strings.Join(names, ", ")
-}
-
-// survivorsBusyError builds the ErrDriverBusy refusal for registered processes that survived the end.
-func survivorsBusyError(slug string, survivors []runproc.Ended) error {
-	return fmt.Errorf("%w: processes of pair %q survived the end: %s; retry the removal once they are gone", ErrDriverBusy, slug, survivorNames(survivors))
-}
-
-// driverLockBusyError builds the ErrDriverBusy refusal for a driver lock held after the owned processes were ended.
-// retry names the step the operator retries once the holder is gone.
-func (t *Teardown) driverLockBusyError(slug, retry string) error {
-	pair, err := lymcwd.NamedWorktree(t.prime.HubPath, slug)
-	if err != nil {
-		return fmt.Errorf("locate the driver lock of pair %q: %w", slug, err)
-	}
-	lockPath := shedrun.DriverLock(pair, shedrun.SelfRunID)
-	var wayForward string
-	switch {
-	case t.goos != "windows":
-		wayForward = "find the holder in the replaced-binary part of `lym tender status` or with `ps`, end it, then retry " + retry
-	default:
-		if pid, found := t.driverPID(slug); found {
-			wayForward = fmt.Sprintf("end the driver with `taskkill /PID %d /T /F`, then retry %s", pid, retry)
-		} else {
-			wayForward = fmt.Sprintf("end the `lym loom drive` process of the pair in Task Manager, the one holding %s, then retry %s", lockPath, retry)
-		}
-	}
-	return fmt.Errorf("%w: the driver lock %s of pair %q is held by a process the owner record does not reach; %s", ErrDriverBusy, lockPath, slug, wayForward)
 }
 
 // RemovePair closes the run's open pull request, archives the pair's logs, and removes the pair.

@@ -50,6 +50,7 @@
 // A tented `remove` refuses `--recursive` and `--detach`, which the broker's end does not serve.
 // A tented `list` leaves worktree, pane_id and title empty and reports no drift.
 // The pre-run refuses every other verb there, bar the socket probe, naming the host shell as the way forward.
+// `DownWorktree` refuses there in the same way.
 //
 // `detach` takes a worktree directory and detaches every client of that worktree's reed session, ending nothing.
 //

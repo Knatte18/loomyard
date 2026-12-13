@@ -185,6 +185,9 @@
 // The row's strand revive ends the pair's dead arbiter strands through shuttle's stop verb before reed's resume,
 // so an arbiter strand is never relaunched and its attempt reads as hand-on;
 // a live arbiter strand is left to finish.
+//
+// Batten's arm reaches reed's tmux server in-process, so inside a tent it refuses there, naming the host shell.
+// `cancel` refuses there too, at its probe of the pair's session and before it records its intent.
 package battencli
 
 import (

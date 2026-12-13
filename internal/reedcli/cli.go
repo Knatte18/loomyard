@@ -142,7 +142,10 @@ func (c *reedCLI) wireLocation(location *lymcwd.Location) error {
 	if err != nil {
 		return err
 	}
-	c.eng = reedengine.New(cfg, reedGeom, shuttleengines.EnvScrub())
+	c.eng, err = shuttleengines.InProcessReed(cfg, reedGeom, "taking a worktree's reed session down")
+	if err != nil {
+		return err
+	}
 	dirs := fabricengine.ConfigDirs(location)
 	c.eng.SetRevival(shuttleengine.RevivalWrap(dirs, reedGeom.WorktreeRoot, reedGeom.AnchorPath, orchengine.RevivalFilter(dirs), hubgeom.TentAccounts(location)))
 	c.hubPath = location.HubPath

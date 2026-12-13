@@ -45,6 +45,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -556,7 +557,11 @@ func commitCancelRecord(deps commitStatusDeps, slug string) (committed bool, err
 }
 
 // pairSessionLive reports whether the pair's reed session of slug is live on the hub's tmux server; a hub with no server has none.
+// Inside a tent it refuses, naming the host shell, since the listing reaches that server.
 func pairSessionLive(location *lymcwd.Location, slug string) (bool, error) {
+	if tenting.Inside() {
+		return false, shuttleengine.NoBrokerRequest("lym batten cancel reaches reed's tmux server")
+	}
 	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
 	if err != nil {
 		return false, err

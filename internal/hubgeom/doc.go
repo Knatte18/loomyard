@@ -35,6 +35,7 @@
 // RefuseHubDaemonFromNarrowedSession refuses such a start, and RefuseSpawnOutsideArea runs that check first.
 // A process inside a tent starts no hub daemon either, since the daemon would end with the tent's session.
 // RefuseHubDaemonInTent refuses that start, and RefuseHubDaemonFromSession runs both checks.
+// A worktree's revival in the spawn order refuses inside a tent too, naming the host shell as the way forward.
 //
 // The Slack tellers place the files of a hub that runs in a closed area in its area state directory.
 // The forwarding file is the one exception, and stays in the hub.

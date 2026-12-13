@@ -50,8 +50,13 @@ Rule: A verb whose reed work no broker request covers refuses inside a tent and 
 reed's `attach`, `window`, `follow` and server verbs, area's `attach-client` and `place-window`, orch's `watch`, `move-account` and `rc-on`, a standalone burler or webster run, and a gated start of a kind no verb owns.
 
 - `lym reed list`, `status` and `remove` and `lym orch status` and `stop` do not refuse: they take the seam.
+- A caller whose reed work no broker request covers, and that does not check the tent mark itself,
+  builds the in-process reed engine through `shuttleengines.InProcessReed`, which refuses inside a tent, naming the host shell.
+  A caller that reaches reed's server by another path,
+  or that builds the engine and switches on the tent mark before it uses it, checks the tent mark itself and refuses the same way.
 
 Held by the tmux-tier test below, which drives `lym reed attach` from a tented pane.
+`TestInProcessReed` in `internal/shuttleengines/access_test.go` holds the builder's refusal and its message.
 
 ## The tent check
 

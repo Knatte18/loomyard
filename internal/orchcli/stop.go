@@ -44,10 +44,10 @@ type BeamDownReport struct {
 // the later steps run only for a caller outside it.
 // A failed dobby step does not skip the orch process's end, and every failure is returned.
 // Each part stops only when live, so a second call stops nothing.
-// It refuses a worktree that is neither the prime nor a beam.
+// It refuses a worktree that is neither the prime nor a beam, and refuses inside a tent, naming the host shell.
 func BeamDown(location *lymcwd.Location) (BeamDownReport, error) {
 	c := &orchCLI{}
-	if err := wireCLI(c, location); err != nil {
+	if err := wireHostCLI(c, location, "bringing a worktree's orch down"); err != nil {
 		return BeamDownReport{}, err
 	}
 	return c.beamDown()

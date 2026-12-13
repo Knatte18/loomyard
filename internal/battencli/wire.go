@@ -67,6 +67,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
+// taskReed builds the in-process reed engine of the task worktree at taskLocation, and answers its geometry with it.
+// Inside a tent it refuses, naming the host shell, since batten's arm reaches reed's tmux server.
+func taskReed(taskLocation *lymcwd.Location) (*reedengine.Engine, reedengine.Geometry, error) {
+	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "reed")
+	if err != nil {
+		return nil, reedengine.Geometry{}, err
+	}
+	reedGeom, err := hubgeom.ReedGeometry(taskLocation)
+	if err != nil {
+		return nil, reedengine.Geometry{}, err
+	}
+	reed, err := shuttleengines.InProcessReed(reedCfg, reedGeom, "batten's arm")
+	return reed, reedGeom, err
+}
+
 // spawnPairPush launches the detached push of a task pair.
 // Tests replace it, since a detached push forks the running binary.
 var spawnPairPush = fabricengine.SpawnPairPush
@@ -107,15 +122,11 @@ func childDriverAlive(prime *lymcwd.Location, slug string, locateTask func() (*l
 		if err != nil {
 			return reedengine.StatusResult{}, err
 		}
-		reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "reed")
+		reed, _, err := taskReed(taskLocation)
 		if err != nil {
 			return reedengine.StatusResult{}, err
 		}
-		reedGeom, err := hubgeom.ReedGeometry(taskLocation)
-		if err != nil {
-			return reedengine.StatusResult{}, err
-		}
-		return reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()).Status()
+		return reed.Status()
 	})
 }
 
@@ -997,15 +1008,11 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		if err != nil {
 			return nil, err
 		}
-		reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "reed")
+		reed, _, err := taskReed(taskLocation)
 		if err != nil {
 			return nil, err
 		}
-		reedGeom, err := hubgeom.ReedGeometry(taskLocation)
-		if err != nil {
-			return nil, err
-		}
-		return reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()).Directory()
+		return reed.Directory()
 	}
 
 	teardownPush, teardownLevel := teardownPushSeams(location, slug, locateTask, fabricengine.EnvSyncOptions, runpusher.Start)
@@ -1308,15 +1315,11 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					if err != nil {
 						return nil, err
 					}
-					reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "reed")
+					reed, _, err := taskReed(taskLocation)
 					if err != nil {
 						return nil, err
 					}
-					reedGeom, err := hubgeom.ReedGeometry(taskLocation)
-					if err != nil {
-						return nil, err
-					}
-					return reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()).Directory()
+					return reed.Directory()
 				})
 			},
 			// ArbiterInFlight reads the task worktree's arbiter marker, against the pair's reed directory once it names a strand.
@@ -1360,11 +1363,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err != nil {
 					return err
 				}
-				reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "reed")
-				if err != nil {
-					return err
-				}
-				reedGeom, err := hubgeom.ReedGeometry(taskLocation)
+				reedEngine, reedGeom, err := taskReed(taskLocation)
 				if err != nil {
 					return err
 				}
@@ -1372,7 +1371,6 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err != nil {
 					return err
 				}
-				reedEngine := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 				reedEngine.SetRevival(shuttleengine.RevivalWrap(fabricengine.ConfigDirs(taskLocation), reedGeom.WorktreeRoot, reedGeom.AnchorPath, orchengine.RevivalFilter(fabricengine.ConfigDirs(taskLocation)), hubgeom.TentAccounts(taskLocation)))
 				rows, err := reedEngine.Directory()
 				if err != nil {
@@ -1650,15 +1648,11 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		if err != nil {
 			return false, err
 		}
-		reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "reed")
+		reed, _, err := taskReed(taskLocation)
 		if err != nil {
 			return false, err
 		}
-		reedGeom, err := hubgeom.ReedGeometry(taskLocation)
-		if err != nil {
-			return false, err
-		}
-		return reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()).ClientAttached()
+		return reed.ClientAttached()
 	}
 
 	// A resume starts the prime's pusher and, when the run's pair stands here, the pair's.

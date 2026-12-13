@@ -74,6 +74,7 @@
 //
 // The hidden attach-client and place-window verbs refuse inside a tent (`tenting.Inside`).
 // No broker request covers a tmux client or a host window, so each names the host shell as the way forward.
+// boot-session refuses there in the same way, since it boots a session on reed's tmux server.
 //
 // git-credential is the git credential helper of an area, and runs only inside one.
 // It answers git's get for GitHub over HTTPS with the token in the area's token file, and answers nothing else.
