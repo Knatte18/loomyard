@@ -332,8 +332,9 @@ func TestPreflightRunOwner_RemoveFollowUp(t *testing.T) {
 // A refusal of a run another machine owns that the pre-run reaches exits 77, wrapped or not.
 // A covered run exits 78.
 // A continue pass of a run dobby may not continue exits 79.
-// A pass whose catch-up could not reach origin exits 80, one whose catch-up failed otherwise exits 81,
-// and any other error exits 1.
+// A pass whose catch-up could not reach origin exits 80.
+// One whose catch-up's board push stayed deferred exits 83, and one whose catch-up failed otherwise exits 81.
+// Any other error exits 1.
 // A claim the Worktree-Create row loses is not a row here.
 // No pre-run wraps it, and its stop ends in the driver's own envelope.
 func TestPassExitCode(t *testing.T) {
@@ -362,6 +363,9 @@ func TestPassExitCode(t *testing.T) {
 		{"CatchUpOriginUnreachable", func() error {
 			return fmt.Errorf("outer: %w", &catchUpRefusal{text: "origin is unreachable", err: fmt.Errorf("pull: %w", dobbyengine.ErrOriginUnreachable)})
 		}, dobbyengine.PassExitOriginWait},
+		{"CatchUpBoardPushDeferred", func() error {
+			return fmt.Errorf("outer: %w", &catchUpRefusal{text: "the catch-up failed", err: fmt.Errorf("register: %w", boardengine.ErrPushDeferred)})
+		}, dobbyengine.PassExitBoardPushDeferred},
 		{"CatchUpFailedOtherwise", func() error {
 			return fmt.Errorf("outer: %w", &catchUpRefusal{text: "the catch-up failed", err: errors.New("push refused")})
 		}, dobbyengine.PassExitCatchUpRefused},

@@ -28,8 +28,9 @@ import (
 )
 
 // catchUpRefusal is the refusal of a pass whose catch-up failed or stopped before it acted on the run.
-// A pass exits with one code on this refusal for an unreachable origin and another for any other cause.
-// Dobby reads neither as a failing pass of a run.
+// A pass exits on this refusal with one code for an unreachable origin and another for a deferred board push.
+// Every other cause shares a third code.
+// Dobby reads none of them as a failing pass of a run.
 type catchUpRefusal struct {
 	// text is the refusal's message, which ends in its way forward.
 	text string

@@ -242,6 +242,7 @@ func ownerPushError(err error, claim bool) error {
 // A claim still ahead after its retry stands committed.
 // startPusher then asks for the board's background pusher to carry it.
 // Any other write still ahead after its retry ends in the returned error, which names the way forward.
+// That error wraps ErrPushDeferred.
 func afterOwnerPush(attempt int, ahead, claim bool) (retry, startPusher bool, err error) {
 	switch {
 	case !ahead:
@@ -251,7 +252,7 @@ func afterOwnerPush(attempt int, ahead, claim bool) (retry, startPusher bool, er
 	case claim:
 		return false, true, nil
 	default:
-		return false, false, errors.New("board: a held board lock deferred the push of the commit, and the board is still ahead of origin: run `lym board sync`, then re-run the verb")
+		return false, false, fmt.Errorf("%w: run `lym board sync`, then re-run the verb", ErrPushDeferred)
 	}
 }
 

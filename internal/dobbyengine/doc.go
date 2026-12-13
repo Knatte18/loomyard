@@ -103,8 +103,7 @@
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
 //   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
 //     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.
-//     The count adds this dobby's own runs in flight to the runs the hub's other dobbies drive, read by Deps.HubSlots,
-//     under the same slot rule.
+//     The count adds this dobby's runs in flight to the other hub dobbies', read by Deps.HubSlots, under one slot rule.
 //     A dobby reads the hub at most once in its resume of parked runs and once in its start step,
 //     and starts or resumes up to the slots each read left free.
 //     Its first pass is invisible to another dobby until the pass leaves a status file,
@@ -139,6 +138,8 @@
 //     it owes the catch-up from origin, and the task starts once the catch-up succeeds.
 //     It is a refused start when the dobby has no catch-up,
 //     or when a catch-up has succeeded since an earlier such exit of the same entry.
+//     With Deps.SyncBoard set, the dobby answers a PassExitBoardPushDeferred first pass with a board sync and a new start.
+//     It is a refused start instead when the entry's previous first-pass exit was the same.
 //     Any other first pass that exits non-zero and leaves no status file is a refused start:
 //     it gets one notice per refusal text and a retry backoff that doubles up to an hour.
 //   - A front task is a task entry whose `front` is true, filed ahead of the worktree's other starts.
@@ -807,16 +808,15 @@
 //   - The dobby posts one notice for each run a successful catch-up lists as Detached.
 //     It posts again for that run only after a catch-up stops listing it.
 //   - A detach is also told to the run's parent by a `lym batten run` pass whose catch-up lists its run.
-//     So does a pass the dobby schedules without a catch-up, which reads the code worktree itself.
-//     So does the catch-up of `lym adopt`.
+//     So do a pass the dobby schedules without a catch-up, which reads the code worktree itself, and `lym adopt`'s.
 //     Through CatchUpDeps.NoticeDetachOnce they and the dobby post one notice per detach between them.
 //     A pass that finds the run no longer detached, or a dobby catch-up that stops listing it, forgets the notice.
 //   - An unreachable origin returns an error wrapping ErrOriginUnreachable before any run is acted on.
 //     A failed push or hand-over is joined into the returned error and the other runs go on.
 //     A nil seam is a wiring error returned at once.
-//   - The dobby owes the catch-up at a fresh start, after a sleep,
-//     at a re-exec only while State.CatchUp records a wait,
-//     when a run's pass exits PassExitOriginWait, PassExitCatchUpRefused or PassExitOwnedElsewhere,
+//   - The dobby owes the catch-up at a fresh start, after a sleep, at a re-exec only while State.CatchUp records a wait,
+//     when a run's pass exits PassExitOwnedElsewhere,
+//     when it exits PassExitOriginWait, PassExitCatchUpRefused or PassExitBoardPushDeferred,
 //     and when a first pass exits PassExitOriginWait that the catch-up can still answer.
 //     Deps.CatchUp with no PullBolt means no catch-up.
 //   - While the catch-up is owed the tick spawns no pass, starts no task, takes no landing step and runs no tidy step.

@@ -409,6 +409,7 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		}{
 			{"OriginWaitWithNoCatchUp", PassExitOriginWait, CatchUpDeps{}},
 			{"CatchUpRefused", PassExitCatchUpRefused, fakeCatchUpDeps(func() error { return nil })},
+			{"BoardPushDeferredWithNoBoardSync", PassExitBoardPushDeferred, CatchUpDeps{}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -428,6 +429,39 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 					t.Errorf("start record = %+v; want the refusal with a backoff", got)
 				}
 			})
+		}
+	})
+
+	t.Run("a first pass whose board push a held lock deferred syncs the board and starts again unnoticed, and a second such exit in a row is a refused start", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t)
+		h.fake.tasks = []TaskView{readyTask("a")}
+		const text = "batten run: the catch-up failed: board: a held board lock deferred the push of the commit"
+		deferred := PassExit{Code: PassExitBoardPushDeferred, Error: text}
+		h.fake.exits = []PassExit{deferred, {Code: PassExitCovered}, deferred, deferred}
+		syncs := 0
+		h.d.deps.SyncBoard = func() error { syncs++; return nil }
+
+		h.tick(true)
+		h.tick(true)
+		if syncs != 1 || len(h.fake.spawned) != 2 || len(h.fake.notices) != 0 {
+			t.Fatalf("syncs, passes, notices after the first deferred push = %d, %d, %q; want 1 sync, the retry, 2, and no notice", syncs, len(h.fake.spawned), h.fake.notices)
+		}
+
+		// The covered exit between them makes the next deferred push a first one again.
+		h.tick(true)
+		h.tick(true)
+		if syncs != 2 || len(h.fake.spawned) != 4 || len(h.fake.notices) != 0 {
+			t.Fatalf("syncs, passes, notices after a deferred push that follows another exit = %d, %d, %q; want 2 syncs, 4 passes and no notice", syncs, len(h.fake.spawned), h.fake.notices)
+		}
+
+		h.tick(true)
+		want := []string{"a: dobby could not start the task: " + text}
+		if syncs != 2 || len(h.fake.spawned) != 4 || !slices.Equal(h.fake.notices, want) {
+			t.Errorf("syncs, passes, notices after the retry's deferred push = %d, %d, %q; want 2 syncs, 4 passes and %q", syncs, len(h.fake.spawned), h.fake.notices, want)
+		}
+		if got := h.stateRecord().Starts["a"]; !got.NextTry.After(h.clock.now()) {
+			t.Errorf("start record = %+v; want a backoff that has not run out", got)
 		}
 	})
 

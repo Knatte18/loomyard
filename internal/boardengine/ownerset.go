@@ -36,6 +36,12 @@ var ErrOwnerOriginUnreachable = errors.New("board: origin is unreachable, so the
 // A sync of the board and a retry of the claim can clear it; callers match it with errors.Is.
 var ErrClaimPushRefused = errors.New("board: the claim was committed and its push was refused")
 
+// ErrPushDeferred is returned, wrapped, by a board write whose push a held board lock deferred past its retry.
+// A claim never returns it.
+// The commit stands locally, so a board sync carries it and a re-run of the write goes through.
+// Callers match it with errors.Is.
+var ErrPushDeferred = errors.New("board: a held board lock deferred the push of the commit, and the board is still ahead of origin")
+
 // PullBolt brings the Bolt at boardDir level with its upstream through a pull-first write of nothing.
 // Each local change the pull's replay lost or refused is recorded in the hub's event record.
 // BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull, as they skip the owner write's.

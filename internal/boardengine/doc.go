@@ -571,6 +571,8 @@
 // Those exceptions each pull the Bolt first, commit, wait for their push and spawn no sync.
 // The one exception to that wait is a run claim whose push is still deferred after its retry:
 // the claim stands committed, and the write starts the board's pusher to carry it.
+// Any other of them whose push stays deferred after its retry returns an error wrapping ErrPushDeferred.
+// A board sync and a re-run of the write clear it.
 // Read methods (Get/List) bypass the lock and load directly from disk, persisting nothing.
 //
 // Board.Expecting returns a copy of the board that expects one entry's revision, which Board.View gave a viewer.

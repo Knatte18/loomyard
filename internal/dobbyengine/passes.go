@@ -582,7 +582,7 @@ func readExit(exit PassExit, ok bool) PassExit {
 // It also clears the owed full pass when the pass was full.
 // A refused continue pass owes a full pass.
 // A covered pass, and one a live batten driver of the run refused, count as no failure.
-// The owned-elsewhere, origin-wait and refused-catch-up exits are never a failing pass.
+// The owned-elsewhere, origin-wait, board-push-deferred and refused-catch-up exits are never a failing pass.
 // Each of them owes the catch-up from origin.
 // Any other exit counts a failure by its error text.
 // Once the count reaches failingPassNoticeAfter, one notice per error text goes to the nearest live orch.
@@ -601,7 +601,7 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 			}
 		case PassExitContinueRefused:
 			rs.FullPassOwed = true
-		case PassExitCovered, PassExitDriverLive, PassExitOwnedElsewhere, PassExitOriginWait, PassExitCatchUpRefused:
+		case PassExitCovered, PassExitDriverLive, PassExitOwnedElsewhere, PassExitOriginWait, PassExitCatchUpRefused, PassExitBoardPushDeferred:
 		default:
 			if errText == rs.FailingPassError {
 				rs.FailingPassCount++
@@ -630,7 +630,7 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 	if noticeDue {
 		d.noticeFailingPass(slug, errText)
 	}
-	if code == PassExitOriginWait || code == PassExitCatchUpRefused {
+	if code == PassExitOriginWait || code == PassExitCatchUpRefused || code == PassExitBoardPushDeferred {
 		d.oweCatchUp()
 	}
 	if code == PassExitOwnedElsewhere {

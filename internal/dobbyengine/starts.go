@@ -718,6 +718,8 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 // the start backs off until that driver writes the run's status and so claims the task.
 // A pass whose catch-up could not reach origin is no refusal either while the dobby's catch-up can answer it:
 // it owes that catch-up, which retries on its own delay and lets the task start once it succeeds.
+// Nor is a pass whose catch-up's board push a held lock deferred, unless the entry's previous exit was the same:
+// the dobby syncs the board and starts the task again on its next tick.
 // Any other exit that left no status file is a refused start.
 func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.Time) {
 	claimed, err := d.deps.StatusExists(slug)
@@ -728,6 +730,12 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 	// A remembered stop speaks only of the entry's next exit, so any other exit forgets it.
 	if claimed || exit.Code != PassExitOriginWait {
 		delete(d.originStops, slug)
+	}
+	// Likewise a board sync answers only the exit that directly follows it; a claimed pass resets the whole record below.
+	if !claimed && exit.Code != PassExitBoardPushDeferred {
+		if err := d.updateStart(slug, func(s *StartState) { s.BoardSynced = false }); err != nil {
+			logger.Warn("dobbyengine: the board sync could not be forgotten", "slug", slug, "error", err)
+		}
 	}
 	switch {
 	case claimed:
@@ -748,6 +756,7 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 			logger.Warn("dobbyengine: the start's backoff behind a live batten driver could not be recorded", "slug", slug, "error", err)
 		}
 	case exit.Code == PassExitOriginWait && d.oweCatchUpForStart(slug, f.fingerprint):
+	case exit.Code == PassExitBoardPushDeferred && d.syncBoardForStart(slug, f.fingerprint, now):
 	case exit.Code == 0:
 		if err := d.updateStart(slug, func(s *StartState) { *s = StartState{} }); err != nil {
 			logger.Warn("dobbyengine: the start record could not be cleared", "slug", slug, "error", err)
@@ -783,6 +792,42 @@ func (d *daemon) oweCatchUpForStart(slug, fingerprint string) bool {
 		d.originStops = map[string]originStop{}
 	}
 	d.originStops[slug] = originStop{fingerprint: fingerprint, successes: d.catchUpSuccesses}
+	return true
+}
+
+// syncBoardForStart answers a first pass of slug whose catch-up's board push a held board lock deferred.
+// It starts the board sync through Deps.SyncBoard and records it in the start record with no backoff,
+// so the next tick starts the task again and no notice goes out.
+// It reports false, syncing nothing, when it cannot answer the exit:
+// the dobby has no SyncBoard, or it synced already for the entry's previous exit, another such one.
+// A sync that does not start, and a start record that does not read or write, report false too.
+func (d *daemon) syncBoardForStart(slug, fingerprint string, now time.Time) bool {
+	if d.deps.SyncBoard == nil {
+		return false
+	}
+	current, _, err := ReadState(d.geom.StatePath)
+	if err != nil {
+		logger.Warn("dobbyengine: the start record is unreadable, so the deferred board push is a refused start", "slug", slug, "error", err)
+		return false
+	}
+	if attempt := current.Starts[slug]; attempt.BoardSynced && attempt.EntryFingerprint == fingerprint {
+		return false
+	}
+	if err := d.deps.SyncBoard(); err != nil {
+		logger.Warn("dobbyengine: the board sync for a deferred board push did not start", "slug", slug, "error", err)
+		return false
+	}
+	err = d.updateStart(slug, func(s *StartState) {
+		if s.EntryFingerprint != fingerprint {
+			*s = StartState{}
+		}
+		s.EntryFingerprint, s.BoardSynced, s.NextTry = fingerprint, true, time.Time{}
+	})
+	if err != nil {
+		logger.Warn("dobbyengine: the board sync for a deferred board push could not be recorded", "slug", slug, "error", err)
+		return false
+	}
+	d.logLine(now, "sync board for start "+slug+": a held board lock deferred its board push")
 	return true
 }
 
@@ -847,7 +892,7 @@ func (d *daemon) updateStart(slug string, mutate func(*StartState)) error {
 		st := s.Starts[slug]
 		mutate(&st)
 		switch {
-		case st.NextTry.IsZero() && st.Interval == 0 && len(st.Noticed) == 0 && st.Refusal == "" && st.EntryFingerprint == "" && st.AccountWait == nil:
+		case st.NextTry.IsZero() && st.Interval == 0 && len(st.Noticed) == 0 && st.Refusal == "" && st.EntryFingerprint == "" && st.AccountWait == nil && !st.BoardSynced:
 			delete(s.Starts, slug)
 		default:
 			if s.Starts == nil {

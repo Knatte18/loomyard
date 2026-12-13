@@ -487,6 +487,9 @@ func TestBoardWrite_PullAndPushOutcomes(t *testing.T) {
 				if got := errorText(err); (tt.wantErr == "" && got != "") || !strings.Contains(got, tt.wantErr) {
 					t.Errorf("afterOwnerPush(%d, %v, %v) error = %q; want one naming %q", tt.attempt, tt.ahead, tt.claim, got, tt.wantErr)
 				}
+				if tt.wantErr != "" && !errors.Is(err, ErrPushDeferred) {
+					t.Errorf("afterOwnerPush(%d, %v, %v) error = %v; want it to wrap ErrPushDeferred", tt.attempt, tt.ahead, tt.claim, err)
+				}
 			})
 		}
 	})

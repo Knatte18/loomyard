@@ -561,6 +561,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		},
 		TaskLimit:    proc.ReadTaskLimit,
 		StatusExists: func(slug string) (bool, error) { return fileExists(shedrun.StatusFile(prime, slug)) },
+		SyncBoard:    func() error { return boardengine.SpawnSync(boardDir) },
 		PauseCovers: func(slug string) (bool, error) {
 			coverage, err := pauserecord.ReadCoverage(pause.RecordPath, slug, time.Now())
 			return coverage.Covered, err
@@ -1157,8 +1158,7 @@ func runShedDuration(key string, unit, fallback time.Duration) (time.Duration, e
 	return fallback, nil
 }
 
-// durationFromCount reads a recipe value as a count of unit.
-// It returns fallback when the value is absent, not a number or not positive.
+// durationFromCount reads a recipe value as a count of unit, or returns fallback when it is no positive number.
 func durationFromCount(value any, unit, fallback time.Duration) time.Duration {
 	switch count := value.(type) {
 	case int:
