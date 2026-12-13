@@ -69,15 +69,20 @@ type configDirs struct {
 // Such a session passes when sandboxWrite reports it a run of another hub that owns l's hub as a sandbox.
 // It is still refused a write of the creel module, whose sandbox and trusted hub lists it could otherwise extend:
 // an owner run listing its own hub there would write that hub through the sandbox's runs.
+// A refusal of a creel write therefore names only the write from the prime worktree as its way forward.
 // A write of every module to its template, such as a reconcile, sets no value of its caller's choosing.
 // It passes an empty module.
-// A sandboxWrite that fails refuses the write, naming its cause.
+// A sandboxWrite that fails refuses the write.
+// The refusal names the cause, except for a creel write, which resolving the cause would not permit.
 // The hub orch's slug-free name and an empty name pass.
 // The refusal guards a mistaken write, not a determined agent:
 // it reads the strand name the caller passes and nothing else about the session.
 func hubWriteRefusal(l *lymcwd.Location, module, strandName string, sandboxWrite func(strandName, hubPath string) (bool, error)) (string, error) {
 	if agentname.TaskSlug(strandName) != "" {
 		permitted, err := sandboxWrite(strandName, l.HubPath)
+		if module == creelconfig.Module && (err != nil || !permitted) {
+			return fmt.Sprintf("a hub-wide config write is refused from the task session %s; way forward: the operator or the hub orch runs the write from the prime worktree", strandName), nil
+		}
 		if err != nil {
 			return fmt.Sprintf("a hub-wide config write is refused from the task session %s, since whether its hub owns this hub as a sandbox cannot be settled: %v; way forward: resolve the cause above and re-run, or have the operator or the hub orch run the write from the prime worktree", strandName, err), nil
 		}

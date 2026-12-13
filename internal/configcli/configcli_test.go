@@ -1653,6 +1653,16 @@ func TestDispatchLayers(t *testing.T) {
 			guard: taskSessionGuard(true),
 		},
 		{
+			name: "default layer of creel is refused from a slug-named session without suggesting a sandbox listing", module: creelconfig.Module, layer: "default",
+			setFlags: []string{creelconfig.TentedSlackDailyBytesKey + "=1000"}, seedBoard: creelTemplate(), prime: true, wantCode: 1, wantErr: "from the prime worktree",
+			guard: taskSessionGuard(false),
+			check: func(t *testing.T, fx hubFixture, out string) {
+				if strings.Contains(out, "creel.sandbox_hubs") {
+					t.Errorf("refusal = %q; want no creel.sandbox_hubs way forward", out)
+				}
+			},
+		},
+		{
 			name: "default layer of creel is refused from a run of a hub that owns this hub as a sandbox", module: creelconfig.Module, layer: "default",
 			setFlags: []string{creelconfig.TentedSlackDailyBytesKey + "=1000"}, seedBoard: creelTemplate(), prime: true, wantCode: 1, wantErr: taskSession,
 			guard: taskSessionGuard(true),
