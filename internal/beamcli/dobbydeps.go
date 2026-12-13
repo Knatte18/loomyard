@@ -539,9 +539,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		TearDownLeftovers: func(pairs []dobbyengine.LeftoverPair) <-chan map[string]error {
 			return tearDownLeftovers(prime, pairs, fabricengine.RunStartReconcileOptions())
 		},
-		Notice: handDobbyLine(module, autonomyengine.KindNotice, func(_ context.Context, line string) error {
-			return notifyOrch(line)
-		}),
+		Notice:       handDobbyLine(module, autonomyengine.KindNotice, func(_ context.Context, line string) error { return notifyOrch(line) }),
 		RecordEvents: recordEvents,
 		ReleaseParentLock: func(_ context.Context, slug string) error {
 			return battencli.ReleaseRunParentLock(prime, slug)
@@ -554,9 +552,10 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			}
 			return read.AdoptSubject(slug, parents.Of)
 		},
-		Tasks:      func() ([]dobbyengine.TaskView, error) { return battencli.DobbyTasks(prime, boardDir, parents) },
-		LoadConfig: func() (dobbyengine.Config, error) { return dobbyengine.LoadConfig(dirs) },
-		HubSlots:   func() (dobbyengine.HubSlots, error) { return battencli.HubSlots(prime, geom, parents) },
+		Tasks:        func() ([]dobbyengine.TaskView, error) { return battencli.DobbyTasks(prime, boardDir, parents) },
+		ForeignWaits: battencli.DobbyForeignWaits(prime, boardDir, geom.Slug),
+		LoadConfig:   func() (dobbyengine.Config, error) { return dobbyengine.LoadConfig(dirs) },
+		HubSlots:     func() (dobbyengine.HubSlots, error) { return battencli.HubSlots(prime, geom, parents) },
 		AdmitStart: func(slug string) (dobbyengine.StartAdmission, error) {
 			return battencli.AdmitTaskStart(prime, slug)
 		},

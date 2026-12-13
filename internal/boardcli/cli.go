@@ -196,6 +196,7 @@ requiring a git repo.
 				}
 				return fabricengine.ValidatePairSlug(slug, fabricConfig.Dirs())
 			}
+			setForeignHubSeams(&cfg)
 		}
 
 		cfg = boardengine.ApplySkipEnv(cfg)
@@ -708,7 +709,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update the task its slug names.
-The "notice" names siblings sharing a new depends_on and a label; a "warning" names steps left to the operator or orch.
+A "notice" names siblings sharing a new depends_on and a label, a "warning" steps left to the operator or orch.
 
 Required field:
   "slug"       string — unique task identifier
@@ -717,26 +718,26 @@ Optional fields:
   "title"      string — display title
   "brief"      string — one-line summary
   "body"       string — markdown body
-  "depends_on" array  — slugs the entry waits on
+  "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
   "isolated"   bool   — no dependencies by design
   "status"     string — lifecycle status
   "kind"       string — "task", "note" or "project", default "note"
   "labels"     array  — replaces the list; a task needs a type label, a note exactly one
   "recipe"    string — "darn", "tapestry", "hardener" or "motif", or ` + boardKeyName("default_recipe") + `
   "priority"   string — a note's "high", "normal" or "low"; "normal" clears it
-  "short_name" string — display label; falls back to the slug
+  "short_name" string — display label; default the slug
   "issues"     array  — hub issue numbers
   "created", "revised" string — RFC 3339 creation and scope change
   "run_settings" object — module name to config keys; {} clears it;
     beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch,
     beam.window_placement, beam.plan_ahead and beam.gate_host are per task
-  "profile"    string — a "lym board profiles" name; "" clears it
-  "account"    string — "auto" or a letter of claude.account_letters; "" clears it
+  "profile"    string — a "lym board profiles" name; "" clears
+  "account"    string — "auto" or a letter of claude.account_letters; "" clears
   "owner_machine" string — the effective owner only; "lym adopt" moves it
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs, in order
-  "lane"       string — a project's lane, "fast" to start its tasks first; "" clears it
-  "beam"       bool   — a project's beam flag; only the "lym beam" verbs set it
+  "lane"       string — a project's lane, "fast" to start its tasks first; "" clears
+  "beam"       bool   — a project's beam flag, set only by "lym beam"
   "parked", "triage_skip" string — park and triage-skip reasons; "" clears
 
 Example:
@@ -1073,7 +1074,7 @@ beside "prime_owner", the machine that owns the hub's prime ("" when none is rec
 A task's "owner_machine" is its effective owner, its beam's or root's; only a beam project records one.
 With --text, print a "prime owner: <machine>" line ("none" when none is recorded),
 then the compact one-line-per-task listing (handle, kind, priority, age, time since last revision, slug, title, labels,
-"project <slug>" for an entry under a project, the account, "after <slugs>" naming the dependencies not yet met,
+"project <slug>" for an entry under a project, the account, "after <names>" of unmet dependencies (ten:T3 is another hub's),
 "q<n>" for a released task's place in its release queue, [status]) instead of JSON; errors stay JSON.
 A released task's "queue" is its 1-based place in its parent's release queue; "lym board queue" moves it.
 An entry's "pending" lists its dependencies not yet met, a note's included.
@@ -1275,7 +1276,6 @@ Example:
 	}
 	mergeCmd.Flags().StringVar(&mergeBodyFile, "body-file", "", `read the upsert's "body" from this file, or from stdin when "-"`)
 
-	// set-deps subcommand: replace the depends_on list for a task or a note.
 	// depends_on is required: an absent key is an error, while an explicit [] clears the list.
 	// That separates an intentional clear from a typo that would otherwise silently wipe the list.
 	setDepsCmd := &cobra.Command{
@@ -1291,7 +1291,7 @@ Fields:
   "slug"       string  — task slug (one of slug, id or handle)
   "id"         integer — numeric task ID (one of slug, id or handle)
   "handle"     string  — task handle, such as T4 (one of slug, id or handle)
-  "depends_on" array   — complete list of dependency slug strings; replaces existing list (required)
+  "depends_on" array   — complete list of dependency slugs, <hub shortname>:<slug> for an entry of a hub lym creel hubs lists; replaces existing list (required)
 
 Example:
   lym board set-deps '{"slug":"my-task","depends_on":["dep-a","dep-b"]}'` + slugLimitNote(),

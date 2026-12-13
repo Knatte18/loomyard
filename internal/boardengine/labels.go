@@ -27,6 +27,7 @@ const (
 
 // validateLabels refuses an entry whose labels the vocabulary does not accept; label order is preserved as given.
 // It also refuses the sketch type label on a task whose recipe is not raddle and on a project.
+// It refuses the user type label on a task and on a project too.
 // prior is the snapshot's entry of the same slug, nil for a new entry.
 // The sketch rule judges only a write that adds the label, changes the kind, or changes the recipe,
 // so a legacy task that already carries the label keeps taking writes that leave all three alone.
@@ -57,6 +58,9 @@ func validateLabels(t Task, prior *Task, v Vocabulary) error {
 		return fmt.Errorf("task %q must carry a type label of %s in board.yaml: add one to its labels", t.Slug, typesName())
 	case t.Kind == KindProject && len(typeLabels) == 0:
 		return fmt.Errorf("project %q must carry a type label of %s in board.yaml: add one to its labels", t.Slug, typesName())
+	}
+	if err := checkUserLabel(t); err != nil {
+		return err
 	}
 	return checkSketchLabel(t, prior)
 }

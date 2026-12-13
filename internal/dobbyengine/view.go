@@ -70,7 +70,8 @@ type ViewRun struct {
 // WaitingTask is one released task a dobby has not started, with everything that holds it back.
 type WaitingTask struct {
 	Slug string `json:"slug"`
-	// Dependencies are the slugs of the entries it depends on that are not done.
+	// Dependencies are its dependencies that are not met.
+	// Each is a slug of this board, or `<hub shortname>:<slug>` for another hub's entry.
 	Dependencies []string `json:"dependencies,omitempty"`
 	// PlanAhead reports whether the task starts ahead of its Dependencies, which then hold nothing back.
 	PlanAhead      bool `json:"plan_ahead,omitempty"`

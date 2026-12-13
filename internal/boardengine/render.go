@@ -33,7 +33,9 @@ const renderManifestFile = fabriclayout.BoardRenderManifestFile
 // so no board file links a missing record.
 // The board files carry the beam modes out's reader reads for the hub of boardPath, and none when it has no reader.
 // holds are the board's adopt holds, and a task one of them holds gets no start number in the board files.
+// A wait on another hub's entry is judged and named by the board's record of those entries.
 func RenderToDisk(boardPath string, tasks []Task, primeOwner string, holds []Hold, out Outputs, now time.Time) error {
+	out.Foreign = readForeignRecordLogged(boardPath)
 	modes := readBeamModes(boardPath, tasks, out)
 	files, err := renderFiles(tasks, withMissingRecordsUndiscussed(boardPath, tasks), primeOwner, holds, out, now, modes)
 	if err != nil {
@@ -124,7 +126,7 @@ func Render(tasks []Task, primeOwner string, holds []Hold, out Outputs, now time
 // holds are the board's adopt holds, which the start order counts.
 // modes are the beam modes the files show, nil for none.
 func renderFiles(stored, rendered []Task, primeOwner string, holds []Hold, out Outputs, now time.Time, modes *BeamModes) (map[string]string, error) {
-	ordered, err := RenderOrder(rendered)
+	ordered, err := RenderOrder(rendered, out.Foreign)
 	if err != nil {
 		return nil, err
 	}
@@ -177,12 +179,12 @@ const (
 const otherNotesHeading = "Other"
 
 // leadingNoteTypes are the type labels whose sections lead the other note sections, in this order:
-// Sketches wait for the operator's triage, and research follows them.
-var leadingNoteTypes = []string{SketchType, LabelResearch}
+// operator steps and Sketches wait on the operator, and research follows them.
+var leadingNoteTypes = []string{UserType, SketchType, LabelResearch}
 
 // typeHeadings gives the section heading of each note type label that does not follow the default.
 // The default is the label capitalised with an s appended.
-var typeHeadings = map[string]string{LabelResearch: "Research", SketchType: "Sketches"}
+var typeHeadings = map[string]string{LabelResearch: "Research", SketchType: "Sketches", UserType: "Operator steps"}
 
 // projectFilePrefix starts the file name of a project's own board file, which its slug and .md complete.
 // The replayer in replay.go recognises the same prefix.
@@ -420,7 +422,7 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 	return boardView{
 		ordered:      ordered,
 		bySlug:       bySlug,
-		dependencies: NewDependencies(entries),
+		dependencies: NewDependencies(entries).WithForeign(out.Foreign),
 		parks:        NewParks(entries),
 		queue:        QueuePositions(entries),
 		primeOwner:   primeOwner,
@@ -764,39 +766,6 @@ func (b boardView) childProjects(project Task) []TaskWithLayer {
 		return x.ID - y.ID
 	})
 	return children
-}
-
-// unmetDependencies returns the slugs of t's dependencies that are not met, in depends_on order.
-// A project dependency is judged by its landing members too.
-// A dependency the board holds no entry for counts as unmet.
-func (b boardView) unmetDependencies(t Task) []string {
-	var unmet []string
-	for _, dep := range t.DependsOn {
-		if _, found := b.bySlug[dep]; found && b.dependencies.met(dep) {
-			continue
-		}
-		unmet = append(unmet, dep)
-	}
-	return unmet
-}
-
-// handlesOf returns the handles of the entries slugs names, in their order, as a cell shows them.
-// An entry the board holds no handle for is shown by its slug.
-func (b boardView) handlesOf(slugs []string) []string {
-	var handles []string
-	for _, slug := range slugs {
-		if entry, found := b.bySlug[slug]; found && entry.Handle != "" {
-			handles = append(handles, cellText(entry.Handle))
-		} else {
-			handles = append(handles, codeSpan(slug))
-		}
-	}
-	return handles
-}
-
-// afterCell returns the After cell of t: the handles of its dependencies that are not met, one per line.
-func (b boardView) afterCell(t Task) string {
-	return strings.Join(b.handlesOf(b.unmetDependencies(t)), cellBreak)
 }
 
 // queueCell returns the Queue cell of t: its start place, and nothing else.

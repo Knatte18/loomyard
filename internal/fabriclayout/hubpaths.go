@@ -120,6 +120,12 @@ func FrontTaskScratchDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.FrontTaskDirName)
 }
 
+// ForeignWaitsFile returns the cache of this machine's reads of the other hubs' boards the hub's own entries wait on.
+// It is `.lym/foreign-waits.json` in the Bolt checkout, which a fresh machine starts without.
+func ForeignWaitsFile(hub string) string {
+	return filepath.Join(HubScratchDir(hub), lymdirs.ForeignWaitsFileName)
+}
+
 // HubLogsDir returns the hub-level directory where the shared per-hub reed server writes its runtime log.
 // It is `logs` in the Bolt checkout's `.lym`.
 // It is hub-anchored, so one server per hub resolves to one deterministic place.

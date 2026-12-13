@@ -12,7 +12,10 @@ type BriefTask struct {
 	Title     string   `json:"title"`
 	DependsOn []string `json:"depends_on"`
 	// Pending lists the dependencies that are not yet met, in depends_on order; empty when the entry waits on nothing.
-	Pending     []string  `json:"pending,omitempty"`
+	Pending []string `json:"pending,omitempty"`
+	// After lists the same dependencies as the board names them:
+	// a slug of this board, or another hub's entry by its shortname and handle, such as `ten:T3`.
+	After       []string  `json:"after,omitempty"`
 	Kind        string    `json:"kind"`
 	Labels      []string  `json:"labels"`
 	Isolated    bool      `json:"isolated"`

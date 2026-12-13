@@ -81,6 +81,14 @@ type Config struct {
 	// The caller sets it for a session of the triage agent's role and leaves it nil for every other session.
 	// A board with it set judges every write against the strand's record and refuses what the record does not allow.
 	TriageListing func() (TriageRecord, bool, error) `yaml:"-"`
+	// ForeignHub refuses the shortname of a hub that `lym creel hubs` does not list, naming why.
+	// A write that gives an entry a new dependency on another hub's entry is judged by it;
+	// nil refuses every such dependency.
+	ForeignHub func(hub string) error `yaml:"-"`
+	// ForeignEntries reads the entries of the board of the hub that a shortname names.
+	// A write that adds a dependency on another hub's entry reads that board through it, so the entry is named at once;
+	// nil reads none.
+	ForeignEntries func(hub string) ([]Task, error) `yaml:"-"`
 }
 
 // Label is one configured label with its description, which is empty when board.yaml gives none.
@@ -116,6 +124,9 @@ type Outputs struct {
 	Labels []string
 	// BeamModes reads the beam modes a render writes to disk; nil writes no mode line.
 	BeamModes BeamModeReader
+	// Foreign is the record of the other hubs' entries the board's entries wait on.
+	// RenderToDisk reads it from the board; empty shows every such wait open and unread.
+	Foreign ForeignRecord
 }
 
 // Outputs returns the values a board's rendering reads from c, with the beam mode reader this process installed.
@@ -229,7 +240,7 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	if cfg.Labels, err = decodeLabels("labels", &raw.Labels); err != nil {
 		return Config{}, err
 	}
-	cfg.Types = withSketchType(cfg.Types)
+	cfg.Types = withUserType(withSketchType(cfg.Types))
 	if err := validateTypeLetters(cfg.Types); err != nil {
 		return Config{}, err
 	}

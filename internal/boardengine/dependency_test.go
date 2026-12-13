@@ -15,6 +15,8 @@ import (
 // A plain project holds it until it is marked done or every landing member is done.
 // A stored membership loop holds a task back and ends the walk.
 // Such a loop covers two projects naming each other, or one naming itself.
+// A note holds it back whatever its status, bar an operator step, which holds it until it is closed done.
+// Another hub's entry holds it until the record of those entries holds it done.
 func TestDependenciesPending(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,7 +41,15 @@ func TestDependenciesPending(t *testing.T) {
 		{Slug: "loop-a", Kind: boardengine.KindProject, Project: "loop-b"},
 		{Slug: "loop-b", Kind: boardengine.KindProject, Project: "loop-a"},
 		{Slug: "self-member", Kind: boardengine.KindProject, Project: "self-member"},
+		{Slug: "done-idea", Kind: boardengine.KindNote, Labels: []string{"feature"}, Status: done},
+		{Slug: "open-step", Kind: boardengine.KindNote, Labels: []string{boardengine.UserType}},
+		{Slug: "closed-step", Kind: boardengine.KindNote, Labels: []string{boardengine.UserType}, Status: done},
 	}
+	foreign := boardengine.ForeignRecord{Entries: map[string]boardengine.ForeignEntry{
+		"ten:landed": {Handle: "T3", State: boardengine.ForeignDone},
+		"ten:open":   {Handle: "T4", State: boardengine.ForeignOpen},
+		"ten:gone":   {Handle: "T5", State: boardengine.ForeignGone},
+	}}
 	tests := []struct {
 		name        string
 		dep         string
@@ -57,8 +67,15 @@ func TestDependenciesPending(t *testing.T) {
 		{"PlainProjectHoldingABeamThatHasNotLanded", "outer", true},
 		{"ProjectsNamingEachOtherAsTheirProject", "loop-a", true},
 		{"ProjectNamingItself", "self-member", true},
+		{"NoteMarkedDone", "done-idea", true},
+		{"OpenOperatorStep", "open-step", true},
+		{"ClosedOperatorStep", "closed-step", false},
+		{"OtherHubsEntrySeenDone", "ten:landed", false},
+		{"OtherHubsOpenEntry", "ten:open", true},
+		{"OtherHubsEntryGoneUnseenDone", "ten:gone", true},
+		{"OtherHubsEntryNeverRead", "ten:never-read", true},
 	}
-	dependencies := boardengine.NewDependencies(entries)
+	dependencies := boardengine.NewDependencies(entries).WithForeign(foreign)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

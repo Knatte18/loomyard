@@ -35,7 +35,8 @@ type TaskView struct {
 	Kind string
 	// Status is the entry's status, nil or empty when the task is released and not yet started, and draft until then.
 	Status *string
-	// PendingDependencies holds the slugs of the entries the task depends on that are not done.
+	// PendingDependencies holds the task's dependencies that are not met.
+	// Each is a slug of this board, or `<hub shortname>:<slug>` for another hub's entry.
 	PendingDependencies []string
 	// PlanAhead reports whether the task may start ahead of its PendingDependencies, which then hold no start.
 	// It holds when the task's recipe waits for its dependencies to land and needs no Discussion;
@@ -149,10 +150,12 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // Another hold then holds it.
 // While the beam is flagged ready, the step starts no task at all.
 // Nor does it while the catch-up from origin is owed, which a first pass read earlier in the tick can owe.
+// Otherwise the step first rereads the waits on other hubs' entries, so a task whose wait ended can start in it.
 func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	if d.catchUpOwed {
 		return d.clearEveryAccountWait()
 	}
+	d.foreignWaits(ctx, now)
 	cfg, err := d.deps.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("load beam.yaml: %w", err)

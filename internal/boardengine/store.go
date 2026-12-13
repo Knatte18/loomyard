@@ -46,14 +46,17 @@ const (
 // storeFile is the on-disk shape of board.json.
 // PrimeOwner names the machine that owns the hub's prime, empty when none is recorded.
 // Machines is the machine registry and Holds the adopt holds, each omitted while empty.
+// ForeignWaits records the other hubs' entries this board's entries wait on, as the reads of those boards found them.
+// It is keyed by depends_on value and omitted while empty.
 // Unknown holds the top-level keys this binary does not know, written back after the known ones in key order.
 type storeFile struct {
-	Version    int                        `json:"version"`
-	Entries    []Task                     `json:"entries"`
-	PrimeOwner string                     `json:"prime_owner,omitempty"`
-	Machines   Registry                   `json:"machines,omitempty"`
-	Holds      []Hold                     `json:"holds,omitempty"`
-	Unknown    map[string]json.RawMessage `json:"-"`
+	Version      int                        `json:"version"`
+	Entries      []Task                     `json:"entries"`
+	PrimeOwner   string                     `json:"prime_owner,omitempty"`
+	Machines     Registry                   `json:"machines,omitempty"`
+	Holds        []Hold                     `json:"holds,omitempty"`
+	ForeignWaits map[string]ForeignEntry    `json:"foreign_waits,omitempty"`
+	Unknown      map[string]json.RawMessage `json:"-"`
 }
 
 // MarshalJSON encodes the known fields, then the Unknown members after them in key order.
@@ -69,12 +72,13 @@ func (f storeFile) MarshalJSON() ([]byte, error) {
 // loadedStoreFile is the decode shape of board.json.
 // Unknown holds the top-level keys this binary does not know, each with its raw JSON value.
 type loadedStoreFile struct {
-	Version    int                        `json:"version"`
-	Entries    []Task                     `json:"entries"`
-	PrimeOwner string                     `json:"prime_owner,omitempty"`
-	Machines   Registry                   `json:"machines,omitempty"`
-	Holds      []Hold                     `json:"holds,omitempty"`
-	Unknown    map[string]json.RawMessage `json:"-"`
+	Version      int                        `json:"version"`
+	Entries      []Task                     `json:"entries"`
+	PrimeOwner   string                     `json:"prime_owner,omitempty"`
+	Machines     Registry                   `json:"machines,omitempty"`
+	Holds        []Hold                     `json:"holds,omitempty"`
+	ForeignWaits map[string]ForeignEntry    `json:"foreign_waits,omitempty"`
+	Unknown      map[string]json.RawMessage `json:"-"`
 }
 
 // taskFields is Task without its methods, so decoding it fills the known fields alone and never runs Task.UnmarshalJSON.
@@ -86,11 +90,12 @@ type taskFields Task
 // No json call is nested per entry, so the load stays as cheap as one decode.
 func (f *loadedStoreFile) UnmarshalJSON(data []byte) error {
 	var decoded struct {
-		Version    int          `json:"version"`
-		Entries    []taskFields `json:"entries"`
-		PrimeOwner string       `json:"prime_owner,omitempty"`
-		Machines   Registry     `json:"machines,omitempty"`
-		Holds      []Hold       `json:"holds,omitempty"`
+		Version      int                     `json:"version"`
+		Entries      []taskFields            `json:"entries"`
+		PrimeOwner   string                  `json:"prime_owner,omitempty"`
+		Machines     Registry                `json:"machines,omitempty"`
+		Holds        []Hold                  `json:"holds,omitempty"`
+		ForeignWaits map[string]ForeignEntry `json:"foreign_waits,omitempty"`
 	}
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
@@ -112,7 +117,10 @@ func (f *loadedStoreFile) UnmarshalJSON(data []byte) error {
 		task.Unknown = unknownMembers(raw, taskKeys)
 		entries = append(entries, task)
 	})
-	*f = loadedStoreFile{Version: decoded.Version, Entries: entries, PrimeOwner: decoded.PrimeOwner, Machines: decoded.Machines, Holds: decoded.Holds}
+	*f = loadedStoreFile{
+		Version: decoded.Version, Entries: entries, PrimeOwner: decoded.PrimeOwner,
+		Machines: decoded.Machines, Holds: decoded.Holds, ForeignWaits: decoded.ForeignWaits,
+	}
 	if len(unknown) > 0 {
 		f.Unknown = unknown
 	}
@@ -143,6 +151,9 @@ type Store struct {
 	// pairExists reports whether an entry's pair exists on this machine; nil reads every pair as absent.
 	// The board sets it on every store it builds.
 	pairExists func(slug string) bool
+	// foreign is the board.json record of the other hubs' entries that the board's entries wait on.
+	// A list read adds this machine's unread marks to it.
+	foreign ForeignRecord
 }
 
 // NewStore creates an empty, unloaded Store over boardDir.
@@ -167,6 +178,7 @@ func (s *Store) Load() error {
 	s.primeOwner = ""
 	s.machines = nil
 	s.holds = nil
+	s.foreign = ForeignRecord{}
 	s.unknown = nil
 	if s.boardDir == "" {
 		return nil
@@ -196,6 +208,7 @@ func (s *Store) Load() error {
 			entries, unknown = file.Entries, file.Unknown
 			primeOwner = file.PrimeOwner
 			machines, holds = file.Machines, file.Holds
+			s.foreign = ForeignRecord{Entries: file.ForeignWaits}
 		}
 	}
 
@@ -221,85 +234,6 @@ func (s *Store) Load() error {
 	s.holds = holds
 	s.unknown = unknown
 	return nil
-}
-
-// The retired board.json entry keys that foldLegacyBeamFields and BeamSettingsByEntry read.
-const (
-	legacyPullRequestKey  = "pull_request"
-	legacyNotifyOnLandKey = "notify_on_land"
-)
-
-// legacyBeamSettings returns the beam settings that the retired entry keys in unknown carry, by beam key.
-// A non-empty pull_request becomes beam.pull_request, and a true notify_on_land becomes beam.land_notice on.
-// A pull_request of off carries nothing:
-// the old resolver still opened a pull request for it under a required or merge parent,
-// so a fold drops it rather than land such a task with none.
-func legacyBeamSettings(unknown map[string]json.RawMessage) map[string]string {
-	settings := map[string]string{}
-	if pullRequest := legacyPullRequest(unknown); pullRequest != "" && pullRequest != beamsetting.PullRequestOff {
-		settings[beamsetting.PullRequestKey] = pullRequest
-	}
-	var notify bool
-	if json.Unmarshal(unknown[legacyNotifyOnLandKey], &notify) == nil && notify {
-		settings[beamsetting.LandNoticeKey] = beamsetting.LandNoticeOn
-	}
-	return settings
-}
-
-// legacyPullRequest returns the retired pull_request entry key in unknown, empty when it is absent or not text.
-func legacyPullRequest(unknown map[string]json.RawMessage) string {
-	var pullRequest string
-	if json.Unmarshal(unknown[legacyPullRequestKey], &pullRequest) != nil {
-		return ""
-	}
-	return pullRequest
-}
-
-// foldLegacyBeamFields moves the retired pull_request and notify_on_land keys of t onto its beam run settings.
-// A board.json written by an older binary holds them as entry keys, which now decode into Unknown,
-// and the per-task beam settings read only run_settings.
-// The settings legacyBeamSettings returns are set under beam, and a value t's run settings already set there wins.
-// Both keys are dropped from Unknown, which becomes nil when nothing else is left.
-// A project carries no run settings, so its keys stay in Unknown, which a save writes back;
-// BeamSettingsByEntry still reads them, so the hub reconcile can carry them into the project's worktree after any save.
-func foldLegacyBeamFields(t *Task) {
-	if t.Kind == KindProject {
-		return
-	}
-	_, hasPullRequest := t.Unknown[legacyPullRequestKey]
-	_, hasNotify := t.Unknown[legacyNotifyOnLandKey]
-	if !hasPullRequest && !hasNotify {
-		return
-	}
-	settings := legacyBeamSettings(t.Unknown)
-	delete(t.Unknown, legacyPullRequestKey)
-	delete(t.Unknown, legacyNotifyOnLandKey)
-	if len(t.Unknown) == 0 {
-		t.Unknown = nil
-	}
-	for _, key := range slices.Sorted(maps.Keys(settings)) {
-		setBeamSettingIfAbsent(t, key, settings[key])
-	}
-}
-
-// setBeamSettingIfAbsent sets key under the beam module of t's run settings unless it is already set there.
-// A beam entry that is not a mapping is left untouched.
-func setBeamSettingIfAbsent(t *Task, key, value string) {
-	beam, isMapping := t.RunSettings[beamsetting.Module].(map[string]any)
-	if t.RunSettings[beamsetting.Module] != nil && !isMapping {
-		return
-	}
-	if _, set := beam[key]; set {
-		return
-	}
-	if beam == nil {
-		beam = map[string]any{}
-		if t.RunSettings == nil {
-			t.RunSettings = map[string]any{}
-		}
-		t.RunSettings[beamsetting.Module] = beam
-	}
-	beam[key] = value
 }
 
 // BoardFileRel returns the board file's name relative to the board directory, the board checkout's root.
@@ -335,57 +269,6 @@ func decodeBoardEntries(data []byte) ([]Task, error) {
 	return file.Entries, nil
 }
 
-// EntryBeamSettings is the beam settings one board entry holds.
-type EntryBeamSettings struct {
-	// Set holds the entry's beam.pull_request and beam.land_notice by beam key.
-	Set map[string]string
-	// RetiredOff reports that the entry's retired pull_request is off, which carries no setting.
-	// It is false when the entry's run settings set a beam.pull_request.
-	RetiredOff bool
-}
-
-// BeamSettingsByEntry returns the beam settings that each board entry of boardDir's board.json holds, by entry slug.
-// An entry's settings are the beam.pull_request and beam.land_notice of its beam run settings,
-// and its retired pull_request and notify_on_land keys while they remain; a run setting wins.
-// A save drops a task's retired keys after folding them into its run settings, a pull_request of off apart,
-// and a project keeps its retired keys.
-// An entry that holds no setting is left out, and an absent board.json gives none.
-// It reads the file as it is on disk, with nothing folded.
-func BeamSettingsByEntry(boardDir string) (map[string]EntryBeamSettings, error) {
-	path := filepath.Join(boardDir, boardFile)
-	if !fileExists(path) {
-		return nil, nil
-	}
-	raw, found, err := state.ReadJSON[json.RawMessage](path, swapLockPath(path))
-	if err != nil {
-		return nil, fmt.Errorf("read legacy beam settings: %w", err)
-	}
-	if !found {
-		return nil, nil
-	}
-	entries, err := decodeBoardEntries(raw)
-	if err != nil {
-		return nil, err
-	}
-	settings := map[string]EntryBeamSettings{}
-	for _, entry := range entries {
-		held := EntryBeamSettings{Set: legacyBeamSettings(entry.Unknown)}
-		if beam, isMapping := entry.RunSettings[beamsetting.Module].(map[string]any); isMapping {
-			for _, key := range []string{beamsetting.PullRequestKey, beamsetting.LandNoticeKey} {
-				if value, isText := beam[key].(string); isText && value != "" {
-					held.Set[key] = value
-				}
-			}
-		}
-		_, setPullRequest := held.Set[beamsetting.PullRequestKey]
-		held.RetiredOff = !setPullRequest && legacyPullRequest(entry.Unknown) == beamsetting.PullRequestOff
-		if len(held.Set) > 0 || held.RetiredOff {
-			settings[entry.Slug] = held
-		}
-	}
-	return settings, nil
-}
-
 // fileExists reports whether path names an existing file.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
@@ -399,12 +282,13 @@ func (s *Store) Save() error {
 	}
 	path := filepath.Join(s.boardDir, boardFile)
 	return state.WriteJSON(path, swapLockPath(path), storeFile{
-		Version:    storeVersion,
-		Entries:    s.tasks,
-		PrimeOwner: s.primeOwner,
-		Machines:   s.machines,
-		Holds:      s.holds,
-		Unknown:    s.unknown,
+		Version:      storeVersion,
+		Entries:      s.tasks,
+		PrimeOwner:   s.primeOwner,
+		Machines:     s.machines,
+		Holds:        s.holds,
+		ForeignWaits: s.foreign.stored(),
+		Unknown:      s.unknown,
 	})
 }
 
@@ -462,15 +346,14 @@ func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
 		seenIssues[n] = true
 	}
 
+	// A dependency on another hub's entry names no entry of this board, so neither rule judges it.
 	for _, dep := range incoming.DependsOn {
-		if _, exists := snapshotIndex[dep]; !exists {
+		depTask, exists := snapshotIndex[dep]
+		switch _, _, foreign := ParseForeignRef(dep); {
+		case foreign:
+		case !exists:
 			return fmt.Errorf("dangling dependency: %q does not exist", dep)
-		}
-	}
-
-	for _, dep := range incoming.DependsOn {
-		depTask := snapshotIndex[dep]
-		if depTask.Isolated {
+		case depTask.Isolated:
 			return fmt.Errorf("cannot depend on isolated task %q", dep)
 		}
 	}
@@ -514,33 +397,6 @@ func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
 		return validateLabels(incoming, snapshotIndex[incoming.Slug], *s.vocab)
 	}
 	return nil
-}
-
-// findCycle walks adjacency depth-first from start and reports the first slug it meets again on its own path.
-func findCycle(adjacency map[string][]string, start string) (string, bool) {
-	const (
-		onPath   = 1
-		finished = 2
-	)
-	state := make(map[string]int, len(adjacency))
-	var walk func(slug string) (string, bool)
-	walk = func(slug string) (string, bool) {
-		switch state[slug] {
-		case finished:
-			return "", false
-		case onPath:
-			return slug, true
-		}
-		state[slug] = onPath
-		for _, next := range adjacency[slug] {
-			if hit, cyclic := walk(next); cyclic {
-				return hit, true
-			}
-		}
-		state[slug] = finished
-		return "", false
-	}
-	return walk(start)
 }
 
 // StatusDone is the status of an entry whose work landed, or that was marked done by hand.
@@ -851,7 +707,7 @@ func (s *Store) anyEntryCarries(label string) bool {
 // A task and a project carry their effective owner, which for a task comes from its beam or the root;
 // a note carries none.
 func (s *Store) ListTasksBrief(labels []string) []BriefTask {
-	layerMap, err := ComputeLayers(s.tasks)
+	layerMap, err := ComputeLayers(s.tasks, s.foreign)
 	if err != nil {
 		// If layer computation fails, assign empty string
 		layerMap = make(map[string]string)
@@ -863,7 +719,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 	// Use README order so list, find and --text agree with the rendered board;
 	// fall back to store order when RenderOrder fails.
 	ordered := s.tasks
-	if ro, err := RenderOrder(s.tasks); err == nil {
+	if ro, err := RenderOrder(s.tasks, s.foreign); err == nil {
 		ordered = make([]Task, len(ro))
 		for i, twl := range ro {
 			ordered[i] = twl.Task
@@ -872,7 +728,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 
 	owners := ownersOf(s.primeOwner, s.tasks)
 	parentOf := parentOfOrPrime(s.parentOf)
-	dependencies := NewDependencies(s.tasks)
+	dependencies := NewDependencies(s.tasks).WithForeign(s.foreign)
 	queue := QueuePositions(s.tasks)
 	parks := NewParks(s.tasks)
 	result := make([]BriefTask, 0, len(s.tasks))
@@ -905,6 +761,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			Title:        t.Title,
 			DependsOn:    t.DependsOn,
 			Pending:      dependencies.Pending(t),
+			After:        dependencies.shownPending(t),
 			Kind:         t.Kind,
 			Labels:       t.Labels,
 			Isolated:     t.Isolated,

@@ -21,8 +21,26 @@
 // Dependencies judges a dependency met once that entry is done:
 // a task or a beam when its status is done, and a plain project when its status is done or every landing member is done.
 // A dependency on a note is met only once the note is promoted and lands, or is removed or pruned, whatever its status.
+// The exception is an operator step, a note of the user type, which closing it done meets.
 // A landing member is a task or project under the project; a note never lands and holds no project open.
 // Removing an entry, like pruning a done one, strips its slug from every other entry's depends_on.
+//
+// A task or a note may also depend on an entry of another hub's board, written `<hub shortname>:<slug>`.
+// `ten:standing-approval` is one; a slug holds no colon, so no dependency on this board's own entries reads as one.
+// A write that adds one is refused unless Config.ForeignHub reports the hub as one `lym creel hubs` lists;
+// the board writes nothing to that hub.
+// ForeignRecord holds each such entry's handle and state, open, done or gone, as the reads of those boards found it.
+// board.json stores it under the top-level key `foreign_waits`,
+// so every machine judges and names the wait alike and a pruned entry seen done stays done.
+// The write that adds the dependency seeds it through Config.ForeignEntries,
+// and the dobby refreshes it through Board.RefreshForeignWaits.
+// Each dobby refreshes only the waits of the entries it drives.
+// Machines that drive different entries therefore never overwrite each other's reads.
+// Such a dependency is met once the record holds the entry seen done, and an entry gone unseen done keeps the wait.
+// The board files and the listings name it by its hub's shortname and handle, such as `ten:T3`.
+// They name it by its slug only while no read has found the entry.
+// They mark it gone, or unread with the last handle seen while its hub's board does not read on this machine.
+// The unread mark is a cache under the board's `.lym`.
 //
 // Membership is the project key on a task or note and the order key on a project.
 // A write that sets or changes one is judged, and each refusal names the entry, the field and the slug at fault.
@@ -62,6 +80,9 @@
 // Each entry carries labels, validated against the types and labels maps in board.yaml.
 // A note carries exactly one type label, and a task carries one or more.
 // The sketch type label (SketchType) is built in, since lym itself writes it.
+// So is the user type label (UserType), handle letter U, of an operator step: one step only the operator can take.
+// An operator step never runs and stays a note, so a write that makes it a task or a project is refused.
+// Unlike a dependency on any other note, one on an operator step is met once it is closed done.
 // A write that carries a label in neither map is refused, naming the entry, the label and board.yaml.
 // A Board built from a bare path has no outputs configured, cannot write, and validates no label.
 //
@@ -112,7 +133,7 @@
 //
 // # Machine registry and holds
 //
-// board.json carries two more top-level records, `machines` and `holds`, which a load keeps and a save writes back.
+// board.json carries the top-level records `machines` and `holds`, which a load keeps and a save writes back.
 // An unknown key inside an entry or a hold survives the rewrite.
 // Each record is written only by its own setter, which pushes synchronously.
 // Registry.ReadsAsHere is the one comparison of a recorded machine name with this machine.
@@ -355,8 +376,11 @@
 // A stamp is no scope, so a move revises no entry, and a payload naming `released` is refused as an unknown field.
 // QueuePositions gives each queued task's place, which `lym board list` and the view show.
 // The board files' Queue cell holds a queued task's start number within its parent, and nothing else.
-// It leaves out a task a pending dependency holds, where a dependency the board no longer holds is met.
+// It leaves out a task a pending dependency holds.
+// A dependency on an entry of this board that the board no longer holds is met, so it holds no task.
 // The After cell still lists such a dependency by its slug.
+// A dependency on another hub's entry stays pending until the record holds it done,
+// and the cell names it by its hub's shortname and handle.
 // It also leaves out a task an adopt hold holds (Owners.HoldOf).
 // A task its parent's open front task holds is left out too; a front task that is running or itself held does so.
 // A pause entry and another machine's ownership do not take a number away, since the render reads neither.
@@ -596,6 +620,8 @@
 // The by-entry merge of fields is `internal/entrymerge`'s.
 // Apply re-applies a local board commit onto the board checked out at origin's tip, one change at a time.
 // A change passes the kind, label and dependency checks and the run lock, and an add passes the slug rule too.
+// The record of other hubs' entries merges by dependency: what the commit added or changed lands on origin's.
+// A wait origin holds as landed stays done unless the commit itself reopened it.
 // A removal or a change of a project's kind is refused while an open entry names the project as its project.
 // Removals and those kind changes apply after the other entry changes, so their order in the commit decides nothing.
 // A removal that lands drops the removed slug from every ahead_of and order.

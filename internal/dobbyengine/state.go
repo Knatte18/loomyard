@@ -93,6 +93,9 @@ type State struct {
 	TenterBudget TenterBudgetState `json:"tenter_budget,omitzero"`
 	// Logins is the prime's dobby's memory of the login notices it posted.
 	Logins LoginsState `json:"logins,omitzero"`
+	// ForeignWaits is the state, done or gone, each wait on another hub's entry last told the orch of.
+	// It is keyed by the wait's depends_on value.
+	ForeignWaits map[string]string `json:"foreign_waits,omitempty"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

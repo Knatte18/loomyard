@@ -322,6 +322,8 @@ type replayRun struct {
 	// The holds and machine registry of the merge base, the commit's parent and the commit.
 	baseHolds, parentHolds, commitHolds          []Hold
 	baseMachines, parentMachines, commitMachines Registry
+	// The record of other hubs' entries of the commit's parent and of the commit.
+	parentForeign, commitForeign map[string]ForeignEntry
 }
 
 // sameHold reports whether two holds are equal in every field.
@@ -537,7 +539,17 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 		return fabriclayout.ReplayResult{}, fmt.Errorf("commit %s: %w", boardFile, err)
 	}
 
+	parentForeign, err := parseForeignWaits(parentJSON)
+	if err != nil {
+		return fabriclayout.ReplayResult{}, fmt.Errorf("parent %s: %w", boardFile, err)
+	}
+	commitForeign, err := parseForeignWaits(commitJSON)
+	if err != nil {
+		return fabriclayout.ReplayResult{}, fmt.Errorf("commit %s: %w", boardFile, err)
+	}
+
 	run := &replayRun{
+		parentForeign: parentForeign, commitForeign: commitForeign,
 		store: store, origin: cloneTasks(store.Tasks()), base: base, refusedAdds: map[string]bool{}, lostAdds: map[string]bool{},
 		baseHolds: baseOwners.Holds, parentHolds: parentOwners.Holds, commitHolds: commitOwners.Holds,
 		baseMachines: baseOwners.Registry, parentMachines: parentOwners.Registry, commitMachines: commitOwners.Registry,
@@ -572,6 +584,7 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 		run.changePrimeOwner(basePrime, parentPrime, commitPrime)
 		run.changeHolds()
 		run.changeRegistry()
+		run.changeForeignWaits()
 	}
 
 	designsApplied := false

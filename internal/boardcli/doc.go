@@ -70,7 +70,8 @@
 //
 // `promote` takes `--recipe <name>`, `--account <value>` and an optional `depends_on`, all set in the promotion's write.
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.
-// `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and those slugs.
+// `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and their names:
+// a slug of this board, or another hub's entry as its shortname and handle, such as `ten:T3`.
 // It shows an entry's project after the labels, as `project <slug>`, then a project's lane, as `lane <lane>`,
 // and after that the account a running task runs on, as `account <letter> [<number>]`, read by hubgeom.ListedAccounts.
 // The number is the one the task's worktree row on this machine names, and the letter the hub's that maps to it now;

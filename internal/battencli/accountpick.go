@@ -153,7 +153,7 @@ func firstSessionKindAndModel(prime *lymcwd.Location, slug string) (kind, model 
 	if err != nil {
 		return "", "", err
 	}
-	dependent := len(boardengine.NewDependencies(entries).Pending(task)) > 0
+	dependent := len(board.Dependencies(entries).Pending(task)) > 0
 	session, found, err := loomrecipe.FirstSessionOf(recipe, discussed, dependent, setting)
 	if err != nil || !found {
 		return "", "", err

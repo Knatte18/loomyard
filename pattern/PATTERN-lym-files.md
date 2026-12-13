@@ -28,6 +28,7 @@ The Rule names the exceptions, each in a bullet below.
   the creel journal, adopt check views, failed-push records, the hibernate request, the pause record,
   the push ledger, the Go driver's network wait record, the merge-in base file,
   the landing queue's entries, move mark and gate mark, the detach marker,
+  the board's unread marks and owed render for the other hubs' boards it reads, `foreign-waits.json`,
   the hub's session history of finished agent sessions,
   the hub friction directory's copies of the friction notes runs handed on, each also in its run's records archive,
   that directory's covered-notes record and reflection retry state,

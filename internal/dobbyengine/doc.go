@@ -491,6 +491,18 @@
 //     so each always goes at once.
 //   - A run first seen past its Land row gets no line, and a done board entry owes none by itself.
 //
+// The waits on other hubs' board entries:
+//
+//   - At its start step, before it reads the board's tasks, each dobby rereads through Deps.ForeignWaits
+//     the other hubs' entries that the open entries it drives wait on.
+//     The hub wiring refreshes the board's record of those entries as it reads them.
+//   - A wait owes the orch one line through Deps.Notice once its entry is seen done.
+//     It owes one too once its entry is gone from its hub's board without having been seen done.
+//     An open wait owes none, and neither does one whose hub's board never read.
+//   - The state record remembers the state each wait told of, so each is told once;
+//     a failed post goes again at the next tick, and the memory keeps only the waits still listed and not open.
+//   - No line is posted while the state record cannot be written.
+//
 // The batched report:
 //
 //   - The hand-backs, chases, run notices, landing notices and lym settles the dobby sends the orch

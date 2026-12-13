@@ -35,8 +35,9 @@ const (
 // A dependency on a project that is not done weighs as one on its deepest open landing member.
 // A project with no open landing member weighs as one on a ready task.
 // Cycle detection follows a project to its landing members.
-func ComputeLayers(tasks []Task) (map[string]string, error) {
-	dependencies := NewDependencies(tasks)
+// foreign judges a dependency on another hub's entry, and one that is not met weighs as one on a ready task.
+func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, error) {
+	dependencies := NewDependencies(tasks).WithForeign(foreign)
 	layerMap := make(map[string]string)
 
 	for _, t := range tasks {
@@ -131,7 +132,12 @@ func ComputeLayers(tasks []Task) (map[string]string, error) {
 		maxDepth := -1
 		for _, dep := range t.DependsOn {
 			// A met dependency adds no depth; a running one weighs as a ready one, at depth 0.
-			if _, ok := taskMap[dep]; !ok || dependencies.met(dep) {
+			if dependencies.met(dep) {
+				continue
+			}
+			// The only open dependency the board holds no entry for is one on another hub's entry.
+			if _, onBoard := taskMap[dep]; !onBoard {
+				maxDepth = max(maxDepth, 0)
 				continue
 			}
 			d, err := getDepth(dep)
@@ -195,8 +201,9 @@ func kindRank(kind string) int {
 // open projects and open notes order by handle, so each type's notes run by number;
 // done entries put tasks before projects before notes, each by handle.
 // A handle orders by letter, then by number, and entries with equal handles by ID.
-func RenderOrder(tasks []Task) ([]TaskWithLayer, error) {
-	layerMap, err := ComputeLayers(tasks)
+// foreign judges the dependencies on other hubs' entries, as ComputeLayers takes it.
+func RenderOrder(tasks []Task, foreign ForeignRecord) ([]TaskWithLayer, error) {
+	layerMap, err := ComputeLayers(tasks, foreign)
 	if err != nil {
 		return nil, err
 	}

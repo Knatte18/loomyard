@@ -519,12 +519,13 @@ func validateSlugNotReserved(slug string) error {
 	return nil
 }
 
-// validateSlugIsFileName returns an error when slug holds a path separator or "..".
+// validateSlugIsFileName returns an error when slug holds a path separator, a colon or "..".
 // The board joins every entry's slug into the names of its files in the board directory.
-// Such a slug would name a file outside it.
+// Such a slug would name a file outside it, or one some file systems refuse.
+// A colon also separates another hub's shortname from its slug in depends_on.
 func validateSlugIsFileName(slug string) error {
-	if strings.ContainsAny(slug, `/\`) || strings.Contains(slug, "..") {
-		return fmt.Errorf("slug %q holds a path separator or \"..\", and a slug names files in the board directory: pick a slug of letters, digits and dashes", slug)
+	if strings.ContainsAny(slug, `/\`+ForeignRefSeparator) || strings.Contains(slug, "..") {
+		return fmt.Errorf("slug %q holds a path separator, a colon or \"..\", and a slug names files in the board directory: pick a slug of letters, digits and dashes", slug)
 	}
 	return nil
 }

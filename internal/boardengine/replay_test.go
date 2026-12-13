@@ -166,7 +166,26 @@ func boardJSONWithHolds(t *testing.T, tasks []Task, prime string, holds []Hold, 
 	return data
 }
 
-// recordJSON encodes a holds list or a registry for comparison, empty when it holds none.
+// withForeignWaits returns the board.json data with waits as its foreign_waits, and data itself when waits is empty.
+func withForeignWaits(t *testing.T, data []byte, waits map[string]ForeignEntry) []byte {
+	t.Helper()
+	if len(waits) == 0 {
+		return data
+	}
+	var file map[string]any
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("unmarshal board.json: %v", err)
+	}
+	file["foreign_waits"] = waits
+	data, err := json.Marshal(file)
+	if err != nil {
+		t.Fatalf("marshal board.json: %v", err)
+	}
+	return data
+}
+
+// recordJSON encodes a holds list, a registry or a record of other hubs' entries for comparison.
+// It returns an empty string when that holds none.
 func recordJSON(t *testing.T, record any, empty bool) string {
 	t.Helper()
 	if empty {
@@ -212,7 +231,10 @@ type replayRow struct {
 	originHolds, baseHolds, parentHolds, commitHolds, wantHolds []Hold
 	// originMachines, baseMachines, parentMachines and commitMachines are each side's registry, nil leaving the key absent.
 	originMachines, baseMachines, parentMachines, commitMachines, wantMachines Registry
-	wantLost                                                                   []fabriclayout.ReplayFinding
+	// originForeign, parentForeign and commitForeign are each side's record of other hubs' entries.
+	// wantForeign is held afterwards.
+	originForeign, parentForeign, commitForeign, wantForeign map[string]ForeignEntry
+	wantLost                                                 []fabriclayout.ReplayFinding
 	// wantRefused maps an entry to a substring of its refusal reason.
 	wantRefused map[string]string
 	// wantEntries maps a slug to the title the board holds afterwards, "" meaning the entry is absent.
@@ -325,6 +347,30 @@ func TestFabricReplay(t *testing.T) {
 			parent:      legacyPullRequest,
 			commit:      nil,
 			wantEntries: map[string]string{"a": ""},
+		},
+		{
+			name:   "ACommitsFactsOnOtherHubsEntriesLandWithoutReopeningALandedWait",
+			base:   oneEntry,
+			origin: oneEntry,
+			parent: oneEntry,
+			commit: oneEntry,
+			originForeign: map[string]ForeignEntry{
+				"ten:landed": {Handle: "T1", State: ForeignDone}, "ten:open": {Handle: "T2", State: ForeignOpen},
+				"ten:unwaited": {Handle: "T3", State: ForeignOpen}, "ten:reopened": {Handle: "P4", State: ForeignDone},
+			},
+			parentForeign: map[string]ForeignEntry{
+				"ten:landed": {Handle: "T1", State: ForeignOpen}, "ten:open": {Handle: "T2", State: ForeignOpen},
+				"ten:unwaited": {Handle: "T3", State: ForeignOpen}, "ten:reopened": {Handle: "P4", State: ForeignDone},
+			},
+			commitForeign: map[string]ForeignEntry{
+				"ten:landed": {Handle: "T1", State: ForeignGone}, "ten:open": {Handle: "T2", State: ForeignDone},
+				"ten:reopened": {Handle: "P4", State: ForeignOpen},
+			},
+			wantForeign: map[string]ForeignEntry{
+				"ten:landed": {Handle: "T1", State: ForeignDone}, "ten:open": {Handle: "T2", State: ForeignDone},
+				"ten:reopened": {Handle: "P4", State: ForeignOpen},
+			},
+			wantEntries: map[string]string{"a": "a"},
 		},
 		{
 			name:        "AHoldTheCommitAddedLandsOnOrigin",
@@ -1173,7 +1219,8 @@ func TestFabricReplay(t *testing.T) {
 					t.Fatalf("WriteFile(%q) = %v; want nil", configFile, err)
 				}
 			}
-			if err := os.WriteFile(filepath.Join(dir, "board.json"), boardJSONWithHolds(t, tt.origin, tt.originPrime, tt.originHolds, tt.originMachines), 0o644); err != nil {
+			originBoard := withForeignWaits(t, boardJSONWithHolds(t, tt.origin, tt.originPrime, tt.originHolds, tt.originMachines), tt.originForeign)
+			if err := os.WriteFile(filepath.Join(dir, "board.json"), originBoard, 0o644); err != nil {
 				t.Fatalf("WriteFile(board.json) = %v; want nil", err)
 			}
 			for name, content := range tt.originFiles {
@@ -1188,8 +1235,8 @@ func TestFabricReplay(t *testing.T) {
 			boardFileSides := fabriclayout.ReplayFile{
 				Path:   boardFile,
 				Base:   boardJSONWithHolds(t, tt.base, tt.basePrime, tt.baseHolds, tt.baseMachines),
-				Before: boardJSONWithHolds(t, tt.parent, tt.parentPrime, tt.parentHolds, tt.parentMachines),
-				After:  boardJSONWithHolds(t, tt.commit, tt.commitPrime, tt.commitHolds, tt.commitMachines),
+				Before: withForeignWaits(t, boardJSONWithHolds(t, tt.parent, tt.parentPrime, tt.parentHolds, tt.parentMachines), tt.parentForeign),
+				After:  withForeignWaits(t, boardJSONWithHolds(t, tt.commit, tt.commitPrime, tt.commitHolds, tt.commitMachines), tt.commitForeign),
 			}
 			result, err := FabricReplay{}.Apply(fabriclayout.ReplayRequest{
 				Dir:   dir,
@@ -1251,6 +1298,9 @@ func TestFabricReplay(t *testing.T) {
 			}
 			if got, want := recordJSON(t, stored.machines, len(stored.machines) == 0), recordJSON(t, tt.wantMachines, len(tt.wantMachines) == 0); got != want {
 				t.Errorf("machines = %s; want %s", got, want)
+			}
+			if got, want := recordJSON(t, stored.foreign.Entries, len(stored.foreign.Entries) == 0), recordJSON(t, tt.wantForeign, len(tt.wantForeign) == 0); got != want {
+				t.Errorf("foreign_waits = %s; want %s", got, want)
 			}
 			if !tt.wantEmpty {
 				readme, err := os.ReadFile(filepath.Join(dir, "README.md"))

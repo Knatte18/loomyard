@@ -140,12 +140,13 @@ func laneText(t boardengine.BriefTask) string {
 }
 
 // afterText returns the listing's after cell of t:
-// "after" and the slugs of its unmet dependencies, or "" when it waits on none.
+// "after" and the names of its unmet dependencies, or "" when it waits on none.
+// An entry of another hub is named by its hub's shortname and handle, such as `ten:T3`.
 func afterText(t boardengine.BriefTask) string {
-	if len(t.Pending) == 0 {
+	if len(t.After) == 0 {
 		return ""
 	}
-	return "after " + strings.Join(t.Pending, ",")
+	return "after " + strings.Join(t.After, ",")
 }
 
 // queueText returns the listing's queue cell of t: "q" and its place in its release queue, or "" when it is not queued.

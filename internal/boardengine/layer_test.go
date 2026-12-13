@@ -18,9 +18,24 @@ func TestComputeLayers(t *testing.T) {
 	tests := []struct {
 		name      string
 		tasks     []boardengine.Task
+		foreign   boardengine.ForeignRecord
 		want      map[string]string
 		wantError bool
 	}{
+		{
+			name: "an open wait on another hub's entry weighs as one on a ready task, and a met one adds nothing",
+			tasks: []boardengine.Task{
+				{ID: 1, Slug: "after-landed", DependsOn: []string{"ten:landed"}},
+				{ID: 2, Slug: "after-open", DependsOn: []string{"ten:open"}},
+				{ID: 3, Slug: "after-unread", DependsOn: []string{"ten:never-read"}},
+				{ID: 4, Slug: "chained", DependsOn: []string{"after-open"}},
+			},
+			foreign: boardengine.ForeignRecord{Entries: map[string]boardengine.ForeignEntry{
+				"ten:landed": {Handle: "T3", State: boardengine.ForeignDone},
+				"ten:open":   {Handle: "T4", State: boardengine.ForeignOpen},
+			}},
+			want: map[string]string{"after-landed": "Ready", "after-open": "A", "after-unread": "A", "chained": "B"},
+		},
 		{
 			name: "single task no deps",
 			tasks: []boardengine.Task{
@@ -171,7 +186,7 @@ func TestComputeLayers(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := boardengine.ComputeLayers(tt.tasks)
+			got, err := boardengine.ComputeLayers(tt.tasks, tt.foreign)
 			if (err != nil) != tt.wantError {
 				t.Fatalf("ComputeLayers() error = %v, wantError %v", err, tt.wantError)
 			}
@@ -319,7 +334,7 @@ func TestRenderOrder(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := boardengine.RenderOrder(tt.tasks)
+			result, err := boardengine.RenderOrder(tt.tasks, boardengine.ForeignRecord{})
 			if err != nil {
 				t.Fatalf("RenderOrder() error = %v", err)
 			}

@@ -174,7 +174,7 @@ func pendingDependencies(l *lymcwd.Location) ([]string, error) {
 	}
 	for _, entry := range entries {
 		if entry.Slug == seedSlug(l.WorktreeName) {
-			return boardengine.NewDependencies(entries).Pending(entry), nil
+			return board.Dependencies(entries).Pending(entry), nil
 		}
 	}
 	return nil, nil
@@ -273,7 +273,7 @@ func aheadDependencies(l *lymcwd.Location) ([]loomshed.AheadDependency, error) {
 	if !found {
 		return nil, nil
 	}
-	pending := boardengine.NewDependencies(entries).Pending(own)
+	pending := board.Dependencies(entries).Pending(own)
 	dependencies := make([]loomshed.AheadDependency, 0, len(own.DependsOn))
 	for _, slug := range own.DependsOn {
 		if !slices.Contains(pending, slug) {

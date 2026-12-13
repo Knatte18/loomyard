@@ -45,6 +45,10 @@ type Board struct {
 	intakeListing func() (IntakeListing, bool, error)
 	// triageListing reads the triage agent's record for a triage strand's board, nil for every other board.
 	triageListing func() (TriageRecord, bool, error)
+	// foreignHub refuses a hub shortname `lym creel hubs` does not list; nil refuses every one.
+	foreignHub func(hub string) error
+	// foreignEntries reads the board of another hub; nil reads none.
+	foreignEntries func(hub string) ([]Task, error)
 	// expected is the entry revision the write section checks, nil for a board that expects none; Expecting sets it.
 	expected *expectedRevision
 	// why is the reason the hub's event record keeps beside each write; WithWhy sets it.
@@ -77,6 +81,8 @@ func New(cfg Config) *Board {
 		sandboxOwnerRun: cfg.SandboxOwnerRun,
 		intakeListing:   cfg.IntakeListing,
 		triageListing:   cfg.TriageListing,
+		foreignHub:      cfg.ForeignHub,
+		foreignEntries:  cfg.ForeignEntries,
 	}
 }
 
@@ -116,7 +122,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It stamps the release of each task the write releases and the entry dates.
 // It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
-// It refuses a new wait on a raddle task.
+// It refuses a new wait on a raddle task, and a new wait on another hub's entry of a hub `lym creel hubs` does not list.
+// It records what that hub's board holds of each new wait it passes.
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
 // It refuses an intake strand's net change its listing does not allow.
 // It marks what that strand writes when its listing holds outsider text.
@@ -255,6 +262,10 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkRaddleWaits(loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
+	if err := checkForeignWaits(loaded, store.Tasks(), b.foreignHub); err != nil {
+		return nil, "", err
+	}
+	b.seedForeignWaits(loaded, store)
 	if err := checkNewSlugs(loaded, store.Tasks(), renamedTo, b.validateSlug, raddleStore, raddleStoreErr); err != nil {
 		return nil, "", err
 	}
@@ -541,7 +552,7 @@ func (b *Board) HealthCheck() error {
 }
 
 // loadStore loads the store for a read and persists nothing.
-// It wires in the board's vocabulary, parent lookup and pair check.
+// It wires in the board's vocabulary, parent lookup and pair check, and this machine's unread marks of other hubs.
 func (b *Board) loadStore() (*Store, error) {
 	store := NewStore(b.boardPath)
 	store.vocab = &b.vocab
@@ -550,7 +561,13 @@ func (b *Board) loadStore() (*Store, error) {
 	if err := store.Load(); err != nil {
 		return nil, err
 	}
+	store.foreign = store.foreign.withUnread(readForeignMarks(b.boardPath).Unread)
 	return store, nil
+}
+
+// Dependencies indexes entries of this board, judging each dependency on another hub's entry by the board's record.
+func (b *Board) Dependencies(entries []Task) Dependencies {
+	return DependenciesAt(b.boardPath, entries)
 }
 
 // View returns the board's view projection as a write would see the board: loaded, with nothing saved.
@@ -561,8 +578,10 @@ func (b *Board) View() (BoardView, error) {
 		return BoardView{}, err
 	}
 	tasks := store.Tasks()
-	modes := readBeamModes(b.boardPath, tasks, b.out)
-	return buildView(tasks, withMissingRecordsUndiscussed(b.boardPath, tasks), store.primeOwner, b.out, b.now(), modes)
+	out := b.out
+	out.Foreign = store.foreign
+	modes := readBeamModes(b.boardPath, tasks, out)
+	return buildView(tasks, withMissingRecordsUndiscussed(b.boardPath, tasks), store.primeOwner, out, b.now(), modes)
 }
 
 // GetTask returns the task identified by idOrSlug and reports whether one was found.

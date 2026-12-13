@@ -533,7 +533,8 @@ User-facing modules each get one `lym <module>` namespace:
   and starts the agent over the issues written wholly by the hub's own token; at every level it concludes the agent.
   The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer.
   The entries of one dependency layer can run in parallel.
-  It then renders one section per note type label, Sketches first, and leaves out every section with no entry.
+  It then renders one section per note type label, Operator steps and then Sketches first,
+  and leaves out every section with no entry.
   Each section is one numbered table that links each slug to its design doc.
   A discussed entry's row also carries a `Sketch` link to the decision record `decision-<slug>.md`.
   Every project, the root included as `P0` with its file `project-root.md`, renders through one project section.

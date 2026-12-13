@@ -1,4 +1,4 @@
-// dependency.go — when a depends_on dependency is met, and what a dependency on a project waits for.
+// dependency.go — when a depends_on dependency is met, what a dependency on a project waits for, and the cycle walk.
 
 package boardengine
 
@@ -12,12 +12,17 @@ import "slices"
 // a note never lands, so it holds no project open.
 // A dependency on a note is not met whatever the note's status:
 // it is met once the note has been promoted and landed, or removed.
+// An operator step, a note of the user type, is the exception: closing it done meets it.
+// A dependency on another hub's entry is met once the record WithForeign gives holds it seen done.
 type Dependencies struct {
 	bySlug  map[string]Task
 	members map[string][]string
+	// foreign is the record that judges each dependency on another hub's entry; an empty one counts each pending.
+	foreign ForeignRecord
 }
 
 // NewDependencies indexes entries for judging the dependencies among them.
+// Every dependency on another hub's entry counts as pending until WithForeign gives the record of those entries.
 func NewDependencies(entries []Task) Dependencies {
 	dependencies := Dependencies{bySlug: make(map[string]Task, len(entries)), members: map[string][]string{}}
 	for _, entry := range entries {
@@ -27,6 +32,13 @@ func NewDependencies(entries []Task) Dependencies {
 		}
 	}
 	return dependencies
+}
+
+// WithForeign returns d judging each dependency on another hub's entry by record:
+// met once the record holds the entry seen done.
+func (d Dependencies) WithForeign(record ForeignRecord) Dependencies {
+	d.foreign = record
+	return d
 }
 
 // Pending returns the dependencies of task that are not met, in depends_on order, nil when every one is.
@@ -40,6 +52,24 @@ func (d Dependencies) Pending(task Task) []string {
 	return pending
 }
 
+// shown returns how a listing names the dependency dep:
+// its slug, or for another hub's entry the shortname and handle the record gives it, such as `ten:T3`.
+func (d Dependencies) shown(dep string) string {
+	if _, _, foreign := ParseForeignRef(dep); foreign {
+		return d.foreign.Shown(dep)
+	}
+	return dep
+}
+
+// shownPending returns the dependencies of task that are not met as a listing names them, in depends_on order.
+func (d Dependencies) shownPending(task Task) []string {
+	var shown []string
+	for _, dep := range d.Pending(task) {
+		shown = append(shown, d.shown(dep))
+	}
+	return shown
+}
+
 // met reports whether a dependency on slug is met.
 // A project that is its own landing member, directly or through other projects, is not met.
 func (d Dependencies) met(slug string) bool {
@@ -49,12 +79,15 @@ func (d Dependencies) met(slug string) bool {
 // metBelow reports whether a dependency on slug is met, given the projects already being judged on the path to it.
 // A hand edit can store a membership loop, which reads as not met instead of recursing without end.
 func (d Dependencies) metBelow(slug string, judging map[string]bool) bool {
+	if _, _, foreign := ParseForeignRef(slug); foreign {
+		return d.foreign.Entries[slug].State == ForeignDone
+	}
 	entry, found := d.bySlug[slug]
 	switch {
 	case !found:
 		return true
 	case entry.Kind == KindNote:
-		return false
+		return isUserStep(entry) && isDone(entry)
 	case isDone(entry):
 		return true
 	case entry.Kind != KindProject || entry.Beam || judging[slug]:
@@ -101,4 +134,31 @@ func (d Dependencies) standsForBelow(slug string, listing map[string]bool) []str
 func (d Dependencies) overlap(a, b string) bool {
 	waitedForByB := d.standsFor(b)
 	return slices.ContainsFunc(d.standsFor(a), func(slug string) bool { return slices.Contains(waitedForByB, slug) })
+}
+
+// findCycle walks adjacency depth-first from start and reports the first slug it meets again on its own path.
+func findCycle(adjacency map[string][]string, start string) (string, bool) {
+	const (
+		onPath   = 1
+		finished = 2
+	)
+	state := make(map[string]int, len(adjacency))
+	var walk func(slug string) (string, bool)
+	walk = func(slug string) (string, bool) {
+		switch state[slug] {
+		case finished:
+			return "", false
+		case onPath:
+			return slug, true
+		}
+		state[slug] = onPath
+		for _, next := range adjacency[slug] {
+			if hit, cyclic := walk(next); cyclic {
+				return hit, true
+			}
+		}
+		state[slug] = finished
+		return "", false
+	}
+	return walk(start)
 }

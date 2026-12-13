@@ -91,6 +91,10 @@ const ClaudeUsageDirName = "usage"
 // It also holds the output of the actions it runs.
 const FrontTaskDirName = "fronttask"
 
+// ForeignWaitsFileName is the cache, under the hub's board-level `.lym`, of this machine's reads of other hubs' boards.
+// It holds which reads failed and whether the board files still owe a render.
+const ForeignWaitsFileName = "foreign-waits.json"
+
 // DriftJudgeDirName is the directory under the hub's board-level `.lym` that holds the task checkout snapshots.
 // Each task's snapshot of its checkouts is taken before the drift judge runs.
 const DriftJudgeDirName = "drift-judge"

@@ -106,8 +106,7 @@ type Deps struct {
 	Locked func() error
 	// ProbeInterval is batten's `notice_probe_s`; a value below one second is floored to it with one Warn.
 	ProbeInterval time.Duration
-	// TickStarts runs at the head of each tick, before the tick calls another seam,
-	// so a seam can drop what it read for the last tick; nil does nothing.
+	// TickStarts runs first in each tick, so a seam can drop what it read for the last tick; nil does nothing.
 	TickStarts func()
 	// Tick is an extra per-tick hook that runs after the scheduling steps.
 	// It reports whether anything it drives is in flight for the loop's backoff; a nil Tick does nothing.
@@ -161,6 +160,8 @@ type Deps struct {
 	// Tasks reads the local board as TaskViews, each with its parent worktree (`hubgeom.ParentOf`) and effective owner.
 	// The views come in the board's release-queue order, oldest release first, which the dobby starts tasks in.
 	Tasks func() ([]TaskView, error)
+	// ForeignWaits rereads the other hubs' entries this dobby's open entries wait on; a nil ForeignWaits reads none.
+	ForeignWaits func() ([]ForeignWait, error)
 	// LoadConfig loads beam.yaml over the dobby's worktree layer stack.
 	LoadConfig func() (Config, error)
 	// HubSlots reads beam.hub_max_runs from the prime's stack and the runs in flight the hub's other dobbies drive here.
@@ -198,8 +199,7 @@ type Deps struct {
 	FrictionReflect FrictionReflectDeps
 	// StencilsDir is the hub's stencils directory, where the agents' stencils are read at call time.
 	StencilsDir string
-	// NearestOrch returns the name of the nearest live orch that the parent directive of the agents dobby spawns names;
-	// empty means none.
+	// NearestOrch returns the nearest live orch the parent directive of dobby's agents names; empty means none.
 	NearestOrch func() (string, error)
 	// RecordEvents appends hub events for the dobby's acts and readings; a nil RecordEvents records nothing.
 	RecordEvents EventRecorder

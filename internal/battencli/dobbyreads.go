@@ -140,7 +140,7 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	if err != nil {
 		return dobbyengine.HubSlots{}, err
 	}
-	dependencies := boardengine.NewDependencies(entries)
+	dependencies := boardengine.DependenciesAt(geom.BoardDir, entries)
 	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
 	others := 0
 	for _, run := range runs {
@@ -362,7 +362,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	for _, entry := range entries {
 		entryOf[entry.Slug] = entry
 	}
-	dependencies := boardengine.NewDependencies(entries)
+	dependencies := boardengine.DependenciesAt(geom.BoardDir, entries)
 	now := time.Now()
 	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
 	views := make([]dobbyengine.RunView, 0, len(runs))
@@ -692,6 +692,7 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 // A dependency is pending until its entry is done, whatever its kind.
 // A plain project is also pending until every landing member of it is done.
 // A dependency no longer on the board was pruned as done.
+// A dependency on another hub's entry is pending until the board's record of those entries holds it done.
 // A released task with a dependency pending also carries whether it may start ahead of them, as planAheadReader judges.
 // A project in a lane carries its lane and the beam whose dobby starts its member tasks.
 // The views come in the board's release-queue order, which the dobby starts tasks in:
@@ -709,7 +710,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	if err != nil {
 		return nil, err
 	}
-	dependencies := boardengine.NewDependencies(tasks)
+	dependencies := boardengine.DependenciesAt(boardDir, tasks)
 	parks := boardengine.NewParks(tasks)
 	rootDriven := boardengine.RootDrivenBeams(tasks)
 	ahead := &planAheadReader{prime: prime, tasks: tasks, entryOf: make(map[string]boardengine.Task, len(tasks))}

@@ -84,7 +84,8 @@ type DependencyAwaitDeps struct {
 	// RecordPath and RecordLockPath are the plan-ahead record and its lock.
 	RecordPath     string
 	RecordLockPath string
-	// Pending returns the slugs of the dependencies of the run's board entry, as it stands now, that are still pending.
+	// Pending returns the pending dependencies of the run's board entry as it stands now.
+	// Each is a slug of that board, or `<hub shortname>:<slug>` for another hub's entry.
 	Pending func() ([]string, error)
 	// CommittedRecord reads the plan-ahead record at the committed HEAD of the run's records checkout.
 	// found is false when that commit holds none.

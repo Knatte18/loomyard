@@ -125,7 +125,7 @@ func BoardRevision(boardPath string) (string, error) {
 // Every entry's revision is taken over its stored copy in stored, while its decision file follows the copy in rendered.
 // modes are the settings the render read, which give each entry's account; nil leaves each its own account field.
 func buildView(stored, rendered []Task, primeOwner string, out Outputs, now time.Time, modes *BeamModes) (BoardView, error) {
-	ordered, err := RenderOrder(rendered)
+	ordered, err := RenderOrder(rendered, out.Foreign)
 	if err != nil {
 		return BoardView{}, err
 	}
@@ -244,12 +244,9 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 	if twl.Discussed {
 		entry.DecisionFile = DecisionFileName(twl.Slug)
 	}
-	for _, slug := range b.unmetDependencies(twl.Task) {
-		if dependency, found := b.bySlug[slug]; found && dependency.Handle != "" {
-			entry.WaitsOn = append(entry.WaitsOn, dependency.Handle)
-		} else {
-			entry.WaitsOn = append(entry.WaitsOn, slug)
-		}
+	for _, dep := range b.unmetDependencies(twl.Task) {
+		name, _ := b.waitName(dep)
+		entry.WaitsOn = append(entry.WaitsOn, name)
 	}
 	return entry
 }

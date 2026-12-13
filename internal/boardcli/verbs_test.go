@@ -1146,13 +1146,24 @@ func sketchPair(t *testing.T, result map[string]any) [2]string {
 	return pairs[0]
 }
 
+// userPair returns the last type label the labels verb printed.
+// It fails t unless that label is the built-in user type with a description, which follows a board's listed types.
+func userPair(t *testing.T, result map[string]any) [2]string {
+	t.Helper()
+	pairs := labelPairs(t, result, "types")
+	if len(pairs) == 0 || pairs[len(pairs)-1][0] != "user" || pairs[len(pairs)-1][1] == "" {
+		t.Fatalf("types = %v; want the described user type label last", pairs)
+	}
+	return pairs[len(pairs)-1]
+}
+
 func stepLabelsMapShapedPrintsFileOrderWithDescriptions(t *testing.T, f *cliFixture) {
 	cwd := f.cwd
 	content := "readme: Home.md\ndesign_prefix: proposal-\ntypes:\n  enhancement: A new capability\n  bug: Something broken\nlabels:\n  quarry: The code index\n  board: The task board\n"
 	seedHubBoardConfig(t, filepath.Dir(cwd), content)
 
 	result := runJSON(t, 0, "labels")
-	wantTypes := [][2]string{sketchPair(t, result), {"enhancement", "A new capability"}, {"bug", "Something broken"}}
+	wantTypes := [][2]string{sketchPair(t, result), {"enhancement", "A new capability"}, {"bug", "Something broken"}, userPair(t, result)}
 	wantLabels := [][2]string{{"quarry", "The code index"}, {"board", "The task board"}}
 	if got := labelPairs(t, result, "types"); !slices.Equal(got, wantTypes) {
 		t.Fatalf("types = %v, want %v", got, wantTypes)
@@ -1168,7 +1179,7 @@ func stepLabelsListShapedPrintsNamesWithEmptyDescriptions(t *testing.T, f *cliFi
 	seedHubBoardConfig(t, filepath.Dir(cwd), content)
 
 	result := runJSON(t, 0, "labels")
-	wantTypes := [][2]string{sketchPair(t, result), {"bug", ""}, {"enhancement", ""}}
+	wantTypes := [][2]string{sketchPair(t, result), {"bug", ""}, {"enhancement", ""}, userPair(t, result)}
 	wantLabels := [][2]string{{"quarry", ""}}
 	if got := labelPairs(t, result, "types"); !slices.Equal(got, wantTypes) {
 		t.Fatalf("types = %v, want %v", got, wantTypes)

@@ -18,6 +18,12 @@ Any other session follows the rules below at every level.
   A finding that repeats an existing note, or corrects its subject, goes into that note;
   any other is its own note, even when its work overlaps another entry.
 - A note waiting for another entry, such as a running task, names it in `depends_on`.
+  An entry of a hub `lym creel hubs` lists is named `<hub shortname>:<slug>`, such as `ten:standing-approval`.
+  A wait on something that is no board entry, such as a release tag, names the entry that makes it.
+- A step only the operator can take, such as approving a tenter policy or running a trial by hand, is a note of type `user`.
+  The waiting entry names it in `depends_on`; it never runs and is never promoted.
+  Close it done once the step is taken: on the operator's word, or once the step shows done, such as an approval that now passes.
+  `lym board list --text --label user` lists what waits on the operator.
 - Never file a note whose work is to record a case from a live session or to replace a rebuilt stand-in with a recording.
   A rebuilt stand-in stays, marked as rebuilt with its source, until its kind's contract test records it again.
 - A body holds only the current design, and must work without the hub's config.

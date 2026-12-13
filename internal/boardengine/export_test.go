@@ -12,7 +12,7 @@ var CheckRunLocks = checkRunLocks
 // StartPlaces returns the start place of each task the board files number, by slug, under the adopt holds given.
 // It panics when tasks have no render order.
 func StartPlaces(tasks []Task, holds []Hold) map[string]int {
-	ordered, err := RenderOrder(tasks)
+	ordered, err := RenderOrder(tasks, ForeignRecord{})
 	if err != nil {
 		panic(err)
 	}
