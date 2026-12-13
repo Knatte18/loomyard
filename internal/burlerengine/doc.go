@@ -212,6 +212,11 @@
 //   - FixScopeSource: the target is the repo's own files.
 //     The fixer's write surface is the working tree.
 //     It commits each finding's fix on its own once green and never pushes.
+//     Green is a passing gate call.
+//     It names the changed Go packages as targets,
+//     and no target when no Go package changed or the hub's scoper is not `go`.
+//     Under a scoper that accepts `--guards`, it also runs the repository's guard tests.
+//     Each commit names its own paths, so an entry staged for another finding stays out of it.
 //     The message format is "<module-or-target>: fix <finding-id> — <one-line what/why>".
 //     Findings whose changes touch a file in common are fixed and committed together, the subject naming every id.
 //   - FixScopeOverlay: the target is lym system state, such as plan, discussion and review artifacts,

@@ -346,6 +346,11 @@ func formatFileSet(fs FileSet) string {
 // The fixer forms the groups before it starts fixing.
 // Findings that change a file in common share one joint commit, and groups chain through a shared finding.
 // A finding that reaches a file an earlier commit already changed is committed on its own.
+// Green is a passing gate call.
+// It names the changed Go packages as targets,
+// and no target when no Go package changed or the hub's scoper is not `go`.
+// Under a scoper that accepts `--guards`, it also runs the repository's guard tests.
+// Each commit names its own paths, so an entry staged for another finding stays out of it.
 // It never pushes.
 // FixScopeOverlay gets the overlay rules.
 // The write surface is exactly the target paths plus the fixer-report, never the review file.
@@ -358,8 +363,20 @@ func fixScopeRules(p *Profile) string {
 			"findings point at, plus whatever the discipline requires in the same change (a " +
 			"test that would have caught the bug, the module doc).\n\n" +
 			"Except for a group below, you commit each finding's fix on its own, once green, before starting the next finding. " +
+			"Green means a `lym gate test --guards` call passes, " +
+			"naming as targets the Go packages the fix changed, " +
+			"or no target when it changed no Go package or the hub's scoper is not `go`, " +
+			"so the call takes the scope its diff computes. " +
+			"`--guards` also runs the repository's guard tests outside the changed packages, " +
+			"which a call over those packages alone never runs. " +
+			"Under a scoper that refuses `--guards`, run the call without it. " +
 			"Commit message format: `<module-or-target>: fix <finding-id> — <one-line " +
 			"what/why>`.\n\n" +
+			"Each commit takes only the paths its findings changed. " +
+			"Stage a new file with `git add -- <path>`, then commit with `git commit -m <message> -- <paths>`, " +
+			"naming every path the commit's findings changed, a removed one included; " +
+			"never run a bare `git commit`, `git commit -a` or `git add -A`. " +
+			"An entry staged for another finding, such as a removal by `git rm`, then stays out of the commit.\n\n" +
 			"Before you start fixing, form the groups from the files the findings' location and " +
 			"fix keys name. Findings whose changes touch a file in common form one group, and groups " +
 			"chain: a finding whose change touches a file any member of a group changes joins that " +
