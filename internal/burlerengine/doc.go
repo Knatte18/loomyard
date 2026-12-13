@@ -268,6 +268,8 @@
 // that is never a degrade-to-solo.
 // Any fork with Agent calls, writes, a git-mutating Bash command or a name is a hard error.
 // A git-mutating command's error names the rule it broke, such as a push after ln.
+// A command counted for running outside every repository the fork created also names the directory it ran in.
+// For a directory the audit cannot resolve, it says why.
 // The error of a review round and of a fixer's self-check alike ends with its way forward.
 // The way forward says when the audit found no change to the target.
 // A fork that ran clean but returned no report is a ReviewResult.ClusterWarnings entry and never fails the round.
@@ -277,7 +279,17 @@
 // Bare or list-mode `git tag` and read-only `git branch` forms pass too.
 // A mutating invocation also passes inside a repository the fork created by git init, git clone or git worktree add.
 // So a fork may experiment on a throwaway repository under `.scratch`.
+// A directory may name a shell variable that the same command set earlier in a segment of NAME=value words.
+// That segment must be one the shell surely runs and keeps.
+// It follows the start, a ; or a newline, and ends at a ;, a newline, a && or a || or at the end.
+// It stands outside parentheses, backquotes and backgrounded lists.
+// It also stands ahead of any compound command, here-document or new IFS value.
+// A later word that is the variable's name alone or starts with NAME= forgets it.
+// So `d=.scratch/x; git init $d; git -C $d commit` passes.
 // --git-dir, --work-tree and an unresolvable directory never pass that way.
+// A variable set any other way is unresolvable: in another command, by a loop or read, or from a command substitution.
+// So is a value built from a variable the command never set.
+// The same holds for an unquoted reference to a value holding whitespace or a glob character.
 // A `git push` passes when its destination leads into such a repository:
 // a remote that git remote add, git remote set-url or git clone pointed into one, or a path into one.
 // A push with no destination never passes.

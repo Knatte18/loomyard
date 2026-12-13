@@ -51,6 +51,17 @@ Copy these lines verbatim into every fork's prompt, ahead of its lens text.
   a push from it may go only to another such repository, by its path or by a remote you pointed there,
   and after any `ln`, any `git remote` change run under `--git-dir` or `--work-tree` or after a bare `cd` or `cd -`,
   or any git config key starting `remote.`, `url.`, `branch.`, `include.` or `includeif.`, every push breaks this rule.
+  In every git command name a throwaway repository by its literal path,
+  or by a shell variable the same command set to it beforehand in a plain `NAME=value` segment,
+  as in `d=.scratch/gitcheck-<lens>; git -C $d commit`;
+  a variable set in another command, by a loop or read, or from `$(...)` cannot be resolved,
+  nor can a value built from a variable the command never set, such as `$PWD` or `$$`,
+  and a git write through it breaks this rule.
+  Start that segment at the start of the command or after a `;` or a newline, and end it with `;`, a newline, `&&` or `||`,
+  outside parentheses and backquotes, in no list that a `&` backgrounds,
+  and ahead of any loop, `if`, `case`, `{` group, function, here-document or new `IFS` value.
+  A later word of the command that is the variable's name alone or starts with `NAME=` forgets it,
+  so pick a name no later word uses.
 - Before you return, remove each throwaway repository you created with `rm -r` on its literal path, since an `rm` on a path built from a variable is refused,
   and name each one you created in your report.
 - Return your findings only as your final message, each with a severity (`BLOCKING`, `MEDIUM` or `LOW`, as the rubric defines them), the changed text it concerns, a one-line summary and the evidence, and start it with the list your lens asks for, if it asks for one; return "no findings" when you have none.

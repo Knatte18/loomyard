@@ -134,6 +134,9 @@ type mutatingGitCommand struct {
 	// pushFrom is the fork-created repository the command pushed from, when every such invocation of it is a push from one;
 	// it is "" otherwise.
 	pushFrom string
+	// directory words the directory the first counted invocation ran in, when it broke ruleOutsideCreated;
+	// it is "" otherwise.
+	directory string
 }
 
 // mutatingGitCommands scans commands, one fork's Bash commands in transcript order.
@@ -153,6 +156,15 @@ type mutatingGitCommand struct {
 // So a fork may experiment on a throwaway repository.
 // The directory is resolved lexically from the command's unknown starting directory.
 // It applies the command's own cd segments first, then the invocation's -C options.
+// A shell variable the same command set earlier in a segment of NAME=value words is expanded first.
+// Such a segment counts only where the shell surely runs it and keeps what it sets.
+// It follows the start, a ; or a newline, and ends at a ;, a newline, a && or a || or at the end.
+// It stands outside parentheses, backquotes and backgrounded lists.
+// It also stands ahead of any compound command, here-document or new IFS value.
+// A later word that is the variable's name alone or starts with NAME= forgets it.
+// A variable set any other way stays as written.
+// So does an unquoted reference to a value holding whitespace or a glob character.
+// A path that still holds a $ matches no created repository.
 // Any invocation with --git-dir or --work-tree counts, as does one after a bare cd or cd -.
 // Their target is not the resolved directory.
 // A git init or git clone whose relative path is the starting directory or an ancestor of it records no repository.
@@ -176,13 +188,13 @@ type mutatingGitCommand struct {
 // It holds after any ln too, since the link may lead out.
 func mutatingGitCommands(commands []string) []mutatingGitCommand {
 	var repos forkRepositories
-	var found []mutatingGitCommand
+	var counted []mutatingGitCommand
 	for _, cmd := range commands {
-		if pushFrom, rule := repos.runsMutatingGit(cmd); rule != "" {
-			found = append(found, mutatingGitCommand{command: cmd, rule: rule, pushFrom: pushFrom})
+		if found := repos.runsMutatingGit(cmd); found.rule != "" {
+			counted = append(counted, found)
 		}
 	}
-	return found
+	return counted
 }
 
 // forkRepositories holds what one fork's commands created: repositories, and the remotes that lead into them.
@@ -209,14 +221,17 @@ func (repos *forkRepositories) redirectPushes(rule string) {
 	}
 }
 
-// runsMutatingGit reports the rule broken by the first counted git invocation of cmd, "" when none counts.
+// runsMutatingGit returns cmd with the rule its first counted git invocation broke, a rule of "" when none counts.
 // An invocation counts when it may change state outside repos.
-// It also returns the created repository cmd pushed from, when every such invocation of cmd is a push from one.
+// The result names the created repository cmd pushed from, when every such invocation of cmd is a push from one.
 // It records each repository and remote cmd creates, and makes every later push count after an ln.
-func (repos *forkRepositories) runsMutatingGit(cmd string) (pushFrom, rule string) {
+func (repos *forkRepositories) runsMutatingGit(cmd string) mutatingGitCommand {
+	found := mutatingGitCommand{command: cmd}
 	onlyOwnPushes := true
 	dir, dirKnown := ".", true
-	for _, words := range splitShellSegments(cmd) {
+	variables := shellVariables{}
+	for _, segment := range splitShellSegments(cmd) {
+		words := variables.apply(segment)
 		switch {
 		case len(words) == 0:
 		case words[0] == "cd":
@@ -228,20 +243,45 @@ func (repos *forkRepositories) runsMutatingGit(cmd string) (pushFrom, rule strin
 		case isLinkExecutable(words[0]):
 			repos.redirectPushes(rulePushAfterLink)
 		case isGitExecutable(words[0]):
-			from, broken := repos.gitInvocationMutates(parseGitInvocation(words[1:], dir, dirKnown))
+			invocation := parseGitInvocation(words[1:], dir, dirKnown)
+			from, broken := repos.gitInvocationMutates(invocation)
 			if broken == "" {
 				continue
 			}
-			if rule == "" {
-				pushFrom, rule = from, broken
+			if found.rule == "" {
+				found.pushFrom, found.rule = from, broken
+				if broken == ruleOutsideCreated {
+					found.directory = describeGitDirectory(invocation)
+				}
 			}
 			onlyOwnPushes = onlyOwnPushes && from != ""
 		}
 	}
 	if !onlyOwnPushes {
-		pushFrom = ""
+		found.pushFrom = ""
 	}
-	return pushFrom, rule
+	return found
+}
+
+// describeGitDirectory words the directory invocation acted on for an audit error.
+// It says why the audit could not place a directory it cannot resolve.
+func describeGitDirectory(invocation gitInvocation) string {
+	switch {
+	case !invocation.dirKnown:
+		return "a directory the audit cannot resolve, after --git-dir, --work-tree, a bare cd or cd -"
+	case invocation.dir == ".":
+		return "the command's starting directory"
+	}
+	if anchored, climbs := climbedAnchoredPath(invocation.dir); climbs {
+		return anchored + ", a path that climbs above its ~ or $ anchor, which the audit cannot place"
+	}
+	switch {
+	case strings.Contains(invocation.dir, "$"):
+		return invocation.dir + ", a path holding a $ the audit did not expand"
+	case !isAnchoredShellPath(invocation.dir):
+		return invocation.dir + ", relative to the command's starting directory"
+	}
+	return invocation.dir
 }
 
 // gitInvocationMutates reports the rule invocation breaks by changing state outside repos, "" when it breaks none.
@@ -440,7 +480,7 @@ func (repos *forkRepositories) setRemote(key, name string, leadsIn bool) {
 }
 
 // record adds operand, resolved against invocation's directory, to repos, and returns the recorded root.
-// It records nothing when the directory is unknown.
+// It records nothing when the directory is unknown or the resolved path holds a $.
 // It also records nothing when operand resolves to the starting directory or an ancestor of it.
 // A path leaving the directory through .. is skipped too.
 // Such a path may name the starting directory under its own basename.
@@ -451,7 +491,7 @@ func (repos *forkRepositories) record(invocation gitInvocation, operand string) 
 		return "", false
 	}
 	created := resolveShellPath(invocation.dir, operand)
-	if created == "." || created == ".." || strings.HasPrefix(created, "../") || repos.enclosesEntered(created) {
+	if created == "." || created == ".." || strings.HasPrefix(created, "../") || strings.Contains(created, "$") || repos.enclosesEntered(created) {
 		return "", false
 	}
 	repos.roots = append(repos.roots, created)
@@ -468,7 +508,11 @@ func (repos *forkRepositories) rootOf(invocation gitInvocation) (string, bool) {
 }
 
 // rootContaining returns the innermost created repository that dir lies inside, and reports whether there is one.
+// A dir holding a $ lies inside none, since the value behind it may lead anywhere.
 func (repos *forkRepositories) rootContaining(dir string) (string, bool) {
+	if strings.Contains(dir, "$") {
+		return "", false
+	}
 	innermost := ""
 	for _, root := range repos.roots {
 		if (dir == root || strings.HasPrefix(dir, root+"/")) && len(root) > len(innermost) {
@@ -649,39 +693,6 @@ func gitOperands(args []string, valuedOptions map[string]bool) []string {
 	return operands
 }
 
-// isAnchoredShellPath reports whether p names its directory independently of the current directory:
-// absolute, or led by a ~ or a $ variable.
-func isAnchoredShellPath(p string) bool {
-	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~") || strings.HasPrefix(p, "$")
-}
-
-// resolveShellPath lexically resolves p against dir.
-// An anchored p stands as written and cleaned;
-// if a .. would climb above its leading ~ or $ word, the result is ../ followed by p.
-// That result lies inside no anchored root.
-// A relative p joins dir; under a relative dir the result stays relative to the starting directory,
-// so a result such as .. or ../x escapes it.
-func resolveShellPath(dir, p string) string {
-	if !isAnchoredShellPath(p) {
-		if !isAnchoredShellPath(dir) {
-			return path.Join(dir, p)
-		}
-		p = dir + "/" + p
-	}
-	if strings.HasPrefix(p, "/") {
-		return path.Clean(p)
-	}
-	anchor, rest, _ := strings.Cut(p, "/")
-	cleaned := path.Clean(strings.TrimLeft(rest, "/"))
-	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-		return "../" + p
-	}
-	if cleaned == "." {
-		return anchor
-	}
-	return anchor + "/" + cleaned
-}
-
 // gitTagListsOnly reports whether args, the words after git tag, only list tags.
 // A bare git tag lists tags;
 // otherwise a list-mode option must stand before any -- with no tag-writing option beside it.
@@ -764,94 +775,6 @@ func gitBranchReadsOnly(args []string) bool {
 	return listMode || !hasOperand
 }
 
-// splitShellSegments splits cmd into segments at unquoted ;, &, | and newlines, each segment a list of words.
-// A single or double quoted run is part of one word with its quotes removed.
-// An unquoted < or > redirection is no word.
-// The operator, its target word, and any unquoted file-descriptor number before it are dropped;
-// an & after the operator is dropped too, so 2>/dev/null is never read as an operand.
-// A backslash-newline pair is removed, so a continued line stays in its segment.
-// A # at the start of a word comments out the rest of its line.
-// Any other backslash outside single quotes escapes the next character, so an escaped quote opens no quoted run.
-func splitShellSegments(cmd string) [][]string {
-	var segments [][]string
-	var words []string
-	var word strings.Builder
-	inWord := false
-	wordQuoted := false
-	var quote rune
-	dropNextWord := false
-	endWord := func() {
-		if inWord {
-			if !dropNextWord {
-				words = append(words, word.String())
-			}
-			dropNextWord = false
-			word.Reset()
-			inWord = false
-			wordQuoted = false
-		}
-	}
-	endSegment := func() {
-		endWord()
-		dropNextWord = false
-		segments = append(segments, words)
-		words = nil
-	}
-
-	runes := []rune(cmd)
-	for i := 0; i < len(runes); i++ {
-		r := runes[i]
-		switch {
-		case quote == '"' && r == '\\' && i+1 < len(runes):
-			i++
-			word.WriteRune(runes[i])
-		case quote != 0:
-			if r == quote {
-				quote = 0
-			} else {
-				word.WriteRune(r)
-			}
-		case r == '\\' && i+1 < len(runes) && runes[i+1] == '\n':
-			i++
-		case r == '#' && !inWord:
-			for i+1 < len(runes) && runes[i+1] != '\n' {
-				i++
-			}
-		case r == '\\' && i+1 < len(runes):
-			i++
-			word.WriteRune(runes[i])
-			inWord = true
-			wordQuoted = true
-		case r == '\'' || r == '"':
-			quote = r
-			inWord = true
-			wordQuoted = true
-		case r == '<' || r == '>':
-			if fd := word.String(); inWord && !wordQuoted && fd != "" && strings.Trim(fd, "0123456789") == "" {
-				word.Reset()
-				inWord = false
-			}
-			endWord()
-			for i+1 < len(runes) && (runes[i+1] == '<' || runes[i+1] == '>') {
-				i++
-			}
-			if i+1 < len(runes) && runes[i+1] == '&' {
-				i++
-			}
-			dropNextWord = true
-		case strings.ContainsRune(";&|\n", r):
-			endSegment()
-		case r == ' ' || r == '\t' || r == '\r':
-			endWord()
-		default:
-			word.WriteRune(r)
-			inWord = true
-		}
-	}
-	endSegment()
-	return segments
-}
-
 // isHelpFlag reports whether word asks git for usage output.
 func isHelpFlag(word string) bool {
 	return word == "-h" || word == "--help"
@@ -928,7 +851,11 @@ func forkViolation(audit *shuttleengine.ForkAudit) *forkViolationError {
 	}
 	for _, fork := range audit.Forks {
 		if found := mutatingGitCommands(fork.BashCommands); len(found) > 0 {
-			return violation("fork %q ran a git-mutating command (%q), counted as %s — a fork must never run a state-mutating git command that may change a repository it did not create", fork.TranscriptPath, found[0].command, found[0].rule)
+			counted := found[0].rule
+			if found[0].directory != "" {
+				counted += ", run in " + found[0].directory
+			}
+			return violation("fork %q ran a git-mutating command (%q), counted as %s — a fork must never run a state-mutating git command that may change a repository it did not create", fork.TranscriptPath, found[0].command, counted)
 		}
 	}
 	if audit.NamedSpawns > 0 {
