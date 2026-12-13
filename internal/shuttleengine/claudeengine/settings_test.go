@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -942,6 +943,7 @@ func TestPrepare_AdvisorAndContextCapReachSettings(t *testing.T) {
 // TestPrepare_WritesArtifactsAndReturnsConsistentLaunch pins the artifacts Prepare leaves on disk.
 // It also pins that the launch and resume lines agree with them,
 // and that the launch guards the account's plugin tree, settings and credentials.
+// It also pins the shared links the launch names: each one the account holds as a link, or lacks.
 //
 //testtiming:keep pins the prompt.md, settings.json and bash-env.sh contents and the env-file lead on both lines, which its covering test does not assert
 func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
@@ -952,6 +954,21 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	claude.DenyAskUserQuestion = true
 
 	c := engineWith(t, claude)
+	// The account keeps settings of its own, links the shared plugin tree, and lacks the shared instructions.
+	defaultDir, accountDir := filepath.Join(c.home, claudeConfigDirName), numberedConfigDir(c.home, 1)
+	for _, dir := range []string{filepath.Join(defaultDir, "plugins"), accountDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("create %s: %v", dir, err)
+		}
+	}
+	for _, file := range []string{filepath.Join(defaultDir, "settings.json"), filepath.Join(defaultDir, "CLAUDE.md"), filepath.Join(accountDir, "settings.json")} {
+		if err := os.WriteFile(file, []byte("{}"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", file, err)
+		}
+	}
+	if err := fslink.CreateDirLink(filepath.Join(accountDir, "plugins"), filepath.Join(defaultDir, "plugins")); err != nil {
+		t.Fatalf("link the plugin tree: %v", err)
+	}
 	launch, err := c.Prepare(runDir, spec, shuttleengine.Config{})
 	if err != nil {
 		t.Fatalf("Prepare() error: %v", err)
@@ -990,10 +1007,17 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	if !launch.RecordsSessionStarts {
 		t.Error("Launch.RecordsSessionStarts = false; want true, since the settings record every session start")
 	}
-	accountDir := numberedConfigDir(c.home, 1)
 	wantGuarded := []string{filepath.Join(accountDir, "plugins"), filepath.Join(accountDir, "settings.json"), filepath.Join(accountDir, ".credentials.json")}
 	if !reflect.DeepEqual(launch.GuardedPaths, wantGuarded) {
 		t.Errorf("Launch.GuardedPaths = %q; want the account's plugin tree, settings and credentials %q", launch.GuardedPaths, wantGuarded)
+	}
+	wantLinks := []shuttleengine.GuardedLink{
+		{Link: filepath.Join(accountDir, "settings.json"), Target: filepath.Join(defaultDir, "settings.json"), Remake: "lym claude account register 1"},
+		{Link: filepath.Join(accountDir, "plugins"), Target: filepath.Join(defaultDir, "plugins"), Remake: "lym claude account register 1"},
+		{Link: filepath.Join(accountDir, "CLAUDE.md"), Target: filepath.Join(defaultDir, "CLAUDE.md"), Remake: "lym claude account register 1"},
+	}
+	if !reflect.DeepEqual(launch.GuardedLinks, wantLinks) {
+		t.Errorf("Launch.GuardedLinks = %+v; want the account's own settings, the linked plugin tree and the missing instructions %+v", launch.GuardedLinks, wantLinks)
 	}
 	if !strings.Contains(launch.Cmd, launch.SessionID) {
 		t.Errorf("Launch.Cmd = %q; want it to embed SessionID %q", launch.Cmd, launch.SessionID)

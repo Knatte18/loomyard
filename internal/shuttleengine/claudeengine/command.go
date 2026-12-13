@@ -515,6 +515,10 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
+	guardedLinks, err := c.accountGuardedLinks(launched)
+	if err != nil {
+		return shuttleengine.Launch{}, err
+	}
 	skillLoadMessage := ""
 	if len(spec.Skills) > 0 {
 		skillLoadMessage = c.SkillLoadMessage(spec.Skills)
@@ -581,6 +585,7 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 		SessionID:    sessionID,
 		CreelHooks:   creelFlagDirForHook != "",
 		GuardedPaths: accountGuardedPaths(launched.ConfigDir),
+		GuardedLinks: guardedLinks,
 	}, nil
 }
 

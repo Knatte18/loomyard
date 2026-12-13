@@ -58,6 +58,9 @@ type reedCLI struct {
 	strands strandOps
 	// spawnRemove is the test seam for the detached spawn; nil means the real spawn.
 	spawnRemove func(guid string, recursive bool) error
+	// repairLinks puts back the shared account links that the tented session of a removed strand changed.
+	// It is nil inside a tent, where the broker's host runner does it.
+	repairLinks func(guid string)
 
 	// tentedRunner and tentedReed are the brokered runner and reed wireTented sets; both are nil outside a tent.
 	tentedRunner *shuttleengine.Runner
@@ -143,9 +146,17 @@ func (c *reedCLI) wireLocation(location *lymcwd.Location) error {
 	}
 	dirs := fabricengine.ConfigDirs(location)
 	c.eng.SetRevival(shuttleengine.RevivalWrap(dirs, reedGeom.WorktreeRoot, reedGeom.AnchorPath, orchengine.RevivalFilter(dirs), hubgeom.TentAccounts(location)))
+	c.repairLinks = func(guid string) { shuttleengine.RepairRemovedStrandLinks(dirs, reedGeom.AnchorPath, guid) }
 	c.hubPath = location.HubPath
 	c.anchorPath = location.AnchorPath()
 	return nil
+}
+
+// repairRemovedLinks runs repairLinks for the removed strand guid, when this reedCLI holds one.
+func (c *reedCLI) repairRemovedLinks(guid string) {
+	if c.repairLinks != nil {
+		c.repairLinks(guid)
+	}
 }
 
 // strandEngine returns the set strands seam, else the resolved engine.

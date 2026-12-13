@@ -85,6 +85,16 @@
 // The error names each such path and the grants file to change.
 // A directory also counts when a directory or regular file at any depth beneath it could be written,
 // so a write grant on one plugin's install directory or on `hooks/pre-commit` fails the launch too.
+// A link the engine shares into the account's directory, such as a Claude account's plugin tree, is no such path:
+// the tent may write that directory, so lym guards the link itself.
+// The launch refuses while such a link does not name its shared entry, and probes the shared entry in place of the link.
+// A revival puts them back too, and with the switch on refuses on one that still names something else.
+// The links are checked again when a run finalizes and when it relaunches its session.
+// They are checked too when the stop verb or `lym reed remove` removes a strand.
+// Then each link a session inside tenter removed, replaced or retargeted is linked to its shared entry again.
+// That is logged and noticed, naming the session, the link and what stood there.
+// The notice goes through the runner's notifier, or the one InstallLinkNotifier installed for a runner with none.
+// A host session started on the same account while a tented one has a link replaced is not guarded.
 // A check start made outside every tent then runs a second start from inside tenter.
 // It connects to a canary socket it makes in each tmux socket directory and in reed's.
 // It connects too to each socket listed there and to reed's server socket,
@@ -138,9 +148,10 @@
 // While the switch is on, the whole replayed line runs inside tenter.
 // That includes the lines that end an opened session's strand; only a trailing exit of the pane's shell stays outside.
 // A shuttle config that does not load, or a check start tenter refuses, replays nothing.
+// A shared account link that cannot be put back replays nothing while the switch is on.
 // The rewrite also answers whether the strand's pane must run in a scope of its own, from the policy read at that moment.
 // A revival that starts a session also records in the strand's run record whether that session runs inside tenter.
-// A strand with no run record records nothing.
+// A strand with no run record records it in its opened session's record, when it has one.
 // A record that cannot be found is logged at Warn and the revival goes on.
 // A record that cannot be written fails the revival when the session starts without tenter.
 // It is logged at Warn when the session starts inside tenter.
@@ -212,6 +223,7 @@
 // a second for a permission or input dialog lym cannot answer, and a third for an edit loop.
 // HeldNoticeAgent reads the held agent's strand name back from a held turn end's notice.
 // A start whose prompt is still held busy after its last send notices the parent once, naming the strand.
+// A tented session that changed a shared account link sends one notice per link, once it has ended.
 // An interactive run, a runner with no notifier and Spec.QuietHold hold the turn end silently.
 // Agent-written text in a notice is delimited, cut, and stripped of control characters.
 // A notice is never typed into a pane.

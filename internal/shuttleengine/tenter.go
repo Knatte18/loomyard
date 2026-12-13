@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
@@ -278,7 +279,9 @@ func (s tenterSeams) look() string {
 // only a trailing exit of the pane's shell stays outside.
 // A check start of tenter from paneDir comes first, and a start tenter lets go on without some layers is logged at Warn.
 // Made outside every tent, it refuses a tent that could write a path lym guards or reach a guarded socket.
-// The provider account's files a launch guards are not checked, since only the engine's launch names them.
+// The provider account's files a launch guards are not probed, since only the engine's launch names them.
+// The shared account links the session's record names are put back first where its ended session ran inside tenter.
+// While the switch is on, one that still does not name its target refuses the revival.
 // With the switch off, or on with no lym binary to run tenter, the line runs without tenter, as a fresh launch's does.
 // A config that does not load, or a start tenter refuses, is an error with the way forward, and nothing is replayed.
 // The rewrite also answers whether the strand's pane must run in a scope of its own.
@@ -286,7 +289,8 @@ func (s tenterSeams) look() string {
 // The revived session's temp directory lasts as long as the strand's run directory or its opened session's directory.
 // A strand shuttle neither ran nor opened keeps one that lasts as long as its worktree.
 // The revival also records in the strand's run record whether the session it starts runs inside tenter.
-// A strand with no run record records nothing, and a record that cannot be found is logged at Warn.
+// A strand with no run record records it in its opened session's record, when it has one.
+// A record that cannot be found is logged at Warn.
 // A record that cannot be written is an error with the way forward when the session starts without tenter,
 // so a stale tented mark never lets a tented sender's mail reach an unconfined session;
 // when the session starts inside tenter it is logged at Warn and the revival goes on.
@@ -316,9 +320,12 @@ func revivalWrapUnder(dirs configengine.Dirs, worktreeRoot, paneDir string, filt
 }
 
 // reviveRecordingTented answers reviveLine's rewrite of line, and whether its pane must run in a scope of its own.
-// It then records whether the session the line starts runs inside tenter.
+// It first puts back each shared account link the strand's ended session changed inside tenter.
+// While the switch is on, a link that still does not name its target then refuses the revival.
+// It records whether the session the line starts runs inside tenter.
 // The record is the run record of the strand strandGUID, found among the run records under runRoot.
-// A line that starts no session, and a strand whose run record is not found, record nothing.
+// A strand with none takes the record of the session opened for it.
+// A line that starts no session, and a strand with neither record, record nothing.
 // A record that cannot be written is an error with the way forward when the session starts without tenter.
 // It is a warning when the session starts inside tenter.
 func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams, runRoot, strandGUID string) (string, bool, error) {
@@ -326,11 +333,30 @@ func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, li
 	if cfg.Tenting {
 		sessionOwner = strandSessionOwner(runRoot, paneDir, strandGUID, worktreeRoot)
 	}
+	// The repair reads the ended session's tenting, so it comes before this revival's record write.
+	linkDir := strandLinkDir(runRoot, paneDir, strandGUID)
+	if linkDir != "" {
+		(&Runner{anchorPath: paneDir}).repairRecordedLinks(linkDir)
+		if cfg.Tenting && seams.look() != "" {
+			record, _, err := sessionLinkRecord(linkDir)
+			if err != nil {
+				return "", false, fmt.Errorf("shuttle: read the account links of the revived session: %w; way forward: fix the record the error names, then revive the strand again", err)
+			}
+			if err := checkGuardedLinks(record.GuardedLinks, sessionStartRefused); err != nil {
+				return "", false, err
+			}
+		}
+	}
 	revived, outcome, scopeRequired, err := reviveLine(sh, cfg, worktreeRoot, paneDir, sessionOwner, line, filter, reader, account, seams)
 	if err != nil || outcome == revivalStartsNothing {
 		return revived, scopeRequired, err
 	}
 	tented := outcome == revivalTented
+	if linkDir != "" {
+		if err := recordOpenedRevivalTented(linkDir, tented); err != nil {
+			logger.Warn("shuttle: the record of the revived opened session could not take its tenting", "strand", strandGUID, "error", err)
+		}
+	}
 	if err := recordRevivalTented(runRoot, strandGUID, tented); err != nil {
 		if tented {
 			logger.Warn("shuttle: the run record of the revived strand could not be marked tented", "strand", strandGUID, "error", err)
@@ -339,6 +365,37 @@ func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, li
 		return "", false, fmt.Errorf("shuttle: mark the run record of strand %s untented, so no mail of a tented sender reaches its unconfined session: %w; way forward: fix the run record the error names, or remove its run directory, and revive the strand again", strandGUID, err)
 	}
 	return revived, scopeRequired, nil
+}
+
+// recordOpenedRevivalTented sets Tented in the record of the session opened in dir.
+// A directory with no such record records nothing and is no error.
+func recordOpenedRevivalTented(dir string, tented bool) error {
+	path := filepath.Join(dir, openRecordFileName)
+	record, found, err := state.ReadJSON[openRecord](path, path+".lock")
+	if err != nil || !found || record.Tented == tented {
+		return err
+	}
+	record.Tented = tented
+	return saveOpenRecord(dir, record)
+}
+
+// strandLinkDir answers the directory whose record holds the account links of the strand strandGUID's session.
+// It is the strand's run directory, found among the run records under runRoot.
+// With none, it is the directory of the session opened under anchorPath for the strand, and "" with neither.
+// A lookup that fails is logged at Warn, and a failed run lookup still tries the opened sessions.
+func strandLinkDir(runRoot, anchorPath, strandGUID string) string {
+	_, dir, err := findRunByStrand(runRoot, strandGUID)
+	if err == nil {
+		return dir
+	}
+	if !errors.Is(err, ErrNoRunRecord) {
+		logger.Warn("shuttle: the run record of a strand could not be found to check its account links", "strand", strandGUID, "error", err)
+	}
+	dir, err = findOpenSession(anchorPath, strandGUID)
+	if err != nil && !errors.Is(err, ErrNoRunRecord) {
+		logger.Warn("shuttle: the opened session of a strand could not be found to check its account links", "strand", strandGUID, "error", err)
+	}
+	return dir
 }
 
 // strandSessionOwner answers the path whose life bounds the temp directory of the strand strandGUID's session.
@@ -476,6 +533,7 @@ func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch,
 // So is one whose program could reach a guarded socket.
 // That error names each such path or socket.
 // No session starts then.
+// A shared account link of the launch that does not name its shared entry is an error too.
 // A start tenter lets go on without some layers is logged at Warn and noticed to the run's parent.
 // The strand's status bar button then names the missing layers.
 // A policy that holds a `git_check` section marks the launch ScopeRequired.
@@ -518,12 +576,17 @@ func (r *Runner) launchWithTenter(role string, launch Launch, engine Engine, rec
 
 // checkSessionStart makes the check start of tenter at tenterPath for the session of launch.
 // The session runs on the account engine's launch recorded in recordDir.
+// A shared account link of launch that does not name its target refuses the start first, naming the way forward.
 // It probes what tentGuards names, the engine's own paths of launch among them.
+// The target of each shared link of launch is probed in place of the link.
 // It answers the confinement and what the check reported.
 // A path the session could write or redirect, or a socket it could reach, is an error, as is every error of checkStart.
 // The former names each such path or socket, the grants file to change and the operator's approval.
 func (r *Runner) checkSessionStart(tenterPath string, launch Launch, engine Engine, recordDir string) (tenting.Confinement, tenting.Check, error) {
-	guard, err := tentGuards(r.cfg, r.worktreeRoot, tenterPath, launch.GuardedPaths, r.tenter)
+	if err := checkGuardedLinks(launch.GuardedLinks, sessionStartRefused); err != nil {
+		return tenting.Confinement{}, tenting.Check{}, err
+	}
+	guard, err := tentGuards(r.cfg, r.worktreeRoot, tenterPath, pathsBehindLinks(launch.GuardedPaths, launch.GuardedLinks), r.tenter)
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, err
 	}

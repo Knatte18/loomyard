@@ -259,6 +259,39 @@ func linkSharedEntries(dir, defaultDir string) error {
 	return nil
 }
 
+// accountGuardedLinks answers the links shared into the account directory of launched, which a tented session may write.
+// It names a link for each shared entry `~/.claude` holds, whatever stands at it in the account directory.
+// A tented session could have put a file of its own where the link belongs.
+// Each names the verb that registers the account as the way to make it again.
+// An entry whose stat fails otherwise is named too, so it never fails a launch outside tenter.
+// The default config directory, and a launch that names none, answer none.
+func (c *Claude) accountGuardedLinks(launched launchedAccount) ([]shuttleengine.GuardedLink, error) {
+	if launched.ConfigDir == "" {
+		return nil, nil
+	}
+	home, err := c.homeDir()
+	if err != nil {
+		return nil, fmt.Errorf("claudeengine: resolve the home directory of the shared account entries: %w", err)
+	}
+	defaultDir := filepath.Join(home, claudeConfigDirName)
+	if canonicalConfigDir(launched.ConfigDir) == canonicalConfigDir(defaultDir) {
+		return nil, nil
+	}
+	remake := accountRegisterAnyCommand
+	if number, numbered := parseAccountNumber(launched.Account); numbered {
+		remake = fmt.Sprintf(accountRegisterCommand, number)
+	}
+	var links []shuttleengine.GuardedLink
+	for _, name := range sharedAccountEntries {
+		target := filepath.Join(defaultDir, name)
+		if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		links = append(links, shuttleengine.GuardedLink{Link: filepath.Join(launched.ConfigDir, name), Target: target, Remake: remake})
+	}
+	return links, nil
+}
+
 // UnregisterAccount implements shuttleengine.AccountKeeper.
 func (c *Claude) UnregisterAccount(number int) error {
 	return c.updateRegistry(func(numbers []int) []int {

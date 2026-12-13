@@ -177,7 +177,8 @@ func (run *Run) markedStopped() bool {
 // StopStrand records the stop and removes the strand guid names.
 // It removes the strand only when it is removable: live, held for a relaunch, or an own-window strand with a dead pane.
 // It needs only the guid, not a handle from the process that started the run.
-// A guid with no run record is stopped by removing its strand alone.
+// A guid with no run record is stopped by removing its strand;
+// each shared account link the tented session opened for it changed is then put back.
 // A Wait in another process may overwrite the stopped record with its own terminal outcome.
 // Either answer is terminal.
 func (r *Runner) StopStrand(guid string) error {
@@ -189,7 +190,9 @@ func (r *Runner) StopStrand(guid string) error {
 	}
 	_, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
 	if err != nil {
-		return removeStrandIfPresent(r.reed, guid)
+		err = removeStrandIfPresent(r.reed, guid)
+		r.repairStrandLinks(runDirRoot(r.cfg, r.anchorPath), guid)
+		return err
 	}
 	return r.stopRecorded(runDir, guid, false)
 }
@@ -219,6 +222,7 @@ func (r *Runner) RecordInterruptedStop(guid string) error {
 // It removes the strand only when it is removable: live, held for a relaunch, or an own-window strand with a dead pane.
 // A failed read or write of the record returns its error with the strand untouched.
 // A brokered runner ends the strand through its broker, when the broker lists it.
+// Otherwise, once the strand is gone, each shared account link a tented session changed is put back.
 func (r *Runner) stopRecorded(runDir, guid string, interrupted bool) error {
 	if err := r.recordStop(runDir, guid, interrupted); err != nil {
 		return err
@@ -226,7 +230,9 @@ func (r *Runner) stopRecorded(runDir, guid string, interrupted bool) error {
 	if r.broker != nil {
 		return IgnoreStrandNotListed(r.stopBrokeredStrand(guid))
 	}
-	return removeStrandIfPresent(r.reed, guid)
+	err := removeStrandIfPresent(r.reed, guid)
+	r.repairRecordedLinks(runDir)
+	return err
 }
 
 // recordStop writes the stop of the strand guid names into the record at runDir.

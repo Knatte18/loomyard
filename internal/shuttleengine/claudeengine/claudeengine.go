@@ -389,6 +389,10 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if loadsSkills {
 		launchArg, promptLine = skillLoadMessage, pointer
 	}
+	guardedLinks, err := c.accountGuardedLinks(launched)
+	if err != nil {
+		return shuttleengine.Launch{}, err
+	}
 	launchLine := buildLaunchCmd(sh, bin, launchArg, settingsPath, sessionID, resolvedModel, spec.Effort, appendPromptPath, envFilePath, promptCacheTTL, spec.RemoteControlName, account, resume, skipPermissions, spec.ForkSubagents)
 	if err := writeLaunchedAccount(runDir, launched); err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("write the launched account: %w", err)
@@ -421,6 +425,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		// The settings carry the PostToolUse, Stop and waiter hooks exactly when a creel flag directory was passed.
 		CreelHooks:   creelFlagDirForHook != "",
 		GuardedPaths: accountGuardedPaths(launched.ConfigDir),
+		GuardedLinks: guardedLinks,
 	}, nil
 }
 

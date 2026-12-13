@@ -57,6 +57,10 @@
 // Each link is made only when `~/.claude` holds the entry and the directory lacks it.
 // On Windows a file cannot be linked, so it refuses while the directory lacks a shared file `~/.claude` holds;
 // copying that file into the directory by hand and registering again passes.
+// A launch on a numbered account names a link for each shared entry `~/.claude` holds.
+// shuttle guards those links around a tent.
+// So a file or directory of the account's own in such a link's place refuses a start inside tenter.
+// Each names that account's register verb as the way to make it again.
 // UnregisterAccount removes a number and leaves its directory and login untouched.
 // RegisteredAccounts lists the numbers with their directories and whether each holds a login.
 // OperatorLaunch builds the operator's own session on a registered number, exporting its directory.

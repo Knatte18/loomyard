@@ -171,6 +171,9 @@ type RunState struct {
 	// GuardedPaths names the provider account's files that the session's latest launch said it must not write.
 	// A restart into tenter probes them before anything is stopped.
 	GuardedPaths []string `json:"guardedPaths,omitempty"`
+	// GuardedLinks names the shared links of the provider account's directory that the session's latest launch named.
+	// A restart into tenter checks them, and the end of a session inside tenter puts back each one it changed.
+	GuardedLinks []GuardedLink `json:"guardedLinks,omitempty"`
 	// ForkSubagents records whether the spawning Spec authorized forking subagents, copied at spawn.
 	ForkSubagents bool `json:"forkSubagents,omitempty"`
 	// Engine is the name of the engine the run was started with.

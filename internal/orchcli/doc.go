@@ -171,6 +171,8 @@
 // `NotifyAsker` routes a hold notice to the orch the held agent's own question reached.
 // `PostAsProgram` signs a post as a lym program alone.
 // `HubOrchs` lists every worktree an orch may run in, skipping a pair still being created.
-// `InstallPushNotifier`, `InstallReconcileNotifier` and `InstallRunMailDropper` wire notices to those routes.
-// They serve fabric, the hub config reconcile and pairteardown; the root pre-run installs them for every lym process.
+// The root pre-run's installers wire notices to those routes:
+// `InstallPushNotifier`, `InstallReconcileNotifier`, `InstallRunMailDropper` and `InstallLinkNotifier`.
+// They serve fabric, the hub config reconcile, pairteardown and shuttle's account-link repair.
+// The root pre-run installs them for every lym process.
 package orchcli

@@ -1987,6 +1987,7 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 // The cleanup failures go to logger.Warn for the same reason:
 // a teardown that did not confirm clean is what that level is for.
 func (run *Run) finalize(outcome Outcome) (Result, error) {
+	defer run.runner.repairGuardedLinks(run.state)
 	run.logSessionState(outcome, true)
 	result := Result{
 		Outcome:     outcome,
@@ -2081,8 +2082,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		result.ForkAudit = &audit
 	}
 
-	cleaned := outcome == OutcomeDone && !run.spec.KeepPane
-	strandRemoved := false
+	cleaned, strandRemoved := outcome == OutcomeDone && !run.spec.KeepPane, false
 	if cleaned {
 		if _, err := run.runner.reed.RemoveStrand(run.state.StrandGUID, false); err != nil {
 			logger.Warn("shuttle: cleanup: remove strand failed (non-fatal)", "strandGUID", run.state.StrandGUID, "error", err)

@@ -18,6 +18,7 @@ import (
 // fakeStrandOps records the calls the down, remove and status verbs make, in order.
 type fakeStrandOps struct {
 	calls     *[]string
+	removed   reedengine.Removed
 	removeErr error
 	status    reedengine.StatusResult
 	markErrs  map[bool]error
@@ -44,7 +45,7 @@ func (f *fakeStrandOps) MarkRetiring(guid string, retiring bool) error {
 
 func (f *fakeStrandOps) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
 	*f.calls = append(*f.calls, "remove "+guid)
-	return reedengine.Removed{}, f.removeErr
+	return f.removed, f.removeErr
 }
 
 func (f *fakeStrandOps) Status() (reedengine.StatusResult, error) {
@@ -127,17 +128,24 @@ func TestRemoveDetach(t *testing.T) {
 	}
 }
 
-// TestRemove_UnknownGUID swaps the package-level pidAlive in its --wait-pid row, so it does not call t.Parallel.
-func TestRemove_UnknownGUID(t *testing.T) {
+// TestRemove_ForegroundRemoval swaps the package-level pidAlive in its rows, so it does not call t.Parallel.
+func TestRemove_ForegroundRemoval(t *testing.T) {
 	tiergate.Require(t, 0)
+	unknown := fmt.Errorf("%w %q", reedengine.ErrUnknownStrand, "gone")
+	cascade := reedengine.Removed{Strands: []struct{ GUID, Name string }{{GUID: "gone", Name: "a"}, {GUID: "child", Name: "b"}}}
 	tests := []struct {
-		name string
-		args []string
-		// wantRemovedEmpty selects the ok envelope with an empty removed list over an "unknown strand" error.
-		wantRemovedEmpty bool
+		name      string
+		args      []string
+		removed   reedengine.Removed
+		removeErr error
+		// wantRemoved is the length of the ok envelope's removed list; a negative one wants the "unknown strand" error.
+		wantRemoved int
+		// wantRepaired names the strands whose account links the removal checks.
+		wantRepaired []string
 	}{
-		{name: "WaitPIDIsACleanNoOp", args: []string{"gone", "--wait-pid", "4242"}, wantRemovedEmpty: true},
-		{name: "PositionalStillErrors", args: []string{"gone"}},
+		{name: "WaitPIDIsACleanNoOp", args: []string{"gone", "--wait-pid", "4242"}, removeErr: unknown, wantRepaired: []string{"gone"}},
+		{name: "PositionalStillErrors", args: []string{"gone"}, removeErr: unknown, wantRemoved: -1},
+		{name: "EachRemovedStrandsLinksAreChecked", args: []string{"gone"}, removed: cascade, wantRemoved: 2, wantRepaired: []string{"gone", "child"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,7 +153,9 @@ func TestRemove_UnknownGUID(t *testing.T) {
 			t.Cleanup(func() { pidAlive = old })
 			pidAlive = func(int) bool { return false }
 
-			c, _ := newFakeCLI(t, &fakeStrandOps{removeErr: fmt.Errorf("%w %q", reedengine.ErrUnknownStrand, "gone")})
+			c, _ := newFakeCLI(t, &fakeStrandOps{removed: tt.removed, removeErr: tt.removeErr})
+			var repaired []string
+			c.repairLinks = func(guid string) { repaired = append(repaired, guid) }
 			cmd := c.removeCmd()
 			var out bytes.Buffer
 			cmd.SetOut(&out)
@@ -154,14 +164,17 @@ func TestRemove_UnknownGUID(t *testing.T) {
 			if err := cmd.Execute(); err != nil {
 				t.Fatalf("Execute: %v", err)
 			}
-			if !tt.wantRemovedEmpty {
+			if got, want := strings.Join(repaired, "|"), strings.Join(tt.wantRepaired, "|"); got != want {
+				t.Errorf("strands whose links were checked = %v; want %v", repaired, tt.wantRepaired)
+			}
+			if tt.wantRemoved < 0 {
 				envelope.RequireErr(t, out.String(), "unknown strand")
 				return
 			}
 			env := envelope.RequireOK(t, out.String())
 			removed, ok := env.Raw["removed"].([]any)
-			if !ok || len(removed) != 0 {
-				t.Fatalf("removed = %#v; want an empty list", env.Raw["removed"])
+			if !ok || len(removed) != tt.wantRemoved {
+				t.Fatalf("removed = %#v; want %d strands", env.Raw["removed"], tt.wantRemoved)
 			}
 		})
 	}

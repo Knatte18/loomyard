@@ -61,6 +61,8 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", run.state.SessionID, warning)
 	}
 	startupEventsOffset := eventsSize(run.state.EventsPath)
+	// The record still holds the ended session's links and tenting, which the resumed launch's record write replaces.
+	runner.repairGuardedLinks(run.state)
 	launch, err := run.engine.Prepare(run.runDir, spec, runner.cfg)
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)
@@ -85,6 +87,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 		rs.RecordsSessionStarts = launch.RecordsSessionStarts
 		rs.Tented = launch.Tented
 		rs.GuardedPaths = launch.GuardedPaths
+		rs.GuardedLinks = launch.GuardedLinks
 		rs.TranscriptCopied = transcriptCopied
 		rs.LaunchOffset = startupEventsOffset
 	})

@@ -303,6 +303,14 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		if err != nil || account.Dir != "/h/opened" {
 			t.Errorf("revival account of the opened strand = %q, %v; want the one its session launched on", account.Dir, err)
 		}
+		openDir, err := findOpenSession(fx.Anchor, "guid-1")
+		if err != nil {
+			t.Fatalf("findOpenSession() error = %v", err)
+		}
+		record, _, err := sessionLinkRecord(openDir)
+		if err != nil || !record.Tented {
+			t.Errorf("opened session's record = %+v, %v; want it tented, so its strand's removal checks its links", record, err)
+		}
 	})
 }
 

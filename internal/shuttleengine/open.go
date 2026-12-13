@@ -53,8 +53,15 @@ func openSessionDir(anchorPath, token string) string {
 const openRecordFileName = "strand.json"
 
 // openRecord names the strand of an opened session, so a later start finds the session's directory by it.
+// It also holds what the removal of that strand needs to put the session's account links back.
 type openRecord struct {
 	StrandGUID string `json:"strandGuid"`
+	StrandName string `json:"strandName,omitempty"`
+	SessionID  string `json:"sessionId,omitempty"`
+	// Tented reports whether the session ran inside tenter.
+	Tented bool `json:"tented,omitempty"`
+	// GuardedLinks names the shared links of the provider account's directory that the session's launch named.
+	GuardedLinks []GuardedLink `json:"guardedLinks,omitempty"`
 }
 
 // saveOpenRecord writes record into sessionDir atomically, creating the directory when it is absent.
@@ -159,7 +166,7 @@ func (r *Runner) RefuseCovered(wayForward string) error {
 // a resume drops it through the marker instead of relaunching it.
 // It writes no run directory, run record or output file;
 // the engine may write its launch files into the session's own directory beside the marker.
-// Once the strand is added, its guid and name are recorded in that directory;
+// Once the strand is added, its guid, name and shared account links are recorded in that directory;
 // a record that cannot be written is logged, and the session stays open.
 // spec.Engine names the engine; empty selects the set's default.
 // An open refuses before creating anything if the engine name is unregistered or the pause geometry is covered.
@@ -234,9 +241,9 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 		_ = os.RemoveAll(sessionDir)
 		return OpenResult{}, fmt.Errorf("shuttle: open: add the strand: %w", err)
 	}
-	record := openRecord{StrandGUID: strand.GUID}
+	record := openRecord{StrandGUID: strand.GUID, StrandName: strand.Name, SessionID: launch.SessionID, Tented: launch.Tented, GuardedLinks: launch.GuardedLinks}
 	if err := saveOpenRecord(sessionDir, record); err != nil {
-		logger.Warn("shuttle: the opened session's strand was not recorded, so its revival and code runs take the account a fresh launch takes", "strandGUID", strand.GUID, "dir", sessionDir, "error", err)
+		logger.Warn("shuttle: the opened session's strand was not recorded, so its revival and code runs take the account a fresh launch takes, and its account links are not put back", "strandGUID", strand.GUID, "dir", sessionDir, "error", err)
 	}
 
 	logger.Info("shuttle: opened session", "strandGUID", strand.GUID, "strandName", strand.Name, "role", spec.Role, "sessionID", launch.SessionID, "marker", marker, "engine", engineName, "permissionMode", spec.PermissionMode, "skills", spec.Skills, "creelHooks", launch.CreelHooks)

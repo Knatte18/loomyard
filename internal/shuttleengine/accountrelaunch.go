@@ -298,6 +298,8 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if stopped {
 		return run.endStoppedRelaunch(startPath)
 	}
+	// The record still holds the ended session's links and tenting, which the new launch's record write replaces.
+	run.runner.repairGuardedLinks(run.state)
 
 	spec, copied, err := run.relaunchSpec(launch)
 	if errors.Is(err, ErrNoTranscript) && launch != relaunchFresh {
@@ -320,6 +322,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 		rs.RecordsSessionStarts = launched.RecordsSessionStarts
 		rs.Tented = launched.Tented
 		rs.GuardedPaths = launched.GuardedPaths
+		rs.GuardedLinks = launched.GuardedLinks
 		rs.TranscriptCopied = copied
 		rs.PromptOffset, rs.LaunchOffset = eventsOffset, eventsOffset
 	})

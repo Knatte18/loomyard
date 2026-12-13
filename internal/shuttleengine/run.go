@@ -50,8 +50,8 @@ type Runner struct {
 	clock Clock
 	// notifier receives the notice line of each held turn end of an autonomous run.
 	// It also receives the notice of a start held at its skill-load turn.
-	// It receives one more when a start prompt stays held busy past its retries.
-	// Nil, the default, holds silently.
+	// It receives one more when a start prompt stays held busy past its retries, and one per account link put back.
+	// Nil, the default, holds silently, an account link's notice aside.
 	notifier func(line string) error
 	// sessionEnd receives the report of each ended session; nil, the default, calls nothing.
 	sessionEnd func(SessionEnd)
@@ -104,8 +104,8 @@ func (r *Runner) holdFor(guid string) *turnStartHold {
 // and a start calls once when its skill-load turn is held on a lasting API error.
 // A start also calls it once when its prompt is still held busy after its last send.
 // A start under tenter calls it once when tenter does not enforce every layer.
-// A nil notify, the default, holds silently.
-// A notify error is logged and never ends the run.
+// A tented session's end calls it once for each shared account link the session changed.
+// A nil notify, the default, holds silently, those links aside; a notify error is logged and never ends the run.
 func (r *Runner) SetNotifier(notify func(line string) error) {
 	r.notifier = notify
 }
@@ -775,7 +775,6 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 	// Reordering the two writes does not close the window;
 	// it only moves the window between reed's persisted state and run.json.
 	// It is a two-phase-commit problem, not a bug in either store on its own.
-	//
 	// A caller that persists the strand guid only after Start returns has a crash window as wide as the startup probe.
 	// That is wider than the window between AddStrand and saveRunState.
 	state := RunState{
@@ -795,6 +794,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		RecordsSessionStarts: launch.RecordsSessionStarts,
 		Tented:               launch.Tented,
 		GuardedPaths:         launch.GuardedPaths,
+		GuardedLinks:         launch.GuardedLinks,
 		PromptLine:           launch.PromptLine,
 		Step:                 r.step,
 		ForkSubagents:        spec.ForkSubagents,

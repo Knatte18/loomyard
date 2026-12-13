@@ -64,6 +64,11 @@ type Launch struct {
 	// A plugin tree whose hooks lym runs is one; a session inside tenter must be unable to write them.
 	// The engine sets it; empty names none.
 	GuardedPaths []string
+	// GuardedLinks names the links in the provider's account directory to entries every account shares.
+	// A start inside tenter refuses while one does not name its target, and probes the target in place of a guarded link;
+	// once the session ends, a link it changed is put back and reported.
+	// The engine sets it; empty names none.
+	GuardedLinks []GuardedLink
 	// Warning is a short note the status bar shows on the session's strand button, empty for none.
 	// shuttle sets it, never an engine.
 	Warning string

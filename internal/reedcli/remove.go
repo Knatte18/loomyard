@@ -197,6 +197,7 @@ Example:
 				// The detached remover found its strand already gone, as when `lym loom start` replaced it under a new guid first.
 				// Nothing is left to remove.
 				logger.Info("reed: detached remove found its strand already gone", "guid", guid)
+				c.repairRemovedLinks(guid)
 				clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{
 					"removed": []map[string]any{},
 				}))
@@ -210,6 +211,7 @@ Example:
 			list := make([]map[string]any, len(removed.Strands))
 			for i, s := range removed.Strands {
 				list[i] = map[string]any{"guid": s.GUID, "name": s.Name}
+				c.repairRemovedLinks(s.GUID)
 			}
 
 			result := map[string]any{"removed": list}
