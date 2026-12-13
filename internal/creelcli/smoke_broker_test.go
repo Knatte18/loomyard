@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -61,7 +60,8 @@ const (
 	// brokerShellCommand is the command of every shell strand the test adds.
 	// It replaces the pane's login shell with another shell, so the pane reads live to reed and still takes typed lines.
 	brokerShellCommand = "exec sh"
-	// brokerOutsideTempRoot is a directory no test temp root covers, which holds the broker hub's home and state directory.
+	// brokerOutsideTempRoot is a directory no test temp root covers.
+	// It holds the broker hub's home, state directory and approval store.
 	brokerOutsideTempRoot = "/var/tmp"
 	// brokerGrantsFileName is the file name of tenter's policy in a config directory.
 	brokerGrantsFileName = "grants.yaml"
@@ -99,6 +99,8 @@ type brokerHub struct {
 	orchGUID   string
 	callerName string
 	callerGUID string
+	// approvalStore is the directory in which the built binary keeps tenter's approvals.
+	approvalStore string
 }
 
 // newBrokerHub builds the hub and its pair, with tenting on and a stub provider.
@@ -116,9 +118,20 @@ func newBrokerHub(t *testing.T) *brokerHub {
 	// and the broker's run directories under the state directory, must stay out of its reach.
 	outside, err := os.MkdirTemp(brokerOutsideTempRoot, "lym-broker-")
 	if err != nil {
-		t.Skipf("no directory outside lym's temp root to hold the home and the state directory: %v", err)
+		t.Skipf("no directory outside lym's temp root to hold the home, the state directory and the approval store: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(outside) })
+	// Tenter keeps its approvals under the password database's home, which no environment variable moves:
+	// a variable would let a tented process point tenter at an approval store it writes.
+	// A linker stamp on tenter's test overrides moves the store of this test's binary alone.
+	// The stamped store is a directory no tent may write.
+	approvalStore := filepath.Join(outside, "approvals")
+	stamp := "-X github.com/Knatte18/tenter/cli.approvalStoreForTests=" + approvalStore +
+		" -X github.com/Knatte18/tenter/internal/approval.StoreForTests=" + approvalStore +
+		" -X " + claudeengine.KeepWarmFloorStamp + "=" + brokerKeepWarmCap.String()
+	// The build runs before HOME moves.
+	// Under the new home go would fill a module cache whose read-only directories the removal of outside cannot delete.
+	lym := lymbin.BuildWithLDFlags(t, stamp)
 	home, stateHome := filepath.Join(outside, "home"), filepath.Join(outside, "state")
 	for _, dir := range []string{home, stateHome} {
 		if err := os.Mkdir(dir, 0o700); err != nil {
@@ -140,8 +153,7 @@ func newBrokerHub(t *testing.T) *brokerHub {
 	if err != nil {
 		t.Skip("tmux is not on PATH")
 	}
-	lym := lymbin.BuildWithLDFlags(t, "-X "+claudeengine.KeepWarmFloorStamp+"="+brokerKeepWarmCap.String())
-	hub := &brokerHub{smokeHub: smoke, lym: lym, tmux: tmuxPath, pair: pair, quiet: t.TempDir()}
+	hub := &brokerHub{smokeHub: smoke, lym: lym, tmux: tmuxPath, pair: pair, quiet: t.TempDir(), approvalStore: approvalStore}
 
 	// The stub lies outside lym's temp root, which a tent may not execute from, and the fitted policy lets it execute there.
 	hub.stubDir = filepath.Join(outside, "bin")
@@ -219,14 +231,6 @@ func (h *brokerHub) addPairStrand(t *testing.T, role string) (name, guid string)
 // It runs the command tenting.Confinement.ApproveLine names and answers its prompt.
 func (h *brokerHub) approveTenter(t *testing.T) {
 	t.Helper()
-	// Tenter keeps its approvals under the password database's home, which no environment variable moves.
-	account, err := user.Current()
-	if err != nil {
-		t.Fatalf("user.Current() = %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(account.HomeDir, ".local", "state", "tenter"), 0o700); err != nil {
-		t.Skipf("tenter's approval store cannot be written here: %v", err)
-	}
 	policy := h.fittedAgentPolicy(t)
 	confinement := tenting.Confinement{ConfigDir: tenting.ConfigDirOf(fabriclayout.BoltDir(h.hub.Path))}
 	if err := os.MkdirAll(confinement.ConfigDir, 0o755); err != nil {
@@ -239,7 +243,7 @@ func (h *brokerHub) approveTenter(t *testing.T) {
 	pane := h.paneOf(t, h.reed, guid)
 	codePath := filepath.Join(t.TempDir(), "approve.code")
 	// The line is the one ApproveLine names, run from a pane, the controlling terminal tenter's approval needs.
-	// The approval store lies under the home the test seeded, whatever home the pane's shell inherited.
+	// The policy's home-relative paths resolve under the home the test seeded, whatever home the pane's shell inherited.
 	h.typeLine(t, pane, fmt.Sprintf("HOME=%s %s=%s %s tenter approve; echo $? > %s", shellQuote(os.Getenv("HOME")), tenting.ConfigDirEnv, shellQuote(confinement.ConfigDir), shellQuote(h.lym), shellQuote(codePath)))
 	capture, ok := h.awaitPane(t, guid, "Type yes to approve")
 	if !ok {
@@ -252,6 +256,10 @@ func (h *brokerHub) approveTenter(t *testing.T) {
 	h.typeLine(t, pane, "yes")
 	if code, ok := awaitFile(codePath, smokePaneWindow); !ok || strings.TrimSpace(code) != "0" {
 		t.Fatalf("tenter approve exit = %q (written %v); pane:\n%s", code, ok, h.lastPane(t, guid))
+	}
+	// A stamp that names no variable of tenter's builds without an error and leaves the approval in the account's own store.
+	if _, err := os.Stat(h.approvalStore); err != nil {
+		t.Fatalf("tenter approve wrote no approval into the test's store %s = %v", h.approvalStore, err)
 	}
 }
 
