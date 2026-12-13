@@ -27,7 +27,7 @@ var fileLengthRoots = []string{"internal", "cmd"}
 var fileLengthRatchet = map[string]int{
 	"internal/battencli/arm.go":               1157,
 	"internal/battencli/wire.go":              1778,
-	"internal/battenshed/innerrun.go":         1275,
+	"internal/battenshed/innerrun.go":         1273,
 	"internal/beamcli/dobbydeps.go":           1305,
 	"internal/boardcli/cli.go":                1529,
 	"internal/boardengine/render.go":          1110,

@@ -271,6 +271,16 @@ func TestPiecer_RunNotice(t *testing.T) {
 			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
 		},
 		{
+			name: "AVerdictWhoseUnquotedWhyHoldsAColonIsRead", level: AutonomyFull,
+			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died: lym loom start brought it back\n",
+			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
+		},
+		{
+			name: "ABrokenVerdictsYAMLWordsAreDecodedAndALaterKeyLineKeepsTheFirst", level: AutonomyFull,
+			verdict: "verdict: \"settled\" # done\nverb: |-\n  respawn\nwhy: the driver strand had died: lym loom start brought it back\nverb: was dead\n",
+			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
+		},
+		{
 			name: "AnEscalateSendsTheNoticeOnWithItsQuestion", level: AutonomyFull,
 			verdict: "verdict: escalate\nwhy: the driver dies at once\nquestion: Hold the run or file a selfreport? I recommend the hold.\n",
 			started: 1, tail: "; the piecer escalated: Hold the run or file a selfreport? I recommend the hold.", events: []string{runNoticeWake},

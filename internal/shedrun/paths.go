@@ -159,6 +159,12 @@ const StartOwnedElsewhereKind = "owned_elsewhere"
 // It is exported so batten's InnerRun row marks the refusal by this one declared value, not by its message text.
 const StartPausedKind = "paused"
 
+// StartParkedKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
+// It is for a run parked at a dependency wait row while its dependencies are pending.
+// That refusal is no failure: the parent worktree's dobby resumes the run once the dependencies land.
+// It is exported so batten's InnerRun row recognises the refusal by this one declared value, not by its message text.
+const StartParkedKind = "parked"
+
 // ResumeReportFileName is the filename of the resume-report file, whose path ResumeReport returns.
 // The file holds the park marker's content on its first line.
 // On its second line it holds the stop-report path the resume branch picked for that park.

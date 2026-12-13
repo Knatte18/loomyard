@@ -579,6 +579,7 @@ func TestChildStartArgs(t *testing.T) {
 // Only one of kind shedrun.StartDriverBusyKind reaches it as battenshed.ErrChildDriverBusy;
 // wherever it sits in the output.
 // Only one of kind shedrun.StartDriverStartingKind reaches it as battenshed.ErrChildDriverStarting.
+// Only one of kind shedrun.StartParkedKind reaches it as battenshed.ErrChildParked.
 // Only one of kind shedrun.StartPausedKind carries the refusal mark shedengine.RefusalPause.
 func TestChildSpawnError(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -598,6 +599,7 @@ func TestChildSpawnError(t *testing.T) {
 		wantNotParked bool
 		wantBusy      bool
 		wantStarting  bool
+		wantParked    bool
 		wantRunBusy   bool
 		wantOwner     string
 		wantRefusal   shedengine.RefusalKind
@@ -630,6 +632,13 @@ func TestChildSpawnError(t *testing.T) {
 			childOutput:  `{"error":"loom: the driver is alive but has not taken its driver lock yet","kind":"` + shedrun.StartDriverStartingKind + `","ok":false}`,
 			wantStarting: true,
 			wantSubstr:   []string{"exit status 1", "driver lock"},
+		},
+		{
+			name:        "parked_refusal_wraps_its_own_sentinel",
+			runErr:      runErr,
+			childOutput: `{"error":"loom: the run is parked at Dependency-Await until its dependencies land","kind":"` + shedrun.StartParkedKind + `","ok":false}`,
+			wantParked:  true,
+			wantSubstr:  []string{"exit status 1", "parked at Dependency-Await"},
 		},
 		{
 			name:        "shed_busy_refusal_wraps_the_run_busy_sentinel",
@@ -733,6 +742,9 @@ func TestChildSpawnError(t *testing.T) {
 			}
 			if errors.Is(got, battenshed.ErrChildDriverStarting) != tt.wantStarting {
 				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildDriverStarting) = %v, want %v", got, !tt.wantStarting, tt.wantStarting)
+			}
+			if errors.Is(got, battenshed.ErrChildParked) != tt.wantParked {
+				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildParked) = %v, want %v", got, !tt.wantParked, tt.wantParked)
 			}
 			if errors.Is(got, battenshed.ErrChildRunBusy) != tt.wantRunBusy {
 				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildRunBusy) = %v, want %v", got, !tt.wantRunBusy, tt.wantRunBusy)

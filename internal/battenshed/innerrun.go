@@ -332,9 +332,9 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 // so a bootstrap that failed or was killed after seeding leaves a running status with no driver behind it.
 // The confirmation is a marker under scratchDir (SpawnConfirmedFile) holding the pid of the process that wrote it.
 // The marker is cleared before every spawn attempt and written only once deps.Spawn returns success.
-// A spawn refused with ErrChildDriverStarting left a live driver that has not taken its driver lock yet:
-// it writes no marker and the Call yields, counted as a respawn like a successful one,
-// so a later Call adopts that driver once it holds its lock.
+// A spawn refused with ErrChildDriverStarting or ErrChildParked writes no marker and yields, counted as a respawn.
+// The former left a live driver that has not taken its driver lock yet, which a later Call adopts once it holds it.
+// The latter found the run parked at a dependency wait row, and reports the park as the wait reason.
 // A marker naming another pid reads as unconfirmed.
 // Batten's own run lock means a pid other than this process's belongs to an earlier, dead batten process.
 // An unconfirmed running child is adopted, not spawned, when deps.DriverStrand reports a live or retiring driver.
@@ -358,7 +358,7 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 //
 // The full disposition table is evaluated top to bottom.
 // A spawn as above logs two lines around deps.Spawn, then reads the status once more.
-// An error from deps.Spawn other than ErrChildDriverStarting is a hard error, not Stuck:
+// An error from deps.Spawn other than ErrChildDriverStarting or ErrChildParked is a hard error, not Stuck:
 // a failed spawn is a mechanism failure, not an ordinary wait.
 // The next Call retries it.
 // A successful spawn that leaves no status file is a hard error: the spawn returned success without producing one.
@@ -510,8 +510,8 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 		logger.Info("battenshed: spawning inner shed run", "producer", p.name, "slug", p.slug, "status_found", found)
 		spawnErr := p.deps.Spawn(ctx)
 		logger.Info("battenshed: inner shed run wait complete", "producer", p.name, "slug", p.slug)
-		driverStarting := errors.Is(spawnErr, ErrChildDriverStarting)
-		if spawnErr != nil && !driverStarting {
+		spawnWaits := p.spawnWaits(spawnErr)
+		if spawnErr != nil && !spawnWaits {
 			if cerr := cancelErr(ctx, p.name); cerr != nil {
 				return "", shedengine.OutputPointer{}, cerr
 			}
@@ -523,9 +523,7 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 			}
 			return "", shedengine.OutputPointer{}, fmt.Errorf("battenshed: %s: spawn inner shed run (resuming this run retries the spawn): %w", p.name, spawnErr)
 		}
-		if driverStarting {
-			logger.Info("battenshed: the inner shed run's driver is still starting; a later pass adopts it once it holds its driver lock", "producer", p.name, "slug", p.slug, "error", spawnErr)
-		} else {
+		if !spawnWaits {
 			recordSpawnConfirmed(p.name, p.slug, p.scratchDir, confirmedPath)
 		}
 
@@ -537,7 +535,7 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 				p.respawnStatusTime = recordBefore
 			}
 		}
-		if driverStarting {
+		if spawnWaits {
 			if cerr := cancelErr(ctx, p.name); cerr != nil {
 				return "", shedengine.OutputPointer{}, cerr
 			}

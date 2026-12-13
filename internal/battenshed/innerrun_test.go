@@ -588,6 +588,7 @@ func TestInnerRun_SpawnsUntilASpawnIsConfirmed(t *testing.T) {
 	}{
 		{name: "RunningUnconfirmedSpawns", status: running, wantSpawns: 1, wantConfirmed: true},
 		{name: "RunningUnconfirmedLateDriverYieldsUnconfirmed", status: running, spawnErr: fmt.Errorf("%w: exit status 1", ErrChildDriverStarting), wantSpawns: 1, wantConfirmed: false, wantYield: true},
+		{name: "RunningUnconfirmedParkedChildYieldsUnconfirmed", status: running, spawnErr: fmt.Errorf("%w: exit status 1", ErrChildParked), wantSpawns: 1, wantConfirmed: false, wantYield: true},
 		{name: "RunningConfirmedByThisProcessDoesNotSpawn", status: running, marker: pidMarker(os.Getpid()), wantSpawns: 0, wantConfirmed: true},
 		{name: "RunningConfirmedByAnEarlierPidSpawns", status: running, marker: pidMarker(os.Getpid() + 1), wantSpawns: 1, wantConfirmed: true},
 		{name: "RunningConfirmedInTheOldLayoutSpawns", status: running, marker: []byte("spawned\n"), wantSpawns: 1, wantConfirmed: true},

@@ -1,9 +1,11 @@
 // innerrun_spawnconfirm.go holds InnerRun's spawn-confirmation marker:
 // the per-process record that this batten's own spawn of the inner shed run returned success.
+// It also reads the spawn refusals the row waits on with no confirmation recorded.
 
 package battenshed
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -33,6 +35,24 @@ func spawnConfirmed(path string) bool {
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 	return err == nil && pid == os.Getpid()
+}
+
+// spawnWaits reports whether spawnErr is a refusal the row yields on, recording no spawn, rather than a failed spawn.
+// A driver still starting is adopted by a later pass once it holds its driver lock.
+// A run parked at a dependency wait row is resumed by the dobby that drives it once the dependencies land;
+// its wait reason goes to the reason file on each refused spawn.
+// Once the respawn cap is spent, the row spawns no more and reports the generic running wait.
+// It logs the wait.
+func (p *innerRunProducer) spawnWaits(spawnErr error) bool {
+	switch {
+	case errors.Is(spawnErr, ErrChildDriverStarting):
+		logger.Info("battenshed: the inner shed run's driver is still starting; a later pass adopts it once it holds its driver lock", "producer", p.name, "slug", p.slug, "error", spawnErr)
+		return true
+	case errors.Is(spawnErr, ErrChildParked):
+		reportWait(p.name, "the child's run is parked at a dependency wait row until its dependencies land; its dobby resumes it then", p.scratchDir, "slug", p.slug)
+		return true
+	}
+	return false
 }
 
 // recordSpawnConfirmed writes the spawn-confirmation marker at path, holding this process's pid.

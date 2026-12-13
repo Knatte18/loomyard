@@ -620,7 +620,8 @@ It refuses with the kind "owned_elsewhere" over a run another machine owns,
 naming the owner and "lym adopt".
 While a pause covers this task it refuses with the kind "paused" and names
 "lym tender resume".
-A run the act rule waits on, such as a cancelling or cancelled one, is refused with its way forward.
+A run the act rule waits on is refused with its way forward, such as a run
+parked at a dependency wait row (kind "parked").
 
 Example:
   lym loom start

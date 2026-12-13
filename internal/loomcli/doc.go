@@ -104,6 +104,7 @@
 // the kind is `owned_elsewhere` and the message names `lym adopt <subject>`.
 // A run a live pause covers is refused with the retryable kind `paused`, and the message names `lym tender resume`.
 // So is a resume line that a pause keeps out of a parked driver's pane.
+// A run parked at a dependency wait row is refused with the kind `parked`, unless the dobby's resume pass starts it.
 // Before spawning or resuming a driver they refuse an unfinished merge with `merge_in_progress`.
 // A run at Parent-Align or Finalize is the exception, since it redoes its own parent merge-in.
 // A live loom driver parked at a hand-back is resumed by typing one line into its pane.

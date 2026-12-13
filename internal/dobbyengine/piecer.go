@@ -464,8 +464,8 @@ func readPiecerVerdict(path string, verbs []string) (PiecerVerdict, bool, error)
 	if err != nil {
 		return PiecerVerdict{}, true, err
 	}
-	var verdict PiecerVerdict
-	if err := yaml.Unmarshal(raw, &verdict); err != nil {
+	verdict, err := parsePiecerVerdict(raw)
+	if err != nil {
 		return PiecerVerdict{}, true, err
 	}
 	switch verdict.Verdict {
@@ -484,6 +484,48 @@ func readPiecerVerdict(path string, verbs []string) (PiecerVerdict, bool, error)
 		return verdict, true, fmt.Errorf("the verdict %q is neither %s nor %s", verdict.Verdict, piecerSettled, piecerEscalate)
 	}
 	return verdict, true, nil
+}
+
+// parsePiecerVerdict parses raw, a piecer's verdict file, as YAML.
+// A piecer writes its free text unquoted, where a colon followed by a space or a leading quote breaks the YAML,
+// so a verdict that is no YAML is read line by line instead:
+// the first line that opens with one of the verdict's keys and a colon sets that field to the rest of the line,
+// and any other non-blank line continues the field above it.
+// The verdict and the verb, being single words, are still decoded as YAML, so quotes and a comment drop off them;
+// the free text is kept as written.
+// It returns the YAML error when no line opens with a key.
+func parsePiecerVerdict(raw []byte) (PiecerVerdict, error) {
+	var parsed PiecerVerdict
+	yamlErr := yaml.Unmarshal(raw, &parsed)
+	if yamlErr == nil {
+		return parsed, nil
+	}
+	var verdict PiecerVerdict
+	fields := map[string]*string{
+		"verdict": &verdict.Verdict, "verb": &verdict.Verb, "why": &verdict.Why, "question": &verdict.Question,
+	}
+	var current *string
+	seen := map[string]bool{}
+	for line := range strings.Lines(string(raw)) {
+		key, value, found := strings.Cut(line, ":")
+		if field, known := fields[key]; found && known && !seen[key] {
+			seen[key] = true
+			current = field
+			*field = strings.TrimSpace(value)
+			var decoded string
+			if (key == "verdict" || key == "verb") && yaml.Unmarshal([]byte(*field), &decoded) == nil {
+				*field = decoded
+			}
+			continue
+		}
+		if current != nil && strings.TrimSpace(line) != "" {
+			*current = strings.TrimSpace(*current + " " + strings.TrimSpace(line))
+		}
+	}
+	if current == nil {
+		return PiecerVerdict{}, yamlErr
+	}
+	return verdict, nil
 }
 
 // recordPiecerSettle records the piecer's call as a lym-settle event with the piecer as actor.

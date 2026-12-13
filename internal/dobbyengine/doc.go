@@ -275,6 +275,8 @@
 //   - A stop whose child has moved on is dropped before its piecer starts, and again before the stop goes on.
 //   - The state record keeps each piecer in flight, so a re-exec settles it.
 //     A chased stall gets no knock-off post while its piecer works.
+//   - A verdict file that is no YAML, such as one whose unquoted why holds a colon, is read line by line by its keys,
+//     so a format slip in the piecer's free text never hands its stop on.
 //   - A settled verdict records a lym-settle event with the piecer as actor and its why,
 //     batched as the batched report below decides, or else posted as a `[dobby piecer]` line.
 //   - An escalate, a verdict that does not read and a piecer past its deadline, moved out by its waits at a usage limit,

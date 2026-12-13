@@ -199,6 +199,7 @@ func (c *loomCLI) refuseUndrivenResume(ctx context.Context, out io.Writer) bool 
 // It asks only for a run whose status file exists.
 // A spawn with no status file is the fresh bootstrap that a start batten already judged.
 // A hand-over is the kind shedrun.StartOwnedElsewhereKind with the owner's name, as the owner refusal writes it.
+// A park is the kind shedrun.StartParkedKind, so a caller that would start the driver waits for the dobby's resume.
 // Any other wait carries the rule's refusal, with retry as the quoted command to run again.
 // A read error names its cause and retry, except a record that does not decode, which goes on for the driver to diagnose.
 // A receiver with no runVerdict checks nothing.
@@ -228,6 +229,10 @@ func (c *loomCLI) refuseByAct(ctx context.Context, out io.Writer, retry string) 
 	refusal := verdict.Refusal(slug, retry)
 	if refusal == nil {
 		return false
+	}
+	if verdict.Reason == runfsm.ReasonParked {
+		clihelp.SetExit(ctx, output.ErrFields(out, refusal.Error(), map[string]any{"kind": shedrun.StartParkedKind}))
+		return true
 	}
 	clihelp.SetExit(ctx, output.Err(out, refusal.Error()))
 	return true

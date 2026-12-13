@@ -69,6 +69,11 @@ var ErrChildDriverBusy = errors.New("battenshed: the task worktree's driver pane
 // The inner run records no spawn and yields; a later pass adopts the driver once it holds its lock.
 var ErrChildDriverStarting = errors.New("battenshed: the task worktree's driver is still starting")
 
+// ErrChildParked is the sentinel a spawn closure wraps when the child's bootstrap is refused.
+// The refusal means the run is parked at a dependency wait row while its dependencies are pending.
+// The inner run records no spawn and yields: the dobby that drives the run resumes it once the dependencies land.
+var ErrChildParked = errors.New("battenshed: the task worktree's run is parked until its dependencies land")
+
 // ErrChildRunBusy is the sentinel a refusal of the child's run wraps when it was refused because the child's run lock is held.
 var ErrChildRunBusy = errors.New("battenshed: the child's run lock is held")
 
@@ -178,6 +183,7 @@ type InnerRunDeps struct {
 	// A bootstrap refused because the parked driver's pane is busy returns an error wrapping ErrChildDriverBusy.
 	// A bootstrap may be refused because its driver is alive but has not taken its driver lock.
 	// That refusal returns an error wrapping ErrChildDriverStarting.
+	// A bootstrap refused because the run is parked at a dependency wait row returns an error wrapping ErrChildParked.
 	Spawn func(ctx context.Context) error
 	// ResolveStatus resolves the absolute status-file path and its companion lock path for the task worktree.
 	// It is evaluated on each check, never at wiring time.

@@ -27,6 +27,8 @@ const maxChildOutputInError = 2000
 // The late-driver refusal is the one of kind shedrun.StartDriverStartingKind.
 // An output carrying it also wraps battenshed.ErrChildDriverStarting.
 // The caller then waits for that driver rather than failing.
+// The park refusal (kind shedrun.StartParkedKind) also wraps battenshed.ErrChildParked,
+// so the caller waits for the dobby's resume rather than failing.
 // An output carrying a held-run-lock refusal (kind shedengine.ShedBusyKind) also wraps battenshed.ErrChildRunBusy.
 // The owned-elsewhere refusal (kind shedrun.StartOwnedElsewhereKind) also wraps a *battenshed.ChildOwnedElsewhereError.
 // The error names the owner the refusal carries, so the caller pauses rather than failing the spawn.
@@ -54,6 +56,8 @@ func childSpawnError(runErr error, childOutput string) error {
 		return fmt.Errorf("%w: %w: %s", battenshed.ErrChildDriverBusy, runErr, trimmed)
 	case shedrun.StartDriverStartingKind:
 		return fmt.Errorf("%w: %w: %s", battenshed.ErrChildDriverStarting, runErr, trimmed)
+	case shedrun.StartParkedKind:
+		return fmt.Errorf("%w: %w: %s", battenshed.ErrChildParked, runErr, trimmed)
 	case shedengine.ShedBusyKind:
 		return fmt.Errorf("%w: %w: %s", battenshed.ErrChildRunBusy, runErr, trimmed)
 	case shedrun.StartOwnedElsewhereKind:

@@ -9,6 +9,7 @@ package loomcli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -115,7 +116,7 @@ func (a *awaitHub) callThroughMerge(producer shedengine.ShedProducer) {
 }
 
 // resumeParkedPass drives the dobby's resume pass over a run parked at row, whose dependency then lands.
-// Without the flag the act rule makes the parked run wait.
+// Without the flag the act rule makes the parked run wait, and the start refuses it with the parked kind.
 // With it the start's checks admit the run, and the row's next call merges the parent's upstream tip and clears the mark.
 // The start's later steps spawn a driver and are not driven; the row is called in this process in their place.
 func (a *awaitHub) resumeParkedPass(row, phase string, wantSettled bool) {
@@ -142,6 +143,15 @@ func (a *awaitHub) resumeParkedPass(row, phase string, wantSettled bool) {
 	waiting, err := c.runVerdict(a.location, slug, c.restartAside())
 	if err != nil || waiting.Answer != runfsm.AnswerWait || waiting.Reason != runfsm.ReasonParked || waiting.ParkedAt != row {
 		a.t.Fatalf("verdict without the flag = %+v, %v; want a wait, parked at %q", waiting, err, row)
+	}
+
+	parkedCtx, _ := clihelp.NewExitContext(context.Background())
+	var parked bytes.Buffer
+	var envelope struct {
+		Kind string `json:"kind"`
+	}
+	if !c.refuseByAct(parkedCtx, &parked, `"`+retryStart+`"`) || json.Unmarshal(parked.Bytes(), &envelope) != nil || envelope.Kind != shedrun.StartParkedKind {
+		a.t.Fatalf("start without --%s refused with %q; want a refusal of kind %q", shedrun.ResumeParkedFlag, parked.String(), shedrun.StartParkedKind)
 	}
 
 	ctx, _ := clihelp.NewExitContext(context.Background())

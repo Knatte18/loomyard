@@ -115,6 +115,13 @@
 // FinalizePastMerge is that decision, for a caller outside the wait.
 // A spawn on an existing run reads a ChildOwnedElsewhereError as that verdict.
 //
+// A running child parked at a dependency wait row has no driver, so the row tries to spawn one,
+// and the child's bootstrap refuses the parked run with ErrChildParked.
+// The row yields on that refusal, as on a driver still starting: the park is no failure of the row,
+// and the dobby that drives the run resumes it once its dependencies land.
+// The refused spawns count toward the respawn cap, so a long park spawns no more than the cap allows.
+// Past the cap, the row's wait reason no longer names the park.
+//
 // A driver that finishes normally leaves its strand and its run directory behind, by design.
 // Only the whole-worktree teardown row cleans up, by removing the worktree they live in.
 // The done arm waits for the driver strand up to the driver-exit grace window;

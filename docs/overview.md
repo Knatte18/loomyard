@@ -1559,6 +1559,9 @@ User-facing modules each get one `lym <module>` namespace:
   A run awaiting at a review segment's Bouncer row with a pending circling decision takes that branch too:
   its driver's step re-calls the Bouncer, which acts on the decision.
   `lym loom resume` never spawns an LLM driver.
+  `start` and `resume` refuse a run parked at a dependency wait row with the retryable kind `parked`,
+  unless the dobby's `--resume-parked` pass starts it.
+  Batten's Inner-Run yields on that refusal, and the dobby resumes the run once its dependencies land.
   It spawns a Go driver for a halted go-seeded run that has none.
   Before it spawns or wakes a driver it brings reed up and restores the run's status strand, as `start` does.
   It reads the driver strand from reed's sessionless directory.
