@@ -1553,6 +1553,10 @@ func TestDispatchLayers(t *testing.T) {
 	refusingGuard := func(hubFixture) func() (string, error) {
 		return func() (string, error) { return refused, nil }
 	}
+	// sandboxOf answers permitted for whether a session's hub owns the written hub as a sandbox.
+	sandboxOf := func(permitted bool) func(string, string) (bool, error) {
+		return func(string, string) (bool, error) { return permitted, nil }
+	}
 	// assertFile fails the test unless path holds want, or is absent when absent is true.
 	assertFile := func(t *testing.T, path, want string, absent bool) {
 		t.Helper()
@@ -1631,7 +1635,17 @@ func TestDispatchLayers(t *testing.T) {
 			name: "default layer is refused from a slug-named session", module: "loom", layer: "default",
 			setFlags: []string{"review.max_bounces=2"}, seedBoard: loomTemplate(), wantCode: 1, wantErr: taskSession,
 			guard: func(fx hubFixture) func() (string, error) {
-				return func() (string, error) { return hubWriteRefusal(fx.layout, taskSession) }
+				return func() (string, error) { return hubWriteRefusal(fx.layout, taskSession, sandboxOf(false)) }
+			},
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertJSONErrContains(t, out, "creel.sandbox_hubs")
+			},
+		},
+		{
+			name: "default layer is written from a run of a hub that owns this hub as a sandbox", module: "loom", layer: "default",
+			setFlags: []string{"review.max_bounces=2"}, seedBoard: loomTemplate(), prime: true, wantCommits: 1,
+			guard: func(fx hubFixture) func() (string, error) {
+				return func() (string, error) { return hubWriteRefusal(fx.layout, taskSession, sandboxOf(true)) }
 			},
 		},
 		{
@@ -1875,7 +1889,7 @@ func TestDispatchLayers(t *testing.T) {
 			name: "machine layer set is refused from a slug-named session and leaves no file", module: "gate", layer: "machine",
 			setFlags: []string{"tier_parallel.tier0=8"}, seedBoard: gateTemplate(), wantCode: 1, wantErr: taskSession,
 			guard: func(fx hubFixture) func() (string, error) {
-				return func() (string, error) { return hubWriteRefusal(fx.layout, taskSession) }
+				return func() (string, error) { return hubWriteRefusal(fx.layout, taskSession, sandboxOf(false)) }
 			},
 			check: func(t *testing.T, fx hubFixture, out string) {
 				assertFile(t, configengine.MachineFile(fx.board, "gate"), "", true)
@@ -2108,7 +2122,14 @@ func TestDispatchLayers(t *testing.T) {
 			}
 			if row.prime {
 				// A `.git` directory marks the main worktree.
-				if err := os.MkdirAll(filepath.Join(fx.layout.WorktreePath(), ".git"), 0o755); err != nil {
+				// HEAD, objects and refs make it a repository whose worktrees can be listed.
+				gitDir := filepath.Join(fx.layout.WorktreePath(), ".git")
+				for _, dir := range []string{"objects", "refs"} {
+					if err := os.MkdirAll(filepath.Join(gitDir, dir), 0o755); err != nil {
+						t.Fatalf("mark the worktree as the prime: %v", err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
 					t.Fatalf("mark the worktree as the prime: %v", err)
 				}
 			}

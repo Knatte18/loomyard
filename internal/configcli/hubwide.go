@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
+	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -63,12 +64,21 @@ type configDirs struct {
 // hubWriteRefusal returns a refusal message when a hub-wide write from l must not go through, and "" when it may.
 // A write is refused from a worktree that is not the hub's prime.
 // It is refused from a session whose strandName parses as a name carrying a slug, wherever its worktree resolves.
+// Such a session passes when sandboxWrite reports it a run of another hub that owns l's hub as a sandbox.
+// A sandboxWrite that fails refuses the write, naming its cause.
 // The hub orch's slug-free name and an empty name pass.
 // The refusal guards a mistaken write, not a determined agent:
 // it reads the strand name the caller passes and nothing else about the session.
-func hubWriteRefusal(l *lymcwd.Location, strandName string) (string, error) {
+func hubWriteRefusal(l *lymcwd.Location, strandName string, sandboxWrite func(strandName, hubPath string) (bool, error)) (string, error) {
 	if agentname.TaskSlug(strandName) != "" {
-		return fmt.Sprintf("a hub-wide config write is refused from the task session %s; way forward: the operator or the hub orch runs the write from the prime worktree", strandName), nil
+		permitted, err := sandboxWrite(strandName, l.HubPath)
+		if err != nil {
+			return fmt.Sprintf("a hub-wide config write is refused from the task session %s, since whether its hub owns this hub as a sandbox cannot be settled: %v; way forward: resolve the cause above and re-run, or have the operator or the hub orch run the write from the prime worktree", strandName, err), nil
+		}
+		if !permitted {
+			return fmt.Sprintf("a hub-wide config write is refused from the task session %s; way forward: the operator or the hub orch runs the write from the prime worktree, or lists this hub in %s of the session's own hub so its runs may write it",
+				strandName, creelconfig.KeyName(creelconfig.SandboxHubsKey)), nil
+		}
 	}
 	isPrime, err := fabricengine.IsPrimeWorktree(l)
 	if err != nil {

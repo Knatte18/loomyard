@@ -112,8 +112,9 @@ func TestStepsWarningNamesTheStepsATaskBodyAsksOfItsRun(t *testing.T) {
 
 			want := ""
 			if tt.wantSteps != "" {
-				want = fmt.Sprintf("the body of task \"filed\" names %s, which a run's session is refused; "+
-					"if its run is meant to take those steps, move them into the steps the operator or the hub orch takes before the run starts", tt.wantSteps)
+				want = fmt.Sprintf("the body of task \"filed\" names %s, which a run's session is refused, "+
+					"except that it may write the hub-wide config and create tasks of a hub its own hub lists in creel.sandbox_hubs; "+
+					"if its run is meant to take a refused step, move it into the steps the operator or the hub orch takes before the run starts", tt.wantSteps)
 			}
 			if got != want {
 				t.Errorf("StepsWarning = %q; want %q", got, want)

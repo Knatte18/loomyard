@@ -37,6 +37,7 @@
 // Every write path to the default or the machine layer is guarded.
 // A write is refused from any worktree that is not the hub's prime.
 // It is also refused from a session whose `LYM_STRAND_NAME` parses as a name carrying a slug.
+// A session that runs in another hub listing the written hub in `creel.sandbox_hubs` passes, as `sandboxhub` decides.
 // The refusal names the way forward, leaves the file unchanged and opens no editor.
 // A print, a worktree write and a local write never consult the guard.
 // The guard stops a mistaken write, not a determined agent.

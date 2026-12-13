@@ -199,7 +199,7 @@ requiring a git repo.
 		}
 
 		cfg = boardengine.ApplySkipEnv(cfg)
-		cfg.StrandName = strandNameFromEnv()
+		cfg.StrandName, cfg.SandboxOwnerRun = sessionOf(location)
 		if intakeagent.IsStrand(cfg.StrandName) {
 			cfg.IntakeListing = func() (boardengine.IntakeListing, bool, error) {
 				places, err := intakePlaces()

@@ -80,8 +80,10 @@ Do not flag any of the following as a finding:
   A goal that no card's budget carries is a finding.
   So is a goal the staying tests make unreachable, raised as class `decision` with the goal, the staying tests and the reachable figure named, so the parent rules on the goal.
 - **A step a task session is refused.**
-  A card whose change writes a hub-wide config module, one `lym config --help` lists as hub-wide, is a finding of class `decision`:
+  A card whose change writes a hub-wide config module, one `lym config --help` lists as hub-wide, of the run's own hub,
+  or of any hub its own hub does not list in `creel.sandbox_hubs`, is a finding of class `decision`:
   a task session's write there is refused, so the fix names the setting and its value for the hub orch or the operator to apply from the prime worktree.
+  A hub so listed takes the write from the run in that hub's prime worktree.
 - **A repository-wide intent.**
   A card whose `**Intent:**` covers every instance of one kind across the repository needs a search that proves its targets complete.
   It is a finding when its Intent names no repository search that found its targets.

@@ -54,8 +54,10 @@ Ask your parent to record the drop with `lym loom decision add` as an `Added aft
 With no parent recorded, stop and report the step instead of planning on or without it.
 The route admits a drop of an own-entry step only: no other decided step is dropped through it.
 
-A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused.
-No card makes such a write: a decision that asks the run for one goes to your parent,
+A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,
+and on any hub its own hub does not list in `creel.sandbox_hubs`.
+A hub so listed takes the write from the run in that hub's prime worktree.
+No card makes a refused write: a decision that asks the run for one goes to your parent,
 to record that the hub orch or the operator applies it from the prime worktree.
 
 When the record sets an aggregate goal, such as a net cut of test lines, check it against the tests the record and your cards keep before you write the cards.

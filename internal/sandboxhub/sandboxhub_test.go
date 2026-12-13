@@ -1,0 +1,139 @@
+// sandboxhub_test.go covers the decision of whether a run session may write another hub, and its reading of hubs on disk.
+
+package sandboxhub_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// TestPermits pins which sessions may write which hub, given the sandbox list of each owning hub.
+func TestPermits(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	listUnreadable := errors.New("creel.yaml does not read")
+	tests := []struct {
+		name       string
+		strandName string
+		target     string
+		// sandboxes is the list the session's hub answers; listErr fails the read instead.
+		sandboxes []string
+		listErr   error
+		want      bool
+		// wantRead says whether the session hub's list is read at all.
+		wantRead bool
+		wantErr  error
+	}{
+		{name: "RunOfOwnerWritesListedSandbox", strandName: "ly:some-task:darn", target: "lyt", sandboxes: []string{"cs", "lyt"}, want: true, wantRead: true},
+		{name: "OrchThreadOfOwnerWritesListedSandbox", strandName: "ly:some-task:orch", target: "lyt", sandboxes: []string{"lyt"}, want: true, wantRead: true},
+		{name: "RunOfOwnerOnUnlistedHub", strandName: "ly:some-task:darn", target: "other", sandboxes: []string{"lyt"}, wantRead: true},
+		{name: "RunOnItsOwnHubListedAsSandbox", strandName: "ly:some-task:darn", target: "ly", sandboxes: []string{"ly"}},
+		{name: "SlugFreeSession", strandName: "ly:orch", target: "lyt", sandboxes: []string{"lyt"}},
+		{name: "OperatorWithNoStrandName", strandName: "", target: "lyt", sandboxes: []string{"lyt"}},
+		{name: "HubWithNoShortname", strandName: "ly:some-task:darn", target: "", sandboxes: []string{"lyt"}},
+		{name: "ListUnreadable", strandName: "ly:some-task:darn", target: "lyt", listErr: listUnreadable, wantRead: true, wantErr: listUnreadable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			read := false
+			sandboxesOf := func(owner string) ([]string, error) {
+				read = true
+				if owner != "ly" {
+					t.Errorf("sandboxesOf(%q); want the session's hub ly", owner)
+				}
+				return tt.sandboxes, tt.listErr
+			}
+
+			got, err := sandboxhub.Permits(tt.strandName, tt.target, sandboxesOf)
+
+			if got != tt.want || !errors.Is(err, tt.wantErr) {
+				t.Errorf("Permits(%q, %q) = %v, %v; want %v, %v", tt.strandName, tt.target, got, err, tt.want, tt.wantErr)
+			}
+			if read != tt.wantRead {
+				t.Errorf("Permits(%q, %q) read the list = %v; want %v", tt.strandName, tt.target, read, tt.wantRead)
+			}
+		})
+	}
+}
+
+// TestRunMayWrite drives the decision over hubs on disk.
+// It reads a machine record of hubs, Bolt shortname records and a creel.yaml.
+// It is not parallel: it sets the per-user state directory through the environment.
+func TestRunMayWrite(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	stateDir := t.TempDir()
+	t.Setenv(standalonestate.StateHomeEnv, stateDir)
+	userStateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatalf("UserStateDir() = %v; want nil", err)
+	}
+	// newHub makes a hub whose Bolt record reads shortname and whose creel.yaml holds creel, when it is not empty.
+	newHub := func(shortname, creel string) string {
+		t.Helper()
+		hub := t.TempDir()
+		bolt := fabriclayout.BoltDir(hub)
+		if err := os.MkdirAll(configengine.ConfigDir(bolt), 0o755); err != nil {
+			t.Fatalf("MkdirAll(config dir) = %v; want nil", err)
+		}
+		if err := fabricengine.WriteShortname(bolt, shortname); err != nil {
+			t.Fatalf("WriteShortname(%q) = %v; want nil", shortname, err)
+		}
+		if creel != "" {
+			if err := os.WriteFile(configengine.ConfigFile(bolt, "creel"), []byte(creel), 0o644); err != nil {
+				t.Fatalf("write creel.yaml = %v; want nil", err)
+			}
+		}
+		return hub
+	}
+	owner := newHub("ly", "sandbox_hubs:\n  - lyt\n  - lyu\n")
+	sandbox := newHub("lyt", "")
+	secondClone := newHub("lyt", "")
+	unrecorded := newHub("lyu", "")
+	other := newHub("other", "")
+	records, err := hubregistry.Open(userStateDir)
+	if err != nil {
+		t.Fatalf("hubregistry.Open() = %v; want nil", err)
+	}
+	for _, entry := range []hubregistry.Entry{{HubPath: owner, Shortname: "ly"}, {HubPath: sandbox, Shortname: "lyt"}} {
+		if err := records.Record(entry); err != nil {
+			t.Fatalf("Record(%s) = %v; want nil", entry.Shortname, err)
+		}
+	}
+
+	tests := []struct {
+		name       string
+		strandName string
+		hubPath    string
+		want       bool
+		wantErr    bool
+	}{
+		{name: "RunOfOwnerWritesListedSandbox", strandName: "ly:some-task:darn", hubPath: sandbox, want: true},
+		{name: "RunOfOwnerOnUnlistedHub", strandName: "ly:some-task:darn", hubPath: other},
+		{name: "SecondCloneOfAListedSandbox", strandName: "ly:some-task:darn", hubPath: secondClone, wantErr: true},
+		{name: "ListedSandboxTheRecordLacks", strandName: "ly:some-task:darn", hubPath: unrecorded, wantErr: true},
+		{name: "HubWithNoShortnameRecord", strandName: "ly:some-task:darn", hubPath: filepath.Join(t.TempDir(), "bare")},
+		{name: "RunOfHubTheRecordLacks", strandName: "zz:some-task:darn", hubPath: sandbox, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := sandboxhub.RunMayWrite(tt.strandName, tt.hubPath)
+
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("RunMayWrite(%q, %s) = %v, %v; want %v and an error %v", tt.strandName, tt.hubPath, got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}

@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -881,9 +882,10 @@ func touchesBoardSetting(module string, keys []string) bool {
 }
 
 // realHubWriteGuard returns the guard over l and the calling session's strand name from the environment.
+// It reads the machine's hubs for whether that session's hub owns l's hub as a sandbox.
 func realHubWriteGuard(l *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {
-		return hubWriteRefusal(l, os.Getenv(agentname.StrandNameEnv))
+		return hubWriteRefusal(l, os.Getenv(agentname.StrandNameEnv), sandboxhub.RunMayWrite)
 	}
 }
 

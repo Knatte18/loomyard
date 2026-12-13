@@ -27,6 +27,9 @@ const trustedHubsKey = "trusted_hubs"
 // TentedSlackDailyBytesKey is the creel.yaml key of the body bytes a hub's tented senders may post to Slack in a UTC day.
 const TentedSlackDailyBytesKey = "tented_slack_daily_bytes"
 
+// SandboxHubsKey is the creel.yaml key listing, by shortname, the hubs of the machine this hub owns as sandboxes.
+const SandboxHubsKey = "sandbox_hubs"
+
 // KeyName renders key, a key of creel.yaml, in full, as a message names it.
 func KeyName(key string) string {
 	return configengine.KeyName(configModule, key)
@@ -39,10 +42,13 @@ type Config struct {
 	TrustedHubs []string `yaml:"trusted_hubs"`
 	// TentedSlackDailyBytes is how many body bytes the hub's tented senders may post to Slack in one UTC day.
 	TentedSlackDailyBytes int64 `yaml:"tented_slack_daily_bytes"`
+	// SandboxHubs lists the shortnames of the hubs of the machine this hub owns as sandboxes.
+	// This hub's run sessions may write their hub-wide config and create tasks on their boards.
+	SandboxHubs []string `yaml:"sandbox_hubs"`
 }
 
 // ConfigSpec returns the creel module's layered-load spec.
-// The module is hub-wide, and its keys grant authority over this hub's agents, so the local layer refuses it.
+// The module is hub-wide, and its keys set what authority this hub's agents obey or hold, so the local layer refuses it.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     configModule,
@@ -51,6 +57,7 @@ func ConfigSpec() configengine.Spec {
 		Categories: map[string]configengine.Category{
 			trustedHubsKey:           configengine.CategoryGuard,
 			TentedSlackDailyBytesKey: configengine.CategoryConfinement,
+			SandboxHubsKey:           configengine.CategoryGuard,
 		},
 	}
 }

@@ -48,9 +48,11 @@
 // `set-status` and `prune` never do.
 // `rename` refuses to rename a held entry.
 // A run agent's session cannot create or promote a task through `upsert`, `upsert-batch`, `merge` or `promote`.
+// A session that runs in another hub listing this board's hub in `creel.sandbox_hubs` can, as `sandboxhub` decides.
 // The same four verbs add a `warning` naming each step a task's body names that a run's session is refused:
 // cloning a hub, writing hub-wide config or creating tasks on another hub.
-// Only the operator or the hub orch takes such a step, before the task's run starts.
+// A run may take the last two on a hub its own hub lists in `creel.sandbox_hubs`.
+// Only the operator or the hub orch takes a refused step, before the task's run starts.
 // A saved write whose board files failed to write adds a `warning`.
 // Those four verbs, `set-deps`, `set-status`, `remove`, `rename`, `queue`, `intake import` and `prune --apply` add it.
 // It names the cause and `lym board rerender`.

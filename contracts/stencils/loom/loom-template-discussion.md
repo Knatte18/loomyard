@@ -119,10 +119,12 @@ Apply YAGNI: do not design for a hypothetical requirement nobody asked for.
 **Leave this task's own board entry alone.**
 No decision asks the run to change this task's own board entry's body or scope, through `lym board` or otherwise, because the run's board lock refuses such a change.
 The landing's status write, a `run_settings` write, a decision to file or change another board entry and a change to the board module's code are outside this rule.
-A follow-up a decision files goes on the board as a note, never as a task, and no decision promotes a note: only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one.
+A follow-up a decision files goes on the board as a note, never as a task, and no decision promotes a note: only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one, except on the board of a hub its own hub lists in `creel.sandbox_hubs`.
 **Leave hub-wide config to the hub.**
-A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused.
-A decision that changes such a setting names the hub orch or the operator, working from the prime worktree, as the one who applies it, never the run.
+A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,
+and on any hub its own hub does not list in `creel.sandbox_hubs`.
+A hub so listed takes the write from the run in that hub's prime worktree.
+A decision that changes a setting the run is refused names the hub orch or the operator, working from the prime worktree, as the one who applies it, never the run.
 
 ## Step 4 — How to get answers
 

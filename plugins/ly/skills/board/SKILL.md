@@ -149,7 +149,9 @@ An upsert, `upsert-batch`, `merge` or promote adds a `warning` key when it leave
 writing hub-wide config or creating tasks on another hub, and the task is new, its body changed or it did not warn before,
 as a note made a task, a task an upsert reopens or a task moved off the `hardener` recipe does not.
 A reopen through `set-status` adds no warning.
-A run's session is refused those steps, so move them into the steps the operator or the hub orch takes before the run starts.
+A run's session is refused those steps,
+except that it may write the hub-wide config and create tasks of a hub its own hub lists in `creel.sandbox_hubs`.
+Move a refused step into the steps the operator or the hub orch takes before the run starts.
 
 Rename an entry, keeping every other field and rewriting the old slug in every other entry's `depends_on`:
 

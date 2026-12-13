@@ -68,6 +68,11 @@ type Config struct {
 	// StrandName is the full agent name of the session making the writes, "" for the operator at a terminal;
 	// a run agent's name makes every write that creates or promotes a task refused.
 	StrandName string `yaml:"-"`
+	// SandboxOwnerRun reports whether the session is a run of another hub that owns this board's hub as a sandbox.
+	// Such a run may create and promote tasks.
+	// It is read only for a write otherwise refused for creating a task, and nil reports false.
+	// An error refuses the write, naming it.
+	SandboxOwnerRun func() (bool, error) `yaml:"-"`
 	// IntakeListing reads the intake agent's record, reporting false when none stands.
 	// The caller sets it for a session of the intake agent's role and leaves it nil for every other session.
 	// A board with it set judges every write against the strand's listing and refuses what the listing does not allow.

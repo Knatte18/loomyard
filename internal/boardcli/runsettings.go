@@ -17,8 +17,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 )
 
 // entrySettingsChecks is what the check of an entry's run_settings, profile and account reads beyond the board.
@@ -261,4 +263,15 @@ func sameRunSettings(stored, requested map[string]any) (bool, error) {
 // strandNameFromEnv returns the calling session's strand name.
 func strandNameFromEnv() string {
 	return os.Getenv(agentname.StrandNameEnv)
+}
+
+// sessionOf returns the calling session's strand name,
+// and the check of whether that session is a run of another hub that owns the hub of location as a sandbox.
+// The check reads the machine's hubs only when a write calls it, and it is nil for a nil location.
+func sessionOf(location *lymcwd.Location) (string, func() (bool, error)) {
+	strandName := strandNameFromEnv()
+	if location == nil {
+		return strandName, nil
+	}
+	return strandName, func() (bool, error) { return sandboxhub.RunMayWrite(strandName, location.HubPath) }
 }

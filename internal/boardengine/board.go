@@ -39,6 +39,8 @@ type Board struct {
 	validateSlug func(slug string) error
 	// strandName is the writing session's agent name, which the write's task-creation check judges.
 	strandName string
+	// sandboxOwnerRun lifts the task-creation refusal for a run of a hub that owns this one as a sandbox; nil lifts nothing.
+	sandboxOwnerRun func() (bool, error)
 	// intakeListing reads the intake agent's record for an intake strand's board, nil for every other board.
 	intakeListing func() (IntakeListing, bool, error)
 	// triageListing reads the triage agent's record for a triage strand's board, nil for every other board.
@@ -60,20 +62,21 @@ func New(cfg Config) *Board {
 		now = time.Now
 	}
 	return &Board{
-		boardPath:     cfg.Path,
-		out:           cfg.Outputs(),
-		vocab:         cfg.Vocabulary(),
-		skipGit:       cfg.SkipGit,
-		skipPush:      cfg.SkipPush,
-		now:           now,
-		backoffSleep:  cfg.BackoffSleep,
-		pushLockWait:  cfg.PushLockWait,
-		parentOf:      cfg.ParentOf,
-		pairExists:    cfg.PairExists,
-		validateSlug:  cfg.ValidateSlug,
-		strandName:    cfg.StrandName,
-		intakeListing: cfg.IntakeListing,
-		triageListing: cfg.TriageListing,
+		boardPath:       cfg.Path,
+		out:             cfg.Outputs(),
+		vocab:           cfg.Vocabulary(),
+		skipGit:         cfg.SkipGit,
+		skipPush:        cfg.SkipPush,
+		now:             now,
+		backoffSleep:    cfg.BackoffSleep,
+		pushLockWait:    cfg.PushLockWait,
+		parentOf:        cfg.ParentOf,
+		pairExists:      cfg.PairExists,
+		validateSlug:    cfg.ValidateSlug,
+		strandName:      cfg.StrandName,
+		sandboxOwnerRun: cfg.SandboxOwnerRun,
+		intakeListing:   cfg.IntakeListing,
+		triageListing:   cfg.TriageListing,
 	}
 }
 
@@ -255,7 +258,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkNewSlugs(loaded, store.Tasks(), renamedTo, b.validateSlug, raddleStore, raddleStoreErr); err != nil {
 		return nil, "", err
 	}
-	if err := checkTaskCreation(b.strandName, triageStrand, loaded, store.Tasks()); err != nil {
+	if err := checkTaskCreation(b.strandName, triageStrand, b.sandboxOwnerRun, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
 	if err := checkParkChanges(b.strandName, loaded, store.Tasks()); err != nil {

@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoadConfig covers the template's empty list, a hub value and malformed YAML returned as an error.
+// TestLoadConfig covers the template's empty lists, a hub's values and malformed YAML returned as an error.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -22,10 +22,17 @@ func TestLoadConfig(t *testing.T) {
 		hub            string
 		want           []string
 		wantDailyBytes int64
+		wantSandboxes  []string
 		wantErr        bool
 	}{
 		{name: "TemplateValue", hub: "", want: []string{}, wantDailyBytes: 1048576},
-		{name: "HubValue", hub: "trusted_hubs:\n  - Knatte18/loomyard\n  - Knatte18/other\ntented_slack_daily_bytes: 4096\n", want: []string{"Knatte18/loomyard", "Knatte18/other"}, wantDailyBytes: 4096},
+		{
+			name:           "HubValue",
+			hub:            "trusted_hubs:\n  - Knatte18/loomyard\n  - Knatte18/other\ntented_slack_daily_bytes: 4096\nsandbox_hubs:\n  - lyt\n  - cs\n",
+			want:           []string{"Knatte18/loomyard", "Knatte18/other"},
+			wantDailyBytes: 4096,
+			wantSandboxes:  []string{"lyt", "cs"},
+		},
 		{name: "MalformedYAML", hub: "trusted_hubs: [ly\n", wantErr: true},
 	}
 	for _, tt := range tests {
@@ -56,6 +63,9 @@ func TestLoadConfig(t *testing.T) {
 			}
 			if got.TentedSlackDailyBytes != tt.wantDailyBytes {
 				t.Errorf("LoadConfig().TentedSlackDailyBytes = %d; want %d", got.TentedSlackDailyBytes, tt.wantDailyBytes)
+			}
+			if len(got.SandboxHubs) != len(tt.wantSandboxes) || (len(tt.wantSandboxes) > 0 && !reflect.DeepEqual(got.SandboxHubs, tt.wantSandboxes)) {
+				t.Errorf("LoadConfig().SandboxHubs = %v; want %v", got.SandboxHubs, tt.wantSandboxes)
 			}
 		})
 	}

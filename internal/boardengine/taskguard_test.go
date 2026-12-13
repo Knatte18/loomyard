@@ -4,6 +4,7 @@
 package boardengine_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 // TestTaskCreationGuard pins which writes a run agent's session may make.
 // It also pins that the operator, the hub orch and an orch thread may create a task.
+// So may a run of a hub that owns the board's hub as a sandbox.
 // A refused row leaves board.json byte-identical.
 func TestTaskCreationGuard(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -24,14 +26,24 @@ func TestTaskCreationGuard(t *testing.T) {
 	existingTask := map[string]any{"slug": "existing", "title": "Existing", "kind": "task", "labels": []string{"bug"}}
 	existingNote := map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": []string{"bug"}}
 	newTask := map[string]any{"slug": "follow-up", "title": "Follow-up", "kind": "task", "labels": []string{"bug"}}
+	upsertNewTask := func(b *boardengine.Board) error {
+		_, err := b.UpsertTask(newTask)
+		return err
+	}
 
 	tests := []struct {
 		name       string
 		strandName string
-		act        func(b *boardengine.Board) error
+		// sandboxOwnerRun is the board's Config.SandboxOwnerRun; nil sets none.
+		sandboxOwnerRun func() (bool, error)
+		act             func(b *boardengine.Board) error
 		// refused names the slug the refusal must name; empty means the write passes.
 		refused string
 	}{
+		{name: "a run of a hub that does not own this hub upserts a new task", strandName: runAgent, refused: "follow-up",
+			sandboxOwnerRun: func() (bool, error) { return false, nil }, act: upsertNewTask},
+		{name: "a run whose hub's sandbox list does not read upserts a new task", strandName: runAgent, refused: "follow-up",
+			sandboxOwnerRun: func() (bool, error) { return false, errors.New("creel.yaml does not read") }, act: upsertNewTask},
 		{name: "upsert a new task", strandName: runAgent, refused: "follow-up", act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(newTask)
 			return err
@@ -70,6 +82,13 @@ func TestTaskCreationGuard(t *testing.T) {
 			_, err := b.Rename("existing", "renamed")
 			return err
 		}},
+		{name: "a run of a hub that owns this hub as a sandbox upserts a new task", strandName: runAgent,
+			sandboxOwnerRun: func() (bool, error) { return true, nil }, act: upsertNewTask},
+		{name: "a run of a hub that owns this hub as a sandbox promotes a note", strandName: runAgent,
+			sandboxOwnerRun: func() (bool, error) { return true, nil }, act: func(b *boardengine.Board) error {
+				_, err := b.Promote("idea")
+				return err
+			}},
 		{name: "the operator creates a task", act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(newTask)
 			return err
@@ -108,6 +127,7 @@ func TestTaskCreationGuard(t *testing.T) {
 				t.Fatalf("read board.json: %v", err)
 			}
 			config.StrandName = tt.strandName
+			config.SandboxOwnerRun = tt.sandboxOwnerRun
 
 			err = tt.act(boardengine.New(config))
 

@@ -4,6 +4,7 @@
 package boardengine
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -29,11 +30,13 @@ func isOperatorOrOrchSession(strandName string) bool {
 // checkTaskCreation refuses a net change that creates a task, for a run agent's strandName.
 // triageStrand is the triage strand a triage record names and whose write passed its guard, "" for none;
 // that strand creates tasks as its record allows.
+// sandboxOwnerRun, when set, reports whether the session is a run of another hub that owns this hub as a sandbox.
+// Such a run creates tasks as the operator does, and the check is read only once a task is created.
 // A task is created when after holds one whose slug loaded holds no task for.
 // A promote, a note upserted to kind task and a merge upserting a new task count;
 // a note write and an edit of an existing task do not.
 // It returns the first refusal in after's order.
-func checkTaskCreation(strandName, triageStrand string, loaded, after []Task) error {
+func checkTaskCreation(strandName, triageStrand string, sandboxOwnerRun func() (bool, error), loaded, after []Task) error {
 	if !IsRunAgentSession(strandName) || (triageStrand != "" && strandName == triageStrand) {
 		return nil
 	}
@@ -45,10 +48,29 @@ func checkTaskCreation(strandName, triageStrand string, loaded, after []Task) er
 	}
 	for _, task := range after {
 		if task.Kind == KindTask && !wasTask[task.Slug] {
-			return fmt.Errorf("the run session %s cannot make %q a task: only the operator decides what becomes a task; "+
-				"way forward: file the follow-up as a note with `lym board upsert` and \"kind\":\"note\", which the operator may promote",
-				strandName, task.Slug)
+			return refuseTaskCreation(strandName, task.Slug, sandboxOwnerRun)
 		}
 	}
 	return nil
+}
+
+// refuseTaskCreation refuses the run session strandName making slug a task.
+// It passes when sandboxOwnerRun reports the session a run of a hub that owns this hub as a sandbox.
+// A sandboxOwnerRun that fails refuses, naming its cause.
+func refuseTaskCreation(strandName, slug string, sandboxOwnerRun func() (bool, error)) error {
+	opening := fmt.Sprintf("the run session %s cannot make %q a task: only the operator decides what becomes a task", strandName, slug)
+	const fileNote = "file the follow-up as a note with `lym board upsert` and \"kind\":\"note\""
+	refusal := opening + "; way forward: " + fileNote + ", which the operator may promote"
+	if sandboxOwnerRun == nil {
+		return errors.New(refusal)
+	}
+	permitted, err := sandboxOwnerRun()
+	if err != nil {
+		return fmt.Errorf("%s; whether the session's hub owns this hub as a sandbox cannot be settled: %w; way forward: resolve the cause above, or %s",
+			opening, err, fileNote)
+	}
+	if permitted {
+		return nil
+	}
+	return errors.New(refusal)
 }
