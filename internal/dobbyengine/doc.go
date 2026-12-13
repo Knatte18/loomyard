@@ -436,10 +436,10 @@
 //     never a board entry's place, a local file or a run_settings value.
 //     A beam not on this machine, a parent the ParentOf walk left out (TaskSettingChain.AbsentParents)
 //     and a file that does not read are unread places, which AutonomyCells.Reading hands to the settlement table.
-//   - `beam.triage_cadence`, `beam.triage_types`, `beam.triage_batch_min` and `beam.triage_batch_count` are per-task settings
-//     read through LookupTriage, or LookupWithSource for one key.
+//   - `beam.triage_cadence`, `beam.triage_types`, `beam.triage_quiet_min`, `beam.triage_batch_min`
+//     and `beam.triage_batch_count` are per-task settings read through LookupTriage, or LookupWithSource for one key.
 //     The cadence takes immediate, batch or off, and the types a comma-separated text naming at least one label.
-//     The batch minutes take a whole number of at least 1, and the batch count one of at least 0.
+//     The quiet and batch minutes take a whole number of at least 1, and the batch count one of at least 0.
 //     `beam.triage_wait_h` stays worktree-wide: each dobby reads its own worktree's value, and the orch its own.
 //   - `beam.account` and `beam.task_account` are per-task settings read only through LookupAccount,
 //     LookupTaskAccount, LookupOrchAccount and LookupWithSource.
@@ -890,8 +890,14 @@
 //     The gap bound is twice the longer of idleCeiling and the probe interval.
 //     A held note is never listed and never comes due.
 //     A note the last recorded tick did not read at all, such as one a fetch brought in, is fresh.
+//   - A `batch` note a run's agent filed waits for that run while the run is in flight:
+//     no line lists it, a sweep line included, and it is no fresh note,
+//     until the run lands, halts, pauses or is cancelled
+//     or the note has waited `beam.triage_batch_min` since its creation.
+//     NoteView.FilingRunInFlight carries what the board says of the run.
 //   - A fresh note is a covered note outside the held set that no posted line has listed.
 //     A tick sends lines when a fresh note's cadence is `immediate`,
+//     when every fresh `batch` note has waited `beam.triage_quiet_min` since its creation, so none was filed within it,
 //     when a fresh `batch` note has waited `beam.triage_batch_min` since its creation,
 //     when the fresh notes number at least the smallest nonzero `beam.triage_batch_count` among the `batch` ones,
 //     or when an intake conclusion owes a line and a fresh note stands.
@@ -946,6 +952,7 @@
 //     and whose lines a triage agent takes.
 //     Such a note is one triage does not cover, or a covered note still a note past `beam.triage_wait_h`.
 //   - A sweep line skips a note whose chain did not read, a Sketch, a note marked `outsider_text` and a parked note.
+//     It skips a note that waits for its run, one triage does not cover included.
 //     It also skips a note whose `triage_skip` holds a reason, a feature note the feature-note row keeps for the operator,
 //     a research note the research-note row gives the orch,
 //     a note titled `Decision for <slug>:`, and a note a sweep line listed less than `beam.triage_wait_h` ago.

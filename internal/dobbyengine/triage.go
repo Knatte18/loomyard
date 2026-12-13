@@ -72,6 +72,17 @@ type NoteView struct {
 	ChainUnread bool
 	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
 	TriageSkip string
+	// FilingRunInFlight reports that a run's agent filed the note and that run is still in flight:
+	// its task holds a run status, and the run's records read it as neither ended, halted nor paused.
+	FilingRunInFlight bool
+}
+
+// waitsForItsRun reports whether note waits for the run that filed it before a line lists it.
+// It does under the batch cadence while that run is in flight.
+// It stops once the note has waited its beam.triage_batch_min since its creation.
+func (note NoteView) waitsForItsRun(now time.Time) bool {
+	return note.Triage.Cadence == beamsetting.TriageCadenceBatch && note.FilingRunInFlight &&
+		now.Sub(note.Created) < time.Duration(note.Triage.BatchMin)*time.Minute
 }
 
 // covered reports whether the triage covers note.
@@ -222,7 +233,10 @@ func advanceTriage(memory *TriageState, reading triageReading) {
 }
 
 // triageLineGoes reports whether a tick sends lines over its fresh notes, the covered notes no posted line has listed.
+// fresh holds no note that waits for its run.
 // It does when a fresh note's cadence is immediate.
+// It does when every fresh batch note has waited its beam.triage_quiet_min since its creation.
+// None was then filed within that quiet period.
 // It does when a fresh batch note has waited its beam.triage_batch_min since its creation.
 // It does when the fresh notes number at least the smallest nonzero beam.triage_batch_count among the batch ones.
 // It does when an intake conclusion owes a line and a fresh note stands.
@@ -231,20 +245,24 @@ func triageLineGoes(fresh []NoteView, owed bool, now time.Time) bool {
 		return false
 	}
 	smallestCount := 0
+	batch, quiet := false, true
 	for _, note := range fresh {
 		switch note.Triage.Cadence {
 		case beamsetting.TriageCadenceImmediate:
 			return true
 		case beamsetting.TriageCadenceBatch:
-			if now.Sub(note.Created) >= time.Duration(note.Triage.BatchMin)*time.Minute {
+			waited := now.Sub(note.Created)
+			if waited >= time.Duration(note.Triage.BatchMin)*time.Minute {
 				return true
 			}
+			batch = true
+			quiet = quiet && waited >= time.Duration(note.Triage.QuietMin)*time.Minute
 			if count := note.Triage.BatchCount; count > 0 && (smallestCount == 0 || count < smallestCount) {
 				smallestCount = count
 			}
 		}
 	}
-	return owed || (smallestCount > 0 && len(fresh) >= smallestCount)
+	return owed || (batch && quiet) || (smallestCount > 0 && len(fresh) >= smallestCount)
 }
 
 // triageStep runs one tick of the dobby's triage over the notes under its own beam.
@@ -333,7 +351,8 @@ func (d *daemon) sweepTakes(level AutonomyLevel) bool {
 // It must hold no outsider's text and stand under no park.
 // It must also carry no triage_skip, be no feature note the operator keeps and be no note titled `Decision for <slug>:`.
 // A research note the orch promotes itself is not taken.
-// A note triage covers is taken once it has waited wait since its creation, and any other note at once.
+// A note that waits for its run is not taken.
+// Of the others, a note triage covers is taken once it has waited wait since its creation, and any other note at once.
 func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.Duration, now time.Time, takes func(AutonomyLevel) bool) []NoteView {
 	var candidates []NoteView
 	for _, note := range notes {
@@ -342,7 +361,7 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 		case note.ChainUnread, note.Sketch, note.OutsiderText, note.Parked, note.TriageSkip != "", note.operatorKeepsFeature(),
 			note.orchPromotesResearch(), strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note.Level):
 			continue
-		case note.covered() && now.Sub(note.Created) < wait:
+		case note.waitsForItsRun(now), note.covered() && now.Sub(note.Created) < wait:
 			continue
 		}
 		candidates = append(candidates, note)
@@ -390,6 +409,7 @@ func (d *daemon) recordTriageTick(tick TriageTick) error {
 }
 
 // postTriage posts the `[dobby triage]` lines a tick owes over notes, the open notes under the dobby's own beam.
+// A note that waits for its run is left out of every line and counts as no fresh note.
 // Lines go when triageLineGoes says so over the fresh notes.
 // They also go on a probe tick for a listed note that has waited wait since its creation with no line listing it due.
 // It posts one line per level that holds a fresh or due note among the listed ones.
@@ -414,7 +434,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 	var listed, fresh []NoteView
 	var due []string
 	for _, note := range notes {
-		if !note.covered() || slices.Contains(memory.Held, note.Slug) {
+		if !note.covered() || slices.Contains(memory.Held, note.Slug) || note.waitsForItsRun(now) {
 			continue
 		}
 		listed = append(listed, note)

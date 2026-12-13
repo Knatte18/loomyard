@@ -46,18 +46,22 @@ func TestApplyReinterpretations_AppliesEachChangeOnceBehindItsMarker(t *testing.
 		absent          bool
 		marked          bool
 		runsWithoutFile bool
-		wantFile        string
-		wantWritten     []string
-		wantLines       []string
-		wantErr         bool
+		// entryLines, when set, are what the change's judgement of the board's entries returns.
+		entryLines  []string
+		wantFile    string
+		wantWritten []string
+		wantLines   []string
+		wantErr     bool
 	}{
 		{name: "RewritesAValue", file: "remind_after_min: 10\n", wantFile: "remind_after_min: 600\n",
 			wantWritten: []string{slackRel, markerRel}, wantLines: []string{"slack.yaml remind_after_min 10 rewritten to 600"}},
 		{name: "FlagsAValueItLeaves", file: "remind_after_min: 0\n", wantFile: "remind_after_min: 0\n",
 			wantWritten: []string{markerRel}, wantLines: []string{"slack.yaml remind_after_min 0 needs a decision"}},
 		{name: "LeavesAnotherValueAlone", file: "remind_after_min: 5\n", wantFile: "remind_after_min: 5\n", wantWritten: []string{markerRel}},
-		{name: "AlreadyMarked", file: "remind_after_min: 10\n", marked: true, wantFile: "remind_after_min: 10\n"},
+		{name: "AlreadyMarked", file: "remind_after_min: 10\n", marked: true, entryLines: []string{"entry a flagged"}, wantFile: "remind_after_min: 10\n"},
 		{name: "AnAbsentFileTakesOnlyTheMarker", absent: true, wantWritten: []string{markerRel}},
+		{name: "TheBoardsEntriesAreFlaggedBesideAnAbsentFile", absent: true, entryLines: []string{"entry a flagged"},
+			wantWritten: []string{markerRel}, wantLines: []string{"entry a flagged"}},
 		{name: "AnAbsentFileRunsAChangeThatReadsBeyondIt", absent: true, runsWithoutFile: true, wantFile: "remind_after_min: 600\n",
 			wantWritten: []string{slackRel, markerRel}, wantLines: []string{"slack.yaml remind_after_min set to 600"}},
 		{name: "AFailedRewriteWritesNoMarker", file: "broken", wantFile: "broken", wantErr: true},
@@ -79,7 +83,11 @@ func TestApplyReinterpretations_AppliesEachChangeOnceBehindItsMarker(t *testing.
 			if tt.marked {
 				writeConfigFile(t, marker, "")
 			}
-			modules := []configreg.Module{{Name: "slack", Reinterpretations: []configreg.Reinterpretation{{ID: id, Rewrite: reminderRewrite, RunsWithoutFile: tt.runsWithoutFile}}}}
+			change := configreg.Reinterpretation{ID: id, Rewrite: reminderRewrite, RunsWithoutFile: tt.runsWithoutFile}
+			if tt.entryLines != nil {
+				change.FlagEntries = func(string) []string { return tt.entryLines }
+			}
+			modules := []configreg.Module{{Name: "slack", Reinterpretations: []configreg.Reinterpretation{change}}}
 
 			written, lines, err := applyReinterpretations(modules, board, nil)
 

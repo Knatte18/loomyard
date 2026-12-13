@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -33,6 +34,9 @@ import (
 // Each comes with its title, the beam it belongs to, its labels, and its chain's level and triage settings.
 // A setting is inherited from the prime, set on the note, or unread for a value a key does not take.
 // An imported outsider issue's note carries its outsider mark.
+// A note a run's agent filed while that run's task holds a run status reads as filed by a run in flight.
+// One whose run's records read halted or paused does not, though its board status still reads running.
+// One whose run has no record on this machine does.
 // EntriesCreated names every entry.
 // The prime's triage post reaches the prime's orch, and the beam's, whose orch is not recorded, fails and posts nothing,
 // so the prime's orch receives no line of the beam's dobby.
@@ -81,6 +85,51 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	if err := board.SetStatus("fixed-bug", &done); err != nil {
 		t.Fatalf("SetStatus(fixed-bug, done) = %v; want nil", err)
 	}
+	// Each filer run files one follow-up note.
+	// Every filer's board status reads running, so only its run records tell a halted or paused run apart.
+	const driving = `{"state":"running","current_producer":"Run-Shed"}`
+	filers := []struct{ task, batten, child, note, title string }{
+		{"bug-task", driving, "", "run-followup", "Run follow-up"},
+		{"halted-task", driving, `{"state":"blocked","current_producer":"Darn-Write"}`, "halted-followup", "Halted follow-up"},
+		{"paused-task", `{"state":"running","current_producer":"Run-Shed","pause_intent":{"by":"operator","at":"2026-12-13T10:00:00Z"}}`, "", "paused-followup", "Paused follow-up"},
+		// A run another machine drives, whose batten record this one does not hold.
+		{"remote-task", "", "", "remote-followup", "Remote follow-up"},
+	}
+	for _, filer := range filers {
+		if filer.task != "bug-task" {
+			task := map[string]any{"slug": filer.task, "title": filer.task, "kind": "task", "labels": []string{"bug"}}
+			if _, err := board.UpsertTask(task); err != nil {
+				t.Fatalf("UpsertTask(%s) = %v; want nil", filer.task, err)
+			}
+		}
+		runAgent := cfg
+		runAgent.StrandName, runAgent.HubShortname = "ly:"+filer.task+":webster", "ly"
+		followUp := map[string]any{"slug": filer.note, "title": filer.title, "kind": "note", "labels": []string{"bug"}}
+		if _, err := boardengine.New(runAgent).UpsertTask(followUp); err != nil {
+			t.Fatalf("UpsertTask(%s) from %s = %v; want nil", filer.note, runAgent.StrandName, err)
+		}
+		if err := board.SetRunStatus(filer.task, boardengine.RunStatus("running", "Darn-Write")); err != nil {
+			t.Fatalf("SetRunStatus(%s) = %v; want nil", filer.task, err)
+		}
+		if filer.batten == "" {
+			continue
+		}
+		seedBattenRun(t, prime, filer.task)
+		if err := os.WriteFile(shedrun.StatusFile(prime, filer.task), []byte(filer.batten), 0o644); err != nil {
+			t.Fatalf("write the batten status of %s: %v", filer.task, err)
+		}
+		if filer.child == "" {
+			continue
+		}
+		hubforge.AddPair(t, h, filer.task)
+		childStatus := shedrun.StatusFile(&lymcwd.Location{HubPath: h.Path, WorktreeName: filer.task, AnchorRel: "."}, shedrun.SelfRunID)
+		if err := os.MkdirAll(filepath.Dir(childStatus), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(childStatus), err)
+		}
+		if err := os.WriteFile(childStatus, []byte(filer.child), 0o644); err != nil {
+			t.Fatalf("write the child status of %s: %v", filer.task, err)
+		}
+	}
 	outsider := boardengine.ImportRequest{
 		Issue:     boardengine.InboxIssue{Number: 7, Title: "Outsider report", Body: "It breaks.", Open: true, Labels: []string{"bug"}},
 		Slug:      "outsider-bug",
@@ -102,7 +151,8 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		t.Fatalf("EntriesCreated() = %v; want nil", err)
 	}
 	wantSlugs := []string{
-		"bad-level", "beam-note", "bug-task", "fixed-bug", "idea-note", "inherits-full", "on-bug", "outsider-bug", beam,
+		"bad-level", "beam-note", "bug-task", "fixed-bug", "idea-note", "inherits-full", "on-bug", "outsider-bug", "run-followup", beam,
+		"halted-followup", "halted-task", "paused-followup", "paused-task", "remote-followup", "remote-task",
 	}
 	slices.Sort(wantSlugs)
 	if got := slices.Sorted(maps.Keys(created)); !slices.Equal(got, wantSlugs) {
@@ -115,14 +165,18 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		t.Fatalf("triageNotes() = %v; want nil", err)
 	}
 	slices.SortFunc(notes, func(a, b dobbyengine.NoteView) int { return strings.Compare(a.Slug, b.Slug) })
-	template := dobbyengine.TriageSetting{Cadence: "batch", Types: []string{"bug"}, BatchMin: 60, BatchCount: 10}
+	template := dobbyengine.TriageSetting{Cadence: "batch", Types: []string{"bug"}, QuietMin: 5, BatchMin: 240, BatchCount: 10}
 	want := []dobbyengine.NoteView{
 		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, ChainUnread: true},
 		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
+		{Slug: "halted-followup", Title: "Halted follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{Slug: "idea-note", Title: "Idea note", Labels: []string{"enhancement"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{Slug: "inherits-full", Title: "Inherits full", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{Slug: "on-bug", Title: "On bug", Labels: []string{"bug"}, Level: dobbyengine.AutonomyHalts, Triage: template},
 		{Slug: "outsider-bug", Title: "Outsider report", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, OutsiderText: true, Triage: template},
+		{Slug: "paused-followup", Title: "Paused follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
+		{Slug: "remote-followup", Title: "Remote follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template, FilingRunInFlight: true},
+		{Slug: "run-followup", Title: "Run follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template, FilingRunInFlight: true},
 	}
 	// The creation time is the board's own, checked against EntriesCreated below;
 	// the handle is the board's own and goes unchecked.

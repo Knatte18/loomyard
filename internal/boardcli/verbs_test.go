@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
@@ -160,12 +161,28 @@ func stepRaddle(t *testing.T, f *cliFixture) {
 // stepTaskSessionFilesNotesOnly pins that the verbs carry the caller's strand name to the board: a run agent's new task is refused and its note is accepted.
 func stepTaskSessionFilesNotesOnly(t *testing.T, f *cliFixture) {
 	t.Setenv(agentname.StrandNameEnv, "ly:task-a:loom")
+	// The session's shortname is the hub's own, so the note it files is stamped with its run's slug.
+	boltDir := fabriclayout.BoltDir(filepath.Dir(f.cwd))
+	if err := os.MkdirAll(boltDir, 0o755); err != nil {
+		t.Fatalf("create the Bolt dir: %v", err)
+	}
+	if err := fabricengine.WriteShortname(boltDir, "ly"); err != nil {
+		t.Fatalf("WriteShortname() = %v; want nil", err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(filepath.Join(boltDir, fabriclayout.ShortnameFileName)); err != nil {
+			t.Errorf("remove the shortname record: %v", err)
+		}
+	})
 
 	result := runJSON(t, 1, "upsert", `{"slug":"follow-up","title":"F","kind":"task","labels":["bug"]}`)
 	if message, _ := result["error"].(string); !strings.Contains(message, "ly:task-a:loom") || !strings.Contains(message, `"kind":"note"`) {
 		t.Errorf("error %q does not name the session and the note way forward", message)
 	}
 	runJSON(t, 0, "upsert", `{"slug":"follow-up","title":"F","kind":"note","labels":["bug"]}`)
+	if note, _ := runJSON(t, 0, "get", `{"slug":"follow-up"}`)["task"].(map[string]any); note["filed_by"] != "task-a" {
+		t.Errorf("stored note = %v; want filed_by task-a", note)
+	}
 }
 
 // stepQueue pins the queue verb's payload, its queue envelope and list's queue places.

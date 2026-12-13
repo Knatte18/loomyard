@@ -81,11 +81,13 @@ at `full` a triage agent drafts tasks from them, and the orch decides which to r
 At `full` each group of notes on one package becomes one task as soon as a line lists it, a lone note included,
 and below `full` one proposal.
 The triage agent leaves a note that depends on another entry out of these groups.
-Four settings decide which notes and when:
+These settings decide which notes and when:
 `beam.triage_cadence` is `immediate`, `batch` (the default) or `off`,
 `beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added at `full`,
-`beam.triage_batch_min` is the minutes a note waits before a batch lists it,
+`beam.triage_quiet_min` is the minutes with no new note after which a batch goes,
+`beam.triage_batch_min` is the most minutes a note waits before a batch lists it,
 and `beam.triage_batch_count` is how many fresh notes send a batch at once.
+A note a run files waits until that run lands, halts, pauses or is cancelled, so its follow-ups reach triage together.
 At `full`, a later sweep also takes up notes these settings left out, so park a note to keep it unbuilt.
 A feature note waits for you at every level.
 

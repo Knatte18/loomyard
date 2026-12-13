@@ -178,7 +178,6 @@ requiring a git repo.
 				return nil
 			}
 			location = layout
-			boardDir := fabriclayout.BoardDir(layout.HubPath)
 
 			cfg, err = boardengine.LoadConfig(fabricengine.ConfigDirs(layout), "board")
 			if err != nil {
@@ -186,7 +185,8 @@ requiring a git repo.
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
-			cfg.Path = boardDir
+			cfg.Path = fabriclayout.BoardDir(layout.HubPath)
+			cfg.HubShortname, _ = fabricengine.ReadShortname(fabriclayout.BoltDir(layout.HubPath))
 			cfg.ParentOf = func(slug string) (string, error) { return hubgeom.ParentOf(layout, slug) }
 			cfg.PairExists = func(slug string) bool { return fabricengine.PairWorktreeStands(layout, slug) }
 			cfg.ValidateSlug = func(slug string) error {

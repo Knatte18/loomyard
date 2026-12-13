@@ -407,7 +407,12 @@ func TestTriageAgent(t *testing.T) {
 		research.Slug, research.Handle, research.Labels = "research-note", "R-research", []string{"research", "board"}
 		young := immediateNote("young")
 		young.Triage.Cadence = beamsetting.TriageCadenceBatch
-		h.notes = []NoteView{uncovered, decision, parked, feature, research, young}
+		// Past beam.triage_wait_h, and still within the beam.triage_batch_min it may wait for its run.
+		waiting := immediateNote("waiting-for-run")
+		waiting.Triage.Cadence, waiting.Triage.BatchMin = beamsetting.TriageCadenceBatch, 72*60
+		waiting.Created = triageMinute(0).Add(-25 * time.Hour)
+		waiting.FilingRunInFlight = true
+		h.notes = []NoteView{uncovered, decision, parked, feature, research, young, waiting}
 
 		triageTick(h, triageMinute(1))
 
@@ -415,7 +420,7 @@ func TestTriageAgent(t *testing.T) {
 			t.Fatalf("agents started %d, posts %+v; want one sweep agent and no post", len(f.shuttle.started), h.posts)
 		}
 		if listing := recordListing(t, h); !slices.Equal(listing, []string{"docs-note"}) {
-			t.Errorf("sweep listing = %v; want [docs-note]: the decision, parked, feature, research and young covered notes stay out", listing)
+			t.Errorf("sweep listing = %v; want [docs-note]: the decision, parked, feature, research, young covered and run-waiting notes stay out", listing)
 		}
 		if prompt := f.shuttle.started[0].Prompt; !strings.Contains(prompt, "R-docs `docs-note` (docs, board)") ||
 			!strings.Contains(prompt, " due") || !strings.Contains(prompt, "recipe `motif`") {

@@ -50,7 +50,9 @@ var reinterpretationModules = configreg.Modules
 // It writes each marker after the file.
 // An absent base file holds no value to carry across, so only its marker is written.
 // A change that reads beyond that file runs Rewrite with no bytes instead.
-// It returns the board-relative paths it wrote and one line per value rewritten or flagged, naming the module's file.
+// A change that judges the board's entries does so whether or not the base file is present.
+// It returns the board-relative paths it wrote and one line per value rewritten or flagged.
+// A line about a base file names the module's file.
 func applyReinterpretations(modules []configreg.Module, boardDir string, worktrees []configengine.HubWorktree) (written, lines []string, err error) {
 	for _, module := range modules {
 		for _, change := range module.Reinterpretations {
@@ -80,6 +82,9 @@ func applyReinterpretations(modules []configreg.Module, boardDir string, worktre
 				for _, line := range append(rewrote, flagged...) {
 					lines = append(lines, module.Name+".yaml "+line)
 				}
+			}
+			if change.FlagEntries != nil {
+				lines = append(lines, change.FlagEntries(boardDir)...)
 			}
 			markerRel, err := writeReinterpretedMarker(boardDir, change.ID)
 			if err != nil {

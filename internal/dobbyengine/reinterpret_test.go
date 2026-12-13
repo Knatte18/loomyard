@@ -301,6 +301,141 @@ func TestReinterpretPullRequestMergeIn_UnreadableFileIsFlagged(t *testing.T) {
 	}
 }
 
+// TestFlagTriageBatchCap pins that a file setting a short beam.triage_batch_min is flagged with the command raising it.
+// No file is rewritten.
+func TestFlagTriageBatchCap(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const meaning = "which now caps a note's total wait"
+	tests := []struct {
+		name     string
+		existing string
+		// worktreeFile and localFile are the own files of a worktree called beam-a, written when set.
+		worktreeFile, localFile string
+		// wantFlagged holds one substring list per flagged line, in order.
+		// {worktree} and {local} stand for the paths of the worktree's own file and local file.
+		wantFlagged [][]string
+	}{
+		{
+			name:        "a value the hub file sets is flagged",
+			existing:    "triage_batch_min: 15\n",
+			wantFlagged: [][]string{{"sets beam.triage_batch_min: 15", meaning, "`lym config beam --set triage_batch_min=240` from the prime"}},
+		},
+		{name: "files that set none are not flagged", existing: "max_runs: 3\n", worktreeFile: "max_runs: 1\n"},
+		{name: "values at the template's default or above are not flagged", existing: "triage_batch_min: 240\n", worktreeFile: "triage_batch_min: 600\n"},
+		{
+			name:         "a value in a worktree's own file is flagged with no hub file",
+			worktreeFile: "triage_batch_min: 20\n",
+			wantFlagged:  [][]string{{"{worktree} sets beam.triage_batch_min: 20", meaning, "`lym config beam --set triage_batch_min=240` in the worktree beam-a"}},
+		},
+		{
+			name:        "a value in a worktree's local file is flagged with the local layer's command",
+			localFile:   "triage_batch_min: 30\n",
+			wantFlagged: [][]string{{"{local} sets beam.triage_batch_min: 30", "`lym config beam --layer local --set triage_batch_min=240`"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			anchor := t.TempDir()
+			writeBeamLayer(t, anchor, tt.worktreeFile)
+			if tt.localFile != "" {
+				writeBeamLocalLayer(t, anchor, tt.localFile)
+			}
+			worktrees := []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}}
+
+			got, rewrote, flagged, err := FlagTriageBatchCap([]byte(tt.existing), worktrees)
+			if err != nil || string(got) != tt.existing || len(rewrote) != 0 {
+				t.Errorf("FlagTriageBatchCap() = %q, rewrote %q, %v; want the hub file back unchanged with nothing rewritten", got, rewrote, err)
+			}
+			if len(flagged) != len(tt.wantFlagged) {
+				t.Fatalf("FlagTriageBatchCap() flagged = %q; want %d lines", flagged, len(tt.wantFlagged))
+			}
+			replacer := strings.NewReplacer("{worktree}", configengine.ConfigFile(anchor, "beam"), "{local}", configengine.LocalFile(anchor, "beam"))
+			for i, wants := range tt.wantFlagged {
+				for _, want := range wants {
+					if want = replacer.Replace(want); !strings.Contains(flagged[i], want) {
+						t.Errorf("flagged[%d] = %q; want it to contain %q", i, flagged[i], want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestFlagTriageBatchCapEntries pins which board entries holding a short beam.triage_batch_min are flagged:
+// an open note and a plain project, whose values a note's triage reads.
+// The command of each line keeps the entry's other run settings.
+func TestFlagTriageBatchCapEntries(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const board = `{"version":1,"entries":[` +
+		`{"id":1,"slug":"short-note","title":"N","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_batch_min":30},"drift":{"scope":"full"}}},` +
+		`{"id":2,"slug":"short-project","title":"P","kind":"project","run_settings":{"beam":{"triage_batch_min":20}}},` +
+		`{"id":3,"slug":"long-note","title":"L","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_batch_min":240}}},` +
+		`{"id":4,"slug":"done-note","title":"D","kind":"note","labels":["bug"],"status":"done","run_settings":{"beam":{"triage_batch_min":30}}},` +
+		`{"id":5,"slug":"a-beam","title":"B","kind":"project","beam":true,"run_settings":{"beam":{"triage_batch_min":30}}},` +
+		`{"id":6,"slug":"a-task","title":"T","kind":"task","labels":["bug"],"run_settings":{"beam":{"triage_batch_min":30}}}]}`
+	tests := []struct {
+		name  string
+		board string
+		// wantFlagged holds one substring list per flagged line, in order.
+		wantFlagged [][]string
+	}{
+		{
+			name:  "an open note and a plain project are flagged",
+			board: board,
+			wantFlagged: [][]string{
+				{"the board entry short-note sets beam.triage_batch_min: 30", "which now caps a note's total wait",
+					"`lym board upsert '{\"run_settings\":{\"beam\":{\"triage_batch_min\":240},\"drift\":{\"scope\":\"full\"}},\"slug\":\"short-note\"}'`"},
+				{"the board entry short-project sets beam.triage_batch_min: 20"},
+			},
+		},
+		{name: "a board that does not read is flagged", board: `{not json`, wantFlagged: [][]string{{"the board's entries could not be read"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			boardDir, _ := carryHub(t, nil, tt.board)
+
+			flagged := FlagTriageBatchCapEntries(boardDir)
+
+			if len(flagged) != len(tt.wantFlagged) {
+				t.Fatalf("FlagTriageBatchCapEntries() = %q; want %d lines", flagged, len(tt.wantFlagged))
+			}
+			for i, wants := range tt.wantFlagged {
+				for _, want := range wants {
+					if !strings.Contains(flagged[i], want) {
+						t.Errorf("flagged[%d] = %q; want it to contain %q", i, flagged[i], want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestFlagProfileTriageBatchCap pins that a run profile's block holding a short beam.triage_batch_min is flagged.
+// The line names the command raising it, and the file is not rewritten.
+// The defaults entry, which maps a recipe to a profile name, is read without error.
+func TestFlagProfileTriageBatchCap(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const existing = "fast:\n  darn:\n    beam: {triage_batch_min: 30}\n  tapestry:\n    beam: {triage_batch_min: 240}\ndefaults:\n  darn: fast\n"
+
+	got, rewrote, flagged, err := FlagProfileTriageBatchCap([]byte(existing), nil)
+
+	if err != nil || string(got) != existing || len(rewrote) != 0 {
+		t.Errorf("FlagProfileTriageBatchCap() = %q, rewrote %q, %v; want the file back unchanged with nothing rewritten", got, rewrote, err)
+	}
+	wants := []string{"fast.darn sets beam.triage_batch_min: 30", "`lym config profiles --set fast.darn.beam.triage_batch_min=240`"}
+	if len(flagged) != 1 || !containsLineWith(flagged, wants...) {
+		t.Errorf("FlagProfileTriageBatchCap() flagged = %q; want one line containing every one of %q", flagged, wants)
+	}
+}
+
 func TestReinterpretPullRequestModes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

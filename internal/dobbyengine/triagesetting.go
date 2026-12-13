@@ -1,6 +1,7 @@
-// triagesetting.go reads the four per-task beam settings that decide which notes the triage covers.
+// triagesetting.go reads the per-task beam settings that decide which notes the triage covers.
 // They also decide when it lists them.
-// The settings are beam.triage_cadence, beam.triage_types, beam.triage_batch_min and beam.triage_batch_count.
+// The settings are beam.triage_cadence, beam.triage_types and beam.triage_quiet_min.
+// beam.triage_batch_min and beam.triage_batch_count are the others.
 
 package dobbyengine
 
@@ -18,14 +19,16 @@ type TriageSetting struct {
 	Cadence string
 	// Types is the type labels beam.triage_types names, trimmed, with no empty label.
 	Types []string
-	// BatchMin is beam.triage_batch_min, the minutes a covered note waits before a batch lists it; at least 1.
+	// QuietMin is beam.triage_quiet_min, the minutes with no fresh covered note filed after which a batch goes; at least 1.
+	QuietMin int
+	// BatchMin is beam.triage_batch_min, the most minutes a covered note waits before a batch lists it; at least 1.
 	BatchMin int
 	// BatchCount is beam.triage_batch_count, the count of fresh covered notes that sends a batch at once; 0 sets none.
 	BatchCount int
 }
 
 // LookupTriage returns the triage settings of the place at the chain's head.
-// Each of the four keys is read as the per-task lookup reads it.
+// Each key is read as the per-task lookup reads it.
 // A value a key does not take is refused, naming the place that set it.
 func LookupTriage(chain TaskSettingChain) (TriageSetting, error) {
 	cadence, err := lookupTaskSetting(chain, beamsetting.TriageCadenceKey)
@@ -33,6 +36,10 @@ func LookupTriage(chain TaskSettingChain) (TriageSetting, error) {
 		return TriageSetting{}, err
 	}
 	types, err := lookupTaskSetting(chain, beamsetting.TriageTypesKey)
+	if err != nil {
+		return TriageSetting{}, err
+	}
+	quietMin, err := lookupTriageNumber(chain, beamsetting.TriageQuietMinKey)
 	if err != nil {
 		return TriageSetting{}, err
 	}
@@ -44,7 +51,7 @@ func LookupTriage(chain TaskSettingChain) (TriageSetting, error) {
 	if err != nil {
 		return TriageSetting{}, err
 	}
-	return TriageSetting{Cadence: cadence, Types: splitCommaList(types), BatchMin: batchMin, BatchCount: batchCount}, nil
+	return TriageSetting{Cadence: cadence, Types: splitCommaList(types), QuietMin: quietMin, BatchMin: batchMin, BatchCount: batchCount}, nil
 }
 
 // lookupTriageNumber returns the value of a whole-number triage key over chain.
@@ -70,6 +77,7 @@ func splitCommaList(text string) []string {
 // triageTakes says what each triage key but the cadence takes, for a refusal.
 var triageTakes = map[string]string{
 	beamsetting.TriageTypesKey:      "a text naming at least one type label, comma-separated",
+	beamsetting.TriageQuietMinKey:   "a whole number of at least 1",
 	beamsetting.TriageBatchMinKey:   "a whole number of at least 1",
 	beamsetting.TriageBatchCountKey: "a whole number of at least 0",
 }
@@ -83,7 +91,7 @@ func checkTriageValue(key string, value any) (string, bool) {
 	}
 	number, whole := wholeNumber(value)
 	least := 0
-	if key == beamsetting.TriageBatchMinKey {
+	if key == beamsetting.TriageQuietMinKey || key == beamsetting.TriageBatchMinKey {
 		least = 1
 	}
 	return strconv.Itoa(number), whole && number >= least

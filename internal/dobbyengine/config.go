@@ -221,6 +221,7 @@ func ConfigSpec() configengine.Spec {
 			beamsetting.AnswererTimeoutMinKey:    configengine.CategoryNone,
 			beamsetting.TriageCadenceKey:         configengine.CategoryNone,
 			beamsetting.TriageTypesKey:           configengine.CategoryNone,
+			beamsetting.TriageQuietMinKey:        configengine.CategoryNone,
 			beamsetting.TriageBatchMinKey:        configengine.CategoryNone,
 			beamsetting.TriageBatchCountKey:      configengine.CategoryNone,
 		},
@@ -248,7 +249,8 @@ func ConfigSpec() configengine.Spec {
 // An older build's account number 1 to 26 reads as the letter at that position.
 // beam.task_account takes what beam.account takes, or "" to leave the tasks on beam.account.
 // beam.triage_cadence takes immediate, batch or off, and beam.triage_types takes a text naming at least one label.
-// beam.triage_batch_min takes a whole number of at least 1, and beam.triage_batch_count one of at least 0.
+// beam.triage_quiet_min and beam.triage_batch_min take a whole number of at least 1.
+// beam.triage_batch_count takes one of at least 0.
 // beam.autonomy_cells is passed over, so a hand-edited override never stops a load.
 // CheckAutonomyCells checks it on a write.
 // A write the per-task lookup would refuse is therefore refused when it is made.
@@ -376,7 +378,8 @@ func CheckLocalValues(document []byte) error {
 // beam.task_account takes the same, and "" too, answered as "", which sets nothing.
 // beam.triage_cadence takes immediate, batch or off.
 // beam.triage_types takes a text naming at least one label, answered as given.
-// beam.triage_batch_min and beam.triage_batch_count take a whole number, answered as its decimal text.
+// beam.triage_quiet_min, beam.triage_batch_min and beam.triage_batch_count take a whole number.
+// It is answered as its decimal text.
 // A whole number is a YAML integer, or a float64 with no fraction as a board entry's JSON run_settings hold one.
 func checkTaskSetting(key string, value any, where string, local bool) (string, error) {
 	if key == TaskAccountKey && value == "" {

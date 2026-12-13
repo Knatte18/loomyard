@@ -424,14 +424,14 @@ type MergeStatusUpdate struct {
 // the required keys and the optional ones.
 // "id" and "handle" are assigned by the board and never accepted; "phase" and "group" are retired.
 // "owner_machine" is accepted only as the entry's effective owner, a no-op, and "beam" only as the entry's stored flag.
-// "front" and "on_land" are accepted only as the entry's stored values, as "beam" is.
-// "discussed" is accepted only as the entry's stored value too.
+// "front", "on_land" and "discussed" are accepted only as the entry's stored values, as "beam" is.
 // "beam_color" and "root_driven" are output only: a beam carries them, and only the owner setter records them.
 // An upsert naming either is refused as an unknown field.
 // "record_body_sha256" is output only in the same way: a write that stores the entry's decision record stamps it.
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 // "outsider_text" is output only too: an intake import, an intake strand's write and a merge set it.
+// "filed_by" is output only as well: the write that adds a note from one of the hub's own run agents stamps it.
 // "parked" is accepted; the write critical section lets only the operator's or an orch's session change it.
 // "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
 func UpsertPayloadKeys() (required, optional []string) {

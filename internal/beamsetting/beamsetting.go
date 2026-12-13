@@ -1,8 +1,8 @@
 // Package beamsetting names the module, keys and values of beam.yaml's per-task settings.
 // Those settings are beam.pull_request, beam.land_notice, beam.autonomy and beam.run_watch.
 // beam.window_placement, beam.plan_ahead, beam.gate_host, beam.account and beam.task_account are per-task settings too.
-// So are the four triage settings.
-// They are beam.triage_cadence, beam.triage_types, beam.triage_batch_min and beam.triage_batch_count.
+// So are the triage settings beam.triage_cadence, beam.triage_types and beam.triage_quiet_min.
+// So are beam.triage_batch_min and beam.triage_batch_count.
 // It also names the two worktree-wide keys of the dobby's batched report.
 // They are beam.orch_wake_batched and beam.report_batch_min.
 // It names beam.autonomy_cells too, the key that holds the settlement table's cell overrides.
@@ -50,9 +50,11 @@ const (
 	TriageCadenceKey = "triage_cadence"
 	// TriageTypesKey holds the type labels the triage covers, as one comma-separated text such as "bug,enhancement".
 	TriageTypesKey = "triage_types"
-	// TriageBatchMinKey is the minutes a covered note waits from its creation before a batch lists it.
+	// TriageQuietMinKey is the minutes with no fresh covered note filed after which a batch goes.
+	TriageQuietMinKey = "triage_quiet_min"
+	// TriageBatchMinKey is the most minutes a covered note waits from its creation before a batch lists it.
 	TriageBatchMinKey = "triage_batch_min"
-	// TriageBatchCountKey is the count of fresh covered notes that sends a batch before any has waited its minutes.
+	// TriageBatchCountKey is the count of fresh covered notes that sends a batch at once.
 	// 0 sets no count.
 	TriageBatchCountKey = "triage_batch_count"
 )
@@ -104,7 +106,7 @@ const (
 func TaskKeys() []string {
 	return []string{
 		PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey, GateHostKey, AccountKey, TaskAccountKey,
-		TriageCadenceKey, TriageTypesKey, TriageBatchMinKey, TriageBatchCountKey,
+		TriageCadenceKey, TriageTypesKey, TriageQuietMinKey, TriageBatchMinKey, TriageBatchCountKey,
 	}
 }
 
@@ -112,7 +114,9 @@ func TaskKeys() []string {
 const (
 	// TriageCadenceImmediate lists a covered note as soon as it is filed.
 	TriageCadenceImmediate = "immediate"
-	// TriageCadenceBatch lists covered notes together, once one has waited beam.triage_batch_min or enough are fresh.
+	// TriageCadenceBatch lists covered notes together once none was filed for beam.triage_quiet_min.
+	// It also lists them once one has waited beam.triage_batch_min or enough are fresh.
+	// A note a run's agent filed waits while that run is in flight, up to beam.triage_batch_min.
 	TriageCadenceBatch = "batch"
 	// TriageCadenceOff lists no note of the task's place.
 	TriageCadenceOff = "off"

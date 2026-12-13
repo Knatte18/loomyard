@@ -7,6 +7,7 @@ package dobbyengine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -221,7 +222,7 @@ func (h *intakeHarness) postsWith(prefix string) []intakePost {
 func bugNoteAt(slug, handle string, at time.Time) NoteView {
 	return NoteView{
 		Slug: slug, Handle: handle, Created: at, Labels: []string{"bug", "board"}, Level: AutonomyFull,
-		Triage: TriageSetting{Cadence: beamsetting.TriageCadenceBatch, Types: []string{"bug"}, BatchMin: 60, BatchCount: 10},
+		Triage: TriageSetting{Cadence: beamsetting.TriageCadenceBatch, Types: []string{"bug"}, QuietMin: 5, BatchMin: 60, BatchCount: 10},
 	}
 }
 
@@ -346,6 +347,13 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		return h
 	}
 	lists := func(post intakePost, slug string) bool { return strings.Contains(post.line, "`"+slug+"`") }
+	// tickEachMinute ticks h once a minute from minute from to minute to, both included,
+	// so no tick starts past the gap bound after the last.
+	tickEachMinute := func(h *intakeHarness, from, to int) {
+		for m := from; m <= to; m++ {
+			h.tick(minute(m), false)
+		}
+	}
 
 	t.Run("OnlyCoveredNotesOfItsOwnBeam", func(t *testing.T) {
 		t.Parallel()
@@ -392,20 +400,72 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		}
 	})
 
-	t.Run("BatchWaitsItsMinutes", func(t *testing.T) {
+	t.Run("BatchWaitsForAQuietPeriod", func(t *testing.T) {
 		t.Parallel()
 		h := started(t, AutonomyHalts)
-		h.notes = []NoteView{bugNoteAt("mine", "B1", minute(0).Add(30*time.Second))}
+		h.notes = []NoteView{bugNoteAt("first", "B1", minute(0).Add(30*time.Second))}
+		tickEachMinute(h, 1, 3)
+		h.notes = append(h.notes, bugNoteAt("second", "B2", minute(3).Add(30*time.Second)))
 
-		h.tick(minute(1), false)
-		h.tick(minute(30), false)
+		tickEachMinute(h, 4, 8)
 		if len(h.posts) != 0 {
-			t.Fatalf("before its minutes: posts %+v; want none", h.posts)
+			t.Fatalf("within the quiet period after second: posts %+v; want none", h.posts)
 		}
-		h.tick(minute(62), false)
+		h.tick(minute(9), false)
 
-		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "mine") {
-			t.Errorf("after its minutes: triage lines = %+v; want one listing mine", lines)
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "first") || !lists(lines[0], "second") {
+			t.Errorf("after the quiet period: triage lines = %+v; want one listing first and second", lines)
+		}
+	})
+
+	t.Run("ABurstThatNeverGoesQuietGoesAtItsCap", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		// A note filed every four minutes keeps the five-minute quiet period from passing.
+		for m := 1; m <= 61; m++ {
+			if (m-1)%4 == 0 {
+				note := bugNoteAt(fmt.Sprintf("n%d", (m-1)/4), fmt.Sprintf("B%d", m), minute(m-1).Add(30*time.Second))
+				note.Triage.BatchCount = 0
+				h.notes = append(h.notes, note)
+			}
+			h.tick(minute(m), false)
+			if m < 61 && len(h.posts) != 0 {
+				t.Fatalf("at minute %d: posts %+v; want none before the first note has waited its 60 minutes", m, h.posts)
+			}
+		}
+
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "n0") || !lists(lines[0], "n15") {
+			t.Errorf("at the cap: triage lines = %+v; want one listing n0 through n15", lines)
+		}
+	})
+
+	t.Run("ANoteOfARunInFlightWaitsForTheRunOrItsCap", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		filed := minute(0).Add(30 * time.Second)
+		ending := bugNoteAt("ending", "B2", filed)
+		ending.FilingRunInFlight = true
+		lasting := bugNoteAt("lasting", "B3", filed)
+		lasting.FilingRunInFlight = true
+		h.notes = []NoteView{bugNoteAt("operators", "B1", filed), ending, lasting}
+
+		tickEachMinute(h, 1, 6)
+		ending.FilingRunInFlight = false
+		h.notes = []NoteView{h.notes[0], ending, lasting}
+		tickEachMinute(h, 7, 61)
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 3 {
+			t.Fatalf("triage lines = %+v; want three: the quiet period's, the ended run's and the cap's", lines)
+		}
+		if !lists(lines[0], "operators") || lists(lines[0], "ending") || lists(lines[0], "lasting") {
+			t.Errorf("first line %q; want operators alone, while both runs are in flight", lines[0].line)
+		}
+		if !lists(lines[1], "ending") || lists(lines[1], "lasting") {
+			t.Errorf("second line %q; want ending, once its run ended, and not lasting", lines[1].line)
+		}
+		if !lists(lines[2], "lasting") {
+			t.Errorf("third line %q; want lasting, once it waited its 60 minutes", lines[2].line)
 		}
 	})
 

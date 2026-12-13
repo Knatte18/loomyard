@@ -6,6 +6,8 @@
 // Each rewrites the hub's beam.yaml and flags each beam.yaml in the hub that still holds a retired value.
 // The withdrawal of beam.pull_request's merge-in as a settable value flags the worktree files that still set it.
 // It also drops the value from the run settings of the board's entries.
+// The change of beam.triage_batch_min to a cap flags each beam.yaml in the hub that sets it short of the template's.
+// It flags each board entry whose run_settings do so too, and each such block of the hub's run profiles.
 // The move also carries the beam settings the board's entries hold into the live worktrees that need them.
 // The renamings of unattended and of the booleans also rewrite the local beam.yaml of a machine's worktrees.
 // A renaming also renames the values the board's entries and the hub's run profiles hold in their run settings.
@@ -16,6 +18,7 @@ package dobbyengine
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"iter"
 	"maps"
@@ -176,6 +179,130 @@ func ReinterpretAutonomyLevels(existing []byte, worktrees []configengine.HubWork
 	}
 	worktreeFlags, _ := flagRetiredValues(worktrees, renamedAutonomyBooleans())
 	return rewritten, rewrote, append(flagged, worktreeFlags...), nil
+}
+
+// TriageBatchCapReinterpretationID names the change that made beam.triage_batch_min a cap on a note's total wait.
+const TriageBatchCapReinterpretationID = "beam-triage-batch-cap"
+
+// triageBatchCapMeaning says what a set beam.triage_batch_min now does.
+const triageBatchCapMeaning = "which now caps a note's total wait, the wait for the run that filed it included, " +
+	"so a run's follow-up notes are sent once it passes, whether or not the run has ended"
+
+// triageBatchCapDefault is the template's beam.triage_batch_min.
+const triageBatchCapDefault = 240
+
+// belowTriageBatchCapDefault reports whether a set beam.triage_batch_min is shorter than the template's.
+// Raising such a value to the template's lengthens the wait.
+// A value that is no whole number counts as shorter.
+func belowTriageBatchCapDefault(value any) bool {
+	minutes, err := strconv.Atoi(fmt.Sprint(value))
+	return err != nil || minutes < triageBatchCapDefault
+}
+
+// FlagTriageBatchCap carries a hub's beam config across the change of what beam.triage_batch_min means.
+// It was the wait after which a batch listed a note, and it now also bounds the note's wait for its run.
+// A set value shorter than the template's is flagged with the command that raises it, and every value is kept.
+// The hub's beam.yaml is read, and so are the own files of each worktree it is told.
+// A read of a worktree's files that fails is flagged and never fails the reinterpretation.
+// The hub file's bytes come back unchanged.
+func FlagTriageBatchCap(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var keys map[string]any
+	if err := yaml.Unmarshal(existing, &keys); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the beam config: %w", err)
+	}
+	raise := fmt.Sprintf(" --set %s=%d", beamsetting.TriageBatchMinKey, triageBatchCapDefault)
+	if value, set := keys[beamsetting.TriageBatchMinKey]; set && belowTriageBatchCapDefault(value) {
+		flagged = append(flagged, fmt.Sprintf("sets %s: %v, %s; way forward: to let them wait longer, run `%s%s` from the prime",
+			keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning, beamSetCommand(false), raise))
+	}
+	for _, worktree := range worktrees {
+		label := worktreeLabel(worktree)
+		value, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, beamsetting.TriageBatchMinKey)
+		if err != nil {
+			flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read: %v; way forward: fix the file the error names", label, err))
+			continue
+		}
+		if !set || !belowTriageBatchCapDefault(value) {
+			continue
+		}
+		local := path == configengine.LocalFile(worktree.Anchor, beamsetting.Module)
+		flagged = append(flagged, fmt.Sprintf("%s sets %s: %v, %s; way forward: to let them wait longer, run `%s%s` in %s",
+			path, keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning, beamSetCommand(local), raise, label))
+	}
+	return existing, nil, flagged, nil
+}
+
+// FlagTriageBatchCapEntries flags the board entries at boardDir that set a short beam.triage_batch_min in run_settings.
+// Short is below the template's value.
+// It judges the entries a note's triage reads: a note that is not done, and a plain project.
+// Each line names the command that raises the value, and nothing is written.
+// A board that cannot be read gives one line saying so.
+func FlagTriageBatchCapEntries(boardDir string) []string {
+	tasks, err := boardengine.ReadTasks(boardDir)
+	if err != nil {
+		return []string{fmt.Sprintf("the board's entries could not be read, so no %s in their run_settings is judged: %v; way forward: fix the file the error names",
+			keyName(beamsetting.TriageBatchMinKey), err)}
+	}
+	var flagged []string
+	for _, task := range tasks {
+		openNote := task.Kind == boardengine.KindNote && !boardengine.IsDoneStatus(task.Status)
+		plainProject := task.Kind == boardengine.KindProject && !task.Beam
+		if !openNote && !plainProject {
+			continue
+		}
+		beam, _ := task.RunSettings[beamsetting.Module].(map[string]any)
+		value, set := beam[beamsetting.TriageBatchMinKey]
+		if !set || !belowTriageBatchCapDefault(value) {
+			continue
+		}
+		// An upsert replaces run_settings whole, so the command carries every other key the entry holds.
+		raisedBeam := maps.Clone(beam)
+		raisedBeam[beamsetting.TriageBatchMinKey] = triageBatchCapDefault
+		raised := maps.Clone(task.RunSettings)
+		raised[beamsetting.Module] = raisedBeam
+		// The settings were decoded from JSON, so they always encode.
+		payload, _ := json.Marshal(map[string]any{"slug": task.Slug, "run_settings": raised})
+		flagged = append(flagged, fmt.Sprintf("the board entry %s sets %s: %v in its run_settings, %s; way forward: to let them wait longer, run `lym board upsert '%s'`",
+			task.Slug, keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning, payload))
+	}
+	return flagged
+}
+
+// ProfileTriageBatchCapReinterpretationID names the change of beam.triage_batch_min to a cap.
+// It applies to the hub's run profiles.
+const ProfileTriageBatchCapReinterpretationID = "profiles-triage-batch-cap"
+
+// FlagProfileTriageBatchCap flags each block of a hub profiles.yaml whose beam.triage_batch_min is short.
+// Short is below the template's value.
+// Each line names its block and the command that raises the value, and the bytes come back unchanged.
+// A top-level entry that holds no blocks, such as the defaults entry, is passed over.
+// The worktrees argument is unused, as the judgement reads the file alone.
+func FlagProfileTriageBatchCap(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return existing, nil, nil, nil
+	}
+	for profile, recipes := range mappingEntries(document.Content[0]) {
+		for recipe, block := range mappingEntries(recipes) {
+			for module, settings := range mappingEntries(block) {
+				if module != beamsetting.Module {
+					continue
+				}
+				for key, value := range mappingEntries(settings) {
+					if key != beamsetting.TriageBatchMinKey || value.Kind != yaml.ScalarNode || !belowTriageBatchCapDefault(value.Value) {
+						continue
+					}
+					flagged = append(flagged, fmt.Sprintf("%s.%s sets %s: %s, %s; way forward: to let them wait longer, run `lym config profiles --set %s.%s.%s.%s=%d` from the prime",
+						profile, recipe, keyName(beamsetting.TriageBatchMinKey), value.Value, triageBatchCapMeaning,
+						profile, recipe, beamsetting.Module, beamsetting.TriageBatchMinKey, triageBatchCapDefault))
+				}
+			}
+		}
+	}
+	return existing, nil, flagged, nil
 }
 
 // CarryAutonomyFull renames beam.autonomy's unattended to full in the local beam.yaml files of the told worktrees.

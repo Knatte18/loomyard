@@ -193,8 +193,9 @@ func (FabricReplay) CommitRuns(before, after []byte, paths []string) ([]string, 
 }
 
 // replayFields lists every entry field a replay merges, in the order a change reports them.
-// Id, handle, created, revised and unknown keys are not merged as fields:
-// the id and handle are origin's, the dates follow the changes, and an unknown key stays as origin holds it.
+// Id, handle, created, revised, filed_by and unknown keys are not merged as fields:
+// the id and handle are origin's, the dates follow the changes, filed_by is set once with the added note,
+// and an unknown key stays as origin holds it.
 var replayFields = entrymerge.Table[Task]{
 	Key: func(t Task) string { return t.Slug },
 	Fields: []entrymerge.Field[Task]{

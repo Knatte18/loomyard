@@ -1,5 +1,6 @@
 // taskguard.go — which sessions a board write is judged to come from.
-// It holds the refusal of a write that creates or promotes a task from a run's agent session.
+// It holds the refusal of a write that creates or promotes a task from a run's agent session,
+// and the stamp a note such a session adds carries.
 
 package boardengine
 
@@ -16,6 +17,25 @@ import (
 func IsRunAgentSession(strandName string) bool {
 	name, err := agentname.Parse(strandName)
 	return err == nil && name.Slug != "" && !agentname.MatchesRole(name.Role, agentname.RoleOrch)
+}
+
+// stampFiledBy stamps the notes a write adds when strandName names a session of a run of the hub hubShortname names.
+// Each note of after whose slug loaded lacks gets the slug strandName carries as its FiledBy.
+// A run of another hub is stamped nothing, since its slug names no entry of this board.
+func stampFiledBy(strandName, hubShortname string, loaded, after []Task) {
+	name, err := agentname.Parse(strandName)
+	if err != nil || name.Shortname != hubShortname || !IsRunAgentSession(strandName) {
+		return
+	}
+	existed := make(map[string]bool, len(loaded))
+	for _, task := range loaded {
+		existed[task.Slug] = true
+	}
+	for i := range after {
+		if after[i].Kind == KindNote && !existed[after[i].Slug] {
+			after[i].FiledBy = agentname.TaskSlug(strandName)
+		}
+	}
 }
 
 // isOperatorOrOrchSession reports whether strandName is the operator, who has no strand name, or an orch thread.

@@ -2363,12 +2363,18 @@ A cell whose override reads as refused answers its shipped verdict.
 A place that may hold overrides but did not read, a file that fails to parse or a beam absent from this machine, makes the cell answer the narrowest verdict.
 A run's agents cannot set an override: the key is closed to a task worktree's file, the local layer and `run_settings`.
 
-Four per-task settings, read up a note's board chain as `beam.autonomy` is, decide when a beam's dobby sends its orch the notes it triages:
+These per-task settings, read up a note's board chain as `beam.autonomy` is, decide when a beam's dobby sends its orch the notes it triages:
 
 - `beam.triage_cadence` is `immediate`, `batch` or `off`: a covered note is listed at once, with the other fresh notes, or never.
 - `beam.triage_types` holds the type labels triage covers, comma-separated, such as `bug,enhancement`.
-- `beam.triage_batch_min` is the minutes a covered note waits from its creation before a `batch` line lists it.
-- `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line before any has waited its minutes; 0 sets none.
+- `beam.triage_quiet_min` is the minutes with no fresh covered note filed after which a `batch` line goes.
+- `beam.triage_batch_min` is the most minutes a covered note waits from its creation before a `batch` line lists it.
+- `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line at once; 0 sets none.
+
+The board stamps a note that an agent of one of the hub's own runs files with the run's slug, as `filed_by`.
+Under `batch`, such a note waits while that run is in flight, until the run lands, halts, pauses or is cancelled,
+and no quiet period counts it meanwhile; `beam.triage_batch_min` still bounds its wait.
+A note the operator or an orch files follows the quiet period alone.
 
 At `full` autonomy triage also covers bug and enhancement notes, whatever `beam.triage_types` holds.
 It leaves out a note whose `triage_skip` holds a reason, a `feature` note while the table's `feature-note` row reads `operator`,
@@ -2379,6 +2385,7 @@ naming its report and the findings that ask for a decision, and makes the note w
 so its result reaches the operator instead of drowning among the run lines.
 
 The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note still a note due, and past which a sweep line takes it.
+Neither happens while the note waits for its run.
 It never holds back a note a line lists:
 at `full` each package group on a line, a lone note too, becomes one task on that line,
 and below `full` one proposal, bar the notes that stay notes.
@@ -2439,6 +2446,7 @@ a note triage does not cover, and a covered note still a note past `beam.triage_
 A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
 a `feature` note the `feature-note` row keeps for the operator,
 a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
+It also skips a `batch` note that waits for its run, one triage does not cover included.
 A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
 The board's guard holds its strand to those two writes over the notes of its record, `.lym/beam/triage.json`,
 which the dobby writes at the start and removes at the conclusion.
@@ -2557,9 +2565,9 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `note-remove-merge` | remove a note, or merge notes into one entry | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
 | `project-or-wide` | make a project, or set profile `wide` | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `profile-or-project` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy | operator | operator | operator | text: contracts/orchrole/orch-role.md |
-| `profile-triage-keys` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
+| `profile-triage-keys` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.triage_cadence, beam.triage_types, beam.triage_quiet_min, beam.triage_batch_min or beam.triage_batch_count | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `set-autonomy` | set beam.autonomy in a worktree's beam.yaml or a task's `run_settings`, or beam.autonomy_cells in a beam's or the prime's beam.yaml | operator | operator | operator | text: contracts/orchrole/orch-role.md |
-| `set-triage-keys` | set beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
+| `set-triage-keys` | set beam.triage_cadence, beam.triage_types, beam.triage_quiet_min, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `set-other-key` | set any other per-worktree config key or `run_settings` key | operator | orch | orch | text: contracts/orchrole/orch-role.md |
 | `set-capacity` | set a capacity key, such as beam.max_runs or beam.gate_host | operator | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |
 | `set-hub-wide-key` | set any other hub-wide config key | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |

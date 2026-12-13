@@ -165,7 +165,9 @@ const (
 	KeyTriageCadence SettingKey = "triage-cadence"
 	// KeyTriageTypes is the key for which note types triage takes.
 	KeyTriageTypes SettingKey = "triage-types"
-	// KeyTriageBatchMin is the key for the least notes a triage batch holds.
+	// KeyTriageQuietMin is the key for the minutes with no new note after which a triage batch goes.
+	KeyTriageQuietMin SettingKey = "triage-quiet-min"
+	// KeyTriageBatchMin is the key for the most minutes a note waits for a triage batch.
 	KeyTriageBatchMin SettingKey = "triage-batch-min"
 	// KeyTriageBatchCount is the key for how many notes a triage batch holds.
 	KeyTriageBatchCount SettingKey = "triage-batch-count"
@@ -379,8 +381,8 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionProfileTriageKeys: {
 		text: "give an entry, when making it or later, a profile or a project, or take it out of a project, " +
-			"whose block or project chain sets %s, %s, %s or %s",
-		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount},
+			"whose block or project chain sets %s, %s, %s, %s or %s",
+		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageQuietMin, KeyTriageBatchMin, KeyTriageBatchCount},
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByOrchRole,
 	},
@@ -391,8 +393,8 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetTriageKeys: {
-		text: "set %s, %s, %s or %s, in a worktree's beam.yaml or a task's `run_settings`, or %s or %s in a worktree's beam.yaml",
-		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount, KeyOrchWakeBatched, KeyReportBatchMin},
+		text: "set %s, %s, %s, %s or %s, in a worktree's beam.yaml or a task's `run_settings`, or %s or %s in a worktree's beam.yaml",
+		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageQuietMin, KeyTriageBatchMin, KeyTriageBatchCount, KeyOrchWakeBatched, KeyReportBatchMin},
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByOrchRole,
 	},

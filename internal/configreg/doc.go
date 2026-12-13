@@ -39,6 +39,7 @@
 //
 // A binary that changes what a value in a module's hub base file means declares a Reinterpretation on that module.
 // It is an ID and a rewrite that keeps what the hub meant, or flags a value it cannot settle with a way forward.
+// A change whose value the board's entries can hold too may also carry FlagEntries, which flags theirs.
 // A value the hub pinned only by holding a whole per-name entry was never chosen by the hub.
 // That happens when the hub tuned another key of that entry.
 // Such a value may instead move forward to the template's new default, and the rewrite reports each such move.

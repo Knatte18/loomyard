@@ -256,6 +256,7 @@ func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
 	cfg.Path = fabriclayout.BoardDir(location.HubPath)
 	cfg = boardengine.ApplySkipEnv(cfg)
 	cfg.StrandName = os.Getenv(agentname.StrandNameEnv)
+	cfg.HubShortname, _ = fabricengine.ReadShortname(fabriclayout.BoltDir(location.HubPath))
 	if intakeagent.IsStrand(cfg.StrandName) {
 		recordPath, err := hubgeom.IntakeRecordPath(location)
 		if err != nil {

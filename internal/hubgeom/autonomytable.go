@@ -19,6 +19,7 @@ func AutonomyTableKeys() map[stopclass.SettingKey]string {
 		stopclass.KeyAutonomyCells:         beamKey(beamsetting.AutonomyCellsKey),
 		stopclass.KeyTriageCadence:         beamKey(beamsetting.TriageCadenceKey),
 		stopclass.KeyTriageTypes:           beamKey(beamsetting.TriageTypesKey),
+		stopclass.KeyTriageQuietMin:        beamKey(beamsetting.TriageQuietMinKey),
 		stopclass.KeyTriageBatchMin:        beamKey(beamsetting.TriageBatchMinKey),
 		stopclass.KeyTriageBatchCount:      beamKey(beamsetting.TriageBatchCountKey),
 		stopclass.KeyDiscussionInteractive: loomengine.FullKeyName(loomengine.DiscussionInteractiveKey),

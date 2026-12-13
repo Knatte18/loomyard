@@ -68,6 +68,9 @@ type Config struct {
 	// StrandName is the full agent name of the session making the writes, "" for the operator at a terminal;
 	// a run agent's name makes every write that creates or promotes a task refused.
 	StrandName string `yaml:"-"`
+	// HubShortname is the shortname of the board's hub, "" for none.
+	// A note a run agent adds carries filed_by only when StrandName carries this shortname.
+	HubShortname string `yaml:"-"`
 	// SandboxOwnerRun reports whether the session is a run of another hub that owns this board's hub as a sandbox.
 	// Such a run may create and promote tasks.
 	// It is read only for a write otherwise refused for creating a task, and nil reports false.

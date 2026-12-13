@@ -18,6 +18,8 @@ import (
 // It also pins that the operator, the hub orch and an orch thread may create a task.
 // So may a run of a hub that owns the board's hub as a sandbox.
 // A refused row leaves board.json byte-identical.
+// A note an agent of a run of the board's hub adds carries the slug its session name carries as filed_by,
+// and no other note does.
 func TestTaskCreationGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,6 +41,8 @@ func TestTaskCreationGuard(t *testing.T) {
 		act             func(b *boardengine.Board) error
 		// refused names the slug the refusal must name; empty means the write passes.
 		refused string
+		// filedBy maps the slug of each entry a passed write leaves to the filed_by it must carry.
+		filedBy map[string]string
 	}{
 		{name: "a run of a hub that does not own this hub upserts a new task", strandName: runAgent, refused: "follow-up",
 			sandboxOwnerRun: func() (bool, error) { return false, nil }, act: upsertNewTask},
@@ -70,7 +74,19 @@ func TestTaskCreationGuard(t *testing.T) {
 				return err
 			}},
 
-		{name: "a run agent files a note", strandName: runAgent, act: func(b *boardengine.Board) error {
+		{name: "a run agent files a note", strandName: runAgent, filedBy: map[string]string{"finding": "some-task"}, act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
+			return err
+		}},
+		{name: "a run of another hub files a note", strandName: "ab:some-task:webster", filedBy: map[string]string{"finding": ""}, act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
+			return err
+		}},
+		{name: "a run agent edits an existing note", strandName: runAgent, filedBy: map[string]string{"idea": ""}, act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "idea", "body": "new"})
+			return err
+		}},
+		{name: "an orch thread files a note", strandName: "ly:some-task:orch", filedBy: map[string]string{"finding": ""}, act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
 			return err
 		}},
@@ -126,7 +142,7 @@ func TestTaskCreationGuard(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read board.json: %v", err)
 			}
-			config.StrandName = tt.strandName
+			config.StrandName, config.HubShortname = tt.strandName, "ly"
 			config.SandboxOwnerRun = tt.sandboxOwnerRun
 
 			err = tt.act(boardengine.New(config))
@@ -134,6 +150,15 @@ func TestTaskCreationGuard(t *testing.T) {
 			if tt.refused == "" {
 				if err != nil {
 					t.Fatalf("write refused: %v", err)
+				}
+				tasks, err := boardengine.ReadTasks(boardPath)
+				if err != nil {
+					t.Fatalf("ReadTasks() = %v; want nil", err)
+				}
+				for _, task := range tasks {
+					if want, checked := tt.filedBy[task.Slug]; checked && task.FiledBy != want {
+						t.Errorf("%s filed_by = %q; want %q", task.Slug, task.FiledBy, want)
+					}
 				}
 				return
 			}

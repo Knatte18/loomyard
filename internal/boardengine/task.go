@@ -104,6 +104,11 @@ type Task struct {
 	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
 	// Only a note carries it, and any session may set or clear it.
 	TriageSkip string `json:"triage_skip,omitempty"`
+	// FiledBy is the slug in the session name of the agent, of a run of the board's hub, that added the note.
+	// It is empty for a note any other session added.
+	// Only the write that adds the note stamps it, and no write changes it.
+	// A payload naming it is refused as an unknown field.
+	FiledBy string `json:"filed_by,omitempty"`
 
 	// Unknown holds the decoded entry's keys this binary does not know, each with its raw JSON value, nil when there are none.
 	// Encoding writes them back after the known fields in key order, and no step decodes a value into a Go type.

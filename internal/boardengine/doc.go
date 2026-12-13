@@ -398,6 +398,12 @@
 // The guard trusts the name its caller passes, so it stops a mistaken write, not a determined one.
 // The replay of a local commit never runs it.
 //
+// A note that an agent of a run of the board's own hub adds carries `filed_by`, the slug the session's name carries,
+// so the triage can tell a run's follow-up notes from the others.
+// Config.HubShortname names that hub; a run of another hub stamps nothing, as its slug names no entry of this board.
+// Only the write that adds the note stamps it, and no write changes it.
+// A payload naming it is refused as an unknown field, and the replay carries it with the added note.
+//
 // # The intake strand
 //
 // The intake agent's strand writes the board only within the four outcomes of its listing.

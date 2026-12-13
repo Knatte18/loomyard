@@ -23,14 +23,14 @@ func TestLookupTriage(t *testing.T) {
 		want        TriageSetting
 	}{
 		{
-			name:     "TheFourValuesFillTheStructAndTheTypesParse",
-			document: "triage_cadence: immediate\ntriage_types: \"bug, enhancement,\"\ntriage_batch_min: 15\ntriage_batch_count: 0\n",
-			want:     TriageSetting{Cadence: "immediate", Types: []string{"bug", "enhancement"}, BatchMin: 15, BatchCount: 0},
+			name:     "EveryValueFillsTheStructAndTheTypesParse",
+			document: "triage_cadence: immediate\ntriage_types: \"bug, enhancement,\"\ntriage_quiet_min: 3\ntriage_batch_min: 15\ntriage_batch_count: 0\n",
+			want:     TriageSetting{Cadence: "immediate", Types: []string{"bug", "enhancement"}, QuietMin: 3, BatchMin: 15, BatchCount: 0},
 		},
 		{
 			name:        "AnEntrysJSONNumberReadsAsAWholeNumber",
 			runSettings: map[string]any{"triage_batch_min": float64(30)},
-			want:        TriageSetting{Cadence: "batch", Types: []string{"bug"}, BatchMin: 30, BatchCount: 10},
+			want:        TriageSetting{Cadence: "batch", Types: []string{"bug"}, QuietMin: 5, BatchMin: 30, BatchCount: 10},
 		},
 	}
 	for _, tt := range tests {

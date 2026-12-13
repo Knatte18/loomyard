@@ -39,6 +39,8 @@ type Board struct {
 	validateSlug func(slug string) error
 	// strandName is the writing session's agent name, which the write's task-creation check judges.
 	strandName string
+	// hubShortname is the shortname of the board's hub, which the stamp of a run agent's note judges strandName against.
+	hubShortname string
 	// sandboxOwnerRun lifts the task-creation refusal for a run of a hub that owns this one as a sandbox; nil lifts nothing.
 	sandboxOwnerRun func() (bool, error)
 	// intakeListing reads the intake agent's record for an intake strand's board, nil for every other board.
@@ -78,6 +80,7 @@ func New(cfg Config) *Board {
 		pairExists:      cfg.PairExists,
 		validateSlug:    cfg.ValidateSlug,
 		strandName:      cfg.StrandName,
+		hubShortname:    cfg.HubShortname,
 		sandboxOwnerRun: cfg.SandboxOwnerRun,
 		intakeListing:   cfg.IntakeListing,
 		triageListing:   cfg.TriageListing,
@@ -223,6 +226,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	applyDraftRule(loaded, store.tasks, released)
 	stampReleases(loaded, store.tasks, now)
 	stampDates(loaded, store.tasks, now, promotedSlug)
+	stampFiledBy(b.strandName, b.hubShortname, loaded, store.tasks)
 	assignHandles(store.tasks, store.vocab)
 	importedIssue := 0
 	if r, ok := result.(ImportResult); ok {
