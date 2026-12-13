@@ -100,6 +100,10 @@ and its start is refused when a write grant covers the directory that holds that
 - The broker run directory `lymdirs.BrokerRunDirName` holds one directory per run the strand broker starts:
   the run's prompt and its recorded result, which a confined session must neither swap nor forge.
   It is no worktree's state, so it holds no directory per anchor, and `shuttleengine` guards it like the others.
+- The autorun approval directory `lymdirs.AutorunApprovalDirName` holds each anchor's approval record and its lock.
+  The record names the task head whose editor and direnv autorun files the operator approved for landing,
+  so a confined session must not forge it.
+  No teardown deletes it: it approves only files as the operator saw them, so a later task in the same anchor gains nothing.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
   Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
 - Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.

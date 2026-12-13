@@ -117,6 +117,7 @@ var intentionallyNil = map[string]string{
 	"Landing.HoldsWork":                   "loom-only seam, batten lands no branch",
 	"Landing.ChangedPaths":                "loom-only seam, batten lands no branch",
 	"Landing.MergeBase":                   "loom-only seam, batten lands no branch",
+	"Landing.AutorunApproval":             "loom-only seam, batten lands no branch",
 	"Landing.FixerSeats":                  "loom-only seam, batten lands no branch",
 	"Landing.LineChange":                  "loom-only seam, batten lands no branch",
 	"Landing.IsTestFile":                  "loom-only seam, batten lands no branch",

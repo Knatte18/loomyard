@@ -478,6 +478,12 @@ type Deps struct {
 	MergeBase func(ref string) (string, error)
 	// MergeRecordPath is the told merge record file, in the run's scratch directory.
 	MergeRecordPath string
+	// AutorunApproval reads the operator's approval of the task's autorun files, reporting whether one is recorded.
+	// Finalize halts a change that adds or changes an autorun file unless that approval still holds.
+	//
+	// Nil checks no autorun file.
+	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
+	AutorunApproval func() (AutorunApproval, bool, error)
 
 	// FixerSeats is the seat runner the merge fixer session runs on, which `*seatengine.Engine` satisfies.
 	// The rows that run the merge fixer run it through this seat runner, and the fixer loop refuses to run without it.

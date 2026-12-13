@@ -21,6 +21,19 @@ const OwnerHaltPrefix = "owner check: "
 // ownerRerun is the way forward of an owner check that could not be judged: the run's re-entry once the cause is gone.
 const ownerRerun = `re-run "lym loom resume" in the task worktree`
 
+// parentHoldsWork reports whether the parent branch already holds the task's work; with no seam wired it does not.
+func (fz *Finalize) parentHoldsWork() (bool, error) {
+	if fz.deps.ParentHoldsTaskWork == nil {
+		return false, nil
+	}
+	return fz.deps.ParentHoldsTaskWork()
+}
+
+// ownerHoldsReadReason is the owner-check halt reason of a failed read of whether the parent holds the task's work.
+func ownerHoldsReadReason(err error) string {
+	return OwnerHaltPrefix + fmt.Sprintf("could not read whether the parent branch already holds the task's work: %v; %s", err, ownerRerun)
+}
+
 // ownerChecks halts a landing on a machine that does not own the run and its parent.
 // It returns nil when the landing may go on.
 // A run whose pair has no batten run record reads as owned here, since the reconcile judges only recorded pairs,

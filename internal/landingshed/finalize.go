@@ -128,13 +128,9 @@ var _ shedengine.ShedProducer = (*Finalize)(nil)
 // NewFinalize constructs a Finalize from deps.
 // It rejects a nil OpenFabric, OpenParentFabric, Lock.Store, Lock.Owner or ReadParentTips in deps:
 // each gets a distinct error, so a mis-wired producer fails at construction rather than nil-panicking at call time.
-// A nil parent opener is a construction error, not a silent no-op:
-// This producer never creates a worktree to merge into.
-// Without a working opener it could never reach the parent pair at all.
+// A nil parent opener is a construction error, since this producer never creates the worktree it merges into.
 //
-// It builds its resolver at construction time from the told values and stores it behind the resolver seam.
-// The resolver's constructor performs no I/O,
-// so a mis-wired resolver is a construction error rather than a first-call surprise.
+// It builds its resolver at construction, which performs no I/O, so a mis-wired resolver fails there.
 func NewFinalize(deps Deps) (*Finalize, error) {
 	if deps.OpenFabric == nil {
 		return nil, fmt.Errorf("landingshed: NewFinalize: Deps.OpenFabric must not be nil")
@@ -249,6 +245,7 @@ func (fz *Finalize) flakySection() string {
 // A Done removes the entry.
 //
 // A task worktree left detached with uncommitted paths or no detach marker is Stuck before anything moves.
+// After each lock-free merge, a change that adds or changes an autorun file the operator has not approved halts.
 //
 // Finalize takes the parent lock before anything that moves the parent, and releases it on every way out.
 // A paused lock wait or an unreadable lock record is a halting Stuck.
@@ -359,8 +356,7 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 	// so any earlier commit is already stale by now.
 	//
 	// A commit failure maps to a returned error, never to Stuck:
-	// a git fault is infrastructure rather than a merge precondition a human resolves by editing the branch,
-	// and it is the same disposition loomshed's own commit decorators already give a failing commit seam.
+	// a git fault is infrastructure rather than a merge precondition a human resolves by editing the branch.
 	if fz.deps.CommitStatus != nil {
 		if err := fz.deps.CommitStatus(); err != nil {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("landingshed: %s: commit status file: %w", finalizeName, err)
@@ -379,6 +375,9 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 	}
 	for ; ; front = true {
 		if end := fz.mergeUnlocked(ctx, front); end != nil {
+			return end.result()
+		}
+		if end := fz.autorunStop(ctx); end != nil {
 			return end.result()
 		}
 		if end := fz.joinQueue(ctx, *summary, credit); end != nil {
@@ -683,6 +682,14 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		if fz.lockFreed {
 			return nil
 		}
+		// The merge above can run the conflict session, so the head it left is checked before anything lands it.
+		// A queue entry may already name that head, so a halted run is kept out of other leaders' batches.
+		if end := fz.autorunStop(ctx); end != nil {
+			if kept := fz.keepOutOfBatches(ctx); kept != nil {
+				return kept
+			}
+			return end
+		}
 		if fz.join.joined {
 			if settled, end := fz.leadQueued(ctx, parentHandle, notice); settled {
 				return end
@@ -757,19 +764,6 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		}
 		return stuck(ctx, finalizeName, fmt.Sprintf("parent-side merge failed: %v", mergeErr), "error", mergeErr)
 	}
-}
-
-// parentHoldsWork reports whether the parent branch already holds the task's work; with no seam wired it does not.
-func (fz *Finalize) parentHoldsWork() (bool, error) {
-	if fz.deps.ParentHoldsTaskWork == nil {
-		return false, nil
-	}
-	return fz.deps.ParentHoldsTaskWork()
-}
-
-// ownerHoldsReadReason is the owner-check halt reason of a failed read of whether the parent holds the task's work.
-func ownerHoldsReadReason(err error) string {
-	return OwnerHaltPrefix + fmt.Sprintf("could not read whether the parent branch already holds the task's work: %v; %s", err, ownerRerun)
 }
 
 // freeLock frees the parent lock before an agent session that works on the task worktree alone.

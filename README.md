@@ -122,6 +122,7 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym loom status`, `resume` | See where a task's run stands, and wake a halted one. |
 | `lym loom circling accept`, `continue` | Settle a review that halted. |
 | `lym loom pr-continue` | End a pull request's review, so the run merges it. |
+| `lym loom autorun-approve` | From a host shell, let a run land the editor or direnv files that run on open, such as `.vscode/tasks.json` or `.envrc`, as they stand. |
 | `lym pr review` | Check out a pull request in a worktree of its own with an agent to review it. |
 | `lym p`, `lym r` | Pause the hub's agent and network work, and resume it. |
 | `lym config` | Show and change settings. |

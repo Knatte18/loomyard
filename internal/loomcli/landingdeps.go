@@ -1,6 +1,5 @@
 // landingdeps.go declares landingDeps, which builds a landingshed.Deps struct from every value run.go already resolved.
-// landingDeps performs no I/O, so its drift-guard test in landingdeps_test.go stays at Tier 1.
-// The test needs no hubforge fixture.
+// landingDeps performs no I/O, so its drift-guard test in landingdeps_test.go needs no hubforge fixture.
 
 package loomcli
 
@@ -373,6 +372,7 @@ func landingDeps(
 			return f.MergeBase(ref)
 		},
 		MergeRecordPath:    landingshed.MergeRecordPath(loomengine.LoomScratchDir(l)),
+		AutorunApproval:    autorunApprovalReader(l),
 		DecisionRecordPath: runRecordOf(l, recipe).path,
 		PlanDir:            fixerPlanDir(l, recipe),
 		LineChange: func(from, to string) (fabriclayout.LineChange, error) {

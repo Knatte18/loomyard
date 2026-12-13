@@ -200,6 +200,16 @@
 // Inside a tent, PR-Review and Finalize halt with HaltTented before they push the task branch or write a pull request.
 // Its way forward is the operator's `lym loom step --until-stop` from a host shell.
 //
+// Finalize checks the change after each merge of the parent, lock-free or under the parent lock.
+// It halts one that adds or changes a file `internal/autorunfiles` lists:
+// a file an editor or direnv runs on its own when the operator opens or enters the directory.
+// The change runs from the task's branch point to the task head, and a deleted file needs nothing.
+// The halt holds until the operator approves the files with `lym loom autorun-approve` from a host shell.
+// The approval names its task head and the files listed there.
+// It holds while it lists every such file of the change and none differs between that head and the current task head.
+// The approval of a change listing a symlink or a nested repository holds at the approved head alone.
+// It sits outside every worktree, so no confined session forges it.
+//
 // Landing config is hub-wide.
 // Parent-Align and Finalize read it from the board dir, never from a task worktree's `_lym/config/`.
 // A task therefore cannot weaken `landing.deploy`.

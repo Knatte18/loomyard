@@ -1798,6 +1798,8 @@ User-facing modules each get one `lym <module>` namespace:
   `Finalize` merges the parent's tip into the task in place with no parent lock held.
   It runs its owner checks before that merge, and again under the lock.
   It resolves a conflict with the conflict session.
+  After each merge of the parent it halts a change that adds or changes a file an editor or direnv runs on open, as `internal/autorunfiles` lists them,
+  until the operator approves those files as they stand with `lym loom autorun-approve` from a host shell.
   While another live run holds the parent lock, it then gates its lock-free merge with no lock held,
   unless that run's batch gates it or its gate is young enough to take it.
   A failure runs the merge fixer, and a fixer change sends it back to the lock-free merge.
