@@ -47,7 +47,16 @@ var shellCommandPrefixes = []string{"!", "time", "if", "then", "elif", "else", "
 // shellVariables maps each shell variable a command has set so far to its expanded value.
 type shellVariables map[string]string
 
+// splittingWords holds the words of a segment whose unexpanded text the shell may split into several words.
+type splittingWords map[string]bool
+
+// includes reports whether the shell may split word into several words.
+func (words splittingWords) includes(word string) bool {
+	return words[word]
+}
+
 // apply follows the effect of segment on variables and returns its words, each known variable expanded.
+// splitting holds those of the words that the shell may split further, at a value the audit did not expand.
 // A segment made only of NAME=value words sets each variable in turn, its value expanded first.
 // It forgets the variable instead when the value holds a command substitution, since that value is unknown.
 // It also forgets it when the shell may skip the segment or run it in a subshell.
@@ -57,15 +66,19 @@ type shellVariables map[string]string
 // A segment that runs eval or a sourced file, or that sets a new field separator, forgets every variable.
 // A variable the command never set stays as written, a $ word that matches no created repository.
 // A word written with no quote that expands to nothing is left out, as the shell leaves it out.
-func (variables shellVariables) apply(segment shellSegment) []string {
+func (variables shellVariables) apply(segment shellSegment) (words []string, splitting splittingWords) {
 	assigns := isAssignmentSegment(segment.words)
-	words := make([]string, 0, len(segment.words))
+	words = make([]string, 0, len(segment.words))
+	splitting = splittingWords{}
 	for _, word := range segment.words {
-		expanded, substitutes := variables.expand(word)
+		expanded, substitutes, splits := variables.expand(word)
 		if expanded == "" && len(word.expansions) > 0 && word.plainPrefix == len(word.text) {
 			continue
 		}
 		words = append(words, expanded)
+		if splits {
+			splitting[expanded] = true
+		}
 		if !assigns {
 			continue
 		}
@@ -90,7 +103,7 @@ func (variables shellVariables) apply(segment shellSegment) []string {
 	if runsUnseenShellCode(words) || setsFieldSeparator(segment.words) {
 		clear(variables)
 	}
-	return words
+	return words, splitting
 }
 
 // setsFieldSeparator reports whether words give IFS a non-empty value, so the shell may split later values elsewhere.
@@ -144,7 +157,9 @@ func isPrefixAssignment(word string) bool {
 // A reference outside double quotes stays as written when its value holds whitespace or a glob character.
 // The shell would not keep such a value as one word.
 // It also reports whether word holds a command substitution, a $( or a backquote.
-func (variables shellVariables) expand(word shellWord) (expanded string, substitutes bool) {
+// splits reports whether the shell may split expanded at text left unexpanded:
+// an unquoted $ or value holding one, a list such as "$@" or "${a[@]}", or any backquote.
+func (variables shellVariables) expand(word shellWord) (expanded string, substitutes, splits bool) {
 	var builder strings.Builder
 	last := 0
 	for _, expansion := range word.expansions {
@@ -156,18 +171,32 @@ func (variables shellVariables) expand(word shellWord) (expanded string, substit
 		switch {
 		case strings.HasPrefix(rest, "("):
 			substitutes = true
+			splits = splits || !expansion.quoted
 			builder.WriteByte('$')
 			last = at + 1
 		case known && (expansion.quoted || !strings.ContainsAny(value, " \t\n*?[")):
+			splits = splits || !expansion.quoted && isUnexpandedShellWord(value)
 			builder.WriteString(value)
 			last = at + 1 + length
 		default:
+			splits = splits || !expansion.quoted || isShellListReference(rest)
 			builder.WriteByte('$')
 			last = at + 1
 		}
 	}
 	builder.WriteString(word.text[last:])
-	return builder.String(), substitutes || strings.ContainsRune(word.text, '`')
+	backquoted := strings.ContainsRune(word.text, '`')
+	return builder.String(), substitutes || backquoted, splits || backquoted
+}
+
+// isShellListReference reports whether the text after a $ opens with a reference to a list.
+// The shell keeps a list as several words even inside double quotes.
+func isShellListReference(rest string) bool {
+	if strings.HasPrefix(rest, "{") {
+		body, _, _ := strings.Cut(rest, "}")
+		return strings.Contains(body, "@")
+	}
+	return strings.HasPrefix(rest, "@")
 }
 
 // shellVariableReference returns the variable name that rest, the text after a $, opens with, and the bytes it spans.

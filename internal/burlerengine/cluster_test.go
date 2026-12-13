@@ -699,6 +699,101 @@ func TestFirstMutatingGitCommandScopesToForkRepositories(t *testing.T) {
 			"git -C /tmp/r push /tmp/b.git main",
 		},
 		{
+			"push after a config key held in a variable the command set",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "k=remote.o.url; git -C /tmp/r config $k /srv/target", "git -C /tmp/r push /tmp/b.git main"},
+			"git -C /tmp/r push /tmp/b.git main",
+		},
+		{
+			"push after a config key held in a variable set in another command",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r config $k /srv/target", "git -C /tmp/r push /tmp/b.git main"},
+			"git -C /tmp/r push /tmp/b.git main",
+		},
+		{
+			"push after a config key from a command substitution",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r && k=$(cat f) && git -C /tmp/r config set --file=x $k /srv/target && git -C /tmp/r push /tmp/b.git main"},
+			"git init --bare /tmp/b.git && git init /tmp/r && k=$(cat f) && git -C /tmp/r config set --file=x $k /srv/target && git -C /tmp/r push /tmp/b.git main",
+		},
+		{
+			"push after a section renamed to a name held in a variable",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r config --rename-section old $s", "git -C /tmp/r push /tmp/b.git main"},
+			"git -C /tmp/r push /tmp/b.git main",
+		},
+		{
+			"push under a -c key held in a variable",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r -c $k=/srv/target push /tmp/b.git main"},
+			"git -C /tmp/r -c $k=/srv/target push /tmp/b.git main",
+		},
+		{
+			"clone with a --config key held in a variable",
+			[]string{"git init --bare /tmp/b.git && git clone --config=$k=/srv/target /tmp/b.git /tmp/w", "git -C /tmp/w push /tmp/b.git HEAD"},
+			"git -C /tmp/w push /tmp/b.git HEAD",
+		},
+		{
+			"push after a config value held in a variable",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r config user.email $e", "git -C /tmp/r push /tmp/b.git main"},
+			"",
+		},
+		{
+			"push after a config file option held in a variable",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r config -f $f /srv/target", "git -C /tmp/r push /tmp/b.git main"},
+			"git -C /tmp/r push /tmp/b.git main",
+		},
+		{
+			"push after a config key behind an abbreviated valued option",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r config --fil x $k /srv/target", "git -C /tmp/r push /tmp/b.git main"},
+			"git -C /tmp/r push /tmp/b.git main",
+		},
+		{
+			"push after a config key behind a short-option cluster",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r config -zf x $k /srv/target", "git -C /tmp/r push /tmp/b.git main"},
+			"git -C /tmp/r push /tmp/b.git main",
+		},
+		{
+			"push after a section renamed by an abbreviated option",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r config --rename-sec old $s", "git -C /tmp/r push /tmp/b.git main"},
+			"git -C /tmp/r push /tmp/b.git main",
+		},
+		{
+			"clone with a config key behind an abbreviated option",
+			[]string{"git init --bare /tmp/b.git && git clone --co $k=/srv/target /tmp/b.git /tmp/w", "git -C /tmp/w push /tmp/b.git HEAD"},
+			"git -C /tmp/w push /tmp/b.git HEAD",
+		},
+		{
+			"clone with a config key behind a short-option cluster",
+			[]string{"git init --bare /tmp/b.git && git clone -qc $k=/srv/target /tmp/b.git /tmp/w", "git -C /tmp/w push /tmp/b.git HEAD"},
+			"git -C /tmp/w push /tmp/b.git HEAD",
+		},
+		{
+			"clone with a config value held in a variable",
+			[]string{"git init --bare /tmp/b.git && git clone -c user.name=$x /tmp/b.git /tmp/w", "git -C /tmp/w push /tmp/b.git HEAD"},
+			"git -C /tmp/w push /tmp/b.git HEAD",
+		},
+		{
+			"push under a -C directory held in a variable",
+			[]string{"git init --bare /tmp/b.git", "git -C $x push /tmp/b.git main"},
+			"git -C $x push /tmp/b.git main",
+		},
+		{
+			"push under a -c value held in a variable",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r -c user.name=$x push /tmp/b.git"},
+			"git -C /tmp/r -c user.name=$x push /tmp/b.git",
+		},
+		{
+			"push after quoted values the shell cannot split",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r", `git -C "$x" log && git -C /tmp/r -c user.name="$n" log && git -C /tmp/r config -f "$f" user.email x && git clone -c "user.name=$n" /tmp/b.git /tmp/w`, "git -C /tmp/r push /tmp/b.git main"},
+			"",
+		},
+		{
+			"push under a quoted list expansion",
+			[]string{"git init --bare /tmp/b.git", `git -C "$@" push /tmp/b.git main`},
+			`git -C "$@" push /tmp/b.git main`,
+		},
+		{
+			"push under an unquoted variable holding another",
+			[]string{"git init --bare /tmp/b.git", `d="$y"; git -C $d push /tmp/b.git main`},
+			`d="$y"; git -C $d push /tmp/b.git main`,
+		},
+		{
 			"push to a remote removed after it was added",
 			[]string{"git init --bare /tmp/b.git && git init /tmp/r && git -C /tmp/r remote add origin /tmp/b.git && git -C /tmp/r remote remove origin", "git -C /tmp/r push origin main"},
 			"git -C /tmp/r push origin main",

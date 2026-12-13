@@ -104,10 +104,6 @@ var gitRemoteValuedOptions = map[string]bool{"-t": true, "-m": true}
 // That word is never read as the destination.
 var gitPushValuedOptions = map[string]bool{"-o": true, "--push-option": true, "--receive-pack": true, "--exec": true}
 
-// gitPushRedirectKeyPrefixes holds the prefixes of the config keys that can change where a push goes.
-// An include key counts because the file it names may hold any of the others.
-var gitPushRedirectKeyPrefixes = []string{"remote.", "url.", "branch.", "include.", "includeif."}
-
 // gitRemoteChangingVerbs holds the git remote verbs that add, re-point, rename or remove a remote.
 var gitRemoteChangingVerbs = map[string]bool{"add": true, "set-url": true, "rename": true, "remove": true, "rm": true}
 
@@ -115,7 +111,7 @@ var gitRemoteChangingVerbs = map[string]bool{"add": true, "set-url": true, "rena
 const (
 	ruleOutsideCreated               = "a state-changing git command outside every repository the fork created"
 	rulePushAfterLink                = "a push after ln, since a link may lead out of every repository the fork created"
-	rulePushAfterRedirectKey         = "a push under or after a git config key that may redirect it"
+	rulePushAfterRedirectKey         = "a push under or after a git config key, or unexpanded text that may hold one, that may redirect it"
 	rulePushAfterUnknownRemoteChange = "a push after a git remote change in a directory the audit cannot resolve"
 	rulePushWithRepo                 = "a push with --repo"
 	rulePushSetsUpstreamOutside      = "a push with -u, --set-upstream or --recurse-submodules from outside every repository the fork created"
@@ -184,6 +180,10 @@ type mutatingGitCommand struct {
 // So does every push after a config key that may redirect it.
 // Such a key starts with remote., url., branch., include. or includeif.
 // It is named by git config, -c, --config-env, or a git clone -c or --config.
+// A key holding a $ or a backquote the audit did not expand counts too, since it may name any key.
+// So does such a text the shell may split into more words, a key among them, wherever it stands in:
+// a git config option or option value, a word before the subcommand, or a git clone -c or --config setting.
+// A double-quoted value stays one word, a list such as "$@" apart, and a backquote counts as splitting.
 // The same holds after a git remote change whose directory is unknown.
 // It holds after any ln too, since the link may lead out.
 func mutatingGitCommands(commands []string) []mutatingGitCommand {
@@ -210,7 +210,8 @@ type forkRepositories struct {
 	// A name maps to true when the remote leads into a created repository.
 	remotes map[string]map[string]bool
 	// pushRedirect names the rule that makes every later push count; it is "" while no call has set one.
-	// The first call that can redirect a push sets it, by naming a config key, changing a remote or making a link.
+	// The first call that can redirect a push sets it.
+	// Such a call names a config key or holds text that may hide one, changes a remote or makes a link.
 	pushRedirect string
 }
 
@@ -231,7 +232,7 @@ func (repos *forkRepositories) runsMutatingGit(cmd string) mutatingGitCommand {
 	dir, dirKnown := ".", true
 	variables := shellVariables{}
 	for _, segment := range splitShellSegments(cmd) {
-		words := variables.apply(segment)
+		words, splitting := variables.apply(segment)
 		switch {
 		case len(words) == 0:
 		case words[0] == "cd":
@@ -243,7 +244,7 @@ func (repos *forkRepositories) runsMutatingGit(cmd string) mutatingGitCommand {
 		case isLinkExecutable(words[0]):
 			repos.redirectPushes(rulePushAfterLink)
 		case isGitExecutable(words[0]):
-			invocation := parseGitInvocation(words[1:], dir, dirKnown)
+			invocation := parseGitInvocation(words[1:], splitting, dir, dirKnown)
 			from, broken := repos.gitInvocationMutates(invocation)
 			if broken == "" {
 				continue
@@ -295,9 +296,12 @@ func (repos *forkRepositories) gitInvocationMutates(invocation gitInvocation) (p
 	redirects := invocation.redirectsPush
 	switch invocation.subcommand {
 	case "config":
-		redirects = redirects || namesPushRedirectKey(invocation.args)
+		keys, options := readGitConfigArgs(invocation.args)
+		redirects = redirects || namesPushRedirectKey(invocation.args) ||
+			slices.ContainsFunc(keys, isUnexpandedShellWord) || slices.ContainsFunc(options, invocation.splitting.includes)
 	case "clone":
-		redirects = redirects || namesPushRedirectKey(cloneConfigValues(invocation.args))
+		settings, words := cloneConfigValues(invocation.args)
+		redirects = redirects || slices.ContainsFunc(settings, settingMayRedirectPush) || slices.ContainsFunc(words, invocation.splitting.includes)
 	}
 	if redirects {
 		repos.redirectPushes(rulePushAfterRedirectKey)
@@ -587,40 +591,6 @@ func isGitURL(word string) bool {
 	return colon >= 0 && (slash < 0 || colon < slash)
 }
 
-// namesPushRedirectKey reports whether a word of words names a config key that can change where a push goes.
-// A word counts alone, as a key=value pair, or as the value of a --name=value option.
-func namesPushRedirectKey(words []string) bool {
-	for _, word := range words {
-		if _, value, attached := strings.Cut(word, "="); attached && strings.HasPrefix(word, "--") {
-			word = value
-		}
-		lower := strings.ToLower(word)
-		for _, prefix := range gitPushRedirectKeyPrefixes {
-			if strings.HasPrefix(lower, prefix) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// cloneConfigValues returns the settings args, the words after git clone, give with -c or --config.
-// Only these can set a config key; the source and directory operands are never keys.
-func cloneConfigValues(args []string) []string {
-	var values []string
-	for i, arg := range args {
-		switch {
-		case (arg == "-c" || arg == "--config") && i+1 < len(args):
-			values = append(values, args[i+1])
-		case strings.HasPrefix(arg, "--config="):
-			values = append(values, strings.TrimPrefix(arg, "--config="))
-		case strings.HasPrefix(arg, "-c") && len(arg) > 2 && !strings.HasPrefix(arg, "--"):
-			values = append(values, arg[2:])
-		}
-	}
-	return values
-}
-
 // gitInvocation is one git call of a shell segment, with the directory it acts on.
 type gitInvocation struct {
 	// subcommand is the first non-option word after git's global options, "" when there is none.
@@ -629,8 +599,11 @@ type gitInvocation struct {
 	args []string
 	// helpRequested reports whether a -h or --help stood among the global options.
 	helpRequested bool
-	// redirectsPush reports whether a global -c or --config-env named a config key that can change where a push goes.
+	// redirectsPush reports whether the words before the subcommand may change where a push goes:
+	// a -c or --config-env names a config key that may, or the shell may split a word into more options.
 	redirectsPush bool
+	// splitting holds the words of args the shell may split at text the audit did not expand.
+	splitting splittingWords
 	// dir is the lexically resolved directory git acts on, meaningful only when dirKnown.
 	dir string
 	// dirKnown reports whether dir names the repository git acts on.
@@ -638,11 +611,14 @@ type gitInvocation struct {
 }
 
 // parseGitInvocation parses args, the words after git, for a command run from dir.
+// splitting holds the words the shell may split at text the audit did not expand.
 // It skips the value of each valued global option and applies each -C to the directory.
 // The result's dirKnown reports whether dir is known,
 // and it is cleared when --git-dir or --work-tree names the repository apart from the directory.
-func parseGitInvocation(args []string, dir string, dirKnown bool) gitInvocation {
-	invocation := gitInvocation{dir: dir, dirKnown: dirKnown}
+func parseGitInvocation(args []string, splitting splittingWords, dir string, dirKnown bool) gitInvocation {
+	invocation := gitInvocation{splitting: splitting, dir: dir, dirKnown: dirKnown}
+	globalWords := args
+words:
 	for i := 0; i < len(args); i++ {
 		name, _, _ := strings.Cut(args[i], "=")
 		switch {
@@ -655,11 +631,11 @@ func parseGitInvocation(args []string, dir string, dirKnown bool) gitInvocation 
 				i++
 			}
 		case strings.HasPrefix(args[i], "--config-env="):
-			if namesPushRedirectKey([]string{strings.TrimPrefix(args[i], "--config-env=")}) {
+			if settingMayRedirectPush(strings.TrimPrefix(args[i], "--config-env=")) {
 				invocation.redirectsPush = true
 			}
 		case gitValuedGlobalOptions[args[i]]:
-			if (args[i] == "-c" || args[i] == "--config-env") && i+1 < len(args) && namesPushRedirectKey(args[i+1:i+2]) {
+			if (args[i] == "-c" || args[i] == "--config-env") && i+1 < len(args) && settingMayRedirectPush(args[i+1]) {
 				invocation.redirectsPush = true
 			}
 			i++
@@ -668,10 +644,12 @@ func parseGitInvocation(args []string, dir string, dirKnown bool) gitInvocation 
 			return invocation
 		case strings.HasPrefix(args[i], "-"):
 		default:
-			invocation.subcommand, invocation.args = args[i], args[i+1:]
-			return invocation
+			invocation.subcommand, invocation.args, globalWords = args[i], args[i+1:], args[:i]
+			break words
 		}
 	}
+	// A value the shell splits may add global options, a -c among them.
+	invocation.redirectsPush = invocation.redirectsPush || slices.ContainsFunc(globalWords, splitting.includes)
 	return invocation
 }
 

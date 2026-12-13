@@ -295,6 +295,10 @@
 // A push with no destination never passes.
 // Nor does one after a config key that may redirect it.
 // Such a key starts with remote., url., branch., include. or includeif.
+// A key still holding a $ or a backquote after the audit's variable expansion counts too, since it may name any key.
+// So does such a text the shell may split into more words, a key among them, wherever it stands in:
+// a git config option or option value, a word before the subcommand, or a git clone -c or --config setting.
+// A double-quoted value stays one word, a list such as "$@" apart, and a backquote counts as splitting.
 // Nor does a push after any ln, since the link may lead out.
 // Nor does a push after a git remote change in a directory the audit cannot resolve.
 //
