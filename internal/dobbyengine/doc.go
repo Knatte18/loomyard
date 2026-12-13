@@ -905,9 +905,16 @@
 //   - A tick that sends lines sends one per level among the fresh and due notes, each stamped with that level.
 //     It lists every covered note of the level outside the held set with its handle, slug, labels less its triage types
 //     and age, marking each new or due.
-//     Where the settlement table gives bundling triaged notes to lym at the level,
-//     the line asks the orch for draft tasks alone, since each comes back as the autonomy module's draft offer,
+//     Where the settlement table gives bundling triaged notes to lym at the level, the line asks the orch for tasks,
 //     and otherwise for proposals.
+//   - Where the release-draft row also gives the orch the release, under each listed note's cell overrides,
+//     the line asks for each task's release in the step that makes it, so no draft offer delays it.
+//     A line of two or more notes asks so only where the row also gives the release
+//     at NoteView.BundledFixesReading, since a bundle may move to that project.
+//     Each note's item then ends with its waits: NoteView.ModuleWaits,
+//     and the task made from each older note of the line that shares a module label with it.
+//     Otherwise the line asks for draft tasks alone, since each comes back as the autonomy module's draft offer.
+//     A sweep line, or a line the triage agent hands on, asks the same way.
 //   - A note enters the seen set, or is recorded as listed due, only once its line posts, and a failed post is retried.
 //     The owed flag clears at a tick with no fresh note,
 //     and otherwise once every line holding a fresh note has posted.
@@ -937,6 +944,7 @@
 //     naming each task made with its notes and each note skipped, waiting or gone.
 //     Its delivery is judged at the line's level: batched while beam.orch_wake_batched lists lym-settle,
 //     and otherwise posted as a `[dobby triage-agent]` line.
+//   - Where the orch releases the listing's tasks, a settle that made one posts unbatched and asks it; a hand-on too.
 //   - An escalate, a report that does not read and the deadline owe the orch the line,
 //     rendered again over the listed notes still covered.
 //     It ends with the tasks the agent made and the notes it removed, read from the board, and its question or reason,

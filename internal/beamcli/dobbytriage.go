@@ -11,12 +11,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // hubTriageDeps fills the triage seams of the dobby of worktree over the hub of prime.
@@ -25,10 +27,17 @@ import (
 // A line fails while that orch is not live, since a recorded strand does not say the orch runs,
 // so a stopped orch takes none and the notes the line lists stay fresh for a later tick.
 // Its triage agent runs in worktree.
+// The board's label vocabulary is read from worktree's layers at each read of the notes.
 func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs configengine.Dirs) dobbyengine.TriageDeps {
 	var reads logger.EpisodeSet
 	return dobbyengine.TriageDeps{
-		Notes: func() ([]dobbyengine.NoteView, error) { return triageNotes(prime, boardDir, &reads) },
+		Notes: func() ([]dobbyengine.NoteView, error) {
+			cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(worktree), "board")
+			if err != nil {
+				return nil, fmt.Errorf("load the board config for the notes' module labels: %w", err)
+			}
+			return triageNotes(prime, boardDir, cfg.Vocabulary(), cfg.BundledFixesProject, &reads)
+		},
 		Level: autonomyReader(prime, beam),
 		Agent: dobbyTriageAgentDeps(worktree, dirs),
 		Post: func(_ context.Context, line string, level dobbyengine.AutonomyLevel) error {
@@ -45,18 +54,22 @@ func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs
 }
 
 // triageNotes reads every open note on the board at boardDir, whatever its labels.
-// Each note carries the beam it belongs to and its labels.
+// Each note carries the beam it belongs to and its labels, its module labels being those vocabulary reports as no type.
+// It carries the open tasks that share a module label with it, run or stand released and do not wait on it.
 // It also carries the beam.autonomy, cell overrides and triage settings its board chain resolves to.
+// It carries the autonomy reading of the project bundledFixes names, the empty slug naming none.
 // It carries whether the run that filed it is still in flight too.
 // A chain that does not read is logged once per episode in reads and marks the note ChainUnread.
 // A filing run that does not read is logged there the same way.
-func triageNotes(prime *lymcwd.Location, boardDir string, reads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
+func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine.Vocabulary, bundledFixes string, reads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {
 		return nil, err
 	}
 	parks := boardengine.NewParks(tasks)
 	inFlight := filingRunsInFlight(prime, tasks, reads)
+	bundledReading := bundledFixesReading(prime, tasks, bundledFixes, reads)
+	waitsOn := boardengine.NewDependencies(tasks).WaitEdges()
 	var notes []dobbyengine.NoteView
 	for _, task := range tasks {
 		if task.Kind != boardengine.KindNote || boardengine.IsDoneStatus(task.Status) {
@@ -78,6 +91,18 @@ func triageNotes(prime *lymcwd.Location, boardDir string, reads *logger.EpisodeS
 			reads.Recover(task.Slug, "beamcli: a note's triage settings read again", "note", task.Slug)
 		}
 		_, parkedBy := parks.Of(task.Slug)
+		var moduleWaits []string
+		for _, other := range tasks {
+			startable := boardengine.IsRunStatus(other.Status) || boardengine.IsEmptyStatus(other.Status)
+			if other.Kind != boardengine.KindTask || !startable || len(boardengine.SharedModuleLabels(task, other, vocabulary)) == 0 {
+				continue
+			}
+			// The board refuses a cycle, and a promoted note keeps its slug and joins its project's members.
+			if boardengine.Reaches(waitsOn, other.Slug, task.Slug) || boardengine.Reaches(waitsOn, other.Slug, task.Project) {
+				continue
+			}
+			moduleWaits = append(moduleWaits, other.Slug)
+		}
 		notes = append(notes, dobbyengine.NoteView{
 			Slug:         task.Slug,
 			Handle:       task.Handle,
@@ -85,6 +110,8 @@ func triageNotes(prime *lymcwd.Location, boardDir string, reads *logger.EpisodeS
 			Created:      task.Created,
 			ParentBeam:   boardengine.DrivingBeam(tasks, task.Slug),
 			Labels:       slices.Clone(task.Labels),
+			ModuleLabels: slices.DeleteFunc(slices.Clone(task.Labels), vocabulary.IsType),
+			ModuleWaits:  moduleWaits,
 			Sketch:       boardengine.IsSketch(task.Kind, task.Labels),
 			OutsiderText: task.OutsiderText,
 			Parked:       parkedBy != "",
@@ -94,10 +121,33 @@ func triageNotes(prime *lymcwd.Location, boardDir string, reads *logger.EpisodeS
 			ChainUnread:  err != nil,
 			TriageSkip:   task.TriageSkip,
 
-			FilingRunInFlight: inFlight[task.FiledBy],
+			FilingRunInFlight:   inFlight[task.FiledBy],
+			BundledFixesReading: bundledReading,
 		})
 	}
 	return notes, nil
+}
+
+// bundledFixesReading returns the autonomy reading of the project slug, which bundled fixes go to, nil for an empty slug.
+// A chain that does not read is logged once per episode in reads and answers an unread reading.
+func bundledFixesReading(prime *lymcwd.Location, tasks []boardengine.Task, slug string, reads *logger.EpisodeSet) *stopclass.Reading {
+	if slug == "" {
+		return nil
+	}
+	level := dobbyengine.AutonomyOff
+	var cells dobbyengine.AutonomyCells
+	chain, err := hubgeom.TaskSettingChainFromBoard(prime, tasks, slug)
+	if err == nil {
+		cells = dobbyengine.LookupAutonomyCells(chain)
+		level, err = dobbyengine.LookupAutonomy(chain)
+	}
+	if err != nil {
+		reads.Fail(slug, "beamcli: the bundled-fixes project's autonomy does not read, so a triage line of several notes releases no task", "project", slug, "error", err)
+	} else {
+		reads.Recover(slug, "beamcli: the bundled-fixes project's autonomy reads again", "project", slug)
+	}
+	reading := cells.Reading(level, err == nil)
+	return &reading
 }
 
 // filingRunsInFlight reports whether each run that filed an open note among tasks is still in flight.

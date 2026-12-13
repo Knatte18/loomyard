@@ -57,6 +57,13 @@ type NoteView struct {
 	ParentBeam string
 	// Labels are all of the note's labels, its type label and its module labels.
 	Labels []string
+	// ModuleLabels are the labels of Labels the board's vocabulary does not report as type labels.
+	ModuleLabels []string
+	// ModuleWaits are the open tasks that share a module label with the note, run or stand released and do not wait on it.
+	ModuleWaits []string
+	// BundledFixesReading is the autonomy reading of the project bundled fixes go to, nil when the board names none.
+	// A task bundled from the note may move there.
+	BundledFixesReading *stopclass.Reading
 	// Sketch reports whether the note is a Sketch, and OutsiderText whether it holds text an outsider wrote.
 	Sketch       bool
 	OutsiderText bool
@@ -370,14 +377,42 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 }
 
 // sweepLine is the `[dobby triage]` sweep line listing listed, each note marked due.
-// It asks for draft darn or motif tasks and releases none, since each comes back as the autonomy module's draft offer.
+// It asks for darn or motif tasks.
+// Where orchReleases answers true for listed, it asks for each task's release in the same step.
+// Each note's item then words its waits.
+// Otherwise it asks for drafts and releases none, since each comes back as the autonomy module's draft offer.
 func sweepLine(listed []NoteView, now time.Time) string {
 	slugs := make([]string, len(listed))
 	for i, note := range listed {
 		slugs[i] = note.Slug
 	}
-	return triageLinePrefix + "sweep of the notes triage did not take, to bundle into draft darn or motif tasks, " +
-		"releasing none, since each comes back as the autonomy module's draft offer: " + strings.Join(triageItems(listed, nil, slugs, now), "; ")
+	ask := "to bundle into draft darn or motif tasks, releasing none, since each comes back as the autonomy module's draft offer: "
+	releases := orchReleases(listed)
+	if releases {
+		ask = "to bundle into darn or motif tasks, " + releaseAsk
+	}
+	return triageLinePrefix + "sweep of the notes triage did not take, " + ask + strings.Join(triageItems(listed, nil, slugs, now, releases), "; ")
+}
+
+// releaseAsk asks the orch to release each task it makes from a line in the step that makes it.
+// The waits a line's notes name go into the task's depends_on first.
+const releaseAsk = "releasing each task in the same step once its depends_on holds what its notes wait on, " +
+	"less a task it bundles itself: "
+
+// orchReleases reports whether the orch releases the tasks it makes from listed in the step that makes them.
+// It does when the settlement table's release-draft row gives the orch the release at the level of every note of listed.
+// Each note's cell overrides apply to its own reading of the row.
+// Two or more notes may be bundled into the project bundled fixes go to, so the row must then give the release there too.
+// A task made then skips the autonomy module's draft offer, which would only delay the same release.
+func orchReleases(listed []NoteView) bool {
+	orchReleasesAt := func(reading stopclass.Reading) bool {
+		return stopclass.Decide(stopclass.ActionReleaseDraft, reading) == stopclass.VerdictOrch
+	}
+	bundles := len(listed) > 1
+	return len(listed) > 0 && !slices.ContainsFunc(listed, func(note NoteView) bool {
+		return !orchReleasesAt(note.Cells.Reading(note.Level, true)) ||
+			(bundles && note.BundledFixesReading != nil && !orchReleasesAt(*note.BundledFixesReading))
+	})
 }
 
 // runTriage concludes the triage agent the state record holds, whatever hold stands.
@@ -505,21 +540,28 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 
 // triageLine is the `[dobby triage]` line listing every covered note of level outside the held set.
 // Each note is worded with its handle, slug, labels less its triage types, age and marks, oldest first.
-// The settlement table may give bundling triaged notes to lym at level, whose drafts then come back as draft offers.
-// Then the line asks the orch to bundle the notes into draft tasks and release none; otherwise it asks for proposals.
+// Where the settlement table does not give bundling triaged notes to lym at level, the line asks for proposals.
+// Where it does, the line asks the orch to bundle the notes into darn tasks.
+// Where orchReleases then answers true for listed, it asks for each task's release in the same step.
+// Each note's item then words its waits.
+// Otherwise it asks for drafts and releases none, since each comes back as the autonomy module's draft offer.
 func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
 	ask := "notes to propose to the operator as darn tasks, one per package group, releasing none until they approve: "
+	releases := false
 	if stopclass.Decide(stopclass.ActionDarnFromTriage, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym {
 		ask = "notes to bundle into draft darn tasks, releasing none, since each comes back as the autonomy module's draft offer: "
+		if releases = orchReleases(listed); releases {
+			ask = "notes to bundle into darn tasks, " + releaseAsk
+		}
 	}
-	return triageLinePrefix + ask + strings.Join(triageItems(listed, fresh, due, now), "; ")
+	return triageLinePrefix + ask + strings.Join(triageItems(listed, fresh, due, now, releases), "; ")
 }
 
 // triageItems words each note of listed, oldest first, as its handle, slug, labels less its triage types and age.
 // A note is marked new when fresh holds it and due when due does.
-func triageItems(listed []NoteView, fresh, due []string, now time.Time) []string {
-	listed = slices.Clone(listed)
-	slices.SortStableFunc(listed, func(a, b NoteView) int { return a.Created.Compare(b.Created) })
+// With waits set, each item ends with what the note's task waits on before its release, as releaseWaits words it.
+func triageItems(listed []NoteView, fresh, due []string, now time.Time, waits bool) []string {
+	listed = oldestFirst(listed)
 	items := make([]string, len(listed))
 	for i, note := range listed {
 		labels := slices.DeleteFunc(slices.Clone(note.Labels), func(label string) bool { return slices.Contains(note.Triage.Types, label) })
@@ -530,7 +572,53 @@ func triageItems(listed []NoteView, fresh, due []string, now time.Time) []string
 		if slices.Contains(due, note.Slug) {
 			item += " due"
 		}
+		if waits {
+			item += releaseWaits(note, listed[:i])
+		}
 		items[i] = item
 	}
 	return items
+}
+
+// oldestFirst returns a copy of listed ordered by creation, notes created together keeping their order.
+func oldestFirst(listed []NoteView) []NoteView {
+	listed = slices.Clone(listed)
+	slices.SortStableFunc(listed, func(a, b NoteView) int { return a.Created.Compare(b.Created) })
+	return listed
+}
+
+// noteWaits maps the slug of each note of listed to what its task waits on before its release.
+// The words are those releaseWaits gives over the notes older than it.
+// A note whose task waits on nothing has no entry.
+func noteWaits(listed []NoteView) map[string]string {
+	listed = oldestFirst(listed)
+	waits := map[string]string{}
+	for i, note := range listed {
+		if words := releaseWaits(note, listed[:i]); words != "" {
+			waits[note.Slug] = words
+		}
+	}
+	return waits
+}
+
+// releaseClause asks the orch to release the tasks a triage agent made, which items names with their waits.
+func releaseClause(items []string) string {
+	return "; settle the tasks made, " + releaseAsk + strings.Join(items, "; ")
+}
+
+// releaseWaits words what the task made from note waits on before its release, empty when it waits on nothing.
+// It waits on each task of the note's ModuleWaits.
+// It also waits on the task made from each note of older that shares a module label with it.
+// Each note waits only on older ones, so two notes of a line never wait on each other.
+func releaseWaits(note NoteView, older []NoteView) string {
+	waits := codeSpans(note.ModuleWaits)
+	for _, other := range older {
+		if slices.ContainsFunc(note.ModuleLabels, func(label string) bool { return slices.Contains(other.ModuleLabels, label) }) {
+			waits = append(waits, fmt.Sprintf("the task made from `%s`", other.Slug))
+		}
+	}
+	if len(waits) == 0 {
+		return ""
+	}
+	return ", waits on " + strings.Join(waits, ", ")
 }

@@ -664,7 +664,11 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		filed := minute(0).Add(30 * time.Second)
 		atHalts := immediate(bugNoteAt("at-halts", "B2", filed))
 		atHalts.Level = AutonomyHalts
-		h.notes = []NoteView{immediate(bugNoteAt("at-full", "B1", filed)), atHalts}
+		atFull := immediate(bugNoteAt("at-full", "B1", filed))
+		atFull.ModuleLabels, atFull.ModuleWaits = []string{"board"}, []string{"running-task"}
+		sameModule := immediate(bugNoteAt("same-module", "B3", filed.Add(time.Second)))
+		sameModule.ModuleLabels = []string{"board"}
+		h.notes = []NoteView{sameModule, atFull, atHalts}
 
 		h.tick(minute(1), false)
 
@@ -673,9 +677,52 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 			byLevel[post.level] = post
 		}
 		full, halts := byLevel[AutonomyFull], byLevel[AutonomyHalts]
-		if len(byLevel) != 2 || !lists(full, "at-full") || lists(full, "at-halts") || !strings.Contains(full.line, "draft offer") ||
+		if len(byLevel) != 2 || !lists(full, "at-full") || !lists(full, "same-module") || lists(full, "at-halts") ||
+			!strings.Contains(full.line, releaseAsk) || !strings.Contains(full.line, "`at-full` (board) 0m old new, waits on `running-task`; ") ||
+			!strings.HasSuffix(full.line, "`same-module` (board) 0m old new, waits on the task made from `at-full`") ||
 			!lists(halts, "at-halts") || lists(halts, "at-full") || !strings.Contains(halts.line, "propose") {
-			t.Errorf("triage lines by level = %+v; want a full line releasing at-full and a halts line proposing at-halts", byLevel)
+			t.Errorf("triage lines by level = %+v; want a full line releasing at-full and same-module with their waits, and a halts line proposing at-halts", byLevel)
+		}
+	})
+
+	t.Run("AReleaseDraftReadingAtOperatorKeepsTheDraftOffer", func(t *testing.T) {
+		t.Parallel()
+		free := immediate(bugNoteAt("free", "B2", minute(0).Add(30*time.Second)))
+		free.ModuleLabels, free.ModuleWaits = []string{"board"}, []string{"running-task"}
+		held := free
+		held.Slug, held.Handle = "held", "B1"
+		held.Cells.Overrides = map[stopclass.Cell]stopclass.Override{
+			{Action: stopclass.ActionReleaseDraft, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator},
+		}
+		bundledAtHalts := free
+		bundledAtHalts.BundledFixesReading = &stopclass.Reading{Level: stopclass.LevelHalts, Read: true}
+		otherBundledAtHalts := bundledAtHalts
+		otherBundledAtHalts.Slug, otherBundledAtHalts.Handle = "other", "B3"
+
+		tests := []struct {
+			name     string
+			notes    []NoteView
+			releases bool
+		}{
+			{"OneNoteOfTheLineHeld", []NoteView{held, free}, false},
+			{"BundledFixesProjectBelowFull", []NoteView{bundledAtHalts, otherBundledAtHalts}, false},
+			{"LoneNoteNeverBundles", []NoteView{bundledAtHalts}, true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := started(t, AutonomyHalts)
+				h.notes = tt.notes
+
+				h.tick(minute(1), false)
+
+				lines := h.postsWith(triageLinePrefix)
+				const draftAsk = "releasing none, since each comes back as the autonomy module's draft offer"
+				if len(lines) != 1 || strings.Contains(lines[0].line, releaseAsk) != tt.releases ||
+					strings.Contains(lines[0].line, draftAsk) == tt.releases || strings.Contains(lines[0].line, "waits on") != tt.releases {
+					t.Errorf("triage lines = %+v; want one line that asks for the release and names waits: %t, and for drafts alone otherwise", lines, tt.releases)
+				}
+			})
 		}
 	})
 

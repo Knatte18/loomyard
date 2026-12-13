@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -32,6 +33,9 @@ import (
 // The board it reads holds every kind of entry.
 // triageNotes lists every open note, whatever its labels.
 // Each comes with its title, the beam it belongs to, its labels, and its chain's level and triage settings.
+// A note with a module label also names it apart and names the running task sharing it.
+// A released task that waits on the note or on its project is not named.
+// Each note carries the reading of the project bundled fixes go to, at the level that project sets.
 // A setting is inherited from the prime, set on the note, or unread for a value a key does not take.
 // An imported outsider issue's note carries its outsider mark.
 // A note a run's agent filed while that run's task holds a run status reads as filed by a run in flight.
@@ -63,6 +67,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		t.Fatalf("load board config: %v", err)
 	}
 	cfg.Path = h.BoardDir()
+	cfg.Labels = append(cfg.Labels, boardengine.Label{Name: "dobby"})
 	board := boardengine.New(cfg)
 	autonomy := func(value any) map[string]any {
 		return map[string]any{"beam": map[string]any{dobbyengine.AutonomyKey: value}}
@@ -71,14 +76,23 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		{"slug": "inherits-full", "title": "Inherits full", "kind": "note", "labels": []string{"bug"}},
 		{"slug": "on-bug", "title": "On bug", "kind": "note", "labels": []string{"bug"}, "run_settings": autonomy("halts")},
 		{"slug": "bad-level", "title": "Bad level", "kind": "note", "labels": []string{"bug"}, "run_settings": autonomy("sometimes")},
-		{"slug": "idea-note", "title": "Idea note", "kind": "note", "labels": []string{"enhancement"}},
+		{"slug": "fixes", "title": "Fixes", "kind": "project", "labels": []string{"bug"}, "run_settings": autonomy("halts")},
+		{"slug": "ideas", "title": "Ideas", "kind": "project", "labels": []string{"bug"}},
+		{"slug": "idea-note", "title": "Idea note", "kind": "note", "labels": []string{"enhancement", "dobby"}, "project": "ideas"},
+		{"slug": "waits-on-note", "title": "Waits on note", "kind": "task", "labels": []string{"bug", "dobby"}, "depends_on": []string{"idea-note"}},
+		{"slug": "waits-on-project", "title": "Waits on project", "kind": "task", "labels": []string{"bug", "dobby"}, "depends_on": []string{"ideas"}},
 		{"slug": "beam-note", "title": "Beam note", "kind": "note", "labels": []string{"bug"}, "project": beam},
-		{"slug": "bug-task", "title": "Bug task", "kind": "task", "labels": []string{"bug"}},
+		{"slug": "bug-task", "title": "Bug task", "kind": "task", "labels": []string{"bug", "dobby"}},
 		{"slug": "fixed-bug", "title": "Fixed bug", "kind": "note", "labels": []string{"bug"}},
 	}
 	for _, entry := range entries {
 		if _, err := board.UpsertTask(entry); err != nil {
 			t.Fatalf("UpsertTask(%v) = %v; want nil", entry["slug"], err)
+		}
+	}
+	for _, waiter := range []string{"waits-on-note", "waits-on-project"} {
+		if err := board.SetStatus(waiter, nil); err != nil {
+			t.Fatalf("SetStatus(%s, released) = %v; want nil", waiter, err)
 		}
 	}
 	done := boardengine.StatusDone
@@ -153,6 +167,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	wantSlugs := []string{
 		"bad-level", "beam-note", "bug-task", "fixed-bug", "idea-note", "inherits-full", "on-bug", "outsider-bug", "run-followup", beam,
 		"halted-followup", "halted-task", "paused-followup", "paused-task", "remote-followup", "remote-task",
+		"fixes", "ideas", "waits-on-note", "waits-on-project",
 	}
 	slices.Sort(wantSlugs)
 	if got := slices.Sorted(maps.Keys(created)); !slices.Equal(got, wantSlugs) {
@@ -160,7 +175,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	}
 
 	var chainReads logger.EpisodeSet
-	notes, err := triageNotes(prime, h.BoardDir(), &chainReads)
+	notes, err := triageNotes(prime, h.BoardDir(), cfg.Vocabulary(), "fixes", &chainReads)
 	if err != nil {
 		t.Fatalf("triageNotes() = %v; want nil", err)
 	}
@@ -170,7 +185,10 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, ChainUnread: true},
 		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{Slug: "halted-followup", Title: "Halted follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
-		{Slug: "idea-note", Title: "Idea note", Labels: []string{"enhancement"}, Level: dobbyengine.AutonomyFull, Triage: template},
+		{
+			Slug: "idea-note", Title: "Idea note", Labels: []string{"enhancement", "dobby"}, ModuleLabels: []string{"dobby"}, ModuleWaits: []string{"bug-task"},
+			Level: dobbyengine.AutonomyFull, Triage: template,
+		},
 		{Slug: "inherits-full", Title: "Inherits full", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{Slug: "on-bug", Title: "On bug", Labels: []string{"bug"}, Level: dobbyengine.AutonomyHalts, Triage: template},
 		{Slug: "outsider-bug", Title: "Outsider report", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, OutsiderText: true, Triage: template},
@@ -180,11 +198,15 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	}
 	// The creation time is the board's own, checked against EntriesCreated below;
 	// the handle is the board's own and goes unchecked.
-	ignored := cmpopts.IgnoreFields(dobbyengine.NoteView{}, "Handle", "Created")
+	// The bundled-fixes reading is every note's alike and is checked below.
+	ignored := cmpopts.IgnoreFields(dobbyengine.NoteView{}, "Handle", "Created", "BundledFixesReading")
 	if diff := cmp.Diff(want, notes, ignored, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("triageNotes() mismatch (-want +got):\n%s", diff)
 	}
 	for _, note := range notes {
+		if reading := note.BundledFixesReading; reading == nil || !reading.Read || reading.Level != stopclass.LevelHalts {
+			t.Errorf("triageNotes() %s bundled-fixes reading = %+v; want a read reading at %s", note.Slug, reading, stopclass.LevelHalts)
+		}
 		if note.Created.IsZero() || !note.Created.Equal(created[note.Slug]) {
 			t.Errorf("triageNotes() %s created %v; want the non-zero time EntriesCreated names, %v", note.Slug, note.Created, created[note.Slug])
 		}

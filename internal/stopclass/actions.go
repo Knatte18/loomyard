@@ -46,6 +46,8 @@ const (
 	ActionDarnFromNote Action = "darn-from-note"
 	// ActionReleaseDraft is releasing a draft task.
 	// Where the orch takes it, the autonomy module offers it each releasable draft task, and the orch judges the release.
+	// A triage line there also asks the orch to release each task it makes in the same step.
+	// A line of several notes asks so only where the orch takes it for the project bundled fixes go to as well.
 	ActionReleaseDraft Action = "release-draft"
 	// ActionQueueMove is moving a task in the start queue.
 	ActionQueueMove Action = "queue-move"
@@ -315,8 +317,9 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByRoleTriage,
 	},
 	ActionReleaseDraft: {
-		text: "release a draft task the autonomy module offers, when its body records no operator hold and it carries no `feature` label",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		text: "release a draft task the autonomy module offers or a triage line asks to release, " +
+			"when its body records no operator hold and it carries no `feature` label",
+		off: VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByBoardPolicy,
 	},
 	ActionQueueMove: {

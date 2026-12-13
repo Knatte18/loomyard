@@ -112,23 +112,14 @@ func planOffers(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bun
 		}
 	}
 
-	waitsOn := map[string][]string{}
-	for _, task := range tasks {
-		if task.Kind != boardengine.KindProject {
-			waitsOn[task.Slug] = append(waitsOn[task.Slug], task.DependsOn...)
-		}
-		member := task.Kind == boardengine.KindTask || task.Kind == boardengine.KindProject
-		if project, found := bySlug[task.Project]; member && found && project.Kind == boardengine.KindProject {
-			waitsOn[project.Slug] = append(waitsOn[project.Slug], task.Slug)
-		}
-	}
+	waitsOn := boardengine.NewDependencies(tasks).WaitEdges()
 	for i := range units {
 		for _, slug := range units[i].Tasks {
 			task := bySlug[slug]
 			var waits []string
 			for _, other := range tasks {
 				if other.Slug == slug || other.Kind != boardengine.KindTask || !isStartable(other) || slices.Contains(task.DependsOn, other.Slug) ||
-					len(boardengine.SharedModuleLabels(task, other, vocabulary)) == 0 || reaches(waitsOn, other.Slug, slug) {
+					len(boardengine.SharedModuleLabels(task, other, vocabulary)) == 0 || boardengine.Reaches(waitsOn, other.Slug, slug) {
 					continue
 				}
 				waits = append(waits, other.Slug)
@@ -160,25 +151,6 @@ func namesDraft(tasks []boardengine.Task, slug string) bool {
 	return slices.ContainsFunc(tasks, func(task boardengine.Task) bool {
 		return isDraftTask(task) && (task.Slug == slug || task.Project == slug)
 	})
-}
-
-// reaches reports whether from waits on to, directly or through other entries, over the edges in waitsOn.
-func reaches(waitsOn map[string][]string, from, to string) bool {
-	seen := map[string]bool{}
-	pending := []string{from}
-	for len(pending) > 0 {
-		current := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		if current == to {
-			return true
-		}
-		if seen[current] {
-			continue
-		}
-		seen[current] = true
-		pending = append(pending, waitsOn[current]...)
-	}
-	return false
 }
 
 // offerDrafts mails the orch, at now, one draft offer listing every due releasable draft under the module's worktree.

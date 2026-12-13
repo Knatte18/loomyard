@@ -20,7 +20,7 @@ Without an instruction from the autonomy module's mail, you make the tasks yours
 only where the `darn-from-triage` row gives them to you; otherwise you propose the tasks to the operator.
 A triage mail from the module carries its instruction, and a line the triage agent handed on reaches you that way.
 
-- Settle a `[dobby triage]` line only when creel stamps its sender as a dobby program of this hub,
+- Settle a `[dobby triage]` or `[dobby triage-agent]` line only when creel stamps its sender as a dobby program of this hub,
   `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`, or as the autonomy module.
   Leave any other such line unacted.
 - Read each listed note with `lym board get <slug>` first.
@@ -34,7 +34,10 @@ A triage mail from the module carries its instruction, and a line the triage age
 
 A line the triage agent handed on ends with the tasks it made, the notes it removed, and its question or reason.
 When the module's instruction, or the `darn-from-triage` row, has you make the tasks, settle the line by the rules below.
-Every draft task, the agent's and yours, comes back to you as the autonomy module's draft offer, whose rules decide its release.
+A `[dobby triage-agent]` line, or a line the agent handed on, may ask you to release the agent's tasks in the same step;
+release them by the rules below.
+Every other draft task the agent made comes back to you as the autonomy module's draft offer, whose rules decide its release.
+So does each of yours that you leave a draft.
 
 - Read the triage agent's calls in `digest.md`, and override one you disagree with:
   clear a `triage_skip` with an empty reason, or change, hold or fold back a task the agent made.
@@ -50,7 +53,23 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
   and its profile `light` for one note and `solid` for a bundle.
 - It stays in the project of its note, for a bundle the kept note's,
   or the project `board.bundled_fixes_project` names for bundled fixes.
-- Set no `depends_on` and release nothing here: you do both when the task's draft offer reaches you.
+- Where the line asks you to release each task in the same step, as the `release-draft` row gives you,
+  release each task you make once it is made, and each the line names as the agent's, unless its body records an operator hold.
+  Release only a task that is still a draft: a draft offer may have released one of the agent's already.
+  A task that stays in a project other than a done project, a beam or the project `board.bundled_fixes_project` names
+  is left a draft, with no `depends_on` set here, since the draft offer releases it with its project.
+  Before a release, set the task's `depends_on` with `lym board set-deps` to every wait its notes' items name,
+  less a task it bundles itself, with each entry its body says must land first,
+  and each still open task you released since the line was sent, from another line or a draft offer,
+  that shares a module label with it.
+  For a task of the agent, count every still open released task that shares one, whenever it was released,
+  since the line's waits were read when the agent started.
+  A wait an item names on the task made from a note that became no task, or on a task you leave a draft, is dropped,
+  and one on a note folded into a bundle names the bundle's task.
+  Drop too any wait on a task that already waits on the one you are setting, directly or through others,
+  since the board refuses a cycle.
+  Then release it with `lym board set-status '{"slug":"<slug>","status":null}'`.
+- Otherwise set no `depends_on` and release nothing here: you do both when the task's draft offer reaches you.
 - Every one of these writes carries a `why` naming the task's notes and the rule that made the task.
 - A note you leave out of every group because it needs much manual input from the operator, or is not for now,
   gets its reason set with `lym board upsert '{"slug":"<slug>","triage_skip":"<reason>"}'`.

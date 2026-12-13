@@ -49,7 +49,7 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 - `role-hibernate.md`: when the operator asks to hibernate the machine.
 - `role-slack.md`: on mail from `<shortname>:SLACK`, and before you send anything to Slack yourself.
 - `role-chases.md`: on a line opening `[dobby chase]`.
-- `role-triage.md`: on any `[dobby triage]` line, and for the settings that decide when one goes.
+- `role-triage.md`: on any `[dobby triage]` or `[dobby triage-agent]` line, and for the settings that decide when one goes.
 {{- if .discussion_review}}
 - `role-record-review.md`: on mail from `<shortname>:LOOM` that opens `[discussion-review request]`.
 {{- end}}

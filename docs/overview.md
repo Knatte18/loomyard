@@ -1056,8 +1056,14 @@ User-facing modules each get one `lym <module>` namespace:
   Whatever the switch, it tells the orch once per account whose login runs out within two days,
   with a `[login]` line naming `lym claude login` for it.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
-  at `full` the line asks for draft tasks, which reach the orch as the autonomy module's draft offers,
-  and below it the orch proposes the tasks.
+  at `full` the line asks for tasks, and below it the orch proposes the tasks.
+  Where the `release-draft` row also gives the orch the release, the line asks it to release each task in the same step;
+  a line of two or more notes asks so only where the row also gives it
+  at the level of the project `board.bundled_fixes_project` names.
+  Each note then names what its task waits on:
+  the open tasks sharing a module label with it that run or stand released and do not wait on it,
+  and the task made from each older note of the line that shares one.
+  Otherwise each task stays a draft and reaches the orch as the autonomy module's draft offer.
   At `full` the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason
   and a `feature` note, which the `feature-note` row keeps for the operator.
   At `full` the line goes to a triage agent in place of the orch, which gets only what the agent hands on, as the Autonomy section says.
@@ -2452,6 +2458,9 @@ The board's guard holds its strand to those two writes over the notes of its rec
 which the dobby writes at the start and removes at the conclusion.
 A settled line records a `lym-settle` event whose actor is the triage agent, batched as `beam.orch_wake_batched` decides at the line's level,
 or else posted as a `[dobby triage-agent]` line.
+Where the `release-draft` row gave the orch the release for the line's notes when the agent started,
+a settle that made a task posts that line at once, never batched, and asks the orch to release each task;
+a hand-on asks the same.
 An escalate, an unreadable report and the deadline hand the line on to the orch, rendered again over the notes still covered,
 ending with the tasks the agent made, the notes it removed and its question or reason; it is posted until it posts.
 The agent's board writes reach `digest.md`.
@@ -2553,7 +2562,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `hold` | hold a run with `lym tender pause --hold` | orch | orch | orch | text: contracts/orchrole/orch-role.md |
 | `darn-from-triage` | hand triaged notes to the triage agent, to bundle into a darn task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
 | `darn-from-note` | hand a note triage did not take to the triage agent, to bundle into a darn task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
-| `release-draft` | release a draft task the autonomy module offers, when its body records no operator hold and it carries no `feature` label | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
+| `release-draft` | release a draft task the autonomy module offers or a triage line asks to release, when its body records no operator hold and it carries no `feature` label | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
 | `queue-move` | move a task in the start queue | operator | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |
 | `promote-sketch` | promote a motif run's Sketch to its raddle run | operator | orch | orch | text: contracts/orchrole/orch-role.md |
 | `discussion` | run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym | code |

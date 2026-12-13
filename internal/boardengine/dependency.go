@@ -107,6 +107,37 @@ func (d Dependencies) waitsOn(entry Task) []string {
 	return entry.DependsOn
 }
 
+// WaitEdges returns the slugs each entry waits on, keyed by the entry's slug:
+// a project's landing members, and every other entry's depends_on.
+// The map and its slices are the caller's to extend.
+func (d Dependencies) WaitEdges() map[string][]string {
+	edges := make(map[string][]string, len(d.bySlug))
+	for slug, entry := range d.bySlug {
+		edges[slug] = slices.Clone(d.waitsOn(entry))
+	}
+	return edges
+}
+
+// Reaches reports whether from waits on to, directly or through other entries, over edges.
+// An entry reaches itself.
+func Reaches(edges map[string][]string, from, to string) bool {
+	seen := map[string]bool{}
+	pending := []string{from}
+	for len(pending) > 0 {
+		current := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if current == to {
+			return true
+		}
+		if seen[current] {
+			continue
+		}
+		seen[current] = true
+		pending = append(pending, edges[current]...)
+	}
+	return false
+}
+
 // standsFor returns the entries a dependency on slug waits for.
 // They are slug itself and, under a project, each landing member not yet done, at any depth.
 func (d Dependencies) standsFor(slug string) []string {
