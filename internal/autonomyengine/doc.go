@@ -62,6 +62,7 @@
 //
 // Tick also offers the orch the releasable draft tasks under the module's worktree.
 // It does so where the release-draft row gives the orch the release.
+// A draft task labelled `feature` also needs the feature-note row to give the orch that release.
 // The module writes no release itself: the orch judges each offer and releases the draft or leaves it.
 // It skips a parked draft, and a draft the raddle store lists as filed.
 // A project offered through its members is thus held back while such a draft is one of them.

@@ -11,6 +11,13 @@ Nothing has acted on the study yet, so a status in either place is `open`, and a
 Commit it on the task branch like any other change; a run whose task asks for no other change commits the report alone.
 The change description summarizes the report and names its path.
 
+When the task carries the `research` type label, file one follow-up note on the board once the report is committed,
+so its result reaches the operator instead of drowning among the run lines.
+The note carries the type label `feature`, and its slug is this task's slug followed by `-decisions`,
+so a later spawn rewrites the same note.
+Its body names the report's path and each of its findings that asks for a decision.
+Make it wait on this task with `lym board set-deps`, so it waits until the report lands.
+
 The task's body says who runs each trial program it asks for, and from which directory: follow it.
 The body lifts a standing rule of yours for those programs only by naming it.
 Rules a body may lift include where scratch files go and the ban on processes started from the shell.

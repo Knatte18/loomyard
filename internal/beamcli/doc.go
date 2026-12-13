@@ -24,7 +24,9 @@
 // They also read the self-driven beam whose dobby each note falls to, its labels and the dobby's own level.
 // A post sends one line to the dobby's own worktree's orch alone.
 // A covered note is one whose type label `beam.triage_types` names and whose `beam.triage_cadence` is not `off`.
-// At `full`, a bug, enhancement or feature note is covered whatever the key names.
+// At `full`, a bug or enhancement note is covered whatever the key names,
+// and a feature note is not covered while the feature-note row keeps it for the operator.
+// Nor is a research note the research-note row gives the orch.
 // A note with a `triage_skip` reason is not covered.
 // The post fails while that orch is not live and never walks up to an ancestor orch.
 // The notes then stay fresh for a later tick.

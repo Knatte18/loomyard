@@ -61,6 +61,8 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
 
 - A note whose work needs more than darn `light` or `solid`, such as a feature, a scope change or a wide change, stays a note,
   unless the module's instruction, or the `project-or-wide` row, has you give it a project or profile `wide`.
+- A `feature` note is the `feature-note` row's: where it reads `operator`, the note goes into no bundle,
+  and you propose it to the operator.
 - Never make a raddle split from a triage line, and never take a note the line does not list.
   Make a project, set profile `wide` or make a motif task only when the module's instruction says so,
   or the `project-or-wide` or `motif-from-note` row gives it to you.

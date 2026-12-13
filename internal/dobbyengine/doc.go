@@ -862,9 +862,11 @@
 //     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names
 //     and whose `beam.triage_cadence` is not `off`.
 //     Where the settlement table gives bundling triaged notes to lym at the note's level, as at full,
-//     two rules change.
-//     The type labels also include bug, enhancement and feature.
-//     A note whose `triage_skip` holds a reason is not covered.
+//     these rules change.
+//     The type labels also include bug and enhancement.
+//     A note whose `triage_skip` holds a reason is not covered,
+//     nor is a feature note while the feature-note row answers operator at the note's level,
+//     nor a research note while the research-note row, under the note's cell overrides, answers orch.
 //   - State.Triage keeps the seen and held sets, the first triage's stamp, and every tick's start, end, level,
 //     covered notes and read notes, the read notes being every open note under the beam whose chain read.
 //     A note whose chain did not read at a tick is recorded as the last recorded tick recorded it,
@@ -930,8 +932,9 @@
 //     and whose lines a triage agent takes.
 //     Such a note is one triage does not cover, or a covered note still a note past `beam.triage_wait_h`.
 //   - A sweep line skips a note whose chain did not read, a Sketch, a note marked `outsider_text` and a parked note.
-//     It also skips a note whose `triage_skip` holds a reason, a note titled `Decision for <slug>:`,
-//     and a note a sweep line listed less than `beam.triage_wait_h` ago.
+//     It also skips a note whose `triage_skip` holds a reason, a feature note the feature-note row keeps for the operator,
+//     a research note the research-note row gives the orch,
+//     a note titled `Decision for <slug>:`, and a note a sweep line listed less than `beam.triage_wait_h` ago.
 //   - Its notes are each marked due, and the agent concludes as on a triage line.
 //     Once it settles or its hand-on posts, State.Triage.SweptAt takes its notes.
 //

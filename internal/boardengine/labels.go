@@ -21,6 +21,8 @@ const (
 	LabelEnhancement = "enhancement"
 	// LabelFeature marks an entry that adds new behaviour.
 	LabelFeature = "feature"
+	// LabelResearch marks an entry that is a measurement, bench or study.
+	LabelResearch = "research"
 )
 
 // validateLabels refuses an entry whose labels the vocabulary does not accept; label order is preserved as given.

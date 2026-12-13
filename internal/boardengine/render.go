@@ -176,17 +176,13 @@ const (
 // otherNotesHeading is the section heading for a note whose type label is no longer configured.
 const otherNotesHeading = "Other"
 
-// researchType is the type label of a measurement, bench or study.
-// Its section follows the leading note types.
-const researchType = "research"
-
 // leadingNoteTypes are the type labels whose sections lead the other note sections, in this order:
 // Sketches wait for the operator's triage, and research follows them.
-var leadingNoteTypes = []string{SketchType, researchType}
+var leadingNoteTypes = []string{SketchType, LabelResearch}
 
 // typeHeadings gives the section heading of each note type label that does not follow the default.
 // The default is the label capitalised with an s appended.
-var typeHeadings = map[string]string{researchType: "Research", SketchType: "Sketches"}
+var typeHeadings = map[string]string{LabelResearch: "Research", SketchType: "Sketches"}
 
 // projectFilePrefix starts the file name of a project's own board file, which its slug and .md complete.
 // The replayer in replay.go recognises the same prefix.

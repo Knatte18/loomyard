@@ -64,6 +64,8 @@ type NoteView struct {
 	Parked bool
 	// Level is the beam.autonomy the note's board chain resolves to.
 	Level AutonomyLevel
+	// Cells are the beam.autonomy_cells overrides the note's board chain resolves to.
+	Cells AutonomyCells
 	// Triage is the triage settings the note's board chain resolves to.
 	Triage TriageSetting
 	// ChainUnread reports that the note's chain did not read, so Level and Triage say nothing about it.
@@ -75,21 +77,37 @@ type NoteView struct {
 // covered reports whether the triage covers note.
 // Its chain must read, it must be no Sketch, hold no outsider's text and stand under no park.
 // It must hold a type label its triage_types names, and its cadence must not be off.
-// Two rules change where the settlement table gives bundling triaged notes to lym at the note's level.
+// These rules change where the settlement table gives bundling triaged notes to lym at the note's level.
 // A note with a TriageSkip is not covered.
-// The type labels that cover it are its triage_types together with bug, enhancement and feature.
+// Nor is a feature note the operator keeps, or a research note the orch promotes itself.
+// The type labels that cover it are its triage_types together with bug and enhancement.
 func (note NoteView) covered() bool {
 	if note.ChainUnread || note.Sketch || note.OutsiderText || note.Parked || note.Triage.Cadence == beamsetting.TriageCadenceOff {
 		return false
 	}
 	types := note.Triage.Types
 	if stopclass.Decide(stopclass.ActionDarnFromTriage, stopclass.Reading{Level: note.Level, Read: true}) == stopclass.VerdictLym {
-		if note.TriageSkip != "" {
+		if note.TriageSkip != "" || note.operatorKeepsFeature() || note.orchPromotesResearch() {
 			return false
 		}
-		types = append(slices.Clone(types), boardengine.LabelBug, boardengine.LabelEnhancement, boardengine.LabelFeature)
+		types = append(slices.Clone(types), boardengine.LabelBug, boardengine.LabelEnhancement)
 	}
 	return slices.ContainsFunc(note.Labels, func(label string) bool { return slices.Contains(types, label) })
+}
+
+// operatorKeepsFeature reports whether the operator keeps note, a feature note, out of lym's triage.
+// It does when the settlement table's feature-note row reads operator at the note's level.
+// A feature needs design and the operator's input.
+func (note NoteView) operatorKeepsFeature() bool {
+	return slices.Contains(note.Labels, boardengine.LabelFeature) &&
+		stopclass.Decide(stopclass.ActionFeatureNote, stopclass.Reading{Level: note.Level, Read: true}) == stopclass.VerdictOperator
+}
+
+// orchPromotesResearch reports whether the orch promotes note, a research note, to a task itself.
+// It does when the settlement table's research-note row, under the note's cell overrides, reads orch at the note's level.
+func (note NoteView) orchPromotesResearch() bool {
+	return slices.Contains(note.Labels, boardengine.LabelResearch) &&
+		stopclass.Decide(stopclass.ActionResearchNote, note.Cells.Reading(note.Level, true)) == stopclass.VerdictOrch
 }
 
 // TriageState is a dobby's memory of the covered notes it listed for triage and of the ticks that read them.
@@ -313,15 +331,16 @@ func (d *daemon) sweepTakes(level AutonomyLevel) bool {
 // A note an earlier sweep line listed, in sweptAt, is not taken until wait has passed since.
 // A note is taken only when its chain read and it is no Sketch.
 // It must hold no outsider's text and stand under no park.
-// It must also carry no triage_skip and be no note titled `Decision for <slug>:`.
+// It must also carry no triage_skip, be no feature note the operator keeps and be no note titled `Decision for <slug>:`.
+// A research note the orch promotes itself is not taken.
 // A note triage covers is taken once it has waited wait since its creation, and any other note at once.
 func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.Duration, now time.Time, takes func(AutonomyLevel) bool) []NoteView {
 	var candidates []NoteView
 	for _, note := range notes {
 		swept, listed := sweptAt[note.Slug]
 		switch {
-		case note.ChainUnread, note.Sketch, note.OutsiderText, note.Parked, note.TriageSkip != "",
-			strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note.Level):
+		case note.ChainUnread, note.Sketch, note.OutsiderText, note.Parked, note.TriageSkip != "", note.operatorKeepsFeature(),
+			note.orchPromotesResearch(), strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note.Level):
 			continue
 		case note.covered() && now.Sub(note.Created) < wait:
 			continue

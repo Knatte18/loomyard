@@ -8,6 +8,7 @@ An operator hold is any of these in an entry's body:
 - an `Operator decision` passage that keeps the entry waiting, such as for a report, a design round or a trial;
 - a wait on the farm or on another machine;
 - a wait on a tool that is disabled, such as an engine the hub has turned off.
+A draft task labelled `feature` is held the same way while the `feature-note` row of `lym beam autonomy` reads `operator`.
 Where an entry holds one, leave the draft as it is, write nothing to it, and report the hold you read.
 The module offers it again only once the entry changes.
 Otherwise set its `depends_on` with `lym board set-deps` before the release.

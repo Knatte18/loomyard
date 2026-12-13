@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -548,7 +549,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		}
 	})
 
-	t.Run("AtFullTheSkipFlagLeavesANoteOutAndEnhancementAndFeatureNotesComeIn", func(t *testing.T) {
+	t.Run("AtFullTheSkipFlagAndTheFeatureLabelLeaveANoteOutAndEnhancementNotesComeIn", func(t *testing.T) {
 		t.Parallel()
 		h := started(t, AutonomyFull)
 		filed := minute(0).Add(30 * time.Second)
@@ -558,13 +559,22 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		enhancement.Labels = []string{"enhancement"}
 		feature := immediate(bugNoteAt("feature-note", "B3", filed))
 		feature.Labels = []string{"feature"}
-		h.notes = []NoteView{skipped, enhancement, feature}
+		orchStudy := immediate(bugNoteAt("orch-study", "B4", filed))
+		orchStudy.Labels = []string{"research"}
+		orchStudy.Triage.Types = []string{"research"}
+		operatorStudy := orchStudy
+		operatorStudy.Slug, operatorStudy.Handle = "operator-study", "B5"
+		operatorStudy.Cells.Overrides = map[stopclass.Cell]stopclass.Override{
+			{Action: stopclass.ActionResearchNote, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator},
+		}
+		h.notes = []NoteView{skipped, enhancement, feature, orchStudy, operatorStudy}
 
 		h.tick(minute(1), false)
 
 		lines := h.postsWith(triageLinePrefix)
-		if len(lines) != 1 || lists(lines[0], "skipped") || !lists(lines[0], "enhancement-note") || !lists(lines[0], "feature-note") {
-			t.Errorf("triage lines = %+v; want one listing enhancement-note and feature-note, and not skipped", lines)
+		if len(lines) != 1 || lists(lines[0], "skipped") || !lists(lines[0], "enhancement-note") || lists(lines[0], "feature-note") ||
+			lists(lines[0], "orch-study") || !lists(lines[0], "operator-study") {
+			t.Errorf("triage lines = %+v; want one listing enhancement-note and operator-study, and none of skipped, feature-note and orch-study", lines)
 		}
 	})
 

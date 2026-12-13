@@ -80,10 +80,11 @@ Below `full` the orch proposes bundles of them to you;
 at `full` a triage agent drafts tasks from them, and the orch decides which to release.
 Four settings decide which notes and when:
 `beam.triage_cadence` is `immediate`, `batch` (the default) or `off`,
-`beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement and feature added at `full`,
+`beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added at `full`,
 `beam.triage_batch_min` is the minutes a note waits before a batch lists it,
 and `beam.triage_batch_count` is how many fresh notes send a batch at once.
 At `full`, a later sweep also takes up notes these settings left out, so park a note to keep it unbuilt.
+A feature note waits for you at every level.
 
 By default a landing on a GitHub repository goes through a pull request,
 and the run waits until you approve or merge it, whatever the autonomy.

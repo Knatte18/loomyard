@@ -60,14 +60,14 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	boardkit.WriteBoard(t, boardDir,
 		`{"id":1,"slug":"running","title":"Running","kind":"task","labels":["feature","dobby"],"depends_on":[],"status":"running · Darn-Write"}`,
 		`{"id":2,"slug":"typed","title":"Typed","kind":"task","labels":["feature","creel"],"depends_on":[],"status":"running · Darn-Write"}`,
-		`{"id":3,"slug":"draft","title":"Draft","kind":"task","labels":["feature","dobby"],"depends_on":[],"status":"draft"}`,
+		`{"id":3,"slug":"draft","title":"Draft","kind":"task","labels":["bug","dobby"],"depends_on":[],"status":"draft"}`,
 		`{"id":4,"slug":"parked","title":"Parked","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","parked":"the operator wants it later"}`,
 		`{"id":5,"slug":"proj","title":"Project","kind":"project","labels":["feature"],"depends_on":[]}`,
 		`{"id":6,"slug":"first","title":"First","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"proj"}`,
 		`{"id":7,"slug":"second","title":"Second","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"proj"}`,
 		// blocker runs and waits on blocked, so blocked is not told to wait on it.
 		`{"id":8,"slug":"blocker","title":"Blocker","kind":"task","labels":["feature","tender"],"depends_on":["blocked"],"status":"running · Darn-Write"}`,
-		`{"id":9,"slug":"blocked","title":"Blocked","kind":"task","labels":["feature","tender"],"depends_on":[],"status":"draft"}`,
+		`{"id":9,"slug":"blocked","title":"Blocked","kind":"task","labels":["bug","tender"],"depends_on":[],"status":"draft"}`,
 		// fixes is the bundled-fixes project, so lone is offered while slow does not qualify.
 		`{"id":10,"slug":"fixes","title":"Fixes","kind":"project","labels":["bug"],"depends_on":[]}`,
 		`{"id":11,"slug":"lone","title":"Lone","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"fixes"}`,
@@ -76,6 +76,8 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		`{"id":13,"slug":"split","title":"Split","kind":"task","labels":["bug"],"depends_on":[],"status":"draft"}`,
 		`{"id":14,"slug":"pieces","title":"Pieces","kind":"project","labels":["bug"],"depends_on":[]}`,
 		`{"id":15,"slug":"piece","title":"Piece","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"pieces"}`,
+		// A draft feature is the operator's to release, so it is not offered at full.
+		`{"id":16,"slug":"novel","title":"Novel","kind":"task","labels":["feature"],"depends_on":[],"status":"draft"}`,
 	)
 	storeDir := boardengine.RaddleStoreDir(boardDir, "sketch")
 	if err := os.MkdirAll(storeDir, 0o755); err != nil {

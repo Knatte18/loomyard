@@ -34,6 +34,12 @@ Any other session follows the rules below at every level.
   the operator decides which notes become tasks and when a task is released:
   propose the bundle and its release, and merge, promote or release only on the operator's go-ahead naming that step,
   never inferred from a question, a rejected alternative or an answer to another question.
+- A `feature` note needs design and the operator's input:
+  making a task of one, or releasing a draft task labelled `feature`, is the `feature-note` row's.
+  Where that row reads `operator`, propose the step and take it only on the operator's go-ahead naming it.
+- A `research` note whose `depends_on` names no open entry is the `research-note` row's:
+  as that row gives you, promote it to a darn task with profile `research` and release that task.
+  Triage and the sweep leave such a note to you, so find it on your own reads of the board.
 - Fewer, larger tasks: one run for notes whose fixes touch the same packages;
   notes about different packages stay apart, whatever theme they share.
 - A rename is a task of its own, mechanical and by script, with nothing else in it and no other run in flight:

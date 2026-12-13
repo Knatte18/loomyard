@@ -44,7 +44,7 @@ func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs
 
 // triageNotes reads every open note on the board at boardDir, whatever its labels.
 // Each note carries the beam it belongs to and its labels.
-// It also carries the beam.autonomy and triage settings its board chain resolves to.
+// It also carries the beam.autonomy, cell overrides and triage settings its board chain resolves to.
 // A chain that does not read is logged once per episode in chainReads and marks the note ChainUnread.
 func triageNotes(prime *lymcwd.Location, boardDir string, chainReads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)
@@ -59,8 +59,10 @@ func triageNotes(prime *lymcwd.Location, boardDir string, chainReads *logger.Epi
 		}
 		level := dobbyengine.AutonomyOff
 		var triage dobbyengine.TriageSetting
+		var cells dobbyengine.AutonomyCells
 		chain, err := hubgeom.TaskSettingChainFromBoard(prime, tasks, task.Slug)
 		if err == nil {
+			cells = dobbyengine.LookupAutonomyCells(chain)
 			if level, err = dobbyengine.LookupAutonomy(chain); err == nil {
 				triage, err = dobbyengine.LookupTriage(chain)
 			}
@@ -82,6 +84,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, chainReads *logger.Epi
 			OutsiderText: task.OutsiderText,
 			Parked:       parkedBy != "",
 			Level:        level,
+			Cells:        cells,
 			Triage:       triage,
 			ChainUnread:  err != nil,
 			TriageSkip:   task.TriageSkip,

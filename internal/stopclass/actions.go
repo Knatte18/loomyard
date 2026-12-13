@@ -61,6 +61,13 @@ const (
 	// ActionTaskFromNote is the orch's own triage of notes.
 	// It bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note.
 	ActionTaskFromNote Action = "task-from-note"
+	// ActionFeatureNote is making a task of a note labelled `feature`, or releasing a draft task so labelled.
+	// A feature needs design and the operator's input.
+	// Where the row reads operator, lym's triage leaves such a note out.
+	ActionFeatureNote Action = "feature-note"
+	// ActionResearchNote is the orch promoting a note labelled `research` that waits on no open entry.
+	// It also covers releasing the task the note becomes.
+	ActionResearchNote Action = "research-note"
 	// ActionNoteRemoveMerge is removing a note, or merging notes into one entry.
 	ActionNoteRemoveMerge Action = "note-remove-merge"
 	// ActionProjectOrWide is making a project, or setting profile wide.
@@ -89,6 +96,9 @@ const (
 	ActionAdopt Action = "adopt"
 	// ActionOtherHub is setting up another hub, writing its board, or asking its orch by mail to start work.
 	ActionOtherHub Action = "other-hub"
+	// ActionOrchChoice is the orch picking among the options it would put to the operator.
+	// It also covers a step no other row covers, bar the steps its text names, which stay the operator's.
+	ActionOrchChoice Action = "orch-choice"
 	// ActionChase is chasing the orch over an unsettled stall.
 	ActionChase Action = "chase"
 	// ActionKnockOff is posting a stall still standing after its chase to Slack as a knock-off.
@@ -229,9 +239,10 @@ var actionOrder = []Action{
 	ActionBlockingEscalate,
 	ActionScopeNote, ActionCancel, ActionHold, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
 	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal,
-	ActionMotifFromNote, ActionTaskFromNote, ActionNoteRemoveMerge, ActionProjectOrWide, ActionProfileOrProject,
+	ActionMotifFromNote, ActionTaskFromNote, ActionFeatureNote, ActionResearchNote, ActionNoteRemoveMerge, ActionProjectOrWide,
+	ActionProfileOrProject,
 	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionHeddleRule,
-	ActionEndReview, ActionAdopt, ActionOtherHub, ActionChase, ActionKnockOff, ActionIntake, ActionIntakeByOrch,
+	ActionEndReview, ActionAdopt, ActionOtherHub, ActionOrchChoice, ActionChase, ActionKnockOff, ActionIntake, ActionIntakeByOrch,
 	ActionDriftJudge, ActionBeamDrained, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionNudgeAwait, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
@@ -302,7 +313,7 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByRoleTriage,
 	},
 	ActionReleaseDraft: {
-		text: "release a draft task the autonomy module offers, when its body records no operator hold",
+		text: "release a draft task the autonomy module offers, when its body records no operator hold and it carries no `feature` label",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByBoardPolicy,
 	},
@@ -334,9 +345,20 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByRoleTriage,
 	},
 	ActionTaskFromNote: {
-		text: "the orch triages notes itself: bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		text: "the orch triages notes itself: bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note; " +
+			"a `feature` note is the `feature-note` row's",
+		off: VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByRoleTriage,
+	},
+	ActionFeatureNote: {
+		text: "make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature`",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: VerdictOperator, noOverride: true,
+		enforcedBy: enforcedByBoardPolicy,
+	},
+	ActionResearchNote: {
+		text: "promote a `research` note whose `depends_on` names no open entry to a task, and release that task",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByBoardPolicy,
 	},
 	ActionNoteRemoveMerge: {
 		text: "remove a note, or merge notes into one entry",
@@ -408,6 +430,15 @@ var actionTable = map[Action]actionRow{
 	ActionOtherHub: {
 		text: "set up another hub, write its board, or ask its orch by mail to start work",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByOrchRole,
+	},
+	ActionOrchChoice: {
+		text: "pick among the options the orch would put to the operator, such as the design of a fix for a finding of its own " +
+			"or the task to file for it, where an option another row covers keeps that row's cell, " +
+			"and take a step no other row covers; never a step that needs the operator's terminal or hands, " +
+			"such as `lym tenter approve`, the release of a task that runs in the operator's own pane, " +
+			"or a choice that widens what an agent may reach, such as a grant or a weaker start guard",
+		off: VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionChase: {

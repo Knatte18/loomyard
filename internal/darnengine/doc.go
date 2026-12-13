@@ -30,6 +30,8 @@
 // DarnTable refuses an empty required field by name and a writer model-spec the registry cannot resolve.
 // With `darn.report_dir` set, the writer commits the task's report under it.
 // When that directory's `README.md` defines a report preamble, the report opens with it.
+// With the key set, the passage also has the writer of a task labelled `research` file one follow-up `feature` note.
+// The note names the report and its findings that ask for a decision, and waits on the task until it lands.
 // The same passage has the writer run each trial program as the task's body says: by whom and from where.
 // The body lifts only the standing rules it names.
 //

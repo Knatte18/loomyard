@@ -183,6 +183,7 @@ func reaches(waitsOn map[string][]string, from, to string) bool {
 
 // offerDrafts mails the orch, at now, one draft offer listing every due releasable draft under the module's worktree.
 // A task qualifies where the release-draft row gives the orch the release at the task's level.
+// A draft task labelled feature also needs the feature-note row to give the orch that release.
 // A draft task the raddle store lists as filed is not offered:
 // a raddle filing releases its own tasks, and the board releases one it holds draft under a park once that park lifts.
 // A beam-shape part whose park lifts while its project is no beam stays draft, as does a filed task set back to draft.
@@ -232,7 +233,14 @@ func (m *Module) offerDrafts(now time.Time) error {
 		bySlug[task.Slug] = task
 	}
 	offered := func(slug string) bool {
-		return stopclass.Decide(stopclass.ActionReleaseDraft, m.deps.Level(slug)) == stopclass.VerdictOrch
+		level := m.deps.Level(slug)
+		entry := bySlug[slug]
+		// A project's label names no release of its own: its draft feature members hold it.
+		if entry.Kind == boardengine.KindTask && slices.Contains(entry.Labels, boardengine.LabelFeature) &&
+			stopclass.Decide(stopclass.ActionFeatureNote, level) != stopclass.VerdictOrch {
+			return false
+		}
+		return stopclass.Decide(stopclass.ActionReleaseDraft, level) == stopclass.VerdictOrch
 	}
 
 	standing := map[string]string{}

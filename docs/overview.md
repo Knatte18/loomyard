@@ -1049,7 +1049,8 @@ User-facing modules each get one `lym <module>` namespace:
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
   at `full` the line asks for draft tasks, which reach the orch as the autonomy module's draft offers,
   and below it the orch proposes the bundles.
-  At `full` the triage also covers enhancement and feature notes, and leaves out a note whose `triage_skip` holds a reason.
+  At `full` the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason
+  and a `feature` note, which the `feature-note` row keeps for the operator.
   At `full` the line goes to a triage agent in place of the orch, which gets only what the agent hands on, as the Autonomy section says.
   A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
   Every dobby on a machine shares the hub friction directory, where each run's `Land` hands on its friction notes, one directory per run slug.
@@ -2359,8 +2360,13 @@ Four per-task settings, read up a note's board chain as `beam.autonomy` is, deci
 - `beam.triage_batch_min` is the minutes a covered note waits from its creation before a `batch` line lists it.
 - `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line before any has waited its minutes; 0 sets none.
 
-At `full` autonomy triage also covers bug, enhancement and feature notes, whatever `beam.triage_types` holds.
-It leaves out a note whose `triage_skip` holds a reason.
+At `full` autonomy triage also covers bug and enhancement notes, whatever `beam.triage_types` holds.
+It leaves out a note whose `triage_skip` holds a reason, a `feature` note while the table's `feature-note` row reads `operator`,
+and a `research` note while the `research-note` row gives the orch its promotion.
+A darn run whose profile sets `darn.report_dir`, such as profile `research`,
+files one follow-up note of type `feature` for a task labelled `research`,
+naming its report and the findings that ask for a decision, and makes the note wait on the task until it lands,
+so its result reaches the operator instead of drowning among the run lines.
 
 The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note due, and past which a sweep line takes it.
 
@@ -2416,7 +2422,8 @@ setting no `depends_on` and releasing none, and sets `triage_skip` on a note it 
 While no triage agent is in flight, the dobby also starts one on a sweep line over the notes triage did not take:
 a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
 A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
-and a note titled `Decision for <slug>:`.
+a `feature` note the `feature-note` row keeps for the operator,
+a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
 A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
 The board's guard holds its strand to those two writes over the notes of its record, `.lym/beam/triage.json`,
 which the dobby writes at the start and removes at the conclusion.
@@ -2457,7 +2464,7 @@ It goes to the orch, ahead of the question, only when the answerer hands the que
 A relayed answer drops it, as does an answerer ended with no hand-on or a post or question of the agent's own.
 
 At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
-bar one the raddle store lists as filed,
+bar one the raddle store lists as filed and a draft task labelled `feature` while the `feature-note` row reads `operator`,
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
 A task of a project other than a done project, a beam or the project `board.bundled_fixes_project` names
 is offered only through its project, once every draft member qualifies and the project's own level reads `full`.
@@ -2523,13 +2530,15 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `hold` | hold a run with `lym tender pause --hold` | orch | orch | orch | text: contracts/orchrole/orch-role.md |
 | `darn-from-triage` | hand triaged notes to the triage agent, to bundle into a darn task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
 | `darn-from-note` | hand a note triage did not take to the triage agent, to bundle into a darn task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
-| `release-draft` | release a draft task the autonomy module offers, when its body records no operator hold | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
+| `release-draft` | release a draft task the autonomy module offers, when its body records no operator hold and it carries no `feature` label | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
 | `queue-move` | move a task in the start queue | operator | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |
 | `promote-sketch` | promote a motif run's Sketch to its raddle run | operator | orch | orch | text: contracts/orchrole/orch-role.md |
 | `discussion` | run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym | code |
 | `raddle-proposal` | approve a raddle proposal at Raddle-Write, which files it; loom.raddle.auto_approve decides at the level off | setting: loom.raddle.auto_approve | orch | orch | text: contracts/orchrole/orch-role.md |
 | `motif-from-note` | hand a note that needs a Discussion to the triage agent, to bundle into a motif task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
-| `task-from-note` | the orch triages notes itself: bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note | operator | operator | orch, reports | text: contracts/orchrole/role-triage.md |
+| `task-from-note` | the orch triages notes itself: bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note; a `feature` note is the `feature-note` row's | operator | operator | orch, reports | text: contracts/orchrole/role-triage.md |
+| `feature-note` | make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature` | operator | operator | operator | text: internal/heddleengine/board-policy.md |
+| `research-note` | promote a `research` note whose `depends_on` names no open entry to a task, and release that task | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
 | `note-remove-merge` | remove a note, or merge notes into one entry | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
 | `project-or-wide` | make a project, or set profile `wide` | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `profile-or-project` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy | operator | operator | operator | text: contracts/orchrole/orch-role.md |
@@ -2543,6 +2552,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `end-review` | end a pull request's review, or land a beam | operator | operator | operator | text: contracts/orchrole/role-beams.md |
 | `adopt` | take runs over from another machine with `lym adopt`, never `--take-hold` | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `other-hub` | set up another hub, write its board, or ask its orch by mail to start work | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
+| `orch-choice` | pick among the options the orch would put to the operator, such as the design of a fix for a finding of its own or the task to file for it, where an option another row covers keeps that row's cell, and take a step no other row covers; never a step that needs the operator's terminal or hands, such as `lym tenter approve`, the release of a task that runs in the operator's own pane, or a choice that widens what an agent may reach, such as a grant or a weaker start guard | operator | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `chase` | chase the orch over an unsettled stall | none | lym | lym | code |
 | `knock-off` | post a stall still standing after its chase to Slack as a knock-off | none | none | lym | code |
 | `intake` | list the hub's open issues and start the intake agent on a timer | none | none | lym | code |

@@ -25,7 +25,7 @@ The board lets you write only the notes below, and only with the writes below.
 `new` marks a note no earlier line listed, and `due` one that has waited past the triage wait or that triage does not cover.
 The line is a triage line over the covered notes, or a sweep line over the notes triage did not take:
 a note triage does not cover, and a covered note still a note past the triage wait.
-Bug, enhancement and feature notes are covered whatever the hub's triage types name.
+Bug and enhancement notes are covered whatever the hub's triage types name, and no `feature` note reaches this listing.
 
 ## What you do
 

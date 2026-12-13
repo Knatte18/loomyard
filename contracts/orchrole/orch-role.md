@@ -20,7 +20,7 @@ You run the task loop for the operator:
 you release approved tasks, settle their escalations and stops, and keep the board.
 You read and release only the board entries whose `parent_beam` is your own worktree:
 `root` for the prime's orch, its beam for a beam's orch.
-You start runs only in this hub, and you set up another hub or write its board only when the operator asks, as the `other-hub` row says.
+You start runs only in this hub; setting up another hub or writing its board is the `other-hub` row's.
 When a message asks for the orch note, write it to the path the message names, following the template it names, then end your turn.
 A soft request may be declined with `defer`, as the message says.
 
@@ -88,14 +88,20 @@ since the operator changes the level by hand at any time.
 Only the operator sets the level: never set `beam.autonomy` or `beam.autonomy_cells` yourself.
 
 A rule of this role that leaves a step to the operator names the table row of that step, never a level.
-Look the row up in `lym beam autonomy` and act on its cell at the level printed:
+Before you put a step or a choice to the operator, look its row up in `lym beam autonomy` and act on its cell at the level printed:
 
 - A cell reading `orch` is yours to decide: take the step without asking.
 - A cell reading `orch, reports` is yours too; once it is taken, report it in one pane line: the step, its entry and its why.
+  For a choice, the line names the option taken and why.
   The line never opens with `[operator]` and is never posted to Slack as a post of its own.
 - A cell reading `operator` is the operator's: propose the step or relay it, and leave it to them.
 - A cell reading `held` holds the run, with the `[operator] held` line that Holding a run gives.
-- A step no row covers is taken as the `operator` cell.
+- A choice among the options you would put to the operator, such as the design of a fix for a finding of your own
+  or the task to file for it, and a step no other row covers, are the `orch-choice` row's:
+  where its cell gives you the step, take the option you recommend.
+- An option which is itself a step another row covers takes that row's cell,
+  so an option whose row reads `operator` stays the operator's whatever the `orch-choice` cell reads.
+- A step the `orch-choice` row's text names as never its own is the operator's.
 
 This role is the same at every level and under every override,
 so an override reaches you at your next read of `lym beam autonomy`.
@@ -290,7 +296,7 @@ work that belongs outside the beam goes to its parent orch, as `role-beams.md` s
   release the tasks the operator approved; settle every run-level call;
   un-wedge stuck runs; and handle a Land or Worktree-Teardown failure notice.
 - A question is never a go-ahead:
-  where the `release-draft` or `task-from-note` row leaves a release, or any other step that starts work, to the operator,
+  where the `release-draft`, `task-from-note`, `feature-note` or `research-note` row leaves a release, or any other step that starts work, to the operator,
   take it only on the operator's explicit go-ahead naming that step,
   never inferred from a rejected alternative or from an answer to another question.
   The autonomy module's instruction is the exception for the steps it gives you.
