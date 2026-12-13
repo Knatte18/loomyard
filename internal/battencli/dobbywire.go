@@ -11,9 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // ReleaseRunParentLock releases the parent lock record that names the run of slug's task pair.
@@ -49,17 +47,14 @@ func ShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
 
 // IntakeShuttle builds the shuttle the intake agent runs through over the prime, with reed over the prime's session.
 func IntakeShuttle(prime *lymcwd.Location) (*intakeagent.Shuttle, error) {
-	runner, err := ShuttleRunner(prime)
+	access, err := primeAccess(prime, fabricengine.ConfigDirs(prime))
 	if err != nil {
 		return nil, err
 	}
-	reedConfig, err := reedengine.LoadConfig(fabricengine.ConfigDirs(prime), "reed")
+	pauseGeometry, err := hubgeom.PauseGeometry(prime)
 	if err != nil {
 		return nil, err
 	}
-	reedGeometry, err := hubgeom.ReedGeometry(prime)
-	if err != nil {
-		return nil, err
-	}
-	return intakeagent.NewShuttle(runner, reedengine.New(reedConfig, reedGeometry, shuttleengines.EnvScrub())), nil
+	access.Runner.SetPause(pauseGeometry)
+	return intakeagent.NewShuttle(access.Runner, access.Reed), nil
 }

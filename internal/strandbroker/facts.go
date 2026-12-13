@@ -49,6 +49,10 @@ type BrokeredRun struct {
 	Starter     string     `json:"starter,omitempty"`
 	RunnerLive  bool       `json:"runnerLive"`
 	Result      *RunResult `json:"result,omitempty"`
+	// Strand is the strand an ungated run started, zero until its startup passed.
+	Strand RunStrand `json:"strand"`
+	// Envelope is the stop envelope a loom-arbiter run judges.
+	Envelope string `json:"envelope,omitempty"`
 }
 
 // Facts is everything the rules read besides the request and the caller.
@@ -123,6 +127,8 @@ type Action struct {
 	Prompt   string
 	Gated    GatedKind
 	Attempt  int
+	Envelope string
+	Report   string
 	Relaunch RelaunchKind
 	// Target is the strand an end or a relaunch acts on.
 	Target StrandTarget

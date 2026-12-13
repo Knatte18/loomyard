@@ -23,6 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // The names of the hidden attach client verb and of the flags it alone takes.
@@ -234,6 +236,11 @@ rules the supervisor answers and becomes the tmux client of the session.
 ` + "`lym reed attach`" + ` starts it on its own terminal. A refusal is written to stderr, and no client runs.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceInternal, func(_ context.Context, _ io.Writer, _ []string) int {
+		if tenting.Inside() {
+			err := shuttleengine.NoBrokerRequest("lym area " + attachClientVerb + " becomes a tmux client")
+			fmt.Fprintln(cmd.ErrOrStderr(), err)
+			return 1
+		}
 		err := becomeAttachClient(target)
 		logger.Error("area: no attach client runs", "err", err)
 		fmt.Fprintln(cmd.ErrOrStderr(), err)

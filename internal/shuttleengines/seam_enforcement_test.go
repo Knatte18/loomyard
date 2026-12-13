@@ -1,5 +1,6 @@
 // seam_enforcement_test.go enforces this package's told-geometry membership.
-// Production code here imports only the engine packages it registers, reed's name seam and the agent-name parser.
+// Production code here imports only the engine packages it registers.
+// It also imports reed's name seam, the agent-name parser and the tent mark.
 // It never imports internal/lymcwd.
 
 package shuttleengines
@@ -19,6 +20,7 @@ var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine",
 	"github.com/Knatte18/loomyard/internal/shuttleengine/codexengine",
 	"github.com/Knatte18/loomyard/internal/reedengine",
+	"github.com/Knatte18/loomyard/internal/tenting",
 }
 
 // TestToldGeometryInvariant_AllowlistOnly verifies the import allowlist.

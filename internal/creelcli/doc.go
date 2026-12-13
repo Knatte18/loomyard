@@ -9,6 +9,8 @@
 // The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
 // A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
 // A Go caller with no request to send starts the daemon through `StartHubDaemon`.
+// A tented verb reaches the strand broker through the dial `BrokerDial` returns.
+// The dial's client claims nothing and starts no daemon.
 // Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //
 // `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.
@@ -33,6 +35,11 @@
 // it is refused with a receiver argument or with `--reply`, and when the resolved orch records no strand.
 // A post from a run goes to the autonomy module of the run's dobby while the module tends the run's posts.
 // The orch is the post's fallback, and the answer's `receiver` names the module.
+// Inside a tent `post --parent` reads no reed:
+// it sends the post marked for the parent, and the daemon resolves the receiver from the sender it placed.
+// The daemon's resolver, `daemonParentReceiver`, reads a strand sender's worktree from the hub's strand listing.
+// It reads an EXTERNAL sender's from its claimed working directory, then applies the same rule as the client.
+// The answer's `receiver` is the one the daemon resolved.
 // `inbox` prints the caller's unread counts as `inbox.senders`, a list of `{from, unread}`, and no other key.
 //
 // `hook-read <engine>` is what a strand's tool-boundary and Stop hooks run.

@@ -33,6 +33,12 @@
 // Any other variable the call inherited reaches the code only when the policy keeps it.
 // A farm run is never wrapped: the farm runs it in a namespace of its own.
 //
+// # Fixer rig
+//
+// The cold fixer's runner and reed come from `shuttleengines.Access`, with the hub's strand broker as the dial.
+// Inside a tent the fixer's start, stop and liveness reach the broker.
+// The fixer is registered under no owner, since the broker registers the host runner itself.
+//
 // # Verb
 //
 // The form is `lym gate test [-C <dir>] [--gate <key> [--diff | --tier0-base <rev>]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [--restart] [<targets>...] [-- <args>]`.

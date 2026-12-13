@@ -5,6 +5,8 @@
 package loomcli
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -25,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedworktree"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
@@ -177,7 +180,12 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 		}
 		return filepath.Join(reviewsDir, subdir), true, nil
 	}
+	brokered, err := c.brokeredArbiter()
+	if err != nil {
+		return shedarbiter.Deps{}, err
+	}
 	return shedarbiter.Deps{
+		Brokered:    brokered,
 		ReadStatus:  circlingStatusReader(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath),
 		Settings:    settings,
 		ArbiterDir:  shedrun.ArbiterDir(location, c.runID),
@@ -219,6 +227,44 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 		Now:                time.Now,
 		RelaunchRunID:      runID,
 		HandBackWayForward: arbiterHandBackWayForward,
+	}, nil
+}
+
+// brokeredArbiter returns the call that settles the run's stop through the broker, or nil outside a tent.
+// The host runner settles the stop whose files the input names, and the closure decodes the envelope it recorded.
+// The host runner reads those files from another directory, so each is sent as an absolute path.
+func (c *loomCLI) brokeredArbiter() (func(shedarbiter.Input) (loomengine.ArbiterEnvelope, error), error) {
+	if !tenting.Inside() {
+		return nil, nil
+	}
+	runner, err := pairShuttleRunner(c.location)
+	if err != nil {
+		return nil, err
+	}
+	worktreeName := c.location.WorktreeName
+	return func(in shedarbiter.Input) (loomengine.ArbiterEnvelope, error) {
+		envelopePath, err := filepath.Abs(in.EnvelopePath)
+		if err != nil {
+			return loomengine.ArbiterEnvelope{}, err
+		}
+		reportPath := in.ReportPath
+		if reportPath != "" {
+			if reportPath, err = filepath.Abs(reportPath); err != nil {
+				return loomengine.ArbiterEnvelope{}, err
+			}
+		}
+		result, err := runner.RunArbiter(worktreeName, envelopePath, reportPath)
+		if err != nil {
+			return loomengine.ArbiterEnvelope{}, err
+		}
+		if result.Error != "" {
+			return loomengine.ArbiterEnvelope{}, errors.New(result.Error)
+		}
+		var envelope loomengine.ArbiterEnvelope
+		if err := json.Unmarshal(result.Answer, &envelope); err != nil {
+			return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: read the host runner's envelope: %w", err)
+		}
+		return envelope, nil
 	}, nil
 }
 

@@ -63,6 +63,8 @@ func HubOrchs(location *lymcwd.Location) ([]*lymcwd.Location, error) {
 // A worktree whose orch never started, or whose reed session is gone, is not live.
 // Nor is one whose recorded strand reed no longer tracks.
 // Every down reading is logged with its cause.
+// Inside a tent it reads no reed server:
+// the orch reads live when its state records a strand the worktree's reed state holds.
 func OrchLive(worktree *lymcwd.Location) (bool, error) {
 	return orchroute.Live(worktree)
 }

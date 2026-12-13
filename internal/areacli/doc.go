@@ -72,6 +72,9 @@
 // No hub config key applies to it, the window command included.
 // The hibernate function runs `systemctl hibernate` and nothing else.
 //
+// The hidden attach-client and place-window verbs refuse inside a tent (`tenting.Inside`).
+// No broker request covers a tmux client or a host window, so each names the host shell as the way forward.
+//
 // git-credential is the git credential helper of an area, and runs only inside one.
 // It answers git's get for GitHub over HTTPS with the token in the area's token file, and answers nothing else.
 // The area's token directory lies in lym's per-user credential directory, which no tent may read.

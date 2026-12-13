@@ -110,6 +110,12 @@ func TestDecide(t *testing.T) {
 	}
 	switchOff := func(f *strandbroker.Facts) { f.Tenting = false }
 	noTenter := func(f *strandbroker.Facts) { f.TenterFound = false }
+	liveArbiter := func(f *strandbroker.Facts) {
+		f.Runs = append(f.Runs, strandbroker.BrokeredRun{ID: "run-arbiter", Kind: strandbroker.KindLoomArbiter, Target: "a", Envelope: "/hub/a/.lym/step.json", RunnerLive: true})
+	}
+	arbiter := func(envelope string) strandbroker.Request {
+		return strandbroker.Request{Gated: strandbroker.KindLoomArbiter, Envelope: envelope}
+	}
 	paneGone := func(f *strandbroker.Facts) {
 		f.Panes = slices.DeleteFunc(f.Panes, func(p strandbroker.Pane) bool { return p.ID == "%5" })
 	}
@@ -180,6 +186,23 @@ func TestDecide(t *testing.T) {
 			req: gated("seat", "", 0), wantRule: strandbroker.RuleGatedKind},
 		{name: "GatedStartWithAPromptRefused", verb: strandbroker.VerbStart, caller: orchA,
 			req: strandbroker.Request{Gated: strandbroker.KindWebster, Prompt: "hi"}, wantRule: strandbroker.RuleGatedBody},
+		{name: "UnawaitedStartWithNoPromptServed", verb: strandbroker.VerbStart, caller: taskA,
+			req: func() strandbroker.Request {
+				r := validSpec(func(s *strandbroker.Spec) { s.Unawaited, s.OutputFiles = true, nil })
+				r.Prompt = ""
+				return r
+			}(), want: wantAction{worktree: "a", starter: "ly:a:impl", owner: "a"}},
+		{name: "ArbiterOfAStopInsideItsWorktreeServed", verb: strandbroker.VerbStart, caller: orchA,
+			req:  strandbroker.Request{Gated: strandbroker.KindLoomArbiter, Envelope: "/hub/a/.lym/step.json", Report: "/hub/a/.lym/report.md"},
+			want: wantAction{worktree: "a", starter: "ly:a:orch", owner: "a"}},
+		{name: "ArbiterOfTheStopALiveRunJudgesJoinsIt", verb: strandbroker.VerbStart, caller: orchA, facts: liveArbiter,
+			req: arbiter("/hub/a/.lym/step.json"), want: wantAction{worktree: "a", starter: "ly:a:orch", owner: "a", join: "run-arbiter"}},
+		{name: "ArbiterOfAnotherStopStartsARunOfItsOwn", verb: strandbroker.VerbStart, caller: orchA, facts: liveArbiter,
+			req: arbiter("/hub/a/.lym/next.json"), want: wantAction{worktree: "a", starter: "ly:a:orch", owner: "a"}},
+		{name: "ArbiterOfAStopFileOutsideItsWorktreeRefused", verb: strandbroker.VerbStart, caller: orchA,
+			req: strandbroker.Request{Gated: strandbroker.KindLoomArbiter, Envelope: "/hub/b/.lym/step.json"}, wantRule: strandbroker.RuleGatedBody},
+		{name: "StopFileOnAnotherGatedKindRefused", verb: strandbroker.VerbStart, caller: orchA,
+			req: strandbroker.Request{Gated: strandbroker.KindWebster, Envelope: "/hub/a/.lym/step.json"}, wantRule: strandbroker.RuleGatedBody},
 		{name: "GatedDriverStartOfAParentedRunServed", verb: strandbroker.VerbStart, caller: orchMain,
 			req: gated(strandbroker.KindLoomDriver, "a", 0), want: wantAction{worktree: "a", starter: "ly:orch", owner: "a"}},
 		{name: "GatedDriverStartFromATaskOfAnotherSlugRefused", verb: strandbroker.VerbStart, caller: taskB,

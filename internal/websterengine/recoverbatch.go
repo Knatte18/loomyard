@@ -321,7 +321,7 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 
 	// A fork batch's record has an empty StrandGUID, which the reclaim skips.
 	if prior != nil && prior.StrandGUID != "" {
-		if err := deps.Stopper.StopStrand(prior.StrandGUID); err != nil {
+		if err := shuttleengine.IgnoreStrandNotListed(deps.Stopper.StopStrand(prior.StrandGUID)); err != nil {
 			return nil, fmt.Errorf("websterengine: stop prior recovery strand %s before respawn: %w", prior.StrandGUID, err)
 		}
 	}
@@ -993,7 +993,7 @@ func awaitTerminal(deps RecoverDeps, batch batcher.Batch, bs *BatchState, wait t
 
 	// The strand is removed before the refusals below,
 	// so a terminal digest that then refuses leaves no live strand.
-	if err := deps.Stopper.StopStrand(bs.StrandGUID); err != nil {
+	if err := shuttleengine.IgnoreStrandNotListed(deps.Stopper.StopStrand(bs.StrandGUID)); err != nil {
 		warnings = append(warnings, fmt.Sprintf("recover-batch: stop strand %s: %v", bs.StrandGUID, err))
 	}
 

@@ -111,7 +111,7 @@ func (c *Call) rulingPrecondition(rulings []loomengine.ArbiterRuling) string {
 // No rulings record nothing and leave no note.
 // An error is a facts read or a record write that failed.
 func (c *Call) SettleRulings(rulings []loomengine.ArbiterRuling) ([]sheddriver.ArbiterNote, error) {
-	if len(rulings) == 0 {
+	if c.deps.Brokered != nil || len(rulings) == 0 {
 		return nil, nil
 	}
 	facts, _, err := c.escalationFacts()

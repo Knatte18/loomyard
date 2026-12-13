@@ -27,7 +27,7 @@ const (
 	KindWebster GatedKind = "webster"
 	// KindLoomStep is one until-stop step of the target run, with the arbiter attempt it consumes.
 	KindLoomStep GatedKind = "loom-step"
-	// KindLoomArbiter is the arbiter of the target run's stop attempt.
+	// KindLoomArbiter is the arbiter of one stop of the target run.
 	KindLoomArbiter GatedKind = "loom-arbiter"
 	// KindLoomDriver is the start of the target run's driver session.
 	KindLoomDriver GatedKind = "loom-driver"
@@ -59,6 +59,10 @@ type Request struct {
 	All bool `json:"all,omitempty"`
 	// Attempt is the arbiter attempt a loom-step consumes.
 	Attempt int `json:"attempt,omitempty"`
+	// Envelope and Report are the stop envelope and the driver's report a loom-arbiter judges.
+	// Each is a path inside the target worktree.
+	Envelope string `json:"envelope,omitempty"`
+	Report   string `json:"report,omitempty"`
 	// Relaunch names the kind of a relaunch.
 	Relaunch RelaunchKind `json:"relaunch,omitempty"`
 	// Prompt is the prompt text of an ungated start.

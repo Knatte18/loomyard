@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -164,6 +165,7 @@ Example:
 // it reconciles the hub's config after a binary change, before any recipe's arm loads one;
 // it arms the run through armFromSeed, which reads the seed and looks up its recipe;
 // and it stores the armed Spec in c.spec.
+// Inside a tent, a step whose recipe has a tented form runs that form here instead of arming.
 func (c *shedCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "shed" || cmd.Name() == "seed" {
 		return nil
@@ -189,6 +191,15 @@ func (c *shedCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 	}
 	hubgeom.ReconcileBeforeLoad(location)
 
+	if cmd.Name() == "step" && tenting.Inside() {
+		if step := tentedStepOf(location, args); step != nil {
+			clihelp.Abort(ctx, step(cmd, args))
+			// Abort ignores a zero code, so a step that finished also loses its body.
+			cmd.RunE = func(*cobra.Command, []string) error { return nil }
+			return nil
+		}
+	}
+
 	armed, err := armFromSeed(location, cmd.Name(), args)
 	if err != nil {
 		clihelp.Abort(ctx, reportArmFailure(out, cmd, location, args, err))
@@ -196,6 +207,20 @@ func (c *shedCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 	}
 	*c.spec = armed
 	return nil
+}
+
+// tentedStepOf returns how a tent serves a step of the run args address, or nil when that run steps in process.
+// A run whose seed or recipe cannot be read is nil, so arming reports it.
+func tentedStepOf(location *lymcwd.Location, args []string) func(*cobra.Command, []string) int {
+	seed, found, err := shedrun.ReadSeed(location, addressedRunID(args))
+	if err != nil || !found {
+		return nil
+	}
+	e, err := lookup(seed.Recipe)
+	if err != nil {
+		return nil
+	}
+	return e.TentedStep
 }
 
 // reportArmFailure prints the refusal armFromSeed returned and gives the exit code.

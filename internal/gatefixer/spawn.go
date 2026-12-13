@@ -168,7 +168,7 @@ func SpawnOrAttach(deps Deps, store Store, spec Spec) (*Record, bool, error) {
 // abandon stops the strand a failed spawn left live.
 // It returns cause joined with the stop's own error, wrapped as transient.
 func abandon(deps Deps, guid string, cause error) error {
-	return markTransient(errors.Join(cause, deps.Stopper.StopStrand(guid)))
+	return markTransient(errors.Join(cause, shuttleengine.IgnoreStrandNotListed(deps.Stopper.StopStrand(guid))))
 }
 
 // markTransient marks err as an agent start failure a single re-run may clear.

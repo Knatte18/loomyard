@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/statuspane"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
 
@@ -209,6 +210,9 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
+			if tenting.Inside() && tentedRefusedVerbs[cmd.Name()] {
+				return fail(shuttleengine.NoBrokerRequest("lym orch " + cmd.Name() + " reaches reed's tmux server"))
+			}
 
 			cwd, err := lymcwd.CwdFrom(ctx)
 			if err != nil {
@@ -220,6 +224,11 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 			}
 			if err := wireCLI(c, location); err != nil {
 				return fail(err)
+			}
+			if tenting.Inside() {
+				if err := wireTented(c, location); err != nil {
+					return fail(err)
+				}
 			}
 			return nil
 		},

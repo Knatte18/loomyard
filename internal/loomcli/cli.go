@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
 )
@@ -305,6 +306,13 @@ func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 	if err != nil {
 		output.Err(out, err.Error())
 		clihelp.Abort(ctx, 1)
+		return nil
+	}
+
+	if cmd.Name() == "step" && tenting.Inside() {
+		clihelp.Abort(ctx, c.tentedStep(cmd, args))
+		// Abort ignores a zero code, so a step that finished also loses its body.
+		cmd.RunE = func(*cobra.Command, []string) error { return nil }
 		return nil
 	}
 

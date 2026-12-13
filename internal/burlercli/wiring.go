@@ -135,12 +135,18 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 	if err != nil {
 		return err
 	}
-	reedEngine := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
-	engines, err := shuttleengines.NewForWorktree(shuttleCfg, fabricengine.ConfigDirs(loc), hubgeom.EngineWorktree(loc))
+	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
+		ReedConfig:    reedCfg,
+		ReedGeometry:  reedGeom,
+		ShuttleConfig: shuttleCfg,
+		Dirs:          fabricengine.ConfigDirs(loc),
+		Worktree:      hubgeom.EngineWorktree(loc),
+		Broker:        creelcli.BrokerDial(loc),
+	})
 	if err != nil {
 		return err
 	}
-	runner := shuttleengine.NewRunner(reedEngine, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
+	runner := access.Runner
 	pauseGeom, err := hubgeom.PauseGeometry(loc)
 	if err != nil {
 		return err

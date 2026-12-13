@@ -10,6 +10,10 @@
 // A review with no findings spawns no fixer, and the envelope reports `fixSkipped`.
 // A reviewer that died or timed out is the envelope's outcome, and runs no fixer.
 //
+// Inside a tent the verb refuses, naming the host shell:
+// it reads a profile file its caller names, which no broker request carries.
+// Burler inside a loom step runs in that step's host runner and never reaches this verb.
+//
 // `lym burler validate-review <review-file>` is the review gate's read-only self-check.
 // It needs no hub or mode, and resolves the worktree from the seam cwd.
 //

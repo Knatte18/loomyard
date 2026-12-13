@@ -157,6 +157,10 @@ Example:
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
 			}
+			if err := c.tentedRemoveRefusal(recursive, detach); err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+				return nil
+			}
 
 			guid := ""
 			if len(args) == 1 {

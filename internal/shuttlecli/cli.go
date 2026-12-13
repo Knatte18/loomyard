@@ -1,8 +1,8 @@
 // cli.go builds the cobra command tree for the shuttle module.
 // The parent "shuttle" command carries a PersistentPreRunE that resolves cwd -> layout -> shuttle
-// config -> reed config -> reed engine -> claude engine -> shuttleengine.Runner exactly once per
-// invocation, into a receiver every verb (run.go, open.go, state.go) closes over, so no
-// subcommand re-resolves geometry, config, or engine construction itself.
+// config -> reed config -> the reed access seam exactly once per invocation.
+// The seam gives the reed, the engines and the runner to a receiver every verb (run.go, open.go, state.go) closes over.
+// No subcommand therefore re-resolves geometry, config, or engine construction itself.
 // The verbs are run, open, agent, manifest and the read-only state, which lists the session state of each running run.
 // agent, implemented in agent.go, starts the operator's agent session from the worktree's reed geometry.
 // The read-only manifest, which prints what each engine gives one seat's session, is implemented in manifest.go.
@@ -22,6 +22,7 @@ package shuttlecli
 import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -133,15 +134,21 @@ provider specifics.`,
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
-			reedEngine := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
-			engines, err := shuttleengines.NewForWorktree(shuttleCfg, fabricengine.ConfigDirs(layout), hubgeom.EngineWorktree(layout))
+			access, err := shuttleengines.Access(shuttleengines.AccessSpec{
+				ReedConfig:    reedCfg,
+				ReedGeometry:  reedGeom,
+				ShuttleConfig: shuttleCfg,
+				Dirs:          fabricengine.ConfigDirs(layout),
+				Worktree:      hubgeom.EngineWorktree(layout),
+				Broker:        creelcli.BrokerDial(layout),
+			})
 			if err != nil {
 				output.Err(out, err.Error())
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
-			c.cfg, c.anchorPath, c.engines, c.reed, c.reedGeometry = shuttleCfg, reedGeom.AnchorPath, engines, reedEngine, reedGeom
-			c.runner = shuttleengine.NewRunner(reedEngine, c.engines, c.anchorPath, reedGeom.WorktreeRoot, c.cfg)
+			c.cfg, c.anchorPath, c.engines, c.reed, c.reedGeometry = shuttleCfg, reedGeom.AnchorPath, access.Engines, access.Reed, reedGeom
+			c.runner = access.Runner
 			pauseGeom, err := hubgeom.PauseGeometry(layout)
 			if err != nil {
 				output.Err(out, err.Error())
@@ -157,7 +164,7 @@ provider specifics.`,
 		},
 	}
 
-	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd())
+	parent.AddCommand(c.runCmd(), c.joinCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd())
 
 	return parent
 }

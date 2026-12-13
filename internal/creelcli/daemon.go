@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -113,6 +114,8 @@ func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot, hubKey stri
 		Bridge:   newSlackBridge(hubPath),
 		Broker:   strandbroker.New(strandbroker.Deps{HubPath: hubPath, Wire: wireBroker, ParentPID: proc.ParentPID}),
 		Tenting:  newHubTenting(geometry, hubPath),
+		// The daemon runs outside every tent, so its liveness reading is the host's.
+		ParentReceiver: daemonParentReceiver(hubPath, orchroute.Live),
 		RecordEvent: func(draft hubevents.Draft) {
 			boardengine.RecordEvents(fabriclayout.BoardDir(hubPath), draft)
 		},

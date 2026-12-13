@@ -426,6 +426,21 @@
 // `TestProviderSeamImportRule` pins that no production file outside this package calls it.
 // A production caller is a new decision.
 //
+// # Brokered runs
+//
+// A runner built with NewBrokeredRunner runs inside a tent, where no reed socket is reachable.
+// It starts, joins and stops runs through a Broker, whose host runner holds each run and records its result.
+// Its reed is a BrokerReed, which answers Status and ResolveStrandGUID from the broker's listing.
+// It refuses every pane operation with an error wrapping ErrNoBrokerRequest and naming the host shell.
+// A start with gate entries is refused the same way, since a gate is a Go value no request carries;
+// RunKind starts a named gated kind instead.
+// A start or an attach joins a running run whose output-file set equals the spec's, compared as absolute paths.
+// It never joins a run with a recorded result or one listed ended, so a later start of the same files starts a fresh run.
+// Wait joins a run by its id until the listing holds its result, which alone says the run finished.
+// A join past the runner's cap fails wrapping ErrJoinCapPassed and naming the run id.
+// JoinRun of that id reads the run, running or finished.
+// A run listed ended with no result, or absent from the listing, fails naming the run id.
+//
 // # Carried operator instructions
 //
 // Before its orphan sweep, a start finds the newest unfinished run with the same role key.

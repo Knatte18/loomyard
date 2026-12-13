@@ -22,7 +22,7 @@ func (s callerScope) decideStart(req Request) (Action, error) {
 		return Action{}, err
 	}
 	if req.Gated != "" {
-		if err := checkGatedRequest(req); err != nil {
+		if err := checkGatedRequest(req, target); err != nil {
 			return Action{}, err
 		}
 	} else if err := s.checkSpecRequest(req, target); err != nil {
@@ -34,6 +34,7 @@ func (s callerScope) decideStart(req Request) (Action, error) {
 	action := Action{
 		Verb: VerbStart, Worktree: target, Starter: s.record.Name, Owner: ownerOf(target),
 		Spec: req.Spec, Prompt: req.Prompt, Gated: req.Gated, Attempt: req.Attempt,
+		Envelope: req.Envelope, Report: req.Report,
 	}
 	if req.Gated != "" {
 		action.Join = s.liveRunToJoin(req, target)
@@ -59,7 +60,8 @@ func (s callerScope) startWorktree(req Request) (Worktree, error) {
 }
 
 // checkGatedRequest checks that a gated start names one of the closed kinds and carries no spec and no prompt.
-func checkGatedRequest(req Request) error {
+// Only a loom-arbiter names stop files, and each lies inside the target worktree.
+func checkGatedRequest(req Request, target Worktree) error {
 	switch req.Gated {
 	case KindWebster, KindLoomStep, KindLoomArbiter, KindLoomDriver:
 	default:
@@ -70,14 +72,28 @@ func checkGatedRequest(req Request) error {
 		return refuse(RuleGatedBody, fmt.Sprintf("a gated %s start carries no spec and no prompt, since the run's own code composes both", req.Gated),
 			"name the kind and its target alone")
 	}
+	for _, file := range []string{req.Envelope, req.Report} {
+		if file == "" {
+			continue
+		}
+		if req.Gated != KindLoomArbiter {
+			return refuse(RuleGatedBody, fmt.Sprintf("a gated %s start judges no stop, so it carries no envelope and no report", req.Gated),
+				"name the kind and its target alone")
+		}
+		if !insideWorktree(target.Path, file) {
+			return refuse(RuleGatedBody, fmt.Sprintf("the stop file %q lies outside the worktree %s", file, target.Path),
+				"name the files of a stop of that worktree's run")
+		}
+	}
 	return nil
 }
 
 // checkSpecRequest checks an ungated start: its spec, prompt, role, engine and output files.
+// Only a session nobody awaits may carry no prompt.
 func (s callerScope) checkSpecRequest(req Request, target Worktree) error {
 	spec := req.Spec
-	if spec == nil || req.Prompt == "" {
-		return refuse(RuleRequest, "an ungated start carries a spec and a prompt", "send both, or name a gated kind")
+	if spec == nil || (req.Prompt == "" && !spec.Unawaited) {
+		return refuse(RuleRequest, "an ungated start carries a spec and, for an awaited session, a prompt", "send both, or name a gated kind")
 	}
 	if fields := setRefusedFields(spec); len(fields) > 0 {
 		return refuse(RuleSpecField, fmt.Sprintf("the spec sets %s, which only the broker or lym sets", strings.Join(fields, ", ")),
@@ -145,7 +161,7 @@ func insideWorktree(root, file string) bool {
 }
 
 // liveRunToJoin answers the id of a live run with no result that matches the gated start's kind and target.
-// For a loom-step the attempt must match too.
+// For a loom-step the attempt must match too, and for a loom-arbiter the stop envelope.
 // It answers empty when none matches.
 func (s callerScope) liveRunToJoin(req Request, target Worktree) string {
 	for _, run := range s.facts.Runs {
@@ -153,6 +169,9 @@ func (s callerScope) liveRunToJoin(req Request, target Worktree) string {
 			continue
 		}
 		if req.Gated == KindLoomStep && run.Attempt != req.Attempt {
+			continue
+		}
+		if req.Gated == KindLoomArbiter && run.Envelope != req.Envelope {
 			continue
 		}
 		return run.ID

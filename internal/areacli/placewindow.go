@@ -25,6 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // The verb's name and the flags only it takes.
@@ -60,6 +62,9 @@ placement mode the area file sets. It takes its state directory from its working
 directory, reads nothing under the hub, and applies no hub config.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceInternal, func(ctx context.Context, out io.Writer, _ []string) int {
+		if tenting.Inside() {
+			return output.Err(out, shuttleengine.NoBrokerRequest("lym area "+placeWindowVerb+" places a host window").Error())
+		}
 		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		stateDir, err := lymcwd.CwdFrom(ctx)

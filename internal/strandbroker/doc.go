@@ -51,9 +51,18 @@
 // A start or relaunch runs in a detached runner the broker spawns.
 // The runner reads and writes a run directory of its own.
 // RunDir names it under the per-user state directory, where no confined session can write.
-// The directory holds three files, of which this package is the sole parser:
+// The directory holds these files, of which this package is the sole parser:
 //
 //   - request.json, the RunRequest the broker writes and the runner reads;
 //   - prompt.txt, the prompt text of an ungated start, passed as a file because argv cannot carry it;
+//   - strand.json, the RunStrand the runner writes once an ungated run's strand started,
+//     so a list carries the strand of each run and no caller matches strands to runs by guesswork;
 //   - result.json, the RunResult the runner writes once the run ends, which a caller reads to learn the outcome.
+//
+// # Client
+//
+// Client implements shuttle's Broker over a creel client.
+// It sends each call as a request of creel's broker verbs and maps the answer of a list onto shuttle's listing:
+// a run whose runner is gone with no result reads as ended, and a recorded gate verdict reads as a gate outcome.
+// It carries every field of a typed spec, the ones the broker refuses included, so the broker refuses them with its rule.
 package strandbroker
