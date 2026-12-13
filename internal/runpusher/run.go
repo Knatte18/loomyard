@@ -39,12 +39,13 @@ const RoundWindow = 5 * time.Second
 
 // The reasons a pusher or its start gives for leaving an owed push unpushed.
 const (
-	reasonLockHeld      = "another pusher holds the target's lock and pushes it"
-	reasonGone          = "its worktree is gone"
-	reasonRefused       = "a refused push of its branch stands until its way forward runs"
-	reasonHandedOver    = "a hand-over mark names its run, so another machine pushes it"
-	reasonPaused        = "a Bolt hold of its run holds the push until its hand-over pushes the run's tips or the hold lifts"
-	reasonParentRefused = "its parent push is refused while another machine owns the parent or a carried run"
+	reasonLockHeld       = "another pusher holds the target's lock and pushes it"
+	reasonGone           = "its worktree is gone"
+	reasonRefused        = "a refused push of its branch stands until its way forward runs"
+	reasonHandedOver     = "a hand-over mark names its run, so another machine pushes it"
+	reasonPaused         = "a Bolt hold of its run holds the push until its hand-over pushes the run's tips or the hold lifts"
+	reasonParentRefused  = "its parent push is refused while another machine owns the parent or a carried run"
+	reasonHolderNotEnded = "the pusher holding the target's lock stopped attempting and could not be ended"
 	// checkStopPrefix opens the reason of a stop of the pre-push check, followed by the check's own reason.
 	checkStopPrefix = "its pre-push check stopped it: "
 )
@@ -111,6 +112,16 @@ type Deps struct {
 	// Lock tries the pusher lock without waiting.
 	// It reports acquired false when another pusher holds it, and release frees a lock it took.
 	Lock func() (release func(), acquired bool, err error)
+	// EndHolder ends the pusher holding the lock, once Lock found the lock held and that pusher reads as stalled.
+	// It reports ended false when it found no process to end.
+	// Nil leaves every holder to its push.
+	EndHolder func(now time.Time) (ended bool, err error)
+	// Holder reads what the pusher holding the lock recorded about itself.
+	// Nil reads a holder that recorded nothing.
+	Holder func() (HolderState, error)
+	// NoteMarkWait records when this pusher last woke in its wait on the push-now mark, and zero once it leaves that wait.
+	// Nil records nothing.
+	NoteMarkWait func(at time.Time)
 	// Ahead reports whether the worktree holds commits origin lacks.
 	Ahead func() (bool, error)
 	// Conditions returns why the start conditions but the lock no longer hold, empty while they hold.
@@ -157,8 +168,11 @@ func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
 	hubPath := t.Location.HubPath
 	key := ledgerKey(t)
 	deps := Deps{
-		Lock:  func() (func(), bool, error) { return tryLock(LockPath(t)) },
-		Ahead: func() (bool, error) { return targetAhead(t) },
+		Lock:         func() (func(), bool, error) { return lockAsHolder(t) },
+		EndHolder:    func(now time.Time) (bool, error) { return endHolder(t, now) },
+		Holder:       func() (HolderState, error) { return readHolderState(t) },
+		NoteMarkWait: func(at time.Time) { recordMarkWait(t, at) },
+		Ahead:        func() (bool, error) { return targetAhead(t) },
 		Conditions: func() (string, error) {
 			stands, err := TargetRefused(t)
 			if err != nil {
@@ -260,6 +274,9 @@ func waitForWake(hubPath string, key pushledger.Key) func(context.Context, time.
 
 // Run is the pusher of t: it pushes the worktree's commits to origin in order, and returns once it is level or must stop.
 // It takes the pusher lock and returns at once when another pusher holds it.
+// The exception is a stalled holder, which Run ends to take the lock over.
+// A holder is stalled once it has had the lock, and its owed attempt has been due, for over an hour.
+// A holder it cannot end keeps the lock, and Run writes that into the owed entry.
 // It reads the lym binary it started from at each pass and at the end of each wait.
 // Once two reads in a row find that binary replaced on disk, it returns.
 // It then pushes nothing more and writes no reason, and the next start runs the new build.
@@ -279,7 +296,7 @@ func waitForWake(hubPath string, key pushledger.Key) func(context.Context, time.
 // It returns declined, why it left a push unpushed, empty when it pushed until level or a failure ended it.
 // It logs that reason, and writes it, or the failure that ended it, into an owed target's entry.
 func Run(ctx context.Context, t Target, deps Deps) (declined string, err error) {
-	release, acquired, err := deps.Lock()
+	release, acquired, err := lockOrTakeOver(deps)
 	if err != nil {
 		return "", err
 	}
@@ -301,7 +318,7 @@ func Run(ctx context.Context, t Target, deps Deps) (declined string, err error) 
 		if err != nil || !more {
 			return "", err
 		}
-		release, acquired, err = deps.Lock()
+		release, acquired, err = lockOrTakeOver(deps)
 		if err != nil {
 			return "", err
 		}
@@ -497,6 +514,12 @@ func clearCheckStop(t Target, deps Deps) error {
 // It returns why it stopped waiting when the start conditions stop holding while it waits.
 // A wait that ends with the lym binary replaced returns errBinaryReplaced.
 func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
+	note := func(at time.Time) {
+		if deps.NoteMarkWait != nil {
+			deps.NoteMarkWait(at)
+		}
+	}
+	defer note(time.Time{})
 	for {
 		entry, _, err := pushledger.Read(deps.HubPath, deps.Key)
 		if err != nil {
@@ -505,6 +528,7 @@ func awaitMark(ctx context.Context, deps Deps) (reason string, err error) {
 		if entry.PushNow || len(entry.Landings) == 0 {
 			return "", nil
 		}
+		note(deps.Now())
 		if err := deps.Wait(ctx, ceilingInterval(deps), nil); err != nil {
 			return "", err
 		}
@@ -659,6 +683,7 @@ func settleLevelEntry(t Target, deps Deps) error {
 		entry.CheckStop = false
 		entry.LastFailure = ""
 		entry.Rescues = nil
+		entry.TakeoverFailedAt = time.Time{}
 		return entry, true, nil
 	})
 }

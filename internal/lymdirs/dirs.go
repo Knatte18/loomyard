@@ -111,8 +111,9 @@ const DriftJudgeDirName = "drift-judge"
 // A pair removal does not take it, since it sits under the hub's `.lym` and never in a pair.
 const HandOverDirName = "hand-over"
 
-// PusherDirName is the directory under the hub's board-level `.lym` that holds the pusher locks.
-// It holds one lock per push target, which the target's one background pusher holds while it runs.
+// PusherDirName is the directory under the hub's board-level `.lym` that holds the pusher locks and their holder records.
+// It holds, per push target, the lock the target's one background pusher holds while it runs,
+// and the record of the process holding it.
 const PusherDirName = "pusher"
 
 // PushLedgerDirName is the directory under the hub's board-level `.lym` that holds the ledger of owed pushes.

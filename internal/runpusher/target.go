@@ -18,6 +18,8 @@ const (
 	WorktreeFlag = fabriclayout.PusherWorktreeFlag
 	// SlugFlag is the flag of the pusher verb that names the run slug of a pair.
 	SlugFlag = fabriclayout.PusherSlugFlag
+	// pusherLockSuffix ends the name of a pusher's lock file and of the lock beside its holder record.
+	pusherLockSuffix = ".lock"
 )
 
 // TargetKind says which branch a pusher brings to origin.
@@ -98,5 +100,5 @@ func LockPath(t Target) string {
 	default:
 		name = filepath.Base(fabricengine.RecordsWorktree(t.Location))
 	}
-	return filepath.Join(fabriclayout.HubScratchDir(t.Location.HubPath), lymdirs.PusherDirName, name+".lock")
+	return filepath.Join(fabriclayout.HubScratchDir(t.Location.HubPath), lymdirs.PusherDirName, name+pusherLockSuffix)
 }

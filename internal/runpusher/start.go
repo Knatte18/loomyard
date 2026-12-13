@@ -66,6 +66,10 @@ type starter struct {
 
 // Start starts the pusher of t when its start conditions hold, and reports whether it spawned one.
 // The conditions are a free pusher lock and no refused push of the target's branch.
+// A lock held by a stalled pusher counts as free: the new pusher ends that holder and takes the lock over.
+// A holder is stalled once it has had the lock, and its owed attempt has been due, for over an hour.
+// The start reads that due time on the default timing, so a longer configured timing may spawn a pusher that defers.
+// For an hour after a takeover that could not end the holder, the start counts that lock as held.
 // A pair's refusal of a branch origin moved past, rewound or no longer has holds no start.
 // The pair's pusher pushes the pair's tips to rescue branches instead.
 // A pair also needs no hand-over mark naming it, and no Bolt hold of its run.
@@ -185,7 +189,12 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 			return false, err
 		}
 	}
-	ledger := Deps{HubPath: t.Location.HubPath, Key: ledgerKey(t), Now: time.Now}
+	ledger := Deps{
+		HubPath: t.Location.HubPath,
+		Key:     ledgerKey(t),
+		Now:     time.Now,
+		Holder:  func() (HolderState, error) { return readHolderState(t) },
+	}
 	if ifAhead {
 		ahead, err := s.ahead(t)
 		if err != nil {
@@ -213,8 +222,19 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 		}
 	}
 	free, err := s.lockFree(LockPath(t))
-	if err != nil || !free {
+	if err != nil {
 		return false, err
+	}
+	if !free {
+		stalled, err := holderStalled(ledger)
+		if err != nil || !stalled {
+			return false, err
+		}
+		entry, _, err := pushledger.Read(ledger.HubPath, ledger.Key)
+		if err != nil || ledger.Now().Before(entry.TakeoverFailedAt.Add(stalledHolderGrace)) {
+			return false, err
+		}
+		logger.Info("runpusher: the pusher holding the lock has stalled, so a new pusher starts to take over", "target", ledger.Key)
 	}
 	if t.Pair {
 		reason, err := s.pairHeld(t, ledger)

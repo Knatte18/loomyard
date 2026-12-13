@@ -1,0 +1,130 @@
+//go:build !windows
+
+// takeover_integration_test.go drives a takeover of a pusher lock a real process holds, over the production seams.
+
+package runpusher
+
+import (
+	"bufio"
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// recorded has the holder write its holder record.
+		recorded bool
+		// staleRecord writes a holder record naming the holder's pid under another start time.
+		staleRecord bool
+		// asPusher registers the holder under a pusher's command line, and otherwise under another process's.
+		asPusher  bool
+		wantTaken bool
+	}{
+		{name: "TheRecordedHolder", recorded: true, wantTaken: true},
+		{name: "AHolderThatRecordedNothing", asPusher: true, wantTaken: true},
+		{name: "ABystanderAStaleRecordNames", staleRecord: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			hub := t.TempDir()
+			target := heldTarget(hub)
+
+			child := exec.Command(os.Args[0])
+			child.Env = append(os.Environ(), holdLockEnv+"="+hub)
+			if tt.recorded {
+				child.Env = append(child.Env, recordHolderEnv+"=1")
+			}
+			child.Stderr = os.Stderr
+			proc.Detach(child)
+			stdin, err := child.StdinPipe()
+			if err != nil {
+				t.Fatalf("StdinPipe() = %v; want nil", err)
+			}
+			stdout, err := child.StdoutPipe()
+			if err != nil {
+				t.Fatalf("StdoutPipe() = %v; want nil", err)
+			}
+			if err := child.Start(); err != nil {
+				t.Fatalf("start the holder: %v", err)
+			}
+			line, readErr := bufio.NewReader(stdout).ReadString('\n')
+			exited := make(chan struct{})
+			go func() {
+				_ = child.Wait()
+				close(exited)
+			}()
+			t.Cleanup(func() {
+				_ = stdin.Close()
+				<-exited
+			})
+			if line != lockHeldLine {
+				t.Fatalf("holder printed %q, %v; want %q", line, readErr, lockHeldLine)
+			}
+
+			argv := []string{"lym", "reed", "watchdog"}
+			if tt.asPusher {
+				argv = append([]string{"lym"}, pusherRequest(target).Args...)
+			}
+			record := runproc.ChildRecord(child.Process.Pid, runproc.RolePush, argv)
+			if err := runproc.Register(fabriclayout.RunProcDir(hub), runproc.HubOwner, record); err != nil {
+				t.Fatalf("Register() = %v; want nil", err)
+			}
+			if tt.staleRecord {
+				path := holderPath(target)
+				stale := holderRecord{PID: child.Process.Pid, StartTime: "0"}
+				if err := state.WriteJSON(path, path+pusherLockSuffix, stale); err != nil {
+					t.Fatalf("write the stale holder record: %v", err)
+				}
+			}
+			err = pushledger.Update(hub, ledgerKey(target), func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
+				return pushledger.Entry{FirstOwed: time.Now()}, true, nil
+			})
+			if err != nil {
+				t.Fatalf("seed the ledger entry: %v", err)
+			}
+			deps := NewDeps(target, fabricengine.PushTiming{})
+			// Two hours on, the entry and every record written above are past the grace.
+			deps.Now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+
+			release, acquired, err := lockOrTakeOver(deps)
+
+			if err != nil || acquired != tt.wantTaken {
+				t.Fatalf("lockOrTakeOver() = _, %v, %v; want acquired %v", acquired, err, tt.wantTaken)
+			}
+			if tt.wantTaken {
+				release()
+				select {
+				case <-exited:
+				case <-time.After(time.Minute):
+					t.Error("the holder still runs after the takeover")
+				}
+				return
+			}
+			select {
+			case <-exited:
+				t.Error("a process that is no holder was ended")
+			default:
+			}
+			entry, _, err := pushledger.Read(hub, ledgerKey(target))
+			if err != nil || entry.Declined != reasonHolderNotEnded || entry.TakeoverFailedAt.IsZero() {
+				t.Errorf("ledger entry = %+v, %v; want the failed takeover recorded", entry, err)
+			}
+		})
+	}
+}

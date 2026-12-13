@@ -9,6 +9,19 @@
 // The prime's pusher carries the commits of every batten run and names no one run.
 // LockPath is the pusher's lock, one per target.
 // A process that holds it is the target's pusher, and a second one exits at once.
+// The holder records its pid, its start time and when it took the lock beside the lock.
+// A holder can stop attempting while it keeps the lock.
+// So a second pusher reads that record and the target's ledger entry first.
+// The holder reads as stalled when two things are over an hour past: its taking of the lock, and its due time.
+// Its due time is the latest time a live holder starts the owed attempt.
+// A holder waiting on the push-now mark records each wake of that wait, and its due time is the next wake.
+// The second pusher then ends the stalled holder through runproc and takes the lock.
+// A record can be missing, or name a process that no longer runs.
+// The second pusher then ends the target's pushers registered over an hour ago.
+// Runproc ends only a process registered under the hub's owner.
+// A holder that cannot be ended is written into the owed entry.
+// A start likewise spawns a pusher over a stalled holder, but not within an hour of a takeover that failed.
+// The ledger's times are wall-clock times, so the hours the machine slept count.
 //
 // # Starting
 //

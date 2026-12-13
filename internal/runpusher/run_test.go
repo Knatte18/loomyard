@@ -81,7 +81,15 @@ type runFake struct {
 	guardCalls int
 	locksTaken int
 	locksFreed int
-	waits      []time.Duration
+	// holdersEnded counts the lock holders the pusher ended to take the lock over.
+	holdersEnded int
+	waits        []time.Duration
+	// holder is what the lock's holder recorded about itself.
+	holder runpusher.HolderState
+	// holderKept has EndHolder find no process to end.
+	holderKept bool
+	// markWaits records each note of the pusher's wait on the push-now mark.
+	markWaits []time.Time
 }
 
 // pop returns the head of queue and shortens it, or fallback when it is empty.
@@ -127,7 +135,13 @@ func (f *runFake) deps(pair bool) runpusher.Deps {
 			f.locksTaken++
 			return func() { f.locksFreed++ }, true, nil
 		},
-		Ahead: func() (bool, error) { return pop(&f.ahead, false), f.aheadErr },
+		EndHolder: func(time.Time) (bool, error) {
+			f.holdersEnded++
+			return !f.holderKept, nil
+		},
+		Holder:       func() (runpusher.HolderState, error) { return f.holder, nil },
+		NoteMarkWait: func(at time.Time) { f.markWaits = append(f.markWaits, at) },
+		Ahead:        func() (bool, error) { return pop(&f.ahead, false), f.aheadErr },
 		Conditions: func() (string, error) {
 			if !pop(&f.conditions, true) {
 				return conditionFails, f.condErr
@@ -200,6 +214,15 @@ func TestRun(t *testing.T) {
 			waits[i] = time.Duration(v) * time.Second
 		}
 		return waits
+	}
+	// holdersEnded checks how many lock holders the pusher ended.
+	holdersEnded := func(want int) func(t *testing.T, f *runFake) {
+		return func(t *testing.T, f *runFake) {
+			t.Helper()
+			if f.holdersEnded != want {
+				t.Errorf("lock holders ended = %d; want %d", f.holdersEnded, want)
+			}
+		}
 	}
 	// entryKeptWith checks the entry is kept as owed with why it is not pushed and its last failure.
 	entryKeptWith := func(declined string, checkStop bool, lastFailure string) func(t *testing.T, f *runFake) {
@@ -320,6 +343,70 @@ func TestRun(t *testing.T) {
 		{
 			name: "LockHeldAtStart", wantDeclined: "another pusher holds the target's lock and pushes it",
 			setup: func(_ *testing.T, f *runFake, _ context.CancelFunc) { f.lockResults = []bool{false} },
+		},
+		{
+			// The holder kept the lock through a suspend and made no attempt on the board owed for 41 hours.
+			name: "AHolderThatStoppedAttemptingIsEndedAndItsTargetPushed", wantPushes: 1, wantLocks: 1, check: holdersEnded(1),
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.key = pushledger.BoardKey
+				f.ahead = aheadTimes(1)
+				f.lockResults = []bool{false}
+				f.seed(t, pushledger.Entry{FirstOwed: f.now.Add(-41 * time.Hour)})
+			},
+		},
+		{
+			name: "AHolderWithinTheGraceKeepsTheLock", wantDeclined: "another pusher holds the target's lock and pushes it", check: holdersEnded(0),
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.ahead = aheadTimes(1)
+				f.lockResults = []bool{false}
+				f.seed(t, pushledger.Entry{FirstOwed: f.now.Add(-time.Hour), LastAttempt: f.now.Add(-time.Hour), IntervalS: 60})
+			},
+		},
+		{
+			name: "AHolderThatJustTookTheLockKeepsIt", wantDeclined: "another pusher holds the target's lock and pushes it", check: holdersEnded(0),
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.key = pushledger.BoardKey
+				f.lockResults = []bool{false}
+				f.holder = runpusher.HolderState{Since: f.now.Add(-time.Minute)}
+				f.seed(t, pushledger.Entry{FirstOwed: f.now.Add(-41 * time.Hour)})
+			},
+		},
+		{
+			name: "AHolderThatCannotBeEndedIsRecordedOnTheEntry", wantDeclined: "another pusher holds the target's lock and pushes it",
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.key = pushledger.BoardKey
+				f.lockResults = []bool{false, false}
+				f.holderKept = true
+				f.seed(t, pushledger.Entry{FirstOwed: f.now.Add(-41 * time.Hour)})
+			},
+			check: func(t *testing.T, f *runFake) {
+				want := "the pusher holding the target's lock stopped attempting and could not be ended"
+				entry, _, err := pushledger.Read(f.hub, pushledger.BoardKey)
+				if err != nil || entry.Declined != want || !entry.TakeoverFailedAt.Equal(fakeStart) {
+					t.Errorf("ledger entry = %+v, %v; want declined %q and the takeover failed at %v", entry, err, want, fakeStart)
+				}
+			},
+		},
+		{
+			name: "ALandingHolderWaitingOnItsMarkKeepsTheLock", wantDeclined: "another pusher holds the target's lock and pushes it", check: holdersEnded(0),
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.key = pushledger.LandingKey
+				f.lockResults = []bool{false}
+				f.holder = runpusher.HolderState{MarkWaitAt: f.now.Add(-time.Minute)}
+				landing := pushledger.Landing{Run: "task", Tip: "abc", ParentBranch: "trunk", At: f.now.Add(-41 * time.Hour)}
+				f.seed(t, pushledger.Entry{Landings: []pushledger.Landing{landing}, FirstOwed: f.now.Add(-41 * time.Hour), LastAttempt: f.now.Add(-41 * time.Hour)})
+			},
+		},
+		{
+			name: "ALandingHolderThatStoppedWakingOnItsMarkIsEnded", wantPushes: 1, wantLocks: 1, check: holdersEnded(1),
+			setup: func(t *testing.T, f *runFake, _ context.CancelFunc) {
+				f.key = pushledger.LandingKey
+				f.ahead = aheadTimes(1)
+				f.lockResults = []bool{false}
+				f.holder = runpusher.HolderState{MarkWaitAt: f.now.Add(-2 * time.Hour)}
+				landing := pushledger.Landing{Run: "task", Tip: "abc", ParentBranch: "trunk", At: f.now.Add(-41 * time.Hour)}
+				f.seed(t, pushledger.Entry{Landings: []pushledger.Landing{landing}, FirstOwed: f.now.Add(-41 * time.Hour), LastAttempt: f.now.Add(-41 * time.Hour)})
+			},
 		},
 		{
 			name: "WorktreeGone", wantLocks: 1, wantDeclined: "its worktree is gone",
@@ -498,6 +585,12 @@ func TestRun(t *testing.T) {
 				f.seed(t, pushledger.Entry{Landings: []pushledger.Landing{landing}})
 				f.onWait = func() {
 					f.seed(t, pushledger.Entry{Landings: []pushledger.Landing{landing}, PushNow: true})
+				}
+			},
+			check: func(t *testing.T, f *runFake) {
+				// The wait is noted as it begins and cleared as it ends.
+				if want := []time.Time{fakeStart, {}}; !reflect.DeepEqual(f.markWaits, want) {
+					t.Errorf("mark waits noted = %v; want %v", f.markWaits, want)
 				}
 			},
 		},

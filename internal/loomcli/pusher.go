@@ -42,7 +42,9 @@ func (c *loomCLI) pusherCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `pusher is the background process that brings one target's commits to origin in order.
 A commit of a run's records, a board write, a dobby tick and a resume start it, never an operator.
-It takes the target's pusher lock and exits at once when another pusher holds it.
+It takes the target's pusher lock and exits at once when another pusher holds it,
+unless that pusher left the owed push overdue for over an hour:
+then it ends that pusher, if registered with the hub, and takes over.
 With --board or --landing the target is the hub's, and --worktree names any directory directly in the hub.
 With --push-now it first marks the target to push without waiting out the interval.
 A pair's pusher runs the pre-push check before each push, under a pause of its run too; the others run none.

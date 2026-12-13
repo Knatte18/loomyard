@@ -23,6 +23,9 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   A pair is owed while either of its branches is ahead of origin, whatever made the commits.
 - Every detached push spawn starts the pusher of its target, or leaves the commit to the one running.
   No spawn pushes in its own process.
+  A start over a stalled pusher starts a new one, which ends it through runproc and takes its lock.
+  A pusher is stalled once it has had its lock, and its owed attempt has been due, for over an hour.
+  For an hour after a takeover that could not end it, a start spawns none.
   A start from an area session narrowed to one pair starts only that pair's pusher and the board's, and leaves every other target to the dobby's next tick.
 - The prime's and a pair's records push at the hub's milestones, not on a timer.
   A transition's commit marks one, so a row's end, a run's stop and a takeover are milestones;

@@ -142,6 +142,18 @@ func TestStart(t *testing.T) {
 		{name: "TheBoardSpawnsWithItsFlag", target: "board", wantSpawn: true},
 		{name: "TheLandingTargetSpawnsWithItsFlag", target: "landing", wantSpawn: true},
 		{name: "LockHeld", target: "pair", setup: func(f *startFake) { f.lockFree = false }},
+		{
+			name: "ALockHeldByAStalledHolderSpawnsAPusherToTakeOver", target: "board", wantSpawn: true,
+			setup:     func(f *startFake) { f.lockFree = false },
+			seeded:    &pushledger.Entry{FirstOwed: time.Unix(1, 0)},
+			wantEntry: true,
+		},
+		{
+			name: "AStalledHolderThatCouldNotBeEndedJustNowSpawnsNothing", target: "board",
+			setup:     func(f *startFake) { f.lockFree = false },
+			seeded:    &pushledger.Entry{FirstOwed: time.Unix(1, 0), Declined: reasonHolderNotEnded, TakeoverFailedAt: time.Now()},
+			wantEntry: true, wantDeclined: reasonHolderNotEnded,
+		},
 		{name: "RefusedPushStands", target: "pair", setup: func(f *startFake) { f.stands = true }},
 		{name: "ABoltHoldHoldsAPair", target: "pair", setup: func(f *startFake) { f.paused = true }},
 		{name: "APauseOfTheRunAloneSpawnsItsPusher", target: "pair", wantSpawn: true, setup: func(f *startFake) { f.runPaused = true }},

@@ -59,6 +59,8 @@ type Entry struct {
 	IntervalS int `json:"interval_s,omitempty"`
 	// PushNow asks the target's pusher to push without waiting out the interval.
 	PushNow bool `json:"push_now,omitempty"`
+	// TakeoverFailedAt is when a pusher last found the target's lock holder stalled and could not end it.
+	TakeoverFailedAt time.Time `json:"takeover_failed_at,omitzero"`
 	// Declined says why no pusher pushes the target while its push stays owed, empty while a pusher serves it.
 	// A stop of the pre-push check stays until an attempt passes the check.
 	Declined string `json:"declined,omitempty"`

@@ -24,7 +24,7 @@
 // They also name the farm machine's dpkg status file and its farm user's account.
 // FarmMachinesDirName sits under the per-user lym state directory and holds each farm machine's setup script and record.
 // The memory directory holds one directory per run, beside the prebuilt binaries and Go caches the runs share.
-// PusherDirName holds the locks of the background pushers, one per push target.
+// PusherDirName holds each push target's pusher lock and the record of the process holding it.
 // PushLedgerDirName holds the ledger of owed pushes, one entry per push target.
 // IgnoreCheckDirName holds the scratch repositories that ignore rules are checked in.
 // HubFrictionDirName holds the friction notes runs handed on, one directory per run under HubFrictionRunsDirName.
