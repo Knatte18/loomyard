@@ -1,6 +1,6 @@
 # PATTERN-gitrepo-client-boundary
 
-Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; every git child takes lym's own hooks and has the program-running keys gitexec's package doc lists overridden; fabric parses no git output, `gitrepo` and `dotgit` do; fetch, pull and push run under the remote-refs lock.
+Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; every git child takes lym's own hooks and has the program-running keys gitexec's package doc lists overridden, and runs under tenter's freeze while a `git_check` start is registered; fabric parses no git output, `gitrepo` and `dotgit` do; fetch, pull and push run under the remote-refs lock.
 
 ## Git client boundary
 
@@ -65,7 +65,7 @@ It is the only production caller of `goGit()`.
 
 ## Repository programs
 
-Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names takes `core.hooksPath` from lym's own hooks directory, runs with the file system monitor off and with no external diff or textconv on a diff, takes a bare repository only when the call names it with `--git-dir`, stays out of submodules, and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them. (test)
+Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names takes `core.hooksPath` from lym's own hooks directory, runs with the file system monitor off and with no external diff or textconv on a diff, takes a bare repository only when the call names it with `--git-dir`, stays out of submodules, and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them; outside a tent, on Linux and outside a go test binary, while a tenter start with a `git_check` section is registered, it runs under `lym tenter freeze`. (test)
 
 A hook or a program-running config key an agent writes in a worktree would otherwise run at lym's next git call,
 outside every tent.
@@ -85,6 +85,16 @@ outside every tent.
 - `gitexec`'s package doc names what -c cannot reach.
 - `internal/gitexec/confine_unix_test.go` drives real git through a repository
   whose hooks, config and attributes name a program each.
+- What -c cannot reach, and a plant made after a start's last check, are closed by tenter's freeze verb.
+  While a start whose policy holds a `git_check` section is registered, every git child runs under `lym tenter freeze`.
+  The exceptions are the config listing, the `--version` probe and the read of a remote's URL.
+  None of them runs a hook or a program a repository's config names,
+  and a key planted after the listing is still met by the frozen git's check.
+  The verb holds each start that can write what git reads frozen and checked while git runs, then thaws it.
+  A refusal of the verb runs no git, and gitexec returns it as a `*FreezeRefusedError`.
+  A process inside a tent runs git itself, since its git is confined with it.
+  A host off Linux and a go test binary run git itself too.
+- `internal/gitexec/freeze_linux_test.go` drives tenter's real verb over a registration that covers the repository.
 
 ## Remote-refs lock
 

@@ -3,6 +3,7 @@
 // It injects a git version line and makes a git start fail.
 // It also reads the host a command reaches, notes an outcome of a command on a host and swaps the machine's host gate.
 // It builds the config overrides from a listing and the flags that turn off a diff's external programs.
+// It names the binary that runs tenter's freeze verb.
 
 package gitexec
 
@@ -167,6 +168,16 @@ func SetVersionProbeForTest(t *testing.T, probe func() (string, error)) {
 		versionProbe = previousProbe
 		gitFloor = floorCache{}
 	})
+}
+
+// SetLymBinaryForTest makes the git children of the process run tenter's freeze verb through path until the test ends.
+// It changes process-global state, so the calling test must not be parallel.
+func SetLymBinaryForTest(t *testing.T, path string) {
+	t.Helper()
+
+	previous := lymBinary
+	lymBinary = func() (string, error) { return path, nil }
+	t.Cleanup(func() { lymBinary = previous })
 }
 
 // SetRemoteDeadlineForTest sets remoteDeadline to d until the test ends.

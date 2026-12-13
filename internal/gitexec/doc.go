@@ -36,6 +36,8 @@
 // A second stall returns a *GitError whose Stalled is set, which IsTransportFailure also reports.
 // Bound: a connection that stalls after the first answer is held by the low-speed limit and the deadline alone.
 // An operator's own GIT_TRACE_PACKET is overridden for a remote subcommand.
+// Under tenter's freeze verb the 30 s run from git's own start, so the verb's holds do not count against them.
+// git reports that start through a GIT_TRACE file, which overrides an operator's own GIT_TRACE there.
 //
 // # Host wait
 //
@@ -102,11 +104,31 @@
 // Bound: a file rewritten in place within one tick of the file system's clock, at its old size, keeps the kept answer.
 // Bound: a global config file created after a read is missed until a file the read depends on changes.
 //
+// # Tented starts
+//
+// A tenter start whose policy holds a `git_check` section registers in tenter's directory under the runtime directory.
+// While a registration file stands there, every git child runs under `lym tenter freeze`.
+// The exceptions are the config listing, the `--version` probe and the read of a remote's URL.
+// None of them runs a hook or a program a repository's config names,
+// and a key planted after the listing is still met by the frozen git's check.
+// The verb freezes and checks each start that can write what git reads in the call's directory, runs git, then thaws it.
+// So no git of lym's meets a hook or config key a tented program wrote after its start's last check.
+// A refusal of the verb runs no git and returns a *FreezeRefusedError, which is not a *GitError.
+// It refuses while the start holds a git lock, and when its hold of at most 10 s times out.
+// It also refuses while a matching start is orphaned or unsettled, or its registration lock stays held,
+// and its line names the way forward.
+// A process inside a tent runs git itself: its git is confined with it, and tenter refuses a hold from a tent.
+// Off Linux, and under go test, git runs itself too.
+// The check reads the call's directory alone, not a --git-dir the call names.
+// Bound: a start that registers while git runs is not frozen for that git.
+// Bound: a git spawned outside this package, such as quarry's delta read, runs unfrozen.
+//
 // # Start retry
 //
 // A git start refused for EAGAIN is retried a few times.
 // git never ran on such a failure, so the retry repeats no side effect.
-// A start still refused after the last try returns its exec error unwrapped.
+// Under tenter's freeze verb the refusal is read from the verb's exit status and line, and retried the same way.
+// A start still refused after the last try returns its exec error unwrapped, or under the verb one that wraps EAGAIN.
 //
 // # Limits
 //

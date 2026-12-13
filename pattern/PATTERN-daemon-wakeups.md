@@ -133,6 +133,9 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   a process an agent blocks on ends it at the keep-warm cap of the caller's role,
   and refuses the call at once when the standing wait would outlast that cap, so the work stays owed;
   a detached pusher, the dobby and any other daemon install no cap and wait the host out in full,
+- the wait for a remote git under tenter's freeze verb to start, in `internal/gitexec/freeze.go`:
+  it looks at git's trace file once a second until git has written to it or the call ends,
+  and it spawns nothing,
 - the Go driver's network wait in `internal/sheddriver/drive.go`:
   it waits from 15 seconds, doubling to `fabric.push_ceiling_s` while the stop stays a network failure,
 - the Slack relay's loops:
