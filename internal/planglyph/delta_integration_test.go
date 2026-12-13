@@ -1,4 +1,5 @@
 // delta_integration_test.go covers Delta, and DetectDrift's gate one, against a real git fixture repository, spawning git through (*quarry.Repo).DeltaGit — the reason this file carries the integration build tag rather than running in the untagged tier.
+// It also covers a git that gives no answer partway through Delta or EncloseAt.
 
 package planglyph
 
@@ -7,10 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/quarry/quarry"
@@ -66,8 +69,77 @@ func (f *deltaFixtureRepo) writeAndCommit(path, content, message string) string 
 	return f.git("rev-parse", "HEAD")
 }
 
+// TestGitThatGivesNoAnswerIsNoQuarryOutage makes a file read fail partway through a query without git rejecting it:
+// git leaves PATH, or a signal ends it.
+// Quarry alone reports such a read as a skipped file or a rejected target, not as a failed query.
+// It is serial: it replaces PATH.
+func TestGitThatGivesNoAnswerIsNoQuarryOutage(t *testing.T) {
+	tiergate.Require(t, 1)
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in git is a shell script")
+	}
+
+	delta := func(root, from, to string) error {
+		_, err := Delta(root, from, to)
+		return err
+	}
+	encloseAt := func(root, _, to string) error {
+		_, err := EncloseAt(root, to, []string{"sub/a.go:3"})
+		return err
+	}
+	notStarted := func(err error) bool { return errors.Is(err, exec.ErrNotFound) }
+	killed := func(err error) bool {
+		var gitErr *gitexec.GitError
+		return errors.As(err, &gitErr) && gitErr.ExitCode == -1
+	}
+
+	tests := []struct {
+		name string
+		// file is the one file both commits write, with before and then after.
+		file, before, after string
+		// onArg is the git argument at which the stand-in runs action, before it runs git.
+		onArg, action string
+		query         func(root, from, to string) error
+		isWant        func(error) bool
+	}{
+		// A TypeScript unit is read from no listing, so the two blob reads are Delta's last git calls.
+		// Quarry's own answer to a failed one is a success without the file.
+		{"Delta, git gone", "sub/a.ts", "export const kept = 1;\n", "export function old() {}\n", "show", `/bin/rm "$0"`, delta, notStarted},
+		{"Delta, git killed", "sub/a.ts", "export const kept = 1;\n", "export function old() {}\n", "show", "kill -KILL $$", delta, killed},
+		{"EncloseAt, git gone", "sub/a.go", "package sub\n", "package sub\n\nfunc Old() {}\n", "--verify", `/bin/rm "$0"`, encloseAt, notStarted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newDeltaFixtureRepo(t)
+			from := f.writeAndCommit(tt.file, tt.before, "first commit")
+			to := f.writeAndCommit(tt.file, tt.after, "second commit")
+
+			realGit, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			script := "#!/bin/sh\ncase \" $* \" in *' " + tt.onArg + " '*) " + tt.action + " ;; esac\nexec '" + realGit + "' \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin)
+
+			err = tt.query(f.root, from, to)
+			if !tt.isWant(err) {
+				t.Errorf("%s error = %v; want the failed git call's own error", tt.name, err)
+			}
+			if errors.Is(err, ErrQuarryUnavailable) {
+				t.Errorf("%s error = %v; want no ErrQuarryUnavailable", tt.name, err)
+			}
+		})
+	}
+}
+
 // TestRealGitDelta is one scenario over one real three-commit repository: the first commit is an empty package, the second adds Old and Kept, and the third renames Old to New.
-// It covers Delta's revision echo, created symbols and bad-revision error, and it drives the repository's real rename answer into DetectDrift's gate one from both sides.
+// It covers Delta's revision echo, created symbols and bad-revision error.
+// It checks that no program a repository's config plants runs during Delta.
+// It drives the repository's real rename answer into DetectDrift's gate one from both sides.
 //
 // Gate one asks "is this rename some declared Rename card's own expected outcome?" by comparing quarry's RenamedPair.To.ID against resolveKeyFor(pair.New) — the plan format requires a symbol Rename's New side to be a plan: handle, while quarry reports the new symbol under its bare glyph, so the two spellings must be brought together or every declared rename is misread as drift and auto-"repaired": a plan-wide RewriteRefs plus an amendment recording work the plan had asked for.
 // Every hand-built delta in the untagged tests supplies both sides of that comparison itself, so only a real quarry answer can show that quarry's own Symbol.ID spelling still matches.
@@ -104,6 +176,49 @@ func TestRealGitDelta(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("Delta(...).Created = %+v; want %q present", answer.Created, "sub#Old")
+		}
+	}) {
+		return
+	}
+
+	// quarry's git must take lym's config overrides: a program the repository's own config plants never runs.
+	if !t.Run("delta runs no program the repository's config plants", func(t *testing.T) {
+		planted := newDeltaFixtureRepo(t)
+		from := planted.writeAndCommit("sub/a.go", "package sub\n", "first commit")
+		if err := os.WriteFile(filepath.Join(planted.root, "sub", "a.go"), []byte("package sub\n\nfunc Old() {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		// The working-tree form refreshes the index, which asks the file system monitor.
+		// It also reads the modified file through its clean filter.
+		markers := t.TempDir()
+		fsmonitor := filepath.Join(t.TempDir(), "fsmonitor.sh")
+		if err := os.WriteFile(fsmonitor, []byte("#!/bin/sh\ntouch '"+filepath.Join(markers, "fsmonitor")+"'\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		planted.git("config", "core.fsmonitor", fsmonitor)
+		planted.git("config", "filter.planted.clean", "touch '"+filepath.Join(markers, "clean")+"'; cat")
+		attributes := filepath.Join(planted.root, ".git", "info", "attributes")
+		if err := os.MkdirAll(filepath.Dir(attributes), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(attributes, []byte("*.go filter=planted\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := Delta(planted.root, from, ""); err != nil {
+			t.Fatalf("Delta(%q, %q, %q) returned error: %v", planted.root, from, "", err)
+		}
+		entries, err := os.ReadDir(markers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ran []string
+		for _, entry := range entries {
+			ran = append(ran, entry.Name())
+		}
+		if len(ran) != 0 {
+			t.Errorf("planted programs that ran during Delta = %q; want none", ran)
 		}
 	}) {
 		return

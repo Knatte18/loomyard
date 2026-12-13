@@ -289,9 +289,9 @@ func TestCheckFloor(t *testing.T) {
 		_, stdinErr := gitexec.RunStdin([]string{"--version"}, dir, "")
 		_, envErr := gitexec.RunWithEnv([]string{"--version"}, dir, []string{"GIT_AUTHOR_NAME=Env Author"})
 		_, _, exitCode, rawErr := gitexec.RunGit([]string{"--version"}, dir)
-		checkErr := gitexec.CheckFloor()
+		checkErr := gitexec.CheckFloorForTest()
 
-		for name, err := range map[string]error{"Run": runErr, "RunStdin": stdinErr, "RunWithEnv": envErr, "RunGit": rawErr, "CheckFloor": checkErr} {
+		for name, err := range map[string]error{"Run": runErr, "RunStdin": stdinErr, "RunWithEnv": envErr, "RunGit": rawErr, "the floor check": checkErr} {
 			var floorErr *toolfloor.FloorError
 			if !errors.As(err, &floorErr) {
 				t.Errorf("%s error = %v; want a *toolfloor.FloorError", name, err)
@@ -329,11 +329,11 @@ func TestCheckFloor(t *testing.T) {
 		probe, calls := countingProbe(answer{err: execErr}, answer{line: "git version 2.43.0"})
 		gitexec.SetVersionProbeForTest(t, probe)
 
-		if err := gitexec.CheckFloor(); !errors.Is(err, execErr) {
-			t.Errorf("first CheckFloor() = %v; want %v", err, execErr)
+		if err := gitexec.CheckFloorForTest(); !errors.Is(err, execErr) {
+			t.Errorf("first floor check = %v; want %v", err, execErr)
 		}
-		if err := gitexec.CheckFloor(); err != nil {
-			t.Errorf("second CheckFloor() = %v; want nil", err)
+		if err := gitexec.CheckFloorForTest(); err != nil {
+			t.Errorf("second floor check = %v; want nil", err)
 		}
 		if *calls != 2 {
 			t.Errorf("probe ran %d times; want 2", *calls)

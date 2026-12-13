@@ -5,6 +5,9 @@
 // planglyph derives no path of its own and never imports internal/lymcwd.
 // Its validation entry points take worktreeRoot as planparser.Validate(plan, worktreeRoot) does.
 // They take it because quarry.Open needs an absolute root.
+// Every quarry repository it opens runs its git through internal/gitexec.
+// That git takes lym's own hooks and config overrides.
+// It runs under tenter's freeze while a tented start is registered.
 //
 // planglyph composes internal/planparser's pure checks rather than reimplementing any of them.
 // The format gate and the approval gate append the resolve-backed findings and the plan-gate-only checks.

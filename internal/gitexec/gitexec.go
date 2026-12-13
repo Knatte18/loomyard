@@ -231,10 +231,9 @@ func VersionLine() (string, error) {
 	return probeGitVersion()
 }
 
-// CheckFloor checks the git on PATH against lym's floor, probing once per process.
+// checkFloor checks the git on PATH against lym's floor, probing once per process.
 // It returns a *toolfloor.FloorError for a git below the floor, and the exec error, uncached, when git could not be run.
-// It is exported so a git spawn outside the exec core checks too.
-func CheckFloor() error {
+func checkFloor() error {
 	return gitFloor.check(versionProbe)
 }
 
@@ -272,7 +271,7 @@ func runCore(args []string, cwd, stdin string, extraEnv []string) (stdout, stder
 // It starts with the repository's program-running config overridden too.
 // The spawns on the way start without either: the floor's `--version` probe, the config listing and `remote get-url`.
 func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline time.Duration) (stdout, stderr string, exitCode int, err error) {
-	if floorErr := CheckFloor(); floorErr != nil {
+	if floorErr := checkFloor(); floorErr != nil {
 		return "", "", -1, floorErr
 	}
 	if !remoteSubcommands[subcommand(args)] {

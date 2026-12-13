@@ -978,6 +978,7 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented.
 - **planglyph** — the sole owner of every `quarry.Repo` call (`Open`, `Resolve`, `EncloseAt`, `DeltaGit`) and of the package-level `quarry.Name`, plus the resolve-backed validation pass layered on top of `planparser`'s pure checks:
   planglyph's plan gates call `planparser.ValidateFormat`/`Validate` and append only resolve findings, composing rather than reimplementing (`internal/planglyph`).
+  Every quarry repository it opens runs its git through `gitexec`.
   ✅ Implemented.
 - **planindex** — the cgo-free seam over `planglyph`:
   the plan gates' finding types, `ErrQuarryUnavailable` and the `Index` and `Delta` interfaces a package receives instead of importing the package that links tree-sitter (`internal/planindex`).

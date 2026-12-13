@@ -1,6 +1,6 @@
 // export_test.go lets package gitexec_test shorten the remote deadline and the stall bound.
 // It runs the stall check and the remote deadline on their own signal and starts the production stall timer and deadline.
-// It injects a git version line and makes a git start fail.
+// It injects a git version line, runs the floor check alone and makes a git start fail.
 // It also reads the host a command reaches, notes an outcome of a command on a host and swaps the machine's host gate.
 // It builds the config overrides from a listing and the flags that turn off a diff's external programs.
 // It names the binary that runs tenter's freeze verb.
@@ -154,6 +154,11 @@ func SetDeadlineForTest(t *testing.T, ready func() bool) (armed func() []time.Du
 		defer mu.Unlock()
 		return append([]time.Duration(nil), deadlines...)
 	}
+}
+
+// CheckFloorForTest runs the git floor check that precedes every command.
+func CheckFloorForTest() error {
+	return checkFloor()
 }
 
 // SetVersionProbeForTest replaces the git version probe and resets the floor cache until the test ends.

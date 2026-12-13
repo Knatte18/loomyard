@@ -10,7 +10,6 @@
 //
 // The version is checked once per process before the first command,
 // and a parsed version below the floor refuses every call.
-// CheckFloor exposes the same check to a git spawn outside the exec core.
 // Bound: a long-lived daemon keeps its cached answer after a git upgrade during its life.
 //
 // # Remote bounds
@@ -118,7 +117,6 @@
 // Off Linux, and under go test, git runs itself too.
 // The check reads the call's directory alone, not a --git-dir the call names.
 // Bound: a start that registers while git runs is not frozen for that git.
-// Bound: a git spawned outside this package, such as quarry's delta read, runs unfrozen.
 //
 // # Start retry
 //

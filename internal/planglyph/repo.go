@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/quarry/glyph"
@@ -41,13 +42,45 @@ func fromValidationError(v planparser.ValidationError) Finding {
 
 // openRepo opens a quarry.Repo rooted at worktreeRoot, wrapping any error with ErrQuarryUnavailable
 // so a caller distinguishes an infrastructure failure with errors.Is rather than by string
-// matching. It is this package's one call to quarry.Open.
+// matching.
+// The Repo runs its git through the checked git exec core.
 func openRepo(worktreeRoot string) (*quarry.Repo, error) {
-	repo, err := quarry.Open(worktreeRoot)
+	repo, _, err := openRepoWithGit(worktreeRoot)
+	return repo, err
+}
+
+// openRepoWithGit is openRepo for a query that runs git.
+// It also returns the runner of that git, whose failure the caller reads after the query.
+// It is this package's one call to quarry.Open.
+func openRepoWithGit(worktreeRoot string) (*quarry.Repo, *quarryGit, error) {
+	git := &quarryGit{}
+	repo, err := quarry.Open(worktreeRoot, quarry.WithGitRunner(git.run))
 	if err != nil {
-		return nil, fmt.Errorf("%w: open %q: %v", ErrQuarryUnavailable, worktreeRoot, err)
+		return nil, nil, fmt.Errorf("%w: open %q: %v", ErrQuarryUnavailable, worktreeRoot, err)
 	}
-	return repo, nil
+	return repo, git, nil
+}
+
+// quarryGit runs one repository's git calls for quarry through the checked git exec core.
+// That git takes lym's own hooks and config overrides.
+// It runs frozen against a tented program that can write what git reads in the repository.
+type quarryGit struct {
+	// failure is the first error of a call that is not git's own rejection of it.
+	// A git that a signal ended rejected nothing.
+	// Quarry drops such an error, or reports it as a verdict of its own.
+	failure error
+}
+
+// run runs git with args in root.
+func (g *quarryGit) run(root string, args ...string) ([]byte, error) {
+	out, err := gitexec.Run(args, root)
+	var rejected *gitexec.GitError
+	// A signal reads as a negative exit code, or as 128 plus its number under tenter's freeze verb.
+	// git's own failures exit 128 at most, bar a usage error, which no call of quarry's makes.
+	if err != nil && g.failure == nil && (!errors.As(err, &rejected) || rejected.ExitCode < 0 || rejected.ExitCode > 128) {
+		g.failure = err
+	}
+	return []byte(out), err
 }
 
 // resolveTargets resolves every entry of targets against repo, positionally, wrapping any error
@@ -161,13 +194,17 @@ func Resolve(worktreeRoot string, targets []string) ([]quarry.ResolveResult, err
 // EncloseAt opens a quarry.Repo rooted at worktreeRoot and maps each of targets, spelled path:line, to the innermost members enclosing it, positionally.
 // A non-empty rev answers against the files committed at rev, and an empty rev against the working tree.
 // It returns quarry's own result slice unchanged; a failed call, or an answer that does not carry exactly one result per target, is wrapped in ErrQuarryUnavailable.
+// A git call that failed other than by git rejecting it returns its error as itself, outside ErrQuarryUnavailable.
 // It is this package's one call to (*quarry.Repo).EncloseAt.
 func EncloseAt(worktreeRoot, rev string, targets []string) ([]quarry.EncloseResult, error) {
-	repo, err := openRepo(worktreeRoot)
+	repo, git, err := openRepoWithGit(worktreeRoot)
 	if err != nil {
 		return nil, err
 	}
 	results, err := repo.EncloseAt(rev, targets)
+	if git.failure != nil {
+		return nil, fmt.Errorf("planglyph: enclose at %q: %w", rev, git.failure)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: enclose at %q: %v", ErrQuarryUnavailable, rev, err)
 	}
