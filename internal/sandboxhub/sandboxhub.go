@@ -1,6 +1,7 @@
 // Package sandboxhub decides whether a run session of one hub may write another hub of the machine as a sandbox.
 // Such a write is one a run session is otherwise refused there:
 // writing its hub-wide config or creating tasks on its board.
+// The permit leaves a hub's creel.yaml refused, since its lists would let an owner run reach its own hub.
 // A hub names the hubs it owns as sandboxes, by shortname, in its creel.sandbox_hubs,
 // and its run sessions make those writes on the hubs listed there alone, never on their own hub.
 // A run session is a session whose strand name carries a task slug; its shortname names the hub it runs in.

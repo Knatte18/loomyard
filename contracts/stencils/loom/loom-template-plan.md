@@ -57,6 +57,8 @@ The route admits a drop of an own-entry step only: no other decided step is drop
 A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,
 and on any hub its own hub does not list in `creel.sandbox_hubs`.
 A hub so listed takes the write from the run in that hub's prime worktree.
+That hub still refuses the run a write of its `creel` config.
+The hub orch or the operator applies such a write from the prime worktree.
 No card makes a refused write: a decision that asks the run for one goes to your parent,
 to record that the hub orch or the operator applies it from the prime worktree.
 

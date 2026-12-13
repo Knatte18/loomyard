@@ -96,9 +96,6 @@ func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, lang
 		return output.Err(out, "lym config preset writes a hub's config, and this worktree belongs to no hub; "+
 			"way forward: run it from the prime worktree of the hub to set up"), nil
 	}
-	if exitCode, refused := dirs.refuseHubWrite(out); refused {
-		return exitCode, nil
-	}
 	modules := make([]configreg.Module, len(row.Preset))
 	for i, part := range row.Preset {
 		module, ok := configreg.Lookup(part.Module)
@@ -106,6 +103,11 @@ func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, lang
 			panic(fmt.Sprintf("configcli: the %s preset names the config module %s, which the registry lacks", language, part.Module))
 		}
 		modules[i] = module
+	}
+	for _, module := range modules {
+		if exitCode, refused := dirs.refuseHubWrite(out, module.Name); refused {
+			return exitCode, nil
+		}
 	}
 	var written []langtable.PresetModule
 	var unpushed []string

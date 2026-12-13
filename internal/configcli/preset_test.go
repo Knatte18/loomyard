@@ -35,7 +35,7 @@ func TestApplyPreset(t *testing.T) {
 		language string
 		// noHub runs the verb in a worktree that belongs to no hub.
 		noHub       bool
-		guard       func() (string, error)
+		guard       func(module string) (string, error)
 		commitErr   error
 		wantCode    int
 		wantCommits int
@@ -74,9 +74,21 @@ func TestApplyPreset(t *testing.T) {
 		{
 			name:     "a write the guard refuses writes nothing",
 			language: "typescript",
-			guard:    func() (string, error) { return "refused: write from the prime", nil },
+			guard:    func(string) (string, error) { return "refused: write from the prime", nil },
 			wantCode: 1,
 			wantErr:  "refused: write from the prime",
+		},
+		{
+			name:     "a guard that refuses a later module writes no earlier one",
+			language: "typescript",
+			guard: func(module string) (string, error) {
+				if module == "language" {
+					return "refused: the language config", nil
+				}
+				return "", nil
+			},
+			wantCode: 1,
+			wantErr:  "refused: the language config",
 		},
 		{
 			name:        "a write left uncommitted stops the preset at its module",

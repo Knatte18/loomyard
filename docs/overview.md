@@ -1161,6 +1161,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the orch of a hub `creel.trusted_hubs` lists is obeyed.
   A hub's run sessions may write the hub-wide config of, and create tasks on the board of, each hub of the machine its `creel.sandbox_hubs` lists,
   as `internal/sandboxhub` decides, while every other hub refuses them those writes.
+  The listed hub still refuses them a write of its `creel` config, whose hub lists would let them reach their own hub.
   Every Claude session shuttle launches gets the sentence that tells it to follow `[creel]` mail and how to reply through one `append-system-prompt.txt` file;
   it names the session's own hub and the stamps of mail from another hub.
   The first verb of a hub starts its daemon, which folds its pool from an append-only journal, names a sender from the connecting process's ancestry, and delivers through shuttle only into a pane that reads idle.

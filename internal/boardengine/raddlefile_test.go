@@ -182,7 +182,7 @@ func TestFileRaddle(t *testing.T) {
 			}()},
 			wantProjectOf: map[string]string{"plan-s": ""},
 			wantStepsWarning: `the body of task "plan-s" names cloning a hub, which a run's session is refused, ` +
-				"except that it may write the hub-wide config and create tasks of a hub its own hub lists in creel.sandbox_hubs; " +
+				"except that it may write the hub-wide config, bar creel.yaml, and create tasks of a hub its own hub lists in creel.sandbox_hubs; " +
 				"if its run is meant to take a refused step, move it into the steps the operator or the hub orch takes before the run starts",
 		},
 	}

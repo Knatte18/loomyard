@@ -49,7 +49,8 @@ func runReconcile(ctx context.Context, out io.Writer, apply bool, layer string) 
 		return output.Err(out, fmt.Sprintf("reconcile takes --layer %s alone, for the files under the hub's board dir; way forward: run it with no --layer to reconcile this worktree's own and local files", configengine.LayerDefault))
 	}
 	if layer != "" {
-		return reconcileDefaultLayer(l, out, apply, realHubWriteGuard(l))
+		guard := realHubWriteGuard(l)
+		return reconcileDefaultLayer(l, out, apply, func() (string, error) { return guard("") })
 	}
 
 	baseDir := baseDirOf(l)

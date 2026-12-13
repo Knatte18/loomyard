@@ -151,6 +151,7 @@ as a note made a task, a task an upsert reopens or a task moved off the `hardene
 A reopen through `set-status` adds no warning.
 A run's session is refused those steps,
 except that it may write the hub-wide config and create tasks of a hub its own hub lists in `creel.sandbox_hubs`.
+That exception does not cover a write of the listed hub's `creel.yaml`.
 Move a refused step into the steps the operator or the hub orch takes before the run starts.
 
 Rename an entry, keeping every other field and rewriting the old slug in every other entry's `depends_on`:

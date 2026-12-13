@@ -84,6 +84,7 @@ Do not flag any of the following as a finding:
   or of any hub its own hub does not list in `creel.sandbox_hubs`, is a finding of class `decision`:
   a task session's write there is refused, so the fix names the setting and its value for the hub orch or the operator to apply from the prime worktree.
   A hub so listed takes the write from the run in that hub's prime worktree.
+  That hub still refuses the run a write of its `creel` config, so a card that writes it is such a finding too.
 - **A repository-wide intent.**
   A card whose `**Intent:**` covers every instance of one kind across the repository needs a search that proves its targets complete.
   It is a finding when its Intent names no repository search that found its targets.

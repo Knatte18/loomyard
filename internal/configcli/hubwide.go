@@ -50,9 +50,10 @@ type configDirs struct {
 	// the hub file of a hub-wide module or in the prime, else the worktree file.
 	layer string
 
-	// hubWriteGuard, when set, is called before a hub-wide write and returns a refusal message, or "" to allow it.
+	// hubWriteGuard, when set, is called with the written module's name before a hub-wide write.
+	// It returns a refusal message, or "" to allow the write.
 	// A print or a per-worktree write never calls it, so those spawn no git.
-	hubWriteGuard func() (string, error)
+	hubWriteGuard func(module string) (string, error)
 
 	// afterWrite, when set, is called with the module's name after the menu's editor save of that module succeeds.
 	afterWrite func(module string)
@@ -61,15 +62,20 @@ type configDirs struct {
 	why string
 }
 
-// hubWriteRefusal returns a refusal message when a hub-wide write from l must not go through, and "" when it may.
+// hubWriteRefusal returns a refusal message when a hub-wide write of module from l must not go through.
+// It returns "" when the write may go through.
 // A write is refused from a worktree that is not the hub's prime.
 // It is refused from a session whose strandName parses as a name carrying a slug, wherever its worktree resolves.
 // Such a session passes when sandboxWrite reports it a run of another hub that owns l's hub as a sandbox.
+// It is still refused a write of the creel module, whose sandbox and trusted hub lists it could otherwise extend:
+// an owner run listing its own hub there would write that hub through the sandbox's runs.
+// A write of every module to its template, such as a reconcile, sets no value of its caller's choosing.
+// It passes an empty module.
 // A sandboxWrite that fails refuses the write, naming its cause.
 // The hub orch's slug-free name and an empty name pass.
 // The refusal guards a mistaken write, not a determined agent:
 // it reads the strand name the caller passes and nothing else about the session.
-func hubWriteRefusal(l *lymcwd.Location, strandName string, sandboxWrite func(strandName, hubPath string) (bool, error)) (string, error) {
+func hubWriteRefusal(l *lymcwd.Location, module, strandName string, sandboxWrite func(strandName, hubPath string) (bool, error)) (string, error) {
 	if agentname.TaskSlug(strandName) != "" {
 		permitted, err := sandboxWrite(strandName, l.HubPath)
 		if err != nil {
@@ -78,6 +84,10 @@ func hubWriteRefusal(l *lymcwd.Location, strandName string, sandboxWrite func(st
 		if !permitted {
 			return fmt.Sprintf("a hub-wide config write is refused from the task session %s; way forward: the operator or the hub orch runs the write from the prime worktree, or lists this hub in %s of the session's own hub so its runs may write it",
 				strandName, creelconfig.KeyName(creelconfig.SandboxHubsKey)), nil
+		}
+		if module == creelconfig.Module {
+			return fmt.Sprintf("a write of the %s config is refused from the task session %s, which writes this hub only as a sandbox of its own hub, since %s and %s say which hubs this hub owns and obeys; way forward: the operator or the hub orch runs the write from the prime worktree",
+				creelconfig.Module, strandName, creelconfig.KeyName(creelconfig.SandboxHubsKey), creelconfig.KeyName(creelconfig.TrustedHubsKey)), nil
 		}
 	}
 	isPrime, err := fabricengine.IsPrimeWorktree(l)
@@ -125,14 +135,14 @@ func refuseTaskStrandCellWrite(dirs configDirs, module string, keys []string) er
 		configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey), strandName)
 }
 
-// refuseHubWrite runs the hub-wide write guard.
+// refuseHubWrite runs the hub-wide write guard on a write of module.
 // When the guard refuses or fails, it writes the JSON error to out and reports true with the exit code to return.
 // A nil guard allows the write.
-func (d configDirs) refuseHubWrite(out io.Writer) (exitCode int, refused bool) {
+func (d configDirs) refuseHubWrite(out io.Writer, module string) (exitCode int, refused bool) {
 	if d.hubWriteGuard == nil {
 		return 0, false
 	}
-	refusal, err := d.hubWriteGuard()
+	refusal, err := d.hubWriteGuard(module)
 	if err != nil {
 		return output.Err(out, err.Error()), true
 	}

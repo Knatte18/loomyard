@@ -79,6 +79,7 @@ Do not flag any of the following as a finding:
   A Decision that has the run write a hub-wide config module, one `lym config --help` lists as hub-wide, of its own hub,
   or of any hub its own hub does not list in `creel.sandbox_hubs`, is a finding, because a task session's write there is refused.
   A hub so listed takes the write from the run in that hub's prime worktree.
+  That hub still refuses the run a write of its `creel` config, so a Decision that has the run write it is a finding too.
   Its fix names the hub orch or the operator, working from the prime worktree, as the one who applies it.
 - **The writer/reviewer symmetry note.**
   The discussion writer's own stencil is `{{.stencils_dir}}/loom/loom-template-discussion.md`, and the record rules it follows are in `{{.specs_dir}}/loom/loom-discussion-spec.md`: read them to learn what the writer was told not to gather.

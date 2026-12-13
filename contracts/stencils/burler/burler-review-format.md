@@ -58,6 +58,8 @@ Frontmatter rules, all strict:
 - A `fix` never asks for a write to a hub-wide config module, one `lym config --help` lists as hub-wide, of the run's own hub,
   or of any hub its own hub does not list in `creel.sandbox_hubs`: a task session's write there is refused.
   A hub so listed takes the write from the run in that hub's prime worktree.
+  That hub still refuses the run a write of its `creel` config.
+  The hub orch or the operator applies such a write from the prime worktree.
   A finding that needs a refused write is raised as class `decision`,
   with a `fix` that names the setting and its value for the hub orch or the operator to apply from the prime worktree.
 - A finding on an aggregate, such as a net count of lines, names in its `fix` the measurable bar that closes it, the count it starts from and the target,

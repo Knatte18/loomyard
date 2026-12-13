@@ -14,7 +14,8 @@
 // It is classified confinement, so only the hub's default layer sets it.
 //
 // creel.sandbox_hubs lists, by shortname, the hubs of the machine this hub owns as sandboxes.
-// This hub's run sessions may write their hub-wide config and create tasks on their boards, as on no other hub.
+// This hub's run sessions may write their hub-wide config, bar creel.yaml, and create tasks on their boards.
+// They may do neither on another hub.
 // The key is classified guard, since it grants this hub's agents authority over those hubs.
 // KeyName renders a key in full for the messages that name it.
 //

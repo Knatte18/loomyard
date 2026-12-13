@@ -146,12 +146,12 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 	}
 	switch layer {
 	case configengine.LayerDefault:
-		if exitCode, refused := dirs.refuseHubWrite(out); refused {
+		if exitCode, refused := dirs.refuseHubWrite(out, module); refused {
 			return exitCode
 		}
 		return editHubWide(dirs, out, mod, edit, commit)
 	case configengine.LayerMachine:
-		if exitCode, refused := dirs.refuseHubWrite(out); refused {
+		if exitCode, refused := dirs.refuseHubWrite(out, module); refused {
 			return exitCode
 		}
 		return editMachine(dirs, out, mod, path, edit)
@@ -268,12 +268,12 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 	}
 	switch layer {
 	case configengine.LayerDefault:
-		if exitCode, refused := dirs.refuseHubWrite(out); refused {
+		if exitCode, refused := dirs.refuseHubWrite(out, module); refused {
 			return exitCode
 		}
 		return setHubWide(dirs, out, mod, write, commit)
 	case configengine.LayerMachine:
-		if exitCode, refused := dirs.refuseHubWrite(out); refused {
+		if exitCode, refused := dirs.refuseHubWrite(out, module); refused {
 			return exitCode
 		}
 		return setMachine(dirs, out, mod, path, write)
@@ -526,12 +526,13 @@ func editLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string
 // The --set and --unset paths write without calling edit; each is mutually exclusive with --print and with the other.
 // layer is the --layer value, empty or one of the four layer names.
 // Any other value is refused before anything is read or written.
-// hubWriteGuard is called before a default-layer write and refuses it with its message; a nil guard allows every write.
+// hubWriteGuard is called with the module before a default-layer write and refuses it with its message;
+// a nil guard allows every write.
 // terminal reports whether the command's input is an interactive terminal.
 // Without one, an editor path is refused before the layer is dispatched,
 // so no guard is consulted, no file is scaffolded and no editor runs.
 // why is the --why text recorded with each hub event a write makes, empty when none was given.
-func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengine.EditorFunc, sync syncFunc, commit hubCommitFunc, printOnly bool, setFlags, unsetFlags []string, layer string, hubWriteGuard func() (string, error), terminal bool, why string) int {
+func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengine.EditorFunc, sync syncFunc, commit hubCommitFunc, printOnly bool, setFlags, unsetFlags []string, layer string, hubWriteGuard func(module string) (string, error), terminal bool, why string) int {
 	if !validLayer(layer) {
 		return output.Err(out, fmt.Sprintf("unknown --layer %q; use default, worktree, machine or local", layer))
 	}
@@ -883,9 +884,9 @@ func touchesBoardSetting(module string, keys []string) bool {
 
 // realHubWriteGuard returns the guard over l and the calling session's strand name from the environment.
 // It reads the machine's hubs for whether that session's hub owns l's hub as a sandbox.
-func realHubWriteGuard(l *lymcwd.Location) func() (string, error) {
-	return func() (string, error) {
-		return hubWriteRefusal(l, os.Getenv(agentname.StrandNameEnv), sandboxhub.RunMayWrite)
+func realHubWriteGuard(l *lymcwd.Location) func(module string) (string, error) {
+	return func(module string) (string, error) {
+		return hubWriteRefusal(l, module, os.Getenv(agentname.StrandNameEnv), sandboxhub.RunMayWrite)
 	}
 }
 

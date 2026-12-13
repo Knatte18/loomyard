@@ -1,7 +1,7 @@
 // outsidesteps.go finds the steps a task's body names that a run's session is refused.
 // Those steps are cloning a hub, writing hub-wide config and creating tasks on another hub;
 // the operator or the hub orch takes them before the run starts.
-// A run may take the last two on a hub its own hub lists in creel.sandbox_hubs.
+// A run may take the last two on a hub its own hub lists in creel.sandbox_hubs, bar a write of that hub's creel.yaml.
 
 package boardengine
 
@@ -53,7 +53,7 @@ var outsideRunSteps = []struct {
 // It is set when task is an open task whose body names a step a run's session is refused:
 // cloning a hub, writing hub-wide config or creating tasks on another hub.
 // It names each step found once and the operator or the hub orch as the one to take a refused step before the run starts.
-// It also says that a run may write the config and create the tasks of a sandbox hub its own hub lists.
+// It also says that a run may write the config, bar creel.yaml, and create the tasks of a sandbox hub its own hub lists.
 // It is empty for a note, a project, a done task and a body that names none of the steps.
 // It is empty for a task whose run is a hardener run too, since such a run clones hubs inside its own worktree.
 func outsideRunStepsWarning(task Task, recipe string) string {
@@ -76,7 +76,7 @@ func outsideRunStepsWarning(task Task, recipe string) string {
 		return ""
 	}
 	return fmt.Sprintf("the body of task %q names %s, which a run's session is refused, "+
-		"except that it may write the hub-wide config and create tasks of a hub its own hub lists in %s; "+
+		"except that it may write the hub-wide config, bar creel.yaml, and create tasks of a hub its own hub lists in %s; "+
 		"if its run is meant to take a refused step, move it into the steps the operator or the hub orch takes before the run starts",
 		task.Slug, strings.Join(found, ", "), creelconfig.KeyName(creelconfig.SandboxHubsKey))
 }

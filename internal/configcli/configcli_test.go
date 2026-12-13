@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
+	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -817,7 +818,7 @@ func TestDispatchHubWideBoard(t *testing.T) {
 		editor     func(fx hubFixture) configengine.EditorFunc
 		commitErr  error
 		// guard is the hub-wide write guard; nil allows the write.
-		guard       func() (string, error)
+		guard       func(module string) (string, error)
 		wantCode    int
 		wantCommits int
 		// check runs after the common assertions, with the board dir file's bytes and the output.
@@ -826,7 +827,7 @@ func TestDispatchHubWideBoard(t *testing.T) {
 		{
 			name:     "set refused by the write guard commits nothing and leaves the file",
 			setFlags: []string{"labels.x=desc"},
-			guard:    func() (string, error) { return "refused: write from the prime", nil },
+			guard:    func(string) (string, error) { return "refused: write from the prime", nil },
 			wantCode: 1,
 			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
 				if hubFile != seeded {
@@ -837,7 +838,7 @@ func TestDispatchHubWideBoard(t *testing.T) {
 		},
 		{
 			name:     "editor edit refused by the write guard opens no editor",
-			guard:    func() (string, error) { return "refused: write from the prime", nil },
+			guard:    func(string) (string, error) { return "refused: write from the prime", nil },
 			wantCode: 1,
 			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
 				if hubFile != seeded {
@@ -849,7 +850,7 @@ func TestDispatchHubWideBoard(t *testing.T) {
 		{
 			name:     "write guard that cannot decide fails the write",
 			setFlags: []string{"labels.x=desc"},
-			guard:    func() (string, error) { return "", errors.New("no prime worktree") },
+			guard:    func(string) (string, error) { return "", errors.New("no prime worktree") },
 			wantCode: 1,
 			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
 				assertJSONErrContains(t, out, "no prime worktree")
@@ -858,7 +859,7 @@ func TestDispatchHubWideBoard(t *testing.T) {
 		{
 			name:      "print never calls the write guard",
 			printOnly: true,
-			guard:     func() (string, error) { return "refused", nil },
+			guard:     func(string) (string, error) { return "refused", nil },
 			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
 				if out != seeded {
 					t.Errorf("print output = %q; want %q", out, seeded)
@@ -1550,12 +1551,19 @@ func TestDispatchLayers(t *testing.T) {
 	}
 	const refused = "refused: write from the prime"
 	const loadWayForward = "way forward: --set the keys it leaves invalid to values the loader takes, or leave the key as it is"
-	refusingGuard := func(hubFixture) func() (string, error) {
-		return func() (string, error) { return refused, nil }
+	refusingGuard := func(hubFixture) func(string) (string, error) {
+		return func(string) (string, error) { return refused, nil }
 	}
-	// sandboxOf answers permitted for whether a session's hub owns the written hub as a sandbox.
-	sandboxOf := func(permitted bool) func(string, string) (bool, error) {
-		return func(string, string) (bool, error) { return permitted, nil }
+	creelTemplate, _ := configreg.Template(creelconfig.Module)
+	// taskSessionGuard is the real refusal for a write from taskSession.
+	// The session's hub owns the written hub as a sandbox when permitted is true.
+	taskSessionGuard := func(permitted bool) func(hubFixture) func(string) (string, error) {
+		sandboxOf := func(string, string) (bool, error) { return permitted, nil }
+		return func(fx hubFixture) func(string) (string, error) {
+			return func(module string) (string, error) {
+				return hubWriteRefusal(fx.layout, module, taskSession, sandboxOf)
+			}
+		}
 	}
 	// assertFile fails the test unless path holds want, or is absent when absent is true.
 	assertFile := func(t *testing.T, path, want string, absent bool) {
@@ -1590,7 +1598,7 @@ func TestDispatchLayers(t *testing.T) {
 		noBoard bool
 		// prime makes the worktree its repository's main worktree, the hub's prime.
 		prime    bool
-		guard    func(fx hubFixture) func() (string, error)
+		guard    func(fx hubFixture) func(module string) (string, error)
 		wantCode int
 		// wantErr is a substring of the error envelope; empty means a success.
 		wantErr     string
@@ -1623,7 +1631,7 @@ func TestDispatchLayers(t *testing.T) {
 		{
 			name: "default layer is refused from a pair", module: "loom", layer: "default",
 			setFlags: []string{"review.max_bounces=2"}, seedBoard: loomTemplate(), wantCode: 1, wantErr: refused,
-			guard: func(hubFixture) func() (string, error) { return func() (string, error) { return refused, nil } },
+			guard: refusingGuard,
 			check: func(t *testing.T, fx hubFixture, out string) {
 				data, _ := os.ReadFile(configengine.ConfigFile(fx.board, "loom"))
 				if string(data) != loomTemplate() {
@@ -1634,9 +1642,7 @@ func TestDispatchLayers(t *testing.T) {
 		{
 			name: "default layer is refused from a slug-named session", module: "loom", layer: "default",
 			setFlags: []string{"review.max_bounces=2"}, seedBoard: loomTemplate(), wantCode: 1, wantErr: taskSession,
-			guard: func(fx hubFixture) func() (string, error) {
-				return func() (string, error) { return hubWriteRefusal(fx.layout, taskSession, sandboxOf(false)) }
-			},
+			guard: taskSessionGuard(false),
 			check: func(t *testing.T, fx hubFixture, out string) {
 				assertJSONErrContains(t, out, "creel.sandbox_hubs")
 			},
@@ -1644,8 +1650,15 @@ func TestDispatchLayers(t *testing.T) {
 		{
 			name: "default layer is written from a run of a hub that owns this hub as a sandbox", module: "loom", layer: "default",
 			setFlags: []string{"review.max_bounces=2"}, seedBoard: loomTemplate(), prime: true, wantCommits: 1,
-			guard: func(fx hubFixture) func() (string, error) {
-				return func() (string, error) { return hubWriteRefusal(fx.layout, taskSession, sandboxOf(true)) }
+			guard: taskSessionGuard(true),
+		},
+		{
+			name: "default layer of creel is refused from a run of a hub that owns this hub as a sandbox", module: creelconfig.Module, layer: "default",
+			setFlags: []string{creelconfig.TentedSlackDailyBytesKey + "=1000"}, seedBoard: creelTemplate(), prime: true, wantCode: 1, wantErr: taskSession,
+			guard: taskSessionGuard(true),
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertJSONErrContains(t, out, "creel.trusted_hubs")
+				assertFile(t, configengine.ConfigFile(fx.board, creelconfig.Module), creelTemplate(), false)
 			},
 		},
 		{
@@ -1791,8 +1804,8 @@ func TestDispatchLayers(t *testing.T) {
 			// The failing guard pins that it also precedes the hub-write guard.
 			name: "no terminal refuses the editor and writes nothing", module: "loom", layer: "default", noTerminal: true,
 			seedBoard: loomTemplate(), seedLocal: "review:\n  max_bounces: 5\n", wantCode: 1, wantErr: "--print",
-			guard: func(hubFixture) func() (string, error) {
-				return func() (string, error) {
+			guard: func(hubFixture) func(string) (string, error) {
+				return func(string) (string, error) {
 					t.Error("the hub-write guard ran before the no-terminal refusal")
 					return "", nil
 				}
@@ -1888,9 +1901,7 @@ func TestDispatchLayers(t *testing.T) {
 		{
 			name: "machine layer set is refused from a slug-named session and leaves no file", module: "gate", layer: "machine",
 			setFlags: []string{"tier_parallel.tier0=8"}, seedBoard: gateTemplate(), wantCode: 1, wantErr: taskSession,
-			guard: func(fx hubFixture) func() (string, error) {
-				return func() (string, error) { return hubWriteRefusal(fx.layout, taskSession, sandboxOf(false)) }
-			},
+			guard: taskSessionGuard(false),
 			check: func(t *testing.T, fx hubFixture, out string) {
 				assertFile(t, configengine.MachineFile(fx.board, "gate"), "", true)
 			},
@@ -2155,7 +2166,7 @@ func TestDispatchLayers(t *testing.T) {
 					t.Fatalf("write machine file: %v", err)
 				}
 			}
-			var guard func() (string, error)
+			var guard func(string) (string, error)
 			if row.guard != nil {
 				guard = row.guard(fx)
 			}

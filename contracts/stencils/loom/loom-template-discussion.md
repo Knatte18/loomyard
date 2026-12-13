@@ -124,6 +124,8 @@ A follow-up a decision files goes on the board as a note, never as a task, and n
 A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,
 and on any hub its own hub does not list in `creel.sandbox_hubs`.
 A hub so listed takes the write from the run in that hub's prime worktree.
+That hub still refuses the run a write of its `creel` config.
+The hub orch or the operator applies such a write from the prime worktree.
 A decision that changes a setting the run is refused names the hub orch or the operator, working from the prime worktree, as the one who applies it, never the run.
 
 ## Step 4 — How to get answers
