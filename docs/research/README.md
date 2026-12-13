@@ -392,6 +392,8 @@ and leaves the rest of the report as it was.
 
 ## reed — panes and Claude Code hooks
 
+- [kwinplace-no-use-followup-7ae50c](kwinplace-no-use-followup-7ae50c.md) — whether the real KWin's `callDBus` reaches kwinplace's session-bus report method.
+  Outcome: open; nothing has yet acted on the study, and its retile trial on the domain-user machine is deferred to the user note `kwinplace-retile-trial`.
 - [psmux-tui-behavior.md](reed/psmux-tui-behavior.md) — the claude TUI under psmux on Windows.
   Outcome: lym's Claude engine was built to pass the prompt as an argument read from a file and to take the `shortcuts` footer as a ready marker (`ecb89ed63`).
 - [reed-hooks-exploration.md](reed/reed-hooks-exploration.md) — Claude Code hooks and `claude agents --json`.
