@@ -70,7 +70,8 @@ var triageRecipes = []string{shedrun.RecipeDarn, shedrun.RecipeMotif}
 // triageWrites is the way forward of a triage strand's refusal that names no narrower one.
 const triageWrites = "way forward: make only the triage strand's two writes: " +
 	"a create write that makes one note of the listing a draft darn or motif task with profile light or solid, " +
-	"with `lym board merge` folding in other notes of the listing or with `lym board upsert`, " +
+	"with `lym board merge` folding in other notes of the listing and giving the task a title that covers them all, " +
+	"or with `lym board upsert` keeping the note's title, " +
 	"or a skip write that sets \"triage_skip\" on a note of the listing that carries none"
 
 // checkTriageStrand refuses a net change from the triage strand that its record does not allow.
@@ -191,6 +192,7 @@ func (b *Board) judgeTriageRemove(record TriageRecord, task Task, createdSlug st
 // It passes a draft darn or motif task of an allowed profile that changes only what a create write may,
 // and it keeps out a note that already carries depends_on, since the task would carry it on.
 // Its body, labels, kind, recipe, profile and status may change.
+// Its title may change when the write folds in other notes, so a bundle's title can cover them all.
 // Its issues may grow by the removed notes' issues, its priority may be cleared,
 // and its project may stay or take the project of a removed note.
 func (b *Board) judgeTriageCreate(prior, task Task, removed []Task) error {
@@ -222,6 +224,7 @@ func (b *Board) judgeTriageCreate(prior, task Task, removed []Task) error {
 	for _, field := range changedFields(prior, task) {
 		switch {
 		case slices.Contains([]string{"kind", "body", "labels", "recipe", "profile", "status"}, field):
+		case field == "title" && len(removed) > 0:
 		case field == "issues" && sameIssues(task.Issues, carried):
 		case field == "priority" && task.Priority == "":
 		case field == "project" && slices.Contains(projects, task.Project):

@@ -72,9 +72,10 @@ var triageAgentWrites = []triageAgentWrite{
 	{stopclass.ActionTriageAgentDarn, "A create write turns one group into a draft darn task: " +
 		"kind `task` with recipe `darn`, profile `light` for a group of one note or `solid` for a bundle, " +
 		"priority `normal`, a body, labels and the project, and naming no status, so the board drafts the task. " +
-		"A group of one note takes `lym board upsert` of that note with these fields. " +
+		"A group of one note takes `lym board upsert` of that note with these fields, and keeps its title. " +
 		"A bundle takes `lym board merge`, which keeps one note and folds the group's other notes into it, " +
-		"its `upsert` giving the kept note these fields. Run `lym board merge --help` for its payload."},
+		"its `upsert` giving the kept note these fields and a `title` that covers every note in the group. " +
+		"Run `lym board merge --help` for its payload."},
 	{stopclass.ActionMotifFromNote, "A note whose work needs a Discussion before any code becomes a draft motif task of its own: " +
 		"a create write of that note alone, with recipe `motif` in place of `darn` and the other fields as for a darn task."},
 	{stopclass.ActionTriageAgentSkip, "A skip write sets `triage_skip` on a listed note that carries none, and changes nothing else: " +

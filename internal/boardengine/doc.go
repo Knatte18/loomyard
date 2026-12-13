@@ -432,6 +432,7 @@
 // A create write makes one note of the listing a draft task of recipe darn and profile light or solid.
 // That note is not parked and carries no outsider text.
 // It may change the task's body and labels, clear its priority, and keep its project or take a removed note's.
+// A create write that folds in other notes may also change the task's title, so a bundle's title covers every note in it.
 // It may remove other notes of the listing without outsider text, folding them in as a merge does:
 // their issues join the task's, and a project order naming one of them names the task in its place.
 // A skip write sets triage_skip on a note of the listing that carries none, and changes nothing else.

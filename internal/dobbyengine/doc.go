@@ -916,8 +916,7 @@
 //     Otherwise the line asks for draft tasks alone, since each comes back as the autonomy module's draft offer.
 //     A sweep line, or a line the triage agent hands on, asks the same way.
 //   - A note enters the seen set, or is recorded as listed due, only once its line posts, and a failed post is retried.
-//     The owed flag clears at a tick with no fresh note,
-//     and otherwise once every line holding a fresh note has posted.
+//     The owed flag clears at a tick with no fresh note, and otherwise once every line holding a fresh note has posted.
 //
 // The triage agent:
 //
@@ -933,7 +932,8 @@
 //     for beam.triage_agent_timeout_min, with no cap on its context.
 //     Its prompt names only the board writes whose settlement-table row answers lym at the line's level.
 //   - Its prompt has each package group of the listing become one task on that line, due or not:
-//     a group of one note with profile `light`, and a bundle of two or more with profile `solid`.
+//     a group of one note with profile `light`, keeping its title,
+//     and a bundle of two or more with profile `solid`, titled to cover every note in it.
 //   - The dobby writes the triage record naming the agent's strand and its listing under the record's lock,
 //     held from before the launch, so the board bounds the strand's writes from its first one.
 //     The state record keeps the agent, so a restarted dobby concludes it.
