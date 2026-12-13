@@ -189,7 +189,10 @@
 // A cell's least-squares fit needs two sized runs of distinct sizes and is absent otherwise.
 //
 // The same landed runs split the window's spend by session role, by model and by role and model together.
-// A session counts under the role its usage record names, so a fork's spend counts under the session that spawned it.
+// A session counts under the role its usage record names, less each fork or subagent its record lists.
+// Such a fork counts under its own role, the session's role with "-fork", or "-subagent" for a fresh subagent.
+// The forks and subagents of a session with no role count under "fork" and "subagent".
+// A record with no forks list counts wholly under its role.
 // A session that ran on several models counts each model's cost under that model.
 // Each group gives the runs it appears in, its known cost and its share of the window's known cost.
 // It also gives its mean cost per run.

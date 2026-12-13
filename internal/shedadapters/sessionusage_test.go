@@ -55,6 +55,7 @@ func assistantMessage(model string, input, cacheWrite, cacheRead, output int) sh
 
 // TestRecordSessionUsage pins the writer: counts summed per model and priced per message.
 // The models list appears only for several models.
+// Each fork or fresh subagent that carries usage is listed apart under its own role, and is included in the totals.
 // A transcript that cannot be had falls back to the counts shuttle read.
 // A write failure is logged and stops nothing.
 // It runs serially because it captures the process-global logger output.
@@ -85,8 +86,16 @@ func TestRecordSessionUsage(t *testing.T) {
 		assistantMessage("m1", 20, 0, 200, 7),
 	}}}
 	withFork := shuttleengine.SessionRead{
-		Main:  shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{assistantMessage("m1", 10, 0, 100, 5)}},
-		Forks: []shuttleengine.TranscriptRead{{Entries: []shuttleengine.TranscriptEntry{assistantMessage("m2", 4, 0, 40, 1)}}},
+		Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{assistantMessage("m1", 10, 0, 100, 5)}},
+		Forks: []shuttleengine.TranscriptRead{
+			{ID: "agent-a.jsonl", Entries: []shuttleengine.TranscriptEntry{assistantMessage("m2", 4, 0, 40, 1)}},
+			{ID: "agent-b.jsonl", FreshSubagent: true, Entries: []shuttleengine.TranscriptEntry{
+				assistantMessage("m1", 1, 0, 10, 1),
+				assistantMessage("m2", 1, 0, 0, 1),
+				assistantMessage("m2", 1, 0, 0, 1),
+			}},
+			{ID: "agent-c.jsonl", Entries: []shuttleengine.TranscriptEntry{{Role: shuttleengine.EntryUser}}},
+		},
 	}
 	unpriced := shuttleengine.SessionRead{Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{assistantMessage("m3", 10, 0, 100, 5)}}}
 
@@ -97,11 +106,21 @@ func TestRecordSessionUsage(t *testing.T) {
 
 	forked := base
 	forked.Model = "m1"
-	forked.InputTokens, forked.CacheWriteTokens, forked.CacheReadTokens, forked.OutputTokens = int64Ptr(14), int64Ptr(0), int64Ptr(140), int64Ptr(6)
-	forked.CostUSD = floatPtr(205)
+	forked.InputTokens, forked.CacheWriteTokens, forked.CacheReadTokens, forked.OutputTokens = int64Ptr(17), int64Ptr(0), int64Ptr(150), int64Ptr(9)
+	forked.CostUSD = floatPtr(225)
 	forked.Models = []shedrun.ModelUsage{
-		{Model: "m1", InputTokens: 10, CacheReadTokens: 100, OutputTokens: 5, CostUSD: floatPtr(115)},
-		{Model: "m2", InputTokens: 4, CacheReadTokens: 40, OutputTokens: 1, CostUSD: floatPtr(90)},
+		{Model: "m1", InputTokens: 11, CacheReadTokens: 110, OutputTokens: 6, CostUSD: floatPtr(127)},
+		{Model: "m2", InputTokens: 6, CacheReadTokens: 40, OutputTokens: 3, CostUSD: floatPtr(98)},
+	}
+	forked.Forks = []shedrun.ForkUsage{
+		{ID: "agent-a.jsonl", Role: "implementer-fork", Model: "m2", InputTokens: 4, CacheReadTokens: 40, OutputTokens: 1, CostUSD: floatPtr(90)},
+		{
+			ID: "agent-b.jsonl", Role: "implementer-subagent", Model: "m2", InputTokens: 3, CacheReadTokens: 10, OutputTokens: 3, CostUSD: floatPtr(20),
+			Models: []shedrun.ModelUsage{
+				{Model: "m1", InputTokens: 1, CacheReadTokens: 10, OutputTokens: 1, CostUSD: floatPtr(12)},
+				{Model: "m2", InputTokens: 2, OutputTokens: 2, CostUSD: floatPtr(8)},
+			},
+		},
 	}
 
 	costUnknown := base
@@ -116,7 +135,7 @@ func TestRecordSessionUsage(t *testing.T) {
 		wantWarn string
 	}{
 		{name: "OneModelPricedPerMessage", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: mainOnly}, Pricer: prices}, end: end, want: priced},
-		{name: "ForkOnAnotherModelPricedAtItsOwn", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: withFork}, Pricer: prices}, end: end, want: forked},
+		{name: "ForksPricedAtTheirOwnModelsAndListedApartByRole", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: withFork}, Pricer: prices}, end: end, want: forked},
 		{name: "UnpricedModelLeavesCostUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: unpriced}, Pricer: prices}, end: end, want: costUnknown},
 		{name: "NoPricerLeavesCostUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: unpriced}}, end: end, want: costUnknown},
 		{name: "NoTranscriptReaderTakesShuttleCounts", end: end, want: shuttleReading(base)},

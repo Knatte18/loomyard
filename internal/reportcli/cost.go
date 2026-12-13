@@ -32,11 +32,14 @@ carries no figure. A run with an unknown session cost enters no dollar figure.
 It also splits the same runs' spend by session role, by model and by role and
 model together: per group the runs it appears in, its cost, its share of the
 window's cost and its mean cost per run, which is its known cost over every run
-it appears in, unpriced sessions included. A fork counts under the session that
-spawned it. A known cost adds its dollars even when another cost of the same
-run is unknown, while such a run gives the cells no dollar figure, so the split
-can total more than the cells over the same window. A part of unknown cost adds
-no dollars and counts its session as unpriced.
+it appears in, unpriced sessions included. A fork a session's record lists
+counts under its own role, the session's role with -fork, or -subagent for a
+subagent started with a fresh context (fork or subagent alone for a session
+with no role); a record with no forks list counts wholly under its role. A
+known cost adds its dollars even when another cost of the same run is unknown,
+while such a run gives the cells no dollar figure, so the split can total more
+than the cells over the same window. A part of unknown cost adds no dollars
+and counts its session as unpriced.
 
   --since <date>      UTC date (YYYY-MM-DD) the window opens at
                       (default: seven days ago)

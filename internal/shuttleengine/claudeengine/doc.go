@@ -368,6 +368,8 @@
 // A missing projects root, project directory or `subagents/` directory yields none of them and no error.
 // A malformed or half-written line is skipped;
 // a vanished transcript fails the read, naming its path.
+// A subagent transcript reads as a fresh subagent's only when the `.meta.json` beside it names a non-fork type.
+// Any other reads as a fork's, as does one whose `.meta.json` flags a fork.
 //
 // The message pricer (MessagePricer) prices one message's neutral usage from its model.
 //

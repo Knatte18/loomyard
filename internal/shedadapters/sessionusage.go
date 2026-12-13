@@ -33,7 +33,11 @@ type modelTally struct {
 // It adds each message's four counts to its model's total and prices the message at its own model through reads.Pricer.
 // A message whose model has no price, or no pricer at all, leaves the cost unknown.
 // The record's model is the one most of the main transcript's messages ran on,
+// or most of the forks' messages when the main transcript carries no usage,
 // and its models list is set only when more than one model ran.
+// Its counts and cost include the forks, and its forks list holds each fork transcript that carries usage apart:
+// its own counts, cost and model, under the session's role with "-fork", or "-subagent" for a fresh subagent.
+// A session with no role gives them the roles "fork" and "subagent".
 // With no TranscriptReader, or when locating or reading any transcript fails, the counts come from end.Usage;
 // each unknown when it is not split, and the cost is unknown.
 // A locate or read failure is logged at Warn.
@@ -167,7 +171,7 @@ func fillFromSessionUsage(record *shedrun.SessionUsageRecord, usage shuttleengin
 	record.InputTokens, record.CacheWriteTokens, record.CacheReadTokens, record.OutputTokens = &usage.Input, &usage.CacheWrite, &usage.CacheRead, &usage.Output
 }
 
-// fillFromTranscripts sets record's counts, cost, model and models list from the session's transcripts.
+// fillFromTranscripts sets record's counts, cost, model, models list and forks list from the session's transcripts.
 // It reports false, leaving record untouched, when the engine reads no transcripts.
 // It also reports false when the session cannot be located or read, or when no message carries usage.
 func fillFromTranscripts(record *shedrun.SessionUsageRecord, end shuttleengine.SessionEnd, reads shuttleengine.RecordReads) bool {
@@ -197,26 +201,72 @@ func fillFromTranscripts(record *shedrun.SessionUsageRecord, end shuttleengine.S
 		return false
 	}
 
-	tallies, mainMessages := tallyTranscripts(read, reads.Pricer)
-	if len(tallies) == 0 {
+	sessionTallies, messages := tallyTranscript(read.Main, reads.Pricer)
+	// Taken before the forks' messages join the count.
+	model, mainHasUsage := dominantModel(messages)
+	var forks []shedrun.ForkUsage
+	for _, fork := range read.Forks {
+		forkTallies, forkMessages := tallyTranscript(fork, reads.Pricer)
+		if len(forkTallies) == 0 {
+			continue
+		}
+		mergeTallies(sessionTallies, forkTallies)
+		for forkModel, count := range forkMessages {
+			messages[forkModel] += count
+		}
+		total, perModel := sumTallies(forkTallies)
+		entry := shedrun.ForkUsage{
+			ID:               fork.ID,
+			Role:             shedrun.SubagentRole(end.Role, fork.FreshSubagent),
+			InputTokens:      total.InputTokens,
+			CacheWriteTokens: total.CacheWriteTokens,
+			CacheReadTokens:  total.CacheReadTokens,
+			OutputTokens:     total.OutputTokens,
+			CostUSD:          total.CostUSD,
+		}
+		entry.Model, _ = dominantModel(forkMessages)
+		if len(perModel) > 1 {
+			entry.Models = perModel
+		}
+		forks = append(forks, entry)
+	}
+	if len(sessionTallies) == 0 {
 		return false
 	}
+
+	total, perModel := sumTallies(sessionTallies)
+	record.InputTokens, record.CacheWriteTokens, record.CacheReadTokens, record.OutputTokens = &total.InputTokens, &total.CacheWriteTokens, &total.CacheReadTokens, &total.OutputTokens
+	record.CostUSD = total.CostUSD
+	if len(perModel) > 1 {
+		record.Models = perModel
+	}
+	record.Forks = forks
+	if !mainHasUsage {
+		model, _ = dominantModel(messages)
+	}
+	record.Model = model
+	return true
+}
+
+// sumTallies returns the four counts of tallies summed, with their cost unless any model is unpriced.
+// It also returns one entry per model, sorted by model, each with its cost unless that model is unpriced.
+// The total's model is empty.
+func sumTallies(tallies map[string]*modelTally) (total shedrun.ModelUsage, perModel []shedrun.ModelUsage) {
 	models := make([]string, 0, len(tallies))
 	for model := range tallies {
 		models = append(models, model)
 	}
 	sort.Strings(models)
 
-	var input, cacheWrite, cacheRead, output int64
 	var totalCost float64
 	allPriced := true
-	perModel := make([]shedrun.ModelUsage, 0, len(models))
+	perModel = make([]shedrun.ModelUsage, 0, len(models))
 	for _, model := range models {
 		tally := tallies[model]
-		input += tally.counts.InputTokens
-		cacheWrite += tally.counts.CacheWriteTokens
-		cacheRead += tally.counts.CacheReadTokens
-		output += tally.counts.OutputTokens
+		total.InputTokens += tally.counts.InputTokens
+		total.CacheWriteTokens += tally.counts.CacheWriteTokens
+		total.CacheReadTokens += tally.counts.CacheReadTokens
+		total.OutputTokens += tally.counts.OutputTokens
 		entry := tally.counts
 		if tally.unpriced {
 			allPriced = false
@@ -227,65 +277,66 @@ func fillFromTranscripts(record *shedrun.SessionUsageRecord, end shuttleengine.S
 		}
 		perModel = append(perModel, entry)
 	}
-
-	record.InputTokens, record.CacheWriteTokens, record.CacheReadTokens, record.OutputTokens = &input, &cacheWrite, &cacheRead, &output
 	if allPriced {
-		record.CostUSD = &totalCost
+		total.CostUSD = &totalCost
 	}
-	if len(perModel) > 1 {
-		record.Models = perModel
-	}
-	if model, ok := dominantModel(mainMessages); ok {
-		record.Model = model
-	}
-	return true
+	return total, perModel
 }
 
-// tallyTranscripts sums the usage of every message of read, forks included, by model.
+// mergeTallies adds each model tally of from to the tally of the same model in into.
+func mergeTallies(into, from map[string]*modelTally) {
+	for model, tally := range from {
+		merged := into[model]
+		if merged == nil {
+			merged = &modelTally{counts: shedrun.ModelUsage{Model: model}}
+			into[model] = merged
+		}
+		merged.counts.InputTokens += tally.counts.InputTokens
+		merged.counts.CacheWriteTokens += tally.counts.CacheWriteTokens
+		merged.counts.CacheReadTokens += tally.counts.CacheReadTokens
+		merged.counts.OutputTokens += tally.counts.OutputTokens
+		merged.costUSD += tally.costUSD
+		merged.unpriced = merged.unpriced || tally.unpriced
+	}
+}
+
+// tallyTranscript sums the usage of every message of transcript by model.
 // It prices each message at its own model.
 // A message with no tokens costs nothing whatever its model.
-// mainMessages counts the main transcript's messages carrying usage by model.
-func tallyTranscripts(read shuttleengine.SessionRead, pricer shuttleengine.MessagePricer) (tallies map[string]*modelTally, mainMessages map[string]int) {
+// messages counts the messages carrying usage by model.
+func tallyTranscript(transcript shuttleengine.TranscriptRead, pricer shuttleengine.MessagePricer) (tallies map[string]*modelTally, messages map[string]int) {
 	tallies = map[string]*modelTally{}
-	mainMessages = map[string]int{}
-	add := func(transcript shuttleengine.TranscriptRead, isMain bool) {
-		for _, entry := range transcript.Entries {
-			if entry.Usage == nil {
-				continue
-			}
-			tally := tallies[entry.Model]
-			if tally == nil {
-				tally = &modelTally{counts: shedrun.ModelUsage{Model: entry.Model}}
-				tallies[entry.Model] = tally
-			}
-			usage := *entry.Usage
-			tally.counts.InputTokens += int64(usage.Input)
-			tally.counts.CacheWriteTokens += int64(usage.CacheWrite)
-			tally.counts.CacheReadTokens += int64(usage.CacheRead)
-			tally.counts.OutputTokens += int64(usage.Output)
-			if isMain {
-				mainMessages[entry.Model]++
-			}
-			if usage.Input+usage.CacheWrite+usage.CacheRead+usage.Output == 0 {
-				continue
-			}
-			if pricer == nil {
-				tally.unpriced = true
-				continue
-			}
-			usd, priced := pricer.PriceMessage(entry.Model, usage)
-			if !priced {
-				tally.unpriced = true
-				continue
-			}
-			tally.costUSD += usd
+	messages = map[string]int{}
+	for _, entry := range transcript.Entries {
+		if entry.Usage == nil {
+			continue
 		}
+		tally := tallies[entry.Model]
+		if tally == nil {
+			tally = &modelTally{counts: shedrun.ModelUsage{Model: entry.Model}}
+			tallies[entry.Model] = tally
+		}
+		usage := *entry.Usage
+		tally.counts.InputTokens += int64(usage.Input)
+		tally.counts.CacheWriteTokens += int64(usage.CacheWrite)
+		tally.counts.CacheReadTokens += int64(usage.CacheRead)
+		tally.counts.OutputTokens += int64(usage.Output)
+		messages[entry.Model]++
+		if usage.Input+usage.CacheWrite+usage.CacheRead+usage.Output == 0 {
+			continue
+		}
+		if pricer == nil {
+			tally.unpriced = true
+			continue
+		}
+		usd, priced := pricer.PriceMessage(entry.Model, usage)
+		if !priced {
+			tally.unpriced = true
+			continue
+		}
+		tally.costUSD += usd
 	}
-	add(read.Main, true)
-	for _, fork := range read.Forks {
-		add(fork, false)
-	}
-	return tallies, mainMessages
+	return tallies, messages
 }
 
 // dominantModel returns the model with the most messages, the first by name among equals, and false when counts is empty.

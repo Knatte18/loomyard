@@ -374,6 +374,14 @@ func readSubagentMeta(transcriptPath string) (subagentMeta, bool) {
 	return meta, true
 }
 
+// isFreshSubagent reports whether the subagent whose .meta.json read as meta was started with a fresh context.
+// It holds only on positive evidence:
+// a parsed .meta.json that names a subagent type other than the fork type and does not flag a fork.
+// A subagent whose .meta.json is missing, unparseable or records no kind is a fork.
+func isFreshSubagent(meta subagentMeta, metaFound bool) bool {
+	return metaFound && !meta.IsFork && meta.AgentType != "" && meta.AgentType != forkSubagentType
+}
+
 // auditForkTranscript reads one subagent's transcript into a ForkReport,
 // extracting ToolCalls, AgentCalls, WriteCalls, BashCommands, and ReportReturned
 // (whether the final assistant message carried a text block).
@@ -392,7 +400,7 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 	report := shuttleengine.ForkReport{
 		TranscriptPath: path,
 		ToolCalls:      map[string]int{},
-		FreshSubagent:  metaFound && !meta.IsFork && meta.AgentType != "" && meta.AgentType != forkSubagentType,
+		FreshSubagent:  isFreshSubagent(meta, metaFound),
 	}
 	reportReturned := false
 	var tracker writeTracker

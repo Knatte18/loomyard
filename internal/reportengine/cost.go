@@ -116,8 +116,9 @@ type costRun struct {
 // A run's hours are its active time from the timing report when that report times the run;
 // otherwise they are the union of its sessions' spans.
 // The same landed runs feed the splits by role and model, which no minimum run count hides.
-// There a session counts under its recorded role, its forks included,
-// and a session that ran on several models counts each model's cost under that model.
+// There each fork a session's record lists counts under the fork's own role, and the rest under the session's role;
+// a session whose record lists no forks counts wholly under its role.
+// A session that ran on several models counts each model's cost under that model.
 // An error is a failed read of the repositories themselves.
 func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	since := opts.Since.UTC()

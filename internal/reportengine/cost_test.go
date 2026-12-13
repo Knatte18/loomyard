@@ -299,6 +299,9 @@ func roleSessionText(role, model, cost, models string) string {
 
 // TestComputeCostSplitsSpendByRoleAndModel covers the three splits over the landed runs:
 // a multi-model session's per-model costs, an unpriced session, the shares, the means and the order.
+// It also covers listed forks counted under their own roles:
+// the session's role keeps what its forks leave, nothing on a model only forks ran on,
+// and an unknown cost on a model the forks ran on leaves the session's part unknown.
 func TestComputeCostSplitsSpendByRoleAndModel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -310,6 +313,14 @@ func TestComputeCostSplitsSpendByRoleAndModel(t *testing.T) {
 	motifRun(w, "r2", 41, usageFiles(map[string]string{
 		"a": roleSessionText("writer", "sonnet", "2", ""),
 		"b": roleSessionText("reviewer", "sonnet", "null", ""),
+	}, runText("motif", "p", false), ""))
+	motifRun(w, "r3", 43, usageFiles(map[string]string{
+		"a": `{"session_id":"a","row":"r","role":"writer","model":"opus","input_tokens":40,"cost_usd":4,` +
+			`"models":[{"model":"opus","input_tokens":30,"cost_usd":3},{"model":"sonnet","input_tokens":10,"cost_usd":1}],` +
+			`"forks":[{"id":"f","role":"writer-fork","model":"opus","input_tokens":10,"cost_usd":1},` +
+			`{"id":"g","role":"writer-subagent","model":"sonnet","input_tokens":10,"cost_usd":1}]}`,
+		"b": `{"session_id":"b","row":"r","role":"reviewer","model":"sonnet","input_tokens":20,"cost_usd":null,` +
+			`"forks":[{"id":"f","role":"reviewer-fork","model":"sonnet","input_tokens":5,"cost_usd":0.5}]}`,
 	}, runText("motif", "p", false), ""))
 	status := statusJSON(w.t, shedengine.Status{State: shedengine.StateFailed, History: historyOf("Plan-Write")})
 	cancelled := usageFiles(map[string]string{"a": roleSessionText("writer", "opus", "100", "")}, runText("tapestry", "p", false), "")
@@ -326,18 +337,24 @@ func TestComputeCostSplitsSpendByRoleAndModel(t *testing.T) {
 		want []CostShare
 	}{
 		{"ByRole", got.ByRole, []CostShare{
-			{Role: "writer", Runs: 2, CostUSD: 5, Share: figure(5.0 / 6), MeanUSD: 2.5},
-			{Role: "reviewer", Runs: 2, CostUSD: 1, Share: figure(1.0 / 6), MeanUSD: 0.5, UnpricedSessions: 1},
+			{Role: "writer", Runs: 3, CostUSD: 7, Share: figure(7 / 10.5), MeanUSD: 7.0 / 3},
+			{Role: "reviewer", Runs: 3, CostUSD: 1, Share: figure(1 / 10.5), MeanUSD: 1.0 / 3, UnpricedSessions: 2},
+			{Role: "writer-fork", Runs: 1, CostUSD: 1, Share: figure(1 / 10.5), MeanUSD: 1},
+			{Role: "writer-subagent", Runs: 1, CostUSD: 1, Share: figure(1 / 10.5), MeanUSD: 1},
+			{Role: "reviewer-fork", Runs: 1, CostUSD: 0.5, Share: figure(0.5 / 10.5), MeanUSD: 0.5},
 		}},
 		{"ByModel", got.ByModel, []CostShare{
-			{Model: "opus", Runs: 1, CostUSD: 3.5, Share: figure(3.5 / 6), MeanUSD: 3.5},
-			{Model: "sonnet", Runs: 2, CostUSD: 2.5, Share: figure(2.5 / 6), MeanUSD: 1.25, UnpricedSessions: 1},
+			{Model: "opus", Runs: 2, CostUSD: 6.5, Share: figure(6.5 / 10.5), MeanUSD: 3.25},
+			{Model: "sonnet", Runs: 3, CostUSD: 4, Share: figure(4 / 10.5), MeanUSD: 4.0 / 3, UnpricedSessions: 2},
 		}},
 		{"ByRoleModel", got.ByRoleModel, []CostShare{
-			{Role: "writer", Model: "opus", Runs: 1, CostUSD: 3, Share: figure(3.0 / 6), MeanUSD: 3},
-			{Role: "writer", Model: "sonnet", Runs: 1, CostUSD: 2, Share: figure(2.0 / 6), MeanUSD: 2},
-			{Role: "reviewer", Model: "opus", Runs: 1, CostUSD: 0.5, Share: figure(0.5 / 6), MeanUSD: 0.5},
-			{Role: "reviewer", Model: "sonnet", Runs: 2, CostUSD: 0.5, Share: figure(0.5 / 6), MeanUSD: 0.25, UnpricedSessions: 1},
+			{Role: "writer", Model: "opus", Runs: 2, CostUSD: 5, Share: figure(5 / 10.5), MeanUSD: 2.5},
+			{Role: "writer", Model: "sonnet", Runs: 1, CostUSD: 2, Share: figure(2 / 10.5), MeanUSD: 2},
+			{Role: "writer-fork", Model: "opus", Runs: 1, CostUSD: 1, Share: figure(1 / 10.5), MeanUSD: 1},
+			{Role: "writer-subagent", Model: "sonnet", Runs: 1, CostUSD: 1, Share: figure(1 / 10.5), MeanUSD: 1},
+			{Role: "reviewer", Model: "opus", Runs: 1, CostUSD: 0.5, Share: figure(0.5 / 10.5), MeanUSD: 0.5},
+			{Role: "reviewer", Model: "sonnet", Runs: 3, CostUSD: 0.5, Share: figure(0.5 / 10.5), MeanUSD: 0.5 / 3, UnpricedSessions: 2},
+			{Role: "reviewer-fork", Model: "sonnet", Runs: 1, CostUSD: 0.5, Share: figure(0.5 / 10.5), MeanUSD: 0.5},
 		}},
 	}
 	for _, tt := range tests {

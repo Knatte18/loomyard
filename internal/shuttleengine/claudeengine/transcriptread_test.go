@@ -166,6 +166,26 @@ func TestReadSession(t *testing.T) {
 			}),
 		},
 		{
+			name: "a subagent whose meta names a non-fork type reads as a fresh subagent and one with no meta as a fork",
+			setup: func(t *testing.T) []shuttleengine.LocatedSession {
+				sessions := writtenSessions([]string{userGo}, map[string][]string{"agent-f.jsonl": {userGo}, "agent-g.jsonl": {userGo}})(t)
+				meta := filepath.Join(filepath.Dir(sessions[0].Forks[0].Ref), "agent-g.meta.json")
+				if err := os.WriteFile(meta, []byte(`{"agentType":"general-purpose","toolUseId":"t"}`), 0o644); err != nil {
+					t.Fatalf("write the subagent meta: %v", err)
+				}
+				return sessions
+			},
+			check: onlyRead(func(t *testing.T, read shuttleengine.SessionRead) {
+				if len(read.Forks) != 2 || read.Forks[0].ID != "agent-f.jsonl" || read.Forks[1].ID != "agent-g.jsonl" {
+					t.Fatalf("forks = %+v; want agent-f.jsonl and agent-g.jsonl", read.Forks)
+				}
+				if read.Main.FreshSubagent || read.Forks[0].FreshSubagent || !read.Forks[1].FreshSubagent {
+					t.Errorf("FreshSubagent = main %v, agent-f %v, agent-g %v; want false, false, true",
+						read.Main.FreshSubagent, read.Forks[0].FreshSubagent, read.Forks[1].FreshSubagent)
+				}
+			}),
+		},
+		{
 			name: "the latest non-empty title names the session",
 			setup: writtenSessions([]string{
 				`{"type":"custom-title","customTitle":"ly:t:first"}`,

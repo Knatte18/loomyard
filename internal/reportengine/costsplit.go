@@ -1,5 +1,6 @@
-// costsplit.go splits a cost report's window spend by session role, by model and by the two together.
-// Each landed run's session records are cut into priced parts, one per model a session ran on.
+// costsplit.go splits a cost report's window spend by role, by model and by the two together.
+// Each landed run's session records are cut into priced parts, one per role and model.
+// A session's listed forks give parts under their own roles.
 
 package reportengine
 
@@ -54,25 +55,104 @@ func newCostSplit() *costSplit {
 	}
 }
 
-// sessionPart is the share of one session that ran on one model.
+// sessionPart is the share of one session that one role spent on one model.
 // costUSD is nil when that share's cost is unknown.
 type sessionPart struct {
+	role    string
 	model   string
 	costUSD *float64
 }
 
-// sessionParts cuts session into one part per model it ran on.
-// A session that ran on more than one model gives one part per entry of its models list, each with that model's cost;
-// any other session is one part of its own model and cost.
+// forkTake is what a session's forks spent on one model: their tokens and their cost.
+// unpriced is true once any of them has an unknown cost on the model.
+type forkTake struct {
+	tokens   int64
+	costUSD  float64
+	unpriced bool
+}
+
+// sessionParts cuts session into one part per role and model.
+// Each entry of its forks list gives one part per model it ran on, under the entry's role.
+// The session's own role keeps, per model, what is left once its forks' parts are taken out;
+// a model only its forks ran on gives the session's role no part.
+// What is left has unknown cost when the model's cost, or any fork's cost on that model, is unknown.
+// A session with no forks list is one part per model it ran on, under its own role.
 func sessionParts(session shedrun.SessionUsageRecord) []sessionPart {
-	if len(session.Models) == 0 {
-		return []sessionPart{{model: session.Model, costUSD: session.CostUSD}}
+	var parts []sessionPart
+	taken := map[string]*forkTake{}
+	for _, fork := range session.Forks {
+		for _, model := range forkModels(fork) {
+			parts = append(parts, sessionPart{role: fork.Role, model: model.Model, costUSD: model.CostUSD})
+			take := taken[model.Model]
+			if take == nil {
+				take = &forkTake{}
+				taken[model.Model] = take
+			}
+			take.tokens += tokensOf(model)
+			if model.CostUSD == nil {
+				take.unpriced = true
+			} else {
+				take.costUSD += *model.CostUSD
+			}
+		}
 	}
-	parts := make([]sessionPart, len(session.Models))
-	for i, model := range session.Models {
-		parts[i] = sessionPart{model: model.Model, costUSD: model.CostUSD}
+	for _, model := range sessionModels(session) {
+		part := sessionPart{role: session.Role, model: model.Model, costUSD: model.CostUSD}
+		if take := taken[model.Model]; take != nil {
+			if take.tokens == tokensOf(model) {
+				continue
+			}
+			part.costUSD = nil
+			if model.CostUSD != nil && !take.unpriced {
+				left := *model.CostUSD - take.costUSD
+				part.costUSD = &left
+			}
+		}
+		parts = append(parts, part)
 	}
 	return parts
+}
+
+// sessionModels returns the per-model usage of session, forks included:
+// its models list, or else one entry of its own model, counts and cost, a count unknown reading as zero.
+func sessionModels(session shedrun.SessionUsageRecord) []shedrun.ModelUsage {
+	if len(session.Models) > 0 {
+		return session.Models
+	}
+	count := func(n *int64) int64 {
+		if n == nil {
+			return 0
+		}
+		return *n
+	}
+	return []shedrun.ModelUsage{{
+		Model:            session.Model,
+		InputTokens:      count(session.InputTokens),
+		CacheWriteTokens: count(session.CacheWriteTokens),
+		CacheReadTokens:  count(session.CacheReadTokens),
+		OutputTokens:     count(session.OutputTokens),
+		CostUSD:          session.CostUSD,
+	}}
+}
+
+// forkModels returns the per-model usage of fork: its models list, or else one entry of its own model, counts and cost.
+func forkModels(fork shedrun.ForkUsage) []shedrun.ModelUsage {
+	if len(fork.Models) > 0 {
+		return fork.Models
+	}
+	return []shedrun.ModelUsage{{
+		Model:            fork.Model,
+		InputTokens:      fork.InputTokens,
+		CacheWriteTokens: fork.CacheWriteTokens,
+		CacheReadTokens:  fork.CacheReadTokens,
+		OutputTokens:     fork.OutputTokens,
+		CostUSD:          fork.CostUSD,
+	}}
+}
+
+// tokensOf returns the sum of usage's four token counts.
+func tokensOf(usage shedrun.ModelUsage) int64 {
+	return usage.InputTokens + usage.CacheWriteTokens + usage.CacheReadTokens + usage.OutputTokens
 }
 
 // addRun adds one landed run's sessions to every split.
@@ -84,9 +164,9 @@ func (s *costSplit) addRun(sessions []shedrun.SessionUsageRecord) {
 		unpricedGroups := map[*costShareTally]bool{}
 		for _, part := range sessionParts(session) {
 			groups := []*costShareTally{
-				tallyOf(s.byRole, costShareKey{role: session.Role}),
+				tallyOf(s.byRole, costShareKey{role: part.role}),
 				tallyOf(s.byModel, costShareKey{model: part.model}),
-				tallyOf(s.byRoleModel, costShareKey{role: session.Role, model: part.model}),
+				tallyOf(s.byRoleModel, costShareKey{role: part.role, model: part.model}),
 			}
 			for _, group := range groups {
 				runGroups[group] = true

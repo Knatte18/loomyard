@@ -310,6 +310,7 @@ func locateForks(subagentsDir string) ([]shuttleengine.TranscriptRef, error) {
 // ReadSession reads a session this engine located.
 // It reads the session's own transcript with sidechain lines included, then each fork transcript.
 // A fork skips the message ids the session's own transcript counted, since it replays its parent's spawning message.
+// A fork transcript reads as a fresh subagent's when the .meta.json beside it names a subagent type other than a fork's.
 // A transcript that cannot be read is an error naming its path, including one that vanished after it was located.
 func (c *Claude) ReadSession(s shuttleengine.LocatedSession) (shuttleengine.SessionRead, error) {
 	main, err := readTranscript(s.TranscriptRef, s.ID, nil)
@@ -322,6 +323,7 @@ func (c *Claude) ReadSession(s shuttleengine.LocatedSession) (shuttleengine.Sess
 		if err != nil {
 			return shuttleengine.SessionRead{}, err
 		}
+		forkRead.read.FreshSubagent = isFreshSubagent(readSubagentMeta(fork.Ref))
 		read.Forks = append(read.Forks, forkRead.read)
 	}
 	return read, nil

@@ -51,11 +51,50 @@ type ModelUsage struct {
 	CostUSD          *float64 `json:"cost_usd"`
 }
 
+// Suffixes appended to a session's role to name the role its subagents' usage counts under.
+const (
+	forkRoleSuffix     = "-fork"
+	subagentRoleSuffix = "-subagent"
+)
+
+// SubagentRole returns the role the usage of a subagent of a session of sessionRole counts under.
+// A subagent started with a fresh context gets sessionRole with "-subagent" appended.
+// A fork, which inherits its session's context, gets sessionRole with "-fork" appended.
+// A session with no role gives "fork" or "subagent".
+func SubagentRole(sessionRole string, freshSubagent bool) string {
+	suffix := forkRoleSuffix
+	if freshSubagent {
+		suffix = subagentRoleSuffix
+	}
+	if sessionRole == "" {
+		return strings.TrimPrefix(suffix, "-")
+	}
+	return sessionRole + suffix
+}
+
+// ForkUsage is the usage of one subagent transcript of a session, a fork's or a fresh subagent's.
+// ID is the transcript's name, and Role is the role its usage counts under.
+// Model is the model most of its messages ran on, and Models is set only when it ran on more than one model.
+// CostUSD is nil when any of its messages had no known price.
+type ForkUsage struct {
+	ID               string       `json:"id"`
+	Role             string       `json:"role"`
+	Model            string       `json:"model"`
+	InputTokens      int64        `json:"input_tokens"`
+	CacheWriteTokens int64        `json:"cache_write_tokens"`
+	CacheReadTokens  int64        `json:"cache_read_tokens"`
+	OutputTokens     int64        `json:"output_tokens"`
+	CostUSD          *float64     `json:"cost_usd"`
+	Models           []ModelUsage `json:"models,omitempty"`
+}
+
 // SessionUsageRecord is the usage of one agent session, written as session-<session id>.json.
 // Row is the run row that spawned the session.
 // Each token count is nil when the reading is unknown, and CostUSD is nil when any message had no known price.
+// The counts, the cost and the models list include the session's forks and subagents.
 // Started and Ended are RFC 3339 UTC and absent when unknown.
 // Models is set only when the session's messages, a fork's included, ran on more than one model.
+// Forks lists each fork or subagent transcript that carries usage, and is absent when the transcripts were not read.
 type SessionUsageRecord struct {
 	SessionID        string       `json:"session_id"`
 	Row              string       `json:"row"`
@@ -70,6 +109,7 @@ type SessionUsageRecord struct {
 	Started          string       `json:"started,omitempty"`
 	Ended            string       `json:"ended,omitempty"`
 	Models           []ModelUsage `json:"models,omitempty"`
+	Forks            []ForkUsage  `json:"forks,omitempty"`
 }
 
 // RunUsageRecord is the identity of a run for its cost report, written as run.json when the run is seeded.

@@ -95,6 +95,9 @@ type TranscriptRead struct {
 	ID string
 	// Name is the latest strand name lym set on the session, empty when none.
 	Name string
+	// FreshSubagent is true for the transcript of a subagent started with a fresh context.
+	// It is false for a fork's, which inherits its session's context, and for a session's own.
+	FreshSubagent bool
 	// Started is the time of the record's first timestamped line of any kind, zero when none.
 	Started time.Time
 	// Repeats counts the records collapsed away:
