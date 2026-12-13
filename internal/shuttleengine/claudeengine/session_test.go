@@ -143,6 +143,49 @@ func TestInterruptGuardReadings(t *testing.T) {
 	}
 }
 
+func TestQueuedInput(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	rule := "────────────────────────────────"
+	tests := []struct {
+		name    string
+		capture string
+		want    bool
+	}{
+		{
+			name:    "the command queued behind a running turn, drawn as markdown and wrapped",
+			capture: "● Command completed\n❯ /compact Keep the lym reed attach command and all work\n  half done.\n  ⎿  Queued · ctrl+x ctrl+s to send now\n✽ Ionizing… (11s)\n" + rule + "\n❯ Press up to edit queued messages\n" + rule + "\n  esc to interrupt\n",
+			want:    true,
+		},
+		{
+			name:    "a hint a narrow pane wraps",
+			capture: "❯ /compact keep the plan\n  ⎿  Queued · ctrl+x ctrl+s to\n     send now\n" + rule + "\n❯ \n" + rule + "\n",
+			want:    true,
+		},
+		{
+			name:    "another message queued",
+			capture: "❯ check the log\n  ⎿  Queued · ctrl+x ctrl+s to send now\n" + rule + "\n❯ \n" + rule + "\n",
+		},
+		{
+			name:    "a transcript line quoting the hint under an earlier command",
+			capture: "❯ /compact keep the plan\n● The pane shows Queued · ctrl+x ctrl+s to send now\n" + rule + "\n❯ \n" + rule + "\n  ? for shortcuts\n",
+		},
+		{"turn running with nothing queued", readPaneFixture(t, "pane-turn-running.txt"), false},
+		{"idle empty box", readPaneFixture(t, "pane-idle-empty.txt"), false},
+	}
+	c := New()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := c.QueuedInput(tt.capture, "/compact Keep the `lym reed attach` command and all work half done."); got != tt.want {
+				t.Errorf("QueuedInput = %v; want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestDismissiblePicker(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

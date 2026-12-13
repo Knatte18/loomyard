@@ -590,6 +590,13 @@ type InterruptGuard interface {
 	InterruptSettle() time.Duration
 }
 
+// QueuedInputReader is an optional capability an engine may implement:
+// the provider's reading of whether a pane shows input it queued behind a running turn, to run once that turn ends.
+type QueuedInputReader interface {
+	// QueuedInput reports whether capture shows command queued behind a running turn.
+	QueuedInput(capture, command string) bool
+}
+
 // RewindPickerReader is an optional capability an engine may implement:
 // the provider's reading of whether a pane shows its rewind picker in place of its input box.
 type RewindPickerReader interface {

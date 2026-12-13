@@ -298,9 +298,11 @@ func loadRunState(runDir string) (RunState, bool, error) {
 // It is a file of its own so its writes never race run.json's writers.
 const pendingSendFileName = "pending-send.json"
 
-// pendingSend records a send that may have left its text in the strand's input box.
+// pendingSend records a send that may have left its text in the strand's input box,
+// or a command the provider took as a prompt.
 // EventsOffset is the events-file size just before the text was written,
-// so a later turn start past it reads as the text going out.
+// so a later turn start past it reads as the text having taken effect;
+// for a command, a session start of its landing source past it does.
 type pendingSend struct {
 	Text         string `json:"text"`
 	EventsOffset int64  `json:"eventsOffset"`

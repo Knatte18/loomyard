@@ -545,6 +545,11 @@ func (e *slashPasteEngine) ParseSessionSignals(data []byte) ([]SessionSignal, in
 	return signals, end
 }
 
+// QueuedInput reads a capture ending "QUEUED <command>" as a pane showing command queued behind a running turn.
+func (e *slashPasteEngine) QueuedInput(capture, command string) bool {
+	return strings.HasSuffix(capture, "QUEUED "+command)
+}
+
 // pasteLineReed is a fakeReed that appends line to the events file after every paste.
 // The provider's hook appends such a line when a pasted command restarts the session.
 // An empty line appends nothing.
@@ -681,6 +686,8 @@ func newSlashPasteRunnerAppending(t *testing.T, box string, active bool, pasteLi
 // A session-start line of landing appended by the paste confirms the send at its first read.
 // A line of other, or none, leaves the send waiting out the whole submit window before the empty box confirms it.
 // A line of landing already in the events file before the send is older than the pre-send offset and is waited out too.
+// A pending record of the command with a line of landing past its offset shows the command took effect:
+// the retry types nothing and confirms at once.
 // An engine that parses no session signals confirms on the empty box at once.
 // A box that reads empty after the paste stays confirmed when it then holds other text.
 // The same holds when an operator types during a compaction, when the box holds sentText, or when it cannot be read.
@@ -690,18 +697,21 @@ func checkLandingStartConfirmation(t *testing.T, landing, other SessionStartSour
 	t.Helper()
 	window := submitConfirmTimeout(Config{SubmitConfirmTimeoutS: 30})
 	tests := []struct {
-		name       string
-		priorLine  string
-		pasteLine  string
-		parserless bool
-		afterPaste []inputBoxAnswer
-		wantWait   bool
-		wantErr    error
+		name        string
+		priorLine   string
+		pasteLine   string
+		parserless  bool
+		pending     bool
+		afterPaste  []inputBoxAnswer
+		wantWait    bool
+		wantUntyped bool
+		wantErr     error
 	}{
 		{name: "a session start of the matching source confirms the send at once", pasteLine: "SESSIONSTART:" + string(landing)},
 		{name: "a session start of the other source is waited out", pasteLine: "SESSIONSTART:" + string(other), wantWait: true},
 		{name: "no session start confirms on the empty box once the window closes", wantWait: true},
 		{name: "a session start of the matching source before the send is waited out", priorLine: "SESSIONSTART:" + string(landing), wantWait: true},
+		{name: "a pending record of the command with a session start of the matching source since types nothing", priorLine: "SESSIONSTART:" + string(landing), pending: true, wantUntyped: true},
 		{name: "an engine that parses no session signals confirms on the empty box at once", parserless: true},
 		{name: "a box that read empty and then holds the operator's draft confirms once the window closes", afterPaste: []inputBoxAnswer{{"", true}, {"the operator's draft", true}}, wantWait: true},
 		{name: "a box holding the operator's draft before any empty read fails as foreign text", afterPaste: []inputBoxAnswer{{"the operator's draft", true}}, wantErr: ErrForeignBoxText},
@@ -716,11 +726,23 @@ func checkLandingStartConfirmation(t *testing.T, landing, other SessionStartSour
 				shape = parserlessPasteShape
 			}
 			runner, reed, runDir, clock := newSlashPasteRunnerAppending(t, "", false, tt.pasteLine, shape, tt.afterPaste)
+			eventsPath := filepath.Join(runDir, eventsFileName)
+			if tt.pending {
+				if err := savePendingSend(runDir, pendingSend{Text: sentText, EventsOffset: eventsSize(eventsPath)}); err != nil {
+					t.Fatalf("savePendingSend: %v", err)
+				}
+			}
 			if tt.priorLine != "" {
-				appendEventsLine(t, filepath.Join(runDir, eventsFileName), tt.priorLine)
+				appendEventsLine(t, eventsPath, tt.priorLine)
 			}
 			start := clock.Now()
 			err := call(runner)
+			if tt.wantUntyped {
+				if err != nil || len(reed.PasteSubmitCalls) != 0 || len(sentCalls(reed)) != 0 {
+					t.Errorf("error = %v, PasteSubmit calls = %+v, sent calls = %v; want nil and nothing typed", err, reed.PasteSubmitCalls, sentCalls(reed))
+				}
+				return
+			}
 			checkClearBeforePaste(t, reed)
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
@@ -752,8 +774,10 @@ func checkLandingStartConfirmation(t *testing.T, landing, other SessionStartSour
 // An engine with no input-box clear pastes the command once and sends no key.
 // A pending record of the command with a turn started since is another turn, so the command is still pasted.
 // A turn start the paste writes with no instruction fails the send with ErrCommandTakenAsPrompt.
-// That is how a slash command read as a prompt is recorded.
+// That is how a slash command read as a prompt is recorded, and the failure leaves a pending record of the command.
 // A turn start with another instruction is no signal, and the empty box confirms the command.
+// Nor is a turn start with no instruction while the pane shows the command queued behind a running turn.
+// A command seen queued stays confirmed when the box then holds other text.
 func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner) error) {
 	t.Helper()
 	otherTurn := "START:an unrelated prompt"
@@ -769,8 +793,10 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 		shape         pasteEngineShape
 		pending       bool
 		pasteLine     string
+		pane          string
 		wantHeld      bool
 		wantErr       error
+		wantPending   bool
 	}{
 		{name: "an empty box pastes the command once"},
 		{name: "a drafted box holds the command", box: "a half-written draft", wantHeld: true},
@@ -781,13 +807,18 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 		{name: "a failed clear key pastes nothing", keyErr: keyErr, wantErr: keyErr},
 		{name: "an engine with no input-box clear pastes the command once with no key", shape: clearlessPasteShape},
 		{name: "a pending record of the command with a turn started since pastes it afresh", pending: true},
-		{name: "a turn the paste started with no instruction fails the command as taken for a prompt", pasteLine: "START", wantErr: ErrCommandTakenAsPrompt},
+		{name: "a turn the paste started with no instruction fails the command as taken for a prompt", pasteLine: "START", wantErr: ErrCommandTakenAsPrompt, wantPending: true},
 		{name: "a turn the paste started with another instruction leaves the command confirmed", pasteLine: otherTurn},
+		{name: "a turn start with no instruction beside the command shown queued leaves the command confirmed", pasteLine: "START", pane: "IDLE QUEUED"},
+		{name: "a command shown queued stays confirmed over an operator's text in the box", pasteLine: "START", pane: "IDLE QUEUED", afterPaste: []inputBoxAnswer{{"the operator's draft", true}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			runner, reed, runDir, _ := newSlashPasteRunnerAppending(t, tt.box, tt.active, tt.pasteLine, tt.shape, tt.afterPaste, tt.boxAtClear...)
+			if tt.pane != "" {
+				reed.CaptureQueue = []string{tt.pane + " " + wantText}
+			}
 			if tt.activeAtClear {
 				reed.ActiveQueue = []bool{false, true}
 			}
@@ -832,6 +863,9 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
 					t.Errorf("error = %v, want one wrapping %v", err, tt.wantErr)
+				}
+				if pending, found, loadErr := loadPendingSend(runDir); tt.wantPending && (loadErr != nil || !found || pending.Text != wantText) {
+					t.Errorf("pending send = %+v, %v, %v; want a record of %q", pending, found, loadErr, wantText)
 				}
 				return
 			}

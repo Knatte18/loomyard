@@ -26,6 +26,7 @@ var (
 	_ shuttleengine.TextPaster       = (*Claude)(nil)
 
 	_ shuttleengine.InterruptGuard          = (*Claude)(nil)
+	_ shuttleengine.QueuedInputReader       = (*Claude)(nil)
 	_ shuttleengine.RewindPickerReader      = (*Claude)(nil)
 	_ shuttleengine.DismissiblePickerReader = (*Claude)(nil)
 )
@@ -37,6 +38,10 @@ var pastePlaceholderShape = regexp.MustCompile(`^\[Pasted text #\d+(?: \+(\d+) l
 
 // runningTurnNeedle is the lowercase, whitespace-free form of Claude's running-turn hint.
 const runningTurnNeedle = "esctointerrupt"
+
+// queuedInputNeedle is the lowercase, whitespace-free form of the line Claude Code draws under a message it queued:
+// `⎿  Queued · ctrl+x ctrl+s to send now`.
+const queuedInputNeedle = "⎿queued·ctrl+xctrl+stosendnow"
 
 // rewindPickerNeedle is the lowercase, whitespace-free form of the subtitle of Claude's rewind picker.
 const rewindPickerNeedle = "restorethecodeand/orconversationtothepointbefore"
@@ -163,6 +168,28 @@ func (c *Claude) StrayInput(capture string) (text string, ok bool) {
 // Bound: a transcript line quoting the hint anywhere in the capture reads as a running turn.
 func (c *Claude) RunningTurn(capture string) bool {
 	return strings.Contains(normalizeCapture(capture), runningTurnNeedle)
+}
+
+// QueuedInput reports whether capture shows command queued by Claude Code behind a running turn:
+// the queued hint's own line sits under a message that opens with the command's name.
+// Claude Code runs such input once the turn ends.
+// Only the name is compared, since Claude Code draws the message as markdown and wraps it.
+// Bound: a transcript quoting both the message line and the hint line reads as queued.
+func (c *Claude) QueuedInput(capture, command string) bool {
+	name, _, _ := strings.Cut(strings.TrimSpace(command), " ")
+	message := normalizeCapture(gateCaretMarker + name)
+	lines := strings.Split(capture, "\n")
+	underCommand := false
+	for i, line := range lines {
+		if normalized := normalizeCapture(line); strings.HasPrefix(normalized, gateCaretMarker) {
+			underCommand = strings.HasPrefix(normalized, message)
+		}
+		// The rest of the capture is matched, so a hint a narrow pane wraps still reads.
+		if underCommand && strings.HasPrefix(normalizeCapture(strings.Join(lines[i:], "\n")), queuedInputNeedle) {
+			return true
+		}
+	}
+	return false
 }
 
 // RewindPicker reports whether capture shows Claude's rewind picker: its subtitle is on screen and the input box is not.

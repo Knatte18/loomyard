@@ -362,6 +362,9 @@
 // Runner.TurnOnRemoteControl and Runner.AwaitRemoteControl report a connection only once the provider records one,
 // so a connection the provider refuses, such as by an organization's policy, reads as none.
 // A command taken as a prompt fails with ErrCommandTakenAsPrompt instead of confirming.
+// A command the pane shows queued behind a running turn is not taken as a prompt;
+// the provider runs it once that turn ends.
+// A retried clear or compact types nothing when the session has restarted for it since the earlier paste.
 // Every interrupt goes through a pane guard that sends the key only to a running turn;
 // a pane with no running turn gets no key and ErrNoRunningTurn, and an open rewind picker fails with ErrRewindPickerOpen.
 //

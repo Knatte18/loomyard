@@ -513,6 +513,7 @@
 // Anything else reads as a draft, so the reading fails closed.
 // IdleSession, StrayInput and RunningTurn share one running-turn reading:
 // the "esc to interrupt" hint matched over the whole capture.
+// QueuedInput reads a queued command from the "Queued · ctrl+x ctrl+s to send now" line under its message.
 // RewindPicker and DismissiblePicker read a picker as shown only when its phrases are on screen and no input box is,
 // so a transcript quoting a picker's text above a live box is not a picker.
 //

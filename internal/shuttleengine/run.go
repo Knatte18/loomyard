@@ -1729,7 +1729,7 @@ func sendVerified(sc sendContext, text string) error {
 // A send that does not land fails with ErrSubmissionNotLanded, after clearUnlandedText has emptied a box holding exactly this send's own text where the engine can.
 // An engine that also implements TextPaster and SessionCycler is written to through pasteVerified instead: one paste through reed, then confirmPasted, with no Escape and no typed keys.
 // A send into a run with a record first appends text to the run's sent-texts file, so the run's turn starts that no send typed read as operator instructions.
-// A paste that may have left its text in the box is recorded in the run's pending-send file, and the retry of the same text types nothing when a turn has started since.
+// A send left in the box or taken as a prompt is recorded as pending; its retry types nothing once seen to take effect.
 // An engine without the capability plays ComposeSend and keeps the appearance-only check with no window,
 // so a text that collapses into a paste placeholder is never confirmed there and relies on the engine's own pacing.
 //

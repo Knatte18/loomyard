@@ -73,10 +73,13 @@ A character that survives is submitted at the head of the message.
   it stands behind reed's own activity check and goes out as the same paste-submit.
 - lym sends its own Enter only into a box that holds exactly the sent text or the provider's placeholder for it.
   A box holding anything else, the sent text beside a draft included, gets no key.
-- A send that may leave its text in the box records `{text, events offset}` in the run directory's `pending-send.json`.
-  The next send to the strand reads it:
-  the same text with a turn start past the offset went out already and types nothing;
-  otherwise the send types as usual.
+- A send that may leave its text in the box, and a command the provider took as a prompt,
+  record `{text, events offset}` in the run directory's `pending-send.json`.
+  The next send to the strand reads it.
+  The same text types nothing when its effect lies past the offset:
+  a turn start for a text that starts a turn,
+  and a session start of the command's landing source for a command that has one (clear, compact).
+  Otherwise the send types as usual.
 - A send to a strand with no run record takes the pane-only readiness reading and keeps no pending-send record.
   It never clears its unlanded text, so the next send holds on the non-empty box.
 - `Runner.InterruptRestoring` is a second bounded clear.
