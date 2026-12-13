@@ -488,7 +488,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 // The settlement table may give bundling triaged notes to lym at level, whose drafts then come back as draft offers.
 // Then the line asks the orch to bundle the notes into draft tasks and release none; otherwise it asks for proposals.
 func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
-	ask := "notes to propose to the operator as darn-task bundles, releasing none until they approve: "
+	ask := "notes to propose to the operator as darn tasks, one per package group, releasing none until they approve: "
 	if stopclass.Decide(stopclass.ActionDarnFromTriage, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym {
 		ask = "notes to bundle into draft darn tasks, releasing none, since each comes back as the autonomy module's draft offer: "
 	}

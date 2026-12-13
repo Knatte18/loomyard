@@ -76,8 +76,11 @@ What a level does not hand over, such as a run that keeps stopping at the same s
 `lym beam autonomy` prints what each level allows, and `beam.autonomy_cells` overrides single entries.
 
 Each dobby also tells its orch of new notes to triage.
-Below `full` the orch proposes bundles of them to you;
+Below `full` the orch proposes tasks from them to you;
 at `full` a triage agent drafts tasks from them, and the orch decides which to release.
+At `full` each group of notes on one package becomes one task as soon as a line lists it, a lone note included,
+and below `full` one proposal.
+The triage agent leaves a note that depends on another entry out of these groups.
 Four settings decide which notes and when:
 `beam.triage_cadence` is `immediate`, `batch` (the default) or `off`,
 `beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added at `full`,

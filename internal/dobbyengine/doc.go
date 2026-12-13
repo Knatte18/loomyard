@@ -907,6 +907,8 @@
 //     on the model beam.triage_agent names, read from the dobby's own beam.yaml at each start,
 //     for beam.triage_agent_timeout_min, with no cap on its context.
 //     Its prompt names only the board writes whose settlement-table row answers lym at the line's level.
+//   - Its prompt has each package group of the listing become one task on that line, due or not:
+//     a group of one note with profile `light`, and a bundle of two or more with profile `solid`.
 //   - The dobby writes the triage record naming the agent's strand and its listing under the record's lock,
 //     held from before the launch, so the board bounds the strand's writes from its first one.
 //     The state record keeps the agent, so a restarted dobby concludes it.

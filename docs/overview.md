@@ -1048,7 +1048,7 @@ User-facing modules each get one `lym <module>` namespace:
   with a `[login]` line naming `lym claude login` for it.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
   at `full` the line asks for draft tasks, which reach the orch as the autonomy module's draft offers,
-  and below it the orch proposes the bundles.
+  and below it the orch proposes the tasks.
   At `full` the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason
   and a `feature` note, which the `feature-note` row keeps for the operator.
   At `full` the line goes to a triage agent in place of the orch, which gets only what the agent hands on, as the Autonomy section says.
@@ -2369,7 +2369,10 @@ files one follow-up note of type `feature` for a task labelled `research`,
 naming its report and the findings that ask for a decision, and makes the note wait on the task until it lands,
 so its result reaches the operator instead of drowning among the run lines.
 
-The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note due, and past which a sweep line takes it.
+The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note still a note due, and past which a sweep line takes it.
+It never holds back a note a line lists:
+at `full` each package group on a line, a lone note too, becomes one task on that line,
+and below `full` one proposal, bar the notes that stay notes.
 
 The hand-backs, chases, run notices, landing notices and lym settles a dobby sends its orch each carry an event class:
 `hand-back`, `chase`, `run-notice`, `landing` or `lym-settle`.
@@ -2418,8 +2421,10 @@ while it runs, a further line at `full` waits and its notes stay fresh.
 Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at each start,
 and `beam.triage_agent_timeout_min`, 20 by default, bounds its run.
 The settlement table's triage-agent rows open its two board writes:
-it bundles the line's notes into draft darn tasks, or a draft motif task for a note that needs a Discussion,
+it makes each package group of the line's notes one draft darn task, profile `light` for a lone note and `solid` for a bundle,
+or a draft motif task for a note that needs a Discussion,
 setting no `depends_on` and releasing none, and sets `triage_skip` on a note it leaves out.
+It leaves a note that carries `depends_on` out of every group.
 While no triage agent is in flight, the dobby also starts one on a sweep line over the notes triage did not take:
 a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
 A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,

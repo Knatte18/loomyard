@@ -112,7 +112,8 @@ const HubMaxRunsKey = "hub_max_runs"
 const (
 	// IntakeIntervalMinKey is the minutes between two listings of the hub's open issues under full autonomy.
 	IntakeIntervalMinKey = "intake_interval_min"
-	// TriageWaitHKey is the hours a covered note waits since its creation before the triage line lists it as due.
+	// TriageWaitHKey is the hours since its creation after which a covered note still a note comes back:
+	// a triage line lists it as due, and a sweep line takes it.
 	// Each dobby reads its own worktree's value, and the orch reads its own worktree's value.
 	TriageWaitHKey = "triage_wait_h"
 )
@@ -150,7 +151,8 @@ type Config struct {
 	HaltChaseMin int `yaml:"halt_chase_min"`
 	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby under full.
 	IntakeIntervalMin int `yaml:"intake_interval_min"`
-	// TriageWaitH is the hours a covered note waits since its creation before the triage line lists it as due.
+	// TriageWaitH is the hours since its creation after which a covered note still a note comes back:
+	// a triage line lists it as due, and a sweep line takes it.
 	// Each dobby reads its own worktree's value, and the orch reads its own worktree's value.
 	TriageWaitH int `yaml:"triage_wait_h"`
 	// OrchWakeBatched is beam.orch_wake_batched, a comma-separated list of batchable event classes.

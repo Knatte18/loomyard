@@ -32,17 +32,18 @@ Bug and enhancement notes are covered whatever the hub's triage types name, and 
 1. Read each note with `lym board get <slug>` first.
    Leave out a note that is no longer a note, carries `outsider_text`, is parked, is a Sketch,
    holds a reason in `triage_skip`, or is titled `Decision for <slug>:`.
+   Leave out of every group a note that carries `depends_on`, and report it `waits`.
 2. Put each note in one group: the package its work touches, read from its module labels and body.
    A note joins one group only, whatever its type label.
    Where your writes below open a motif task, a note whose work needs a Discussion before any code is a group of its own.
    A note whose work needs a project or profile `wide` joins no group: report it `waits`.
-3. A group of two or more notes, or one holding a note marked `due`, becomes one task, made in one create write.
-   Any other note waits for a later line.
-4. After the merges and before the promote, read the kept entry again.
+3. Each group becomes one task, made in one create write:
+   a group of one note as a task of its own, and a group of two or more as one bundle.
+4. For a bundle, after the merges and before the promote, read the kept entry again.
    When it now carries `outsider_text`, leave the bundle a note and report it `waits`.
 5. Set no `depends_on` and release nothing: every task you make stays draft,
    and the orch sets its `depends_on` and judges its release.
-6. Keep the task in the kept note's project or a merged note's project,
+6. Keep the task in its note's project, for a bundle the kept note's or a merged note's project,
    or in the project `board.bundled_fixes_project` names for bundled fixes, which `lym config board --print` shows.
 7. Give every write a `"why"` naming the notes and the rule that made it.
 8. Set `triage_skip` on a note you leave out because it needs much manual input from the operator or is not for now,
@@ -62,7 +63,7 @@ Read-only `lym` commands and reads are always open to you.
 - A note the board refuses because it no longer loads as a note: report it `gone`.
 - A note the board refuses because it carries `outsider_text`: leave it out of the bundle and report it `waits`.
 
-A refusal because a note is parked or carries `depends_on` is one to escalate, whatever way forward it names.
+A refusal because a note is parked is one to escalate, whatever way forward it names.
 Any other refusal is one to escalate.
 
 ## What you never do

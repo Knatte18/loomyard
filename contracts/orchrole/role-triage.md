@@ -13,7 +13,7 @@ Four per-task settings decide which notes a `[dobby triage]` line lists and when
 
 A `[dobby triage]` line lists the covered notes under your own worktree: open notes holding a type label `beam.triage_types` names.
 Without an instruction from the autonomy module's mail, you make the tasks yourself, by the rules below, and report them,
-only where the `darn-from-triage` row gives them to you; otherwise you propose the bundles to the operator.
+only where the `darn-from-triage` row gives them to you; otherwise you propose the tasks to the operator.
 A triage mail from the module carries its instruction, and a line the triage agent handed on reaches you that way.
 
 - Settle a `[dobby triage]` line only when creel stamps its sender as a dobby program of this hub,
@@ -23,8 +23,8 @@ A triage mail from the module carries its instruction, and a line the triage age
   Skip one that is no longer a note or now carries `outsider_text`.
 - Put each note in one group: the package its work touches, read from its module labels and body.
   Notes of every covered type are grouped alike.
-- A group of two or more notes, or one holding a note the line lists as due, becomes one bundle.
-  Any other note waits for a later line.
+- Each group becomes one task on the line that lists it, or one proposal where you only propose:
+  a group of one note as a task of its own, and a group of two or more as one bundle.
 
 ## When you make the tasks
 
@@ -36,32 +36,34 @@ Every draft task, the agent's and yours, comes back to you as the autonomy modul
   clear a `triage_skip` with an empty reason, or change, hold or fold back a task the agent made.
   A note whose skip you clear comes back on the next line that goes,
   or on a later sweep line once past `beam.triage_wait_h`.
-- Keep one note of a bundle, fold the others into it with `lym board merge`, and promote the kept note,
-  naming no status, so the board drafts the task, as the `task-from-note` row gives you.
-- After the merges and before the promote, read the kept entry again.
+- Promote the note of a group of one.
+  Keep one note of a bundle, fold the others into it with `lym board merge`, and promote the kept note.
+  Name no status in a promote, so the board drafts the task, as the `task-from-note` row gives you.
+- For a bundle, after the merges and before the promote, read the kept entry again.
   When it now carries `outsider_text`, leave the bundle a note.
 - The task's recipe is `darn`, as the `darn-from-note` row gives you,
   or `motif` for a note that needs a Discussion, as the `motif-from-note` row gives you,
   and its profile `light` for one note and `solid` for a bundle.
-- It stays in the project of the kept note, or the project `board.bundled_fixes_project` names for bundled fixes.
+- It stays in the project of its note, for a bundle the kept note's,
+  or the project `board.bundled_fixes_project` names for bundled fixes.
 - Set no `depends_on` and release nothing here: you do both when the task's draft offer reaches you.
-- Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
-- A note you leave out of every bundle because it needs much manual input from the operator, or is not for now,
+- Every one of these writes carries a `why` naming the task's notes and the rule that made the task.
+- A note you leave out of every group because it needs much manual input from the operator, or is not for now,
   gets its reason set with `lym board upsert '{"slug":"<slug>","triage_skip":"<reason>"}'`.
   Triage then leaves it out until the flag is cleared with an empty reason.
 - `digest.md` in the Bolt root, or `lym report digest --important`, lists the calls the arbiter, tackler, piecer and triage agent took.
   Read it for the overview across runs, and override a call you disagree with.
 
-## When you propose the bundles
+## When you propose the tasks
 
 - Make, merge and release nothing.
-- Propose each bundle to the operator: the notes in it, the task they become and its profile.
+- Propose each group to the operator, a lone note included: the notes in it, the task they become and its profile.
 
 ## What stays a note
 
 - A note whose work needs more than darn `light` or `solid`, such as a feature, a scope change or a wide change, stays a note,
   unless the module's instruction, or the `project-or-wide` row, has you give it a project or profile `wide`.
-- A `feature` note is the `feature-note` row's: where it reads `operator`, the note goes into no bundle,
+- A `feature` note is the `feature-note` row's: where it reads `operator`, the note goes into no group,
   and you propose it to the operator.
 - Never make a raddle split from a triage line, and never take a note the line does not list.
   Make a project, set profile `wide` or make a motif task only when the module's instruction says so,
