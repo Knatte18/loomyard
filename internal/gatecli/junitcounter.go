@@ -1,4 +1,5 @@
-// junitcounter.go counts a tier's run from the JUnit XML files its invocations write, as pytest and vitest do.
+// junitcounter.go counts a tier's run from the JUnit XML files its invocations write.
+// pytest, vitest and cargo-nextest write such files.
 // The counter passes the console output through and reads none of it.
 
 package gatecli

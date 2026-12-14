@@ -181,10 +181,12 @@ const (
 	FormatterNodePackage
 	// FormatterDotnetWhitespace rewrites C# source files with `dotnet format whitespace`, which changes only whitespace.
 	FormatterDotnetWhitespace
+	// FormatterRustfmt rewrites Rust source files with the `rustfmt` on PATH, in each file's crate edition.
+	FormatterRustfmt
 )
 
 // formatterKindNames are the formatter kinds' names in the table file, indexed by kind.
-var formatterKindNames = []string{"none", "go-format", "ruff-format", "node-package", "dotnet-whitespace"}
+var formatterKindNames = []string{"none", "go-format", "ruff-format", "node-package", "dotnet-whitespace", "rustfmt"}
 
 // ScopeKinds returns every scope kind: the names a row may spell, and the kinds a registry must cover.
 func ScopeKinds() []ScopeKind {

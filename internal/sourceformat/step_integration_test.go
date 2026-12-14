@@ -137,6 +137,53 @@ func TestStepRun(t *testing.T) {
 		}
 	})
 
+	for _, tt := range []struct {
+		name string
+		// script writes files from the worktree root.
+		// Its b.py is one the branch never changed.
+		// The stand-in also writes notes.txt, which no formatter's language holds.
+		script        string
+		wantRewritten []string
+	}{
+		{"AFileRewrittenUnaskedBesideTheRequest_IsPutBack", "echo 'x = 1' > a.py\necho 'y = 2' > b.py\n", []string{"a.py"}},
+		{"AFileRewrittenUnaskedWithTheRequestUnchanged_IsPutBack", "echo 'y = 2' > b.py\n", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS == "windows" {
+				t.Skip("the stand-in formatter is a shell script")
+			}
+			root, _, step := newBranch(t)
+			base := gitkit.CommitFile(t, root, "b.py", "y=2\n", "add b")
+			gitkit.CommitFile(t, root, "a.py", "x=1\n", "add a")
+			program := filepath.Join(root, ".venv", "bin", "ruff")
+			if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+			if err := os.WriteFile(program, []byte("#!/bin/sh\necho n > notes.txt\n"+tt.script), 0o755); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".git", "info", "exclude"), []byte(".venv/\n"), 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+
+			report, err := step.Run(context.Background(), base)
+
+			if err != nil || !slices.Equal(report.Rewritten, tt.wantRewritten) {
+				t.Errorf("Run() = rewritten %v, error %v; want %v and no error", report.Rewritten, err, tt.wantRewritten)
+			}
+			if len(report.Notes) != 0 {
+				t.Errorf("Run().Notes = %q; want none for a file put back", report.Notes)
+			}
+			if got := read(t, root, "b.py"); got != "y=2\n" {
+				t.Errorf("b.py = %q; want %q", got, "y=2\n")
+			}
+			if status := strings.TrimSpace(gitkit.GitStatusPorcelain(t, root)); status != "?? notes.txt" {
+				t.Errorf("git status after Run = %q; want notes.txt alone left", status)
+			}
+		})
+	}
+
 	t.Run("ADirtyWorktree_IsNotFormatted", func(t *testing.T) {
 		t.Parallel()
 		root, base, step := newBranch(t)

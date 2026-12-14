@@ -68,8 +68,16 @@ func TestApplyPreset(t *testing.T) {
 			wantTier0:   `.venv/bin/python -m pytest {targets} -m "not slow" {args}`,
 			wantSkills:  []string{"scribe:python-comments", "scribe:python-testing", "scribe:python-build"},
 		},
-		{name: "a row with no preset is refused naming the languages that have one", language: "go", wantCode: 1, wantErr: "one of python, typescript"},
-		{name: "a language the table lacks is refused", language: "rust", wantCode: 1, wantErr: `the language "rust" has no preset`},
+		{
+			name:        "the rust preset sets the nextest gate and the rust lenses",
+			language:    "rust",
+			wantCommits: 2,
+			wantWritten: []string{"gate", "lenses"},
+			wantBuild:   "cargo test --workspace --locked --no-run",
+			wantTier0:   "cargo nextest run --workspace --locked {args}",
+		},
+		{name: "a row with no preset is refused naming the languages that have one", language: "go", wantCode: 1, wantErr: "one of python, typescript, rust"},
+		{name: "a language the table lacks is refused", language: "zig", wantCode: 1, wantErr: `the language "zig" has no preset`},
 		{name: "a worktree of no hub is refused", language: "typescript", noHub: true, wantCode: 1, wantErr: "belongs to no hub"},
 		{
 			name:     "a write the guard refuses writes nothing",

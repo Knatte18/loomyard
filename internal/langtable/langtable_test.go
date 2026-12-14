@@ -40,6 +40,7 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 			Scope: langtable.ScopeTypeScriptTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstTypeScriptCheckout,
 			FarmLanguage: "typescript",
 		}},
+		{"rust", langtable.Gate{Scope: langtable.ScopeWhole, OwnAsDiff: true, RedFirst: langtable.RedFirstNone}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,8 +71,10 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 		what      string
 		got, want []string
 	}{
-		{"shell guard extensions", shellGuard, []string{".go", ".mod", ".sum", ".cs", ".csproj", ".sln", ".props", ".targets", ".py", ".ts", ".tsx", ".mts", ".cts"}},
-		{"build config base names", buildNames, []string{"go.mod", "go.sum", "go.work", "package.json", "package-lock.json", "tsconfig.json"}},
+		{"shell guard extensions", shellGuard, []string{".go", ".mod", ".sum", ".cs", ".csproj", ".sln", ".props", ".targets", ".py", ".ts", ".tsx", ".mts", ".cts", ".rs"}},
+		{"build config base names", buildNames, []string{
+			"go.mod", "go.sum", "go.work", "package.json", "package-lock.json", "tsconfig.json", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
+		}},
 		{"build config extensions", buildExtensions, []string{".csproj", ".sln", ".props", ".targets"}},
 		{"source extensions of go-packages", langtable.Shipped().SourceExtensionsOf(langtable.ScopeGoPackages), []string{".go"}},
 	}
@@ -80,7 +83,7 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 			t.Errorf("shipped %s mismatch (-want +got):\n%s", check.what, diff)
 		}
 	}
-	if got, want := langtable.Shipped().Names(), []string{"go", "none", "dotnet", "python", "typescript"}; !cmp.Equal(got, want) {
+	if got, want := langtable.Shipped().Names(), []string{"go", "none", "dotnet", "python", "typescript", "rust"}; !cmp.Equal(got, want) {
 		t.Errorf("Shipped().Names() = %v; want %v", got, want)
 	}
 }
@@ -107,6 +110,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"csharp", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterDotnetWhitespace}},
 		{"python", planFacts{"python", "python", langtable.PlanPython, langtable.FormatterRuffFormat}},
 		{"typescript", planFacts{"typescript", "typescript", langtable.PlanNone, langtable.FormatterNodePackage}},
+		{"rust", planFacts{"rust", "", langtable.PlanNone, langtable.FormatterRustfmt}},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().PlanRow(tt.language)
@@ -119,10 +123,10 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 			t.Errorf("Shipped().PlanRow(%q) mismatch (-want +got):\n%s", tt.language, diff)
 		}
 	}
-	if row, ok := langtable.Shipped().PlanRow("rust"); ok {
-		t.Errorf("Shipped().PlanRow(\"rust\") = %q; want no row", row.Name)
+	if row, ok := langtable.Shipped().PlanRow("zig"); ok {
+		t.Errorf("Shipped().PlanRow(\"zig\") = %q; want no row", row.Name)
 	}
-	if got, want := langtable.Shipped().PlanLanguages(), []string{"go", "none", "dotnet", "csharp", "python", "typescript"}; !cmp.Equal(got, want) {
+	if got, want := langtable.Shipped().PlanLanguages(), []string{"go", "none", "dotnet", "csharp", "python", "typescript", "rust"}; !cmp.Equal(got, want) {
 		t.Errorf("Shipped().PlanLanguages() = %v; want %v", got, want)
 	}
 
@@ -148,6 +152,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"typescript .test.ts suffix", "typescript", "src/math.test.ts", true},
 		{"typescript .spec.tsx suffix", "typescript", "src/view.spec.tsx", true},
 		{"typescript source file", "typescript", "src/math.ts", false},
+		{"rust names no pattern, so it reads every path as a test file", "rust", "src/lib.rs", true},
 	}
 	for _, tt := range files {
 		row, _ := langtable.Shipped().PlanRow(tt.language)
@@ -165,6 +170,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"internal/x/foo.go", false},
 		{"tests/test_app.py", true},
 		{"src/app.py", false},
+		{"src/lib.rs", false},
 	}
 	for _, tt := range union {
 		if got := langtable.Shipped().IsAnyTestFile(tt.path); got != tt.want {
@@ -186,6 +192,7 @@ func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 		{"dotnet", nil},
 		{"python", nil},
 		{"typescript", map[string]string{"npm_config_yes": "false", "npm_config_cache": "~/.npm/agent-sessions"}},
+		{"rust", nil},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().Lookup(tt.row)
@@ -206,6 +213,9 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 	t.Parallel()
 	if got, want := langtable.Shipped().FarmLanguages(), []string{"go", "dotnet", "python", "typescript"}; !cmp.Equal(got, want) {
 		t.Errorf("Shipped().FarmLanguages() = %v; want %v", got, want)
+	}
+	if rust, _ := langtable.Shipped().Lookup("rust"); rust.Farm != nil {
+		t.Errorf("Shipped().Lookup(\"rust\").Farm = %+v; want nil, since the rust row's tier runs stay on this machine", rust.Farm)
 	}
 	type farmFacts struct {
 		Toolchain    langtable.ToolchainKind
@@ -382,7 +392,7 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"ASessionSettingNamedTwice", "languages:\n" + validRow + "    session: {settings: [A=1, A=2]}\n", "its session settings name A twice"},
 		{"TwoYAMLDocuments", "languages:\n" + validRow + "---\nlanguages:\n" + validRow, "more than one YAML document"},
 		{"AnUndeclaredPlanKind", "languages:\n" + validRow + "    plan: {kind: rust}\n", `its plan kind "rust"`},
-		{"AnUndeclaredFormatterKind", "languages:\n" + validRow + "    plan: {formatter: rustfmt}\n", `its formatter kind "rustfmt"`},
+		{"AnUndeclaredFormatterKind", "languages:\n" + validRow + "    plan: {formatter: clang-format}\n", `its formatter kind "clang-format"`},
 		{"AGlyphAlphabetTwoRowsShare", "languages:\n" + validRow + "    plan: {glyph_alphabet: ex}\n" +
 			strings.ReplaceAll(strings.Replace(validRow, "name: extra", "name: other", 1), ".ex", ".ey") + "    plan: {glyph_alphabet: ex}\n",
 			`rows "extra" and "other" both name the glyph alphabet "ex"`},

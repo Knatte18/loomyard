@@ -284,3 +284,47 @@ languages:
         lens_set: typescript
       language:
         skills: [scribe:typescript-comments, scribe:typescript-testing, scribe:typescript-build]
+
+  - name: rust
+    files:
+      source_extensions: [.rs]
+      fixture_dirs: []
+      # cargo's build directory, which no test reads.
+      tool_paths: [target]
+      shell_guard_extensions: [.rs]
+      build_config:
+        base_names: [Cargo.toml, Cargo.lock, rust-toolchain.toml]
+        extensions: []
+    gate:
+      scope: whole
+      own_as_diff: true
+      card_as_diff: false
+      test_unit: ""
+      red_first: none
+      red_first_shared_build: false
+      build_cache: none
+      extras: none
+    plan:
+      # No glyph alphabet, since quarry parses no Rust,
+      # and no test-file patterns, since a Rust unit test sits in the source file it tests.
+      formatter: rustfmt
+    # docs/rust-hub.md's setup: the workspace's tests built from Cargo.lock and run by cargo-nextest in one tier.
+    preset:
+      gate:
+        scoper: rust
+        build:
+          about: build the workspace's test binaries from Cargo.lock
+          command: cargo test --workspace --locked --no-run
+          timeout_min: 20
+        tiers.tier0:
+          about: the workspace's tests under cargo-nextest
+          command: cargo nextest run --workspace --locked {args}
+          counter: nextest
+          results: junit
+          shared_build: true
+          timeout_min: 20
+        gates.webster.scope: diff
+        inert_paths: ["*.md", "docs/*"]
+        refuse_raw: [cargo test, cargo nextest]
+      lenses:
+        lens_set: rust

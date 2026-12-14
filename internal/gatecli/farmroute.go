@@ -205,7 +205,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	case farmcore.BarCopies:
 		return "the call runs --copies", false
 	case farmcore.BarResultsFile:
-		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which the farm would keep", false
+		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which no farm run can write or send back", false
 	case farmcore.BarCountedInvocations:
 		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", len(run.invocations)), false
 	case farmcore.BarResultsInvocations:

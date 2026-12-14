@@ -241,7 +241,7 @@ Everything is driven through `lym`, whose [Cobra](https://github.com/spf13/cobra
 - [`docs/research/`](docs/research/README.md): studies of LoomYard's own runs and of other projects, indexed by topic.
 - [`PATTERN.md`](PATTERN.md): the structural rules of the code, most of them enforced by tests.
 - [`contracts/`](contracts/): the recipes, the on-disk format specs and the prompts every agent reads.
-- Setting up a hub by language: [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md), [TypeScript](docs/typescript-hub.md).
+- Setting up a hub by language: [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md), [TypeScript](docs/typescript-hub.md), [Rust](docs/rust-hub.md).
 - [`plugins/ly/skills/`](plugins/ly/skills/INDEX.md): the Claude Code plugin's skills, such as the one for the board.
 - [scribe](https://github.com/Knatte18/scribe): the plugin with the shared writing and code conventions the agents follow.
 - Each package's `doc.go`: the durable detail of that package.

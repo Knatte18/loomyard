@@ -30,7 +30,7 @@ func TestRunBar(t *testing.T) {
 		{"ACallInsideAnEnclosingSlotStaysLocal", func(f *farmcore.RunFacts) { f.Inherited = true }, farmcore.BarInheritedSlot},
 		{"ACallWithCopiesStaysLocal", func(f *farmcore.RunFacts) { f.Copies = true }, farmcore.BarCopies},
 		{"ACountedPerInvocationTierWithNoResultsFileGoes", func(f *farmcore.RunFacts) { f.CountsPerInvocation, f.ResultsFileStaysLocal = true, true }, farmcore.BarNone},
-		{"AResultsFileTheFarmKeepsStaysLocal", func(f *farmcore.RunFacts) { f.ResultsFileStaysLocal, f.ResultsFile = true, true }, farmcore.BarResultsFile},
+		{"AResultsFileNoFarmRunCanSendBackStaysLocal", func(f *farmcore.RunFacts) { f.ResultsFileStaysLocal, f.ResultsFile = true, true }, farmcore.BarResultsFile},
 		{"ACountedPerInvocationTierWithTwoInvocationsStaysLocal", func(f *farmcore.RunFacts) { f.CountsPerInvocation, f.Invocations = true, 2 }, farmcore.BarCountedInvocations},
 		{"AGoJSONTierWithTwoInvocationsGoes", func(f *farmcore.RunFacts) { f.Invocations = 2 }, farmcore.BarNone},
 		{"AOneInvocationResultsFileWithOneInvocationGoes", func(f *farmcore.RunFacts) { f.ResultsFile, f.OneInvocationPerResultsFile = true, true }, farmcore.BarNone},

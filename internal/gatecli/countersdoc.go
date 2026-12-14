@@ -5,7 +5,7 @@
 //
 // A tier's output goes through its counter, of a counter kind `internal/langtable` declares.
 // The counter passes the text on and counts its tests.
-// The `pytest` and `vitest` counters parse none of that text and count from JUnit XML files instead.
+// The `pytest`, `vitest` and `nextest` counters parse none of that text and count from JUnit XML files instead.
 // The `vstest` counter reads the summary of every console logger verbosity:
 // the minimal one's `Passed!` or `Failed!` line, and the normal and detailed ones' `Total tests:` block.
 // Each counter kind's code is an entry of `counterKinds`, keyed by the declared kinds:
@@ -54,6 +54,18 @@
 // The counts and failed tests come from the file as a `pytest` tier's do, and every non-zero exit fails the tier.
 // A file that is missing or unreadable fails the tier, on the farm as on this machine,
 // and a `vitest` tier with more than one invocation stays on this machine.
+//
+// A `nextest` tier sets `results: junit`.
+// cargo-nextest takes no option for its JUnit file's path, only a profile's `junit.path` in a config file.
+// So before each invocation the gate writes a tool config file beside the JUnit file.
+// The config declares the profile `lym-gate` with the JUnit file as its `junit.path`.
+// It puts `--tool-config-file=lym:<config> --profile=lym-gate` at the front of the tier's `{args}`.
+// The profile inherits the settings of the repository's own default profile.
+// The gate owns both, so a call whose own words hold `--profile`, `-P` or `--tool-config-file` is refused.
+// The counts and failed tests come from the file as a `pytest` tier's do.
+// Exit code 4, which cargo-nextest ends with when it selected no test, is judged as 0 when the file holds no test,
+// and any other non-zero exit fails the tier.
+// A `nextest` tier stays on this machine, since no farm run reads the tool config file.
 //
 // A `go-json` tier under the `go` scoper fails with exit 1 when a package holding a test under the tier's tag ran none;
 // the tier's command then lacks its tag.

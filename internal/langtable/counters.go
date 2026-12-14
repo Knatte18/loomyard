@@ -19,10 +19,12 @@ const (
 	CounterPytest
 	// CounterVitest reads the JUnit XML file vitest's junit reporter writes.
 	CounterVitest
+	// CounterNextest reads the JUnit XML file cargo-nextest writes under a profile the gate declares in a tool config file.
+	CounterNextest
 )
 
 // counterKindNames are the counter kinds' names as a tier's counter spells them, indexed by kind.
-var counterKindNames = []string{"go-json", "vstest", "pytest", "vitest"}
+var counterKindNames = []string{"go-json", "vstest", "pytest", "vitest", "nextest"}
 
 // ResultsFormat names the results file a tier asks its test runner for, which the tier's counter then reads.
 type ResultsFormat int
@@ -53,7 +55,7 @@ type Counter struct {
 	// CountsPerInvocation says the kind counts each invocation's output apart.
 	// A farm run sends its output back as one stream, so a run of more than one invocation stays on the calling machine.
 	CountsPerInvocation bool
-	// ResultsFileStaysLocal says a results file of the kind is one the farm does not send back,
+	// ResultsFileStaysLocal says a results file of the kind is one a farm run cannot write or send back,
 	// so a tier that asks for one stays on the calling machine.
 	ResultsFileStaysLocal bool
 	// OneInvocationPerResultsFile says the kind's results file holds one invocation,
@@ -67,6 +69,8 @@ var counterDeclarations = []Counter{
 	CounterVSTest: {Results: ResultsTRX, ResultsOptional: true, CountsPerInvocation: true, ResultsFileStaysLocal: true},
 	CounterPytest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
 	CounterVitest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
+	// The tool config file that names the JUnit file is written on the calling machine, where no farm run reads it.
+	CounterNextest: {Results: ResultsJUnit, ResultsFileStaysLocal: true, OneInvocationPerResultsFile: true},
 }
 
 // CounterKinds returns every counter kind: the names a tier may spell, and the kinds a registry must cover.

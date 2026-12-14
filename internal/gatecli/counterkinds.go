@@ -22,6 +22,8 @@ type counterKind struct {
 	// the directory of the TRX files of a kind that reads TRX, the file of one that reads JUnit.
 	// The words hold path as one part of a word, never apart, so path may be shell text the farm's shell expands.
 	resultsWords func(path string) []string
+	// prepareResults writes, before an invocation runs, the files its results words name beside the results at path.
+	prepareResults func(path string) error
 	// shareWords follow the results words in the {args} of an invocation that runs a narrowed share of the tier.
 	shareWords []string
 	// ownedResultsWord returns the first word of args that sets the results file the gate sets itself.
@@ -79,8 +81,9 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 		},
 		namesEmptyInvocation: true,
 	},
-	langtable.CounterPytest: junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil),
-	langtable.CounterVitest: junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}),
+	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil),
+	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}),
+	langtable.CounterNextest: nextestCounterKind(),
 }
 
 // junitCounterKind returns the code of a counter kind that reads the JUnit XML file runner writes.

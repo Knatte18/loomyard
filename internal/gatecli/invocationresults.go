@@ -41,8 +41,10 @@ type invocationResults struct {
 // Otherwise it writes them to gate.xml in a fresh temp directory.
 // share marks an invocation that runs a narrowed share of the tier, whose {args} then take the kind's share words too.
 // It refuses nothing: a call whose own args hold a word the gate owns is refused before the run.
+// A kind that prepares its results, as nextest writes a tool config file, does so once the path is known.
 // It returns the args the command renders with.
-// A directory that cannot be made is logged, and the invocation runs with no results words.
+// A directory that cannot be made, or results that cannot be prepared, is logged,
+// and the invocation runs with no results words.
 // A vstest run then keeps its console counts, and a JUnit run fails for want of a results file.
 func startInvocationResults(run tierRun, counter counter, share bool) (invocationResults, []string) {
 	results := invocationResults{tier: tierName(run.number), kind: counterKindOf(run.tier), format: run.tier.ResultsFormat()}
@@ -73,6 +75,12 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 		}
 	default:
 		return results, args
+	}
+	if results.kind.prepareResults != nil {
+		if err := results.kind.prepareResults(results.path); err != nil {
+			logger.Warn("gate test: could not write the files the results words name; the run has no results file", "tier", results.tier, "cause", err)
+			return results, args
+		}
 	}
 	return results, slices.Concat(results.kind.resultsWords(results.path), args)
 }

@@ -1,5 +1,6 @@
 // junit_integration_test.go pins the recordings the JUnit reader is tested on to a real pytest's and vitest's output.
 // It runs each real runner over a copy of its fixture suite.
+// It also runs a real cargo-nextest with the gate's words and reads the JUnit file it writes.
 
 package gatecli
 
@@ -156,6 +157,56 @@ func TestVitestJUnitContract(t *testing.T) {
 	}
 	if *recordJUnit {
 		rewriteJUnitSources(t, sources)
+	}
+}
+
+// TestNextestJUnitContract runs a real cargo-nextest over a crate of one passing and one failing test.
+// The run takes the tool config file and words the nextest counter kind gives an invocation.
+// It pins that cargo-nextest writes its JUnit file at the gate's path, and that the reader counts that file.
+// It skips when cargo or cargo-nextest is missing.
+func TestNextestJUnitContract(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	if _, err := exec.LookPath("cargo"); err != nil {
+		t.Skip("cargo is not on PATH")
+	}
+	crate := t.TempDir()
+	if output, err := runInDir(t, crate, "cargo", "nextest", "--version"); err != nil {
+		t.Skip("cargo-nextest is not installed: " + output)
+	}
+	sources := map[string]string{
+		"Cargo.toml": "[package]\nname = \"suite\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+		"src/lib.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn passes() {}\n\n    #[test]\n    fn fails() {\n        assert_eq!(1, 2);\n    }\n}\n",
+	}
+	for name, content := range sources {
+		path := filepath.Join(crate, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(t.TempDir(), junitFileName)
+	if err := writeNextestToolConfig(file); err != nil {
+		t.Fatalf("writeNextestToolConfig(%s) = %v; want nil", file, err)
+	}
+
+	output, runErr := runInDir(t, crate, "cargo", slices.Concat([]string{"nextest", "run", "--no-fail-fast"}, nextestResultsWords(file))...)
+
+	if exit := exitCodeOf(runErr); exit != 100 {
+		t.Errorf("cargo nextest run exit = %d; want 100, the code of a failed test; output: %s", exit, output)
+	}
+	got, err := readJUnitResults(file)
+	if err != nil {
+		t.Fatalf("readJUnitResults(%s) = %v; want the file cargo-nextest wrote; output: %s", file, err, output)
+	}
+	if want := (tierCounts{discovered: 2, passed: 1, failed: 1}); got.counts != want {
+		t.Errorf("counts = %+v; want %+v", got.counts, want)
+	}
+	if names := failedTestNames(got); len(names) != 1 || !strings.HasSuffix(names[0], ".tests::fails") {
+		t.Errorf("failed tests = %q; want the one test tests::fails, after its binary's name", names)
 	}
 }
 

@@ -102,7 +102,7 @@ func TestFarmBar(t *testing.T) {
 			"the run has 2 invocations, and the farm counts the output of every invocation together", false},
 		{"a go-json tier with two invocations goes", on, nil, "", false, goJSON, 2, false, "", "", "", false, 0, nil, "", false},
 		{"a vstest tier with a TRX results file stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}, 1, false, "", "", "", false, 0, nil,
-			"gate.tiers.tier0.results asks for a results file, which the farm would keep", false},
+			"gate.tiers.tier0.results asks for a results file, which no farm run can write or send back", false},
 		{"a junit tier with one invocation goes", on, nil, "", false, junit, 1, false, "", "", "", false, 0, nil, "", false},
 		{"a junit tier with two invocations stays local", on, nil, "", false, junit, 2, false, "", "", "", false, 0, nil,
 			"the run has 2 invocations, and one results file would hold the runs of every invocation", false},

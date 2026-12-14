@@ -1,10 +1,12 @@
 // scopekind_test.go covers the gate's kind registries and a language row the gate learns from a table it is handed.
-// It also covers the words the vitest counter kind opens an invocation's {args} with.
+// It also covers the words the vitest and nextest counter kinds open an invocation's {args} with.
 
 package gatecli
 
 import (
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -34,8 +36,9 @@ func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 	}
 }
 
-// TestStartInvocationResults_OpensTheArgsWithTheKindsWords pins the words a vitest tier puts before the call's own.
+// TestStartInvocationResults_OpensTheArgsWithTheKindsWords pins the words a counter kind puts before a call's own.
 // A narrowed share of a vitest tier also passes with no test; a whole invocation never does.
+// A nextest invocation names a tool config file that the call writes beside the JUnit file, naming that file.
 func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -70,6 +73,31 @@ func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ANextestInvocationWritesTheToolConfigFileItsWordsName", func(t *testing.T) {
+		t.Parallel()
+		tier := gateslot.Tier{Counter: counterNextest, Results: resultsJUnit}
+		counter, err := newCounter(tier.Counter, io.Discard)
+		if err != nil {
+			t.Fatalf("newCounter(%q) error = %v; want nil", tier.Counter, err)
+		}
+		dir := t.TempDir()
+		junit := filepath.Join(dir, "gate.xml")
+		run := tierRun{tier: tier, args: []string{"-E", "test(x)"}, junitFile: junit}
+		results, got := startInvocationResults(run, counter, false)
+		results.discard()
+		config := filepath.Join(dir, "nextest-tool.toml")
+		if want := []string{"--tool-config-file=lym:" + config, "--profile=lym-gate", "-E", "test(x)"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("startInvocationResults(nextest) args = %q; want %q", got, want)
+		}
+		data, err := os.ReadFile(config)
+		if err != nil {
+			t.Fatalf("read the tool config file: %v", err)
+		}
+		if want := "[profile.lym-gate.junit]\npath = '" + junit + "'\n"; string(data) != want {
+			t.Errorf("tool config file = %q; want %q", data, want)
+		}
+	})
 }
 
 // TestLanguageRow_AnExtraRowRunsAsItSays hands the gate a parsed table with an extra row.

@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -37,7 +39,8 @@ type Report struct {
 	Commit string
 	// Rewritten are the files the commit holds.
 	Rewritten []string
-	// Notes name each language or file whose formatting was skipped or failed.
+	// Notes name each language or file whose formatting was skipped or failed,
+	// and each source file a program changed without being asked that was not put back.
 	Notes []string
 }
 
@@ -47,6 +50,8 @@ type Report struct {
 // A commit records the tree before it and the tree it made in the formatted-trees record;
 // a failed record write is logged and costs only a re-run of a carried pass.
 // Every note is logged.
+// A tracked source file a program rewrote without being asked is written back to its content at HEAD;
+// one that cannot be written back gets a note.
 // A rewrite that is not committed is put back, so the step leaves the worktree as it found it.
 // An error is a git read or commit failure.
 func (s Step) Run(ctx context.Context, base string) (Report, error) {
@@ -77,6 +82,12 @@ func (s Step) Run(ctx context.Context, base string) (Report, error) {
 		logger.Warn("sourceformat: the format step skipped a language", "note", note)
 	}
 	report := Report{Notes: outcome.Notes}
+	unasked, err := s.putBackUnasked(repo, outcome.Rewritten)
+	if err != nil {
+		s.putBack(repo, outcome)
+		return report, err
+	}
+	report.Notes = append(report.Notes, unasked...)
 	if len(outcome.Rewritten) == 0 {
 		return report, nil
 	}
@@ -121,6 +132,44 @@ func (s Step) putBack(repo *gitrepo.Repo, outcome Outcome) {
 	if err := repo.UnstagePaths(outcome.Rewritten); err != nil {
 		logger.Warn("sourceformat: could not unstage the rewritten files", "cause", err)
 	}
+}
+
+// putBackUnasked writes each dirty source file outside rewritten back to its content at HEAD.
+// It is for a worktree that was clean before the formatting, where such a file is one a program changed unasked.
+// A source file is one a formatter's language holds; any other dirty file is left, since no formatter writes it.
+// It returns a note per file it left changed: one HEAD does not hold, or one that cannot be written back.
+func (s Step) putBackUnasked(repo *gitrepo.Repo, rewritten []string) ([]string, error) {
+	dirty, err := verifytree.DirtyPaths(s.Root)
+	if err != nil {
+		return nil, fmt.Errorf("sourceformat: read the worktree's status after formatting: %w", err)
+	}
+	var notes []string
+	for _, file := range dirty {
+		row, ok := s.Languages.RowOfSourceExtension(path.Ext(file))
+		if !ok || row.Plan.Formatter == langtable.FormatterNone || slices.Contains(rewritten, file) {
+			continue
+		}
+		// The filtered content is what a checkout writes, with the repository's line-ending rules applied.
+		content, held, err := repo.FilteredFileAt("HEAD", file)
+		if err == nil && held {
+			err = os.WriteFile(filepath.Join(s.Root, filepath.FromSlash(file)), content, 0o644)
+		}
+		var outcome string
+		switch {
+		case err != nil:
+			logger.Warn("sourceformat: could not put a file rewritten unasked back", "file", file, "cause", err)
+			outcome = "and it could not be put back"
+		case !held:
+			outcome = "and HEAD holds no such file, so it was left"
+		default:
+			logger.Info("sourceformat: put back a file a formatter rewrote without being asked", "language", row.Name, "file", file)
+			continue
+		}
+		note := fmt.Sprintf("%s: %s changed %s without being asked, %s", row.Name, row.Plan.Formatter, file, outcome)
+		logger.Warn("sourceformat: a formatter changed a file it was not given", "note", note)
+		notes = append(notes, note)
+	}
+	return notes, nil
 }
 
 // headTree returns HEAD's tree in repo.

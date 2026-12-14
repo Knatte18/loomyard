@@ -20,12 +20,13 @@ import (
 
 // The counter and results values the tests' tiers set, as a hub's gate.yaml spells them.
 const (
-	counterGoJSON = "go-json"
-	counterVSTest = "vstest"
-	counterPytest = "pytest"
-	counterVitest = "vitest"
-	resultsTRX    = "trx"
-	resultsJUnit  = "junit"
+	counterGoJSON  = "go-json"
+	counterVSTest  = "vstest"
+	counterPytest  = "pytest"
+	counterVitest  = "vitest"
+	counterNextest = "nextest"
+	resultsTRX     = "trx"
+	resultsJUnit   = "junit"
 )
 
 // buildEvent renders one `go test -json` event line of a package's build, without its newline.

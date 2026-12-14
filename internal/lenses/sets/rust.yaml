@@ -1,0 +1,45 @@
+# rust.yaml — the Rust language layer of lenses.yaml, picked with lens_set: rust.
+# Its lenses replace the base's by name.
+
+lenses:
+  error-handling: |
+    Focus on how failures are handled in Rust: unwrap, expect and indexing
+    that can panic on input the code does not control, a panic in library
+    code where a Result serves, errors propagated with ? that lose the
+    context the caller needs, a Result discarded with let _ =, error types
+    that erase the cause a caller would match on, and failure paths that
+    leave state inconsistent. Report anything else you notice too —
+    emphasis, never exclusion.
+  test-gaps: |
+    Focus on test coverage in the cargo test style, kept to few broad tests:
+    a behavior that broke before or guards something critical (a break that
+    lands wrong code, loses data, or corrupts a record or run state) with no
+    test that would catch its break, narrow tests one table of cases could
+    hold, tests that share files, environment or global state and so fail
+    when run in parallel, and assertions weak enough to pass even if the code
+    under test regressed. A missing test for any other single case, branch
+    or edge is no finding. Report anything else you notice too — emphasis,
+    never exclusion.
+  performance: |
+    Focus on runtime performance: clones and allocations in a hot loop where
+    a borrow serves, a collect into a Vec only to iterate it once, a Vec or
+    String grown without a capacity its final size is known for, quadratic
+    work over growing collections such as contains on a Vec inside a loop,
+    blocking I/O on an async path, and whole files read where a buffered
+    reader streams. Report anything else you notice too — emphasis, never
+    exclusion.
+  api-design: |
+    Focus on the public surface and its types: ownership in signatures, such
+    as String taken where &str serves or a clone forced on every caller, pub
+    items and fields that expose internals, an error type callers cannot
+    match on, a bool or an Option standing in for an enum, compatibility of
+    a changed public item for its dependents, and whether parameter shapes
+    make the common call easy and misuse hard. Report anything else you
+    notice too — emphasis, never exclusion.
+  concurrency: |
+    Focus on concurrency: a lock held across an await or a blocking call,
+    locks taken in different orders, Arc<Mutex> shared where a channel or
+    ownership serves, blocking work on an async runtime's threads, a spawned
+    task or thread whose failure is never joined or observed, and unsafe code
+    whose Send or Sync claim the type does not uphold. Report anything else
+    you notice too — emphasis, never exclusion.

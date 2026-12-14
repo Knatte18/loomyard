@@ -38,6 +38,9 @@ type formatter struct {
 	// and the arguments that come before the files.
 	// An empty program formats nothing, and a non-empty reason then names why the language was skipped.
 	tool func(root string) (program string, args []string, reason string)
+	// runs splits files into the runs of tool's program, each with the arguments it adds ahead of its files;
+	// nil runs the program once over all of them.
+	runs func(root string, files []string) []toolRun
 	// skip reports whether the kind leaves the file at the slash path alone; nil skips none.
 	skip func(file string) bool
 }
@@ -49,6 +52,14 @@ var formatters = map[langtable.FormatterKind]formatter{
 	langtable.FormatterRuffFormat:       {tool: ruffTool},
 	langtable.FormatterNodePackage:      {tool: nodePackageTool},
 	langtable.FormatterDotnetWhitespace: {tool: dotnetWhitespaceTool},
+	langtable.FormatterRustfmt:          {tool: rustfmtTool, runs: rustfmtEditionRuns},
+}
+
+// toolRun is one run of a formatting program.
+type toolRun struct {
+	// args come after the program's own arguments and before the files.
+	args  []string
+	files []string
 }
 
 // underTestdata reports whether the slash path file has a `testdata` element.
@@ -127,9 +138,7 @@ func Format(ctx context.Context, request Request) Outcome {
 			outcome.Notes = append(outcome.Notes, formatInProcess(request.Root, group.files, before, code.source)...)
 			continue
 		}
-		if note := runTool(ctx, request, group, code.tool); note != "" {
-			outcome.Notes = append(outcome.Notes, note)
-		}
+		outcome.Notes = append(outcome.Notes, runTool(ctx, request, group, code)...)
 	}
 	for _, file := range request.Files {
 		source, held := before[file]
@@ -180,22 +189,39 @@ func formatInProcess(root string, files []string, before map[string][]byte, form
 	return notes
 }
 
-// runTool runs the program tool answers over group's files from request's root, inside request's tenter.
-// It returns the note that names a skip or a failure, empty when the program ran clean or none was declared.
-func runTool(ctx context.Context, request Request, group *languageFiles, tool func(root string) (string, []string, string)) string {
-	program, args, reason := tool(request.Root)
+// runTool runs the program code answers over group's files from request's root, inside request's tenter.
+// It returns the notes that name a skip or a failure, none when every run was clean or no program was declared.
+func runTool(ctx context.Context, request Request, group *languageFiles, code formatter) []string {
+	program, args, reason := code.tool(request.Root)
 	if program == "" {
 		if reason == "" {
-			return ""
+			return nil
 		}
-		return fmt.Sprintf("%s: %s, so no %s file was formatted", group.row.Name, reason, group.row.Name)
+		return []string{fmt.Sprintf("%s: %s, so no %s file was formatted", group.row.Name, reason, group.row.Name)}
 	}
-	words := append(append([]string{program}, args...), group.files...)
+	runs := []toolRun{{files: group.files}}
+	if code.runs != nil {
+		runs = code.runs(request.Root, group.files)
+	}
+	var notes []string
+	for _, run := range runs {
+		words := slices.Concat([]string{program}, args, run.args, run.files)
+		if note := runProgram(ctx, request, group.row.Name, words, len(run.files)); note != "" {
+			notes = append(notes, note)
+		}
+	}
+	return slices.Compact(notes)
+}
+
+// runProgram runs words, a formatting program and its arguments over fileCount files of language.
+// It returns the note that names a failure, empty when the program ran clean.
+func runProgram(ctx context.Context, request Request, language string, words []string, fileCount int) string {
+	program := words[0]
 	quoted := make([]string, 0, len(words))
 	for _, word := range words {
 		q, err := verifyrun.QuoteArg(runtime.GOOS, word)
 		if err != nil {
-			return fmt.Sprintf("%s: %v, so no %s file was formatted", group.row.Name, err, group.row.Name)
+			return fmt.Sprintf("%s: %v, so %d %s files were not formatted", language, err, fileCount, language)
 		}
 		quoted = append(quoted, q)
 	}
@@ -203,15 +229,15 @@ func runTool(ctx context.Context, request Request, group *languageFiles, tool fu
 	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 	var out bytes.Buffer
-	logger.Info("sourceformat: running a formatter", "language", group.row.Name, "program", program, "files", len(group.files))
+	logger.Info("sourceformat: running a formatter", "language", language, "program", program, "files", fileCount)
 	code, err := verifyrun.Run(ctx, line, request.Root, nil, &out)
-	logger.Info("sourceformat: the formatter ended", "language", group.row.Name, "program", program, "exitCode", code)
+	logger.Info("sourceformat: the formatter ended", "language", language, "program", program, "exitCode", code)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("%s: %s did not run to an end: %v", group.row.Name, program, err)
+		return fmt.Sprintf("%s: %s did not run to an end: %v", language, program, err)
 	case code != 0:
-		logger.Warn("sourceformat: a formatter failed", "language", group.row.Name, "program", program, "output", outputTail(out.Bytes()))
-		return fmt.Sprintf("%s: %s exited %d", group.row.Name, program, code)
+		logger.Warn("sourceformat: a formatter failed", "language", language, "program", program, "output", outputTail(out.Bytes()))
+		return fmt.Sprintf("%s: %s exited %d", language, program, code)
 	}
 	return ""
 }

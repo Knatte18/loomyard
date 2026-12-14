@@ -12,8 +12,10 @@
 //   - `node-package` runs the formatter the worktree's package manifest declares:
 //     prettier, else Biome's formatter, from the worktree's `node_modules`; a manifest that declares neither formats nothing.
 //   - `dotnet-whitespace` runs `dotnet format whitespace` in folder mode, which changes only whitespace.
+//   - `rustfmt` runs `rustfmt` once per crate edition:
+//     each file takes the edition its nearest `Cargo.toml` names, when it names one.
 //
-// A program comes from the worktree's own environment or, for `dotnet`, from PATH; nothing is downloaded.
+// A program comes from the worktree's own environment or, for `dotnet` and `rustfmt`, from PATH; nothing is downloaded.
 // The repository's own formatter config decides the style.
 // A Go file under a `testdata` directory is a fixture a test reads, so it is never rewritten.
 // A missing program skips its language, and the outcome names the skip.
@@ -25,6 +27,8 @@
 // Step formats the files a branch changed since a base, as a step of its own where a row ends.
 // It runs only on a clean worktree and commits every rewritten file in one commit.
 // A rewrite it cannot commit is put back.
+// So is a tracked source file a program rewrote without being asked.
+// A module rustfmt follows from a file it was given is one such file.
 // It records the tree before that commit and the tree after it in the formatted-trees record.
 // A gate reads the record to carry a pass of the earlier tree to the later one.
 // The two differ by formatting alone, and a formatter keeps behaviour.

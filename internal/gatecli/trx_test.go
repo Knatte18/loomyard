@@ -135,6 +135,7 @@ func TestResultsArgsRefusal(t *testing.T) {
 	trxTier := gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}
 	junitTier := gateslot.Tier{Counter: counterPytest, Results: resultsJUnit}
 	vitestTier := gateslot.Tier{Counter: counterVitest, Results: resultsJUnit}
+	nextestTier := gateslot.Tier{Counter: counterNextest, Results: resultsJUnit}
 	tests := []struct {
 		name string
 		tier gateslot.Tier
@@ -158,6 +159,10 @@ func TestResultsArgsRefusal(t *testing.T) {
 		{name: "the other junit spelling", tier: junitTier, args: []string{"--junitxml=out.xml"}, want: refusal("--junitxml=out.xml")},
 		{name: "a junit tier lets a trx logger word pass", tier: junitTier, args: []string{"--logger", "trx"}},
 		{name: "a trx tier lets a junit option pass", tier: trxTier, args: []string{"--junit-xml=out.xml"}},
+		{name: "a nextest profile", tier: nextestTier, args: []string{"--profile", "ci"}, want: refusal("--profile")},
+		{name: "a short nextest profile joined to its name", tier: nextestTier, args: []string{"-Pci"}, want: refusal("-Pci")},
+		{name: "a nextest tool config file", tier: nextestTier, args: []string{"--tool-config-file=x:/c.toml"}, want: refusal("--tool-config-file=x:/c.toml")},
+		{name: "a nextest filterset is not refused", tier: nextestTier, args: []string{"-E", "test(parse)"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

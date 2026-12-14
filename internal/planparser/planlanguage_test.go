@@ -87,7 +87,7 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 	t.Run("ANameNoRowCarriesIsRefused", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		plankit.Write(t, dir, plankit.Plan{Language: "rust", Cards: []plankit.Card{partCard(1, "a", "Create", "src/lib.rs")}})
+		plankit.Write(t, dir, plankit.Plan{Language: "zig", Cards: []plankit.Card{partCard(1, "a", "Create", "src/main.zig")}})
 		plan, err := planparser.ParsePlan(dir)
 		if err != nil {
 			t.Fatalf("ParsePlan() = _, %v; want nil error", err)
@@ -95,8 +95,8 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 		if _, ok := plan.Row(); ok || plan.GlyphLanguage() {
 			t.Errorf("Row() ok = %v, GlyphLanguage() = %v; want false, false", ok, plan.GlyphLanguage())
 		}
-		if !plan.IsTestFile("src/lib.rs") {
-			t.Errorf("IsTestFile(%q) = false; want true for a language that names no row", "src/lib.rs")
+		if !plan.IsTestFile("src/main.zig") {
+			t.Errorf("IsTestFile(%q) = false; want true for a language that names no row", "src/main.zig")
 		}
 		got := languageFindings(t, plan)
 		if len(got) != 1 || got[0].Check != "plan-language-unrecognized" || !strings.Contains(got[0].Detail, "dotnet, csharp") {

@@ -17,6 +17,7 @@ import (
 
 // formatStepOf returns the format step over the files the task branch changed since base.
 // The step answers one note per language or file it left unformatted.
+// It also answers one per file a formatter changed without being asked that stays changed.
 // It formats with every row of the shipped table, inside the tenter the worktree's code runs inside.
 // It records the formatted trees in the gate directory the worktree's green record lives in.
 // It formats nothing while the hub's `gate.format` is false.

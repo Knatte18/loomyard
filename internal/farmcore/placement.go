@@ -29,7 +29,7 @@ const (
 	BarInheritedSlot
 	// BarCopies says the call runs copies of its tiers.
 	BarCopies
-	// BarResultsFile says a tier asks for a results file of a kind the farm would keep.
+	// BarResultsFile says a tier asks for a results file of a kind a farm run cannot write or send back.
 	BarResultsFile
 	// BarCountedInvocations says a tier runs more than one invocation, whose outputs its counter counts apart.
 	// The farm sends those outputs back as one.
@@ -70,7 +70,7 @@ type RunFacts struct {
 	ResultsFile bool
 	// CountsPerInvocation says the tier's counter kind counts each invocation's output apart.
 	CountsPerInvocation bool
-	// ResultsFileStaysLocal says the tier's counter kind reads a results file the farm does not send back.
+	// ResultsFileStaysLocal says the tier's counter kind reads a results file a farm run cannot write or send back.
 	ResultsFileStaysLocal bool
 	// OneInvocationPerResultsFile says the tier's counter kind reads a results file that holds one invocation.
 	OneInvocationPerResultsFile bool
