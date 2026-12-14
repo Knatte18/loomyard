@@ -198,7 +198,7 @@
 // CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
 // That code is an LLM's even when a program outside every tent starts it.
 // The code reads the same `_tenter/` policy with the same placeholder values, after a check start from the worktree root.
-// With the switch on and no lym binary to run tenter, as off Linux, or a check start tenter refuses, it is an error.
+// With the switch on and no lym binary to run tenter, or a check start tenter refuses, it is an error.
 // The error names the way forward, and the caller runs nothing: such code never falls back to running outside tenter.
 // Without tenter's namespaces layer, tenter starts the program in a process group of its own,
 // so a timeout or cancel that kills the caller's shell leaves that group running.
