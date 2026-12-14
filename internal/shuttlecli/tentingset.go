@@ -75,7 +75,7 @@ the lym log are the only places the outcome shows.`,
 // setTentingFromClick sets the tenting switch of the hub this process's directory lies in to the value of button.
 // It answers the message the clicking client's bar shows and the hub's path, empty when no hub resolves.
 // A button that is no tenting button's word, a directory in no hub and a failed write are errors with the way forward.
-// So is a click in tenting state n/a, which writes nothing.
+// A click in tenting state n/a writes nothing and answers a message that says so.
 func setTentingFromClick(button string) (message, hubPath string, err error) {
 	on, known := tentingButtonValues[button]
 	if !known {
@@ -100,7 +100,7 @@ func setTentingFromClick(button string) (message, hubPath string, err error) {
 	name := tentingName()
 	switch {
 	case cfg.TentingState() == shuttleengine.TentingNotApplicable:
-		return "", location.HubPath, fmt.Errorf("shuttle: tenting is n/a on this machine, whose kernel cannot enforce tenter, so %s was not changed; sessions here start outside tenter whatever it says", name)
+		return fmt.Sprintf("lym: tenting is n/a on this machine, whose kernel cannot enforce tenter, so %s was not changed", name), location.HubPath, nil
 	case cfg.Tenting == on:
 		return fmt.Sprintf("lym: %s is already %t", name, on), location.HubPath, nil
 	}
