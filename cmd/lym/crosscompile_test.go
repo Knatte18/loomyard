@@ -49,8 +49,13 @@ func TestCrossCompileLinux(t *testing.T) {
 		t.Skip("host is not linux/amd64 and CC is unset: no linux/amd64 C cross-toolchain is configured, and quarry hard-requires CGO_ENABLED=1")
 	}
 
+	// The build links every main package of the module, each link holding hundreds of megabytes.
+	// The binaries are discarded, so the links write no DWARF, which lowers each link's peak.
+	heavyMemoryTurn.Lock()
+	defer heavyMemoryTurn.Unlock()
+
 	// quarry's internal/cgoguard refuses CGO_ENABLED=0, so the build sets CGO_ENABLED=1.
-	cmd := exec.Command("go", "build", "-o", os.DevNull, "./...")
+	cmd := exec.Command("go", "build", "-ldflags=-w", "-o", os.DevNull, "./...")
 	cmd.Dir = scankit.Root(t)
 	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=1")
 	buildOut, err := cmd.CombinedOutput()

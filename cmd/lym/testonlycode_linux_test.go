@@ -10,6 +10,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -68,6 +69,9 @@ var testOnlyCodeAllowed = []scankit.Entry{
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.
 const testOnlyCodeMinFunctions = 1000
 
+// testOnlyCodeGCPercent is the GC target the guard's whole-module load runs under.
+const testOnlyCodeGCPercent = 25
+
 // unreachableFunction is one function of a production file that no main package reaches.
 type unreachableFunction struct {
 	// key names the function as `<directory>.<Func>` or `<directory>.<Type>.<Method>`.
@@ -85,6 +89,18 @@ type unreachableFunction struct {
 func TestTestOnlyCode_EveryProductionFunctionIsReachableFromAMain(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+
+	// The whole-module load holds over a gigabyte live, and the default GC target lets the heap grow to twice that.
+	// A lower target keeps the peak near the live size;
+	// it changes only how often the collector runs, so the test stays parallel.
+	// The runtime keeps a freed heap from the system, so the test hands it back before the next heavy test takes the turn.
+	heavyMemoryTurn.Lock()
+	previousGCPercent := debug.SetGCPercent(testOnlyCodeGCPercent)
+	t.Cleanup(func() {
+		debug.SetGCPercent(previousGCPercent)
+		debug.FreeOSMemory()
+		heavyMemoryTurn.Unlock()
+	})
 
 	unreachable, examined := unreachableProductionFunctions(t, scankit.Root(t))
 	scankit.RequireFloor(t, examined, testOnlyCodeMinFunctions, "test-only code guard")
