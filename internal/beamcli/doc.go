@@ -323,13 +323,13 @@
 // `hubDobbyDeps` fills every seam of the engine from told paths.
 // The dobby's working directory is the hub root and never a worktree.
 // Only the prime's dobby carries the hub's hibernate request and Slack relay.
-// Its tick also starts creel's daemon when none answers, while the tenting switch is on,
+// Its tick also starts creel's daemon when none answers, while tenting is on,
 // so a daemon that exited on a binary replace comes back with no creel verb run by hand.
 // It alone also trims the build cache of the scoper the hub's gate config names.
-// It alone watches the hub's tenter policy while the tenting switch is on.
+// It alone watches the hub's tenter policy while tenting is on.
 // Once the policy's content changed, it tells the orch the operator's approval.
 // It alone keeps the hub's account logins through the account keeper:
-// it renews one login a minute, the one that runs out first, while the tenting switch is on.
+// it renews one login a minute, the one that runs out first, while tenting is on.
 // It also tells the orch of an account near its re-login.
 // Its `Tick` alone also starts a read of where the hub's terminal windows stand, at most every few minutes.
 // The read records a window moved by hand into a tile of another desktop as homed there.
