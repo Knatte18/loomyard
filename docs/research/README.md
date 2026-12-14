@@ -273,6 +273,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on the study.
 - [dotnet-clr-crash-cause](dotnet-clr-crash-cause.md) — why `dotnet` aborts with `Internal CLR error. (0x80131506)` in the .NET fixture tests: 27 crashes, 25 of them in farm runs, and every crash report with the SDK's background workload update check still running.
   Outcome: the farm's .NET row set the workload update switch to `1`, which the SDK ignores; it now sets `true`, as do the local .NET fixture tests (`dotnet-workload-notify-off`).
+- [farm-tier2-after-throttle](farm-tier2-after-throttle.md) — whole-tree `tier2` on Septim's farm before, under and after the `-p=2` throttle: `-p` explains the rise from 88 s to 203 s of median wall, and the one run after it took 87 s.
+  Outcome: open; nothing has yet acted on the study.
 - [pyt-septim-farm-trial](pyt-septim-farm-trial.md) — a Python hub's darn task with every gate call, all tier0, on Septim's farm: it landed with no fault, the farm got Python 3.12.16 and uv 0.13.9, and pytest passed 76 of 76 on three runs and 64 of 64 on the targets run.
   Outcome: open; nothing has yet acted on the study.
 - [ts-farm-node-toolchain](ts-farm-node-toolchain.md) — the TypeScript sandbox hub paired with the farm: its vitest tier run there, and what the logs show of the Node toolchain.
