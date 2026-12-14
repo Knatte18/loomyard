@@ -839,7 +839,7 @@ User-facing modules each get one `lym <module>` namespace:
   Its trusted routes hold the credentials, and none allows a GitHub write.
   lym's tokens live in `lym-credentials` under its per-user state directory, which no tent may read, and a start whose tent can read it is refused.
   A tented process sends its GitHub API calls to the policy's route and holds no token.
-  A tented strand's mail to an untented strand is refused by creel, and its Slack posts spend creel's daily byte budget.
+  A tented strand's mail to an untented strand is refused by creel, bar mail to an orch of its own hub, and its Slack posts spend creel's daily byte budget.
   `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model, an alias such as `opus` or a full model id;
   no lym config key sets an advisor, and the codex engine refuses one.
   A launch spec's context cap bounds the session's context in tokens:
@@ -1206,6 +1206,7 @@ User-facing modules each get one `lym <module>` namespace:
   The daemon refuses a post, reply, inject or forward from a tented strand to an untented one, in a hub,
   and a post or reply across hubs and across machines,
   and a tented strand's Slack posts spend `creel.tented_slack_daily_bytes` a day.
+  In a hub, a post, reply or forward to an orch of the sender's own hub passes.
   A post that expects a reply (`post --expect-reply`, or `--wait-reply`) is chased when its holder read it and did not answer:
   two content-free `CREEL` chases a quarter of an hour of the holder's running time apart, then a journaled `unanswered` outcome that answers a waiting `--wait-reply` and, for a sender that will read it, a notice.
   Notices and the orch's typed lines go through creel: batten, loom, burler, webster and hibernate post their notices as mail to the orch strand, signed as their own program.

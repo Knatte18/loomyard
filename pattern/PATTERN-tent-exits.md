@@ -35,7 +35,7 @@ and `TestCheckStart_RefusesATentThatCanReadCredentials` in `internal/shuttleengi
 ## Slack and mail
 
 Rule: What a tent sends through creel: a tented strand's posts to `<shortname>:SLACK` or `<machine>::<name>` stay within `creel.tented_slack_daily_bytes` a hub and UTC day,
-and no mail reaches an untented strand.
+and no mail reaches an untented strand but an orch of the tented sender's own hub.
 
 - A post that would pass the budget is refused, naming the key; the orch's reply hook warns once a day.
 - A post signed as a program, or from EXTERNAL, counts as a tented strand's when its sender is tented; a program sender outside every tent counts for nothing.

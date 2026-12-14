@@ -1,5 +1,5 @@
 // tenting.go judges whether a sender or a receiver of mail runs inside a tent.
-// It refuses mail from a tented sender to an untented strand.
+// It refuses mail from a tented sender to an untented strand other than an orch of the hub.
 // It holds the body bytes a hub's tented senders post to Slack to a daily budget.
 
 package creelengine
@@ -146,7 +146,8 @@ func (s *Store) relaunchWayForward(receiver string) string {
 
 // refuseTentedReceiver refuses mail from a tented sender to receiver when receiver is an untented strand of this hub.
 // A program of the hub is no strand, so mail to it passes.
-func (s *Store) refuseTentedReceiver(sender Sender, receiver string) error {
+// wayForward words what the refusal tells the sender to do about receiver.
+func (s *Store) refuseTentedReceiver(sender Sender, receiver string, wayForward func(receiver string) string) error {
 	if !sender.Tented {
 		return nil
 	}
@@ -158,17 +159,50 @@ func (s *Store) refuseTentedReceiver(sender Sender, receiver string) error {
 		return nil
 	}
 	return fmt.Errorf("creel: %s runs inside a tent and %s does not, and creel carries no mail from a tented sender to an untented strand; nothing was posted; way forward: %s",
-		sender.Name, receiver, s.relaunchWayForward(receiver))
+		sender.Name, receiver, wayForward(receiver))
+}
+
+// takesTentedMail reports whether receiver is an orch of this hub, a numbered one included.
+// Such an orch takes a tented sender's mail: it runs unconfined by design, and a tented run agent asks and answers it.
+func (s *Store) takesTentedMail(receiver string) bool {
+	name, err := agentname.Parse(receiver)
+	return err == nil && name.Shortname == s.geom.Shortname && isOrchName(receiver)
+}
+
+// postAsMailWayForward names the post that carries a tented sender's text to receiver, an orch of the hub.
+func postAsMailWayForward(receiver string) string {
+	return fmt.Sprintf("send the text as mail, which creel carries to an orch of the hub: lym creel post %s \"<text>\"", receiver)
+}
+
+// refuseTentedInject refuses a tented sender's inject into receiver when receiver is an untented strand of this hub.
+// isText reports whether the inject types a text rather than a command.
+func (s *Store) refuseTentedInject(sender Sender, receiver string, isText bool) error {
+	wayForward := s.relaunchWayForward
+	// A command has no form as mail, so only a text inject is pointed at a post.
+	if isText && s.takesTentedMail(receiver) {
+		wayForward = postAsMailWayForward
+	}
+	return s.refuseTentedReceiver(sender, receiver, wayForward)
+}
+
+// refuseTentedMail refuses a tented sender's post, reply or forward to receiver, an untented strand of this hub.
+// Mail to an orch of this hub passes.
+func (s *Store) refuseTentedMail(sender Sender, receiver string) error {
+	if s.takesTentedMail(receiver) {
+		return nil
+	}
+	return s.refuseTentedReceiver(sender, receiver, s.relaunchWayForward)
 }
 
 // checkLocalSend runs the checks of a post or reply from sender to receiver, a name of this hub.
 // They run before anything is stored.
-// It refuses a tented sender's mail to an untented strand and runs the Slack relay check.
+// It refuses a tented sender's mail to an untented strand other than an orch of this hub.
+// It runs the Slack relay check.
 // Last it counts a tented sender's mail to the relay's program against the hub's daily Slack budget;
 // a caller whose mail is then not stored gives the count back.
 // It answers the relay's state as the relay check does.
 func (s *Store) checkLocalSend(sender Sender, receiver, body string) (*bool, error) {
-	if err := s.refuseTentedReceiver(sender, receiver); err != nil {
+	if err := s.refuseTentedMail(sender, receiver); err != nil {
 		return nil, err
 	}
 	relayLive, err := s.slackRelayCheck(sender, receiver)

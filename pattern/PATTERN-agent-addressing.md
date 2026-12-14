@@ -21,13 +21,15 @@ Held by the tests in `internal/creelengine` and `internal/slackengine`.
 
 ## Tented to untented
 
-Rule: Mail from a tented strand to an untented one: creel carries none, as a post, a reply, an inject or a forward, in one hub, across hubs or across machines;
+Rule: Mail from a tented strand to an untented one: creel carries none, as a post, a reply, an inject or a forward, in one hub, across hubs or across machines, bar a post, reply or forward to an orch of the sender's own hub;
 a sender is tented when its hub has `shuttle.tenting` on or its process lives in another network namespace than creel's daemon, read beside `SO_PEERCRED`,
 and a program or EXTERNAL sender is tented when its peer process is or it runs in a pane whose session's last launch was tented, so a program claim exempts nothing;
 a sender whose tenting cannot be read counts as tented, and a receiver whose launch record cannot be read counts as untented.
 
 - In one hub: the send is refused at once, naming the relaunch of the receiver under tenter as the way forward;
-  a strand's remote-control command into its own session passes.
+  a strand's remote-control command into its own session passes,
+  and so does a post, reply or forward to an orch of the hub, which runs unconfined by design, but not an inject into it;
+  the refusal of a text inject into such an orch names posting the text as mail as the way forward instead.
 - Across hubs: the sending daemon stamps the sender's tenting, the receiving daemon refuses it at the confirm and journals the refusal,
   and the sending daemon posts the refusal back to the sender.
 - Across machines: the envelope carries the sender's tenting, and the receiving creel drops the mail and journals the drop.

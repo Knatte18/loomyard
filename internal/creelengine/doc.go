@@ -92,6 +92,8 @@
 //
 // creel carries no mail from a tented sender to an untented strand.
 // In one hub a post, reply, inject or forward is refused at once, naming the relaunch under tenter as the way forward.
+// A post, reply or forward to an orch of the hub is outside the rule, since the orch runs unconfined by design;
+// an inject into it is not, and the refusal of a text inject into it names posting the text as mail instead.
 // A strand's remote-control command into its own session is outside the rule.
 // Mail to one of the hub's programs is outside the rule.
 // Across hubs the outbound message carries the sender's tenting, which the confirm checks with the rest of the tuple.

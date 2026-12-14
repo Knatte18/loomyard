@@ -140,25 +140,31 @@ func TestDaemon_TentedSenderMail(t *testing.T) {
 func TestStore_TentedSenderMail(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	relaunchBeta := "relaunch " + beta + " under tenter"
 	tests := []struct {
 		name     string
 		sender   creelengine.Sender
 		receiver string
 		// verb is how the sender reaches the receiver: post, reply, inject, remote-control or forward.
 		// A reply answers mail the receiver posted to the sender, and a forward moves mail the sender holds.
-		verb        string
-		tenting     *tentingFake
-		wantRefused bool
+		verb    string
+		tenting *tentingFake
+		// wantErr is part of the refusal, empty when the mail is stored or queued.
+		wantErr string
 	}{
-		{"GuardsTheGoal_AnExternalSenderInATentIsRefusedMailToAnUntentedStrand", tented(external()), beta, "post", &tentingFake{}, true},
-		{"ATentedStrandReachesAProgramOfTheHub", tented(strand(alpha)), batten, "post", &tentingFake{}, false},
-		{"ATentedStrandsReplyToAnUntentedStrandIsRefused", tented(strand(alpha)), beta, "reply", &tentingFake{}, true},
-		{"ATentedStrandsReplyToATentedStrandIsDelivered", tented(strand(alpha)), beta, "reply", &tentingFake{tented: map[string]bool{beta: true}}, false},
-		{"AReceiverWhoseLaunchRecordCannotBeReadCountsAsUntented", tented(strand(alpha)), beta, "post", &tentingFake{unreadable: map[string]bool{beta: true}}, true},
-		{"ATentedOrchsInjectIntoAnUntentedStrandIsRefused", tented(strand(orch)), beta, "inject", &tentingFake{}, true},
-		{"ATentedProcesssTextInjectIntoItsOwnUntentedSessionIsRefused", tented(strand(alpha)), alpha, "inject", &tentingFake{}, true},
-		{"ATentedStrandQueuesRemoteControlIntoItsOwnSession", tented(strand(alpha)), alpha, "remote-control", &tentingFake{}, false},
-		{"ATentedStrandsForwardToAnUntentedStrandIsRefused", tented(strand(alpha)), beta, "forward", &tentingFake{}, true},
+		{"GuardsTheGoal_AnExternalSenderInATentIsRefusedMailToAnUntentedStrand", tented(external()), beta, "post", &tentingFake{}, relaunchBeta},
+		{"ATentedStrandReachesAProgramOfTheHub", tented(strand(alpha)), batten, "post", &tentingFake{}, ""},
+		{"ATentedStrandsReplyToAnUntentedStrandIsRefused", tented(strand(alpha)), beta, "reply", &tentingFake{}, relaunchBeta},
+		{"ATentedStrandsReplyToATentedStrandIsDelivered", tented(strand(alpha)), beta, "reply", &tentingFake{tented: map[string]bool{beta: true}}, ""},
+		{"AReceiverWhoseLaunchRecordCannotBeReadCountsAsUntented", tented(strand(alpha)), beta, "post", &tentingFake{unreadable: map[string]bool{beta: true}}, relaunchBeta},
+		{"ATentedOrchsInjectIntoAnUntentedStrandIsRefused", tented(strand(orch)), beta, "inject", &tentingFake{}, relaunchBeta},
+		{"ATentedProcesssTextInjectIntoItsOwnUntentedSessionIsRefused", tented(strand(alpha)), alpha, "inject", &tentingFake{}, "relaunch " + alpha + " under tenter"},
+		{"ATentedStrandQueuesRemoteControlIntoItsOwnSession", tented(strand(alpha)), alpha, "remote-control", &tentingFake{}, ""},
+		{"ATentedStrandsForwardToAnUntentedStrandIsRefused", tented(strand(alpha)), beta, "forward", &tentingFake{}, relaunchBeta},
+		{"ATentedStrandsPostToItsHubsUntentedOrchIsDelivered", tented(strand(alpha)), orch, "post", &tentingFake{}, ""},
+		{"ATentedStrandsReplyToItsHubsUntentedOrchIsDelivered", tented(strand(alpha)), orch, "reply", &tentingFake{}, ""},
+		{"ATentedStrandsForwardToItsHubsUntentedOrchIsDelivered", tented(strand(alpha)), orch2, "forward", &tentingFake{}, ""},
+		{"GuardsTheGoal_ATentedOrchsInjectIntoItsHubsUntentedOrchIsRefused", tented(strand(orch2)), orch, "inject", &tentingFake{}, "lym creel post " + orch + " \"<text>\""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -183,9 +189,10 @@ func TestStore_TentedSenderMail(t *testing.T) {
 				held := e.post(t, strand(orch), tt.sender.Name, "push the tree")
 				err = e.store.Forward(tt.sender, held, tt.receiver)
 			}
-			if tt.wantRefused {
-				if err == nil || !strings.Contains(err.Error(), "relaunch "+tt.receiver+" under tenter") {
-					t.Errorf("mail from %s to %s error = %v; want a refusal naming the relaunch", tt.sender.Name, tt.receiver, err)
+			refused := tt.wantErr != ""
+			if refused {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("mail from %s to %s error = %v; want a refusal containing %q", tt.sender.Name, tt.receiver, err, tt.wantErr)
 				}
 			} else if err != nil {
 				t.Errorf("mail from %s to %s error = %v; want it delivered", tt.sender.Name, tt.receiver, err)
@@ -196,7 +203,7 @@ func TestStore_TentedSenderMail(t *testing.T) {
 					stored++
 				}
 			}
-			if want := map[bool]int{true: 0, false: 1}[tt.wantRefused]; stored != want {
+			if want := map[bool]int{true: 0, false: 1}[refused]; stored != want {
 				t.Errorf("mail journaled to %s = %d; want %d", tt.receiver, stored, want)
 			}
 		})
