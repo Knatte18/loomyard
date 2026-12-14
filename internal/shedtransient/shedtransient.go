@@ -26,7 +26,8 @@ const spawnRefusalWindow = 2 * time.Minute
 // The seam such a fixer starts through marks the same error as a never-ready start.
 // For every other error a mark already on err wins, so a class set closer to the failure is never overridden.
 // Otherwise err is matched in this order:
-//   - a never-ready agent start, a lost strand, a refused board claim push or an agent death in an API-error stall;
+//   - a never-ready agent start, a lost strand, a refused board claim push, a board push a held lock deferred,
+//     or an agent death in an API-error stall;
 //   - a spawn the host refused for EAGAIN, or an agent death within spawnRefusalWindow of one seen in this process;
 //   - a git transport failure;
 //   - a transient GitHub API failure.
@@ -50,6 +51,8 @@ func Class(err error) shedengine.TransientClass {
 		return shedengine.TransientStrandLost
 	case errors.Is(err, boardengine.ErrClaimPushRefused):
 		return shedengine.TransientBoardClaim
+	case errors.Is(err, boardengine.ErrPushDeferred):
+		return shedengine.TransientBoardPush
 	case errors.Is(err, shuttleengine.ErrAgentDiedOnAPIError):
 		return shedengine.TransientAgentAPIError
 	case proc.IsSpawnAgain(err), errors.Is(err, shuttleengine.ErrAgentDied) && spawnRefusedRecently(time.Now()):

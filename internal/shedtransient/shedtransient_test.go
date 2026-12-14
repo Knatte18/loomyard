@@ -48,6 +48,7 @@ func TestClassAndMark(t *testing.T) {
 	fixerFork := fmt.Errorf("webster: fix-verify: %w", websterengine.ErrFixerFork)
 	claimRefused := fmt.Errorf("battencli: claim the board entry: %w", boardengine.ErrClaimPushRefused)
 	claimUnreachable := fmt.Errorf("battencli: claim the board entry: %w", boardengine.ErrOwnerOriginUnreachable)
+	pushDeferred := fmt.Errorf("loomshed: Dependency-Await: clear the plan-ahead mark: %w", fmt.Errorf("%w: run `lym board sync`, then re-run the verb", boardengine.ErrPushDeferred))
 
 	tests := []struct {
 		name string
@@ -64,6 +65,7 @@ func TestClassAndMark(t *testing.T) {
 		{name: "fixer spawn the start seam marked", err: shedengine.MarkTransient(shedengine.TransientAgentStart, fixerFork), want: shedengine.TransientFixerFork},
 		{name: "board claim push refused", err: claimRefused, want: shedengine.TransientBoardClaim},
 		{name: "board claim with origin unreachable is no claim refusal", err: claimUnreachable},
+		{name: "board push a held lock deferred", err: pushDeferred, want: shedengine.TransientBoardPush},
 		{name: "git transport", err: transport, want: shedengine.TransientGitTransport},
 		{name: "rejected push", err: rejected},
 		{name: "github 503", err: ghError(http.StatusServiceUnavailable), want: shedengine.TransientGitHubAPI},

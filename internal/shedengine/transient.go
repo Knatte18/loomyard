@@ -29,6 +29,9 @@ const (
 	// TransientBoardClaim is a board claim committed locally whose push origin refused over a moved ref.
 	// A sync of the board and a re-step can clear it; an entry another machine owns never qualifies.
 	TransientBoardClaim TransientClass = "board-claim"
+	// TransientBoardPush is a board write committed locally whose push a held board lock deferred past its retries.
+	// The lock passes by itself, and a re-step's next board write pushes the commit that stands.
+	TransientBoardPush TransientClass = "board-push"
 	// TransientStrandLost is an agent whose strand can take no keys: reed does not track it or its pane is gone.
 	TransientStrandLost TransientClass = "strand-lost"
 	// TransientFixerFork is a fixer the run's agent asked for whose spawn failed.

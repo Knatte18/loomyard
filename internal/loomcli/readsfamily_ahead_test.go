@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -117,7 +118,8 @@ func readsAheadAlignStep(t *testing.T) {
 // An entry with no recipe field is judged by the board's default recipe.
 // A dependency's snapshot holds the decision record and the plan its records branch committed,
 // and a slug with no records branch is unreadable.
-// The mark lands on the run's own board entry in one commit, and setting it again commits nothing.
+// The mark lands on the run's own board entry in one commit.
+// Setting it again commits nothing and pushes a commit the board holds ahead of origin.
 // Clearing the mark of a run with no board entry is no error.
 // The substeps share the hub's board in order.
 func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
@@ -249,12 +251,17 @@ func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
 		if want := "board: ahead_of of " + caller; subject != want {
 			t.Errorf("board HEAD subject = %q; want %q", subject, want)
 		}
+		// The empty commit stands for one whose push a held board lock deferred.
+		gitkit.Git(t, h.BoardDir(), "commit", "--allow-empty", "-m", "test: a standing commit")
 		head := gitkit.RevParse(t, h.BoardDir(), "HEAD")
 		if err := deps.SetAheadOf([]string{dependency}); err != nil {
 			t.Fatalf("SetAheadOf(same list) error = %v", err)
 		}
 		if after := gitkit.RevParse(t, h.BoardDir(), "HEAD"); after != head {
 			t.Errorf("board HEAD = %s after an unchanged mark; want it still at %s", after, head)
+		}
+		if unpushed, err := gitrepo.New(h.BoardDir()).HasUnpushed(); err != nil || unpushed {
+			t.Errorf("HasUnpushed() = %v, %v after an unchanged mark; want the standing commit pushed", unpushed, err)
 		}
 		noEntry := aheadOfSetter(&lymcwd.Location{HubPath: h.Path, WorktreeName: "no-such-entry"})
 		if err := noEntry(nil); err != nil {

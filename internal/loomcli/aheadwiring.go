@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -137,8 +138,15 @@ func recordAheadAlignEntries(l *lymcwd.Location, entries []loomshed.RealignEntry
 	return refusal.Error, nil
 }
 
+// aheadOfPushAttempts is how many times the plan-ahead mark's write is made while a held board lock defers its push.
+const aheadOfPushAttempts = 4
+
+// aheadOfPushRetryWait is how long the plan-ahead mark's board write waits before it is made again after a deferred push.
+const aheadOfPushRetryWait = 10 * time.Second
+
 // aheadOfSetter returns the seam that writes the plan-ahead mark of the board entry of the run at l; nil clears it.
 // A clear for a run with no board entry writes nothing and is no error.
+// A write whose push a held board lock deferred is made again after a wait, a bounded number of times.
 func aheadOfSetter(l *lymcwd.Location) func(slugs []string) error {
 	return func(slugs []string) error {
 		board, err := boardengine.OpenHub(l.HubPath)
@@ -156,7 +164,24 @@ func aheadOfSetter(l *lymcwd.Location) func(slugs []string) error {
 				return nil
 			}
 		}
-		return board.SetAheadOf(slug, slugs)
+		return writeThroughDeferredPush(func() error { return board.SetAheadOf(slug, slugs) }, time.Sleep)
+	}
+}
+
+// writeThroughDeferredPush makes write, and makes it again after sleep while a held board lock defers its push.
+// A push defers while another board write or pull holds the board write lock, and that hold passes by itself.
+// It also defers while a file the replay touches holds an uncommitted change.
+// A write made again commits nothing new and pushes the commit that stands.
+// It makes at most aheadOfPushAttempts writes and returns the last one's error;
+// that error wraps boardengine.ErrPushDeferred when every push stayed deferred.
+// No cancel ends the waits, so a cancelled run can still wait aheadOfPushRetryWait before each further write.
+func writeThroughDeferredPush(write func() error, sleep func(time.Duration)) error {
+	for attempt := 1; ; attempt++ {
+		err := write()
+		if attempt == aheadOfPushAttempts || !errors.Is(err, boardengine.ErrPushDeferred) {
+			return err
+		}
+		sleep(aheadOfPushRetryWait)
 	}
 }
 
