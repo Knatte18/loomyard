@@ -87,7 +87,9 @@ These settings decide which notes and when:
 `beam.triage_quiet_min` is the minutes with no new note after which a batch goes,
 `beam.triage_batch_min` is the most minutes a note waits before a batch lists it,
 and `beam.triage_batch_count` is how many fresh notes send a batch at once.
-A note a run files waits until that run lands, halts, pauses or is cancelled, so its follow-ups reach triage together.
+Under every cadence but `off`, a note a run of profile `driver` files waits until that run lands, halts, pauses or is cancelled,
+and a note the intake agent files waits until that agent concludes.
+`beam.triage_batch_min` bounds both waits, and the filer's notes then reach triage together, at once.
 At `full`, a later sweep also takes up notes these settings left out, so park a note to keep it unbuilt.
 A feature note waits for you at every level.
 

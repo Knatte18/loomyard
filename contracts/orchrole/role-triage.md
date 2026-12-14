@@ -7,13 +7,17 @@ Look the row of a step up in `lym beam autonomy` and act on its cell at the leve
 These per-task settings decide which notes a `[dobby triage]` line lists and when it goes:
 
 - `beam.triage_cadence`: `immediate` lists a covered note at once, `batch` lists covered notes together, `off` lists none.
+  A note that waits for the agent that filed it, as below, is listed only once that wait is over.
 - `beam.triage_types`: the type labels triage covers, comma-separated, such as `bug,enhancement`.
 - `beam.triage_quiet_min`: under `batch`, the minutes with no fresh covered note filed after which a line goes.
-- `beam.triage_batch_min`: under `batch`, the most minutes a covered note waits from its creation before a line lists it.
+- `beam.triage_batch_min`: the most minutes a covered note waits from its creation before a `batch` line lists it,
+  or for the agent that filed it under either cadence.
 - `beam.triage_batch_count`: under `batch`, the count of fresh covered notes that sends a line at once; 0 sets none.
 
-Under `batch`, a note a run's agent filed waits until that run lands, halts, pauses or is cancelled,
-up to `beam.triage_batch_min`, so a run's follow-up notes reach you on one line.
+Under every cadence but `off`, a note a driver run's agent filed, a run of profile `driver`,
+waits until that run lands, halts, pauses or is cancelled,
+and a note the intake agent filed waits until that agent concludes, up to `beam.triage_batch_min`.
+Once the filer ends, its notes reach you together on one line, at once.
 
 A `[dobby triage]` line lists the covered notes under your own worktree: open notes holding a type label `beam.triage_types` names.
 Without an instruction from the autonomy module's mail, you make the tasks yourself, by the rules below, and report them,

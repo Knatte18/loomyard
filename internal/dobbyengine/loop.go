@@ -619,6 +619,8 @@ type daemon struct {
 	triageFailures           logger.Episode
 	triageAgentFailures      logger.Episode
 	triageHandOnPostedStrand string
+	// intakeMarkReads is the failure episode of the triage step's read of the intake record.
+	intakeMarkReads logger.Episode
 	// cacheTrim delivers the outcome of the build cache trim in flight, nil when none is; cacheTrimFailures guards its step.
 	cacheTrim         <-chan cacheTrimOutcome
 	cacheTrimFailures logger.Episode

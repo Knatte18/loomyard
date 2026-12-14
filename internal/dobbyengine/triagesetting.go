@@ -22,6 +22,7 @@ type TriageSetting struct {
 	// QuietMin is beam.triage_quiet_min, the minutes with no fresh covered note filed after which a batch goes; at least 1.
 	QuietMin int
 	// BatchMin is beam.triage_batch_min, the most minutes a covered note waits before a batch lists it; at least 1.
+	// It also bounds a note's wait for the agent that filed it, under immediate as under batch.
 	BatchMin int
 	// BatchCount is beam.triage_batch_count, the count of fresh covered notes that sends a batch at once; 0 sets none.
 	BatchCount int

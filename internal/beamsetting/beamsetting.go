@@ -111,12 +111,13 @@ func TaskKeys() []string {
 }
 
 // The values of beam.triage_cadence.
+// Under immediate and batch alike, a driver run's or intake agent's note waits while that agent is in flight.
+// It waits up to beam.triage_batch_min, so the agent's notes go together.
 const (
 	// TriageCadenceImmediate lists a covered note as soon as it is filed.
 	TriageCadenceImmediate = "immediate"
 	// TriageCadenceBatch lists covered notes together once none was filed for beam.triage_quiet_min.
 	// It also lists them once one has waited beam.triage_batch_min or enough are fresh.
-	// A note a run's agent filed waits while that run is in flight, up to beam.triage_batch_min.
 	TriageCadenceBatch = "batch"
 	// TriageCadenceOff lists no note of the task's place.
 	TriageCadenceOff = "off"

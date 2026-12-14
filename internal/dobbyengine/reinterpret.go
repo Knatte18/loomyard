@@ -8,6 +8,7 @@
 // It also drops the value from the run settings of the board's entries.
 // The change of beam.triage_batch_min to a cap flags each beam.yaml in the hub that sets it short of the template's.
 // It flags each board entry whose run_settings do so too, and each such block of the hub's run profiles.
+// The wait an immediate beam.triage_cadence now puts on an agent's note flags each of those places that sets immediate.
 // The move also carries the beam settings the board's entries hold into the live worktrees that need them.
 // The renamings of unattended and of the booleans also rewrite the local beam.yaml of a machine's worktrees.
 // A renaming also renames the values the board's entries and the hub's run profiles hold in their run settings.
@@ -185,8 +186,8 @@ func ReinterpretAutonomyLevels(existing []byte, worktrees []configengine.HubWork
 const TriageBatchCapReinterpretationID = "beam-triage-batch-cap"
 
 // triageBatchCapMeaning says what a set beam.triage_batch_min now does.
-const triageBatchCapMeaning = "which now caps a note's total wait, the wait for the run that filed it included, " +
-	"so a run's follow-up notes are sent once it passes, whether or not the run has ended"
+const triageBatchCapMeaning = "which now caps a note's total wait, the wait for the driver run that filed it included, " +
+	"so a driver run's follow-up notes are sent once it passes, whether or not the run has ended"
 
 // triageBatchCapDefault is the template's beam.triage_batch_min.
 const triageBatchCapDefault = 240
@@ -200,34 +201,44 @@ func belowTriageBatchCapDefault(value any) bool {
 }
 
 // FlagTriageBatchCap carries a hub's beam config across the change of what beam.triage_batch_min means.
-// It was the wait after which a batch listed a note, and it now also bounds the note's wait for its run.
+// It was the wait after which a batch listed a note, and it now also bounds a note's wait for its driver run.
 // A set value shorter than the template's is flagged with the command that raises it, and every value is kept.
 // The hub's beam.yaml is read, and so are the own files of each worktree it is told.
 // A read of a worktree's files that fails is flagged and never fails the reinterpretation.
 // The hub file's bytes come back unchanged.
 func FlagTriageBatchCap(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return flagSetBeamValues(existing, worktrees, beamsetting.TriageBatchMinKey, belowTriageBatchCapDefault, func(local bool, where string) string {
+		return fmt.Sprintf("%s; way forward: to let them wait longer, run `%s --set %s=%d` %s",
+			triageBatchCapMeaning, beamSetCommand(local), beamsetting.TriageBatchMinKey, triageBatchCapDefault, where)
+	})
+}
+
+// flagSetBeamValues flags each value of key that flags answers true for.
+// It reads the hub file's bytes and the own files of each told worktree.
+// Each line names the file's setting and ends with what after returns.
+// after is told whether the value sits in a local file, and where the way forward runs.
+// A read of a worktree's files that fails is flagged and never fails the call.
+// The hub file's bytes come back unchanged.
+func flagSetBeamValues(existing []byte, worktrees []configengine.HubWorktree, key string, flags func(value any) bool, after func(local bool, where string) string) (rewritten []byte, rewrote, flagged []string, err error) {
 	var keys map[string]any
 	if err := yaml.Unmarshal(existing, &keys); err != nil {
 		return nil, nil, nil, fmt.Errorf("parse the beam config: %w", err)
 	}
-	raise := fmt.Sprintf(" --set %s=%d", beamsetting.TriageBatchMinKey, triageBatchCapDefault)
-	if value, set := keys[beamsetting.TriageBatchMinKey]; set && belowTriageBatchCapDefault(value) {
-		flagged = append(flagged, fmt.Sprintf("sets %s: %v, %s; way forward: to let them wait longer, run `%s%s` from the prime",
-			keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning, beamSetCommand(false), raise))
+	if value, set := keys[key]; set && flags(value) {
+		flagged = append(flagged, fmt.Sprintf("sets %s: %v, %s", keyName(key), value, after(false, "from the prime")))
 	}
 	for _, worktree := range worktrees {
 		label := worktreeLabel(worktree)
-		value, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, beamsetting.TriageBatchMinKey)
+		value, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, key)
 		if err != nil {
 			flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read: %v; way forward: fix the file the error names", label, err))
 			continue
 		}
-		if !set || !belowTriageBatchCapDefault(value) {
+		if !set || !flags(value) {
 			continue
 		}
 		local := path == configengine.LocalFile(worktree.Anchor, beamsetting.Module)
-		flagged = append(flagged, fmt.Sprintf("%s sets %s: %v, %s; way forward: to let them wait longer, run `%s%s` in %s",
-			path, keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning, beamSetCommand(local), raise, label))
+		flagged = append(flagged, fmt.Sprintf("%s sets %s: %v, %s", path, keyName(key), value, after(local, "in "+label)))
 	}
 	return existing, nil, flagged, nil
 }
@@ -238,10 +249,22 @@ func FlagTriageBatchCap(existing []byte, worktrees []configengine.HubWorktree) (
 // Each line names the command that raises the value, and nothing is written.
 // A board that cannot be read gives one line saying so.
 func FlagTriageBatchCapEntries(boardDir string) []string {
+	return flagNoteTriageEntries(boardDir, beamsetting.TriageBatchMinKey, belowTriageBatchCapDefault, triageBatchCapDefault,
+		func(slug string, value any, payload []byte) string {
+			return fmt.Sprintf("the board entry %s sets %s: %v in its run_settings, %s; way forward: to let them wait longer, run `lym board upsert '%s'`",
+				slug, keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning, payload)
+		})
+}
+
+// flagNoteTriageEntries flags each board entry at boardDir whose run_settings value of key flags answers true for.
+// It judges the entries a note's triage reads: a note that is not done, and a plain project.
+// Each line is what line returns, given the upsert payload that sets beam.triage_batch_min to batchMin on the entry.
+// A board that cannot be read gives one line saying so.
+func flagNoteTriageEntries(boardDir, key string, flags func(value any) bool, batchMin int, line func(slug string, value any, payload []byte) string) []string {
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {
 		return []string{fmt.Sprintf("the board's entries could not be read, so no %s in their run_settings is judged: %v; way forward: fix the file the error names",
-			keyName(beamsetting.TriageBatchMinKey), err)}
+			keyName(key), err)}
 	}
 	var flagged []string
 	for _, task := range tasks {
@@ -251,19 +274,18 @@ func FlagTriageBatchCapEntries(boardDir string) []string {
 			continue
 		}
 		beam, _ := task.RunSettings[beamsetting.Module].(map[string]any)
-		value, set := beam[beamsetting.TriageBatchMinKey]
-		if !set || !belowTriageBatchCapDefault(value) {
+		value, set := beam[key]
+		if !set || !flags(value) {
 			continue
 		}
 		// An upsert replaces run_settings whole, so the command carries every other key the entry holds.
-		raisedBeam := maps.Clone(beam)
-		raisedBeam[beamsetting.TriageBatchMinKey] = triageBatchCapDefault
-		raised := maps.Clone(task.RunSettings)
-		raised[beamsetting.Module] = raisedBeam
+		changedBeam := maps.Clone(beam)
+		changedBeam[beamsetting.TriageBatchMinKey] = batchMin
+		changed := maps.Clone(task.RunSettings)
+		changed[beamsetting.Module] = changedBeam
 		// The settings were decoded from JSON, so they always encode.
-		payload, _ := json.Marshal(map[string]any{"slug": task.Slug, "run_settings": raised})
-		flagged = append(flagged, fmt.Sprintf("the board entry %s sets %s: %v in its run_settings, %s; way forward: to let them wait longer, run `lym board upsert '%s'`",
-			task.Slug, keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning, payload))
+		payload, _ := json.Marshal(map[string]any{"slug": task.Slug, "run_settings": changed})
+		flagged = append(flagged, line(task.Slug, value, payload))
 	}
 	return flagged
 }
@@ -278,6 +300,18 @@ const ProfileTriageBatchCapReinterpretationID = "profiles-triage-batch-cap"
 // A top-level entry that holds no blocks, such as the defaults entry, is passed over.
 // The worktrees argument is unused, as the judgement reads the file alone.
 func FlagProfileTriageBatchCap(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return flagProfileBeamValues(existing, beamsetting.TriageBatchMinKey, func(value string) bool { return belowTriageBatchCapDefault(value) },
+		func(profile, recipe, value string) string {
+			return fmt.Sprintf("%s.%s sets %s: %s, %s; way forward: to let them wait longer, run `lym config profiles --set %s.%s.%s.%s=%d` from the prime",
+				profile, recipe, keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning,
+				profile, recipe, beamsetting.Module, beamsetting.TriageBatchMinKey, triageBatchCapDefault)
+		})
+}
+
+// flagProfileBeamValues flags each scalar value of key that flags answers true for.
+// It reads the beam settings of each block of a hub profiles.yaml.
+// Each line is what line returns for the block, and the bytes come back unchanged.
+func flagProfileBeamValues(existing []byte, key string, flags func(value string) bool, line func(profile, recipe, value string) string) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
 		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
@@ -291,18 +325,70 @@ func FlagProfileTriageBatchCap(existing []byte, _ []configengine.HubWorktree) (r
 				if module != beamsetting.Module {
 					continue
 				}
-				for key, value := range mappingEntries(settings) {
-					if key != beamsetting.TriageBatchMinKey || value.Kind != yaml.ScalarNode || !belowTriageBatchCapDefault(value.Value) {
+				for name, value := range mappingEntries(settings) {
+					if name != key || value.Kind != yaml.ScalarNode || !flags(value.Value) {
 						continue
 					}
-					flagged = append(flagged, fmt.Sprintf("%s.%s sets %s: %s, %s; way forward: to let them wait longer, run `lym config profiles --set %s.%s.%s.%s=%d` from the prime",
-						profile, recipe, keyName(beamsetting.TriageBatchMinKey), value.Value, triageBatchCapMeaning,
-						profile, recipe, beamsetting.Module, beamsetting.TriageBatchMinKey, triageBatchCapDefault))
+					flagged = append(flagged, line(profile, recipe, value.Value))
 				}
 			}
 		}
 	}
 	return existing, nil, flagged, nil
+}
+
+// TriageFilerWaitReinterpretationID names the change that made an immediate beam.triage_cadence hold an agent's notes.
+const TriageFilerWaitReinterpretationID = "beam-triage-filer-wait"
+
+// ProfileTriageFilerWaitReinterpretationID names that change for the hub's run profiles.
+const ProfileTriageFilerWaitReinterpretationID = "profiles-triage-filer-wait"
+
+// triageFilerWaitMeaning says what an immediate beam.triage_cadence now does.
+const triageFilerWaitMeaning = "under which a note a driver run's agent or the intake agent files now waits for that agent, " +
+	"up to beam.triage_batch_min"
+
+// triageFilerWaitExample is the beam.triage_batch_min the way forward proposes where the wait is longer.
+const triageFilerWaitExample = 30
+
+// setsImmediate reports whether value is beam.triage_cadence's immediate.
+func setsImmediate(value any) bool {
+	return value == any(beamsetting.TriageCadenceImmediate)
+}
+
+// FlagTriageFilerWait flags each beam.yaml in the hub that sets beam.triage_cadence to immediate.
+// Under that value a note a driver run's agent or the intake agent files now waits for the agent.
+// Each line names the command that sets the wait, and every value is kept.
+// The hub's beam.yaml is read, and so are the own files of each worktree it is told.
+// A read of a worktree's files that fails is flagged and never fails the reinterpretation.
+func FlagTriageFilerWait(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return flagSetBeamValues(existing, worktrees, beamsetting.TriageCadenceKey, setsImmediate, func(local bool, where string) string {
+		return fmt.Sprintf("%s; way forward: to cap the wait at %d minutes where it is longer, run `%s --set %s=%d` %s",
+			triageFilerWaitMeaning, triageFilerWaitExample, beamSetCommand(local), beamsetting.TriageBatchMinKey, triageFilerWaitExample, where)
+	})
+}
+
+// FlagTriageFilerWaitEntries flags the board entries at boardDir whose run_settings set beam.triage_cadence to immediate.
+// It judges the entries a note's triage reads: a note that is not done, and a plain project.
+// Each line names the command that shortens the wait, and nothing is written.
+// A board that cannot be read gives one line saying so.
+func FlagTriageFilerWaitEntries(boardDir string) []string {
+	return flagNoteTriageEntries(boardDir, beamsetting.TriageCadenceKey, setsImmediate, triageFilerWaitExample,
+		func(slug string, value any, payload []byte) string {
+			return fmt.Sprintf("the board entry %s sets %s: %v in its run_settings, %s; way forward: to cap the wait at %d minutes where it is longer, run `lym board upsert '%s'`",
+				slug, keyName(beamsetting.TriageCadenceKey), value, triageFilerWaitMeaning, triageFilerWaitExample, payload)
+		})
+}
+
+// FlagProfileTriageFilerWait flags each block of a hub profiles.yaml that sets beam.triage_cadence to immediate.
+// Each line names its block and the command that shortens the wait, and the bytes come back unchanged.
+// The worktrees argument is unused, as the judgement reads the file alone.
+func FlagProfileTriageFilerWait(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return flagProfileBeamValues(existing, beamsetting.TriageCadenceKey, func(value string) bool { return setsImmediate(value) },
+		func(profile, recipe, value string) string {
+			return fmt.Sprintf("%s.%s sets %s: %s, %s; way forward: to cap the wait at %d minutes where it is longer, run `lym config profiles --set %s.%s.%s.%s=%d` from the prime",
+				profile, recipe, keyName(beamsetting.TriageCadenceKey), value, triageFilerWaitMeaning, triageFilerWaitExample,
+				profile, recipe, beamsetting.Module, beamsetting.TriageBatchMinKey, triageFilerWaitExample)
+		})
 }
 
 // CarryAutonomyFull renames beam.autonomy's unattended to full in the local beam.yaml files of the told worktrees.

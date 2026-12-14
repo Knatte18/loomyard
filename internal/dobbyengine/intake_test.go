@@ -439,24 +439,30 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		}
 	})
 
-	t.Run("ANoteOfARunInFlightWaitsForTheRunOrItsCap", func(t *testing.T) {
+	t.Run("ANoteOfARunInFlightWaitsForTheRunThenGoesAtOnceOrAtItsCap", func(t *testing.T) {
 		t.Parallel()
 		h := started(t, AutonomyHalts)
 		filed := minute(0).Add(30 * time.Second)
-		ending := bugNoteAt("ending", "B2", filed)
-		ending.FilingRunInFlight = true
-		lasting := bugNoteAt("lasting", "B3", filed)
-		lasting.FilingRunInFlight = true
-		h.notes = []NoteView{bugNoteAt("operators", "B1", filed), ending, lasting}
+		fromRun := func(note NoteView) NoteView {
+			note.FiledByRun, note.FilerInFlight = true, true
+			return note
+		}
+		ending := fromRun(bugNoteAt("ending", "B2", filed))
+		lasting := fromRun(immediate(bugNoteAt("lasting", "B3", filed)))
+		h.notes = []NoteView{immediate(bugNoteAt("operators", "B1", filed)), ending, lasting}
 
-		tickEachMinute(h, 1, 6)
-		ending.FilingRunInFlight = false
+		tickEachMinute(h, 1, 2)
+		ending.FilerInFlight = false
 		h.notes = []NoteView{h.notes[0], ending, lasting}
-		tickEachMinute(h, 7, 61)
+		h.tick(minute(3), false)
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 2 {
+			t.Fatalf("once ending's run ended: triage lines = %+v; want two, ending's going within its quiet period", lines)
+		}
+		tickEachMinute(h, 4, 61)
 
 		lines := h.postsWith(triageLinePrefix)
 		if len(lines) != 3 {
-			t.Fatalf("triage lines = %+v; want three: the quiet period's, the ended run's and the cap's", lines)
+			t.Fatalf("triage lines = %+v; want three: operators' at once, the ended run's at once and the cap's", lines)
 		}
 		if !lists(lines[0], "operators") || lists(lines[0], "ending") || lists(lines[0], "lasting") {
 			t.Errorf("first line %q; want operators alone, while both runs are in flight", lines[0].line)
@@ -466,6 +472,49 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		}
 		if !lists(lines[2], "lasting") {
 			t.Errorf("third line %q; want lasting, once it waited its 60 minutes", lines[2].line)
+		}
+	})
+
+	t.Run("AnIntakeAgentsNotesWaitForItsConclusionThenGoAsOneLine", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		h.startAgent(minute(0))
+		fromIntake := func(note NoteView) NoteView {
+			note.Issues = []int{5}
+			return note
+		}
+		h.notes = []NoteView{
+			immediate(bugNoteAt("operators", "B1", minute(0).Add(30*time.Second))),
+			fromIntake(immediate(bugNoteAt("issue-early", "B2", minute(0).Add(30*time.Second)))),
+			fromIntake(bugNoteAt("issue-late", "B3", minute(2).Add(30*time.Second))),
+		}
+
+		tickEachMinute(h, 1, 3)
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "operators") ||
+			lists(lines[0], "issue-early") || lists(lines[0], "issue-late") {
+			t.Fatalf("while the intake agent runs: triage lines = %+v; want one listing operators alone", lines)
+		}
+		h.writeReport("#5 issue-early issue-late\ndone\n")
+		h.tick(minute(4), false)
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 2 || !lists(lines[1], "issue-early") || !lists(lines[1], "issue-late") {
+			t.Errorf("once the intake agent concluded: triage lines = %+v; want a second listing both of its notes", lines)
+		}
+	})
+
+	t.Run("AnUnreadableIntakeRecordStillListsNotes", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		if err := os.WriteFile(h.d.geom.IntakeRecord, []byte("{"), 0o644); err != nil {
+			t.Fatalf("WriteFile(%s) = %v; want nil", h.d.geom.IntakeRecord, err)
+		}
+		h.notes = []NoteView{immediate(bugNoteAt("mine", "B1", minute(0).Add(30*time.Second)))}
+
+		h.tick(minute(1), false)
+
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "mine") {
+			t.Errorf("triage lines = %+v; want one listing mine", lines)
 		}
 	})
 

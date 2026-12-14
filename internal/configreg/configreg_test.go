@@ -25,7 +25,7 @@ import (
 // The reinterpretation of beam.pull_request's renamed on and merge comes after the per-task one.
 // The one of beam.autonomy's renamed unattended comes last.
 // Dropping either leaves a hub's beam.yaml holding a renamed value unloadable.
-// Only the triage batch cap's change judges the board's entries too.
+// Only the two triage changes, the batch cap's and the filer wait's, judge the board's entries too.
 //
 //testtiming:keep pins the order and shape of the beam module's Reinterpretations entries, which no walk test reads
 func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne(t *testing.T) {
@@ -41,11 +41,11 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 		if change.Rewrite == nil || !change.RunsWithoutFile {
 			t.Errorf("reinterpretation %q has Rewrite nil %t, RunsWithoutFile %t; want a Rewrite and RunsWithoutFile set", change.ID, change.Rewrite == nil, change.RunsWithoutFile)
 		}
-		if judges, want := change.FlagEntries != nil, change.ID == "beam-triage-batch-cap"; judges != want {
+		if judges, want := change.FlagEntries != nil, change.ID == "beam-triage-batch-cap" || change.ID == "beam-triage-filer-wait"; judges != want {
 			t.Errorf("reinterpretation %q has FlagEntries set %t; want %t", change.ID, judges, want)
 		}
 	}
-	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-autonomy-levels", "beam-pull-request-merge-in", "beam-triage-batch-cap"}
+	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-autonomy-levels", "beam-pull-request-merge-in", "beam-triage-batch-cap", "beam-triage-filer-wait"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(beam).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -119,7 +119,7 @@ func TestLookup_ProfilesMovesTheJacquardBlocksLast(t *testing.T) {
 		}
 	}
 	// The per-recipe blocks change runs first, so every later change reads profiles of one block per recipe.
-	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks", "profiles-jacquard-renamed-arras", "profiles-triage-batch-cap"}
+	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks", "profiles-jacquard-renamed-arras", "profiles-triage-batch-cap", "profiles-triage-filer-wait"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}

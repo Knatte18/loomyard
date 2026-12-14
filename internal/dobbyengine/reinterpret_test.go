@@ -416,6 +416,48 @@ func TestFlagTriageBatchCapEntries(t *testing.T) {
 	}
 }
 
+// TestFlagTriageFilerWait pins that every place setting an immediate beam.triage_cadence is flagged:
+// the hub file, a worktree's own files, an open note's run_settings and a run profile's block.
+// A place setting batch is not, and nothing is rewritten.
+func TestFlagTriageFilerWait(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	anchor := t.TempDir()
+	writeBeamLayer(t, anchor, "triage_cadence: batch\n")
+	writeBeamLocalLayer(t, anchor, "triage_cadence: immediate\n")
+	worktrees := []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}}
+	boardDir, _ := carryHub(t, nil, `{"version":1,"entries":[`+
+		`{"id":1,"slug":"at-once","title":"N","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_cadence":"immediate"}}},`+
+		`{"id":2,"slug":"batched","title":"B","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_cadence":"batch"}}}]}`)
+
+	_, rewrote, files, err := FlagTriageFilerWait([]byte("triage_cadence: immediate\n"), worktrees)
+	if err != nil || len(rewrote) != 0 {
+		t.Fatalf("FlagTriageFilerWait() rewrote %q, %v; want nothing rewritten", rewrote, err)
+	}
+	_, _, profiles, err := FlagProfileTriageFilerWait([]byte("fast:\n  darn:\n    beam: {triage_cadence: immediate}\n  tapestry:\n    beam: {triage_cadence: batch}\n"), nil)
+	if err != nil {
+		t.Fatalf("FlagProfileTriageFilerWait() = %v; want nil", err)
+	}
+
+	flagged := slices.Concat(files, FlagTriageFilerWaitEntries(boardDir), profiles)
+	wants := [][]string{
+		{"sets beam.triage_cadence: immediate", "`lym config beam --set triage_batch_min=30` from the prime"},
+		{configengine.LocalFile(anchor, "beam"), "`lym config beam --layer local --set triage_batch_min=30` in the worktree beam-a"},
+		{"the board entry at-once", "`lym board upsert '{\"run_settings\":{\"beam\":{\"triage_batch_min\":30,\"triage_cadence\":\"immediate\"}},\"slug\":\"at-once\"}'`"},
+		{"fast.darn sets beam.triage_cadence: immediate", "`lym config profiles --set fast.darn.beam.triage_batch_min=30`"},
+	}
+	if len(flagged) != len(wants) {
+		t.Fatalf("flagged = %q; want %d lines", flagged, len(wants))
+	}
+	for i, line := range wants {
+		for _, want := range line {
+			if !strings.Contains(flagged[i], want) {
+				t.Errorf("flagged[%d] = %q; want it to contain %q", i, flagged[i], want)
+			}
+		}
+	}
+}
+
 // TestFlagProfileTriageBatchCap pins that a run profile's block holding a short beam.triage_batch_min is flagged.
 // The line names the command raising it, and the file is not rewritten.
 // The defaults entry, which maps a recipe to a profile name, is read without error.

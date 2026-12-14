@@ -887,19 +887,19 @@
 //   - The held set takes a covered note outside the seen set at the first triage, every one;
 //     when the tick starts past the gap bound after the last recorded tick ended, every one filed since;
 //     and every one the last recorded tick read and did not cover, such as a note filed while its cadence stood at `off`.
-//     The gap bound is twice the longer of idleCeiling and the probe interval.
-//     A held note is never listed and never comes due.
+//     The gap bound is twice the longer of idleCeiling and the probe interval;
+//     a held note is never listed and never comes due.
 //     A note the last recorded tick did not read at all, such as one a fetch brought in, is fresh.
-//   - A `batch` note a run's agent filed waits for that run while the run is in flight:
-//     no line lists it, a sweep line included, and it is no fresh note,
-//     until the run lands, halts, pauses or is cancelled
-//     or the note has waited `beam.triage_batch_min` since its creation.
-//     NoteView.FilingRunInFlight carries what the board says of the run.
+//   - Under every cadence but `off`, a driver run's or the intake agent's note waits while that agent is in flight,
+//     until the run lands, halts, pauses or is cancelled, the intake agent concludes or `beam.triage_batch_min` passes:
+//     no line lists it, a sweep line included, and it is no fresh note, so one agent's burst of notes goes together.
+//     The prime's dobby alone holds the intake agent's: those created since its start naming an issue of its listing.
 //   - A fresh note is a covered note outside the held set that no posted line has listed.
 //     A tick sends lines when a fresh note's cadence is `immediate`,
 //     when every fresh `batch` note has waited `beam.triage_quiet_min` since its creation, so none was filed within it,
 //     when a fresh `batch` note has waited `beam.triage_batch_min` since its creation,
 //     when the fresh notes number at least the smallest nonzero `beam.triage_batch_count` among the `batch` ones,
+//     when a driver run's agent filed a fresh note, so that run's notes go at once once it ends,
 //     or when an intake conclusion owes a line and a fresh note stands.
 //     On a probe tick it also sends them once a listed note has waited `beam.triage_wait_h` and no line listed it due.
 //   - A tick that sends lines sends one per level among the fresh and due notes, each stamped with that level.
@@ -960,7 +960,7 @@
 //     and whose lines a triage agent takes.
 //     Such a note is one triage does not cover, or a covered note still a note past `beam.triage_wait_h`.
 //   - A sweep line skips a note whose chain did not read, a Sketch, a note marked `outsider_text` and a parked note.
-//     It skips a note that waits for its run, one triage does not cover included.
+//     It skips a note that waits for the agent that filed it, one triage does not cover included.
 //     It also skips a note whose `triage_skip` holds a reason, a feature note the feature-note row keeps for the operator,
 //     a research note the research-note row gives the orch,
 //     a note titled `Decision for <slug>:`, and a note a sweep line listed less than `beam.triage_wait_h` ago.

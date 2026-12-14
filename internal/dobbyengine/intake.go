@@ -241,6 +241,23 @@ func (d *daemon) startIntake(now time.Time, issues []intakeagent.ListedIssue) er
 	return nil
 }
 
+// markIntakeFiled marks each of notes that the intake agent of the standing record filed as filed by an agent in flight.
+// Such a note names an issue of the agent's listing and was created at or after the agent started.
+// With no record standing it marks none.
+func (d *daemon) markIntakeFiled(notes []NoteView) error {
+	record, found, err := intakeagent.ReadRecord(d.geom.IntakeRecord)
+	if err != nil || !found {
+		return err
+	}
+	started := record.StartedAt.Truncate(time.Second)
+	for i := range notes {
+		if !notes[i].Created.Before(started) && slices.ContainsFunc(notes[i].Issues, record.Listed) {
+			notes[i].FilerInFlight = true
+		}
+	}
+	return nil
+}
+
 // stepFailed logs a failed step of the dobby of worktree once per episode, naming what failed.
 // A nil err ends the episode.
 func stepFailed(episode *logger.Episode, worktree, what string, err error) {

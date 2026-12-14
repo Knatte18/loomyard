@@ -455,7 +455,7 @@ func TestTriageAgent(t *testing.T) {
 		waiting := immediateNote("waiting-for-run")
 		waiting.Triage.Cadence, waiting.Triage.BatchMin = beamsetting.TriageCadenceBatch, 72*60
 		waiting.Created = triageMinute(0).Add(-25 * time.Hour)
-		waiting.FilingRunInFlight = true
+		waiting.FiledByRun, waiting.FilerInFlight = true, true
 		h.notes = []NoteView{uncovered, decision, parked, feature, research, young, waiting}
 
 		triageTick(h, triageMinute(1))

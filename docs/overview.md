@@ -2393,13 +2393,19 @@ These per-task settings, read up a note's board chain as `beam.autonomy` is, dec
 - `beam.triage_cadence` is `immediate`, `batch` or `off`: a covered note is listed at once, with the other fresh notes, or never.
 - `beam.triage_types` holds the type labels triage covers, comma-separated, such as `bug,enhancement`.
 - `beam.triage_quiet_min` is the minutes with no fresh covered note filed after which a `batch` line goes.
-- `beam.triage_batch_min` is the most minutes a covered note waits from its creation before a `batch` line lists it.
+- `beam.triage_batch_min` is the most minutes a covered note waits from its creation before a `batch` line lists it,
+  or for the agent that filed it.
 - `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line at once; 0 sets none.
 
 The board stamps a note that an agent of one of the hub's own runs files with the run's slug, as `filed_by`.
-Under `batch`, such a note waits while that run is in flight, until the run lands, halts, pauses or is cancelled,
-and no quiet period counts it meanwhile; `beam.triage_batch_min` still bounds its wait.
-A note the operator or an orch files follows the quiet period alone.
+Under every cadence but `off`, such a note of a driver run, one whose task takes run profile `driver`,
+waits until that run lands, halts, pauses or is cancelled.
+A note of any other run follows its cadence alone.
+A note the intake agent files, one naming an issue of its listing, waits the same way until the agent concludes,
+in the prime's dobby, which alone runs the intake.
+No quiet period counts a waiting note, and `beam.triage_batch_min` still bounds its wait.
+Once its filer ends, the filer's notes go to triage together on one line at once, whatever the quiet period.
+A note the operator or an orch files follows its cadence alone.
 
 At `full` autonomy triage also covers bug and enhancement notes, whatever `beam.triage_types` holds.
 It leaves out a note whose `triage_skip` holds a reason, a `feature` note while the table's `feature-note` row reads `operator`,
@@ -2410,7 +2416,7 @@ naming its report and the findings that ask for a decision, and makes the note w
 so its result reaches the operator instead of drowning among the run lines.
 
 The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note still a note due, and past which a sweep line takes it.
-Neither happens while the note waits for its run.
+Neither happens while the note waits for the agent that filed it.
 It never holds back a note a line lists:
 at `full` each package group on a line, a lone note too, becomes one task on that line,
 and below `full` one proposal, bar the notes that stay notes.
@@ -2471,7 +2477,7 @@ a note triage does not cover, and a covered note still a note past `beam.triage_
 A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
 a `feature` note the `feature-note` row keeps for the operator,
 a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
-It also skips a `batch` note that waits for its run, one triage does not cover included.
+It also skips a note that waits for the agent that filed it, one triage does not cover included.
 A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
 The board's guard holds its strand to those two writes over the notes of its record, `.lym/beam/triage.json`,
 which the dobby writes at the start and removes at the conclusion.

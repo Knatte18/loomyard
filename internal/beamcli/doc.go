@@ -21,7 +21,7 @@
 // The daemon's engine is `internal/dobbyengine`, and this package wires its seams over the hub.
 // Every dobby is wired with the triage seams.
 // They read the board's open notes, each with its board chain's autonomy level and triage settings.
-// Each note also says whether the run that filed it is still in flight.
+// Each note also carries its issues, whether a run's agent filed it, and whether that run is still in flight.
 // They also read the self-driven beam whose dobby each note falls to, its labels and the dobby's own level.
 // A post sends one line to the dobby's own worktree's orch alone.
 // A covered note is one whose type label `beam.triage_types` names and whose `beam.triage_cadence` is not `off`.

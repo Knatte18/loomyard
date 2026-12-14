@@ -4,9 +4,11 @@
 package beamcli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -18,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -27,7 +30,7 @@ import (
 // A line fails while that orch is not live, since a recorded strand does not say the orch runs,
 // so a stopped orch takes none and the notes the line lists stay fresh for a later tick.
 // Its triage agent runs in worktree.
-// The board's label vocabulary is read from worktree's layers at each read of the notes.
+// Each read of the notes reads the board's label vocabulary, its default recipe and the run profiles through worktree.
 func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs configengine.Dirs) dobbyengine.TriageDeps {
 	var reads logger.EpisodeSet
 	return dobbyengine.TriageDeps{
@@ -36,7 +39,8 @@ func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs
 			if err != nil {
 				return nil, fmt.Errorf("load the board config for the notes' module labels: %w", err)
 			}
-			return triageNotes(prime, boardDir, cfg.Vocabulary(), cfg.BundledFixesProject, &reads)
+			isDriverRun := driverRunMatcher(fabricengine.ConfigDirs(worktree), cfg.DefaultRecipe)
+			return triageNotes(prime, boardDir, cfg.Vocabulary(), cfg.BundledFixesProject, isDriverRun, &reads)
 		},
 		Level: autonomyReader(prime, beam),
 		Agent: dobbyTriageAgentDeps(worktree, dirs),
@@ -58,16 +62,17 @@ func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs
 // It carries the open tasks that share a module label with it, run or stand released and do not wait on it.
 // It also carries the beam.autonomy, cell overrides and triage settings its board chain resolves to.
 // It carries the autonomy reading of the project bundledFixes names, the empty slug naming none.
-// It carries whether the run that filed it is still in flight too.
+// It carries its issues, whether a driver run's agent filed it, and whether that run is still in flight too.
+// A filer counts as a driver run's agent when isDriverRun reports its task and that task's run reads or holds no status.
 // A chain that does not read is logged once per episode in reads and marks the note ChainUnread.
-// A filing run that does not read is logged there the same way.
-func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine.Vocabulary, bundledFixes string, reads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
+// A filing run or its profile that does not read is logged there the same way.
+func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine.Vocabulary, bundledFixes string, isDriverRun func(boardengine.Task) (bool, error), reads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {
 		return nil, err
 	}
 	parks := boardengine.NewParks(tasks)
-	inFlight := filingRunsInFlight(prime, tasks, reads)
+	inFlight := filingRunsInFlight(prime, tasks, isDriverRun, reads)
 	bundledReading := bundledFixesReading(prime, tasks, bundledFixes, reads)
 	waitsOn := boardengine.NewDependencies(tasks).WaitEdges()
 	var notes []dobbyengine.NoteView
@@ -103,6 +108,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			}
 			moduleWaits = append(moduleWaits, other.Slug)
 		}
+		filerInFlight, filedByRun := inFlight[task.FiledBy]
 		notes = append(notes, dobbyengine.NoteView{
 			Slug:         task.Slug,
 			Handle:       task.Handle,
@@ -121,7 +127,9 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			ChainUnread:  err != nil,
 			TriageSkip:   task.TriageSkip,
 
-			FilingRunInFlight:   inFlight[task.FiledBy],
+			Issues:              slices.Clone(task.Issues),
+			FiledByRun:          filedByRun,
+			FilerInFlight:       filerInFlight,
 			BundledFixesReading: bundledReading,
 		})
 	}
@@ -150,14 +158,34 @@ func bundledFixesReading(prime *lymcwd.Location, tasks []boardengine.Task, slug 
 	return &reading
 }
 
-// filingRunsInFlight reports whether each run that filed an open note among tasks is still in flight.
+// driverRunMatcher returns a report of whether the run of a task takes the driver run profile.
+// A task naming no profile takes the default of its recipe, and a task naming no recipe runs defaultRecipe.
+// The run profiles under dirs are read once, at the first task that names no profile.
+func driverRunMatcher(dirs configengine.Dirs, defaultRecipe string) func(boardengine.Task) (bool, error) {
+	loadProfiles := sync.OnceValues(func() (runprofile.Profiles, error) { return runprofile.Load(dirs) })
+	return func(task boardengine.Task) (bool, error) {
+		if task.Profile != "" {
+			return task.Profile == runprofile.DriverProfile, nil
+		}
+		profiles, err := loadProfiles()
+		if err != nil {
+			return false, err
+		}
+		name, err := profiles.Default(cmp.Or(task.Recipe, defaultRecipe))
+		return name == runprofile.DriverProfile, err
+	}
+}
+
+// filingRunsInFlight reports whether each driver run that filed an open note among tasks is still in flight.
+// isDriverRun reports whether a task's run is a driver run.
 // The map is keyed by the slug the note's FiledBy holds.
 // A run is in flight while its task holds a run status and its records read no released state.
 // The released states are landed, cancelled, halted and paused.
 // Records that read no run keep it in flight, since this machine may lack the record of a run another one drives.
-// A filer's slug that names no task, such as a beam's, holds nothing.
-// A run that does not read is logged once per episode in reads and is not in flight.
-func filingRunsInFlight(prime *lymcwd.Location, tasks []boardengine.Task, reads *logger.EpisodeSet) map[string]bool {
+// A task with no run status, such as a done one, is in the map as not in flight.
+// A filer's slug that names no task, such as a beam's, is left out of the map, and so is a task of another run.
+// So is a run or a profile that does not read, which is logged once per episode in reads.
+func filingRunsInFlight(prime *lymcwd.Location, tasks []boardengine.Task, isDriverRun func(boardengine.Task) (bool, error), reads *logger.EpisodeSet) map[string]bool {
 	entries := make(map[string]boardengine.Task, len(tasks))
 	for _, task := range tasks {
 		entries[task.Slug] = task
@@ -170,7 +198,22 @@ func filingRunsInFlight(prime *lymcwd.Location, tasks []boardengine.Task, reads 
 			continue
 		}
 		filer := entries[note.FiledBy]
-		if filer.Kind != boardengine.KindTask || !boardengine.IsRunStatus(filer.Status) {
+		if filer.Kind != boardengine.KindTask {
+			continue
+		}
+		// A slug holds no space, so the profile's episodes never share a key with the run's.
+		profileEpisode := "profile of " + filer.Slug
+		driver, err := isDriverRun(filer)
+		if err != nil {
+			reads.Fail(profileEpisode, "beamcli: the profile of the run that filed a note does not read, so its notes do not wait for it", "run", filer.Slug, "error", err)
+			continue
+		}
+		reads.Recover(profileEpisode, "beamcli: the profile of the run that filed a note reads again", "run", filer.Slug)
+		if !driver {
+			continue
+		}
+		if !boardengine.IsRunStatus(filer.Status) {
+			inFlight[filer.Slug] = false
 			continue
 		}
 		if _, read := inFlight[filer.Slug]; read {
@@ -179,7 +222,6 @@ func filingRunsInFlight(prime *lymcwd.Location, tasks []boardengine.Task, reads 
 		records, inputs, err := runs.Read(filer.Slug)
 		if err != nil {
 			reads.Fail(filer.Slug, "beamcli: the run that filed a note does not read, so its notes do not wait for it", "run", filer.Slug, "error", err)
-			inFlight[filer.Slug] = false
 			continue
 		}
 		reads.Recover(filer.Slug, "beamcli: the run that filed a note reads again", "run", filer.Slug)
