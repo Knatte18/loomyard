@@ -116,6 +116,9 @@ func TestServer(t *testing.T) {
 		{Shortname: "aa", Path: "/hubs/aa", ConfigDirs: configengine.Dirs{Board: t.TempDir()},
 			ReadFarm: func() (hubview.FarmFacts, error) { return hubview.FarmFacts{}, nil }},
 		{Shortname: "names", Path: "/hubs/names", ConfigDirs: configengine.Dirs{Board: namesBoard}},
+		{Shortname: "na", Path: "/hubs/na", ReadHeader: func() (hubview.HeaderFacts, error) {
+			return hubview.HeaderFacts{TentingNotApplicable: true}, nil
+		}},
 	}
 	// Only the handed-hub subtest adds a path, so it alone appends here.
 	var persisted [][]string
@@ -162,6 +165,17 @@ func TestServer(t *testing.T) {
 		want := "No farm machine is paired with this hub; way forward: run <code>lym gate farm pair"
 		if response.StatusCode != http.StatusOK || !strings.Contains(body, want) {
 			t.Errorf("farm panel = %d, %s; want 200 holding %q", response.StatusCode, body, want)
+		}
+	})
+
+	t.Run("TentingWriteInStateNotApplicable", func(t *testing.T) {
+		t.Parallel()
+		response, body := send(t, server, exchange{
+			method: http.MethodPost, target: "/h/na/a/tenting", origin: testOrigin, form: url.Values{"tenting": {"true"}},
+		})
+		want := "tenting is n/a on this machine"
+		if response.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, want) {
+			t.Errorf("tenting write = %d, %s; want 422 holding %q", response.StatusCode, body, want)
 		}
 	})
 
