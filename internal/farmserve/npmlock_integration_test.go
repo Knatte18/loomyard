@@ -187,7 +187,7 @@ func TestNPMLockInstallsOfflineFromTheRunsOwnCache(t *testing.T) {
 	cache := lang.dependencyCache(root)
 	mustDo(t, receiveDependencies(bytes.NewReader(stream), int64(len(stream)), filepath.Join(work, "staging"), cache, "typescript"))
 	makeReadOnly(t, cache)
-	prepared, err := lang.prepareRun(temp, root)
+	prepared, err := lang.prepareRun(temp, root, nil)
 	mustDo(t, err)
 	env = append(env, prepared...)
 

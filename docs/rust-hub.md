@@ -1,7 +1,7 @@
 # Setting up a Rust hub
 
 This guide sets a hub up so its gate builds a Cargo workspace's unit and integration tests
-and runs them with cargo-nextest on this machine.
+and runs them with cargo-nextest, on this machine or on a gate farm.
 lym's side of a Rust hub is the language table's `rust` row in `internal/langtable/languages.yaml`.
 The hub's side is its `gate.yaml` and `lenses.yaml`.
 The operator sets them from the prime, and lym writes them only when asked, through the preset below.
@@ -148,5 +148,28 @@ so the landing's fixer cap reads every path of a Rust plan as a test file.
 
 ## The farm
 
-The rust row owns no farm block, so a Rust hub's tier runs stay on this machine.
-A `nextest` tier stays here on any hub, since no farm run reads the tool config file the gate writes.
+A Rust hub's tier runs go to a paired gate farm as [gate-farm.md](gate-farm.md) describes.
+The rust row's farm block names the `rustup` toolchain kind and the `cargo-lock` dependency kind.
+
+The farm's toolchain is the rustup toolchain directory `rustc --print sysroot` names in the hub's anchor worktree,
+so a `rust-toolchain.toml` there picks it.
+It travels without its documentation and standard library source,
+and with the `cargo-nextest` on the `PATH` of the hub's gate calls in its `bin`.
+Its version is rustc's release with cargo-nextest's appended, such as `1.83.0+nextest0.9.85`,
+so a new rustc or a new cargo-nextest provisions the farm again.
+A rustc under `/usr` or `/usr/local`, or a sysroot not laid out as rustup's, keeps the tier on this machine,
+and the line names rustup and `cargo install --locked cargo-nextest` as the way forward.
+The farm machine's setup script installs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
+
+A run sends the crates.io crates of the worktree's `Cargo.lock`.
+This machine's gate call fetches each crate the farm lacks from crates.io, checks it against the lock's checksum,
+and unpacks it in `.lym/farm/fetched/cargo-lock`.
+On the farm each run's cargo home replaces crates.io with a directory source of those crates, and `CARGO_NET_OFFLINE` is true,
+so the build step and the tiers read no registry there.
+A tier stays on this machine, naming why, for a worktree with no readable `Cargo.lock`,
+for a lock package from git or another registry than crates.io, and for a crates.io package with no checksum.
+Bound: a worktree's own `.cargo/config.toml` outranks the farm's cargo home, so one that replaces crates.io itself wins there.
+
+A `nextest` tier's JUnit file path lives in the tool config file the gate writes.
+On the farm the run's request carries that file, and the farm writes it beside the run's JUnit file.
+A `nextest` tier with more than one invocation stays on this machine.

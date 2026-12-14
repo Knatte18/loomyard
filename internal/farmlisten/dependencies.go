@@ -382,6 +382,9 @@ type DependencyArchive struct {
 // A tarball the npm-lock kind's directory lacks is fetched into it from the URL the package-lock.json names.
 // It is checked against the lock's SHA-512.
 // A registry that refuses that fetch as unauthorized or forbidden gets an error naming the lock entry and its host.
+// A Rust crate travels unpacked, every file of its directory, as a cargo directory source keeps it.
+// A crate the cargo-lock kind's directory lacks is fetched into it from crates.io's download URL.
+// It is checked against the lock's SHA-256 and unpacked there.
 // The files that mark a dependency whole travel last.
 // It returns an error naming the dependencies whose needed files the cache still lacks, or the command that failed.
 func (s DependencySource) Archive(ctx context.Context, missing []farmwire.Dependency) (*DependencyArchive, error) {

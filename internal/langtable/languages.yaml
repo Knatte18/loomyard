@@ -336,6 +336,20 @@ languages:
       # No glyph alphabet, since quarry parses no Rust,
       # and no test-file patterns, since a Rust unit test sits in the source file it tests.
       formatter: rustfmt
+    farm:
+      toolchain: rustup
+      programs: [rustc, cargo, cargo-nextest]
+      # rustc's release as `rustc -V` prints it, a pre-release's commit date after it,
+      # then `+nextest` and cargo-nextest's version.
+      version_pattern: '^[0-9]+\.[0-9]+\.[0-9]+(-(beta(\.[0-9]+)?|nightly)\.[0-9]{4}-[0-9]{2}-[0-9]{2})?\+nextest[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+      program_path: bin/rustc
+      # cargo reads no network: the cargo-lock dependency kind points crates.io at the farm's unpacked crates.
+      run_settings: [CARGO_NET_OFFLINE=true]
+      go_flags: []
+      prebuilds: false
+      # rustc links a test binary with the system's cc, which needs the C library's startup files.
+      system_packages: [gcc, libc6-dev]
+      dependencies: cargo-lock
     # rustup, not cargo: apt's cargo on PATH would read present and keep rustup's installer from running.
     # rustup's installer puts a rustfmt proxy in .cargo/bin whatever the profile, so rustfmt's probe runs it.
     # apt's Rust is too old to build cargo-nextest.

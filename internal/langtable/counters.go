@@ -65,12 +65,11 @@ type Counter struct {
 
 // counterDeclarations are the counter kinds' declarations, indexed by kind.
 var counterDeclarations = []Counter{
-	CounterGoJSON: {Results: ResultsNone, TestCache: true},
-	CounterVSTest: {Results: ResultsTRX, ResultsOptional: true, CountsPerInvocation: true, ResultsFileStaysLocal: true},
-	CounterPytest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
-	CounterVitest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
-	// The tool config file that names the JUnit file is written on the calling machine, where no farm run reads it.
-	CounterNextest: {Results: ResultsJUnit, ResultsFileStaysLocal: true, OneInvocationPerResultsFile: true},
+	CounterGoJSON:  {Results: ResultsNone, TestCache: true},
+	CounterVSTest:  {Results: ResultsTRX, ResultsOptional: true, CountsPerInvocation: true, ResultsFileStaysLocal: true},
+	CounterPytest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
+	CounterVitest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
+	CounterNextest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
 }
 
 // CounterKinds returns every counter kind: the names a tier may spell, and the kinds a registry must cover.

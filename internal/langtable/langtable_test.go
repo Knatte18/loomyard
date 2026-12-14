@@ -40,7 +40,7 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 			Scope: langtable.ScopeTypeScriptTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstTypeScriptCheckout,
 			FarmLanguage: "typescript",
 		}},
-		{"rust", langtable.Gate{Scope: langtable.ScopeWhole, OwnAsDiff: true, RedFirst: langtable.RedFirstNone}},
+		{"rust", langtable.Gate{Scope: langtable.ScopeWhole, OwnAsDiff: true, RedFirst: langtable.RedFirstNone, FarmLanguage: "rust"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -211,11 +211,8 @@ func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	if got, want := langtable.Shipped().FarmLanguages(), []string{"go", "dotnet", "python", "typescript"}; !cmp.Equal(got, want) {
+	if got, want := langtable.Shipped().FarmLanguages(), []string{"go", "dotnet", "python", "typescript", "rust"}; !cmp.Equal(got, want) {
 		t.Errorf("Shipped().FarmLanguages() = %v; want %v", got, want)
-	}
-	if rust, _ := langtable.Shipped().Lookup("rust"); rust.Farm != nil {
-		t.Errorf("Shipped().Lookup(\"rust\").Farm = %+v; want nil, since the rust row's tier runs stay on this machine", rust.Farm)
 	}
 	type farmFacts struct {
 		Toolchain    langtable.ToolchainKind
@@ -231,6 +228,7 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 		{"dotnet", farmFacts{langtable.ToolchainDotnetSDK, []string{"dotnet"}, langtable.DependenciesNuGetLock}},
 		{"python", farmFacts{langtable.ToolchainUVPython, []string{"python3", "uv"}, langtable.DependenciesUVLock}},
 		{"typescript", farmFacts{langtable.ToolchainNodeDist, []string{"node", "npm"}, langtable.DependenciesNPMLock}},
+		{"rust", farmFacts{langtable.ToolchainRustup, []string{"rustc", "cargo", "cargo-nextest"}, langtable.DependenciesCargoLock}},
 	}
 	for _, tt := range tests {
 		row, _ := langtable.Shipped().Lookup(tt.row)
@@ -243,15 +241,27 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 			t.Errorf("Shipped().Lookup(%q).Farm mismatch (-want +got):\n%s", tt.row, diff)
 		}
 	}
-	python, _ := langtable.Shipped().FarmOf("python")
-	for _, version := range []string{"3.12.7+uv0.13.9", "3.14.0rc1+uv0.13.9"} {
-		if !python.VersionPattern.MatchString(version) {
-			t.Errorf("the python farm block's version pattern refuses %q; want it taken", version)
-		}
+	versions := []struct {
+		row     string
+		version string
+		want    bool
+	}{
+		{"python", "3.12.7+uv0.13.9", true},
+		{"python", "3.14.0rc1+uv0.13.9", true},
+		{"python", "3.12.7", false},
+		{"python", "uv0.13.9", false},
+		{"python", "3.12+uv0.13.9", false},
+		{"rust", "1.83.0+nextest0.9.85", true},
+		{"rust", "1.84.0-beta.4.2024-12-07+nextest0.9.85", true},
+		{"rust", "1.85.0-nightly.2024-12-18+nextest0.9.85", true},
+		{"rust", "1.83.0", false},
+		{"rust", "1.85.0-nightly+nextest0.9.85", false},
+		{"rust", "stable+nextest0.9.85", false},
 	}
-	for _, version := range []string{"3.12.7", "uv0.13.9", "3.12+uv0.13.9"} {
-		if python.VersionPattern.MatchString(version) {
-			t.Errorf("the python farm block's version pattern takes %q; want it refused", version)
+	for _, tt := range versions {
+		farm, _ := langtable.Shipped().FarmOf(tt.row)
+		if got := farm.VersionPattern.MatchString(tt.version); got != tt.want {
+			t.Errorf("the %s farm block's version pattern takes %q = %t; want %t", tt.row, tt.version, got, tt.want)
 		}
 	}
 }
@@ -441,7 +451,7 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"AFarmReferenceToNoRow", "languages:\n" + validRow + "    farm_from: missing\n", `its farm_from names "missing"`},
 		{"AFarmBlockAndAFarmReference", "languages:\n" + strings.Replace(farmRows, "    farm:\n", "    farm_from: user\n    farm:\n", 1), "has a farm block and names the farm_from"},
 		{"AnUndeclaredToolchainKind", "languages:\n" + strings.Replace(farmRows, "toolchain: dotnet-sdk", "toolchain: cargo", 1), `its farm toolchain kind "cargo"`},
-		{"AnUndeclaredDependencyKind", "languages:\n" + strings.Replace(farmRows, "dependencies: none", "dependencies: cargo-lock", 1), `its farm dependencies kind "cargo-lock"`},
+		{"AnUndeclaredDependencyKind", "languages:\n" + strings.Replace(farmRows, "dependencies: none", "dependencies: gem-lock", 1), `its farm dependencies kind "gem-lock"`},
 		{"AFarmBlockWithNoProgram", "languages:\n" + strings.Replace(farmRows, "[tool, helper]", "[]", 1), "want at least one program name"},
 		{"AVersionPatternThatDoesNotCompile", "languages:\n" + strings.Replace(farmRows, "'^[0-9]+$'", "'^[0-9+$'", 1), "does not compile"},
 		{"AnEmptyVersionPattern", "languages:\n" + strings.Replace(farmRows, "'^[0-9]+$'", "''", 1), "version_pattern is empty"},

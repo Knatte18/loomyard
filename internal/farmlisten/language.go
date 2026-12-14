@@ -46,6 +46,7 @@ var hubToolchains = map[langtable.ToolchainKind]hubToolchain{
 	langtable.ToolchainDotnetSDK: dotnetSDKToolchain{},
 	langtable.ToolchainUVPython:  uvPythonToolchain{},
 	langtable.ToolchainNodeDist:  nodeDistToolchain{},
+	langtable.ToolchainRustup:    rustupToolchain{},
 }
 
 // hubDependencies is what the hub reads and sends of one dependency kind.
@@ -70,6 +71,7 @@ var hubDependencyKinds = map[langtable.DependencyKind]hubDependencies{
 	langtable.DependenciesNuGetLock: nugetLockDependencies{},
 	langtable.DependenciesUVLock:    uvLockDependencies{},
 	langtable.DependenciesNPMLock:   npmLockDependencies{},
+	langtable.DependenciesCargoLock: cargoLockDependencies{},
 }
 
 // hubLanguage is one farm language as the hub reads and sends its runs: its farm block and the code behind its kinds.

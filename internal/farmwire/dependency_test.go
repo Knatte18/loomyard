@@ -31,7 +31,7 @@ func TestLayoutOf_CoversEveryDependencyKind(t *testing.T) {
 func TestHeldFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	goSum, nugetLock := langtable.DependenciesGoSum, langtable.DependenciesNuGetLock
+	goSum, nugetLock, cargoLock := langtable.DependenciesGoSum, langtable.DependenciesNuGetLock, langtable.DependenciesCargoLock
 	tests := []struct {
 		name   string
 		kind   langtable.DependencyKind
@@ -68,6 +68,17 @@ func TestHeldFiles(t *testing.T) {
 		{"NPMNoDigest", langtable.DependenciesNPMLock, farmwire.Dependency{Name: "a", Version: "1.0.0"}, nil, false},
 		{"NPMAVersionWithAParentStep", langtable.DependenciesNPMLock, farmwire.Dependency{Name: "a", Version: "../1/" + sha512Hex}, nil, false},
 		{"NPMNoName", langtable.DependenciesNPMLock, farmwire.Dependency{Version: "1.0.0/" + sha512Hex}, nil, false},
+		{"CargoACrateDirectoryHoldsItsChecksumFile", cargoLock, farmwire.Dependency{Name: "serde", Version: "1.0.0"},
+			[]string{"serde-1.0.0/.cargo-checksum.json"}, true},
+		{"CargoAPrereleaseVersion", cargoLock, farmwire.Dependency{Name: "serde", Version: "1.0.0-rc.1"},
+			[]string{"serde-1.0.0-rc.1/.cargo-checksum.json"}, true},
+		{"CargoAnUnderscoreInTheName", cargoLock, farmwire.Dependency{Name: "tokio_util", Version: "0.7.10"},
+			[]string{"tokio_util-0.7.10/.cargo-checksum.json"}, true},
+		{"CargoNoName", cargoLock, farmwire.Dependency{Version: "1.0.0"}, nil, false},
+		{"CargoAVersionWithAParentStep", cargoLock, farmwire.Dependency{Name: "serde", Version: "../1"}, nil, false},
+		{"CargoAVersionWithASlash", cargoLock, farmwire.Dependency{Name: "serde", Version: "1/x"}, nil, false},
+		{"CargoANameWithASlash", cargoLock, farmwire.Dependency{Name: "a/b", Version: "1.0.0"}, nil, false},
+		{"CargoAVersionThatDoesNotStartWithADigit", cargoLock, farmwire.Dependency{Name: "serde", Version: "v1.0.0"}, nil, false},
 		{"AKindThatKeepsNoDependency", langtable.DependenciesNone, farmwire.Dependency{Name: "a", Version: "1.0.0"}, nil, false},
 	}
 	for _, tt := range tests {
@@ -84,7 +95,7 @@ func TestHeldFiles(t *testing.T) {
 func TestIsDependencyFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	goSum, nugetLock := langtable.DependenciesGoSum, langtable.DependenciesNuGetLock
+	goSum, nugetLock, cargoLock := langtable.DependenciesGoSum, langtable.DependenciesNuGetLock, langtable.DependenciesCargoLock
 	tests := []struct {
 		name   string
 		kind   langtable.DependencyKind
@@ -118,6 +129,12 @@ func TestIsDependencyFile(t *testing.T) {
 		{"NPMADigestSplitOtherwise", langtable.DependenciesNPMLock, "_cacache/content-v2/sha512/0f1/e/" + sha512Hex[4:], false, false},
 		{"NPMAShortDigest", langtable.DependenciesNPMLock, "_cacache/content-v2/sha512/0f/1e/" + sha512Hex[4:64], false, false},
 		{"NPMAFileBelowATarball", langtable.DependenciesNPMLock, "_cacache/content-v2/sha512/0f/1e/" + sha512Hex[4:] + "/x", false, false},
+		{"CargoASourceFile", cargoLock, "serde-1.0.0/src/lib.rs", true, false},
+		{"CargoTheChecksumFile", cargoLock, "serde-1.0.0/.cargo-checksum.json", true, true},
+		{"CargoAChecksumFileBelowASubdirectory", cargoLock, "serde-1.0.0/sub/.cargo-checksum.json", true, false},
+		{"CargoACrateDirectoryAlone", cargoLock, "serde-1.0.0", false, false},
+		{"CargoAParentStepBeforeTheCrateDirectory", cargoLock, "../serde-1.0.0/x", false, false},
+		{"CargoAParentStepAfterTheCrateDirectory", cargoLock, "serde-1.0.0/../x", false, false},
 		{"AKindThatKeepsNoDependencyTakesNoFile", langtable.DependenciesNone, "example.com/m/@v/v1.0.0.zip", false, false},
 	}
 	for _, tt := range tests {

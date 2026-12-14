@@ -67,6 +67,8 @@ type callerRun struct {
 	cancel context.CancelFunc
 	// over is set once the caller cancelled the lease during a run, whose end then releases what the lease holds.
 	over bool
+	// dependencies are the dependencies the lease request names.
+	dependencies []farmwire.Dependency
 }
 
 // serveRuns answers the caller's leases and runs its runs until the connection ends, and returns why it did.
@@ -275,7 +277,7 @@ func (c *connection) requestLease(body []byte) {
 		logger.Warn("farmserve: ignored a lease request that does not decode", "hub", c.dialer.hub, "err", err)
 		return
 	}
-	run := &callerRun{}
+	run := &callerRun{dependencies: request.Dependencies}
 	c.mu.Lock()
 	if c.mismatch != "" {
 		refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: c.mismatch}
@@ -408,13 +410,14 @@ func (c *connection) startRun(runID uint32, body []byte) {
 			binary: c.dialer.opts.RunnerBinary, toolchains: c.dialer.opts.ToolchainParent,
 			standIns: c.dialer.opts.StandIns, steps: c.dialer.opts.Steps, log: c.dialer.root.log,
 		},
-		output:  farmwire.NewRunWriter(c.conn, runID),
-		root:    c.dialer.root.dir,
-		freeMB:  c.dialer.sched.freeMB,
-		after:   c.dialer.opts.After,
-		trees:   c.dialer.trees,
-		builds:  c.dialer.builds,
-		release: func(emptied bool) { c.endRun(runID, run, emptied) },
+		output:       farmwire.NewRunWriter(c.conn, runID),
+		dependencies: run.dependencies,
+		root:         c.dialer.root.dir,
+		freeMB:       c.dialer.sched.freeMB,
+		after:        c.dialer.opts.After,
+		trees:        c.dialer.trees,
+		builds:       c.dialer.builds,
+		release:      func(emptied bool) { c.endRun(runID, run, emptied) },
 		sendResults: func(chunks []farmwire.ResultsChunk) {
 			for _, chunk := range chunks {
 				c.send(farmwire.FrameResultsChunk, runID, chunk)

@@ -285,6 +285,8 @@ type farmBuildStep struct {
 // No command gets a variable that reaches a user session bus.
 // A tier with `results: junit` puts its counter kind's results words at the front of its command's {args}.
 // They name the file as `"$LYM_JUNIT_FILE"`, as pytest's `--junit-xml="$LYM_JUNIT_FILE"` does.
+// A kind whose runner reads the file's path from a config file alone names that config file instead.
+// Its words name it as `"$LYM_RESULTS_CONFIG_FILE"`, and the request carries the config file for the farm to write.
 // An invocation of a narrowed share takes its kind's share words after them.
 // The words sit outside the quoting, so the farm's shell expands the variable the farm sets.
 // The request names the tier's results format, which asks for that file.
@@ -324,7 +326,12 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 	}
 	kind, format := counterKindOf(run.tier), run.tier.ResultsFormat()
 	var resultsWords []string
-	if format == langtable.ResultsJUnit {
+	var resultsConfig *farmwire.ResultsConfig
+	switch {
+	case format == langtable.ResultsJUnit && kind.farmResults != nil:
+		words, config := kind.farmResults()
+		resultsWords, resultsConfig = words, &config
+	case format == langtable.ResultsJUnit:
 		resultsWords = kind.resultsWords(`"$` + farmwire.JUnitFileEnv + `"`)
 	}
 	for _, invocation := range run.invocations {
@@ -370,6 +377,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		Modified:         identity.Modified,
 		BuildKey:         buildKey,
 		ResultsFormat:    format.String(),
+		ResultsConfig:    resultsConfig,
 	}, commands, ""
 }
 

@@ -29,7 +29,7 @@ type Toolchain struct {
 }
 
 // Dependency is one version of a library a run's builds may need from the farm's dependency cache:
-// a Go module, a NuGet package, a Python package or an npm package.
+// a Go module, a NuGet package, a Python package, an npm package or a Rust crate.
 type Dependency struct {
 	Name string `json:"name"`
 	// Version is the dependency's version.
@@ -52,7 +52,8 @@ func (d Dependency) LanguageIn(run Language) Language {
 
 // The dependency file root of a dependency kind is the directory its dependency files lie below.
 // Both ends name its files by the same slash paths.
-// It is a Go module cache's download directory, a NuGet global packages folder, a Python wheel root or an npm cache.
+// It is a Go module cache's download directory, a NuGet global packages folder or a Python wheel root.
+// It is an npm cache or a cargo directory source too.
 
 // DependencyLayout is how one dependency kind's file root lays out a dependency's files.
 type DependencyLayout struct {
@@ -72,7 +73,8 @@ var dependencyLayouts = map[langtable.DependencyKind]DependencyLayout{
 	langtable.DependenciesNuGetLock: {heldFiles: packageHeldFiles, isFile: IsNuGetPackageFile, isMarker: isNuGetMarker},
 	langtable.DependenciesUVLock:    {heldFiles: wheelHeldFiles, isFile: isWheelRootFile, isMarker: isWheelHeldMarker},
 	// A tarball is written whole under its digest, so its content file is its own marker.
-	langtable.DependenciesNPMLock: {heldFiles: npmHeldFiles, isFile: isNPMContentFile, isMarker: isNPMContentFile},
+	langtable.DependenciesNPMLock:   {heldFiles: npmHeldFiles, isFile: isNPMContentFile, isMarker: isNPMContentFile},
+	langtable.DependenciesCargoLock: {heldFiles: crateHeldFiles, isFile: isCrateFile, isMarker: isCrateMarker},
 }
 
 // LayoutOf returns the layout of the dependency kind kind, which both ends of a farm run read.
@@ -392,4 +394,52 @@ func isNPMContentFile(name string) bool {
 	}
 	parts := strings.Split(rest, "/")
 	return len(parts) == 3 && len(parts[0]) == 2 && len(parts[1]) == 2 && sha512HexPattern.MatchString(strings.Join(parts, ""))
+}
+
+// A cargo directory source keeps each crate unpacked in a directory of its own, `<name>-<version>`, beside the others.
+// cargo reads every directory there that holds a manifest, whatever its name.
+// CrateChecksumName in a crate's directory names the SHA-256 of the crate's archive, which cargo checks against the lock.
+const CrateChecksumName = ".cargo-checksum.json"
+
+// crateNamePattern is the form of a crate name as crates.io accepts one.
+var crateNamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+
+// crateVersionPattern is the form of a crate version as a Cargo.lock spells it.
+var crateVersionPattern = regexp.MustCompile(`^[0-9][0-9A-Za-z.+-]*$`)
+
+// crateDirPattern is the form of a crate's directory name in a directory source.
+var crateDirPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`)
+
+// CrateDir returns the slash path, under a cargo directory source, of the directory of the crate dep.
+// It reports false for a name or version of another form.
+func CrateDir(dep Dependency) (string, bool) {
+	if !crateNamePattern.MatchString(dep.Name) || !crateVersionPattern.MatchString(dep.Version) {
+		return "", false
+	}
+	dir := dep.Name + "-" + dep.Version
+	if !fs.ValidPath(dir) {
+		return "", false
+	}
+	return dir, true
+}
+
+// crateHeldFiles returns the checksum file that marks the crate dep unpacked whole, below a cargo directory source.
+func crateHeldFiles(dep Dependency) ([]string, bool) {
+	dir, ok := CrateDir(dep)
+	if !ok {
+		return nil, false
+	}
+	return []string{dir + "/" + CrateChecksumName}, true
+}
+
+// isCrateFile reports whether the slash path name is a file of a crate's directory under a cargo directory source.
+func isCrateFile(name string) bool {
+	dir, rest, nested := strings.Cut(name, "/")
+	return nested && rest != "" && fs.ValidPath(name) && crateDirPattern.MatchString(dir)
+}
+
+// isCrateMarker reports whether the slash path name is the checksum file of a crate's directory.
+func isCrateMarker(name string) bool {
+	dir, base, nested := strings.Cut(name, "/")
+	return nested && base == CrateChecksumName && crateDirPattern.MatchString(dir)
 }

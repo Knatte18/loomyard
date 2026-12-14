@@ -69,6 +69,9 @@ func (p Provision) extraToolchains() []farmwire.Toolchain {
 // The node-dist toolchain is the official Node.js distribution two levels above the node program on PATH.
 // Its version is what `node --version` prints.
 // A system node, a version manager's shim or a root not laid out as the official tarball fails the read.
+// The rustup toolchain is the sysroot `rustc --print sysroot` prints in dir, resolved through its links.
+// Its version is rustc's release, a pre-release's commit date after it, `+nextest` and cargo-nextest's version.
+// A sysroot of /usr or /usr/local, or one not laid out as rustup's, fails the read.
 func CallerToolchain(ctx context.Context, languages langtable.Table, language farmwire.Language, dir string) (farmwire.Toolchain, string, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -190,6 +193,8 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 // A uv-managed CPython travels with the uv on this machine's PATH in its bin directory, after the install's own entries.
 // A Node.js distribution travels with node and npm's package alone.
 // Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.
+// A rustup toolchain travels without share and lib/rustlib/src.
+// The cargo-nextest on this machine's PATH travels in its bin directory.
 // Every symbolic link is resolved: its target's content travels under the link's own name.
 // It refuses a link that leads back to a directory it is within, whose stream would never end.
 // It refuses a toolchain of a language that languages gives no farm block.

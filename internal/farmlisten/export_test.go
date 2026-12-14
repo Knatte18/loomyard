@@ -2,8 +2,16 @@
 // It also exposes the stream the farm is sent and the parser of the toolchain listing.
 // It exposes the read of a uv-managed CPython and the read of a uv.lock for a farm target too.
 // It exposes the read of an official Node.js distribution's root and of a package-lock.json too.
+// It exposes the rustup toolchain kind's version, root and kept entries as well.
 
 package farmlisten
+
+import "github.com/Knatte18/loomyard/internal/farmwire"
+
+// RustupKeepsDistributionEntry reports whether a rustup toolchain directory's entry, a slash path, travels to a farm.
+func RustupKeepsDistributionEntry(name string) bool {
+	return rustupToolchain{}.keepsDistributionEntry(farmwire.Toolchain{})(name)
+}
 
 // NPMLockTarballs returns the tarballs, as `name@version`, that an install on a farm of the architecture arch takes.
 // arch is named as Node's process.arch names it, and the tarballs are those of the package-lock.json at root.
@@ -26,6 +34,8 @@ var (
 	UVInstallOf        = uvInstallOf
 	UVPythonVersion    = uvPythonVersion
 	NodeDistRoot       = nodeDistRoot
+	RustupRoot         = rustupRoot
+	RustupVersion      = rustupVersion
 )
 
 // ReachedWheels returns the file names of the wheels that fit a target of each registry package an install reaches.

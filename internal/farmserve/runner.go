@@ -63,13 +63,20 @@ type RunnerOptions struct {
 	Result io.Writer
 }
 
+// runnerRequest is what a runner reads from its input: the caller's run request and what the farm adds to it.
+type runnerRequest struct {
+	farmwire.RunRequest
+	// Dependencies are the dependencies the run's lease names, of every language of the run.
+	Dependencies []farmwire.Dependency `json:"dependencies"`
+}
+
 // RunRunner runs the one attempt that the request on opts.Input asks for and writes how it ended to opts.Result.
 // An attempt that cannot run, such as one whose toolchain the farm lacks, writes a result that names the refusal.
 // Input that ends once the request is read ends the commands' process tree, and no result is written then.
 // It returns an error, with no result written, for a request that does not decode or a run it cannot set up.
 // A read of opts.Input that is still blocked when it returns stays behind.
 func RunRunner(ctx context.Context, opts RunnerOptions) error {
-	var request farmwire.RunRequest
+	var request runnerRequest
 	if err := json.NewDecoder(opts.Input).Decode(&request); err != nil {
 		return fmt.Errorf("farmserve: decode the run request: %w", err)
 	}
@@ -104,7 +111,7 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 // It also appends those languages' flags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
 // A prebuild, which builds lym, runs only for a language that prebuilds.
 // A request that names a build key copies the tree into the run directory once its first command, the build, passed.
-func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunRequest) (farmwire.RunResult, error) {
+func runRequest(ctx context.Context, opts RunnerOptions, request runnerRequest) (farmwire.RunResult, error) {
 	lang, binary, refusal := findToolchain(opts.ToolchainParent, request.Toolchain)
 	if refusal != "" {
 		return farmwire.RunResult{Refusal: refusal}, nil
@@ -162,7 +169,13 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		prepared = append(prepared, extra.lang)
 	}
 	for _, preparedLang := range prepared {
-		settings, err := preparedLang.prepareRun(temp, root)
+		var dependencies []farmwire.Dependency
+		for _, dependency := range request.Dependencies {
+			if dependency.LanguageIn(lang.name) == preparedLang.name {
+				dependencies = append(dependencies, dependency)
+			}
+		}
+		settings, err := preparedLang.prepareRun(temp, root, dependencies)
 		if err != nil {
 			return farmwire.RunResult{}, fmt.Errorf("farmserve: prepare the run's %s dependencies: %w", preparedLang.name, err)
 		}
@@ -176,6 +189,13 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 	runSettings := []string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid()), farmwire.RunEnv + "=1"}
 	if request.AsksForJUnitFile() {
 		runSettings = append(runSettings, farmwire.JUnitFileEnv+"="+junitFilePath(opts.RunDir))
+		if request.ResultsConfig != nil {
+			config, refusal, err := writeResultsConfig(opts.RunDir, *request.ResultsConfig)
+			if refusal != "" || err != nil {
+				return farmwire.RunResult{Refusal: refusal}, err
+			}
+			runSettings = append(runSettings, farmwire.ResultsConfigEnv+"="+config)
+		}
 	}
 	final := gaterun.FinalEnv{
 		Set: slices.Concat(homeSettings(opts.Home, temp), languageSettings,

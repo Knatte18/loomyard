@@ -125,7 +125,7 @@
 // No other item takes a held binary's place, so the caches may then stay over that target.
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
-// So is a package version of the NuGet global packages folder.
+// So is a package version of the NuGet global packages folder, and a crate of the cargo directory source.
 // So is a held dependency: its marker, removed first, with the parts it lists.
 // A Python package version for one CPython is one.
 // Its last use is the latest grant that named the package, which touches the marker.
@@ -134,6 +134,7 @@
 // A trim runs only while no run holds slots, so it never removes a kept build a run lays out.
 // Bound: an extracted module or package counts as used when it was extracted.
 // Neither Go nor NuGet marks a later use.
+// A crate's last use is the latest grant that named it, which touches its directory.
 // After the trim a root whose free space is still under its floor answers busy; any other is granted.
 // A grant names the dependencies of the request that the dependency cache of each one's language lacks:
 // the request's language, or the language a dependency names of its own.
@@ -142,6 +143,7 @@
 // any other is lacking without its go.mod.
 // A NuGet package lacks its `.nupkg.metadata` file in the global packages folder.
 // A Python package lacks its marker in the wheel root, which names its version and the CPython its wheels fit.
+// A crate lacks its checksum file in the cargo directory source.
 // A request of a language the farm does not run lacks every dependency it names.
 // Each caller is sent the queue's state when it connects and whenever it changes.
 //
@@ -172,8 +174,14 @@
 // The npm-lock dependency cache is an npm cache that holds a content directory alone.
 // There each package tarball lies under its SHA-512, where npm's cache reads it by the integrity a lock names.
 // The tarball is its own marker, and its modification time its last use.
+// The rustup toolchain is a rustup toolchain directory with rustc at the row's program path.
+// Its cargo and the caller's cargo-nextest lie beside rustc.
+// Its version is rustc's release, a pre-release's commit date after it, `+nextest` and cargo-nextest's version.
+// It keeps no cache of its own.
+// The cargo-lock dependency cache is a cargo directory source: a directory per crate, `<name>-<version>`.
+// A crate's checksum file marks it whole, and its directory's modification time is its last use.
 // A dependency kind that keeps its files in the dependency root keeps them in a directory named after the kind.
-// uv-lock's wheel root and npm-lock's npm cache are such directories.
+// uv-lock's wheel root, npm-lock's npm cache and cargo-lock's directory source are such directories.
 // The server's start sweeps away a cache directory no kind names any more, such as the wheel root's old place.
 // Each language's toolchains sit in a toolchain directory of its own, a version per directory,
 // and the toolchain parent holds those directories.
@@ -220,7 +228,7 @@
 // When the request names a dependency stream, that stream comes first, of the length it names.
 // Its files are kept in the dependency cache of the run's language, and a file the cache holds already stays.
 // The request's dependency streams of other languages follow in order, each kept in its own language's cache.
-// A file that marks a NuGet package or a Python package version whole is kept after every other file of the stream,
+// A file that marks a NuGet package, Python package version or crate whole is kept after the stream's other files,
 // so a run that reads the cache meanwhile never takes a part of a package for the whole.
 // A file its owner may execute is kept executable by every user.
 // A dependency stream that holds anything but the language's dependency files, or ends short, refuses the tree.
@@ -271,7 +279,11 @@
 // They remount /, every disk mount and each copy read-only with bind remounts, and bring loopback up.
 // A request that names the JUnit results format gets the JUnit file's path in every command's environment.
 // The variable that holds it is farmwire.JUnitFileEnv.
-// The run's own setting wins over a sent entry of that name.
+// When the request also carries a results config file, the runner writes it beside the JUnit file.
+// Each farmwire.JUnitFilePlaceholder of its text becomes the JUnit file's path.
+// The variable farmwire.ResultsConfigEnv names the written file.
+// A config file whose name is no plain base name, or is the JUnit file's, refuses the run.
+// The run's own settings win over a sent entry of those names.
 // It then sets its core file size to 1, soft and hard, as the server sets its own.
 // The kernel ignores a limit of 0 for a core dump piped to a helper but aborts any dump at 1.
 // A runner that may not raise its hard limit ends before any command.
@@ -332,6 +344,10 @@
 // The npm-lock kind makes the run's own npm cache in the run's temp directory and names it as npm_config_cache.
 // That cache's content directory is a link to the farm's.
 // An offline npm install so reads the farm's tarballs and writes its index and temporary files in the run alone.
+// The cargo-lock kind makes a directory source in the run's temp directory.
+// It holds a link to each crate the run's lease names that the farm holds whole.
+// It makes the run's cargo home there too, whose config replaces crates.io with that source, and names it as CARGO_HOME.
+// A Rust run's settings set cargo offline, so its builds read the farm's crates alone.
 // The override set removes the session bus variables, which a sent entry could still carry.
 // A command that sees one starts in a scope of that bus, which the farm has none of.
 // The override set removes GOTMPDIR too, so a sent one cannot point a run's temp files outside the run.

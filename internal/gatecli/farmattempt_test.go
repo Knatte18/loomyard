@@ -368,6 +368,20 @@ func TestFarmRunRequest(t *testing.T) {
 			got.Commands, got.ResultsFormat, reason, wantVitestCommands)
 	}
 
+	// A nextest tier's words name the tool config file the farm writes, and the request carries that file.
+	nextestRun := junitRun
+	nextestRun.tier.Command, nextestRun.tier.Counter = "cargo nextest run {args}", counterNextest
+	got, _, reason = farmRunRequest(context.Background(), nextestRun, env, request, farmBuildStep{}, treeDir, identity)
+	wantNextestCommands := []farmwire.TierCommand{
+		{Line: `cargo nextest run --tool-config-file=lym:"$LYM_RESULTS_CONFIG_FILE" --profile=lym-gate '-k' 'a b'`, Dir: "/farm/tree/sub"},
+	}
+	wantNextestConfig := &farmwire.ResultsConfig{Name: "nextest-tool.toml", Text: "[profile.lym-gate.junit]\npath = '{junit_file}'\n"}
+	if reason != "" || !reflect.DeepEqual(got.Commands, wantNextestCommands) || got.ResultsFormat != resultsJUnit ||
+		!reflect.DeepEqual(got.ResultsConfig, wantNextestConfig) {
+		t.Errorf("farmRunRequest(nextest tier) = commands %+v, results format %q, results config %+v, reason %q; want %+v, results format junit, %+v and no reason",
+			got.Commands, got.ResultsFormat, got.ResultsConfig, reason, wantNextestCommands, wantNextestConfig)
+	}
+
 	run.invocations = []invocation{{dir: other}}
 	got, _, reason = farmRunRequest(context.Background(), run, env, request, farmBuildStep{}, treeDir, identity)
 	if !strings.Contains(reason, other) || len(got.Commands) != 0 {

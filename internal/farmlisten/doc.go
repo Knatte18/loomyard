@@ -47,14 +47,18 @@
 // A node-dist toolchain is the official Node.js distribution two levels above the node program on PATH, resolved.
 // Its version is what `node --version` prints.
 // A root of /usr or /usr/local, a root not laid out as the official tarball, or a version manager's shim is none.
+// A rustup toolchain is the sysroot `rustc --print sysroot` prints in the directory, resolved.
+// Its version is rustc's release, a pre-release's commit date after it, `+nextest` and cargo-nextest's version.
+// A sysroot of /usr or /usr/local, or one that lacks bin/rustc, bin/cargo or lib/rustlib, is none.
 // UnreadToolchainCause names a failed read and the way forward of the toolchain's kind:
-// go or dotnet on PATH, an official Node tarball, nvm or fnm,
+// go or dotnet on PATH, an official Node tarball, nvm or fnm, rustup and cargo-nextest,
 // or a worktree's .venv made by the hub's build step, whose command it names.
 // When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
 // A .NET distribution travels with that one SDK of its sdk directory's SDKs.
 // A CPython install travels with the uv on this machine's PATH in its bin directory.
 // A Node distribution travels with bin/node and npm's package alone.
 // Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.
+// A rustup toolchain travels without share and lib/rustlib/src, with the cargo-nextest on this machine's PATH in its bin.
 // Every symbolic link in it is resolved, so a link's target content travels under the link's name.
 // The farm's answer goes to the state record.
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.
@@ -116,6 +120,9 @@
 // An npm dependency's version carries its tarball's SHA-512, by which the farm's npm cache keeps it.
 // An entry with no https source, such as one from git or a file, makes the read fail.
 // So does an entry with no SHA-512 integrity.
+// A Rust worktree names the crates.io crates of its Cargo.lock, whose source is crates.io's git or sparse index.
+// A package with no source, a workspace member or a path dependency, is none.
+// A package from git or another registry, or a crates.io package with no SHA-256 checksum, makes the read fail.
 // LocalCause names why, and the call keeps the run on its own machine.
 // DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
 // They form the stream that opens the run's data, one stream per language.
@@ -129,6 +136,9 @@
 // For TypeScript it fetches each tarball the npm-lock kind's directory lacks from the URL the lock names.
 // It checks each against the lock's SHA-512.
 // A registry that refuses the fetch as unauthorized or forbidden fails it with an error naming the entry and the host.
+// For Rust it fetches each crate the cargo-lock kind's directory lacks from crates.io's download URL.
+// It checks the archive against the lock's SHA-256 and unpacks it there as a cargo directory source keeps a crate.
+// The unpacked crate holds a checksum file naming the lock's checksum.
 // A package travels whole, the files that mark it whole last, so a farm never fetches one from a feed.
 // A farm that speaks another protocol version is held but given no lease.
 // The output and results chunks a client has not yet taken are buffered per run, each under its own bound.

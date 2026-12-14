@@ -153,11 +153,13 @@
 // With the farm on, a `lym gate test` call in a hub starts the listener unless one is live, draining or not.
 // A start that fails prints its cause, and the call goes on.
 // Such a call may send a tier run that takes its own slots, runs no `--copies` and holds no `-overlay` flag to the farm.
-// Its tier must count with `go-json`, `vstest`, `pytest` or `vitest`.
+// Its tier must count with `go-json`, `vstest`, `pytest`, `vitest` or `nextest`.
 // A `vstest` tier asks for no TRX file and runs one invocation at most.
-// A `pytest` or `vitest` tier runs one invocation at most, and its JUnit XML file comes back from the farm.
+// A `pytest`, `vitest` or `nextest` tier runs one invocation at most, and its JUnit XML file comes back from the farm.
+// A `nextest` run's request carries the tool config file that names that JUnit file, which the farm writes.
 // The tier must not set `gate.tiers.<tier>.memory_mb`, and a `shared_build` run of the build alone stays local.
-// The hub's `gate.scoper` names the language of its farm runs through its row of the language table: Go, .NET or Python.
+// The hub's `gate.scoper` names the language of its farm runs through its row of the language table:
+// Go, .NET, Python, TypeScript or Rust.
 // A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm,
 // or the call runs the `gateslot.UpkeepGateKey` key with no `--host`.
 // A run on a temp checkout stays local too, as does a call in a plain git worktree of the hub's repository.
@@ -213,6 +215,9 @@
 // A TypeScript hub's request names the registry tarballs of its package-lock.json that an install on the farm takes.
 // This machine fetches a tarball the farm lacks into the npm-lock kind's directory of the fetch root.
 // It checks the tarball against the lock's SHA-512.
+// A Rust hub's request names the crates.io crates of its Cargo.lock.
+// This machine fetches a crate the farm lacks from crates.io and checks it against the lock's SHA-256.
+// It unpacks the crate in the cargo-lock kind's directory of the fetch root.
 // It also names those the worktree names in each other language of `gate.farm.toolchains`.
 // When this machine cannot read or send such a language's, the run goes without all of that language's, with a warning.
 // The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
@@ -226,6 +231,8 @@
 // or that reaches a package from git or a URL, or one with no wheel that fits the farm.
 // So does a TypeScript hub's package-lock.json that cannot be read or is of version 1,
 // or that takes an entry with no https registry source or no SHA-512 integrity.
+// So does a Rust hub's Cargo.lock that cannot be read or that names a package from git or another registry.
+// So does one that names a crates.io package with no checksum.
 // A registry that refuses a tarball's fetch as unauthorized or forbidden runs the tier here.
 // Its line names the lock entry and the registry's host.
 // An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.

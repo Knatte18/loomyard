@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
@@ -24,6 +25,10 @@ type counterKind struct {
 	resultsWords func(path string) []string
 	// prepareResults writes, before an invocation runs, the files its results words name beside the results at path.
 	prepareResults func(path string) error
+	// farmResults returns the results words of an invocation on the farm,
+	// and the config file the farm writes beside the run's JUnit file, which the words name.
+	// It is nil for a kind whose results words name the JUnit file itself, which a farm run names as shell text.
+	farmResults func() ([]string, farmwire.ResultsConfig)
 	// shareWords follow the results words in the {args} of an invocation that runs a narrowed share of the tier.
 	shareWords []string
 	// ownedResultsWord returns the first word of args that sets the results file the gate sets itself.

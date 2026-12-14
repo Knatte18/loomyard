@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,6 +36,21 @@ const junitFileName = "junit.xml"
 // It lies in the run's temporary directory, outside its tree, so the stray-file check never sees it.
 func junitFilePath(runDir string) string {
 	return filepath.Join(runDir, lymdirs.FarmRunTmpName, junitFileName)
+}
+
+// writeResultsConfig writes config into the run's temporary directory, beside the JUnit file of the run in runDir.
+// Each farmwire.JUnitFilePlaceholder of its text becomes that JUnit file's path.
+// It returns the file's path, or a refusal for a name that is no plain base name other than the JUnit file's.
+func writeResultsConfig(runDir string, config farmwire.ResultsConfig) (string, string, error) {
+	if !fs.ValidPath(config.Name) || strings.ContainsAny(config.Name, `/\`) || strings.HasPrefix(config.Name, ".") || config.Name == junitFileName {
+		return "", fmt.Sprintf("farm runner: the results config file is named %q; way forward: run the gate with a lym of the farm's build", config.Name), nil
+	}
+	file := filepath.Join(runDir, lymdirs.FarmRunTmpName, config.Name)
+	text := strings.ReplaceAll(config.Text, farmwire.JUnitFilePlaceholder, junitFilePath(runDir))
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		return "", "", fmt.Errorf("farmserve: write the results config file: %w", err)
+	}
+	return file, "", nil
 }
 
 // resultsFileChunks reads the JUnit results file of the run in runDir.
@@ -88,6 +105,8 @@ type runSession struct {
 	launch launch
 	// output takes what the runner writes to its stdout.
 	output io.Writer
+	// dependencies are the dependencies the run's lease names, which the runner readies the run with.
+	dependencies []farmwire.Dependency
 	// root is the RAM root, whose dependency cache of the run's language keeps the dependencies a run sends.
 	root string
 	// freeMB yields the free space of the directory the run works in.
@@ -276,7 +295,7 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 
 	go func() {
 		// The input stays open afterwards, since its end is what ends the run.
-		if err := json.NewEncoder(stdin).Encode(request); err != nil {
+		if err := json.NewEncoder(stdin).Encode(runnerRequest{RunRequest: request, Dependencies: s.dependencies}); err != nil {
 			logger.Debug("farmserve: the runner did not take its request", "dir", s.dir.path, "err", err)
 		}
 	}()

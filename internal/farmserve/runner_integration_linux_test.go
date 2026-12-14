@@ -214,7 +214,8 @@ func TestRunnerMode(t *testing.T) {
 		sentPath := filepath.Dir(goBinary) + ":/usr/bin:/bin"
 		// The shell's parent is the runner's commands process, whose pid marks the run's processes.
 		line := `env; echo "PPID=$PPID"; if [ -e /proc/$$/fd/3 ]; then echo fd3-open; fi; ` +
-			`echo "PARENT_MARKS=$(tr '\0' '\n' </proc/$PPID/environ | grep -c '^LYM_GATE_TEST_PID=')"`
+			`echo "PARENT_MARKS=$(tr '\0' '\n' </proc/$PPID/environ | grep -c '^LYM_GATE_TEST_PID=')"; ` +
+			`cat "$LYM_RESULTS_CONFIG_FILE"`
 		// The runner's own environment stands in for the caller's session, which no command sees.
 		// Its run marker stands in for that of an enclosing run, which the commands process must not carry.
 		runner := startRunner(t, bin, runDir, "SESSION_ONLY=1", "LYM_LOG_LEVEL=info", "LYM_GATE_TEST_PID=1")
@@ -222,8 +223,10 @@ func TestRunnerMode(t *testing.T) {
 		request := runRequestOf(runDir, line,
 			"HOME=/elsewhere", "GOCACHE=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept", "REPLACED=run",
 			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "GOTMPDIR=/elsewhere", "PATH="+sentPath,
-			farmwire.JUnitFileEnv+"=/elsewhere")
+			farmwire.JUnitFileEnv+"=/elsewhere", farmwire.ResultsConfigEnv+"=/elsewhere")
 		request.ResultsFormat = langtable.ResultsJUnit.String()
+		// The farm writes the results config file beside the JUnit file, its placeholder replaced by that file's path.
+		request.ResultsConfig = &farmwire.ResultsConfig{Name: "results.cfg", Text: "RESULTS_CONFIG_JUNIT=" + farmwire.JUnitFilePlaceholder + "\n"}
 		// The command's own entries replace the run's, and the run's settings still win over both.
 		request.Commands[0].Env = []string{"REPLACED=command", "HOME=/command"}
 		output, result := runner.complete(t, request)
@@ -239,27 +242,29 @@ func TestRunnerMode(t *testing.T) {
 		home := filepath.Join(runDir, "home")
 		moduleCache := filepath.Join(ramRoot, "gomodcache")
 		want := map[string]string{
-			"HOME":                home,
-			farmwire.JUnitFileEnv: filepath.Join(runDir, lymdirs.FarmRunTmpName, "junit.xml"),
-			"XDG_CONFIG_HOME":     filepath.Join(home, ".config"),
-			"XDG_CACHE_HOME":      filepath.Join(home, ".cache"),
-			"XDG_DATA_HOME":       filepath.Join(home, ".local", "share"),
-			"XDG_STATE_HOME":      filepath.Join(home, ".local", "state"),
-			"GOENV":               "off",
-			"GOCACHE":             filepath.Join(ramRoot, "gocache"),
-			"GOMODCACHE":          moduleCache,
-			"GOPROXY":             "file://" + filepath.Join(moduleCache, "cache", "download"),
-			"GOSUMDB":             "off",
-			"GOTOOLCHAIN":         "local",
-			"GOTELEMETRY":         "off",
-			"GOFLAGS":             "-count=1 -trimpath -mod=readonly",
-			"PATH":                sentPath,
-			"SHELL":               "/bin/bash",
-			"LANG":                "C.UTF-8",
-			"LYM_GATE_TEST_PID":   vars["PPID"],
-			"SENT_ONLY":           "kept",
-			"REPLACED":            "command",
-			"PARENT_MARKS":        "0",
+			"HOME":                    home,
+			farmwire.JUnitFileEnv:     filepath.Join(runDir, lymdirs.FarmRunTmpName, "junit.xml"),
+			farmwire.ResultsConfigEnv: filepath.Join(runDir, lymdirs.FarmRunTmpName, "results.cfg"),
+			"RESULTS_CONFIG_JUNIT":    filepath.Join(runDir, lymdirs.FarmRunTmpName, "junit.xml"),
+			"XDG_CONFIG_HOME":         filepath.Join(home, ".config"),
+			"XDG_CACHE_HOME":          filepath.Join(home, ".cache"),
+			"XDG_DATA_HOME":           filepath.Join(home, ".local", "share"),
+			"XDG_STATE_HOME":          filepath.Join(home, ".local", "state"),
+			"GOENV":                   "off",
+			"GOCACHE":                 filepath.Join(ramRoot, "gocache"),
+			"GOMODCACHE":              moduleCache,
+			"GOPROXY":                 "file://" + filepath.Join(moduleCache, "cache", "download"),
+			"GOSUMDB":                 "off",
+			"GOTOOLCHAIN":             "local",
+			"GOTELEMETRY":             "off",
+			"GOFLAGS":                 "-count=1 -trimpath -mod=readonly",
+			"PATH":                    sentPath,
+			"SHELL":                   "/bin/bash",
+			"LANG":                    "C.UTF-8",
+			"LYM_GATE_TEST_PID":       vars["PPID"],
+			"SENT_ONLY":               "kept",
+			"REPLACED":                "command",
+			"PARENT_MARKS":            "0",
 		}
 		for name, value := range want {
 			if got, set := vars[name]; !set || got != value {

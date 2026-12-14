@@ -39,6 +39,7 @@ var serverToolchains = map[langtable.ToolchainKind]serverToolchain{
 	langtable.ToolchainDotnetSDK: dotnetSDKToolchain{},
 	langtable.ToolchainUVPython:  uvPythonToolchain{},
 	langtable.ToolchainNodeDist:  nodeDistToolchain{},
+	langtable.ToolchainRustup:    rustupToolchain{},
 }
 
 // serverDependencies is what the farm keeps and sets for one dependency kind.
@@ -62,6 +63,7 @@ var serverDependencyKinds = map[langtable.DependencyKind]serverDependencies{
 	langtable.DependenciesNuGetLock: nugetLockDependencies{},
 	langtable.DependenciesUVLock:    uvLockDependencies{},
 	langtable.DependenciesNPMLock:   npmLockDependencies{},
+	langtable.DependenciesCargoLock: cargoLockDependencies{},
 }
 
 // language is one farm language: its farm block and the code behind its kinds.
@@ -141,14 +143,14 @@ func (l *language) runSettings(home, temp, root, toolchain string) []string {
 }
 
 // prepareRun readies a run of the language before its first command, as its dependency kind asks.
-// temp is the run's temp directory and root the RAM root.
+// temp is the run's temp directory, root the RAM root and dependencies the run's dependencies of the language.
 // It returns the entries the kind sets over every build and command of the run, none for a kind that prepares nothing.
-func (l *language) prepareRun(temp, root string) ([]string, error) {
+func (l *language) prepareRun(temp, root string, dependencies []farmwire.Dependency) ([]string, error) {
 	preparer, ok := l.dependencies.(runPreparer)
 	if !ok {
 		return nil, nil
 	}
-	return preparer.prepareRun(temp, l.dependencyCache(root))
+	return preparer.prepareRun(temp, l.dependencyCache(root), dependencies)
 }
 
 // goFlags returns what is appended to GOFLAGS of every build and command of a run; empty for none.
@@ -263,8 +265,9 @@ type usageMarker interface {
 // A kind whose settings alone point a run at its cache has none.
 type runPreparer interface {
 	// prepareRun readies the run whose temp directory is temp, given the kind's dependency cache at cache.
+	// dependencies are the run's dependencies of the kind's language.
 	// It returns the entries it sets over every build and command of the run.
-	prepareRun(temp, cache string) ([]string, error)
+	prepareRun(temp, cache string, dependencies []farmwire.Dependency) ([]string, error)
 }
 
 // markHeldDependenciesUsed records a use of each dependency of wanted that missing does not name.

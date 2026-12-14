@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/Knatte18/loomyard/internal/farmwire"
 )
 
 // nextestRunner is cargo-nextest, which ends with exit code 4 when no test was selected to run.
@@ -30,9 +32,11 @@ const nextestToolConfigName = "nextest-tool.toml"
 
 // nextestCounterKind returns the nextest counter kind's code:
 // the JUnit counter, with a tool config file written before each invocation.
+// On the farm the farm writes that file, from the text the run's request carries.
 func nextestCounterKind() counterKind {
 	kind := junitCounterKind(nextestRunner, nextestResultsWords, nextestOwnedResultsWord, nil)
 	kind.prepareResults = writeNextestToolConfig
+	kind.farmResults = nextestFarmResults
 	return kind
 }
 
@@ -44,19 +48,38 @@ func nextestToolConfigPath(file string) string {
 // nextestResultsWords returns the words that make cargo-nextest write its JUnit XML file at file:
 // the tool config file writeNextestToolConfig writes for file, and the profile it declares.
 func nextestResultsWords(file string) []string {
-	return []string{"--tool-config-file=" + nextestToolName + ":" + nextestToolConfigPath(file), "--profile=" + nextestProfile}
+	return nextestConfigWords(nextestToolConfigPath(file))
+}
+
+// nextestConfigWords returns the words that make cargo-nextest read the tool config file at config.
+// The run then takes the profile that file declares.
+// config may be shell text the farm's shell expands, as one part of a word.
+func nextestConfigWords(config string) []string {
+	return []string{"--tool-config-file=" + nextestToolName + ":" + config, "--profile=" + nextestProfile}
+}
+
+// nextestToolConfig returns the tool config file that declares the gate's profile with file as its JUnit path.
+// The path goes into a TOML literal string, which holds no quote and no control character.
+func nextestToolConfig(file string) string {
+	return "[profile." + nextestProfile + ".junit]\npath = '" + file + "'\n"
 }
 
 // writeNextestToolConfig writes the tool config file that declares the gate's profile with file as its JUnit path.
 // cargo-nextest joins that path onto its store directory, and an absolute path replaces the directory.
-// The path goes into a TOML literal string.
 // A relative path, or one holding a quote or a control character, is an error.
 func writeNextestToolConfig(file string) error {
 	if !filepath.IsAbs(file) || strings.ContainsFunc(file, func(r rune) bool { return r == '\'' || unicode.IsControl(r) }) {
 		return fmt.Errorf("the JUnit file %q is no absolute path a TOML literal string can hold", file)
 	}
-	config := "[profile." + nextestProfile + ".junit]\npath = '" + file + "'\n"
-	return os.WriteFile(nextestToolConfigPath(file), []byte(config), 0o600)
+	return os.WriteFile(nextestToolConfigPath(file), []byte(nextestToolConfig(file)), 0o600)
+}
+
+// nextestFarmResults returns the results words of a farm run and the tool config file the farm writes for them.
+// The words name the file by the variable the farm sets to its path.
+// The file's JUnit path is the placeholder the farm replaces with its own JUnit file's path.
+func nextestFarmResults() ([]string, farmwire.ResultsConfig) {
+	words := nextestConfigWords(`"$` + farmwire.ResultsConfigEnv + `"`)
+	return words, farmwire.ResultsConfig{Name: nextestToolConfigName, Text: nextestToolConfig(farmwire.JUnitFilePlaceholder)}
 }
 
 // nextestOwnedResultsWord returns the first word of args that picks a profile or a tool config file.

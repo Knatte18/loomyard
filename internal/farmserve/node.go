@@ -103,7 +103,7 @@ func (npmLockDependencies) markUsed(cache string, files []string) {
 // prepareRun implements runPreparer.
 // It makes the run's own npm cache below temp, with a content directory that links to the shared cache's.
 // It returns the entry that names that cache to npm.
-func (npmLockDependencies) prepareRun(temp, cache string) ([]string, error) {
+func (npmLockDependencies) prepareRun(temp, cache string, _ []farmwire.Dependency) ([]string, error) {
 	runCache := filepath.Join(temp, npmRunCacheName)
 	link := filepath.Join(runCache, filepath.FromSlash(farmwire.NPMContentDir))
 	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {

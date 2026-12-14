@@ -65,7 +65,9 @@
 // The counts and failed tests come from the file as a `pytest` tier's do.
 // Exit code 4, which cargo-nextest ends with when it selected no test, is judged as 0 when the file holds no test,
 // and any other non-zero exit fails the tier.
-// A `nextest` tier stays on this machine, since no farm run reads the tool config file.
+// On the farm the farm writes the tool config file beside the run's JUnit file, from the text the run's request carries,
+// and the words name it as `"$LYM_RESULTS_CONFIG_FILE"`.
+// A `nextest` tier with more than one invocation stays on this machine.
 //
 // A `go-json` tier under the `go` scoper fails with exit 1 when a package holding a test under the tier's tag ran none;
 // the tier's command then lacks its tag.

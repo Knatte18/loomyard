@@ -28,7 +28,7 @@ const trimTargetQuarters = 3
 const (
 	// itemFile is a file, removed whole.
 	itemFile = iota
-	// itemModuleDir is a dependency a cache holds extracted: a Go module or a NuGet package version.
+	// itemModuleDir is a dependency a cache holds extracted, such as a Go module, a NuGet package version or a Rust crate.
 	// It is removed whole once its read-only directories are opened.
 	itemModuleDir
 	// itemLog is the server's log, which stays open and is emptied in place.
@@ -53,7 +53,8 @@ type cacheItem struct {
 	kind  int
 	bytes int64
 	// lastUse is the item's modification time.
-	// The build cache and the prebuilt binaries mark a use by setting it; an extracted dependency is marked when extracted.
+	// The build cache and the prebuilt binaries mark a use by setting it.
+	// An extracted dependency is marked when extracted, and a dependency kind that records each use marks it on use.
 	lastUse time.Time
 	// inUse marks a binary a live process runs, which a trim never removes.
 	inUse bool

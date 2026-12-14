@@ -16,6 +16,22 @@ const RunEnv = "LYM_FARM_RUN"
 // and the hub renders into the command line of a run that asks for the file.
 const JUnitFileEnv = "LYM_JUNIT_FILE"
 
+// ResultsConfigEnv names the variable the farm sets to the path of the results config file a run's request carries,
+// and the hub renders into the command line of a run whose test runner reads the JUnit file's path from such a file.
+const ResultsConfigEnv = "LYM_RESULTS_CONFIG_FILE"
+
+// JUnitFilePlaceholder stands, in the text of a results config file, for the path of the run's JUnit file on the farm.
+const JUnitFilePlaceholder = "{junit_file}"
+
+// ResultsConfig is a config file the farm writes beside a run's JUnit file before the run's first command.
+// A test runner that takes its JUnit file's path from a config file alone, as cargo-nextest does, reads it.
+type ResultsConfig struct {
+	// Name is the file's base name.
+	Name string `json:"name"`
+	// Text is the file's content, with each JUnitFilePlaceholder standing for the JUnit file's path.
+	Text string `json:"text"`
+}
+
 // LeaseRequest asks the farm for slots for one run.
 type LeaseRequest struct {
 	// RunID is picked by the caller, and every run frame of this run carries it.
@@ -34,7 +50,8 @@ type LeaseRequest struct {
 	// Language is the language of the caller's runs, whose dependency cache Dependencies are looked up in.
 	Language Language `json:"language"`
 	// Dependencies are the dependencies the caller's worktree names, which the run's builds may need:
-	// the module versions of its go.sum, or the NuGet packages of its lock and assets files.
+	// the module versions of its go.sum, the NuGet packages of its lock and assets files or the crates of its Cargo.lock.
+	// A Rust run's cargo reads the crates named here alone.
 	// A dependency that names its own Language is one of a language whose toolchain the run gets beside its own.
 	Dependencies []Dependency `json:"dependencies"`
 }
@@ -134,6 +151,10 @@ type RunRequest struct {
 	// The JUnit format asks the farm to set JUnitFileEnv to a file outside the tree.
 	// The farm sends that file back in ResultsChunk frames ahead of the run's end frame.
 	ResultsFormat string `json:"results_format,omitempty"`
+	// ResultsConfig is the config file the farm writes beside the JUnit file and names in ResultsConfigEnv;
+	// nil for a run whose words name the JUnit file itself.
+	// The farm reads it only for a request that names the JUnit format.
+	ResultsConfig *ResultsConfig `json:"results_config,omitempty"`
 }
 
 // AsksForJUnitFile reports whether the request names the JUnit results format.

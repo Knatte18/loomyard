@@ -116,10 +116,13 @@ const (
 	// the root two levels above the resolved `node` program.
 	// A distribution sent to a farm keeps `node` and npm alone.
 	ToolchainNodeDist
+	// ToolchainRustup is a toolchain directory rustup installs: the sysroot `rustc --print sysroot` names in a worktree.
+	// A distribution sent to a farm carries the caller's cargo-nextest in its bin directory.
+	ToolchainRustup
 )
 
 // toolchainKindNames are the toolchain kinds' names in the table file, indexed by kind.
-var toolchainKindNames = []string{"go-env", "dotnet-sdk", "uv-python", "node-dist"}
+var toolchainKindNames = []string{"go-env", "dotnet-sdk", "uv-python", "node-dist", "rustup"}
 
 // DependencyKind names the code that finds the dependencies a worktree names, sends them and keeps them on a farm.
 type DependencyKind int
@@ -139,10 +142,13 @@ const (
 	// DependenciesNPMLock names the registry tarballs of the worktree's package-lock.json that an install on a farm takes.
 	// A farm keeps them by digest in an npm cache's content directory, which each run's own npm cache links to.
 	DependenciesNPMLock
+	// DependenciesCargoLock names the crates.io crates of the worktree's Cargo.lock.
+	// A farm keeps them unpacked as a cargo directory source, which each run's cargo reads in place of crates.io.
+	DependenciesCargoLock
 )
 
 // dependencyKindNames are the dependency kinds' names in the table file, indexed by kind.
-var dependencyKindNames = []string{"none", "go-sum", "nuget-lock", "uv-lock", "npm-lock"}
+var dependencyKindNames = []string{"none", "go-sum", "nuget-lock", "uv-lock", "npm-lock", "cargo-lock"}
 
 // PlanKind names the plan-language code a language's plans turn on:
 // its plan checks, beside the checks every glyph alphabet shares, and the card-target seeding a test scoper reads.
