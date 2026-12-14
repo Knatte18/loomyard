@@ -7,6 +7,7 @@
 // It also creates the Go caches the policy's env points the agent at.
 // It writes the directory whose `git` script stands in for git in the agent's session.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
+// It asks the kernel whether it offers the Landlock ABI tenter needs to enforce file grants at all.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
 // A socket check probes which unix sockets the started program can connect to and which directories it can bind in.
 // It marks an agent session's start, so a lym verb the session runs can tell it runs inside the tent.
@@ -39,9 +40,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/tenter/tenter"
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
@@ -716,13 +719,19 @@ func (c Confinement) OutdatedAgentPolicyWayForward() string {
 		"to " + target + ", then approve it with " + c.ApproveLine()
 }
 
-// layerLandlock is the layer tenter's `not enforced` line names when the kernel cannot restrict file access.
-const layerLandlock = "landlock"
+// kernelEnforces answers KernelEnforces' report, asking the kernel at the first call alone:
+// its answer holds until the machine boots again, which no process outlives.
+var kernelEnforces = sync.OnceValue(func() bool {
+	abi, err := tenter.LandlockABI()
+	return tenter.CheckKernel(abi, err) == nil
+})
 
-// LandlockMissing reports whether tenter's `not enforced` line names its landlock layer.
-// Without it the started program writes whatever the user writes, whatever the policy grants.
-func (c Check) LandlockMissing() bool {
-	return slices.Contains(LayerNames(c.NotEnforced), layerLandlock)
+// KernelEnforces reports whether this machine's kernel offers the Landlock ABI tenter needs to enforce its file grants.
+// Without it tenter's start goes on, but the started program writes whatever the user writes, whatever the policy grants.
+// It reports false off Linux and on a kernel without Landlock or with an ABI below the one tenter needs.
+// The kernel is asked once per process.
+func KernelEnforces() bool {
+	return kernelEnforces()
 }
 
 // Check starts tenter under c once from dir, as a session's start from dir would.

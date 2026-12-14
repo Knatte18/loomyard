@@ -53,7 +53,7 @@ func (t *hubTenting) primeName() string {
 	return strings.TrimSuffix(filepath.Base(t.hubPath), fabriclayout.HubSuffix)
 }
 
-// HubTenting reports whether the shuttle config of the hub's prime has the tenting switch on.
+// HubTenting reports whether tenting is on for the hub: its prime's switch on, on a kernel that enforces tenter.
 func (t *hubTenting) HubTenting() (bool, error) {
 	prime, err := lymcwd.NamedWorktree(t.hubPath, t.primeName())
 	if err != nil {
@@ -63,7 +63,7 @@ func (t *hubTenting) HubTenting() (bool, error) {
 	if err != nil {
 		return false, shuttleengine.TentingUnreadable(err)
 	}
-	return cfg.Tenting, nil
+	return cfg.TentingState() == shuttleengine.TentingOn, nil
 }
 
 // StrandTented reports whether the run record of the last launch of strand's session says it ran inside tenter.

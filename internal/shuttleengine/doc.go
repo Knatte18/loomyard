@@ -93,7 +93,6 @@
 // A launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails:
 // the prime's git dir is the code store's common dir, which the policy's grant on a checkout's git dir writes.
 // That error names the host shell or `shuttle.tenting` off as the way forward.
-// Where tenter reports its landlock layer not enforced, neither the prime nor these paths refuse a start.
 // A directory also counts when a directory or regular file at any depth beneath it could be written,
 // so a write grant on one plugin's install directory or on `hooks/pre-commit` fails the launch too.
 // A link the engine shares into the account's directory, such as a Claude account's plugin tree, is no such path:
@@ -118,8 +117,13 @@
 // tenter freezes and kills such a session through a child cgroup of that scope;
 // reed refuses the launch when the scope cannot be started, and the session never starts uncapped.
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
-// With the switch on and no lym binary to run tenter, as off Linux, the session starts without tenter after a warning.
+// With the switch on and no lym binary to run tenter, the session starts without tenter after a warning.
 // With the switch off, every session starts unconfined.
+// Tenting has three states, which Config.TentingState answers: on, off and n/a.
+// State n/a is a kernel that cannot enforce tenter's file grants, one without Landlock at the ABI tenter needs,
+// or a host tenter does not run on.
+// There every session, revival and code run starts unconfined whatever the switch says.
+// No check start, guard, prime refusal or warning applies, and a change of the switch restarts no session.
 // The switch is read again at each launch, and the run record keeps whether the session's launch ran inside tenter.
 // A waiting run compares that with the switch at most once per half minute.
 // When they differ, it resumes the session in its strand once the session is idle, under the switch's new value;

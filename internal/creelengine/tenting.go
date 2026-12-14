@@ -17,7 +17,8 @@ import (
 // Tenting is the seam through which the daemon learns what it cannot read itself about tenting.
 // A nil Tenting reads the hub's switch off and every launch untented, and spends no Slack budget.
 type Tenting interface {
-	// HubTenting reports whether this hub has the tenting switch on, under which each strand it launches runs in a tent.
+	// HubTenting reports whether tenting is on for this hub, under which each strand it launches runs in a tent:
+	// the switch on, on a kernel that enforces tenter.
 	// A program or EXTERNAL sender found in no strand pane is placed by the identity records while it is on.
 	HubTenting() (bool, error)
 	// StrandTented reports whether the record of the last launch of strand's session says it ran inside tenter.

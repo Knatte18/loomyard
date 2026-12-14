@@ -183,7 +183,7 @@ func TestRunner_ChecksSharedAccountLinksBeforeATentedStart(t *testing.T) {
 		if err := saveOpenRecord(openSessionDir(anchor, "tok"), openRecord{StrandGUID: "strand-1", GuardedLinks: []GuardedLink{s.settings}}); err != nil {
 			t.Fatalf("save the opened session's record: %v", err)
 		}
-		seams := tenterSeams{find: func() string { return "/opt/bin/lym" }}
+		seams := tenterSeams{find: func() string { return "/opt/bin/lym" }, kernel: func() bool { return true }}
 
 		line, _, err := reviveRecordingTented(shell.ForGOOS(), tentingCfg, t.TempDir(), anchor, "claude --resume s1", nil, nil, nil, seams, runRoot, "strand-1")
 

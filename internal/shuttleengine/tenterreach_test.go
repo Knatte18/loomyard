@@ -27,7 +27,8 @@ import (
 // So is one that can write the code store's refs, the git shim root or the host git policies' root.
 // Those refusals name the shipped agent policy and its approval.
 // A launch or replay in the prime is refused, naming the switch, also when tenter refuses the check start.
-// Where tenter reports its landlock layer not enforced, neither the prime nor those git writes refuse.
+// In tenting state n/a, on a kernel that cannot enforce tenter's grants, every start goes on outside tenter:
+// no check start or socket check runs, and neither the prime nor a grant refuses it.
 // The same starts without such a grant go on, and a code run resolved inside a tent makes no socket check.
 func TestTentReach(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -40,8 +41,7 @@ func TestTentReach(t *testing.T) {
 		// The checkouts a start's worktree holds; none holds no git data.
 		linked = "linked"
 		prime  = "prime"
-		// noLandlock and noNamespaces are tenter's not-enforced lines without one layer.
-		noLandlock   = "landlock (the kernel lacks Landlock)"
+		// noNamespaces is tenter's not-enforced line without its namespaces layer.
 		noNamespaces = "namespaces (user namespaces are restricted)"
 	)
 	userStateDir, err := standalonestate.UserStateDir()
@@ -74,6 +74,8 @@ func TestTentReach(t *testing.T) {
 		// checkErr is what the check start fails with; nil lets it go on.
 		checkErr error
 		inside   bool
+		// notApplicable runs the start on a kernel that cannot enforce tenter's grants.
+		notApplicable bool
 		// wantRefused names the path the refusal names; empty wants the start to go on.
 		wantRefused string
 		// wantTexts are further parts of the refusal's text.
@@ -82,18 +84,13 @@ func TestTentReach(t *testing.T) {
 		{name: "ALaunchThatCanWriteTheCodeStoresRefsIsRefused", start: launch, checkout: linked, grants: codeStoreRefs, wantRefused: codeStoreRefs, wantTexts: outdatedPolicy},
 		{name: "AReplayThatCanWriteTheGitShimRootIsRefused", start: revival, grants: shimRoot, wantRefused: shimRoot, wantTexts: outdatedPolicy},
 		{name: "ACodeRunThatCanWriteTheHostGitPoliciesIsRefused", start: codeRun, grants: hostGitRoot, wantRefused: hostGitRoot, wantTexts: outdatedPolicy},
-		// The fake report lists only the code store's refs as writable,
-		// so the row pins only that the git-write probes stand down without landlock.
-		// A real host without Landlock reports lym's per-user state directory writable too,
-		// and that guard still refuses the start.
-		{name: "ALaunchThatCanWriteTheCodeStoresRefsWithoutLandlockStarts", start: launch, checkout: linked, grants: codeStoreRefs, notEnforced: noLandlock},
+		{name: "ALaunchThatCanWriteTheCodeStoresRefsInStateNotApplicableStarts", start: launch, checkout: linked, grants: codeStoreRefs, notApplicable: true},
+		{name: "ALaunchUnderAWriteGrantOverTheIdentityDirectoryInStateNotApplicableStarts", start: launch, grants: identityDir, notApplicable: true},
 		{name: "ALaunchInThePrimeIsRefused", start: launch, checkout: prime, wantRefused: primeGitDir, wantTexts: primeWayForward},
 		{name: "ALaunchInThePrimeThatTenterRefusesNamesThePrime", start: launch, checkout: prime, checkErr: notApproved, wantRefused: primeGitDir, wantTexts: primeWayForward},
 		{name: "AReplayInThePrimeWithoutNamespacesIsRefused", start: revival, checkout: prime, notEnforced: noNamespaces, wantRefused: primeGitDir, wantTexts: primeWayForward},
-		// The fake report lists nothing as writable, so the row pins only that the prime refusal stands down without landlock.
-		// A real host without Landlock reports lym's per-user state directory writable too,
-		// and that guard still refuses the start.
-		{name: "AReplayInThePrimeWithoutLandlockStarts", start: revival, checkout: prime, notEnforced: noLandlock},
+		{name: "AReplayInThePrimeInStateNotApplicableStarts", start: revival, checkout: prime, notApplicable: true},
+		{name: "ACodeRunThatCanWriteTheHostGitPoliciesInStateNotApplicableStarts", start: codeRun, grants: hostGitRoot, notApplicable: true},
 		{name: "ACodeRunInThePrimeStarts", start: codeRun, checkout: prime},
 		{name: "ALaunchInALinkedWorktreeStarts", start: launch, checkout: linked},
 		{name: "ALaunchUnderAGrantOnTheTmuxDirectoryIsRefused", start: launch, grants: grantedTmuxDir, wantRefused: grantedTmuxDir},
@@ -153,7 +150,11 @@ func TestTentReach(t *testing.T) {
 					return []string{tmuxDir, otherTmuxDir}, ""
 				},
 				inside: func() bool { return tt.inside },
+				kernel: func() bool { return !tt.notApplicable },
 				check: func(_ tenting.Confinement, _ string, guarded, _ []string) (tenting.Check, error) {
+					if tt.notApplicable {
+						t.Errorf("%s start in tenting state n/a made a check start; want none", tt.start)
+					}
 					report := tenting.Check{NotEnforced: tt.notEnforced}
 					if granted := written(tt.grants); slices.Contains(guarded, granted) {
 						report.Writable = []string{granted}
@@ -213,9 +214,9 @@ func TestTentReach(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s start error = %v; want it to go on", tt.start, err)
 			}
-			if tt.inside {
+			if tt.inside || tt.notApplicable {
 				if probed != nil {
-					t.Errorf("%s start inside a tent made the socket check %+v; want none", tt.start, *probed)
+					t.Errorf("%s start inside a tent or in tenting state n/a made the socket check %+v; want none", tt.start, *probed)
 				}
 				return
 			}

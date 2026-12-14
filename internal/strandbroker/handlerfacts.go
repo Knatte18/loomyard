@@ -46,7 +46,7 @@ func (h *Handler) facts() (Facts, error) {
 		return Facts{}, err
 	}
 	return Facts{
-		Tenting:         cfg.Tenting,
+		Tenting:         cfg.TentingState() == shuttleengine.TentingOn,
 		TenterFound:     tenting.Look() != "",
 		TenterAbsence:   tenting.Absence(),
 		TentingKeyName:  configengine.KeyName(shuttleengine.ConfigSpec().Name, shuttleengine.TentingKey),

@@ -37,10 +37,10 @@ func tentingRestartLine() string {
 }
 
 // tentingTenter answers the path of the tenter a session launched now would run inside, "" when it would run outside:
-// the tenting switch is on as the config's layers hold it now, and a tenter is found.
+// tenting is on, with the switch as the config's layers hold it now, and a tenter is found.
 func (r *Runner) tentingTenter() (string, error) {
 	on, err := r.cfg.tentingNow()
-	if err != nil || !on {
+	if err != nil || r.tenter.state(on) != TentingOn {
 		return "", err
 	}
 	return r.tenter.look(), nil

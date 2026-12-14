@@ -66,7 +66,9 @@ func readHeader(prime *lymcwd.Location) (hubview.HeaderFacts, error) {
 	if err != nil {
 		return hubview.HeaderFacts{}, fmt.Errorf("read the shuttle config: %w", err)
 	}
-	facts.Tenting = shuttle.Tenting
+	state := shuttle.TentingState()
+	facts.Tenting = state == shuttleengine.TentingOn
+	facts.TentingNotApplicable = state == shuttleengine.TentingNotApplicable
 	return facts, nil
 }
 

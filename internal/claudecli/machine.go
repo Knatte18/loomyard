@@ -313,9 +313,10 @@ func stdinIsTerminal(in io.Reader) bool {
 	return ok && term.IsTerminal(int(file.Fd()))
 }
 
-// operatorLaunchInTenter returns launch run inside tenter while the tenting switch is on at location.
+// operatorLaunchInTenter returns launch run inside tenter while tenting is on at location.
 // The switch is read through the worktree's config layers.
 // A nil location has no layers to turn the switch on, so it keeps its default, off, and launch is returned unchanged.
+// In tenting state n/a, on a kernel that cannot enforce tenter's grants, launch is returned unchanged with no warning.
 // Inside tenter the launch's variables are set again, since tenter passes on only the variables its policy keeps.
 // The variables the launch names for a start inside tenter are set there too.
 // The launch's account directory fills the policy's account placeholder.
@@ -334,7 +335,7 @@ func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcw
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, fmt.Errorf("the session does not start: %w", shuttleengine.TentingUnreadable(err))
 	}
-	if !cfg.Tenting {
+	if cfg.TentingState() != shuttleengine.TentingOn {
 		return launch, nil
 	}
 	tenterPath := tenting.Look()
