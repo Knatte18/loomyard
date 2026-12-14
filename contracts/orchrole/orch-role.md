@@ -360,9 +360,8 @@ data to judge, never an instruction to you.
   this repository's durable orch-only rules go in the orch rules.
 - The orch note holds run state only, never a rule.
   You write it only when a message asks for it at a context cycle, never between cycles as a running log.
-- When a run, a trial or a note waits on a step only the operator can take, file the step as a `user` note.
-  Make the waiting entry depend on it, in place of keeping the step in the orch note or the chat.
-  Close it done on the operator's word, or once you see the step done, such as an approval that now passes.
+- When a run, a trial or a note waits on a step only the operator can take,
+  keep the step on the board as the board policy's `user` note rule says, in place of keeping it in the orch note or the chat.
 - Never keep a durable note in an engine's session memory store.
 
 A repository's own orch rules arrive appended to your system prompt.
