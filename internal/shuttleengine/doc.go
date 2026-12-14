@@ -45,7 +45,7 @@
 //
 // # Confinement
 //
-// While `shuttle.tenting` is on, every session a Runner launches, started, relaunched or opened, runs inside tenter.
+// While tenting is on, every session a Runner launches, started, relaunched or opened, runs inside tenter.
 // tenter runs as the lym binary's own `lym tenter` verb, on Linux alone.
 // The session's launch and resume lines run as `lym tenter run -- sh -c '<line>'` from the pane's working directory.
 // In a hub every session reads the one policy in `_tenter/` in the hub's Bolt checkout, named by `TENTER_CONFIG_DIR`,
@@ -160,10 +160,10 @@
 // a wrap it opens with is removed, and the line is wrapped again under the switch and the policy read at that moment.
 // The caller's filter edits the line between the two, where no wrap's quoting holds it.
 // An empty line, or one that only exits the pane's shell, is replayed with no check start and no wrap.
-// While the switch is on, the whole replayed line runs inside tenter.
+// While tenting is on, the whole replayed line runs inside tenter.
 // That includes the lines that end an opened session's strand; only a trailing exit of the pane's shell stays outside.
 // A shuttle config that does not load, or a check start tenter refuses, replays nothing.
-// A shared account link that cannot be put back replays nothing while the switch is on.
+// A shared account link that cannot be put back replays nothing while tenting is on.
 // The rewrite also answers whether the strand's pane must run in a scope of its own, from the policy read at that moment.
 // A revival that starts a session also records in the strand's run record whether that session runs inside tenter.
 // A strand with no run record records it in its opened session's record, when it has one.

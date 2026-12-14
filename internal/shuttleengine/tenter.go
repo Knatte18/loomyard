@@ -271,7 +271,7 @@ type tenterSeams struct {
 	gitShimDir func(lymBinary string) (string, error)
 	// kernel reports whether the kernel enforces tenter's file grants, which tenting state on needs.
 	kernel func() bool
-	// required makes a launch or revival that finds no tenter while the switch is on an error instead of a warning.
+	// required makes a launch or revival that finds no tenter while tenting is on an error instead of a warning.
 	// The zero value keeps the warning and starts the session without tenter.
 	required bool
 }
@@ -541,13 +541,13 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 
 // RequireTenter makes a launch or relaunch of this runner an error when no tenter is found.
 // Without it the runner logs a warning and starts the session without tenter.
-// The error names the way forward, and applies only while the tenting switch is on.
+// The error names the way forward, and applies only while tenting is on.
 // It is for a runner whose caller must never run outside tenter, and is set before the runner starts any session.
 func (r *Runner) RequireTenter() {
 	r.tenter.required = true
 }
 
-// prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while the tenting switch is on.
+// prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while tenting is on.
 // Where spec asks for it, the launch's lines mark the session's end.
 func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch, error) {
 	r.createGoCachesAhead()
@@ -578,7 +578,7 @@ func (r *Runner) createGoCachesAhead() {
 	}
 }
 
-// launchWithTenter returns launch with its pane lines run inside tenter while the tenting switch is on.
+// launchWithTenter returns launch with its pane lines run inside tenter while tenting is on.
 // role names the session in the notice of layers tenter does not enforce.
 // The session reads the policy in the hub's Bolt checkout, with this machine's paths as its placeholders' values.
 // It runs on the account engine's launch recorded in recordDir.

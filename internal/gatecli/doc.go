@@ -10,7 +10,7 @@
 //
 // # Confinement
 //
-// While `shuttle.tenting` is on, each tier command and build step a call runs on this machine runs inside tenter.
+// While tenting is on, each tier command and build step a call runs on this machine runs inside tenter.
 // So does a `card-verify` line that is not one gate call.
 // `test` and `red-first` alike resolve the confinement once per call, through `shuttleengine.CodeRunConfinement`.
 // tenter reads the one policy every session of the hub reads, `_tenter/` in the hub's Bolt checkout,
@@ -22,7 +22,7 @@
 // A Python or TypeScript checkout also links its installed packages from the worktree.
 // The policy therefore needs a grant of its own for the checkout under lym's temp root.
 // A check start of tenter comes first.
-// The call refuses, with the way forward, when the switch is on and no tenter runs, off Linux included.
+// The call refuses, with the way forward, when tenting is on and no tenter runs.
 // It refuses the same way when tenter refuses the check start, and it never runs a shell outside tenter in its place.
 // A red-first run in a checkout of the base makes a second check start there before its first tier.
 // That start lists the checkout and writes beside it, and a failure refuses the call, naming the grant to add.

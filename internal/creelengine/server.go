@@ -308,7 +308,7 @@ func (d *daemon) serve(conn *net.UnixConn) {
 // placementChecked reports whether sender's pane is checked against the strand identity records.
 // A tented sender is checked.
 // So is a program or EXTERNAL sender judged untented when reed's state finds it in no strand pane.
-// That holds while the hub's tenting switch is on or cannot be read.
+// That holds while the hub's tenting is on or cannot be read.
 // A tented session can strip its own strand from reed's state and sign as a program.
 // No pane is then found for it, so only the records tell where it runs.
 // A sender in a strand's pane is judged by that strand's launch record, so an untented strand without a record posts on.

@@ -303,8 +303,8 @@ github.com/Knatte18/loomyard/
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
-├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while `shuttle.tenting` is on)
-├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while `shuttle.tenting` is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
+├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on)
+├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while tenting is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
@@ -797,8 +797,8 @@ User-facing modules each get one `lym <module>` namespace:
   `--list-models` prints the model registry's aliases with their engine, model and default effort,
   and the output names the engine, model and effort the session got.
   Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
-  While `shuttle.tenting` is on, off by default, every such session, the orch's included, starts inside `lym tenter run` on Linux.
-  Tenting has three states: `on`, the switch on and a kernel that enforces tenter; `off`, the switch off;
+  While tenting is on, every such session, the orch's included, starts inside `lym tenter run` on Linux.
+  Tenting has three states: `on`, `shuttle.tenting` on (it is off by default) and a kernel that enforces tenter; `off`, the switch off;
   and `n/a`, a kernel without the Landlock ABI tenter needs, older than Linux 7.1, or a host tenter does not run on.
   lym asks the kernel once per process, and in state `n/a` every session and code run starts untented whatever the switch says,
   with no check start, guard, refusal or warning.
@@ -839,7 +839,7 @@ User-facing modules each get one `lym <module>` namespace:
   and one tenter lets go on without some layers warns, tells the run's parent where the launching program sends it notices,
   and names the layers on the strand's status bar button.
   The prime's dobby also tells the orch when the policy's content changes.
-  With the switch on and no lym binary to run tenter, as off Linux, the session starts without tenter and the launch logs a warning;
+  With the switch on and no lym binary to run tenter, the session starts without tenter and the launch logs a warning;
   with it off, every session starts as before.
   Only the hub's default layer sets it: a worktree's tracked or local file that sets it is refused when loaded or written.
   A change of the switch reaches running sessions: a waiting run, and the orch's watcher for the orch's session,
@@ -849,7 +849,7 @@ User-facing modules each get one `lym <module>` namespace:
   It also runs, under the same `_tenter/` policy, the code lym's own programs start in a worktree, since an LLM wrote it:
   gate tier commands and build steps, a plan card's Verify line that is not one gate call, Drift's capture and compare,
   the hardener's dev deploy and the language rename checks, each after a check start of tenter.
-  With the switch on and no lym binary to run tenter, as off Linux, or a start tenter refuses,
+  With the switch on and no lym binary to run tenter, or a start tenter refuses,
   such a step fails with its way forward and never runs outside tenter;
   a farm run is never wrapped, since the farm isolates it.
   A tent reaches the network through tenter's proxy alone, and [tenter-network.md](tenter-network.md) holds the starting `network` section of the policy.
@@ -1080,12 +1080,12 @@ User-facing modules each get one `lym <module>` namespace:
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   The prime's dobby also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`, where this machine does not read the root as owned elsewhere and no hub pause stands, and records each changed outcome as a hub event.
   The prime's dobby also expires the records store's archive tags on origin once a day past the default-off `fabric.origin_archive_tag_retention_days`, under the same owner and pause gates, and records each changed outcome as a hub event.
-  While `shuttle.tenting` is on, the prime's dobby also reads the Bolt checkout's `_tenter/` policy at most once a minute,
+  While tenting is on, the prime's dobby also reads the Bolt checkout's `_tenter/` policy at most once a minute,
   and it tells the orch the `lym tenter approve` line once for each change of its content it sees.
-  While `shuttle.tenting` is on, the prime's dobby also renews the hub's account logins from outside every tent:
+  While tenting is on, the prime's dobby also renews the hub's account logins from outside every tent:
   at most once a minute, the one whose access token expires first within fifteen minutes.
   An account whose renewal keeps failing is left alone for a delay that doubles from a minute up to an hour.
-  While `shuttle.tenting` is on, the prime's dobby also sends each budget event of tenter's proxy to the orch and, with the orch's slack button on, to Slack:
+  While tenting is on, the prime's dobby also sends each budget event of tenter's proxy to the orch and, with the orch's slack button on, to Slack:
   one line for each session or daily budget event,
   and for the budgets that name a host at most one line a UTC day for each kind, which the next day's line counts up.
   Whatever the switch, it tells the orch once per account whose login runs out within two days,
@@ -1266,9 +1266,9 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
 - **gate** — the tier runner:
   `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its counter, of a counter kind `internal/langtable` declares, and logged with a summary line and a run record under the board;
-  while `shuttle.tenting` is on, each tier command and build step that runs on this machine runs inside tenter, reading the one policy every session reads, `_tenter/` in the Bolt checkout,
+  while tenting is on, each tier command and build step that runs on this machine runs inside tenter, reading the one policy every session reads, `_tenter/` in the Bolt checkout,
   so the llm tier's sessions get the network that policy grants;
-  with no tenter to run, as off Linux, or a check start tenter refuses, the call refuses with the way forward and runs no tier, and a farm run is never wrapped;
+  with no tenter to run, or a check start tenter refuses, the call refuses with the way forward and runs no tier, and a farm run is never wrapped;
   a `--card` scope under the `go` scoper takes the cards' packages and every package whose build or tests reach one of them,
   and it also vets those packages under each other tier tag that adds a file to one of them,
   so a tag-set compile break fails at the card;
