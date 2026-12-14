@@ -1,11 +1,12 @@
-// Package machinecli builds the `lym machine` group with its two verbs, `lym machine name` and `lym machine start`.
+// Package machinecli builds the `lym machine` group with its verbs: `lym machine name`, `start` and `setup`.
 // With no argument `name` shows this machine's name, where it comes from and the former names the machine file records.
 // The package writes the machine file's names, and boardengine.EnsureIdentity writes its id; both keep the other's keys.
 //
 // The module is not standalone-capable.
 // It resolves no `--target-dir`, repository root or mode-derived state, so internal/cliwire does not serve it.
-// Both verbs carry the operator audience.
-// The envelope carries the result of `name` under `machine` and that of `start` under `start`.
+// Every verb carries the operator audience.
+// The envelope carries the result of `name` under `machine`.
+// That of `start` goes under `start`, and that of `setup` under `setup`.
 // A refusal goes through output.ErrFields with a message that names its way forward.
 //
 // # Seams
@@ -53,6 +54,21 @@
 // A pull that fails, a window, a workspace or a launcher that does not open or write is a warning.
 // A hub that does not read and a worktree that does not start make the verb exit non-zero, and the other hubs go on.
 // The verb writes no tracked record.
+//
+// # Setup
+//
+// `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs.
+// It runs from any directory.
+// internal/machinesetup builds the report over the shipped language table; this package hands it the seams.
+// The hubs are those the records of hubs list as live.
+// Each hub's needs come from the gate and shuttle config of its prime, loaded from the prime's own config dirs.
+// The token check runs through githubclient.CheckToken.
+// It may run `gh auth token` and write githubclient's token cache.
+// The accounts are read through shuttleengines.AccountKeeper.
+// Its first read seeds the machine-wide account registry on a machine that has none.
+// Those are the verb's only writes; it installs nothing.
+// The verb exits non-zero while an item is missing, below its floor or refused, or a live hub's config does not load.
+// A --language name that is no row is refused, naming the rows.
 //
 // # Show
 //

@@ -1,4 +1,4 @@
-// cli.go builds the `lym machine` cobra group with its `name` and `start` verbs.
+// cli.go builds the `lym machine` cobra group with its `name`, `start` and `setup` verbs.
 
 package machinecli
 
@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/machinesetup"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -81,6 +82,8 @@ type deps struct {
 	desktop func() (desktoplauncher.Desktop, error)
 	// accountNumbers returns the Claude account numbers registered on this machine, in ascending order.
 	accountNumbers func() ([]int, error)
+	// setup are the seams of the setup report.
+	setup machinesetup.Deps
 }
 
 // productionDeps returns the seams over the per-user machine file, this host's hostname and the real hubs.
@@ -134,18 +137,24 @@ func productionDeps() deps {
 		handPlacement:  kwinplace.Spawn,
 		desktop:        desktoplauncher.Locate,
 		accountNumbers: registeredAccountNumbers,
+		setup:          setupDeps(),
 	}
 }
 
-// registeredAccountNumbers returns the account numbers the machine-wide registry holds.
+// registeredAccounts returns the accounts the machine-wide registry holds.
 // It reads them through the engine that keeps accounts.
 // With no such engine no account is registered.
-func registeredAccountNumbers() ([]int, error) {
+func registeredAccounts() ([]shuttleengine.RegisteredAccount, error) {
 	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
 	if !ok {
 		return nil, nil
 	}
-	accounts, err := keeper.RegisteredAccounts()
+	return keeper.RegisteredAccounts()
+}
+
+// registeredAccountNumbers returns the account numbers the machine-wide registry holds.
+func registeredAccountNumbers() ([]int, error) {
+	accounts, err := registeredAccounts()
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +172,7 @@ func pullBoard(boardDir string) (fabriclayout.BoltSkip, string, error) {
 	return fabricengine.NewBolt(boardDir).Pull(opts, fabricengine.NewMutations(filepath.Dir(boardDir)))
 }
 
-// Command returns the cobra command for `lym machine`: the bare group and its name and start verbs.
+// Command returns the cobra command for `lym machine`: the bare group and its name, start and setup verbs.
 func Command() *cobra.Command {
 	return newCommand(productionDeps())
 }
@@ -172,10 +181,10 @@ func Command() *cobra.Command {
 func newCommand(d deps) *cobra.Command {
 	machine := &cobra.Command{
 		Use:   "machine",
-		Short: "show or set this machine's name, or bring back the hubs it owns",
+		Short: "show or set this machine's name, bring back the hubs it owns, or report what it lacks",
 		Long: `machine shows or sets this machine's name, the name lym records as the owner of
-its runs, projects and the hub's prime, and brings back the hubs this machine owns
-after a crash or a stop.`,
+its runs, projects and the hub's prime, brings back the hubs this machine owns
+after a crash or a stop, and reports what this machine lacks for lym and its hubs.`,
 		RunE: clihelp.GroupRunE,
 	}
 	start := &cobra.Command{
@@ -225,6 +234,35 @@ Example:
 		},
 	}
 	machine.AddCommand(start)
+	setup := &cobra.Command{
+		Use:         "setup",
+		Short:       "report what this machine lacks for lym and its live hubs, with the fix for each",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `setup checks every program, credential and kernel setting that lym and the hubs
+the machine record lists as live need on this machine, from any directory. It
+prints one line per item: present, missing, below its floor or refused, the hubs
+that need it and its fix. A hub needs the programs of the language rows its gate
+scoper and farm toolchains name; --language adds a row's programs for a hub not
+on this machine yet. A program found only in its install directory is present,
+with the hint to open a new shell. It exits non-zero while an item is missing,
+below its floor or refused, or a live hub's config does not load. It installs
+nothing.
+
+Example:
+  lym machine setup
+  lym machine setup --language rust`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			languages, _ := cmd.Flags().GetStringArray(machinesetup.LanguageFlag)
+			clihelp.SetExit(cmd.Context(), runSetup(cmd.OutOrStdout(), d, languages))
+			return nil
+		},
+	}
+	setup.Flags().StringArray(machinesetup.LanguageFlag, nil, "add the programs of the language `row`; repeatable")
+	machine.AddCommand(setup)
 	name := &cobra.Command{
 		Use:         "name [<name>]",
 		Short:       "show this machine's name, set it and sweep the owners recorded under its former names, or forget a former name",

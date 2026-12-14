@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // tokenSource identifies which resolution step produced a token.
@@ -83,6 +84,19 @@ var ErrTokenRejected = errors.New("githubclient: GitHub rejected the token")
 // ErrTokenUnresolvable is returned by resolveToken when no credential source produced a usable token.
 // Callers surface it as a typed error rather than waiting or prompting; nothing here reaches `gh auth login`.
 var ErrTokenUnresolvable = errors.New("githubclient: no GitHub token available (set GH_TOKEN or GITHUB_TOKEN, or run `gh auth login`)")
+
+// CheckToken reports whether a GitHub token resolves for this process.
+// It tries the sources a client's requests use, in their order.
+// It may run `gh auth token` for up to its five-second bound and write the token cache, as a client's first request does.
+// It returns ErrTokenUnresolvable when no source yields a token.
+// A process inside a tent resolves no token, so there it returns an error naming a host shell as the way forward.
+func CheckToken() error {
+	if tenting.Inside() {
+		return errors.New("githubclient: a process inside a tent resolves no GitHub token; way forward: run the command from a host shell")
+	}
+	_, _, err := resolveToken()
+	return err
+}
 
 // resolveToken tries in order: GH_TOKEN, GITHUB_TOKEN, the on-disk cache, and a bounded `gh auth token` shell-out.
 // It never blocks beyond ghAuthTokenTimeout and never invokes `gh auth login`.

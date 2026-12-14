@@ -7,8 +7,8 @@ A hub neither overrides a row nor adds one: only a lym release changes the table
 
 ## What a row holds
 
-A row has a `name`, a `files` group, a `gate` group, an optional `plan` group, an optional `session` group
-and an optional `preset`,
+A row has a `name`, a `files` group, a `gate` group, an optional `plan` group, an optional `session` group,
+an optional `preset` and a `machine` block,
 and either a `farm` block of its own, a `farm_from` naming the row whose block it uses, or neither.
 `internal/langtable` parses it and refuses an unknown key, so a misspelt fact never reads as its zero value.
 Every extension is a dot followed by lowercase letters and digits.
@@ -114,6 +114,31 @@ The `python`, `typescript` and `rust` rows hold one each.
 Each holds the setup its hub doc gives, [python-hub.md](python-hub.md), [typescript-hub.md](typescript-hub.md)
 or [rust-hub.md](rust-hub.md).
 
+## The machine block
+
+A row's `machine` block lists the programs a machine needs on PATH for a hub of the language.
+`lym machine setup` checks them.
+A language that needs no program, such as `none`, has an empty list.
+Each program has:
+
+- `name`, the program looked up on PATH, and `docs`, the link to its install page.
+- At most one route: `apt`, a Debian package, or `install`, a shell command,
+  with `bin_dir`, the directory under the home directory where the command puts the program.
+- `requires`, for a program with no route: the hub fact it must meet.
+  `lym machine setup` prints it and leaves it to the operator.
+  The `go`, `dotnet`, `node` and `npm` programs have no route, since apt's versions do not serve every hub.
+- `probe`, optional: the arguments a found program is run with; a found program whose probe fails reads missing.
+  The copy in `bin_dir` is probed when one is there.
+  A probe runs in the root directory, so no project file of the caller's directory steers it.
+- `probe_env`, optional: `NAME=value` entries added to the environment of the probe's run.
+  `rustfmt` sets one so that rustup 1.28.1 or later installs no toolchain during its probe.
+
+The table refuses a program with both routes, one without `docs`, an `install` without `bin_dir`,
+one with no route and no `requires`, an `apt` value that is no Debian package name,
+and a `probe_env` entry that is not `NAME=value`.
+It accepts a row without the block, and a test fails while a shipped row lacks it.
+The farm block's `programs` and `system_packages` stay apart: they name what a farm run executes and what a farm machine installs.
+
 ## The farm group
 
 A row that owns a `farm` block is a farm language: a gate farm takes its tier runs.
@@ -187,6 +212,7 @@ A language takes these steps:
    It covers the scoper, the build step, the tiers, red-first and the farm.
 7. The row's `preset`, holding the doc's config so `lym config preset` writes it.
    `TestApplyPreset` in `internal/configcli` names each row with a preset and checks the hub config it writes.
+8. The row's `machine` block, naming the programs a hub of the row needs on this machine.
 
 A language a farm runs also needs a `farm` block.
 The hub then names the row in `gate.scoper`.

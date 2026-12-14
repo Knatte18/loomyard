@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -138,9 +139,6 @@ var (
 	sshKeyDataPattern = regexp.MustCompile(`^[A-Za-z0-9+/]+=*$`)
 )
 
-// debianPackagePattern is the form of a Debian package name, which holds no character a batch or shell line reads.
-var debianPackagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*$`)
-
 // farmToolPackages are the packages of the tools every farm run needs, whose versions lym checks against a floor.
 var farmToolPackages = []string{"git", "tmux"}
 
@@ -164,7 +162,7 @@ func farmSetupPackages(cfg gateslot.Config) ([]string, error) {
 		}
 	}
 	for _, name := range packages {
-		if !debianPackagePattern.MatchString(name) {
+		if !langtable.IsDebianPackageName(name) {
 			return nil, fmt.Errorf("%s names %q, which is no Debian package name; way forward: fix it with `lym config gate --set %s=[...]`, then re-run the same command",
 				keyName(gateslot.FarmPackagesKey), name, gateslot.FarmPackagesKey)
 		}

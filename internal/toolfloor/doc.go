@@ -4,7 +4,7 @@
 // each returns whether the line parsed, and a *FloorError when the parsed version is below the floor.
 // TmuxHasAllowSetTitle reads `tmux -V` output for the one optional above-floor tmux feature.
 // It spawns no process, keeps no cache and logs nothing:
-// gitexec and reedengine run the probes, keep their own process caches and own the Warn.
+// its callers run the probes, keep their own process caches and decide how to report an unparseable line.
 // It imports the standard library only.
 //
 // # The floor
@@ -16,7 +16,7 @@
 //
 // A line that does not parse, such as `tmux next-3.6`, `tmux master` or an empty line, returns (false, nil).
 // A development build reports no comparable version.
-// The caller therefore admits the tool with one Warn instead of refusing a host that may be newer than the floor.
+// The caller therefore admits the tool and says so, instead of refusing a host that may be newer than the floor.
 //
 // # The feature audit
 //

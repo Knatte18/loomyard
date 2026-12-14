@@ -2,6 +2,9 @@
 # docs/languages.md says what a row holds and how to add one.
 # A row's preset is the hub config a new hub of the language starts from, module by module,
 # each dotted key and value as `lym config <module> --set` takes it; `lym config preset <language>` writes it.
+# A row's machine block names the programs a machine needs on PATH for a hub of the language, which `lym machine setup` checks:
+# each with its install page and an apt package, an install command with the directory under the home directory it installs to,
+# or, with neither, the hub fact the program must meet.
 languages:
   - name: go
     files:
@@ -47,6 +50,11 @@ languages:
       prebuilds: true
       system_packages: []
       dependencies: go-sum
+    # apt's golang-go is older than the Go a hub's go.mod asks for, and the gate runs Go with no other toolchain.
+    machine:
+      - name: go
+        docs: https://go.dev/doc/install
+        requires: the Go release the hub's go.mod names, which the gate runs under GOTOOLCHAIN=local
 
   - name: none
     files:
@@ -67,6 +75,7 @@ languages:
       build_cache: none
       extras: none
     farm_from: go
+    machine: []
 
   - name: dotnet
     files:
@@ -124,6 +133,11 @@ languages:
       # ICU's own package carries its version in its name, which differs per release; libicu-dev's is the same on each.
       system_packages: [libunwind8, libicu-dev]
       dependencies: nuget-lock
+    # apt's dotnet-sdk-8.0 serves only a hub that pins 8.0; the install page names the libraries the SDK loads.
+    machine:
+      - name: dotnet
+        docs: https://learn.microsoft.com/dotnet/core/install/linux-ubuntu-install
+        requires: the .NET SDK the worktree's global.json names
 
   - name: python
     files:
@@ -171,6 +185,12 @@ languages:
       # A uv-managed CPython is self-contained and loads no library the farm machine's base install lacks.
       system_packages: []
       dependencies: uv-lock
+    # The hub's CPython is one `uv python install` installs, which docs/python-hub.md's setup makes and no PATH holds.
+    machine:
+      - name: uv
+        docs: https://docs.astral.sh/uv/getting-started/installation/
+        install: curl -LsSf https://astral.sh/uv/install.sh | sh
+        bin_dir: .local/bin
     # docs/python-hub.md's setup: a uv-made .venv, one pytest tier without the slow tests, rope as the rename tool,
     # and Python let through the shell guard.
     preset:
@@ -259,6 +279,14 @@ languages:
       prebuilds: false
       system_packages: []
       dependencies: npm-lock
+    # A node under /usr is no toolchain a farm can be sent, and apt's nodejs is past its security support.
+    machine:
+      - name: node
+        docs: https://nodejs.org/en/download
+        requires: an official Node.js distribution, from nodejs.org, nvm or fnm, not a node under /usr or /usr/local
+      - name: npm
+        docs: https://nodejs.org/en/download
+        requires: the npm of an official Node.js distribution, not one under /usr or /usr/local
     # docs/typescript-hub.md's setup: node_modules installed from package-lock.json and type checked, one vitest tier,
     # and the TypeScript skills.
     preset:
@@ -308,6 +336,25 @@ languages:
       # No glyph alphabet, since quarry parses no Rust,
       # and no test-file patterns, since a Rust unit test sits in the source file it tests.
       formatter: rustfmt
+    # rustup, not cargo: apt's cargo on PATH would read present and keep rustup's installer from running.
+    # rustup's installer puts a rustfmt proxy in .cargo/bin whatever the profile, so rustfmt's probe runs it.
+    # apt's Rust is too old to build cargo-nextest.
+    machine:
+      - name: rustup
+        docs: https://rustup.rs
+        install: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile default
+        bin_dir: .cargo/bin
+      - name: rustfmt
+        docs: https://rust-lang.github.io/rustup/concepts/components.html
+        install: rustup component add rustfmt
+        bin_dir: .cargo/bin
+        probe: [--version]
+        # Keeps the proxy from installing a missing toolchain, on a rustup that reads the variable.
+        probe_env: [RUSTUP_AUTO_INSTALL=0]
+      - name: cargo-nextest
+        docs: https://nexte.st/docs/installation/from-source/
+        install: cargo install --locked cargo-nextest
+        bin_dir: .cargo/bin
     # docs/rust-hub.md's setup: the workspace's tests built from Cargo.lock and run by cargo-nextest in one tier.
     preset:
       gate:

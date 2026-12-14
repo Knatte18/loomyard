@@ -7,6 +7,8 @@
 // Consumers call go-github's typed API directly on the returned *github.Client.
 // Login returns the login of the account the token belongs to, the auth's own identity.
 // A consumer judges authors against it.
+// CheckToken runs the resolution chain alone, for a setup check that reports whether a token resolves.
+// It never hands the token out.
 //
 // # Token resolution order and the cache
 //

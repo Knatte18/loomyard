@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -53,7 +54,7 @@ func machineSetupPackages(machine farmMachine) ([]string, error) {
 	packages := slices.Clone(farmToolPackages)
 	for _, hub := range slices.Sorted(maps.Keys(machine.Packages)) {
 		for _, name := range machine.Packages[hub] {
-			if !debianPackagePattern.MatchString(name) {
+			if !langtable.IsDebianPackageName(name) {
 				return nil, fmt.Errorf("the farm machine's record names %q for the hub at %s, which is no Debian package name", name, hub)
 			}
 			if !slices.Contains(packages, name) {

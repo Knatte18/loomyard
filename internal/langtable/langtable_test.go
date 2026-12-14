@@ -256,6 +256,62 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 	}
 }
 
+// TestShipped_MachineBlockOfEachRow fails when a shipped row lacks its machine block,
+// so a row added later states its programs, and pins each row's programs with their routes.
+func TestShipped_MachineBlockOfEachRow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	for _, row := range langtable.Shipped().Rows() {
+		if row.Machine == nil {
+			t.Errorf("shipped row %q has no machine block; want one naming the programs a machine needs for it, or an empty list", row.Name)
+		}
+	}
+	type program struct {
+		Name, Route, BinDir string
+		Probe, ProbeEnv     []string
+	}
+	tests := []struct {
+		row  string
+		want []program
+	}{
+		{"go", []program{{Name: "go", Route: "requires"}}},
+		{"none", nil},
+		{"dotnet", []program{{Name: "dotnet", Route: "requires"}}},
+		{"python", []program{{Name: "uv", Route: "install", BinDir: ".local/bin"}}},
+		{"typescript", []program{{Name: "node", Route: "requires"}, {Name: "npm", Route: "requires"}}},
+		{"rust", []program{
+			{Name: "rustup", Route: "install", BinDir: ".cargo/bin"},
+			{Name: "rustfmt", Route: "install", BinDir: ".cargo/bin", Probe: []string{"--version"},
+				ProbeEnv: []string{"RUSTUP_AUTO_INSTALL=0"}},
+			{Name: "cargo-nextest", Route: "install", BinDir: ".cargo/bin"},
+		}},
+	}
+	for _, tt := range tests {
+		row, ok := langtable.Shipped().Lookup(tt.row)
+		if !ok {
+			t.Errorf("Shipped().Lookup(%q) found no row; want one", tt.row)
+			continue
+		}
+		if row.Machine == nil {
+			continue
+		}
+		var got []program
+		for _, entry := range row.Machine.Programs {
+			route := "requires"
+			switch {
+			case entry.Apt != "":
+				route = "apt"
+			case entry.Install != "":
+				route = "install"
+			}
+			got = append(got, program{Name: entry.Name, Route: route, BinDir: entry.BinDir, Probe: entry.Probe, ProbeEnv: entry.ProbeEnv})
+		}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("Shipped().Lookup(%q).Machine mismatch (-want +got):\n%s", tt.row, diff)
+		}
+	}
+}
+
 // farmRows are two rows the parser takes: one that owns a farm block, after one that names it.
 const farmRows = `  - name: user
     files: {source_extensions: [.us]}
@@ -350,7 +406,12 @@ const validRow = `  - name: extra
       extras: none
 `
 
+// machineBlock opens a machine block of one program under validRow.
+// Each machine case closes it with the program's fields.
+const machineBlock = "    machine:\n      - {name: tool, "
+
 // TestParse_RefusesAMalformedTable pins each refusal of the parser, and that a well-formed extra row parses.
+// The well-formed row has no machine block, which the parser accepts.
 func TestParse_RefusesAMalformedTable(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -405,6 +466,17 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"APresetKeyNamedTwice", "languages:\n" + validRow + "    preset:\n      gate:\n        a: 1\n        a: 2\n", "its preset names the key gate.a twice"},
 		{"APresetKeyWithNoValue", "languages:\n" + validRow + "    preset:\n      gate:\n        a:\n", "its preset key gate.a holds no value"},
 		{"APresetScalarInQuotes", "languages:\n" + validRow + "    preset:\n      gate:\n        a: \"null\"\n", "its preset key gate.a holds a quoted scalar"},
+		{"AMachineProgramWithBothRoutes", "languages:\n" + validRow + machineBlock + "docs: d, apt: tool, install: get, bin_dir: bin}\n",
+			`its machine program "tool" names both an apt package and an install command`},
+		{"AMachineProgramWithNoDocs", "languages:\n" + validRow + machineBlock + "apt: tool}\n", `its machine program "tool" has no docs`},
+		{"AnInstallCommandWithNoBinDir", "languages:\n" + validRow + machineBlock + "docs: d, install: get}\n",
+			`its machine program "tool" has an install command but no bin_dir`},
+		{"AMachineProgramWithNoRouteAndNoRequires", "languages:\n" + validRow + machineBlock + "docs: d}\n",
+			`its machine program "tool" names no apt package, no install command and no requires`},
+		{"AnAptValueThatIsNoDebianPackageName", "languages:\n" + validRow + machineBlock + "docs: d, apt: Tool_1}\n",
+			`its machine program "tool" names the apt package "Tool_1", which is no Debian package name`},
+		{"AProbeEnvEntryThatIsNoAssignment", "languages:\n" + validRow + machineBlock + "docs: d, apt: tool, probe_env: [QUIET]}\n",
+			`its machine program "tool" has the probe_env entry "QUIET"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
