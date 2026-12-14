@@ -329,7 +329,7 @@ func (repos *forkRepositories) gitInvocationMutates(invocation gitInvocation) (p
 	case "remote":
 		repos.recordRemote(invocation)
 	case "tag":
-		if gitTagListsOnly(invocation.args) {
+		if gitTagListsOnly(invocation.args, invocation.splitting) {
 			return "", ""
 		}
 	case "branch":
@@ -672,32 +672,45 @@ func gitOperands(args []string, valuedOptions map[string]bool) []string {
 }
 
 // gitTagListsOnly reports whether args, the words after git tag, only list tags.
-// A bare git tag lists tags;
-// otherwise a list-mode option must stand before any -- with no tag-writing option beside it.
+// A tag-writing option never only lists.
+// Git lists tags when no operand names a tag, as in git tag --sort=-v:refname,
+// and a list-mode option standing before any -- turns every operand into a pattern.
 // A long option counts in its --name=value form too, and -n also with its line count attached, as in -n5.
 // Any other short-option cluster, such as -ln, is not parsed and keeps the command mutating.
-func gitTagListsOnly(args []string) bool {
-	if len(args) == 0 {
-		return true
+// splitting holds the words the shell may split.
+// Such a word keeps the command mutating unless a list-mode option stands before it or in it.
+func gitTagListsOnly(args []string, splitting splittingWords) bool {
+	// Ahead of the list-mode option, a word the shell drops can leave a valued option to take that option as its value.
+	if listAt := slices.IndexFunc(args, isGitTagListOption); listAt > 0 && slices.ContainsFunc(args[:listAt], splitting.includes) {
+		return false
 	}
-	listMode := false
+	// A word the shell splits may add an operand, even when it reads as an option or an option's value.
+	listMode, hasOperand := false, slices.ContainsFunc(args, splitting.includes)
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		name, _, _ := strings.Cut(arg, "=")
 		switch {
 		case arg == "--":
-			return listMode
+			return listMode || !hasOperand && i == len(args)-1
 		case gitTagWritingOptions[name]:
 			return false
-		case gitTagListOptions[name] || isGitTagLineCount(arg):
+		case isGitTagListOption(arg):
 			listMode = true
 		case gitTagValuedListOptions[arg]:
 			i++
 		case len(arg) > 2 && arg[0] == '-' && arg[1] != '-':
 			return false
+		case !strings.HasPrefix(arg, "-"):
+			hasOperand = true
 		}
 	}
-	return listMode
+	return listMode || !hasOperand
+}
+
+// isGitTagListOption reports whether word is a git tag option that puts it in list mode.
+func isGitTagListOption(word string) bool {
+	name, _, _ := strings.Cut(word, "=")
+	return gitTagListOptions[name] || isGitTagLineCount(word)
 }
 
 // isGitTagLineCount reports whether word is git tag's -n option with its line count attached, as in -n5.

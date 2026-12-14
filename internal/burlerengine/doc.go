@@ -276,7 +276,10 @@
 //
 // A Bash command is git-mutating when the subcommand word of one of its git invocations mutates.
 // A mutating verb named as an argument passes, and so does a -h or --help request.
-// Bare or list-mode `git tag` and read-only `git branch` forms pass too.
+// A `git tag` that names no tag or runs in list mode passes too.
+// A tag-writing option or an unparsed short-option cluster, such as -ln, keeps it mutating.
+// So does a word the shell may split, unless a list-mode option stands before it or in it.
+// So do read-only `git branch` forms.
 // A mutating invocation also passes inside a repository the fork created by git init, git clone or git worktree add.
 // So a fork may experiment on a throwaway repository under `.scratch`.
 // A directory may name a shell variable that the same command set earlier in a segment of NAME=value words.
