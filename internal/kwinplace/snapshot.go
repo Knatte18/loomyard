@@ -133,12 +133,14 @@ type ApplyOrder struct {
 }
 
 // AppliedWindow is one window as an apply reports it.
+// Output is the name of the screen it stands on, "" when KWin names none.
 // Zone is the index of the target desktop's tile that holds it, -1 for none.
 // Tiled reports whether any tile of any desktop holds it.
 // Frame may lag the window's place when read right after the apply.
 type AppliedWindow struct {
 	InternalID string   `json:"internalId"`
 	Desktops   []string `json:"desktops"`
+	Output     string   `json:"output"`
 	Zone       int      `json:"zone"`
 	Tiled      bool     `json:"tiled"`
 	Frame      Rect     `json:"frameGeometry"`

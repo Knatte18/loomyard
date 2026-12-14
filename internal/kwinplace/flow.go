@@ -10,6 +10,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
@@ -351,7 +352,28 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun) error {
 		return err
 	}
 	run.applied = true
+	logPlaced(snap, req.Worktree, run.tilingOutput, plan, window.InternalID, report)
 	return run.record(reportUpdateFrom(snap, run.tilingOutput, report, places, req, plan, false, f.now()))
+}
+
+// logPlaced logs the desktops, output and tile the apply's report shows the moved window in, beside the planned ones.
+// The log thereby tells a placement KWin carried out from one it did not.
+// A tile is an index among the target desktop's tiles, -1 for none of them.
+// tiled reports whether any tile of any desktop of the tiling screen holds the window.
+// A window on every desktop is logged on "all", and one the report leaves out on "not reported".
+func logPlaced(snap Snapshot, worktree, tilingOutput string, plan Placement, windowID string, report ApplyReport) {
+	desktop, output, tile, tiled := "not reported", "not reported", -1, false
+	if i := slices.IndexFunc(report.Windows, func(w AppliedWindow) bool { return w.InternalID == windowID }); i >= 0 {
+		placed := report.Windows[i]
+		labels := []string{}
+		for _, id := range placed.Desktops {
+			labels = append(labels, snap.desktopLabel(id))
+		}
+		desktop, output, tile, tiled = cmp.Or(strings.Join(labels, ","), "all"), placed.Output, placed.Zone, placed.Tiled
+	}
+	logger.Info("kwinplace: placed the window",
+		"worktree", worktree, "desktop", desktop, "output", output, "tile", tile, "tiled", tiled,
+		"planned_desktop", snap.desktopLabel(plan.Target), "planned_output", tilingOutput, "planned_tile", plan.Tile)
 }
 
 // orchAnchor returns the desktop of the parent orch's window as snap shows it, and "" with the reason when none is found.

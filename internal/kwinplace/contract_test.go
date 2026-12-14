@@ -301,8 +301,8 @@ func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
 			t.Fatalf("moved window %d is not reported", i)
 		}
 		got := report.Windows[at]
-		if !slices.Equal(got.Desktops, []string{target}) || got.Frame == (Rect{}) {
-			t.Errorf("moved window %d = %+v; want it on %s alone with a frame", i, got, target)
+		if !slices.Equal(got.Desktops, []string{target}) || got.Output != tilingOutput || got.Frame == (Rect{}) {
+			t.Errorf("moved window %d = %+v; want it on %s alone, on %s, with a frame", i, got, target, tilingOutput)
 		}
 	}
 	if got := report.Windows[slices.IndexFunc(report.Windows, func(w AppliedWindow) bool { return w.InternalID == ids[0] })]; got.Zone != 0 || !got.Tiled {

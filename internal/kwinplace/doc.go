@@ -75,6 +75,7 @@
 // A window left where it opened therefore says why.
 // It then takes the placement lock, kwinplace.lock beside the script lock.
 // Under that lock it queries, plans, applies and records.
+// A placement that moved its window logs the desktop, output and tile KWin then reports it in, beside the planned ones.
 // A placement that fails because the window did not appear or a lock stayed taken is tried again a few times.
 // A process holding the placement lock takes the script lock inside it for each run, never the other way round.
 // The wait for the window happens outside the placement lock, so a placement never holds it while waiting on another.

@@ -131,6 +131,7 @@ const input = __LYM_KWINPLACE_INPUT__;
             desktops: w.desktops.map(function (d) {
                 return d.id;
             }),
+            output: w.output ? w.output.name : "",
             zone: zone,
             tiled: held[id] === true,
             frameGeometry: rectOf(w.frameGeometry)

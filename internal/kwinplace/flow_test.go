@@ -32,11 +32,22 @@ func TestFlow_PlaceCountsFromTheParentOrchWindow(t *testing.T) {
 		setup func(h *flowHarness)
 		// wantTarget is the desktop the window is moved to and homed on, "" when it is left where it opened.
 		wantTarget string
-		// wantLog is what the log says of a window left where it opened.
+		// wantLog is what the log says of where the window was moved, or of why it was left where it opened.
 		wantLog string
 	}{
-		{name: "NextStartsAfterTheOrchsDesktop", mode: "next", wantTarget: "d2"},
-		{name: "SameStartsOnTheOrchsDesktop", mode: "same", wantTarget: "d1"},
+		{name: "NextStartsAfterTheOrchsDesktop", mode: "next", wantTarget: "d2",
+			wantLog: "desktop=B1 output=DP tile=0 tiled=true planned_desktop=B1 planned_output=DP planned_tile=0"},
+		{name: "SameStartsOnTheOrchsDesktop", mode: "same", wantTarget: "d1",
+			wantLog: "desktop=B0 output=DP tile=0 tiled=true planned_desktop=B0 planned_output=DP planned_tile=0"},
+		{name: "AWindowKWinLeftUntiledLogsNoTile", mode: "next", wantTarget: "d2",
+			setup: func(h *flowHarness) {
+				h.report = func(order ApplyOrder) (ApplyReport, error) {
+					report := appliedReport(order)
+					report.Windows[0].Zone, report.Windows[0].Tiled = -1, false
+					return report, nil
+				}
+			},
+			wantLog: "desktop=B1 output=DP tile=-1 tiled=false planned_desktop=B1 planned_output=DP planned_tile=0"},
 		{name: "AnUnlistedSessionLeavesTheWindow", mode: "next", setup: func(h *flowHarness) { h.clientsErr = errors.New("tmux broke") },
 			wantLog: "tmux broke"},
 		{name: "AnOrchWindowKWinDoesNotShowLeavesTheWindow", mode: "next", setup: func(h *flowHarness) { h.orch = nil },
@@ -56,16 +67,17 @@ func TestFlow_PlaceCountsFromTheParentOrchWindow(t *testing.T) {
 				t.Fatalf("Place() error = %v", err)
 			}
 
+			if !strings.Contains(logs.String(), tt.wantLog) {
+				t.Errorf("logs = %q; want them to hold %q", logs.String(), tt.wantLog)
+			}
 			entry := ReadPlaces(h.path)["t1"]
 			if tt.wantTarget == "" {
 				h.wantEnded(0, 1)
 				if entry.Home != "" || entry.LastDesktop != "d3" {
 					t.Errorf("entry = %+v; want last desktop d3, where it opened, and no home", entry)
 				}
-				for _, want := range []string{"the window stays where it opened", tt.wantLog} {
-					if !strings.Contains(logs.String(), want) {
-						t.Errorf("logs = %q; want them to hold %q", logs.String(), want)
-					}
+				if want := "the window stays where it opened"; !strings.Contains(logs.String(), want) {
+					t.Errorf("logs = %q; want them to hold %q", logs.String(), want)
 				}
 				return
 			}
@@ -268,7 +280,8 @@ func newFlowHarness(t *testing.T) *flowHarness {
 	return h
 }
 
-// appliedReport answers an apply with every window it moved or snapped on the order's desktop.
+// appliedReport answers an apply with every window it moved or snapped on the order's desktop and output.
+// Each snapped window stands in its tile.
 func appliedReport(order ApplyOrder) ApplyReport {
 	var report ApplyReport
 	ids := slices.Clone(order.Moved)
@@ -278,7 +291,11 @@ func appliedReport(order ApplyOrder) ApplyReport {
 		}
 	}
 	for _, id := range ids {
-		report.Windows = append(report.Windows, AppliedWindow{InternalID: id, Desktops: []string{order.Desktop}})
+		window := AppliedWindow{InternalID: id, Desktops: []string{order.Desktop}, Output: order.TilingOutput, Zone: -1}
+		if i := slices.IndexFunc(order.Snaps, func(snap Snap) bool { return snap.Window == id }); i >= 0 {
+			window.Zone, window.Tiled = order.Snaps[i].Tile, true
+		}
+		report.Windows = append(report.Windows, window)
 	}
 	return report
 }
