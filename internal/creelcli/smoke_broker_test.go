@@ -48,11 +48,15 @@ import (
 const (
 	// brokerHelperEnv names the request the test binary runs as an in-pane broker client, before any test starts.
 	brokerHelperEnv = "LYM_TEST_BROKER_HELPER"
-	// brokerKeepWarmCap is the keep-warm cap of every tented call.
+	// brokerKeepWarmCap is the default keep-warm cap of a tented call, short so a test that waits out the cap stays fast.
 	// The built binary is stamped with it as its keep-warm floor, since an unstamped build refuses a cap this short.
 	brokerKeepWarmCap = 5 * time.Second
-	// brokerCallWindow bounds a tented call that waits out the keep-warm cap more than once over, and the tent's own start.
-	brokerCallWindow = 3*brokerKeepWarmCap + 30*time.Second
+	// brokerLoadedCap is the keep-warm cap of a role whose tented calls must end on the host's answer, never at a cap.
+	// The cap also bounds each broker answer and a gated run's join,
+	// and a brokered commit that takes a fifth of a second on an idle machine passes 5 s under a loaded test run.
+	brokerLoadedCap = 30 * time.Second
+	// brokerCallWindow bounds a tented call that waits out a keep-warm cap more than once over, and the tent's own start.
+	brokerCallWindow = 3*brokerLoadedCap + 30*time.Second
 	// brokerPollTick is the interval at which the test polls a file or a pane that has no event to wait on.
 	brokerPollTick = 200 * time.Millisecond
 	// brokerPairSlug is the task pair every tented caller lives in.

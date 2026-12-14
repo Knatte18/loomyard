@@ -36,13 +36,14 @@ func TestSmokeTentedGitReachesTheHostThroughTheShim(t *testing.T) {
 	tiergate.Require(t, 2)
 	hub := newBrokerHub(t)
 	hub.approveHostGitPolicy(t)
+	hub.loadedCapFor(t, brokerWriterRole)
 	hub.startBuiltDaemon(t)
 	shimDir, err := tenting.EnsureGitShimDir(hub.lym)
 	if err != nil {
 		t.Fatalf("EnsureGitShimDir() = %v", err)
 	}
 	shimPath := "PATH=" + shimDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	session := hub.tentedStrandIn(t, brokerPairSlug, "darn")
+	session := hub.tentedStrandIn(t, brokerPairSlug, brokerWriterRole)
 	session.env = append(session.env, shimPath)
 
 	worktree := hub.hub.PairCodeWorktree(brokerPairSlug)

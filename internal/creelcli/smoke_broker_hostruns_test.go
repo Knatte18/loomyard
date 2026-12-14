@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -31,6 +32,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
+
+// brokerWriterRole is the role of the strand whose tented git and merge steps reach the host.
+const brokerWriterRole = "darn"
 
 // addWorktreeStrand adds a shell strand under role to the reed session of the pair of slug, and answers its name.
 // It boots that pair's session on the first strand of a pair other than the rig's own.
@@ -162,6 +166,17 @@ func (h *brokerHub) approveHostGitPolicy(t *testing.T) {
 	lymbin.ApproveTenter(t, h.lym, hostrunkit.InstallHostGitPolicy(t, h.pair.HubPath))
 }
 
+// loadedCapFor gives each of roles the keep-warm cap brokerLoadedCap, so a host operation slowed by load ends its call.
+// A role left out keeps the short cap that a test waiting out the cap needs.
+func (h *brokerHub) loadedCapFor(t *testing.T, roles ...string) {
+	t.Helper()
+	var pairs []string
+	for _, role := range roles {
+		pairs = append(pairs, "keep_warm_cap_roles."+role, brokerLoadedCap.String())
+	}
+	h.setConfig(t, claudeengine.ConfigSpec(), pairs...)
+}
+
 // writeTestFile writes content to the file at path, making its directories.
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
@@ -199,6 +214,7 @@ func TestSmokeTentedMergeTaskRunsItsStepsOnTheHost(t *testing.T) {
 	tiergate.Require(t, 2)
 	hub := newBrokerHub(t)
 	hub.approveHostGitPolicy(t)
+	hub.loadedCapFor(t, brokerWriterRole, websterengine.MerriamStrandRole)
 	hub.startBuiltDaemon(t)
 
 	const beam, task, conflicted = "beam", "beam-merge-in", "conflict.txt"
@@ -209,7 +225,7 @@ func TestSmokeTentedMergeTaskRunsItsStepsOnTheHost(t *testing.T) {
 	records := hub.hub.PairRecordsSibling(task)
 	recordPath := filepath.Join(gitkit.Git(t, records, "rev-parse", "--absolute-git-dir"), "fabric-merge.json")
 	gitDir := gitkit.Git(t, code, "rev-parse", "--absolute-git-dir")
-	writer := hub.tentedStrandIn(t, task, "darn")
+	writer := hub.tentedStrandIn(t, task, brokerWriterRole)
 	other := hub.tentedStrandIn(t, task, "code-fix")
 
 	tip := func(t *testing.T, branch string) string {
