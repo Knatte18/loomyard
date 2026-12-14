@@ -57,6 +57,7 @@
 // `decision store` admits the same orchs.
 // `decision rule` takes the callers `decision add` takes with `--by parent` or `--by operator`;
 // the arbiter call writes an arbiter's own rulings.
+// `decision rule` posts a notice quoting the ruling to the run's live agents.
 // A chain that cannot be read still admits the orch the run's notices go to, here and at `parent-review answer`.
 // `decision add`, `replace` and `store` refuse a raddle run, naming the goto or the filed parts.
 // Some recipes write the record in a Record-Write row, or in a Record-Seed row in place of a record row.

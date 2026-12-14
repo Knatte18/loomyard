@@ -33,7 +33,8 @@
 // The entry holds the findings still open when the segment closed.
 // WriteRuling keeps one ruling's block in the `## Rulings` section, which it adds last in the record when absent.
 // A ruling is a call made on the run once its task's scope closed, so it sets no scope;
-// RulingLines reads every block's text back.
+// RulingLines reads every block's lines back, and RecordedRulings reads one text per block.
+// RulingText renders the text of one ruling.
 // IdentityText returns the record without what the write paths add:
 // carry-over blocks, ruling blocks and added-decision entries.
 // A review segment's re-entry can so tell a changed record from one that only gained them.

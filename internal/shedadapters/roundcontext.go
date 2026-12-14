@@ -135,6 +135,7 @@ func amendingEntryTexts(recordPath string, amendmentTitles func() ([]string, err
 // BuildRoundContext returns what round's review is judged against.
 // It holds the findings of round-1 and the fixer's answer to each.
 // It holds the decision record entries added since, and the texts of the entries pending as plan amendments.
+// It holds the rulings recorded since round-1 started, so a ruling that narrows an in-scope call reaches the review.
 // It holds the plan executor's halt reason and the files the fixes changed.
 // It returns nil, with a nil error, when round-1 is not complete:
 // round is 1; round-1's review is absent or does not parse; its snapshot record is absent or holds no `decisions_routed`;
@@ -187,6 +188,10 @@ func BuildRoundContext(runDir string, round int, paths RoundContextSources) (*bu
 	if err != nil {
 		return nil, err
 	}
+	rulings, err := rulingsSincePreviousSnapshot(paths.DecisionRecordPath, snapshot.RulingDigests)
+	if err != nil {
+		return nil, err
+	}
 	haltReason := ""
 	if paths.ConflictDir != "" {
 		if haltReason, err = runplan.ReadHaltReason(paths.ConflictDir); err != nil {
@@ -225,6 +230,7 @@ func BuildRoundContext(runDir string, round int, paths RoundContextSources) (*bu
 		AddedTitles:          titles,
 		AddedTexts:           texts,
 		AmendingTexts:        amendingTexts,
+		Rulings:              rulings,
 		HaltReason:           haltReason,
 		HardenerRound:        paths.HardenerRound,
 		HasChanges:           hasChanges,
@@ -266,6 +272,22 @@ func addedSincePreviousSnapshot(recordPath string, recorded []addedDecisionDiges
 		}
 	}
 	return titles, texts, nil
+}
+
+// rulingsSincePreviousSnapshot returns the texts of the decision record's ruling blocks, in record order.
+// It lists only blocks whose digest the round before's snapshot did not hold.
+func rulingsSincePreviousSnapshot(recordPath string, recorded []string) ([]string, error) {
+	rulings, err := discussionparser.RecordedRulings(recordPath)
+	if err != nil {
+		return nil, fmt.Errorf("shedadapters: read the rulings of the decision record: %w", err)
+	}
+	var texts []string
+	for _, ruling := range rulings {
+		if !slices.Contains(recorded, rulingDigest(ruling)) {
+			texts = append(texts, ruling)
+		}
+	}
+	return texts, nil
 }
 
 // withParentReportPath sets the report path of the round's parent-review ask on profile's round context, when it has one.

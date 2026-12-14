@@ -84,6 +84,10 @@
 // A held finding the parent ruled in scope is marked PriorFinding.InScope.
 // The next round's review carries it outside class decision, so that round's fixer takes it.
 // The round check refuses a carry that keeps class decision.
+// RoundContext.Rulings lists the rulings recorded since the round before started.
+// The prior-findings block then tells the review that a ruling bearing on a finding narrows it.
+// It also tells the review to check the ruling's premise against the code first.
+// A held finding not ruled in scope keeps the held rule.
 //
 // The fixer-report opens with `---`-delimited YAML frontmatter over its prose.
 // `dispositions` holds one entry per finding the fixer owns:

@@ -10,8 +10,8 @@
 // A non-empty parent name renders the parent variant.
 // It names the parent and says a message from that name is the operator's delegate within the role's limits.
 // It keeps the role's own judgment and every limit and deny in force.
-// It also admits the decision notice `lym loom decision add` posts as a message from the parent.
-// The notice is a `[creel]` line from the hub's `LOOM` program opening with a fixed phrase;
+// It also admits the notices `lym loom decision add`, `replace` and `rule` post as messages from the parent.
+// Each notice is a `[creel]` line from the hub's `LOOM` program opening with a fixed phrase;
 // creel accepts a program claim only from an orch pane or a process in no pane,
 // so no task agent can sign one, and every other session's message stays untrusted.
 // A non-interactive role also gets the operator-ban line.

@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
@@ -79,6 +81,27 @@ func recordDigests(t *testing.T, runDir string, n int, recordPath string) {
 		t.Fatalf("addedDecisionDigests() = %v; want nil", err)
 	}
 	if err := updateRoundSnapshot(runDir, n, func(rec *roundSnapshot, _ bool) { rec.AddedDecisions = digests }); err != nil {
+		t.Fatalf("updateRoundSnapshot(round %d) = %v; want nil", n, err)
+	}
+}
+
+// writeParentRuling writes the parent's ruling id on finding F2, dated 2026-12-14, into the decision record at path.
+func writeParentRuling(t *testing.T, path, id, call string) {
+	t.Helper()
+	ruling := discussionparser.Ruling{ID: id, By: "parent", Date: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC), Finding: "F2", Call: call}
+	if err := discussionparser.WriteRuling(path, ruling); err != nil {
+		t.Fatalf("WriteRuling(%s) = %v; want nil", id, err)
+	}
+}
+
+// recordRulingDigests records in round n's snapshot record the digests of the rulings at recordPath.
+func recordRulingDigests(t *testing.T, runDir string, n int, recordPath string) {
+	t.Helper()
+	digests, err := rulingDigests(recordPath)
+	if err != nil {
+		t.Fatalf("rulingDigests() = %v; want nil", err)
+	}
+	if err := updateRoundSnapshot(runDir, n, func(rec *roundSnapshot, _ bool) { rec.RulingDigests = digests }); err != nil {
 		t.Fatalf("updateRoundSnapshot(round %d) = %v; want nil", n, err)
 	}
 }
@@ -221,6 +244,25 @@ func TestBuildRoundContext(t *testing.T) {
 			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
 				if got.Prior[0].InScope || !got.Prior[1].InScope {
 					t.Errorf("in scope = %v, %v; want only the held decision-class finding F2 in scope", got.Prior[0].InScope, got.Prior[1].InScope)
+				}
+			},
+		},
+		{
+			name: "RulingRecordedAfterAnInScopeCallIsListed",
+			setup: func(t *testing.T, e env) {
+				writeCompleteRound(t, e.runDir, 1, true)
+				writeDecisionRecord(t, e.recordPath)
+				writeParentRuling(t, e.recordPath, "parent-1", "keep the cache")
+				recordRulingDigests(t, e.runDir, 1, e.recordPath)
+				if err := createCirclingDecision(e.runDir, 1, CirclingContinue, EscalationDecision, false, []string{"F2"}); err != nil {
+					t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
+				}
+				writeParentRuling(t, e.recordPath, "parent-2", "leave the origin read unbuilt")
+			},
+			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
+				want := []string{"- Ruled by parent on 2026-12-14, on finding F2: leave the origin read unbuilt"}
+				if !got.Prior[1].InScope || !slices.Equal(got.Rulings, want) {
+					t.Errorf("F2 in scope = %v and Rulings = %q; want F2 in scope and Rulings %q", got.Prior[1].InScope, got.Rulings, want)
 				}
 			},
 		},

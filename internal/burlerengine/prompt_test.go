@@ -483,6 +483,12 @@ func TestComposePrompt_PriorRounds(t *testing.T) {
 		carried := round()
 		carried.AmendingTexts = []string{"entry from an earlier round"}
 
+		ruledLater := round(
+			PriorFinding{Held: true, InScope: true, Finding: earlier("E1")},
+			PriorFinding{Held: true, Finding: earlier("E2")},
+		)
+		ruledLater.Rulings = []string{"- Ruled by parent on 2026-12-14, on finding E1: leave the origin read unbuilt"}
+
 		tests := []struct {
 			name  string
 			round *RoundContext
@@ -530,7 +536,13 @@ func TestComposePrompt_PriorRounds(t *testing.T) {
 			},
 			{
 				name: "HeldFindingRuledInScopeIsMarkedForTheFixer", round: round(PriorFinding{Held: true, InScope: true, Finding: earlier("E1")}),
-				want: []string{inScopeMark}, notWant: []string{heldByParentMark},
+				want: []string{inScopeMark}, notWant: []string{heldByParentMark, narrowedByRulingMark},
+			},
+			{
+				name: "RulingRecordedSinceNarrowsTheInScopeCall", round: ruledLater,
+				want: []string{inScopeMark, heldByParentMark, "keeps the held rule whatever the rulings say", "Check a ruling's premise against the code"},
+				// The held finding that is not in scope gets no narrowing mark.
+				once: []string{narrowedByRulingMark, "- Ruled by parent on 2026-12-14, on finding E1: leave the origin read unbuilt"},
 			},
 			{
 				name: "AddedEntriesAreListedOnce", round: twoAdded, notWant: []string{"No entry was added"},

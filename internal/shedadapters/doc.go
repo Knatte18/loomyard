@@ -225,6 +225,8 @@
 // The context's AmendingTexts holds the full text of every added entry whose title the plan amendment record lists.
 // That includes entries added before the round's start.
 // The caller reads those titles through the record's own reader and passes the reader in.
+// The context's Rulings holds the text of every ruling recorded in the decision record since round N-1 started,
+// so a ruling that narrows the parent's in-scope call on a finding reaches round N's review.
 // The context's HaltReason holds the plan executor's last stuck reason from the conflict directory.
 //
 // # The Command producer

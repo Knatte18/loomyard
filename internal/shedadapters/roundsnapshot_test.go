@@ -38,6 +38,7 @@ func TestBurlerReviewProducer_Call_RecordsRoundSnapshot(t *testing.T) {
 		{Title: "First call", Digest: digestOf("### Added after Discussion (parent, 2026-11-17): First call\n\nDecision: cache per run.")},
 		{Title: "Second call", Digest: digestOf("### Added after Discussion (parent, 2026-11-17): Second call\n\nDecision: no retry.")},
 	}
+	wantRulings := []string{digestOf("- Ruled by parent on 2026-12-14, on finding F2: keep the cache")}
 
 	tests := []struct {
 		name string
@@ -64,6 +65,7 @@ func TestBurlerReviewProducer_Call_RecordsRoundSnapshot(t *testing.T) {
 			if err := os.WriteFile(recordPath, []byte("# Record\n\n## Decisions\n\n"+firstEntry+"\n"+secondEntry), 0o644); err != nil {
 				t.Fatalf("WriteFile(record) = %v; want nil", err)
 			}
+			writeParentRuling(t, recordPath, "parent-1", "keep the cache")
 			targetPaths := []string{"target.txt"}
 			if tt.missingTarget {
 				targetPaths = []string{"absent.txt"}
@@ -113,6 +115,9 @@ func TestBurlerReviewProducer_Call_RecordsRoundSnapshot(t *testing.T) {
 			}
 			if !slices.Equal(got.AddedDecisions, wantDecisions) {
 				t.Errorf("record added decisions = %+v; want %+v", got.AddedDecisions, wantDecisions)
+			}
+			if !slices.Equal(got.RulingDigests, wantRulings) {
+				t.Errorf("record ruling digests = %q; want %q", got.RulingDigests, wantRulings)
 			}
 		})
 	}

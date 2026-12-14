@@ -1,6 +1,7 @@
 // ruling.go implements `lym loom decision rule`, which records a call made on a run once its task's scope closed.
 // It also holds the recorder the arbiter call writes its rulings through, and the landing's section that lists them.
 // Every write goes into the decision record's `## Rulings` section under the run's decision lock.
+// A `decision rule` call also sends the run's live agents a notice quoting the ruling.
 
 package loomcli
 
@@ -21,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
 // rulingInput holds the flag values of one `decision rule` call.
@@ -36,6 +38,21 @@ const decisionWayRuleOpenScope = `way forward: record the call with "lym loom de
 
 // decisionWayRuleWrite is the way forward of a ruling the record's Rulings section refused to take.
 const decisionWayRuleWrite = `way forward: the ruling was not recorded; restore the record's "## Rulings" section from its committed copy so its markers are well-formed, then re-run "lym loom decision rule"`
+
+// decisionRuleNoticeOpening opens every notice of a `rule` call.
+// The parent directive stencil names it, so a spawned role admits the notice as its parent's.
+const decisionRuleNoticeOpening = "Parent ruling recorded with lym loom decision rule"
+
+// decisionWayRuleTooLong is the way forward of a ruling whose notice would not fit one creel delivery.
+const decisionWayRuleTooLong = `way forward: shorten --call, then re-run "lym loom decision rule"; nothing was written`
+
+// decisionRuleNoticeLine is the notice a live agent of the run gets once ruling is in the record at recordPath.
+// It quotes the whole ruling on one line, so an agent that reads no record still gets it.
+func decisionRuleNoticeLine(recordPath string, ruling discussionparser.Ruling) string {
+	text := strings.Join(strings.Fields(discussionparser.RulingText(ruling)), " ")
+	return fmt.Sprintf("%s, in the decision record %s: %q. Act on it as your parent's instruction.",
+		decisionRuleNoticeOpening, recordPath, strings.TrimPrefix(text, "- "))
+}
 
 // errRulingCommit marks an error of the commit that follows the ruling writes, as against an error of a write.
 var errRulingCommit = errors.New("commit the decision record")
@@ -81,8 +98,10 @@ func rulingID(by, finding, call string) string {
 
 // decisionRuleVerb runs `lym loom decision rule` over deps and prints its envelope to out, returning the exit code.
 // It records in.call as the parent's or the operator's ruling in the run's decision record and commits the record.
-// It refuses a --by other than parent or operator, an empty call, a caller the decision verbs refuse,
-// and a run whose scope is still open, where the call is a decision instead.
+// It then sends the run's live agents a notice quoting the ruling, and reports who got it on the envelope.
+// It refuses a --by other than parent or operator, an empty call and a caller the decision verbs refuse.
+// It also refuses a call too long for the notice.
+// It refuses a run whose scope is still open, where the call is a decision instead.
 func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingInput) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, fmt.Sprintf("loom: %s rule: ", decisionGroup)+fmt.Sprintf(format, args...))
@@ -129,6 +148,10 @@ func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingIn
 		Call:     call,
 		FollowUp: strings.TrimSpace(in.followUp),
 	}
+	line := decisionRuleNoticeLine(deps.recordPath, ruling)
+	if !noticeFits(deps, line) {
+		return refuse("the ruling notice would pass the line creel delivers in one hook field; %s", decisionWayRuleTooLong)
+	}
 	if err := writeRulings(deps.recordPath, []discussionparser.Ruling{ruling}, deps.commit); err != nil {
 		switch {
 		case errors.Is(err, errRulingCommit):
@@ -138,7 +161,22 @@ func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingIn
 		}
 		return refuse("%s; %s", err, decisionWayRuleWrite)
 	}
-	return output.Ok(out, map[string]any{"slug": slug, "record": deps.recordPath, "ruling": ruling.ID})
+	var halted shedengine.State
+	if found && st.State != shedengine.StateRunning {
+		halted = st.State
+	}
+	notified, heldBack, noticeErrors := notifyLiveRuns(deps, halted, nil, func(string, bool) []string { return []string{line} })
+	// The shared reasons promise that a re-entry delivers added entries, which no re-entry does for a ruling.
+	for i := range heldBack {
+		heldBack[i].Reason = fmt.Sprintf("the run is %s, so this strand's run has ended and waking it would start work no run owns", halted)
+	}
+	return output.Ok(out, noticeOutcome(map[string]any{
+		"slug":          slug,
+		"record":        deps.recordPath,
+		"ruling":        ruling.ID,
+		"notified":      notified,
+		"notice_errors": noticeErrors,
+	}, heldBack, ""))
 }
 
 // decisionRuleCmd builds `decision rule`, whose target and side effects st's pre-run resolves.
@@ -152,10 +190,13 @@ func decisionRuleCmd(st *decisionState) *cobra.Command {
 its first Code-Review round on, such as keeping a change, reverting one or
 accepting a gap. It writes the call as a block of the decision record's
 "## Rulings" section, which the run's agents and reviewers read, and commits
-the record. A ruling sets no scope: work it leaves outside the run is a board
-note in the task's project, titled by the work, with the module labels of what
-it changes; --follow-up names that note in the ruling. A second call with the
-same --by, --finding and --call rewrites the first.
+the record. It then sends the run's live agents a notice quoting the ruling,
+and refuses a --call too long for that notice.
+
+A ruling sets no scope: work it leaves outside the run is a board note in the
+task's project, titled by the work, with the module labels of what it changes;
+--follow-up names that note in the ruling. A second call with the same --by,
+--finding and --call rewrites the first.
 
 It refuses while the scope is open, where "decision add" records the call,
 and takes the callers "add" takes, with --by parent or operator.

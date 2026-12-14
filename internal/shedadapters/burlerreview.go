@@ -208,7 +208,7 @@ func NewBurlerReviewProducer(name string, deps BurlerHalfDeps, profile burlereng
 
 // recordRoundStart writes round's snapshot record when none exists yet.
 // It fills the fix scope and target paths from the stored profile.
-// It fills the target id from the snapshot, and the added decisions' digests from the decision record.
+// It fills the target id from the snapshot, and the digests of the added decisions and rulings from the decision record.
 // A record already there is kept.
 // A retried attempt, a resumed reviewer or a half run again therefore never moves the round's start.
 // The start stays before a dead fixer's partial edits.
@@ -234,6 +234,9 @@ func (p *BurlerReviewProducer) recordRoundStart(round int) {
 	}
 	if start.AddedDecisions, err = addedDecisionDigests(p.decisionRecordPath); err != nil {
 		logger.Warn("shedadapters: burler review could not digest the decision record's added entries; the round records none", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "error", err)
+	}
+	if start.RulingDigests, err = rulingDigests(p.decisionRecordPath); err != nil {
+		logger.Warn("shedadapters: burler review could not digest the decision record's rulings; the round records none", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "error", err)
 	}
 	err = updateRoundSnapshot(p.runDir, round, func(rec *roundSnapshot, exists bool) {
 		if !exists {

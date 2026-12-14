@@ -1771,7 +1771,7 @@ func TestDecisionNoticeOpening_NamedByParentDirective(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Directive = _, %v; want nil error", err)
 	}
-	for _, opening := range []string{decisionNoticeOpening, decisionReplaceNoticeOpening} {
+	for _, opening := range []string{decisionNoticeOpening, decisionReplaceNoticeOpening, decisionRuleNoticeOpening} {
 		if !strings.Contains(directive, "`"+opening+"`") {
 			t.Errorf("Directive = %q; want it to quote the decision notice's opening %q", directive, opening)
 		}

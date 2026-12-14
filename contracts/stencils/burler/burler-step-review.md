@@ -47,6 +47,9 @@ a section without that heading has none of them.
   Otherwise mark it `open` and carry it.
 - A finding marked as ruled in scope by the parent is fixer work the task's record already asks for.
   Resolve it once the code does what it asks; otherwise mark it `open` and carry it with a class other than `decision`, so this round's fixer takes it.
+  When the section above lists rulings, a ruling that bears on the finding narrows what it asks, unless the code shows the ruling's premise false:
+  carry only what the rulings leave to build and quote the ruling in the carried finding's `fix`,
+  and when they leave nothing to build, resolve the finding and quote the ruling in the entry's `answer`.
 - Carry every `open` finding as one finding with `carries` set to its id.
   Keep its class, except on a finding ruled in scope.
   Keep or lower its severity.

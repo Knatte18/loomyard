@@ -1,5 +1,5 @@
 // rulings.go implements the decision record's `## Rulings` section:
-// WriteRuling keeps one ruling's block there, and RulingLines reads every block's text back.
+// WriteRuling keeps one ruling's block there; RulingLines and RecordedRulings read every block back.
 // A ruling is a call made on a run once its task's scope closed, so it records how the run went on and sets no scope.
 
 package discussionparser
@@ -132,6 +132,41 @@ func RulingLines(record []byte) ([]string, error) {
 		text = append(text, lines[block.open+1:block.close]...)
 	}
 	return text, nil
+}
+
+// RulingText returns the lines of ruling's block as a decision record holds them.
+// The marker lines are left out, and the rest are joined by newlines.
+func RulingText(ruling Ruling) string {
+	lines := renderRuling(ruling)
+	return strings.Join(lines[1:len(lines)-1], "\n")
+}
+
+// RecordedRulings returns the text of every ruling block of the decision record at recordPath, in record order.
+// A block's text is its lines, marker lines left out, joined by newlines.
+// An empty recordPath, a missing record and a record with no block give none and no error.
+// A malformed marker set is an error prefixed with recordPath.
+func RecordedRulings(recordPath string) ([]string, error) {
+	if recordPath == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(recordPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(string(data), "\n")
+	fenced := fencedLines(lines)
+	blocks, err := scanRulingBlocks(lines, fenced, locateRulings(lines, fenced))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", recordPath, err)
+	}
+	rulings := make([]string, len(blocks))
+	for i, block := range blocks {
+		rulings[i] = strings.Join(lines[block.open+1:block.close], "\n")
+	}
+	return rulings, nil
 }
 
 // validateRulingID refuses an ID that cannot be spelled inside a marker line.

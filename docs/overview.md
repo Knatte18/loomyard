@@ -1596,6 +1596,7 @@ User-facing modules each get one `lym <module>` namespace:
   It and `decision replace` refuse every caller once the task's scope is closed, from the recipe's first Code-Review row,
   or once that segment has run, until its Finalize row; a later call on how the run goes on becomes a ruling recorded with `decision rule`,
   and work outside the run becomes a board note in the task's project.
+  `decision rule` sends each live agent one notice quoting the ruling.
   `decision add` still takes a `bug` entry's record titled `No test seam` or `No bug fixed` that changes nothing else.
   At a Code-Review decision escalation, `lym loom circling continue --in-scope <finding-id>` rules a finding the record already asks for in scope,
   and the next round's fixer takes it.

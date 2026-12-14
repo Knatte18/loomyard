@@ -11,9 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDecisionRuleVerb pins that a ruling on a closed scope lands in the record's Rulings section and is committed,
-// and that the landing's Rulings section lists it.
-// It also pins each refusal, which writes and commits nothing, and that a refused write names no commit way forward.
+// TestDecisionRuleVerb pins that a ruling on a closed scope lands in the record's Rulings section and is committed.
+// The run's live agent gets a notice quoting it, and the landing's Rulings section lists it.
+// It also pins each refusal, which writes, commits and posts nothing.
+// A refused write names no commit way forward.
 func TestDecisionRuleVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -34,6 +35,7 @@ func TestDecisionRuleVerb(t *testing.T) {
 		{name: "ParentRulesOnAClosedScope", in: rulingInput{by: "parent", call: "keep  the guard", finding: " D2 "}},
 		{name: "ArbiterLabelIsRefused", in: rulingInput{by: "arbiter", call: "keep the guard"}, wantErr: `--by is "arbiter"`},
 		{name: "EmptyCallIsRefused", in: rulingInput{by: "parent", call: " "}, wantErr: "--call is empty"},
+		{name: "CallTooLongForTheNoticeIsRefused", in: rulingInput{by: "parent", call: strings.Repeat("keep ", 2000)}, wantErr: decisionWayRuleTooLong},
 		{
 			name: "OpenScopeIsRefused", in: rulingInput{by: "parent", call: "keep the guard"}, openScope: true,
 			wantErr: "the run stands at " + reviewRow + ", where the task's scope is open; " + decisionWayRuleOpenScope,
@@ -57,6 +59,7 @@ func TestDecisionRuleVerb(t *testing.T) {
 			}
 			f.status.CurrentProducer, f.found = reviewRow, true
 			f.closedRows = map[string]bool{reviewRow: !tt.openScope}
+			f.liveStrands = []string{"hub:task-a:darn"}
 			var out bytes.Buffer
 
 			code := decisionRuleVerb(&out, "task-a", f.deps(), tt.in)
@@ -67,8 +70,8 @@ func TestDecisionRuleVerb(t *testing.T) {
 				if msg := envelope.Decode(t, out.String()).Error; code == 0 || !strings.Contains(msg, tt.wantErr) || (tt.wantNot != "" && strings.Contains(msg, tt.wantNot)) {
 					t.Errorf("decisionRuleVerb() = %d, %q; want a refusal containing %q and not %q", code, msg, tt.wantErr, tt.wantNot)
 				}
-				if f.commits != 0 || record != prior {
-					t.Errorf("commits, record = %d, %q; want none and the prior record", f.commits, record)
+				if f.commits != 0 || record != prior || len(f.posts) != 0 {
+					t.Errorf("commits, record, posts = %d, %q, %v; want none, the prior record and none", f.commits, record, f.posts)
 				}
 				if tt.record == "" && (section != "" || sectionErr != nil) {
 					t.Errorf("rulingsSection() after a refusal = %q, %v; want an empty section", section, sectionErr)
@@ -81,6 +84,11 @@ func TestDecisionRuleVerb(t *testing.T) {
 			}
 			if want := decisionPriorRecord + "\n## Rulings\n\n" + strings.ReplaceAll(block, "%s", id) + "<!-- /lym:ruling " + id + " -->\n"; record != want || f.commits != 1 {
 				t.Errorf("record, commits = %q, %d; want %q, 1", record, f.commits, want)
+			}
+			const wantNotice = "Parent ruling recorded with lym loom decision rule, in the decision record "
+			const wantQuote = `: "Ruled by parent on 2026-03-03, on finding D2: keep the guard". Act on it as your parent's instruction.`
+			if len(f.posts) != 1 || f.posts[0].receiver != "hub:task-a:darn" || f.posts[0].line != wantNotice+f.path+wantQuote {
+				t.Errorf("posts = %+v; want one notice to hub:task-a:darn reading %q", f.posts, wantNotice+f.path+wantQuote)
 			}
 			const wantLine = "- Ruled by parent on 2026-03-03, on finding D2: keep the guard"
 			if !strings.HasPrefix(section, "## Rulings") || !slices.Contains(strings.Split(section, "\n"), wantLine) || sectionErr != nil {

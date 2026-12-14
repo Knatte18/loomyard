@@ -93,12 +93,17 @@ Prose on the `**Door:**` or `**Blast radius:**` line is one such text.
 Give the finding its disposition in the order above;
 when you fix it, mark it fixed differently and write a form the validator accepts.
 
-## Parent ruling rule — a ruling on a `decision`-class finding that reaches you this round
+## Parent ruling rule — a ruling on a finding of this review that reaches you this round
 
-A ruling is a message from your parent, or a decision notice, that settles a `decision`-class finding of this review;
-your parent directive names both kinds of message.
+A ruling is a message from your parent, or a decision or ruling notice, that settles a `decision`-class finding of this review
+or narrows what another finding of it asks for;
+your parent directive names these kinds of message.
 It overrides the rule that you neither fix nor report the `decision`-class findings your parent holds:
 the ruled finding becomes your work, with the ruling in place of its `fix` key, until you end your turn.
+A ruling that narrows another finding leaves you that finding's `fix` less what the ruling rejects.
+Such a finding's disposition is never `ruling`:
+it is `fixed-differently` with the ruling as its `reason`, or `deferred` with that `reason` when the ruling leaves no change to make.
+Its entry still goes in the `Rulings` section.
 A ruling that reaches you after you wrote the fixer-report adds its entry to the report.
 
 1. **Carry out the ruling** inside your write surface, with the same git discipline as every other fix.

@@ -440,6 +440,12 @@ const heldByParentMark = "held by the parent: the run's parent rules on this fin
 // inScopeMark marks a held prior finding that the run's parent ruled in scope, so this round's fixer takes it.
 const inScopeMark = "ruled in scope by the parent: the task's record already asks for it, so carry it as fixer work with a class other than decision, or resolve it once the code does it"
 
+// narrowedByRulingMark marks an in-scope prior finding of a round whose context lists rulings recorded since,
+// so a ruling that leaves part of the work unbuilt narrows the in-scope call.
+const narrowedByRulingMark = "narrowed by any ruling listed below that bears on it: carry only what the rulings leave to build " +
+	"and quote the ruling in the carried finding's fix, and when they leave nothing to build, " +
+	"resolve the finding and quote the ruling in the entry's answer"
+
 // amendsPlanMark leads an added decision record entry that is pending as a plan amendment.
 const amendsPlanMark = "(amends the plan) "
 
@@ -512,6 +518,7 @@ func priorRoundsBase(p *Profile) string {
 // The block names the files of the round before and says whether this round is incremental.
 // It lists each prior finding with the fixer's disposition of it, and the decision-record entries added since.
 // An entry that amends the plan is listed and marked whether it was added since or earlier.
+// The rulings recorded since are listed after the entries.
 func priorFindingsBlock(round *RoundContext) string {
 	var b strings.Builder
 	b.WriteString(priorFindingsHeading)
@@ -528,7 +535,7 @@ func priorFindingsBlock(round *RoundContext) string {
 	}
 	b.WriteString("\n")
 	for _, prior := range round.Prior {
-		writePriorFinding(&b, prior)
+		writePriorFinding(&b, prior, len(round.Rulings) > 0)
 	}
 	b.WriteString("\n")
 	writeEntry := func(text string) {
@@ -565,11 +572,25 @@ func priorFindingsBlock(round *RoundContext) string {
 		b.WriteString("A new BLOCKING finding on a card an amending entry names is admitted whether or not the changes file lists that card.\n")
 		b.WriteString("Raise one on each named card that does not yet carry the amendment.\n")
 	}
+	if len(round.Rulings) > 0 {
+		b.WriteString("\nRulings recorded in the decision record since the previous round, each a call made once the task's scope closed:\n\n")
+		for _, text := range round.Rulings {
+			b.WriteString(strings.TrimRight(text, "\n"))
+			b.WriteString("\n")
+		}
+		b.WriteString("\nA ruling bearing on a finding narrows what is left to build for it, a finding the parent ruled in scope included.\n")
+		b.WriteString("A finding held by the parent and not ruled in scope keeps the held rule whatever the rulings say: " +
+			"resolve it only by quoting an added entry's title, otherwise carry it with its class.\n")
+		b.WriteString("Check a ruling's premise against the code before you narrow or resolve a finding on it.\n")
+		b.WriteString("When the code shows the premise false, do not narrow the finding: " +
+			"carry all it asks that the code does not yet do, and quote the ruling and the evidence in the carried finding's `fix`.\n")
+	}
 	return strings.TrimRight(b.String(), "\n")
 }
 
 // writePriorFinding writes one prior finding and the fixer's disposition of it as a bullet with sub-bullets.
-func writePriorFinding(b *strings.Builder, prior PriorFinding) {
+// rulingsListed marks a block that lists rulings recorded since, which can narrow an in-scope finding.
+func writePriorFinding(b *strings.Builder, prior PriorFinding, rulingsListed bool) {
 	finding := prior.Finding
 	fmt.Fprintf(b, "- `%s` — %s, %s, `%s`\n", finding.ID, finding.Severity, finding.Class, finding.Location)
 	fmt.Fprintf(b, "  - summary: %s\n", finding.Summary)
@@ -577,6 +598,9 @@ func writePriorFinding(b *strings.Builder, prior PriorFinding) {
 	switch {
 	case prior.InScope:
 		fmt.Fprintf(b, "  - %s\n", inScopeMark)
+		if rulingsListed {
+			fmt.Fprintf(b, "  - %s\n", narrowedByRulingMark)
+		}
 	case prior.Held:
 		fmt.Fprintf(b, "  - %s\n", heldByParentMark)
 	}

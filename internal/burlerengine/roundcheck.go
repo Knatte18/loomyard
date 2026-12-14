@@ -62,6 +62,9 @@ type RoundContext struct {
 	// AddedTexts holds their texts in the same order.
 	AddedTitles []string
 	AddedTexts  []string
+	// Rulings holds the text of every ruling recorded in the decision record since that round started, in record order.
+	// A ruling is a call made once the task's scope closed, and it wins over an earlier call on the finding it bears on.
+	Rulings []string
 	// HasChanges is true when the round holds a changes file; Changed then lists its paths.
 	HasChanges bool
 	Changed    []string

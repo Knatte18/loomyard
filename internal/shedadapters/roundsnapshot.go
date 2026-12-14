@@ -23,12 +23,14 @@ const roundSnapshotLockSuffix = ".lock"
 // TargetID is empty when the round had no target snapshot or its id could not be read.
 // DecisionsRouted is a pointer so an absent flag is told apart from false.
 // FixerRerun is nil until a fix exit records why its fixer ran again, and is cleared when its round is retired.
+// RulingDigests holds one digest per ruling block the decision record held at the round's start.
 type roundSnapshot struct {
 	FixScope        string                `json:"fix_scope"`
 	TargetPaths     []string              `json:"target_paths"`
 	TargetID        string                `json:"target_id,omitempty"`
 	PostFixTargetID string                `json:"post_fix_target_id,omitempty"`
 	AddedDecisions  []addedDecisionDigest `json:"added_decisions,omitempty"`
+	RulingDigests   []string              `json:"ruling_digests,omitempty"`
 	DecisionsRouted *bool                 `json:"decisions_routed,omitempty"`
 	FixerRerun      *fixerRerunRecord     `json:"fixer_rerun,omitempty"`
 }
@@ -101,6 +103,26 @@ func addedDecisionDigests(recordPath string) ([]addedDecisionDigest, error) {
 	for i, text := range texts {
 		sum := sha256.Sum256([]byte(text))
 		digests[i] = addedDecisionDigest{Title: decisions[i].Title, Digest: hex.EncodeToString(sum[:])}
+	}
+	return digests, nil
+}
+
+// rulingDigest returns the hex SHA-256 of a ruling block's text, so a ruling rewritten with a new call gets a new digest.
+func rulingDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// rulingDigests returns one digest per ruling block of the decision record at recordPath, in record order.
+// An empty or absent record path gives an empty list.
+func rulingDigests(recordPath string) ([]string, error) {
+	rulings, err := discussionparser.RecordedRulings(recordPath)
+	if err != nil {
+		return nil, fmt.Errorf("shedadapters: read the rulings of the decision record: %w", err)
+	}
+	digests := make([]string, len(rulings))
+	for i, ruling := range rulings {
+		digests[i] = rulingDigest(ruling)
 	}
 	return digests, nil
 }
