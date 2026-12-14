@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -99,12 +100,14 @@ func raddleRunFiling(location *lymcwd.Location, slug string) ([]string, bool, er
 }
 
 // openHubBoard opens the board of the hub at location, naming the board in the error.
+// Its writes judge the gate calls a task body asks against the gate of that hub.
 func openHubBoard(location *lymcwd.Location) (*boardengine.Board, error) {
-	board, err := boardengine.OpenHub(location.HubPath)
+	cfg, err := boardengine.HubConfig(location.HubPath)
 	if err != nil {
 		return nil, fmt.Errorf("open the board: %w", err)
 	}
-	return board, nil
+	cfg.GateCallRefused = gatecli.RunAgentCallJudge(location)
+	return boardengine.New(cfg), nil
 }
 
 // commitRaddle commits the raddle directory of location's worktree through the fabric.

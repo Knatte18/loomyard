@@ -72,6 +72,36 @@ func TestTmuxTierRefusal(t *testing.T) {
 	}
 }
 
+// TestRefusesRunAgentCall pins how a call's words reach the tmux-tier refusal.
+// A flag's value, such as the host of --host farm, is no target, and neither is a word after --.
+// A --tier list, the = form and --upto reach the tier, and words that do not parse refuse nothing.
+func TestRefusesRunAgentCall(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	goHub := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Tiers: map[string]gateslot.Tier{"tier2": {Command: "go test {test_targets} {args}"}}}
+	tests := []struct {
+		name  string
+		words []string
+		want  bool
+	}{
+		{"host_value_is_no_target", []string{"--tier", "2", "--host", "farm", "./..."}, true},
+		{"word_after_dashes_is_no_target", []string{"--tier", "2", "--", "./internal/reedengine"}, true},
+		{"tier_list_reaching_the_tier", []string{"--tier", "0,2"}, true},
+		{"upto_in_equals_form", []string{"--upto=3"}, true},
+		{"package_target_beside_equals_form", []string{"--tier=2", "./internal/reedengine"}, false},
+		{"tier_word_that_is_no_number", []string{"--tier", "N"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RefusesRunAgentCall(goHub, tt.words); got != tt.want {
+				t.Errorf("RefusesRunAgentCall(%q) = %t; want %t", tt.words, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestCappedCall_LeavesAnUnrefusedTmuxTierCallToTheInProcessRun pins one rule.
 // A run agent's call of the tmux tier that names no package is never capped.
 // Only the in-process run can refuse it.

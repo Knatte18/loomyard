@@ -110,7 +110,8 @@ type releasedFiling struct {
 // A filing with a project and without f.ReleaseParts holds its parts for a beam:
 // no lifted park releases one before that project is a beam.
 // The run's entry stays open.
-// It returns the steps warning of the filing, one line per filed task whose body names a step a run's session is refused.
+// It returns the steps warning of the filing, one line per kind and filed task.
+// A line names steps a run's session is refused, or gate calls the hub's gate refuses a run's agents.
 // A retry that finds every entry filed returns it too, so a failed store write does not lose it;
 // a filing whose done marker is present returns none.
 func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
@@ -214,7 +215,7 @@ func (b *Board) fileRaddleEntry(store *Store, f RaddleFiling, entry RaddleEntry,
 	return nil
 }
 
-// filedStepsWarning returns the steps warning of the entries of store that filed names, one line per warning task.
+// filedStepsWarning returns the steps warning of the filed entries of store, one line per kind and warning task.
 func (b *Board) filedStepsWarning(store *Store, filed []string) string {
 	var tasks []Task
 	for _, slug := range filed {
@@ -222,7 +223,7 @@ func (b *Board) filedStepsWarning(store *Store, filed []string) string {
 			tasks = append(tasks, task)
 		}
 	}
-	return addedStepsWarnings(nil, tasks, b.RecipeOf)
+	return addedStepsWarnings(nil, tasks, b.stepsWarning)
 }
 
 // unparkedParts returns, in filed order, the slug of every part of parts that stands under no park in store.

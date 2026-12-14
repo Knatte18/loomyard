@@ -51,6 +51,8 @@ type Board struct {
 	foreignHub func(hub string) error
 	// foreignEntries reads the board of another hub; nil reads none.
 	foreignEntries func(hub string) ([]Task, error)
+	// gateCallRefused reports whether the hub's gate refuses a run's agent a `lym gate test` call; nil refuses none.
+	gateCallRefused func(words []string) bool
 	// expected is the entry revision the write section checks, nil for a board that expects none; Expecting sets it.
 	expected *expectedRevision
 	// why is the reason the hub's event record keeps beside each write; WithWhy sets it.
@@ -86,6 +88,7 @@ func New(cfg Config) *Board {
 		triageListing:   cfg.TriageListing,
 		foreignHub:      cfg.ForeignHub,
 		foreignEntries:  cfg.ForeignEntries,
+		gateCallRefused: cfg.GateCallRefused,
 	}
 }
 
@@ -720,8 +723,9 @@ type PromoteResult struct {
 	// it names the upsert that brings the record up to the body.
 	// It is empty otherwise, and for an entry with no record_body_sha256 stamp.
 	RecordWarning string
-	// StepsWarning is set when the promote made an entry a task whose body names steps a run's session is refused;
-	// it names those steps as the operator's or the hub orch's.
+	// StepsWarning is set when the promote made an entry a task whose body names what a run may not do:
+	// a step a run's session is refused, or a gate call the hub's gate refuses a run's agents.
+	// It names the ways forward for each.
 	StepsWarning string
 	// RenderWarning is set when the promote is saved but writing the board files failed;
 	// it names the cause and `lym board rerender`.
@@ -733,6 +737,7 @@ type PromoteResult struct {
 // It also returns a warning for a Sketch whose decision record was stored against a different body.
 // The body compared is the one loaded before the write.
 // It also warns when the new task's body names a step a run's session is refused, such as cloning a hub.
+// A gate call the body asks of its run that the hub's gate refuses a run's agents warns too.
 // It warns too when the promote is saved and writing the board files failed.
 // No warning refuses the promote.
 // When recipe is not empty, the same write sets the task's recipe to recipe.

@@ -2,6 +2,7 @@
 // Those steps are cloning a hub, writing hub-wide config and creating tasks on another hub;
 // the operator or the hub orch takes them before the run starts.
 // A run may take the last two on a hub its own hub lists in creel.sandbox_hubs, bar a write of that hub's creel.yaml.
+// It also finds the `lym gate test` calls a task's body asks of its run that the hub's gate refuses a run's agents.
 
 package boardengine
 
@@ -17,6 +18,16 @@ import (
 
 // otherHubPattern matches a hub named as one other than the hub the task runs in, or named by a name of its own.
 const otherHubPattern = `\b(another|other|new|sandbox|trial|second|fresh)\s+hubs?\b|\bthe\s+[\w-]+\s+hub\b|\bhubs?\s+(called|named)\b`
+
+// gateTestCall matches a `lym gate test` call in a body.
+// It captures the rest of the call's line, up to the end of a code span.
+var gateTestCall = regexp.MustCompile("\\blym\\s+gate\\s+test\\b([^`\\n]*)")
+
+// gateValueFlags holds the flags of `lym gate test` that take the next word as their value.
+var gateValueFlags = []string{"-C", "--dir", "--tags", "--gate", "--tier", "--upto", "--card", "--base", "--tier0-base", "--copies", "--host"}
+
+// lineContinuation matches the backslash that carries a command onto the next line, with that line's indent.
+var lineContinuation = regexp.MustCompile(`\\\r?\n[ \t]*`)
 
 // bodyParagraphBreak splits a body into paragraphs at its blank lines.
 var bodyParagraphBreak = regexp.MustCompile(`\n[ \t]*\n`)
@@ -81,30 +92,115 @@ func outsideRunStepsWarning(task Task, recipe string) string {
 		task.Slug, strings.Join(found, ", "), creelconfig.KeyName(creelconfig.SandboxHubsKey))
 }
 
-// addedStepsWarnings returns the steps warnings of one write, one line per task in after order, joined by newlines.
+// refusedGateCallsWarning returns the warning for a write that leaves task as it is.
+// It is set when task's body asks its run for a `lym gate test` call that the hub's gate refuses a run's agents.
+// refused reports whether the gate refuses a run's agent the call of words, the words that follow `test`;
+// nil refuses no call.
+// The warning names each refused call and two ways forward.
+// One is to name the package or the one test whose run counts as the proof.
+// The other is to move the call into the steps the operator or the hub orch takes.
+// It is empty for a note, a project, a done task and a body that asks no refused call.
+func refusedGateCallsWarning(task Task, refused func(words []string) bool) string {
+	if refused == nil || task.Kind != KindTask || isDone(task) {
+		return ""
+	}
+	body := lineContinuation.ReplaceAllString(task.Body, " ")
+	var calls []string
+	for _, match := range gateTestCall.FindAllStringSubmatchIndex(body, -1) {
+		lineStart := strings.LastIndex(body[:match[0]], "\n") + 1
+		openFence := ""
+		for _, line := range strings.Split(body[:lineStart], "\n") {
+			openFence = openFenceAfter(openFence, line)
+		}
+		// An odd count of backticks before the call on its line puts it in a code span.
+		inCode := openFence != "" || strings.Count(body[lineStart:match[0]], "`")%2 == 1
+		words := gateCallWords(body[match[2]:match[3]], inCode)
+		if refused(words) {
+			calls = append(calls, "`lym gate test "+strings.Join(words, " ")+"`")
+		}
+	}
+	if len(calls) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the body of task %q asks its run for %s, which the hub's gate refuses a run's agents; "+
+		"name the package or the one test whose run counts as the proof, or move the call into the steps the operator or the hub orch takes",
+		task.Slug, strings.Join(calls, ", "))
+}
+
+// gateCallWords returns the words of a `lym gate test` call from rest, the text after `test`.
+// A word opening with `#` starts a comment and ends the call.
+// inCode reports that the call stands in a code span or a fenced block.
+// Outside code the call also ends before the first word that reads as prose:
+// one that is no flag, no path and not the value of the flag before it.
+// A bare word holding a slash is a path only while the call names no `...` pattern.
+// Punctuation closing a word there ends the call after that word.
+func gateCallWords(rest string, inCode bool) []string {
+	var words []string
+	for _, word := range strings.Fields(rest) {
+		if strings.HasPrefix(word, "#") {
+			break
+		}
+		if inCode {
+			words = append(words, word)
+			continue
+		}
+		trimmed := trimSentencePunctuation(word)
+		isFlagValue := len(words) > 0 && slices.Contains(gateValueFlags, words[len(words)-1])
+		namesPattern := slices.ContainsFunc(words, func(earlier string) bool { return strings.Contains(earlier, "...") })
+		isPath := strings.HasPrefix(trimmed, ".") || strings.HasPrefix(trimmed, "/") || strings.Contains(trimmed, "/") && !namesPattern
+		if !isFlagValue && !isPath && !strings.HasPrefix(trimmed, "-") {
+			break
+		}
+		words = append(words, trimmed)
+		if trimmed != word {
+			break
+		}
+	}
+	return words
+}
+
+// trimSentencePunctuation returns word without the punctuation that closes a clause or a sentence after it.
+func trimSentencePunctuation(word string) string {
+	trimmed := strings.TrimRight(word, ",;:")
+	// A package pattern ends in three dots, so only a dot past those ends a sentence.
+	if trimmed == "." || strings.HasSuffix(trimmed, "...") && !strings.HasSuffix(trimmed, "....") {
+		return trimmed
+	}
+	return strings.TrimSuffix(trimmed, ".")
+}
+
+// stepsWarning returns the warning lines of task by kind, "" for a kind with none.
+// The first names the steps its body names that a run's session is refused.
+// The second names the gate calls it asks that the hub's gate refuses a run's agents.
+func (b *Board) stepsWarning(task Task) []string {
+	return []string{outsideRunStepsWarning(task, b.RecipeOf(task)), refusedGateCallsWarning(task, b.gateCallRefused)}
+}
+
+// addedStepsWarnings returns the steps warnings of one write, task by task in after order, joined by newlines.
 // before holds the entries as loaded and after the entries as the write left them.
-// recipeOf returns the recipe a task runs.
-// A task of after warns when outsideRunStepsWarning is set for it and the task is new, its body changed,
-// or it did not warn as loaded.
-// A note made a task, a task the write reopens and a task moved off the hardener recipe did not warn as loaded.
-// A task that warned as loaded and keeps its body stays silent:
-// retitling or relabelling it does not repeat the warning.
-func addedStepsWarnings(before, after []Task, recipeOf func(Task) string) string {
+// warningsOf returns a task's warning lines, one per kind in a fixed order, "" for a kind with none.
+// A line of a task of after is reported when it is set and the task is new, its body changed,
+// or the task did not warn of that kind as loaded.
+// A note made a task, a task the write reopens and a task moved off the hardener recipe can newly warn.
+// A task that keeps its body does not repeat a kind it warned of as loaded:
+// retitling or relabelling it is silent.
+func addedStepsWarnings(before, after []Task, warningsOf func(Task) []string) string {
 	loaded := make(map[string]Task, len(before))
 	for _, task := range before {
 		loaded[task.Slug] = task
 	}
 	var warnings []string
 	for _, task := range after {
-		warning := outsideRunStepsWarning(task, recipeOf(task))
-		if warning == "" {
-			continue
+		var priorLines []string
+		if prior, existed := loaded[task.Slug]; existed && prior.Body == task.Body {
+			priorLines = warningsOf(prior)
 		}
-		prior, existed := loaded[task.Slug]
-		if existed && prior.Body == task.Body && outsideRunStepsWarning(prior, recipeOf(prior)) != "" {
-			continue
+		for kind, line := range warningsOf(task) {
+			if line == "" || priorLines != nil && priorLines[kind] != "" {
+				continue
+			}
+			warnings = append(warnings, line)
 		}
-		warnings = append(warnings, warning)
 	}
 	return strings.Join(warnings, "\n")
 }

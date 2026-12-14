@@ -92,6 +92,11 @@ type Config struct {
 	// A write that adds a dependency on another hub's entry reads that board through it, so the entry is named at once;
 	// nil reads none.
 	ForeignEntries func(hub string) ([]Task, error) `yaml:"-"`
+	// GateCallRefused reports whether the hub's gate refuses a run's agent the `lym gate test` call of words.
+	// words are the call's words after `test`.
+	// A write that leaves a task whose body asks its run for such a call warns, naming the call;
+	// nil refuses no call.
+	GateCallRefused func(words []string) bool `yaml:"-"`
 }
 
 // Label is one configured label with its description, which is empty when board.yaml gives none.

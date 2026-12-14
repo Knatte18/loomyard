@@ -153,6 +153,10 @@ A run's session is refused those steps,
 except that it may write the hub-wide config and create tasks of a hub its own hub lists in `creel.sandbox_hubs`.
 That exception does not cover a write of the listed hub's `creel.yaml`.
 Move a refused step into the steps the operator or the hub orch takes before the run starts.
+Such a write also adds a `warning` key when it leaves a task whose body asks its run for a `lym gate test` call
+that the hub's gate refuses a run's agents, such as a tier 2 call that names no package, under the same new-or-changed rule.
+Name the package or the one test whose run counts as the proof,
+or move the call into the steps the operator or the hub orch takes.
 
 Rename an entry, keeping every other field and rewriting the old slug in every other entry's `depends_on`:
 

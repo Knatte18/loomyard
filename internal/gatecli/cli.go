@@ -1,5 +1,6 @@
 // cli.go assembles the cobra command tree for the gate module.
-// It holds the flags of `lym gate test` and the refusal for a failed guard scan.
+// It holds the flags of `lym gate test` and the judge of a run agent's call from its words.
+// It also holds the refusal for a failed guard scan.
 
 package gatecli
 
@@ -207,6 +208,28 @@ func (v *tierFlagValue) String() string {
 // Type implements pflag.Value.
 func (v *tierFlagValue) Type() string {
 	return "intSlice"
+}
+
+// RefusesRunAgentCall reports whether cfg's gate refuses a run agent's `lym gate test` call of words.
+// Such a call is refused for starting every tmux test of its scope.
+// words are the call's words after `test`, flags and targets as typed;
+// words that do not parse as the verb's flags refuse nothing.
+func RefusesRunAgentCall(cfg gateslot.Config, words []string) bool {
+	testCmd, _, err := Command().Find([]string{"test"})
+	if err != nil {
+		panic(fmt.Sprintf("gate: the gate command tree holds no test command: %v", err))
+	}
+	if testCmd.ParseFlags(words) != nil {
+		return false
+	}
+	flags := testCmd.Flags()
+	request := testRequest{runAgent: true, targets: flags.Args(), uptoGiven: flags.Changed("upto")}
+	if dash := flags.ArgsLenAtDash(); dash >= 0 {
+		request.targets = request.targets[:dash]
+	}
+	request.tiers = *flags.Lookup("tier").Value.(*tierFlagValue).numbers
+	request.upto, _ = flags.GetInt("upto")
+	return tmuxTierRefusal(cfg, request) != ""
 }
 
 // tierNumberRefusal is the refusal for a --tier word that is no number.

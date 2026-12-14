@@ -35,22 +35,28 @@ func projectBodyLines(body string) []string {
 func forEachBodyHeading(lines []string, visit func(index, level int, rest string)) {
 	openFence := ""
 	for index, line := range lines {
-		fence, info := codeFence(line)
-		if openFence != "" {
-			// A closing fence repeats the opening character at least as many times and carries no info string.
-			if fence != "" && fence[0] == openFence[0] && len(fence) >= len(openFence) && strings.TrimSpace(info) == "" {
-				openFence = ""
-			}
-			continue
-		}
-		if fence != "" {
-			openFence = fence
+		outside := openFence == ""
+		openFence = openFenceAfter(openFence, line)
+		if !outside || openFence != "" {
 			continue
 		}
 		if level, rest := atxHeading(line); level > 0 {
 			visit(index, level, rest)
 		}
 	}
+}
+
+// openFenceAfter returns the fence that stands open after line, given the one open before it, "" for none.
+func openFenceAfter(openFence, line string) string {
+	fence, info := codeFence(line)
+	if openFence == "" {
+		return fence
+	}
+	// A closing fence repeats the opening character at least as many times and carries no info string.
+	if fence != "" && fence[0] == openFence[0] && len(fence) >= len(openFence) && strings.TrimSpace(info) == "" {
+		return ""
+	}
+	return openFence
 }
 
 // markdownMaxIndent is the deepest indent, in spaces, at which a heading or code fence still starts a line.

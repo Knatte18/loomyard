@@ -201,6 +201,7 @@
 // and the call names no explicit target free of `...`; a filter after `--` alone does not open the call.
 // The refusal names `lym gate test --tier <n> <package> -- <filter>` as the way forward.
 // For a whole run of the tier it names the agent's parent.
+// `RefusesRunAgentCall` judges a call's words by the same rule, so a call written into text is judged early.
 // `--host farm` does not open the call, since a farm tier run falls back to this machine when the farm cannot take it.
 // Under any other scoper that tier is an ordinary tier, so a run agent selects one of its tests by a filter alone.
 // A `--gate` key that lists the tier is not refused, since `gate.yaml` sets its scope.

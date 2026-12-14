@@ -32,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -185,17 +184,7 @@ requiring a git repo.
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
-			cfg.Path = fabriclayout.BoardDir(layout.HubPath)
-			cfg.HubShortname, _ = fabricengine.ReadShortname(fabriclayout.BoltDir(layout.HubPath))
-			cfg.ParentOf = func(slug string) (string, error) { return hubgeom.ParentOf(layout, slug) }
-			cfg.PairExists = func(slug string) bool { return fabricengine.PairWorktreeStands(layout, slug) }
-			cfg.ValidateSlug = func(slug string) error {
-				fabricConfig, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(layout))
-				if err != nil {
-					return fmt.Errorf("load the fabric config to judge slug %q: %w", slug, err)
-				}
-				return fabricengine.ValidatePairSlug(slug, fabricConfig.Dirs())
-			}
+			setLayoutSeams(&cfg, layout)
 			setForeignHubSeams(&cfg)
 		}
 

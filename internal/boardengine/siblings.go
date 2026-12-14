@@ -115,10 +115,14 @@ func addedSiblings(before, after []Task, v Vocabulary) []Sibling {
 type WriteReport struct {
 	// Siblings are the siblings the write created.
 	Siblings []Sibling
-	// StepsWarning names, one task per line, the steps a run's session is refused that a task's body names.
-	// A task gets a line when the write leaves it naming such steps,
-	// and it is new, its body changed or it did not warn before.
-	// Each line names those steps as the operator's or the hub orch's.
+	// StepsWarning names, one line per kind and task, the steps a run's session is refused that a task's body names,
+	// and the `lym gate test` calls it asks of its run that the hub's gate refuses a run's agents.
+	// A task gets its lines when the write leaves it naming such steps or calls,
+	// and it is new, its body changed or it did not warn of that kind before.
+	// A steps line names those steps as the operator's or the hub orch's.
+	// A gate-call line gives two ways forward.
+	// One is to name the package or the one test that is the proof.
+	// The other is to move the call into the steps the operator or the hub orch takes.
 	StepsWarning string
 	// RenderWarning is set when the write is saved but writing the board files failed;
 	// it names the cause and `lym board rerender`.
@@ -127,7 +131,7 @@ type WriteReport struct {
 
 // report returns the report of one write, from the entries as loaded and as the write left them.
 func (b *Board) report(before, after []Task) WriteReport {
-	return WriteReport{Siblings: addedSiblings(before, after, b.vocab), StepsWarning: addedStepsWarnings(before, after, b.RecipeOf)}
+	return WriteReport{Siblings: addedSiblings(before, after, b.vocab), StepsWarning: addedStepsWarnings(before, after, b.stepsWarning)}
 }
 
 // writeReporting runs fn as a board write under the write lock.
@@ -165,9 +169,10 @@ type UpsertResult struct {
 	// For a stored decision record it names the ways to carry the edit into the record.
 	// For a held project record it names `lym loom decision add` for an edit that changes the project's scope.
 	RecordWarning string
-	// StepsWarning is set when the write leaves a task whose body names steps a run's session is refused,
-	// and the task is new, its body changed or it did not warn before;
-	// it names those steps as the operator's or the hub orch's.
+	// StepsWarning is set when the write leaves a task whose body names what a run may not do:
+	// a step a run's session is refused, or a gate call the hub's gate refuses a run's agents.
+	// The task must be new, have a changed body or not have warned of that kind before.
+	// It names the ways forward for each.
 	StepsWarning string
 	// RenderWarning is set when the write is saved but writing the board files failed;
 	// it names the cause and `lym board rerender`.

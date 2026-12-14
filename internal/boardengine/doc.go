@@ -576,6 +576,15 @@
 // A hardener run clones hubs inside its own worktree.
 // The check reads wording, so it can warn on a body that only describes such a step; it never refuses the write.
 //
+// The same warning also names each refused gate call:
+// a `lym gate test` call a task's body asks of its run that the hub's gate refuses a run's agents.
+// Config.GateCallRefused judges each call, and a nil one judges none.
+// There are two ways forward.
+// One is to name the package or the one test whose run counts as the proof.
+// The other is to move the call into the steps the operator or the hub orch takes.
+// The hardener exemption does not apply to such a call.
+// Each of the two kinds is judged on its own, so a task that warned of one still warns when it newly names the other.
+//
 // # Concurrency and sync
 //
 // Board sequences all mutating operations with a file lock:

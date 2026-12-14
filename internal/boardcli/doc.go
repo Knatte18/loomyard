@@ -59,6 +59,8 @@
 // cloning a hub, writing hub-wide config or creating tasks on another hub.
 // A run may take the last two on a hub its own hub lists in `creel.sandbox_hubs`, bar a write of that hub's `creel.yaml`.
 // Only the operator or the hub orch takes a refused step, before the task's run starts.
+// They also add a `warning` naming each `lym gate test` call in a task's body that the gate refuses a run's agents.
+// A whole run of the tmux tier is one such call; `gatecli.RefusesRunAgentCall` judges it over the hub's gate config.
 // A saved write whose board files failed to write adds a `warning`.
 // Those four verbs, `set-deps`, `set-status`, `remove`, `rename`, `queue`, `intake import` and `prune --apply` add it.
 // It names the cause and `lym board rerender`.
