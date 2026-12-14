@@ -26,6 +26,11 @@ lym fabric clone --shortname <short> <records-url> <project-url>
 
 `update-plugins.sh` only refreshes a plugin that is already installed; it skips any other and prints its install command.
 
+Once `lym` is built, run `lym machine setup` in a terminal, and again after each `lym fabric clone`, since a hub's languages add programs.
+It reports what this machine lacks for `lym` and its hubs.
+It shows the commands that install what has a route, and after you answer `y` it runs them, asking for `sudo`'s password for the apt packages.
+`--language <row>` adds a language's programs before the first clone of a hub in it.
+
 That is the two-repository hub.
 The first clone of a two-repository hub expects a records repository that is empty or already holds LoomYard's records.
 It refuses one that holds anything else, such as a README, to catch swapped URLs.

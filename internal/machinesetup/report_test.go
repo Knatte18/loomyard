@@ -19,6 +19,7 @@ import (
 )
 
 // setupTable is the language table the report reads: alpha and beta share a program, and gamma installs one by command.
+// omega installs three programs into one bin_dir, the first serving the commands of the other two.
 const setupTable = `languages:
   - name: alpha
     files: {source_extensions: [.al]}
@@ -37,6 +38,13 @@ const setupTable = `languages:
     gate: {scope: whole, red_first: none, build_cache: none, extras: none}
     machine:
       - {name: gamma-tool, docs: https://gamma.example, install: get-gamma, bin_dir: .gamma/bin, probe: [--check], probe_env: [GAMMA_OFFLINE=1]}
+  - name: omega
+    files: {source_extensions: [.om]}
+    gate: {scope: whole, red_first: none, build_cache: none, extras: none}
+    machine:
+      - {name: omega-up, docs: https://up.example, install: get-up, bin_dir: .up/bin}
+      - {name: omega-fmt, docs: https://fmt.example, install: up add fmt, bin_dir: .up/bin, probe: [--version]}
+      - {name: omega-test, docs: https://test.example, install: up-cargo install omega-test, bin_dir: .up/bin}
 `
 
 // home is the fake machine's home directory.
@@ -60,6 +68,19 @@ type fakeMachine struct {
 	accounts   []machinesetup.Account
 	abi        int
 	tiocsti    string
+	// terminal and answer are what the install's question meets.
+	terminal bool
+	answer   string
+	// candidates are apt's install candidates by package; a package absent is one apt does not know.
+	candidates map[string]string
+	// failSteps are the install steps that fail: `apt-get update`, `apt-get install` or an install command.
+	failSteps []string
+	// noEffect are the install commands that exit 0 and install nothing.
+	noEffect []string
+	// env is the process environment Getenv reads.
+	env map[string]string
+	// calls are the install steps and apt-cache queries the machine saw, each as one line.
+	calls []string
 }
 
 // healthyMachine returns a machine that holds every item: hub ly runs alpha and hub pyt beta, neither tented.
@@ -70,12 +91,16 @@ func healthyMachine() *fakeMachine {
 			"/hubs/ly":  {Scoper: "alpha"},
 			"/hubs/pyt": {Scoper: "beta"},
 		},
-		onPath:   []string{"git", "tmux", "cc", "gh", "curl", "claude", "alpha-tool", "beta-tool", "shared-tool"},
+		onPath:   []string{"git", "tmux", "cc", "gh", "curl", "claude", "alpha-tool", "beta-tool", "shared-tool", "apt-get"},
 		gitLine:  "git version 2.43.0",
 		tmuxLine: "tmux 3.4",
 		accounts: []machinesetup.Account{{Number: 1, LoggedIn: true}},
 		abi:      9,
 		tiocsti:  "0",
+		candidates: map[string]string{
+			"git": "1:2.43.0-1ubuntu7.3", "tmux": "3.4-1ubuntu0.1", "gh": "2.45.0-1ubuntu0.3",
+		},
+		env: map[string]string{"PATH": "/usr/bin"},
 	}
 }
 
@@ -98,6 +123,9 @@ func (f *fakeMachine) deps() machinesetup.Deps {
 		Home:         func() (string, error) { return home, nil },
 		IsExecutable: func(p string) bool { return slices.Contains(f.executables, p) },
 		Run: func(env []string, program string, args ...string) (string, error) {
+			if program == "apt-cache" {
+				return f.aptPolicy(env, args), nil
+			}
 			if path.Base(program) == "gamma-tool" && !slices.Equal(env, []string{"GAMMA_OFFLINE=1"}) {
 				return "", errors.New("probed without its probe_env")
 			}
@@ -114,6 +142,10 @@ func (f *fakeMachine) deps() machinesetup.Deps {
 		Accounts:       func() ([]machinesetup.Account, error) { return f.accounts, nil },
 		LandlockABI:    func() (int, error) { return f.abi, nil },
 		LegacyTIOCSTI:  func() (string, error) { return f.tiocsti, nil },
+		Terminal:       func() bool { return f.terminal },
+		Confirm:        func([]string) (string, error) { return f.answer, nil },
+		Install:        f.install,
+		Getenv:         func(name string) string { return f.env[name] },
 	}
 }
 
@@ -209,7 +241,7 @@ func TestReport(t *testing.T) {
 			name:      "AnUnknownLanguageIsRefusedNamingTheRows",
 			machine:   func(*fakeMachine) {},
 			languages: []string{"zig"},
-			wantErr:   "--language zig is no row of the language table; way forward: name one of alpha, beta, gamma",
+			wantErr:   "--language zig is no row of the language table; way forward: name one of alpha, beta, gamma, omega",
 		},
 		{
 			name:    "GitBelowItsFloorShowsTheFloor",

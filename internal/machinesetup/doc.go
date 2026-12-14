@@ -20,10 +20,42 @@
 // The other hubs go on.
 // The report is complete only while every item is present and every live hub's config loads.
 //
-// Every outside read is a seam of Deps, so a test hands in a machine of its own.
-// HostDeps fills the seams that read this host, and the caller adds the hubs, the token and the accounts.
-// RunProbe is the one runner of the programs a check starts: it logs each spawn and end through the logger and waits.
-// The package installs nothing and writes no file of its own.
+// # Install
+//
+// Setup builds the report, then installs every item that is missing or below its floor and has a route.
+// It installs only while stdin and stdout are a terminal and the operator answers y or yes to the commands it shows.
+// No input skips the question.
+// Without a terminal, or without a yes, the result lists the commands and installs nothing.
+// It installs only what lym's own list and the shipped table name, never a command from any other input.
+//
+// The apt route runs first: `sudo apt-get update`, then apt-cache's candidate for each package.
+// Then one `sudo apt-get install` installs every package with a candidate.
+// The commands shown before the question name every package, the most the install may install.
+// A package without a candidate is left out and reported.
+// So is git or tmux when apt's candidate, judged by its upstream version, is below lym's floor.
+// With no package left the install does not run.
+// On a machine without apt-get the apt items are reported with their package and not installed.
+//
+// The command route runs each install command of the table through `bash -o pipefail -c` in table order.
+// It runs them as the operator's user.
+// Each command's PATH is led by the bin_dir of every earlier install entry in table order, present or not,
+// so a toolchain installed under the home directory serves the later commands ahead of a system copy.
+// A failed apt step reports every apt item with its command, and the command route still runs.
+// A failed command reports its program with its command and docs link, and the next command runs.
+// Then every item is checked again.
+// A program still missing after its command exited 0 is reported with the command's output.
+// The report also names the variables that move an installer's directory.
+//
+// # Seams
+//
+// Every outside read and every install step is a seam of Deps, so a test hands in a machine of its own.
+// HostDeps fills the seams that reach this host, and the caller adds the hubs, the token and the accounts.
+// RunProbe is the one runner of the programs a check starts, and RunInstall the one runner of the install steps.
+// Each logs its spawn and end through the logger and waits.
+// RunInstall reads the terminal, so sudo asks for its password there, and shows the step's output on standard error.
+// The package writes no file of its own.
 // Bound: a program with no route reads present when it is found, whatever its version or kind.
 // Its item names the fact it must meet, which the operator judges.
+// Bound: the terminal test keeps an agent's accidental call from installing.
+// It does not stop an agent that runs the verb under a terminal it built.
 package machinesetup

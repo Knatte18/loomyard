@@ -58,16 +58,21 @@
 // # Setup
 //
 // `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs.
+// It installs what has a route.
 // It runs from any directory.
-// internal/machinesetup builds the report over the shipped language table; this package hands it the seams.
+// internal/machinesetup builds the report and runs the install over the shipped language table;
+// this package hands it the seams.
+// The install runs only while stdin and stdout are a terminal and the operator answers yes to the commands shown.
+// No flag skips the question, so a call without a terminal, such as an agent's, lists the commands and installs nothing.
 // The hubs are those the records of hubs list as live.
 // Each hub's needs come from the gate and shuttle config of its prime, loaded from the prime's own config dirs.
 // The token check runs through githubclient.CheckToken.
 // It may run `gh auth token` and write githubclient's token cache.
 // The accounts are read through shuttleengines.AccountKeeper.
 // Its first read seeds the machine-wide account registry on a machine that has none.
-// Those are the verb's only writes; it installs nothing.
+// Those and the installs are the verb's only writes.
 // The verb exits non-zero while an item is missing, below its floor or refused, or a live hub's config does not load.
+// After an install those states are read from the check that follows it.
 // A --language name that is no row is refused, naming the rows.
 //
 // # Show

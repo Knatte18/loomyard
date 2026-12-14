@@ -181,10 +181,11 @@ func Command() *cobra.Command {
 func newCommand(d deps) *cobra.Command {
 	machine := &cobra.Command{
 		Use:   "machine",
-		Short: "show or set this machine's name, bring back the hubs it owns, or report what it lacks",
+		Short: "show or set this machine's name, bring back the hubs it owns, or set up what it lacks",
 		Long: `machine shows or sets this machine's name, the name lym records as the owner of
 its runs, projects and the hub's prime, brings back the hubs this machine owns
-after a crash or a stop, and reports what this machine lacks for lym and its hubs.`,
+after a crash or a stop, and reports and installs what this machine lacks for lym
+and its hubs.`,
 		RunE: clihelp.GroupRunE,
 	}
 	start := &cobra.Command{
@@ -236,7 +237,7 @@ Example:
 	machine.AddCommand(start)
 	setup := &cobra.Command{
 		Use:         "setup",
-		Short:       "report what this machine lacks for lym and its live hubs, with the fix for each",
+		Short:       "report what this machine lacks for lym and its live hubs, and install it after a yes at a terminal",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `setup checks every program, credential and kernel setting that lym and the hubs
 the machine record lists as live need on this machine, from any directory. It
@@ -244,9 +245,18 @@ prints one line per item: present, missing, below its floor or refused, the hubs
 that need it and its fix. A hub needs the programs of the language rows its gate
 scoper and farm toolchains name; --language adds a row's programs for a hub not
 on this machine yet. A program found only in its install directory is present,
-with the hint to open a new shell. It exits non-zero while an item is missing,
-below its floor or refused, or a live hub's config does not load. It installs
-nothing.
+with the hint to open a new shell.
+
+When an item that is missing or below its floor has an install route, it shows
+the commands it would run and asks Install? [y/N]. Only when stdin and stdout are
+a terminal and the answer is y or yes does it run them: first sudo apt-get
+update and one apt-get install of the packages apt has a fit version of, which
+asks for sudo's password, then each install command through bash, as your user.
+It then checks every item again. No flag skips the question; without a terminal
+it lists the commands and installs nothing.
+
+It exits non-zero while an item is missing, below its floor or refused, or a
+live hub's config does not load.
 
 Example:
   lym machine setup

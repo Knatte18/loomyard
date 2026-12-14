@@ -1172,7 +1172,9 @@ User-facing modules each get one `lym <module>` namespace:
   a dobby start adds a hub's launcher for a worktree this machine owns, and the verb or a catch-up removes it once this machine owns nothing there.
   The verb also keeps one launcher per Claude account the machine-wide registry holds, adding a missing one and removing an unregistered one.
   `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs, one line per item with the hubs that need it and its fix,
-  and exits non-zero while an item is missing, below its floor or refused; it installs nothing (`internal/machinesetup`).
+  shows the commands that install what has a route, and runs them only at a terminal after the operator answers y or yes.
+  After an install it checks every item again,
+  and it exits non-zero while an item of its last check is missing, below its floor or refused (`internal/machinesetup`).
   ✅ Implemented. See the `internal/machinecli` package documentation.
 - **creel** — the per-hub message daemon, the one way to reach an agent:
   mail to a Claude strand shuttle launched with creel's hooks arrives in full through those hooks, while every other strand, a hand-added one or a session launched without those hooks included, gets a typed notice or reminder and pulls its mail with `lym creel read`, and lines are injected into a pane (`internal/creelcli` + `internal/creelengine` + `internal/creelconfig`; `lym creel post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release` and `hubs`, from any worktree of the hub, and the hidden `lym creel daemon`, `lym creel hook-read` and `lym creel hook-wait`).

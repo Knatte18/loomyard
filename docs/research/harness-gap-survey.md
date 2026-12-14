@@ -8,7 +8,8 @@ status: open
 outcome: >-
   open; a Rust row that runs on this machine landed (`lang-rust-row`):
   the whole scope, the nextest counter, the rustfmt formatter, a preset, a lens set and docs/rust-hub.md;
-  gap 5's setup check landed as `lym machine setup`, which reports what a machine lacks and installs nothing yet;
+  gap 5 was acted on: `lym machine setup` reports what a machine lacks
+  and installs what has a route, through apt or the language table's install commands, after the operator's yes at a terminal;
   the other ranked gaps and the Rust farm and narrowing are still open.
 ```
 

@@ -1,4 +1,5 @@
-// setup.go runs `lym machine setup`: the report of what this machine lacks for lym and its live hubs.
+// setup.go runs `lym machine setup`: the report of what this machine lacks for lym and its live hubs,
+// and the install of what has a route after the operator's yes at a terminal.
 
 package machinecli
 
@@ -15,13 +16,17 @@ import (
 )
 
 // runSetup runs `lym machine setup` over d, adding the programs of the rows languages names, and returns the exit code.
-// It exits non-zero while the report is not complete.
+// It exits non-zero while the report, or the check after an install, is not complete.
 func runSetup(out io.Writer, d deps, languages []string) int {
-	result, err := machinesetup.Report(d.setup, machinesetup.Request{Table: langtable.Shipped(), Languages: languages})
-	if err != nil {
+	result, err := machinesetup.Setup(d.setup, machinesetup.Request{Table: langtable.Shipped(), Languages: languages})
+	// A refusal before any install has no outcome to show.
+	if err != nil && !result.Installed {
 		return output.Err(out, "lym machine setup: "+err.Error())
 	}
 	fields := map[string]any{"setup": result}
+	if err != nil {
+		return output.ErrFields(out, "lym machine setup: "+err.Error(), fields)
+	}
 	if !result.Complete() {
 		return output.ErrFields(out, "lym machine setup: an item is missing, below its floor or refused, or a hub's config did not load; "+
 			"way forward: apply each item's fix or the hub's way forward, then run lym machine setup again", fields)
@@ -29,7 +34,8 @@ func runSetup(out io.Writer, d deps, languages []string) int {
 	return output.Ok(out, fields)
 }
 
-// setupDeps returns the setup report's seams over this host, the live hubs, the GitHub token and the Claude accounts.
+// setupDeps returns the setup's seams over this host and its terminal.
+// It adds the live hubs, the GitHub token and the Claude accounts.
 func setupDeps() machinesetup.Deps {
 	d := machinesetup.HostDeps()
 	d.LiveHubs = func() ([]machinesetup.Hub, error) {

@@ -25,6 +25,8 @@ type ownProgram struct {
 	versionLine func(d Deps, path string) (string, error)
 	// checkFloor judges the version line against lym's floor, as toolfloor's checks do.
 	checkFloor func(versionLine string) (parsed bool, err error)
+	// versionLineOf returns the version line the program prints at version, so checkFloor can judge an apt candidate.
+	versionLineOf func(version string) string
 	// onlyWithInstall makes the program an item only while a checked program installs through a command.
 	onlyWithInstall bool
 }
@@ -36,13 +38,15 @@ const tmuxVersionFlag = "-V"
 var ownPrograms = []ownProgram{
 	{
 		name: "git", apt: "git", docs: "https://git-scm.com/download/linux",
-		versionLine: func(d Deps, _ string) (string, error) { return d.GitVersionLine() },
-		checkFloor:  toolfloor.CheckGit,
+		versionLine:   func(d Deps, _ string) (string, error) { return d.GitVersionLine() },
+		checkFloor:    toolfloor.CheckGit,
+		versionLineOf: func(version string) string { return "git version " + version },
 	},
 	{
 		name: "tmux", apt: "tmux", docs: "https://github.com/tmux/tmux/wiki/Installing",
-		versionLine: func(d Deps, path string) (string, error) { return d.Run(nil, path, tmuxVersionFlag) },
-		checkFloor:  toolfloor.CheckTmux,
+		versionLine:   func(d Deps, path string) (string, error) { return d.Run(nil, path, tmuxVersionFlag) },
+		checkFloor:    toolfloor.CheckTmux,
+		versionLineOf: func(version string) string { return "tmux " + version },
 	},
 	{name: "cc", apt: "build-essential", docs: "https://packages.ubuntu.com/noble/build-essential"},
 	{name: "gh", apt: "gh", docs: "https://cli.github.com"},
@@ -80,7 +84,14 @@ func (c checker) ownItems(withInstall bool) []Item {
 		if program.onlyWithInstall && !withInstall {
 			continue
 		}
-		item := Item{Name: program.name, NeededBy: []string{lymNeeder}, Docs: program.docs}
+		item := Item{Name: program.name, NeededBy: []string{lymNeeder}, Docs: program.docs, apt: program.apt}
+		if program.checkFloor != nil {
+			item.candidateFloor = func(upstreamVersion string) error {
+				// A candidate whose version does not parse is admitted, as a found program's is.
+				_, err := program.checkFloor(program.versionLineOf(upstreamVersion))
+				return err
+			}
+		}
 		path, err := c.d.LookPath(program.name)
 		switch {
 		case err != nil:
@@ -120,7 +131,8 @@ func (c checker) judgeVersion(program ownProgram, path string) (state, detail st
 // The copy in its bin_dir counts before the one on PATH, since the install commands put the bin_dir first.
 func (c checker) programItem(need programNeed) Item {
 	program := need.program
-	item := Item{Name: program.Name, NeededBy: need.neededBy, Requires: program.Requires, Docs: program.Docs}
+	item := Item{Name: program.Name, NeededBy: need.neededBy, Requires: program.Requires, Docs: program.Docs,
+		apt: program.Apt, install: program.Install}
 	found := ""
 	onPath, pathErr := c.d.LookPath(program.Name)
 	if pathErr == nil {
@@ -129,6 +141,7 @@ func (c checker) programItem(need programNeed) Item {
 	binDir := ""
 	if program.BinDir != "" {
 		binDir = filepath.Join(c.home, filepath.FromSlash(program.BinDir))
+		item.binDir = binDir
 		if candidate := filepath.Join(binDir, program.Name); c.d.IsExecutable(candidate) {
 			found = candidate
 		}

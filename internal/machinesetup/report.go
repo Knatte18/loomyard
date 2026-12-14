@@ -54,8 +54,8 @@ type Account struct {
 	LoggedIn bool
 }
 
-// Deps are the seams of every outside read the report makes.
-// HostDeps fills those that read this host; a hand-built Deps sets every field.
+// Deps are the seams of every outside read the report makes and of every install step.
+// HostDeps fills those that reach this host; a hand-built Deps sets every field.
 type Deps struct {
 	// LiveHubs returns the hubs the records of hubs list as live.
 	LiveHubs func() ([]Hub, error)
@@ -81,6 +81,15 @@ type Deps struct {
 	LandlockABI func() (int, error)
 	// LegacyTIOCSTI returns the trimmed content of the kernel's legacy TIOCSTI setting.
 	LegacyTIOCSTI func() (string, error)
+	// Terminal reports whether both stdin and stdout are a terminal, which an install needs.
+	Terminal func() bool
+	// Confirm shows the operator the commands an install would run, asks whether to install them and returns the answer.
+	Confirm func(commands []string) (string, error)
+	// Install runs one install step, program with args, as the operator's user, waits for it and returns its output.
+	// The NAME=value entries of env are added to the program's environment.
+	Install func(env []string, program string, args ...string) (string, error)
+	// Getenv returns the value of this process's environment variable name, empty when it is unset.
+	Getenv func(name string) string
 }
 
 // Request is what a report checks besides the live hubs' needs.
@@ -110,6 +119,15 @@ type Item struct {
 	Docs string `json:"docs,omitempty"`
 	// Line is the item on one line, which the readable summary prints.
 	Line string `json:"line"`
+
+	// apt is the package that installs the item, empty when none does.
+	apt string
+	// install is the command that installs the item, empty when none does.
+	install string
+	// binDir is the absolute directory the install command puts the program in, empty without one.
+	binDir string
+	// candidateFloor judges the upstream version of apt's candidate against lym's floor, nil for an item with no floor.
+	candidateFloor func(upstreamVersion string) error
 }
 
 // summarize fills the item's line: its state and detail, who needs it, and its fix.
@@ -140,6 +158,15 @@ type Result struct {
 	UncheckedHubs []string `json:"unchecked_hubs,omitempty"`
 	// Warnings are the needs the report could not check, each with its way forward.
 	Warnings []string `json:"warnings,omitempty"`
+	// InstallCommands are the commands an install runs for the items that need one and have a route, in order.
+	InstallCommands []string `json:"install_commands,omitempty"`
+	// InstallSkipped says why no install ran while InstallCommands held commands.
+	InstallSkipped string `json:"install_skipped,omitempty"`
+	// Installed reports that the install ran.
+	// Items are then those of the check after it, and empty when that check failed.
+	Installed bool `json:"installed,omitempty"`
+	// InstallProblems are the items an install left uninstalled or no route on this machine installs.
+	InstallProblems []InstallProblem `json:"install_problems,omitempty"`
 }
 
 // Complete reports whether every item is present and every live hub's config loaded.
