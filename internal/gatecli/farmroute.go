@@ -247,13 +247,19 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 	wait := slotWait{start: e.slotNow()}
 	placed := e.placeTier(run)
 	record := gateslot.PlacementRecord{Machine: local, Cause: placed.cause, Choice: placed.choice}
+	// The throttle as it stands at the grant decides the run, since one may start or end during the wait.
+	throttle := e.farmThrottle()
+	if throttle.on() {
+		until := throttle.until
+		record.ThrottledUntil = &until
+	}
 	switch {
 	case placed.code != 0:
 		return runEnd{code: placed.code, halt: true}, true, nil
 	case placed.farm != nil:
 		record.Machine = gateslot.MachineFarm.String()
 		e.notePlacement(run, record)
-		end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads)
+		end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads, throttle.on())
 		e.startReported = end.fallback != ""
 		if end.fallback == "" {
 			return end, true, nil
@@ -289,6 +295,9 @@ func (e *execution) notePlacement(run tierRun, placement gateslot.PlacementRecor
 		if queue := choice.FarmQueue; queue != nil {
 			fields = append(fields, "farm_slots", queue.Slots, "farm_holders", len(queue.Holders), "farm_queued", len(queue.Queued), "farm_hold", queue.Hold)
 		}
+	}
+	if placement.ThrottledUntil != nil {
+		fields = append(fields, "throttled_until", placement.ThrottledUntil.Format(time.RFC3339))
 	}
 	logger.Info("gate test: tier run placed", fields...)
 }
@@ -357,7 +366,8 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // runFarm runs run on the farm under lease, which it releases, and returns how the run ended.
 // wait is when the wait for the lease started.
 // machine names the farm machine, and threads is its thread count, 0 when unknown.
-// The farm runs the tier with the farm's parallel, and a rerun here with this machine's.
+// throttled says the farm machine was throttled as the lease was granted.
+// The farm runs the tier with the farm's parallel, or the throttle's, and a rerun here with this machine's.
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
@@ -370,7 +380,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // so it adds no slot holder on either machine.
 // A budget re-run the farm cannot start runs on local slots of its own once the lease is released.
 // So does one that ends with no verdict on the farm.
-func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
+func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int, throttled bool) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
 			logger.Warn("gate test: could not release the farm lease", "dir", e.request.root, "cause", err)
@@ -390,7 +400,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
 		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), fetchRoot: farmFetchRoot(e.location), build: buildCommandLine(e.cfg.Build, e.location.AnchorRel, "."),
 	}
-	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
+	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease, tree)
 	if result.fallback != "" {
 		return runEnd{fallback: result.fallback}
 	}
@@ -413,7 +423,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		if result, line = failOnCarriedToolSkips(result, farmPrograms(e.cfg, result.farmExtraToolchains), runLabel(run)); line != "" {
 			printLine(e.request.stderr, line)
 		}
-		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads, release))
+		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads, throttled, release))
 		release()
 		if movable && checked.record.ExitCode == 0 && e.ctx.Err() == nil {
 			checked = e.runSkippedHere(run, skipped, checked)
@@ -430,7 +440,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	e.writeRecord(result.record, result.log, tierName(run.number))
 	release()
 	// The farm attempt's record above keeps the farm; the rerun takes local slots, so its record says this machine.
-	e.notePlacement(run, gateslot.PlacementRecord{Machine: gateslot.MachineLocal.String(), Cause: cause, Choice: e.placement.Choice})
+	e.notePlacement(run, gateslot.PlacementRecord{Machine: gateslot.MachineLocal.String(), Cause: cause, Choice: e.placement.Choice, ThrottledUntil: e.placement.ThrottledUntil})
 	return e.rerunAfterFarm(run, wait, fmt.Sprintf("gate test: %s %s; running it once more on this machine", tierName(run.number), cause), signal, pressured)
 }
 
@@ -438,15 +448,15 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 // The rerunner runs the narrowed run on the farm under lease, the attempt's own lease, with the worktree that tree sends.
 // lease answers as the attempt left the farm.
 // So the re-run neither resends dependencies nor packs against a stale held list.
-// machine and threads size the re-run as they sized the attempt.
+// machine, threads and throttled size the re-run as they sized the attempt.
 // A re-run the farm could not start, such as one whose lease a draining listener withdrew, runs on this machine instead.
 // So does one that ends with no verdict on the farm, unless the call was cancelled.
 // It runs there once release has given the lease up.
 // So a farm time over its budget never stands unmeasured for want of a farm.
 // A re-run that could run on neither machine returns a cause that opens with farmUnconfirmedCause and says why.
-func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int, release func()) budgetRerunner {
+func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int, throttled bool, release func()) budgetRerunner {
 	return func(run tierRun) (tierResult, string) {
-		again := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
+		again := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease, tree)
 		why := again.fallback
 		if why == "" && e.ctx.Err() == nil {
 			why = strings.TrimPrefix(again.noVerdict, "gate test: ")

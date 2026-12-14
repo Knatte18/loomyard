@@ -120,6 +120,17 @@ type PlacementRecord struct {
 	Cause string `json:"cause,omitempty"`
 	// Choice is the weighing that placed the run, nil for a run that weighed none.
 	Choice *ChoiceRecord `json:"choice,omitempty"`
+	// ThrottledUntil is when the throttle of the farm machine ends, for a run placed while one held; nil otherwise.
+	ThrottledUntil *time.Time `json:"throttled_until,omitempty"`
+}
+
+// throttleNote returns what a tier's summary line adds after its host for placement:
+// ` farm-throttled` for a run placed while its farm machine was throttled, and nothing otherwise.
+func throttleNote(placement *PlacementRecord) string {
+	if placement == nil || placement.ThrottledUntil == nil {
+		return ""
+	}
+	return " farm-throttled"
 }
 
 // ChoiceRecord is one weighing of the two machines, with the figures it compared and the queues it read.

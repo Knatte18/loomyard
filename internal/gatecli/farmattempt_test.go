@@ -457,15 +457,17 @@ func TestFarmTierRun(t *testing.T) {
 		tierEnv      map[string]string
 		tierParallel map[string]map[string]int
 		threads      int
+		throttled    bool
 		wantParallel int
 		wantEnv      []string
 	}{
-		{"TheFarmsThreadsSetParallelAndGOMAXPROCS", pinned, nil, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
-		{"AnEntryForTheTierOnThisFarmBeatsTheThreads", pinned, map[string]map[string]int{"septim": {"tier1": 6}}, 16, 6, []string{"GOFLAGS=-p=6", "GOMAXPROCS=6"}},
-		{"AnEntryForAnotherTierLeavesTheThreads", pinned, map[string]map[string]int{"septim": {"tier2": 6}}, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
-		{"AnEntryForAnotherFarmLeavesTheThreads", pinned, map[string]map[string]int{"octavia": {"tier1": 6}}, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
-		{"AFarmThatNamesNoThreadsKeepsThisMachinesSettings", pinned, nil, 0, 4, []string{"GOFLAGS=-p=4", "GOMAXPROCS=4"}},
-		{"ATierThatSetsNoGOMAXPROCSIsGivenNone", map[string]string{"GOFLAGS": "-p={parallel}"}, nil, 16, 16, []string{"GOFLAGS=-p=16"}},
+		{"TheFarmsThreadsSetParallelAndGOMAXPROCS", pinned, nil, 16, false, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
+		{"AnEntryForTheTierOnThisFarmBeatsTheThreads", pinned, map[string]map[string]int{"septim": {"tier1": 6}}, 16, false, 6, []string{"GOFLAGS=-p=6", "GOMAXPROCS=6"}},
+		{"AnEntryForAnotherTierLeavesTheThreads", pinned, map[string]map[string]int{"septim": {"tier2": 6}}, 16, false, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
+		{"AnEntryForAnotherFarmLeavesTheThreads", pinned, map[string]map[string]int{"octavia": {"tier1": 6}}, 16, false, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
+		{"AFarmThatNamesNoThreadsKeepsThisMachinesSettings", pinned, nil, 0, false, 4, []string{"GOFLAGS=-p=4", "GOMAXPROCS=4"}},
+		{"ATierThatSetsNoGOMAXPROCSIsGivenNone", map[string]string{"GOFLAGS": "-p={parallel}"}, nil, 16, false, 16, []string{"GOFLAGS=-p=16"}},
+		{"AThrottleBeatsTheTiersEntry", pinned, map[string]map[string]int{"septim": {"tier1": 6}}, 16, true, 2, []string{"GOFLAGS=-p=2", "GOMAXPROCS=2"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -473,7 +475,7 @@ func TestFarmTierRun(t *testing.T) {
 			run := tierRun{number: 1, tier: gateslot.Tier{Parallel: 4, Env: tt.tierEnv}}
 			before := renderTierEnv(run.tier)
 
-			got := farmTierRun(run, gateslot.FarmConfig{TierParallel: tt.tierParallel}, "septim", tt.threads)
+			got := farmTierRun(run, gateslot.FarmConfig{TierParallel: tt.tierParallel}, "septim", tt.threads, tt.throttled)
 
 			if env := renderTierEnv(got.tier); got.tier.Parallel != tt.wantParallel || !slices.Equal(env, tt.wantEnv) {
 				t.Errorf("farmTierRun() = parallel %d, env %q; want parallel %d, env %q", got.tier.Parallel, env, tt.wantParallel, tt.wantEnv)

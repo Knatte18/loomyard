@@ -494,6 +494,9 @@
 // The farm listener then provisions no such toolchain,
 // so a tier run whose toolchain the farm does not already hold stays on this machine until it can be read.
 //
+// `lym gate farm throttle on` holds a farm machine at one slot and a parallel of 2 for every hub on this machine.
+// It is machine state in the farm machine's directory, and a run placed under it says so in its record and summary line.
+//
 // # Hub resolution
 //
 // The directory is resolved with lymcwd.ResolveWorktree from any directory inside a worktree, a nested module included.

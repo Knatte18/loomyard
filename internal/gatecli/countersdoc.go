@@ -13,6 +13,7 @@
 // Which tier runs may go to the farm is read from the kind's declaration, never from its name.
 // After each tier the verb prints `gateslot.TierSummaryLine` to stderr.
 // That line names the host the tier ran on, `host local` or `host farm:<machine>`, and a carried tier names none.
+// A run placed while its farm machine is throttled adds `farm-throttled` after the host.
 // In that line `wait` is the tier's wait for its gate slots, on the line of a rerun too.
 // Work done inside the held slots before the tier's command, such as the shared build, is no part of it.
 // Its `wall` is the run's own time without that wait.

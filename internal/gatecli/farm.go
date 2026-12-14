@@ -52,6 +52,7 @@ func farmCmd() *cobra.Command {
 	cmd.AddCommand(farmListenCmd())
 	cmd.AddCommand(farmPairCmd())
 	cmd.AddCommand(farmStartCmd())
+	cmd.AddCommand(farmThrottleCmd())
 	return cmd
 }
 

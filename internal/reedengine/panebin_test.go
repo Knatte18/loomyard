@@ -542,6 +542,14 @@ func TestComposeSwitchCommand(t *testing.T) {
 			},
 			`Set-Location -LiteralPath #{@lym_orch_dir} *> $null || exit 0; & '/opt/it''s##here/lym' beam autonomy-set #{q:mouse_status_range} --socket '/tmp/tmux-1000/it''s##socket' --tmux '/usr/local/it''s##bin/tmux' --client #{q:client_name} *> $null; exit 0`,
 		},
+		{
+			"farm click/posix",
+			shell.Posix(),
+			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
+				return composeFarmClickCommand(sh, executablePath, socketPath, tmuxPath)
+			},
+			`cd #{@lym_button_dir} >/dev/null 2>&1 || exit 0; '/opt/it'\''s##here/lym' gate farm throttle #{?#{m:*throttled*,#{@lym_farm_status}},off,on} --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
+		},
 	}
 	for _, tt := range slackTests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -580,6 +588,13 @@ func TestComposeSwitchCommand(t *testing.T) {
 				return composeAutonomyClickCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
 			},
 			"pinning no autonomy click",
+		},
+		{
+			"farm click",
+			func(executablePath func() (string, error)) (string, bool) {
+				return composeFarmClickCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
+			},
+			"pinning no farm click",
 		},
 	}
 	for _, tt := range slackUnresolvable {

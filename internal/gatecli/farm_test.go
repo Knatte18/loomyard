@@ -711,6 +711,16 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		t.Errorf("writeFarmMachineSetup() after hub b was removed installs %q; want git and tmux alone, and no key of hub b", installed)
 	}
 
+	// A hub that pairs with another farm machine leaves the first one's record and script.
+	other := sshTarget{user: "lymfarm", host: "septim", port: "2223"}
+	if _, _, err := writeFarmMachineSetup(stateDir, hubA, other, keyA, []string{"git", "tmux"}); err != nil {
+		t.Fatalf("writeFarmMachineSetup(%s) with another farm machine error = %v", hubA, err)
+	}
+	machines, err := listPairedFarmMachines(stateDir)
+	if paired := hubFarmMachines(machines, hubA); err != nil || len(paired) != 1 || paired[0].name != "septim-2223" || authorizes(script, keyA) {
+		t.Errorf("hubFarmMachines() after a re-pair = %+v, %v; want septim alone, and no key of the hub in the first script", paired, err)
+	}
+
 	record := filepath.Join(filepath.Dir(script), lymdirs.FarmMachineRecordName)
 	for _, tt := range []struct{ name, record, want string }{
 		{"NoDebianPackageName", fmt.Sprintf(`{"packages":{%q:["gcc; rm -rf /"]}}`, hubs), `names "gcc; rm -rf /"`},

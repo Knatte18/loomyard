@@ -409,6 +409,14 @@ const FarmMachinesDirName = "farm-machines"
 // Its lock sits beside it.
 const FarmMachineRecordName = "machine.json"
 
+// FarmThrottleRecordName is the file in a farm machine's directory that records when that farm machine's throttle ends.
+// Its lock sits beside it, and a farm machine with no record is not throttled.
+const FarmThrottleRecordName = "throttle.json"
+
+// FarmThrottleSlotLockName is the file in a farm machine's directory that this machine's farm run there holds locked.
+// It is held while that farm machine is throttled, so this machine runs one run there at a time.
+const FarmThrottleSlotLockName = "throttle-slot.lock"
+
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
 // It holds the installed farm server and that server's lock, pid file and handoff socket.
 // It also holds the stored pairings, each hub's start script, the server an update replaced and the update record.

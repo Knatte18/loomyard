@@ -17,7 +17,7 @@ import (
 // With no session-switch command and no follow jump, that is every binding argv.
 func bindKeyArgvCount() int {
 	count := 0
-	for _, argv := range bindingArgvs("", "", false, false, false, false, false) {
+	for _, argv := range bindingArgvs("", "", false, false, false, false, false, false) {
 		if argv[0] == "bind-key" {
 			count++
 		}
@@ -74,6 +74,7 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 			{"set-option", "-gu", "@lym_slack_toggle_command"},
 			{"set-option", "-gu", "@lym_rc_click_command"},
 			{"set-option", "-gu", "@lym_autonomy_click_command"},
+			{"set-option", "-gu", "@lym_farm_click_command"},
 			// The test binary carries no VCS stamp, so the bindings' build stamp is unset.
 			{"set-option", "-gu", "@lym_bindings_build"},
 		}
@@ -101,6 +102,7 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 			{"set-option", "-gu", "@lym_slack_toggle_command"},
 			{"set-option", "-gu", "@lym_rc_click_command"},
 			{"set-option", "-gu", "@lym_autonomy_click_command"},
+			{"set-option", "-gu", "@lym_farm_click_command"},
 			{"set-option", "-gu", "@lym_bindings_build"},
 		}
 		if len(calls) < len(wantTail)+len(wantLast) {
@@ -175,7 +177,7 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 		}
 		// The follow branch lives inside the one click argv, so only the argv itself shows that no jump is bound.
 		var wantClick []string
-		for _, argv := range bindingArgvs("", "", false, false, false, false, false) {
+		for _, argv := range bindingArgvs("", "", false, false, false, false, false, false) {
 			if argv[2] == "MouseDown1Status" {
 				wantClick = argv
 			}
@@ -272,8 +274,8 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 			wantCalls int
 			wantWarn  string
 		}{
-			{"Pair", false, func(call int, _ []string) bool { return call == 1 }, 16, ""},
-			{"PrimeMark", true, func(_ int, args []string) bool { return slices.Contains(args, primeSessionOption) }, 17, primeSessionOption},
+			{"Pair", false, func(call int, _ []string) bool { return call == 1 }, 17, ""},
+			{"PrimeMark", true, func(_ int, args []string) bool { return slices.Contains(args, primeSessionOption) }, 18, primeSessionOption},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -327,8 +329,8 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 
 		e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "")
 
-		if got := fake.Count("set-option"); got != 16 {
-			t.Errorf("set-option calls = %d, want 16 (every pin still attempted)", got)
+		if got := fake.Count("set-option"); got != 17 {
+			t.Errorf("set-option calls = %d, want 17 (every pin still attempted)", got)
 		}
 		if got, want := fake.Count("bind-key"), bindKeyArgvCount(); got != want {
 			t.Errorf("bind-key calls = %d, want all %d still issued", got, want)

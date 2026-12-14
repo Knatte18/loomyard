@@ -9,8 +9,9 @@
 // the overview windows first, then the agents in start order, then the shell button.
 // A window carrying @lym_hidden gets no window or own-window button.
 // Line 2 lists the session carrying @lym_prime_session first, then every other session in the #{S:} loop's own order.
-// Line 2 ends with the hub's sync field, then the current session's check mark, before the clock.
-// The sync field is the server-global @lym_sync_status.
+// Line 2 ends with the hub's farm field and sync field, then the current session's check mark, before the clock.
+// The farm field is the server-global @lym_farm_status, and the sync field the server-global @lym_sync_status.
+// A click on the farm field turns the throttle of the hub's farm machine on, or off while the field shows it.
 // The check mark is read from the session user options @lym_check, @lym_check_state and @lym_check_start.
 // Line 3 is the follow button, the slack toggle, the RC button, the away toggle and the autonomy buttons.
 // Line 4 is the action row alone, so a long row never crowds the toggles off the bar.
@@ -64,6 +65,18 @@ const RemoteControlOnVerb = "rc-on"
 // AutonomySetVerb is the name of the hidden `beam` verb a click on an autonomy button runs.
 // The click hands it the clicked button's word.
 const AutonomySetVerb = "autonomy-set"
+
+// The `gate farm` verb a click on the farm field runs, and its two leaves.
+// The click runs FarmThrottleOffVerb while the field holds FarmThrottledWord, and FarmThrottleOnVerb otherwise.
+const (
+	FarmThrottleVerb    = "throttle"
+	FarmThrottleOnVerb  = "on"
+	FarmThrottleOffVerb = "off"
+)
+
+// FarmThrottledWord is the word of the farm field that says the hub's farm machine is throttled.
+// The field is what the hub's watchdog pushes into @lym_farm_status.
+const FarmThrottledWord = "throttled"
 
 const (
 	// strandColorFormat expands to a strand pane's @strand_color, or white when the pane has none.
@@ -159,8 +172,23 @@ const (
 	// syncFieldFormat is the sync field and the space after it, drawing nothing while syncStatusOption is unset or empty.
 	syncFieldFormat = "#{?#{" + syncStatusOption + "},#{" + syncStatusOption + "} ,}"
 
+	// farmStatusOption is the server-global user option holding the hub's farm field, which the hub's watchdog pushes.
+	// Like the bar's other options it is display only, and no Go decision reads it.
+	farmStatusOption = "@lym_farm_status"
+
+	// farmFieldRange names the user range of the farm field, which a click dispatches on.
+	farmFieldRange = "farm"
+
+	// farmThrottledCondition is true while the farm field holds FarmThrottledWord.
+	// The field is lit while it holds, and a click on the field then ends the throttle.
+	farmThrottledCondition = "#{m:*" + FarmThrottledWord + "*,#{" + farmStatusOption + "}}"
+
+	// farmFieldFormat is the farm field, a user range, and the space after it.
+	// It draws nothing while farmStatusOption is unset or empty, and is lit yellow while the farm machine is throttled.
+	farmFieldFormat = "#{?#{" + farmStatusOption + "},#[range=user|" + farmFieldRange + " #{?" + farmThrottledCondition + ",bg=yellow fg=black bold," + unlitButtonStyle + "}] #{" + farmStatusOption + "} #[norange default] ,}"
+
 	// statusFormatSessions is status-format[1]: the prime's session button, then one button per other session.
-	// The hub's sync field, the current session's check mark and the time follow, right-aligned.
+	// The hub's farm field and sync field, the current session's check mark and the time follow, right-aligned.
 	// The first loop draws only a session matching both reedSessionFilter and the prime mark;
 	// it draws nothing when no session is marked.
 	// The second draws every other session matching reedSessionFilter, in the #{S:} loop's own order:
@@ -169,7 +197,7 @@ const (
 	statusFormatSessions = listPrologueFormat +
 		"#{S:#{?#{&&:" + reedSessionFilter + ",#{==:#{" + primeSessionOption + "},1}}," + sessionButtonFormat + ",}}" +
 		"#{S:#{?#{&&:" + reedSessionFilter + ",#{!=:#{" + primeSessionOption + "},1}}," + sessionButtonFormat + ",}}" +
-		"#[nolist align=right]" + syncFieldFormat + checkMarkFormat + "%H:%M "
+		"#[nolist align=right]" + farmFieldFormat + syncFieldFormat + checkMarkFormat + "%H:%M "
 
 	// slackStateOption is the session user option holding the Slack state line the toggles read.
 	// The hub's watchdog pushes it.

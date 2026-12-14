@@ -62,6 +62,7 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 		autonomy := reedengine.AutonomyButtonHalts
 		sources := barSources{
 			sync: func(hubPath string, _ time.Time) string { return "sync of " + hubPath },
+			farm: func(hubPath string, _ time.Time) string { return "farm of " + hubPath },
 			slack: func(orchDir string) string {
 				if orchDir == "" {
 					return "away-off"
@@ -150,15 +151,15 @@ func TestRunBarPush_PushesOnItsCadenceAndAtOnceOnASignal(t *testing.T) {
 		cancel()
 		<-done
 
-		halts := reedengine.BarState{Sync: "sync of /hub", Sessions: map[string]reedengine.SessionBarState{
+		halts := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
 			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonHalts},
 			"task-a":   {Slack: "away-off"},
 		}}
-		full := reedengine.BarState{Sync: "sync of /hub", Sessions: map[string]reedengine.SessionBarState{
+		full := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
 			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
 			"task-a":   {Slack: "away-off"},
 		}}
-		withBeam := reedengine.BarState{Sync: "sync of /hub", Sessions: map[string]reedengine.SessionBarState{
+		withBeam := reedengine.BarState{Sync: "sync of /hub", Farm: "farm of /hub", Sessions: map[string]reedengine.SessionBarState{
 			"beam-b":   {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
 			"loomyard": {Slack: "slack-on away-off", Autonomy: reedengine.AutonomyButtonFull},
 			"task-a":   {Slack: "away-off"},

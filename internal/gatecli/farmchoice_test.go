@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -51,6 +52,20 @@ func (s scriptedLeaser) Request(context.Context, farmwire.LeaseRequest) (farmLea
 
 // heldLease is a farm lease that runs nothing.
 type heldLease struct{ farmLease }
+
+// Release implements farmLease.
+func (heldLease) Release() error { return nil }
+
+// waitingLeaser is a farmLeaser of the farm septim whose request sees the context it waits under.
+type waitingLeaser func(ctx context.Context) (farmLease, error)
+
+// Farm implements farmLeaser.
+func (waitingLeaser) Farm() (farmView, error) { return farmView{machine: "septim"}, nil }
+
+// Request implements farmLeaser.
+func (l waitingLeaser) Request(ctx context.Context, _ farmwire.LeaseRequest) (farmLease, error) {
+	return l(ctx)
+}
 
 // redialSignal returns a lineSignal and a channel that is closed once the first line is written to it.
 // A run writes that line as it starts to wait for the farm.
@@ -194,6 +209,54 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 				t.Errorf("placeTier() = %+v; want no lease and the cause %q", placed, tt.failure)
 			}
 		})
+	}
+}
+
+// The state directory comes from the environment, so this test does not run in parallel.
+func TestPlaceTier_AThrottleSetDuringAFarmWaitAsksAgainUnderIt(t *testing.T) {
+	tiergate.Require(t, 0)
+	home := t.TempDir()
+	t.Setenv(standalonestate.StateHomeEnv, home)
+	t.Setenv("LOCALAPPDATA", home)
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := t.TempDir()
+	writeFarmMachineRecord(t, stateDir, "septim-2222", hub)
+	var requests atomic.Int32
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	e := &execution{
+		ctx:          ctx,
+		cfg:          gateslot.Config{Scoper: "go", Languages: langtable.Shipped()},
+		location:     &lymcwd.Location{HubPath: hub},
+		request:      testRequest{root: t.TempDir(), stderr: &strings.Builder{}},
+		pool:         &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil }},
+		runLogDir:    t.TempDir(),
+		choicePeriod: time.Millisecond,
+		placeOn:      beamsetting.GateHostFarm,
+		// The first request sets a throttle and is granted nothing, so only a second request ends the wait.
+		farmLeaser: waitingLeaser(func(waiting context.Context) (farmLease, error) {
+			if requests.Add(1) > 1 {
+				return heldLease{}, nil
+			}
+			if _, err := setFarmThrottle(stateDir, hub, "", time.Now().Add(time.Hour)); err != nil {
+				return nil, err
+			}
+			<-waiting.Done()
+			return nil, waiting.Err()
+		}),
+	}
+
+	placed := e.placeTier(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}})
+
+	lease, underSlot := placed.farm.(throttledLease)
+	if !underSlot || requests.Load() != 2 {
+		t.Fatalf("placeTier() = %+v after %d requests; want a lease holding this machine's slot after 2", placed, requests.Load())
+	}
+	if err := lease.Release(); err != nil {
+		t.Errorf("Release() = %v", err)
 	}
 }
 

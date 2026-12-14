@@ -53,8 +53,12 @@ type machineWait struct {
 	waitPath string
 	// started is when the wait began.
 	started time.Time
+	// choice is the chooser's answer that started the wait.
+	choice gateslot.Choice
 	// record is the weighing that picked this wait.
 	record *gateslot.ChoiceRecord
+	// throttled says the wait began under a throttle that has held since, so a farm wait takes this machine's one slot there.
+	throttled bool
 }
 
 // machineGrant is how one machine's wait ended.
@@ -83,6 +87,10 @@ func (g machineGrant) granted() bool {
 // So does one that fails once the farm holds a newer connection than the request was made on.
 // A farm request that fails otherwise returns its cause.
 // A cancelled call or a failed local acquire returns the exit code.
+// It reads the farm machine's throttle before each weighing.
+// Under one the farm weighs as one slot, and a wait on it first takes this machine's one slot there.
+// A throttle that starts while the run waits on the farm ends that wait and starts it again, so it takes that slot.
+// It does so whether or not this machine's pool can be read.
 func (e *execution) placeTier(run tierRun) placement {
 	leaser := e.leaser()
 	view, _, err := e.awaitExpectedFarm(run, leaser)
@@ -114,20 +122,33 @@ func (e *execution) placeTier(run tierRun) placement {
 		return e.placed(grant, view, choice, farmUp)
 	}
 	for {
-		choice, record, weighed := e.weighMachines(run, records, host, view, farmUp, current)
+		throttle := e.farmThrottle()
+		if current != nil && !throttle.on() {
+			current.throttled = false
+		}
+		choice, record, weighed := e.weighMachines(run, records, host, view, farmUp, current, throttle)
 		// A weighing that finds the farm down names no farm, so the last one that weighed both machines stays the run's.
 		if weighed && (last == nil || record.FarmHost != "") {
 			last = &record
 		}
-		if weighed && (current == nil || choice.Machine != current.machine) {
+		lacksSlot := current != nil && current.machine == gateslot.MachineFarm && throttle.on() && !current.throttled
+		// The slot is taken even when this machine's pool cannot be weighed, so the wait restarts on the answer it has.
+		if lacksSlot && !weighed {
+			choice, weighed = current.choice, true
+		}
+		if weighed && (current == nil || choice.Machine != current.machine || lacksSlot) {
 			if current != nil {
 				// A grant that beat the move belongs to the wait it came from, so that wait's own weighing is its record.
 				if left := e.endWait(current); left.granted() {
 					return place(left, current.record)
 				}
-				printLine(e.request.stderr, moveLine(run, choice, view.machine, farmUp, e.placeOn == beamsetting.GateHostFarm))
+				if choice.Machine != current.machine {
+					printLine(e.request.stderr, moveLine(run, choice, view.machine, farmUp, e.placeOn == beamsetting.GateHostFarm))
+				} else {
+					logger.Info("gate test: the farm machine is now throttled, so the run asks the farm again", "tier", tierName(run.number), "machine", view.machine)
+				}
 			}
-			current = e.startWait(run, choice, view.machine, dependencies)
+			current = e.startWait(run, choice, view.machine, dependencies, throttle)
 			current.record = last
 		}
 		select {
@@ -197,7 +218,8 @@ func (e *execution) choiceEvery() time.Duration {
 // A farm that is no longer up is no candidate.
 // A call whose host is farm pins the run to the farm while it is up.
 // A tier run of tier1 or above under a call whose host is farm-first goes to the farm while it has free slots for it.
-func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, host string, view farmView, farmUp bool, current *machineWait) (gateslot.Choice, gateslot.ChoiceRecord, bool) {
+// Under throttle the farm's report weighs as the throttle's one slot.
+func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, host string, view farmView, farmUp bool, current *machineWait, throttle activeThrottle) (gateslot.Choice, gateslot.ChoiceRecord, bool) {
 	local, err := e.localQueue()
 	if err != nil {
 		logger.Warn("gate test: could not read this machine's gate slots, so the machine choice stands", "cause", err)
@@ -212,7 +234,11 @@ func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, hos
 		PID: os.Getpid(), Worktree: e.request.root, Records: records, Host: host, Local: local,
 	}
 	if farmUp {
-		placement.Farm = &gateslot.FarmQueue{Host: view.machine, Report: view.queue}
+		report := view.queue
+		if throttle.on() {
+			report.Slots = throttleSlots
+		}
+		placement.Farm = &gateslot.FarmQueue{Host: view.machine, Report: report}
 	}
 	if current != nil {
 		placement.Waiting = current.machine
@@ -310,9 +336,10 @@ func (e *execution) dependencyCause() string {
 
 // startWait starts run's wait for slots on the machine choice names, with a wait record and a phase that name it.
 // A farm request sends the run time the choice expects there, and the hub's language and dependencies.
-func (e *execution) startWait(run tierRun, choice gateslot.Choice, farmMachine string, dependencies []farmwire.Dependency) *machineWait {
+// Under throttle it first waits for this machine's one slot on the farm machine.
+func (e *execution) startWait(run tierRun, choice gateslot.Choice, farmMachine string, dependencies []farmwire.Dependency, throttle activeThrottle) *machineWait {
 	ctx, cancel := context.WithCancel(e.ctx)
-	wait := &machineWait{machine: choice.Machine, cancel: cancel, done: make(chan machineGrant, 1), started: time.Now()}
+	wait := &machineWait{machine: choice.Machine, cancel: cancel, done: make(chan machineGrant, 1), started: time.Now(), choice: choice, throttled: throttle.on()}
 	tier := tierName(run.number)
 	site := tierSite(e.request, tier)
 	host := ""
@@ -335,7 +362,7 @@ func (e *execution) startWait(run tierRun, choice gateslot.Choice, farmMachine s
 		}
 		leaser := e.leaser()
 		go func() {
-			lease, err := leaser.Request(ctx, request)
+			lease, err := requestFarmLease(ctx, leaser, request, throttle, e.choiceEvery())
 			wait.done <- machineGrant{farm: lease, err: err, fromFarm: true}
 		}()
 		return wait

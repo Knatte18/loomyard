@@ -104,6 +104,8 @@ The farm machine already trusts the machine's key, so the second hub sets up its
 with no step on the farm machine unless the farm machine lacks one of its packages.
 The farm user cannot install a package, since that needs root, so a lacking package is the one case that runs the setup script again.
 A hub that reaches the farm machine at another SSH host or port pairs with it as with another farm machine, under a script of its own.
+A hub pairs with one farm machine at a time:
+pairing it with another drops it from the first one's record and rewrites that machine's script without it.
 The script authorizes the key each hub offered at its last pairing.
 After replacing a key, run `lym gate farm pair` from every paired hub before the script runs again,
 so that it does not authorize the old key once more.
@@ -398,6 +400,36 @@ and `lym gate farm pair` says so.
 A lower count holds once the running server is stopped with `kill <pid>` as the farm user on the farm machine
 and started again with `lym gate farm start`.
 The restart after an update keeps the count the server started with.
+
+## Throttling a farm machine for a while
+
+A farm machine that is also a desktop lags under the farm's full load.
+`lym gate farm throttle on` holds it at one run slot and `-p=2` for a while, and ends by itself:
+
+```
+lym gate farm throttle on --for 2h
+lym gate farm throttle off
+lym gate farm throttle status
+```
+
+`on` holds the farm machine at one slot and a parallel of 2 for every tier this machine sends there, from every hub on this machine,
+until `--for` runs out, 4h when it is left out, or `off` ends it.
+The parallel replaces the tier's `{parallel}` and the `GOMAXPROCS` its env sets, as `gate.farm.tier_parallel` would,
+and this machine's runs there wait for one another, so one runs there at a time.
+Under a throttle, this machine's runs reach the farm machine in the order they take its slot, not by priority,
+and a run that chooses between this machine and the farm does not count the runs that wait for that slot.
+A run already on the farm keeps its settings.
+The farm machine is named as `lym gate farm throttle status` lists it, `<host>-<port>` of its SSH destination, or by its SSH host;
+with one farm machine paired the name may be left out, and inside a hub paired with one it names that hub's.
+`status` prints, for each paired farm machine, whether a throttle is on and when it ends.
+A machine whose throttle record cannot be read is listed with the cause, and `off` rewrites the record.
+
+The throttle is machine state in the farm machine's directory under the per-user lym state directory, `farm-machines/<host>-<port>/throttle.json`,
+never a config edit, so ending it leaves no config behind.
+While no throttle is on, `gate.farm.slots` and `gate.farm.tier_parallel` apply.
+A gate call placed while a throttle is on records its end as `throttled_until` in its placement record,
+and its summary line says `farm-throttled` after its host.
+The farm field of reed's status bar shows the throttle and its end, and a click on the field turns it on for 4h, or off.
 
 ## When the server refuses to start
 

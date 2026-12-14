@@ -744,7 +744,7 @@ User-facing modules each get one `lym <module>` namespace:
   `attach` hands the operator's stdio to a `tmux attach-session` child in place, pre-flighting through checking tmux's floor version,
   booting the session if cold and checking server/session liveness,
   and `watchdog` is the detached per-hub name-repair and reap daemon that blocks for its process lifetime.
-  The watchdog also computes the status bar's sync field and each session's Slack and autonomy state in its own process,
+  The watchdog also computes the status bar's sync and farm fields and each session's Slack and autonomy state in its own process,
   and sets each in tmux user options when it changes or a fresh session may lack it;
   the bar draws only those options, so a redraw starts no process.
   In both cases every fallible step runs pre-flight, on the envelope, and only the terminal-handover/daemon tail itself is exempt from emitting JSON.
@@ -1248,6 +1248,9 @@ User-facing modules each get one `lym <module>` namespace:
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
   `gate.farm.slots` is the run slot count a start passes the farm's server, and a running server keeps the larger of its own count and the one a start names;
   0, the template's value, keeps two per 16 of the farm's hardware threads.
+  `lym gate farm throttle on [--for <duration>] [<farm-machine>]` holds a farm machine at one slot and a parallel of 2 for every hub on this machine
+  until the duration, 4h by default, runs out or `lym gate farm throttle off` ends it; `lym gate farm throttle status` lists each paired farm machine's throttle.
+  The throttle is machine state in the farm machine's directory, never a config edit, and a gate call placed under it says so in its placement record and summary line.
   The operator's one-time setup of a farm machine is in [gate-farm.md](gate-farm.md).
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener,
   writes the farm machine's setup script, and starts the farm over SSH.

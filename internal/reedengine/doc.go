@@ -223,10 +223,13 @@
 // The discover signal DiscoverSignalFileName, at Geometry.DiscoverSignalPath, is touched by every cold session boot.
 // `Down` writes DiscoverStopMarker into it before kill-server to ask the daemon to stop.
 // The daemon also pushes the status bar's computed fields through PushBarState (barstate.go):
-// the server-global @lym_sync_status and each session's @lym_slack_state and @lym_autonomy_state.
+// the server-global @lym_sync_status and @lym_farm_status, and each session's @lym_slack_state and @lym_autonomy_state.
 // The bar only draws those options and runs no `#()` job, so a redraw starts no process.
-// A click on a toggle or an autonomy button writes the bar signal BarSignalFileName through RequestBarRefresh,
-// and the push wakes on it.
+// The farm field says whether the hub's farm is up, the prime's beam.gate_host and the farm machine's throttle;
+// a click on it runs `lym gate farm throttle on`, or `off` while the field shows the throttle.
+// A click on a toggle or an autonomy button writes the bar signal BarSignalFileName.
+// So does a change of a farm machine's throttle, in every hub paired with the machine.
+// Each writes it through RequestBarRefresh, and the push wakes on it.
 // The push also wakes on the discover signal, after which it sets every field again.
 //
 // # Multiplexer contract surface

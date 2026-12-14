@@ -587,6 +587,8 @@ type execution struct {
 	// dependencyOnce guards the one read of why the worktree's dependencies cannot be sent, which dependencyBar keeps.
 	dependencyOnce sync.Once
 	dependencyBar  string
+	// throttleWarning guards the one warning of a farm machine's throttle that cannot be read.
+	throttleWarning sync.Once
 }
 
 // slotWait is when a tier's wait for its gate slots started, and when it ended with the tier free to run.
@@ -796,8 +798,9 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	record := result.record
 	record.WaitStart, record.SlotsHeld = wait.start, wait.held
-	// The summary line shows the wait the call spent on the tier's slots, a rerun's line included.
+	// The summary line shows the wait the call spent on the tier's slots, a rerun's line included, and its placement.
 	shown := record
+	shown.Placement = e.placement
 	if record.Rerun {
 		// The first run's record holds its slot wait.
 		// The rerun's record holds a wait only when the rerun took slots of its own.

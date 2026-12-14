@@ -971,7 +971,7 @@ func reportFailureLine(line string) (string, bool) {
 
 // TierSummaryLine renders the one stderr line the gate prints after each tier run.
 // A carried tier is marked with `carried` after its scope form, and names no host, since it ran nowhere.
-// Any other tier names the host it ran on after its scope form:
+// Any other tier names its host after its scope form, then `farm-throttled` when placed under a farm machine's throttle:
 // `host local` for a record that names no host, and `host farm:<machine>` for one that names the farm machine.
 // The line shows the wait for the tier's gate slots and the run's own wall time as separate values,
 // so a caller reads the run's time without the contention for slots.
@@ -981,9 +981,9 @@ func TierSummaryLine(record RunRecord, logPath string) string {
 	case record.Carried:
 		scope += " carried"
 	case record.Host == "":
-		scope += " host local"
+		scope += " host local" + throttleNote(record.Placement)
 	default:
-		scope += " host farm:" + record.Host
+		scope += " host farm:" + record.Host + throttleNote(record.Placement)
 	}
 	return fmt.Sprintf("gate test: tier%d %s wait %.1fs discovered %d passed %d failed %d skipped %d wall %.1fs exit %d log %s",
 		record.Tier, scope, record.SlotWaitSeconds(), record.Discovered, record.Passed, record.Failed, record.Skipped, record.WallSec, record.ExitCode, logPath)

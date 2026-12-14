@@ -351,6 +351,11 @@ func TestTierSummaryLine(t *testing.T) {
 			"gate test: tier1 diff host farm:septim wait 0.0s discovered 2 passed 1 failed 0 skipped 1 wall 3.0s exit 0 log /runs/x.log",
 		},
 		{
+			"ARunPlacedUnderAThrottleSaysSo",
+			RunRecord{Tier: 2, ScopeForm: "all", Host: "septim", Start: start, Placement: &PlacementRecord{Machine: "farm", ThrottledUntil: &start}},
+			"gate test: tier2 all host farm:septim farm-throttled wait 0.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
+		},
+		{
 			"NoWaitStartWaitedNone",
 			RunRecord{Tier: 0, ScopeForm: "all", Carried: true, Start: start},
 			"gate test: tier0 all carried wait 0.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",

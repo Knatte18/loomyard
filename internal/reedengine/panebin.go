@@ -303,6 +303,36 @@ func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, 
 	return sh.Chain(changeDir, sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
 }
 
+// composeFarmClickCommand returns the shell line the click binding runs for the farm field, on sh's dialect.
+// It changes into the session's run directory, as composeButtonCommand's line does.
+// Run there, the verb names the farm machine of that worktree's hub.
+// Then it runs the absolute path of this binary with `gate farm` and FarmThrottleVerb.
+// The click's expansion picks the leaf: FarmThrottleOffVerb while the field shows the throttle, else FarmThrottleOnVerb.
+// The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
+// Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
+// The leaf's condition and #{q:client_name} are left for that expansion, each as its own word.
+// A failed directory change ends the line before the verb, which picks the farm machine of the hub it starts in.
+// The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
+// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
+// It then returns false, so the caller pins no farm click.
+func composeFarmClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
+	exe, err := selfexec.ResolveLymBinary(executablePath)
+	if err != nil {
+		logger.Warn("reed: could not resolve this binary, pinning no farm click", "err", err)
+		return "", false
+	}
+	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
+	words := []string{
+		pinned(sh.Invoke(exe)), "gate", "farm", FarmThrottleVerb,
+		"#{?" + farmThrottledCondition + "," + FarmThrottleOffVerb + "," + FarmThrottleOnVerb + "}",
+		"--socket", pinned(sh.Quote(socketPath)),
+		"--tmux", pinned(sh.Quote(tmuxPath)),
+		"--client", "#{q:client_name}",
+	}
+	changeDir := sh.OrElse(sh.DiscardOutput(sh.ChangeDirToWord("#{"+buttonDirOption+"}")), sh.ExitSuccess())
+	return sh.Chain(changeDir, sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
+}
+
 // The flags a button's prompt re-enters the click verb with.
 // buttonStageAnswered is passed after the ask prompt, and buttonStageConfirmed after a yes to the confirm prompt.
 const (

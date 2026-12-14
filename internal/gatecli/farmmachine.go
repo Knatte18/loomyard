@@ -86,10 +86,47 @@ func machineSetupKeys(machine farmMachine) ([]string, error) {
 // writeFarmMachineSetup records packages and publicKey for the hub at hubPath, as one that pairs with target.
 // It drops each recorded hub whose path no longer exists.
 // It then rewrites that farm machine's setup script, with the keys and packages of every hub the record holds.
-// It returns the script's path and the packages it installs.
-// The record and the script are written under one lock, so concurrent pairings leave a script that matches the record.
+// A hub pairs with one farm machine at a time.
+// So it also drops the hub from every other farm machine's record and rewrites that machine's script.
+// It returns target's script path and the packages that script installs.
 func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, publicKey string, packages []string) (string, []string, error) {
 	dir := farmMachineDir(stateDir, target)
+	script, installed, err := updateFarmMachine(dir, target.port, func(machine *farmMachine) {
+		for hub := range machine.Packages {
+			if _, err := os.Stat(hub); hub != hubPath && errors.Is(err, fs.ErrNotExist) {
+				delete(machine.Packages, hub)
+				delete(machine.Keys, hub)
+			}
+		}
+		machine.Packages[hubPath] = packages
+		machine.Keys[hubPath] = publicKey
+	})
+	if err != nil {
+		return script, installed, err
+	}
+	machines, err := listPairedFarmMachines(stateDir)
+	if err != nil {
+		return script, installed, fmt.Errorf("%w; way forward: re-run the same command", err)
+	}
+	for _, other := range hubFarmMachines(machines, hubPath) {
+		if other.dir == dir {
+			continue
+		}
+		if _, _, err := updateFarmMachine(other.dir, other.port(), func(machine *farmMachine) {
+			delete(machine.Packages, hubPath)
+			delete(machine.Keys, hubPath)
+		}); err != nil {
+			return script, installed, fmt.Errorf("drop this hub from the farm machine %s: %w", other.name, err)
+		}
+	}
+	return script, installed, nil
+}
+
+// updateFarmMachine applies change to the record of the farm machine whose directory is dir.
+// It then rewrites that machine's setup script, for an sshd on port, from the keys and packages of each recorded hub.
+// It returns the script's path and the packages it installs.
+// The record and the script are written under one lock, so concurrent pairings leave a script that matches the record.
+func updateFarmMachine(dir, port string, change func(*farmMachine)) (string, []string, error) {
 	record := filepath.Join(dir, lymdirs.FarmMachineRecordName)
 	script := filepath.Join(dir, lymdirs.FarmSetupScriptName)
 	var installed []string
@@ -101,14 +138,7 @@ func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, publicKey
 		if machine.Keys == nil {
 			machine.Keys = map[string]string{}
 		}
-		for hub := range machine.Packages {
-			if _, err := os.Stat(hub); hub != hubPath && errors.Is(err, fs.ErrNotExist) {
-				delete(machine.Packages, hub)
-				delete(machine.Keys, hub)
-			}
-		}
-		machine.Packages[hubPath] = packages
-		machine.Keys[hubPath] = publicKey
+		change(&machine)
 		var keys []string
 		var packagesErr, keysErr error
 		installed, packagesErr = machineSetupPackages(machine)
@@ -117,7 +147,7 @@ func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, publicKey
 			badEntry = true
 			return machine, fmt.Errorf("%w; way forward: remove %s, then run `lym gate farm pair` from each hub paired with that farm machine", err, record)
 		}
-		return machine, fsx.AtomicWriteBytes(script, []byte(renderFarmSetupScript(target.port, keys, installed)))
+		return machine, fsx.AtomicWriteBytes(script, []byte(renderFarmSetupScript(port, keys, installed)))
 	})
 	if err != nil && !badEntry {
 		err = fmt.Errorf("%w; way forward: remove %s when it holds no valid record, then run `lym gate farm pair` from each hub paired with that farm machine; "+

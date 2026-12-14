@@ -1,6 +1,6 @@
 // barstate.go sets the status bar fields that the hub's watchdog computes and pushes into tmux user options:
-// the hub's sync field and each session's Slack and autonomy state lines.
-// It also holds the signal a toggle's click writes to have the watchdog compute them again at once.
+// the hub's sync and farm fields and each session's Slack and autonomy state lines.
+// It also holds the signal that has the watchdog compute them again at once.
 
 package reedengine
 
@@ -15,7 +15,7 @@ import (
 )
 
 // BarSignalFileName is the name of the bar refresh signal file inside the hub scratch directory.
-// A toggle's click writes it once the state the toggle shows has changed, and the watchdog's bar push wakes on it.
+// It is written once a state the bar shows has changed, and the watchdog's bar push wakes on it.
 const BarSignalFileName = "reed-bar.signal"
 
 // BarState is the text of the status bar fields the hub's watchdog pushes.
@@ -23,6 +23,8 @@ const BarSignalFileName = "reed-bar.signal"
 type BarState struct {
 	// Sync is the hub's sync field; empty draws none.
 	Sync string
+	// Farm is the hub's farm field; empty draws none.
+	Farm string
 	// Sessions maps the name of each session on the hub's server to its toggles' state lines.
 	Sessions map[string]SessionBarState
 }
@@ -39,19 +41,30 @@ type SessionBarState struct {
 
 // barPush is one tmux invocation of a bar push: the fields of the server or of one session.
 type barPush struct {
-	// session names the session whose options argv sets, and is empty for the server-global sync field.
+	// session names the session whose options argv sets, and is empty for the server-global sync and farm fields.
 	session string
 	argv    []string
 }
 
 // barStatePushes returns the tmux invocations that set every field of next that differs from pushed, in session order.
+// The server-global fields that differ go first, in one invocation.
 // A nil pushed knows no field, so every field of next is set.
 // A session absent from pushed has both of its lines set.
 // A session absent from next gets no invocation: its options die with it.
 func barStatePushes(pushed *BarState, next BarState) []barPush {
 	var pushes []barPush
+	var global []string
 	if pushed == nil || pushed.Sync != next.Sync {
-		pushes = append(pushes, barPush{argv: []string{"set-option", "-g", syncStatusOption, next.Sync}})
+		global = append(global, "set-option", "-g", syncStatusOption, next.Sync)
+	}
+	if pushed == nil || pushed.Farm != next.Farm {
+		if global != nil {
+			global = append(global, ";")
+		}
+		global = append(global, "set-option", "-g", farmStatusOption, next.Farm)
+	}
+	if global != nil {
+		pushes = append(pushes, barPush{argv: global})
 	}
 	for _, name := range slices.Sorted(maps.Keys(next.Sessions)) {
 		state := next.Sessions[name]
@@ -87,7 +100,7 @@ func barStatePushes(pushed *BarState, next BarState) []barPush {
 func PushBarState(tmuxPath, socketKey string, pushed *BarState, next BarState) BarState {
 	held := BarState{Sessions: make(map[string]SessionBarState, len(next.Sessions))}
 	if pushed != nil {
-		held.Sync = pushed.Sync
+		held.Sync, held.Farm = pushed.Sync, pushed.Farm
 		for name, state := range pushed.Sessions {
 			if _, live := next.Sessions[name]; live {
 				held.Sessions[name] = state
@@ -101,7 +114,7 @@ func PushBarState(tmuxPath, socketKey string, pushed *BarState, next BarState) B
 			continue
 		}
 		if push.session == "" {
-			held.Sync = next.Sync
+			held.Sync, held.Farm = next.Sync, next.Farm
 			continue
 		}
 		held.Sessions[push.session] = next.Sessions[push.session]
