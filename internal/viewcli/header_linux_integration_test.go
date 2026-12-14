@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -47,6 +48,7 @@ func pollUntil(t *testing.T, what string, done func() bool) {
 
 // TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec flips both switches of the header.
 // It then replaces the server's binary while each switch's write waits on the hub's board lock.
+// On a kernel that cannot enforce tenter's grants the header shows tenting n/a with no button to write it.
 func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -168,7 +170,14 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 		if status, body := setTenting(value); status != http.StatusOK {
 			t.Fatalf("tenting %s = %d, %s", value, status, body)
 		}
-		settled(`value="` + value + `" class="current"`)
+		if tenting.KernelEnforces() {
+			settled(`value="` + value + `" class="current"`)
+		} else {
+			settled("tenting n/a")
+			if body := header(); strings.Contains(body, `name="tenting"`) {
+				t.Errorf("header in tenting state n/a = %s; want no tenting button", body)
+			}
+		}
 		contents, err := os.ReadFile(shuttleFile)
 		if err != nil {
 			t.Fatal(err)
