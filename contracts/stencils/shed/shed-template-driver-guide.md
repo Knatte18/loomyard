@@ -51,6 +51,8 @@ Code branches only; a stranded records branch goes through `lym fabric cleanup`.
   A missing `detail`, any other `side`, a missing `remote=` for a remote delete, or a repository path that no longer exists fails the rule, and you escalate.
 - A `branch_pushed` entry alone never qualifies: it is recorded whenever an existing branch is pushed forward.
 - Never delete a branch carrying commits the trace does not attribute to the failed step.
+- Inside a tent both deletes are refused.
+  Escalate, naming the branch and the command for the operator to run from a host shell.
 
 These raw `git` calls are allowed repairs; you make no commits.
 Each deletion is a repair record like any other.

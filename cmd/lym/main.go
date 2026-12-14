@@ -38,6 +38,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitshimcli"
 	"github.com/Knatte18/loomyard/internal/hardencli"
 	"github.com/Knatte18/loomyard/internal/heddlecli"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
@@ -324,6 +325,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		claudecli.Command(),
 		hardencli.Command(),
 		prcli.Command(),
+		gitshimcli.Command(),
 	)
 
 	// SetHelpCommand replaces cobra's built-in help command;

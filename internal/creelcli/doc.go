@@ -11,6 +11,7 @@
 // A Go caller with no request to send starts the daemon through `StartHubDaemon`.
 // A tented verb reaches the strand broker through the dial `BrokerDial` returns.
 // The dial's client claims nothing and starts no daemon.
+// `GitBroker` returns the same client directly, for its git request.
 // Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //
 // `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.
@@ -110,4 +111,6 @@
 // It ends or relaunches only strands it started.
 // An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
 // No caller starts a strand in the orchestrator role.
+// The broker also runs a confined strand's typed git operation in its own worktree,
+// so the daemon turns reflog creation off for every git it starts.
 package creelcli

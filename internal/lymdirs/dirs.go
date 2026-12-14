@@ -235,6 +235,11 @@ const ReedIdentityDirName = "reed-identity"
 // A confined session must neither swap a prompt nor forge a result, so the runs sit outside every worktree.
 const BrokerRunDirName = "broker-runs"
 
+// GitShimDirName is the directory under the per-user lym state directory that roots the git shims.
+// It holds one directory per lym binary, each with one script `git` that runs that binary's `gitshim` verb.
+// A tent reads and executes the scripts and never writes them.
+const GitShimDirName = "git-shim"
+
 // LymHostDirName is the host-private directory under the per-user lym state directory for host git runs.
 // It holds one directory per hub, named by the hash of the hub's path.
 // Each holds one private directory per host git operation: a stage's index copy and the lock git takes beside it.

@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// Client implements shuttleengine.Broker over a creel client.
+// Client implements shuttleengine.Broker over a creel client, and sends the git request.
 // Each call builds one Request and sends it as a broker verb of the creel daemon.
 // The daemon places the caller from its peer and identity record alone.
 type Client struct {
@@ -91,6 +91,19 @@ func (c *Client) List() (shuttleengine.BrokerListing, error) {
 		})
 	}
 	return listing, nil
+}
+
+// Git asks the broker to run one git operation in the caller's own worktree and answers what git answered.
+// A git command that fails answers its exit status with a nil error; an error is a refusal or an unreachable broker.
+func (c *Client) Git(req GitRequest) (GitAnswer, error) {
+	answer, err := c.call(creelengine.VerbBrokerGit, Request{Git: &req})
+	if err != nil {
+		return GitAnswer{}, err
+	}
+	if answer.Git == nil {
+		return GitAnswer{}, fmt.Errorf("strand broker: the answer to %s holds no git result", creelengine.VerbBrokerGit)
+	}
+	return *answer.Git, nil
 }
 
 // call sends request as the broker verb and decodes the answer.

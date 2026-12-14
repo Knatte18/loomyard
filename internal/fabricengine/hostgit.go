@@ -26,7 +26,7 @@ import (
 )
 
 // hostRunReason opens the reflog message of every ref a host verb moves.
-const hostRunReason = "lym host run: "
+const hostRunReason = HostReflogMark + ": "
 
 // The names of the index, its lock and the worktree's HEAD in a git dir.
 const (
@@ -219,6 +219,9 @@ type ResetMoveOptions struct {
 	// Floor is the commit the target must contain, empty for none.
 	// With one, the target must also contain origin's tip of the branch.
 	Floor string
+	// ReadFloor, when set, reads the floor once no push or fetch can run, and its answer takes Floor's place.
+	// A failed or empty read refuses the reset.
+	ReadFloor func() (string, error)
 	// Push moves origin's branch to the target too.
 	Push bool
 	// PushLease is the origin tip the caller's own check of origin read, and empty when origin holds no such branch.
@@ -268,8 +271,18 @@ func (h *HostGit) ResetMoving(rec *Mutations, own OwnBranch, target string, mode
 	defer func() { err = errors.Join(err, releaseRefs()) }()
 
 	pushSkip := EnvSyncOptions().SkipPush
-	if opts.Floor != "" {
-		if err := h.refuseBelowFloor(own, target, opts.Floor, pushSkip); err != nil {
+	floor := opts.Floor
+	if opts.ReadFloor != nil {
+		if floor, err = opts.ReadFloor(); err != nil {
+			return fmt.Errorf("fabricengine: the floor of %s could not be read, so nothing was changed: %w; way forward: retry", own.Name, err)
+		}
+		if floor == "" {
+			return fmt.Errorf("fabricengine: %s has no floor to check the target against, so nothing was changed; "+
+				"way forward: the operator's reset from a host shell", own.Name)
+		}
+	}
+	if floor != "" {
+		if err := h.refuseBelowFloor(own, target, floor, pushSkip); err != nil {
 			return err
 		}
 	}
@@ -404,7 +417,19 @@ var hostStageHook atomic.Pointer[func(stageDir string)]
 // It refuses with the index unchanged while the lock is held.
 // It refuses the same way an index that is not a regular file.
 // Pathspecs that reach a submodule or a nested repository are refused too.
-func (h *HostGit) Stage(rec *Mutations, pathspecs []string) (err error) {
+func (h *HostGit) Stage(rec *Mutations, pathspecs []string) error {
+	return h.stageThroughCopy(rec, pathspecs, h.confined.StageIntoIndex)
+}
+
+// StageUpdate stages the changes of the tracked files under pathspecs into the worktree's index, adding no new file.
+// An empty list stages nothing.
+// It locks, refuses and replaces the index as a stage of every change does.
+func (h *HostGit) StageUpdate(rec *Mutations, pathspecs []string) error {
+	return h.stageThroughCopy(rec, pathspecs, h.confined.StageUpdateIntoIndex)
+}
+
+// stageThroughCopy runs add on a private copy of the index under the index lock and renames the copy over the index.
+func (h *HostGit) stageThroughCopy(rec *Mutations, pathspecs []string, add func(indexFile string, pathspecs []string) error) (err error) {
 	if len(pathspecs) == 0 {
 		return nil
 	}
@@ -431,7 +456,7 @@ func (h *HostGit) Stage(rec *Mutations, pathspecs []string) (err error) {
 	if err := h.refuseGitlinks(copyPath, pathspecs); err != nil {
 		return err
 	}
-	if err := h.confined.StageIntoIndex(copyPath, pathspecs); err != nil {
+	if err := add(copyPath, pathspecs); err != nil {
 		return h.asRefusal(err)
 	}
 	if err := h.refuseGitlinks(copyPath, pathspecs); err != nil {

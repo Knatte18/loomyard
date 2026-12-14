@@ -160,6 +160,52 @@ func TestOwnBranchPlumbing(t *testing.T) {
 		}
 	})
 
+	t.Run("StageUpdateIntoIndexAndHasUnmergedEntries", func(t *testing.T) {
+		t.Parallel()
+		dir, repo, base, _ := twoCommits(t)
+		ownIndex, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
+		if err != nil {
+			t.Fatalf("read index: %v", err)
+		}
+		indexCopy := filepath.Join(t.TempDir(), "index")
+		if err := os.WriteFile(indexCopy, ownIndex, 0o644); err != nil {
+			t.Fatalf("write index copy: %v", err)
+		}
+		writeFile(t, dir, "f", "changed\n")
+		writeFile(t, dir, "untracked", "new\n")
+
+		if err := repo.StageUpdateIntoIndex(indexCopy, nil); err != nil {
+			t.Fatalf("StageUpdateIntoIndex() error = %v", err)
+		}
+		tree, err := repo.WriteIndexTree(indexCopy)
+		if err != nil {
+			t.Fatalf("WriteIndexTree() error = %v", err)
+		}
+		if got := gitkit.Git(t, dir, "ls-tree", "--name-only", tree); got != "f" {
+			t.Errorf("index copy holds %q; want f alone", got)
+		}
+		if got := gitkit.Git(t, dir, "show", tree+":f"); got != "changed" {
+			t.Errorf("index copy's f = %q; want changed", got)
+		}
+		if after, err := os.ReadFile(filepath.Join(dir, ".git", "index")); err != nil || !slices.Equal(after, ownIndex) {
+			t.Errorf("the checkout's own index changed, error = %v", err)
+		}
+
+		if got, err := repo.HasUnmergedEntries(); err != nil || got {
+			t.Errorf("HasUnmergedEntries() on a clean index = %v, %v; want false", got, err)
+		}
+		gitkit.MustRun(t, dir, "git", "checkout", "-q", "-f", "-b", "side", base)
+		writeFile(t, dir, "f", "theirs\n")
+		commitAll(t, dir, "theirs")
+		gitkit.MustRun(t, dir, "git", "checkout", "-q", "main")
+		if _, _, code, err := gitexec.RunGit([]string{"merge", "side"}, dir); err != nil || code != 1 {
+			t.Fatalf("merge side = exit %d, %v; want a conflict", code, err)
+		}
+		if got, err := repo.HasUnmergedEntries(); err != nil || !got {
+			t.Errorf("HasUnmergedEntries() over a conflicted merge = %v, %v; want true", got, err)
+		}
+	})
+
 	t.Run("MergeTreeStagesAndUpdateIndexInfo", func(t *testing.T) {
 		t.Parallel()
 		dir, repo, base, ours := twoCommits(t)

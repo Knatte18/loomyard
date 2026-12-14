@@ -1446,16 +1446,16 @@ func TestDaemon_Lifecycle(t *testing.T) {
 			const brokerCap = 15 * time.Second
 			wantWaits := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
 			body := json.RawMessage(`{"spec":1}`)
-			brokerCall := func() ([]time.Duration, error) {
+			brokerCall := func(verb string) ([]time.Duration, error) {
 				clock := creelfake.NewClock(epoch)
 				done := make(chan struct{})
 				go clock.AutoAdvance(done)
 				defer close(done)
-				_, err := r.client(externalClaim(), nil, clock).Broker(creelengine.VerbBrokerStart, body, brokerCap)
+				_, err := r.client(externalClaim(), nil, clock).Broker(verb, body, brokerCap)
 				return clock.Waits(), err
 			}
 			t.Run("NoDaemonRetriesToTheCapNamingTheDobbyAndTheHostShellStart", func(t *testing.T) {
-				waits, err := brokerCall()
+				waits, err := brokerCall(creelengine.VerbBrokerStart)
 				if !errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "dobby") || !strings.Contains(err.Error(), "lym creel inbox") {
 					t.Errorf("Broker = %v; want ErrBrokerUnreachable naming the dobby and lym creel inbox", err)
 				}
@@ -1465,7 +1465,7 @@ func TestDaemon_Lifecycle(t *testing.T) {
 			})
 			t.Run("AnOldDaemonRetriesToTheCapNamingTheOlderBinaryAndTheDobbyRestart", func(t *testing.T) {
 				requests := unknownVerbListener(t, r.geom.SocketPath, r.geom.HubPath, `creel: unknown verb "broker-start"`)
-				waits, err := brokerCall()
+				waits, err := brokerCall(creelengine.VerbBrokerStart)
 				if !errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "older lym binary") || !strings.Contains(err.Error(), "dobby") {
 					t.Errorf("Broker = %v; want ErrBrokerUnreachable naming the older binary and the dobby's restart", err)
 				}
@@ -1478,7 +1478,7 @@ func TestDaemon_Lifecycle(t *testing.T) {
 			})
 			t.Run("AnyOtherRefusalFailsAtOnceAfterOneRequest", func(t *testing.T) {
 				requests := unknownVerbListener(t, r.geom.SocketPath, r.geom.HubPath, "creel: the hub's shuttle.tenting is off")
-				waits, err := brokerCall()
+				waits, err := brokerCall(creelengine.VerbBrokerStart)
 				if !errors.Is(err, creelengine.ErrDaemonRefusal) || errors.Is(err, creelengine.ErrBrokerUnreachable) {
 					t.Errorf("Broker = %v; want a plain daemon refusal", err)
 				}
@@ -1488,12 +1488,19 @@ func TestDaemon_Lifecycle(t *testing.T) {
 			})
 			t.Run("ADropAfterTheWriteFailsAtOnceNamingThePossiblyServedRequest", func(t *testing.T) {
 				requests := serveEachRequest(t, r.geom.SocketPath, func(net.Conn) {})
-				waits, err := brokerCall()
+				waits, err := brokerCall(creelengine.VerbBrokerStart)
 				if err == nil || errors.Is(err, creelengine.ErrBrokerUnreachable) || !strings.Contains(err.Error(), "may have served") || !strings.Contains(err.Error(), "lym shuttle join") {
 					t.Errorf("Broker = %v; want a failure naming the possibly served request and lym shuttle join", err)
 				}
 				if len(waits) != 0 || requests.Load() != 1 {
 					t.Errorf("sleeps = %v after %d requests; want none after one", waits, requests.Load())
+				}
+			})
+			t.Run("ADroppedGitVerbNamesTheGitChecksAndNoRun", func(t *testing.T) {
+				serveEachRequest(t, r.geom.SocketPath, func(net.Conn) {})
+				_, err := brokerCall(creelengine.VerbBrokerGit)
+				if err == nil || !strings.Contains(err.Error(), "git log") || !strings.Contains(err.Error(), "git status") || strings.Contains(err.Error(), "lym shuttle join") {
+					t.Errorf("Broker = %v; want a failure naming git log and git status and not lym shuttle join", err)
 				}
 			})
 		}},

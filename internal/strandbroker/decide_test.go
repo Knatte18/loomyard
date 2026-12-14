@@ -1,4 +1,4 @@
-// decide_test.go covers the broker's rules of placement, scope and start spec, over hand-built facts.
+// decide_test.go covers the broker's rules of placement, scope, start spec and git request, over hand-built facts.
 
 package strandbroker_test
 
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -92,6 +93,7 @@ type wantAction struct {
 	listed   []string
 	runs     []string
 	ended    []string
+	git      *strandbroker.GitRequest
 }
 
 type placeCase struct {
@@ -156,6 +158,31 @@ func TestDecide(t *testing.T) {
 	}
 	joinedMerge := servedMerge("merge-in")
 	joinedMerge.join = "run-merge-in"
+	ownTip, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	commit := &strandbroker.GitRequest{Op: "commit", Message: "work"}
+	stage := &strandbroker.GitRequest{Op: "stage", Pathspecs: []string{"a.txt"}}
+	hardReset := &strandbroker.GitRequest{Op: "reset", Mode: "hard", Target: other}
+	softReset := &strandbroker.GitRequest{Op: "reset", Mode: "soft", Target: other}
+	gitReq := func(git *strandbroker.GitRequest) strandbroker.Request { return strandbroker.Request{Git: git} }
+	// onOwn holds HEAD on the own branch of /hub/a, with a reset target that is a commit above the floor in its history.
+	onOwn := func(change func(*fabricengine.HostGitFacts)) func(*strandbroker.Facts) {
+		return func(f *strandbroker.Facts) {
+			f.Git = fabricengine.HostGitFacts{
+				OwnName: "a", OwnTip: ownTip, HeadRef: "a", HeadCommit: ownTip,
+				TargetIsCommit: true, TargetOnOwn: true, Floor: "floor", TargetHoldsFloor: true,
+			}
+			if change != nil {
+				change(&f.Git)
+			}
+		}
+	}
+	detached := func(g *fabricengine.HostGitFacts) { g.HeadRef = "" }
+	merging := func(g *fabricengine.HostGitFacts) {
+		g.InProgress, g.MergeInProgress = []string{"MERGE_HEAD"}, true
+	}
+	servedGit := func(git *strandbroker.GitRequest) wantAction {
+		return wantAction{worktree: "a", starter: "ly:a:impl", owner: "a", git: git}
+	}
 
 	tests := []struct {
 		name     string
@@ -165,7 +192,9 @@ func TestDecide(t *testing.T) {
 		facts    func(*strandbroker.Facts)
 		place    *placeCase
 		wantRule strandbroker.Rule
-		want     wantAction
+		// wantWay is text the refusal's way forward holds.
+		wantWay string
+		want    wantAction
 	}{
 		{name: "TaskStartsInItsOwnWorktree", verb: strandbroker.VerbStart, caller: taskA, req: validSpec(nil),
 			want: wantAction{worktree: "a", starter: "ly:a:impl", owner: "a"}},
@@ -339,6 +368,72 @@ func TestDecide(t *testing.T) {
 		{name: "LoomResumeOfADriverOutsideTheScopeRefused", verb: strandbroker.VerbRelaunch, caller: orchMain,
 			req: relaunch("ly:b:driver", strandbroker.RelaunchLoomResume), wantRule: strandbroker.RuleScope},
 
+		{name: "CommitOnTheOwnBranchServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(commit), facts: onOwn(nil),
+			want: servedGit(commit)},
+		{name: "CommitOnADetachedHeadRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(commit), facts: onOwn(detached),
+			wantRule: strandbroker.RuleGitHead, wantWay: "git switch a"},
+		{name: "CommitOnAnotherBranchRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(commit),
+			facts: onOwn(func(g *fabricengine.HostGitFacts) { g.HeadRef = "main" }), wantRule: strandbroker.RuleGitHead},
+		{name: "CommitDuringAMergeRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(commit), facts: onOwn(merging),
+			wantRule: strandbroker.RuleGitInProgress, wantWay: "lym fabric merge --continue"},
+		{name: "CommitDuringARebaseRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(commit),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.HeadRef, g.InProgress = "", []string{"rebase-merge"} }),
+			wantRule: strandbroker.RuleGitInProgress, wantWay: "host shell"},
+		{name: "StageReachingAnEmbeddedRepositoryRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(stage),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.Embedded = []string{"vendor/nested"} }),
+			wantRule: strandbroker.RuleGitEmbedded},
+		{name: "StageReachingAGitlinkRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req:      gitReq(&strandbroker.GitRequest{Op: "stage", All: true}),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.Embedded = []string{"submodule"} }),
+			wantRule: strandbroker.RuleGitEmbedded},
+		{name: "StageOnADetachedHeadServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(stage), facts: onOwn(detached),
+			want: servedGit(stage)},
+		{name: "StagePathspecOutsideTheWorktreeRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req: gitReq(&strandbroker.GitRequest{Op: "stage", Pathspecs: []string{"../b"}}), facts: onOwn(nil),
+			wantRule: strandbroker.RuleGitPathspec},
+		{name: "StagePathspecWithMagicRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req: gitReq(&strandbroker.GitRequest{Op: "stage", Pathspecs: []string{":(glob)**"}}), facts: onOwn(nil),
+			wantRule: strandbroker.RuleGitPathspec},
+		{name: "StageWithAMessageRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req: gitReq(&strandbroker.GitRequest{Op: "stage", Message: "work"}), facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
+		{name: "ResetBelowTheFloorRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.TargetHoldsFloor = false }),
+			wantRule: strandbroker.RuleGitFloor},
+		{name: "ResetWithNoFloorRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.Floor = "" }),
+			wantRule: strandbroker.RuleGitFloor},
+		{name: "ResetOutsideTheHistoryAndTrustedReflogRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.TargetOnOwn = false }),
+			wantRule: strandbroker.RuleGitHistory},
+		{name: "ResetToATrustedReflogCommitServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
+			facts: onOwn(func(g *fabricengine.HostGitFacts) { g.TargetOnOwn, g.TargetInTrustedReflog = false, true }),
+			want:  servedGit(hardReset)},
+		{name: "SoftResetToAnOwnUnpushedAncestorServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(softReset),
+			facts: onOwn(nil), want: servedGit(softReset)},
+		{name: "SoftResetDuringAMergeRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(softReset),
+			facts: onOwn(func(g *fabricengine.HostGitFacts) {
+				merging(g)
+				g.TargetIsOwnTip, g.TargetIsHead = true, true
+			}),
+			wantRule: strandbroker.RuleGitSoft, wantWay: "lym fabric merge --abort"},
+		{name: "ResetMovingNoRefUnderAnotherBranchRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.HeadRef, g.TargetIsOwnTip = "main", true }),
+			wantRule: strandbroker.RuleGitHead, wantWay: "git checkout --detach"},
+		{name: "HardResetToTheHeadOnADetachedHeadServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
+			facts: onOwn(func(g *fabricengine.HostGitFacts) { g.HeadRef, g.TargetIsOwnTip, g.TargetIsHead = "", true, true }),
+			want:  servedGit(hardReset)},
+		{name: "HardResetToADetachedHeadsOwnCommitServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
+			facts: onOwn(func(g *fabricengine.HostGitFacts) { g.HeadRef, g.HeadCommit, g.TargetIsHead = "", other, true }),
+			want:  servedGit(hardReset)},
+		{name: "CommitByAPrimeOrchRefused", verb: strandbroker.VerbGit, caller: orchMain, req: gitReq(commit),
+			wantRule: strandbroker.RuleGitPrime, wantWay: "host shell"},
+		{name: "StageByAPrimeOrchRefused", verb: strandbroker.VerbGit, caller: orchMain, req: gitReq(stage),
+			wantRule: strandbroker.RuleGitPrime},
+		{name: "HardResetByAPrimeOrchRefused", verb: strandbroker.VerbGit, caller: orchMain, req: gitReq(hardReset),
+			wantRule: strandbroker.RuleGitPrime},
+		{name: "CommitByAPrimeStrandThatIsNoOrchRefused", verb: strandbroker.VerbGit,
+			caller: record("ly:planner", "/hub/main", "", "%1", 101), req: gitReq(commit), wantRule: strandbroker.RuleGitPrime},
+
 		{name: "RequestFromAProgramRefused", verb: strandbroker.VerbList, caller: taskA,
 			facts: func(f *strandbroker.Facts) { f.Program = true }, wantRule: strandbroker.RuleProgram},
 		{name: "RequestOffLinuxRefused", verb: strandbroker.VerbList, caller: taskA,
@@ -385,6 +480,9 @@ func TestDecide(t *testing.T) {
 				if !strings.Contains(err.Error(), "way forward:") {
 					t.Errorf("refusal %q names no way forward", err)
 				}
+				if !strings.Contains(refusal.WayForward, tt.wantWay) {
+					t.Errorf("way forward = %q; want it to hold %q", refusal.WayForward, tt.wantWay)
+				}
 				return
 			}
 			if err != nil {
@@ -409,6 +507,9 @@ func assertAction(t *testing.T, got strandbroker.Action, want wantAction, placeO
 	}
 	if got.Target != want.target {
 		t.Errorf("target = %+v; want %+v", got.Target, want.target)
+	}
+	if got.Git != want.git {
+		t.Errorf("git = %+v; want %+v", got.Git, want.git)
 	}
 	if got.Join != want.join {
 		t.Errorf("join = %q; want %q", got.Join, want.join)

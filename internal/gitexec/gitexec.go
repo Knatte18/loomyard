@@ -215,7 +215,11 @@ var versionProbe = probeGitVersion
 // It spawns git directly, since the floor check cannot gate its own probe.
 func probeGitVersion() (string, error) {
 	logger.Debug("gitexec: spawn", "subcommand", "--version")
-	cmd := exec.Command("git", "--version")
+	git, err := RealGit()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(git, "--version")
 	cmd.Env = childEnv(nil)
 	proc.HideWindow(cmd)
 	out, err := cmd.Output()
@@ -363,10 +367,13 @@ func runAttempt(wrap Wrap, args []string, cwd, stdin string, extraEnv []string, 
 	if err != nil {
 		return "", "", -1, false, err
 	}
+	// A wrapper is handed the bare name, which it resolves inside its own environment.
 	program := "git"
 	var wrapperEnv []string
 	if wrap != nil {
 		program, argv, wrapperEnv = wrap(program, argv)
+	} else if program, err = RealGit(); err != nil {
+		return "", "", -1, false, err
 	}
 	program, programArgs, frozen, err := gitCommandLine(program, argv)
 	if err != nil {

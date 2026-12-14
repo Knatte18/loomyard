@@ -120,6 +120,29 @@ func (r *Repo) StageIntoIndex(indexFile string, pathspecs []string) error {
 	return nil
 }
 
+// StageUpdateIntoIndex stages, into the index file indexFile, the changes of the tracked files under pathspecs.
+// It adds no untracked file and leaves the checkout's own index alone.
+// An empty pathspecs covers the directory the handle runs in.
+func (r *Repo) StageUpdateIntoIndex(indexFile string, pathspecs []string) error {
+	if len(pathspecs) == 0 {
+		pathspecs = []string{"."}
+	}
+	if _, err := r.runCheckedEnv(indexFileEnv(indexFile), append([]string{"add", "-u", "--"}, pathspecs...)...); err != nil {
+		return fmt.Errorf("gitrepo: stage tracked changes into the index %s: %w", indexFile, err)
+	}
+	return nil
+}
+
+// HasUnmergedEntries reports whether the checkout's own index holds an entry of an unresolved conflict.
+// It reads the index alone and runs no filter.
+func (r *Repo) HasUnmergedEntries() (bool, error) {
+	stdout, err := r.runChecked("ls-files", "--unmerged", "-z")
+	if err != nil {
+		return false, fmt.Errorf("gitrepo: list the unmerged entries of %s: %w", r.path, err)
+	}
+	return stdout != "", nil
+}
+
 // IndexGitlinks returns, sorted, the gitlink paths under pathspecs in the index file indexFile.
 // An empty pathspecs covers the whole index.
 func (r *Repo) IndexGitlinks(indexFile string, pathspecs []string) ([]string, error) {

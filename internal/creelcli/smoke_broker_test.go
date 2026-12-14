@@ -300,12 +300,23 @@ func (h *brokerHub) fittedAgentPolicy(t *testing.T) string {
 }
 
 // startBuiltDaemon starts creel's daemon as the built binary's child from the hub directory.
+// Its stderr is appended to the daemon log, as a detached start's is.
 // The test's cleanup ends it.
 func (h *brokerHub) startBuiltDaemon(t *testing.T) {
 	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(h.geometry.DaemonLogPath), 0o755); err != nil {
+		t.Fatalf("create the daemon log's directory = %v", err)
+	}
+	log, err := os.OpenFile(h.geometry.DaemonLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		t.Fatalf("open the daemon log = %v", err)
+	}
+	// The started daemon holds its own copy of the descriptor.
+	defer log.Close()
 	cmd := exec.Command(h.lym, "creel", "daemon", "--hub-path", h.hub.Path)
 	cmd.Dir = h.hub.Path
 	cmd.Env = os.Environ()
+	cmd.Stderr = log
 	proc.Detach(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start the creel daemon = %v", err)

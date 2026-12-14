@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/creelcli"
+	"github.com/Knatte18/loomyard/internal/gitshimcli"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -86,6 +87,11 @@ func TestSkipStencilSeed_HonoursTheAnnotation(t *testing.T) {
 		{
 			name: "reed button carries the annotation",
 			cmd:  reedSubcommand(t, "button"),
+			want: true,
+		},
+		{
+			name: "gitshim carries the annotation",
+			cmd:  gitshimcli.Command(),
 			want: true,
 		},
 	}

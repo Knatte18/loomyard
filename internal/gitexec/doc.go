@@ -66,6 +66,7 @@
 //
 // A `git config` call, the config listing the overrides are built from and the `--version` probe start unconfined.
 // So does the read of a remote's URL by `remote get-url`; none of the four runs a hook or a program the config names.
+// Each of them, like every unwrapped spawn of the package, starts the git RealGit resolves.
 // Every other git child starts with core.hooksPath set to lym's own hooks directory.
 // It also starts with core.fsmonitor off and safe.bareRepository set to explicit.
 // It starts with submodule.recurse off and diff.ignoreSubmodules set to all too.
@@ -124,7 +125,9 @@
 // It refuses while the start holds a git lock, and when its hold of at most 10 s times out.
 // It also refuses while a matching start is orphaned or unsettled, or its registration lock stays held,
 // and its line names the way forward.
-// A process inside a tent runs git itself: its git is confined with it, and tenter refuses a hold from a tent.
+// A process inside a tent runs the real git itself: its git is confined with it, and tenter refuses a hold from a tent.
+// The real git is the first git on PATH that is no git shim.
+// Every unwrapped spawn of the package resolves it through RealGit, so none of them reaches the shim.
 // Off Linux, and under go test, git runs itself too.
 // The check reads the call's directory alone, not a --git-dir the call names.
 // Bound: a start that registers while git runs is not frozen for that git.

@@ -137,6 +137,7 @@ It holds four parts:
      then `git -C <records repo> show origin/<beam records branch>:<anchor>_lym/landing/beam-ready.json`,
      where `<anchor>` is the anchor's subpath with a trailing slash, empty for an anchor at the repository root.
      The same read serves a one-repository hub.
+     There a tented orch's fetch is refused, so the operator runs it from a host shell.
      A record found there that names the beam means the beam does not qualify.
      Any other outcome proves nothing for a beam on another machine:
      ask that beam's orch with `lym creel post --expect-reply` whether `lym beam ready` ran,
@@ -175,6 +176,7 @@ It holds four parts:
    On a remote-teardown failure notice for the slug, take the way forward it names, then check again.
    When ten minutes pass with neither both checks holding nor a notice,
    push the code tag by hand from the prime, `git -C <prime> push origin refs/tags/archive/<slug>/<12 hex>`, then check again.
+   A tented session's push is refused, so a tented orch has the operator run it from a host shell.
    When the records branch is still listed after that, stop and tell the operator,
    naming the branch and the move note's path in your `.scratch/`.
    The entry stays a draft under its old parent, and the move goes on at step 4 once the branch is gone from origin.
@@ -186,10 +188,12 @@ It holds four parts:
      and store the record with `lym board upsert --record-file`.
      Write the note's four parts as bullets or H4 headings, never as H2.
 
-   The section holds the note, the code archive tag and the fetch that brings it,
-   `git fetch origin refs/tags/archive/<slug>/<12 hex>:refs/tags/archive/<slug>/<12 hex>`,
+   The section holds the note, the code archive tag and how to get it,
    the records archive tag's pattern `archive/<slug>/` in the records repository,
    and the rule below on reading the old commits.
+   To get the code tag, `git rev-parse --verify refs/tags/archive/<slug>/<12 hex>` shows it when the code store holds it.
+   Otherwise it is fetched from a host shell, since a tented run's fetch is refused:
+   `git fetch origin refs/tags/archive/<slug>/<12 hex>:refs/tags/archive/<slug>/<12 hex>`.
    The same upsert sets `project` to the new beam's slug, or empties it for the root.
    When the board refuses the `project` value, because the new parent moved past its hold-free rows after step 2,
    run the upsert again without the `project` change and tell the operator:
@@ -198,12 +202,13 @@ It holds four parts:
    While the entry `stale-records-ref-blocks-rerun` has not landed,
    the releasing orch first runs `git -C <records repo> fetch --prune origin`,
    or dobby refuses the re-run with `the code tip ... is not on origin yet`.
+   In a one-repository hub a tented orch's fetch is refused, so the operator runs it from a host shell.
    The orch whose worktree is the new parent then releases the entry with `lym board set-status` and a null status.
    When that is another orch, leave the entry `draft` and tell the operator which orch releases it,
    and that the prune comes first.
 
 The fresh run forks from its new parent's head like any run, and reads the old commits without re-using them.
-It first fetches the code archive tag with the fetch the note names,
+It first gets the code archive tag as the note says,
 then reads the diff from the note's merge base to the tag.
 No agent cherry-picks, merges or checks out the archive tag into the new task branch.
 Work the fresh run keeps is written again through its own plan and gates.

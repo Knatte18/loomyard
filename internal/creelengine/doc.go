@@ -305,7 +305,7 @@
 // # Broker
 //
 // The strand broker's requests travel on the same socket.
-// They use the verbs broker-start, broker-list, broker-end and broker-relaunch.
+// They use the verbs broker-start, broker-list, broker-end, broker-relaunch and broker-git.
 // The daemon hands each to Options.Broker with the request bytes unread, and returns the answer bytes unread.
 // A nil Broker refuses the verbs, since the daemon's wiring always fills it.
 // The Broker is handed a BrokerPeer: the connecting process's pid, its validated program claim, the platform,
@@ -326,8 +326,10 @@
 // for an old daemon it names the older binary and the dobby's restart of it.
 // Any other refusal returns at once as a daemon refusal.
 // A connection that drops after the request was written returns at once, naming the request as possibly served.
-// A daemon that exited mid-request may already have started a run, and a second send could start another.
-// The way forward is the run's id from a list of the runs, or `lym shuttle join <id>`.
+// A daemon that exited mid-request may already have acted on it, and a second send could act twice.
+// The way forward goes by the verb.
+// For broker-git it is a check with `git log` and `git status` before a retry, since the operation may have landed.
+// For every other verb it is the run's id from a list of the runs, or `lym shuttle join <id>`.
 //
 // # Post to the parent
 //

@@ -1,6 +1,6 @@
 // envfile_integration_test.go runs the env file content under `bash` in Claude Code's prelude shape.
 // It pins that the content closes the shell's default stdin without touching a stdin a command supplies itself,
-// and that it re-prepends LYM_BIN's directory to PATH.
+// and that it re-prepends LYM_BIN's directory to PATH, with the git shim directory ahead of it.
 
 package claudeengine
 
@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -32,7 +33,7 @@ func writeExecutable(t *testing.T, path, content string) {
 
 // TestEnvFile_DefaultStdinIsDevNull runs each command as `bash -c '<env file content>eval <command>'`.
 // The shell's stdin is an open pipe that nothing ever writes to or closes.
-// It pins the default stdin and the PATH re-prepend.
+// It pins the default stdin and the PATH re-prepends.
 // An operator rc that left a decoy `lym` first on PATH is overridden by LYM_BIN's directory.
 func TestEnvFile_DefaultStdinIsDevNull(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -54,7 +55,7 @@ func TestEnvFile_DefaultStdinIsDevNull(t *testing.T) {
 
 	var baseEnv []string
 	for _, entry := range os.Environ() {
-		if strings.HasPrefix(entry, "PATH=") || strings.HasPrefix(entry, agentname.LymBinEnv+"=") {
+		if strings.HasPrefix(entry, "PATH=") || strings.HasPrefix(entry, agentname.LymBinEnv+"=") || strings.HasPrefix(entry, tenting.GitShimDirEnv+"=") {
 			continue
 		}
 		baseEnv = append(baseEnv, entry)
@@ -62,6 +63,10 @@ func TestEnvFile_DefaultStdinIsDevNull(t *testing.T) {
 
 	lymBinSet := agentname.LymBinEnv + "=" + realLym
 	lymBinEmpty := agentname.LymBinEnv + "="
+	shimDir := filepath.Join(root, "shim dir")
+	shimDirSet := tenting.GitShimDirEnv + "=" + shimDir
+	shimDirEmpty := tenting.GitShimDirEnv + "="
+	lymPath := realDir + string(os.PathListSeparator) + decoyPath
 	tests := []struct {
 		name      string
 		goos      string
@@ -77,6 +82,9 @@ func TestEnvFile_DefaultStdinIsDevNull(t *testing.T) {
 		{"posix_lym_bin_directory_shadows_decoy", "linux", "command -v lym", decoyPath, []string{lymBinSet}, realLym + "\n", true},
 		{"posix_lym_bin_unset_leaves_path", "linux", `printf %s "$PATH"`, decoyPath, nil, decoyPath, true},
 		{"posix_lym_bin_empty_leaves_path", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinEmpty}, decoyPath, true},
+		{"posix_shim_directory_leads_lym_bin_directory", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet, shimDirSet}, shimDir + string(os.PathListSeparator) + lymPath, true},
+		{"posix_shim_directory_unset_adds_nothing", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet}, lymPath, true},
+		{"posix_shim_directory_empty_adds_nothing", "linux", `printf %s "$PATH"`, decoyPath, []string{lymBinSet, shimDirEmpty}, lymPath, true},
 		{"windows_without_cygpath_leaves_path", "windows", `printf %s "$PATH"`, decoyPath, []string{lymBinSet}, decoyPath, true},
 		{"windows_lym_bin_unset_leaves_path", "windows", `printf %s "$PATH"`, stubPath, nil, stubPath, true},
 		{"windows_converts_and_unsets_scratch_variable", "windows", `command -v lym; printf %s "${__lym_bin_dir-unset}"`, stubPath, []string{lymBinSet}, realLym + "\nunset", true},

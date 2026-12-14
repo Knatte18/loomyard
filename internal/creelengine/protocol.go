@@ -63,6 +63,8 @@ const (
 	VerbBrokerEnd = "broker-end"
 	// VerbBrokerRelaunch asks the broker to start a strand in the caller's scope again.
 	VerbBrokerRelaunch = "broker-relaunch"
+	// VerbBrokerGit asks the broker to run one typed git operation in the caller's own worktree.
+	VerbBrokerGit = "broker-git"
 )
 
 // CodeStrandClaimOutsidePane is the Response.Code of a refused strand claim for a listed strand, from no strand pane.

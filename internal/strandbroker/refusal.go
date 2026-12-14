@@ -46,6 +46,26 @@ const (
 	RuleBinding Rule = "binding"
 	// RuleRunWideEnd refuses an end of every strand of a worktree from a caller that does not parent it.
 	RuleRunWideEnd Rule = "run-wide-end"
+	// RuleGitRequest refuses a git request whose shape no operation takes.
+	RuleGitRequest Rule = "git-request"
+	// RuleGitPrime refuses a git request from a caller placed in the prime.
+	RuleGitPrime Rule = "git-prime"
+	// RuleGitOwnBranch refuses a git request in a worktree whose own branch cannot be read.
+	RuleGitOwnBranch Rule = "git-own-branch"
+	// RuleGitHead refuses a commit or reset that HEAD's state would turn against another branch or none.
+	RuleGitHead Rule = "git-head"
+	// RuleGitInProgress refuses to move the own branch while an operation is unfinished.
+	RuleGitInProgress Rule = "git-in-progress"
+	// RuleGitEmbedded refuses a stage that reaches a nested repository or gitlink.
+	RuleGitEmbedded Rule = "git-embedded"
+	// RuleGitPathspec refuses a pathspec that is no plain path inside the worktree.
+	RuleGitPathspec Rule = "git-pathspec"
+	// RuleGitFloor refuses a reset below the commit the own branch may not move past.
+	RuleGitFloor Rule = "git-floor"
+	// RuleGitHistory refuses a reset to a commit that is not of the own branch's history.
+	RuleGitHistory Rule = "git-history"
+	// RuleGitSoft refuses a soft reset over an unfinished merge or an unresolved conflict.
+	RuleGitSoft Rule = "git-soft"
 )
 
 // Refusal is the error a rule answers with.

@@ -81,6 +81,9 @@
 // Each move is a compare-and-swap from the tip read.
 // Every file the session can write is opened without following a symlink, and a linked git file of the branch refuses.
 //
+// `ReadHostGitFacts` reads what an admission rule judges one such stage, commit or reset by, running no filter.
+// `RunHostGitOperation` runs the admitted operation and answers as git would, with an exit status and two streams.
+//
 // `HostMergeIn`, `HostMergeStage`, `HostMergeContinue` and `HostMergeAbort` run the merge flows for such a session.
 // The code side acts on the own branch as above, and checks the merge record against what the host reads itself.
 // The records side runs its git as any merge does, with these differences.

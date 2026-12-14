@@ -105,6 +105,8 @@
 // The plumbing writes follow no HEAD.
 // UpdateRefFrom moves a ref by compare-and-swap and answers ErrRefMoved when the old value is stale.
 // ReadTreeReset, ReadTreeMove, StageIntoIndex and UpdateIndexInfo write an index and, for the first two, a worktree.
+// StageUpdateIntoIndex stages into a named index the tracked files' changes alone.
+// HasUnmergedEntries reads the checkout's own index for an unresolved conflict.
 // MergeTreeStages computes a merge and its conflict entries touching neither.
 // TryHoldPushRound and TryHoldRemoteRefs take the two locks of a push without waiting.
 //

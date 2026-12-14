@@ -133,6 +133,7 @@ func TentingUnreadable(err error) error {
 // codeRunConfinement resolves CodeRunConfinement's answer from cfg: its switch, Bolt checkout and records worktree.
 // The code runs on the account account names, nil for none, with the variables reader's engine gives every start.
 // Its temp directory lasts as long as sessionOwner.
+// Its PATH holds no git shim directory.
 // seams replace how tenter is found and a start checked; a nil field keeps the real one.
 func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (tenting.Confinement, error) {
 	if !cfg.Tenting {
@@ -142,7 +143,7 @@ func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader Te
 	if tenterPath == "" {
 		return tenting.Confinement{}, fmt.Errorf("shuttle: %s is on but %s, so lym runs no code of the worktree; way forward: run lym from its installed binary on Linux, or turn %s off", keyName(TentingKey), tenting.Absence(), keyName(TentingKey))
 	}
-	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, sessionOwner, reader, account)
+	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, sessionOwner, reader, account, codeRunPath(seams))
 	if err != nil {
 		return tenting.Confinement{}, fmt.Errorf("shuttle: resolve the tenter a worktree's code runs in: %w", err)
 	}
@@ -238,6 +239,10 @@ type tenterSeams struct {
 	reach reachFunc
 	// inside reports whether this process runs inside a tent.
 	inside func() bool
+	// path answers this process's PATH.
+	path func() string
+	// gitShimDir names the git shim directory of the lym binary at a path.
+	gitShimDir func(lymBinary string) (string, error)
 	// required makes a launch or revival that finds no tenter while the switch is on an error instead of a warning.
 	// The zero value keeps the warning and starts the session without tenter.
 	required bool
@@ -482,7 +487,11 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the revived session starts without tenter", "key", TentingKey, "program", tenting.Program)
 		return unwrapped, revivalUntented, false, nil
 	}
-	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, sessionOwner, reader, account)
+	path, err := sessionPath(seams, tenterPath)
+	if err != nil {
+		return "", revivalStartsNothing, false, fmt.Errorf("shuttle: resolve the tenter a revived session starts in: %w", err)
+	}
+	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, sessionOwner, reader, account, path)
 	if err != nil {
 		return "", revivalStartsNothing, false, fmt.Errorf("shuttle: resolve the tenter a revived session starts in: %w", err)
 	}
@@ -622,7 +631,11 @@ func (r *Runner) checkSessionStart(tenterPath string, launch Launch, engine Engi
 // So is every refusal of checkStart.
 func (r *Runner) checkTenterStart(tenterPath string, guard tentGuard, engine Engine, recordDir string) (tenting.Confinement, tenting.Check, error) {
 	reader := tentAccountReaderOf(engine)
-	confinement, err := tentConfinement(tenterPath, r.cfg, r.worktreeRoot, recordDir, reader, launchedTentAccount(reader, recordDir))
+	path, err := sessionPath(r.tenter, tenterPath)
+	if err != nil {
+		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: resolve the tenter the session starts in: %w", err)
+	}
+	confinement, err := tentConfinement(tenterPath, r.cfg, r.worktreeRoot, recordDir, reader, launchedTentAccount(reader, recordDir), path)
 	if err != nil {
 		return tenting.Confinement{}, tenting.Check{}, fmt.Errorf("shuttle: resolve the tenter the session starts in: %w", err)
 	}

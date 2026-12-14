@@ -1,9 +1,12 @@
 # PATTERN-strand-broker
 
 A tented process never reaches reed's tmux server.
-It asks creel's daemon, which runs outside every tent, to start, list, end or relaunch strands for the caller its pane's identity record names.
+It asks creel's daemon, which runs outside every tent, to start, list, end or relaunch strands, or to run one git operation,
+for the caller its pane's identity record names.
 No request carries a key, a command line, an argv or an environment,
-or caller text bar what its kind states: `fabric-merge`'s step and `merge-stage`'s paths, checked against facts read on the host.
+or caller text bar what its kind states:
+`fabric-merge`'s step and `merge-stage`'s paths, and the git request's commit message and pathspecs,
+checked against facts read on the host.
 None starts an orchestrator.
 
 ## The seam
@@ -18,12 +21,15 @@ Held by `TestAccess` in `internal/shuttleengines/access_test.go`.
 
 ## The closed request set and its placement
 
-Rule: The broker answers four requests, `start`, `list`, `end` and `relaunch`, for a caller placed by its kernel credentials and its pane's identity record, never by a name it sends.
+Rule: The broker answers five requests, `start`, `list`, `end`, `relaunch` and `git`, for a caller placed by its kernel credentials and its pane's identity record, never by a name it sends.
 
 - A task strand lists the strands of its own slug and starts strands only in its own worktree; it ends or relaunches only strands it started.
 - An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
+- A `git` request acts only in the caller's own worktree, and every one from the prime is refused.
 - No request carries a key, a command line, an argv or an environment,
-  or caller text bar what its kind states: `fabric-merge`'s step and `merge-stage`'s paths, checked against facts read on the host.
+  or caller text bar what its kind states:
+  `fabric-merge`'s step and `merge-stage`'s paths, and the git request's commit message and pathspecs,
+  checked against facts read on the host.
 - None starts a strand in the orchestrator role.
 - The identity record's `Name` admits a `fabric-merge` only from a merge task's writer,
   and a `webster-reset` only from the worktree's Master strand.

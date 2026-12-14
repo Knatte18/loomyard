@@ -173,6 +173,23 @@ func TestClient_SpeaksTheBrokerVerbs(t *testing.T) {
 		}
 	})
 
+	t.Run("GitSendsItsOperationAndAnswersWhatGitAnswered", func(t *testing.T) {
+		wantAnswer := strandbroker.GitAnswer{ExitCode: 1, Stdout: "out\n", Stderr: "err\n"}
+		broker.answerWith(t, strandbroker.Answer{Git: &wantAnswer})
+		sent := strandbroker.GitRequest{Op: "reset", Pathspecs: []string{"a.go"}, Message: "a message", Target: "0123"}
+		got, err := client.Git(sent)
+		if err != nil {
+			t.Fatalf("Git: %v", err)
+		}
+		if got != wantAnswer {
+			t.Errorf("Git() = %+v; want %+v", got, wantAnswer)
+		}
+		verb, request := broker.last()
+		if want := (strandbroker.Request{Git: &sent}); verb != creelengine.VerbBrokerGit || !reflect.DeepEqual(request, want) {
+			t.Errorf("Git sent %s %+v; want %s %+v", verb, request, creelengine.VerbBrokerGit, want)
+		}
+	})
+
 	t.Run("ListMapsEndedRunsAndRecordedResultsOntoShuttlesListing", func(t *testing.T) {
 		broker.answerWith(t, strandbroker.Answer{Listing: strandbroker.Listing{
 			Strands: []strandbroker.ListedStrand{{GUID: "g1", Name: "ly-x", Starter: "ly-y", Live: true, RunDir: "/r"}},

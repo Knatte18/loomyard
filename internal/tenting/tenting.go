@@ -5,6 +5,7 @@
 // Among those values is the config directory of the account the agent runs on.
 // It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
 // It also creates the Go caches the policy's env points the agent at.
+// It writes the directory whose `git` script stands in for git in the agent's session.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
 // A socket check probes which unix sockets the started program can connect to and which directories it can bind in.
@@ -49,7 +50,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/shell"
 )
 
 // Program names tenter, and is the verb under which the lym binary runs tenter's command, as in `lym tenter run`.
@@ -94,6 +94,8 @@ const (
 	PlaceholderLymBinDir = "lym_bin_dir"
 	// PlaceholderTenterBinDir is the directory of the binary that runs tenter, which is the lym binary.
 	PlaceholderTenterBinDir = "tenter_bin_dir"
+	// PlaceholderGitShimDir is the directory holding the `git` script that runs the lym binary of the agent's start.
+	PlaceholderGitShimDir = "git_shim_dir"
 	// PlaceholderLymTemp is lym's per-user temp root, which holds every lym process's run directory.
 	PlaceholderLymTemp = "lym_temp"
 	// PlaceholderCreelDir is creel's socket root under the temp root, which holds one directory per hub.
@@ -281,6 +283,9 @@ type Confinement struct {
 	// Env holds the variables the program inside the confinement gets, by name, whatever tenter's policy passes on;
 	// an empty value removes its variable.
 	Env map[string]string
+	// PathPrefix is a directory the program inside a line's confinement gets ahead of the PATH of the line's shell.
+	// Argv ignores it, since an argument list has no shell whose PATH it would go ahead of.
+	PathPrefix string
 	// GitCheck reports that the policy holds a `git_check` section.
 	// tenter then runs the program in a child cgroup of its own cgroup, which it freezes and kills,
 	// so the start needs a cgroup it may make children in.
@@ -397,6 +402,9 @@ func PolicyFingerprint(configDir string) (string, error) {
 // Each directory under the temp root is created when absent, so no grant names a missing path.
 // So is the directory each of GOCACHE and GOMODCACHE names in the policy's env.set.
 // An opening `~/` there stands for the user's home directory.
+// The git shim placeholder takes the shim directory of the binary at tenterPath.
+// Outside a tent its `git` script is written first; inside one nothing is written,
+// and a directory that already exists is taken where there is one.
 // The account placeholder takes the config directory accountDir answers, called only when the policy declares it;
 // a nil accountDir names no account.
 // An empty boltDir, for a start outside a hub, leaves tenter to find its own config directory.
@@ -462,6 +470,13 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 			return Confinement{}, err
 		}
 		values[PlaceholderAccountDir] = dir
+	}
+	if declared[PlaceholderGitShimDir] {
+		dir, err := declaredGitShimDir(tenterPath)
+		if err != nil {
+			return Confinement{}, err
+		}
+		values[PlaceholderGitShimDir] = dir
 	}
 	gitDirs := []struct {
 		placeholder, checkout string
@@ -533,6 +548,26 @@ func declaredAccountDir(accountDir func() (string, error), grantsFile, approveLi
 	return dir, nil
 }
 
+// declaredGitShimDir answers what fills the git shim placeholder when the lym binary at lymBinary starts a session.
+// Outside a tent it writes that binary's shim directory.
+// A tent cannot write the shim root, and only a code run resolves a confinement there, with no shim on its PATH.
+// So inside one it answers the binary's directory, or else the session's own, or else the root, and writes nothing.
+func declaredGitShimDir(lymBinary string) (string, error) {
+	if !Inside() {
+		return EnsureGitShimDir(lymBinary)
+	}
+	own, err := GitShimDir(lymBinary)
+	if err != nil {
+		return "", err
+	}
+	for _, dir := range []string{own, os.Getenv(GitShimDirEnv)} {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return dir, nil
+		}
+	}
+	return GitShimRoot()
+}
+
 // homeOpening is the opening of an events path that stands for the user's home directory.
 const homeOpening = "~"
 
@@ -579,149 +614,6 @@ func eventsPath(configDir string, home func() (string, error)) (string, error) {
 		return "", fmt.Errorf("tenting: %s names the events path %s, which is neither absolute nor opens with %s; way forward: fix the file, then approve it with %s", path, events, homeOpening, Confinement{ConfigDir: configDir}.ApproveLine())
 	}
 	return filepath.Clean(events), nil
-}
-
-// Line returns the line, in sh's dialect, that runs line through a POSIX shell inside c.
-// A non-empty ConfigDir is set for tenter alone, as a command-scoped assignment.
-// The zero Confinement returns line unchanged.
-func (c Confinement) Line(sh shell.Shell, line string) string {
-	return c.LineWithEnv(sh, line, nil)
-}
-
-// LineWithEnv returns the line, in sh's dialect, that runs line through a POSIX shell inside c.
-// The variable each NAME=value entry of env names is set for that shell.
-// tenter passes on only the variables its policy keeps, so they are set inside the confinement, through env.
-// The returned line holds each name alone, so a log of it shows no value:
-// the value is the one the outer shell holds, which the caller sets in that shell's environment.
-// A name the shell cannot expand is left out.
-// A Session start also sets InsideEnv inside the confinement, and a non-empty TempDir sets TMPDIR there.
-// c's Env is applied there with its values, each removal ahead of every assignment.
-// A non-empty ConfigDir is set for tenter alone.
-// The zero Confinement returns line unchanged.
-func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) string {
-	if c.Tenter == "" {
-		return line
-	}
-	words := []string{sh.Invoke(c.Tenter), Program, "run"}
-	for _, name := range slices.Sorted(maps.Keys(c.Values)) {
-		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
-	}
-	words = append(words, "--")
-	if len(env) > 0 || c.Session || c.TempDir != "" || len(c.Env) > 0 {
-		words = append(words, sh.Quote(envProgram))
-		names := slices.Sorted(maps.Keys(c.Env))
-		// env reads its options before its assignments, so every removal comes first.
-		for _, name := range names {
-			if c.Env[name] == "" {
-				words = append(words, sh.Quote(unsetFlag), sh.Quote(name))
-			}
-		}
-		if c.Session {
-			words = append(words, sh.Quote(InsideEnv+"="+insideValue))
-		}
-		if c.TempDir != "" {
-			words = append(words, sh.Quote(tempDirEnv+"="+c.TempDir))
-		}
-		for _, name := range names {
-			if c.Env[name] != "" {
-				words = append(words, sh.Quote(name+"="+c.Env[name]))
-			}
-		}
-		for _, entry := range env {
-			// The name is checked before it goes into the line unquoted.
-			if name, _, _ := strings.Cut(entry, "="); shellName.MatchString(name) {
-				words = append(words, name+`="$`+name+`"`)
-			}
-		}
-	}
-	words = append(words, sh.Quote(innerShell), innerFlag, sh.Quote(line))
-	wrapped := strings.Join(words, " ")
-	if c.ConfigDir == "" {
-		return wrapped
-	}
-	return sh.WithEnv(ConfigDirEnv, c.ConfigDir, wrapped)
-}
-
-// Unwrap answers the line that line, a POSIX pane line, runs inside tenter, followed by what line runs after tenter.
-// It also reports whether line opens with a tenter start.
-// It reads the start in the shape Line writes in the POSIX dialect.
-// It also reads that shape without the Program verb, as a line stored when tenter was a program of its own holds it.
-// Any binary path, config directory and placeholders are read past.
-// So are the quoted variables set or removed inside the confinement.
-// A line that does not open with either shape comes back unchanged, with false.
-// The answer starts no tenter: a caller that must keep it confined wraps it again.
-func Unwrap(line string) (string, bool) {
-	rest, ok := line, true
-	if after, found := strings.CutPrefix(rest, ConfigDirEnv+"="); found {
-		rest, ok = skipQuoted(after, " ")
-	}
-	if ok {
-		rest, ok = skipQuoted(rest, "")
-	}
-	if ok {
-		rest = strings.TrimPrefix(rest, " "+Program)
-		rest, ok = strings.CutPrefix(rest, " run")
-	}
-	setWord := " " + setFlag + " "
-	for ok && strings.HasPrefix(rest, setWord) {
-		rest, ok = skipQuoted(strings.TrimPrefix(rest, setWord), "")
-	}
-	if ok {
-		rest, ok = strings.CutPrefix(rest, " -- ")
-	}
-	posix := shell.Posix()
-	shellWords := posix.Quote(innerShell) + " " + innerFlag + " "
-	if after, found := strings.CutPrefix(rest, posix.Quote(envProgram)+" "); ok && found {
-		rest = after
-		for ok && !strings.HasPrefix(rest, shellWords) {
-			rest, ok = skipQuoted(rest, " ")
-		}
-	}
-	if ok {
-		rest, ok = strings.CutPrefix(rest, shellWords)
-	}
-	if !ok {
-		return line, false
-	}
-	inner, tail, ok := cutQuoted(rest)
-	if !ok {
-		return line, false
-	}
-	return inner + tail, true
-}
-
-// skipQuoted drops one POSIX-quoted word from the front of s, then next, and reports whether both were there.
-func skipQuoted(s, next string) (string, bool) {
-	_, rest, ok := cutQuoted(s)
-	if !ok {
-		return s, false
-	}
-	return strings.CutPrefix(rest, next)
-}
-
-// cutQuoted reads one word from the front of s in the form a POSIX quote writes:
-// single-quoted runs, joined by backslash-escaped quotes.
-// It answers the word's value, the rest of s, and whether s opened with such a word.
-func cutQuoted(s string) (string, string, bool) {
-	var word strings.Builder
-	read := false
-	for {
-		switch {
-		case strings.HasPrefix(s, `\'`):
-			word.WriteByte('\'')
-			s = s[2:]
-		case strings.HasPrefix(s, "'"):
-			end := strings.IndexByte(s[1:], '\'')
-			if end < 0 {
-				return "", "", false
-			}
-			word.WriteString(s[1 : 1+end])
-			s = s[2+end:]
-		default:
-			return word.String(), s, read
-		}
-		read = true
-	}
 }
 
 // runArgs returns Program, `run` and a `--set <name>=<value>` pair for each of c's Values, in name order.

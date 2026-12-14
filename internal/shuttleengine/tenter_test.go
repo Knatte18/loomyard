@@ -443,7 +443,7 @@ func TestCodeRunConfinement(t *testing.T) {
 			if got.Values["records"] != records {
 				t.Errorf("codeRunConfinement() records = %q; want %q", got.Values["records"], records)
 			}
-			if want := map[string]string{tenting.WorktreeEnv: worktree}; !reflect.DeepEqual(got.Env, want) {
+			if want := map[string]string{tenting.WorktreeEnv: worktree, "PATH": "/usr/bin:/bin", tenting.GitShimDirEnv: ""}; !reflect.DeepEqual(got.Env, want) {
 				t.Errorf("codeRunConfinement() env = %v; want %v", got.Env, want)
 			}
 		})
@@ -513,6 +513,13 @@ func TestRevivalLine(t *testing.T) {
 			on:     true,
 			tenter: tenter,
 			line:   `'/elsewhere/tenter' run --set 'worktree=/w' -- 'sh' -c 'claude --resume s1'`,
+			want:   rewrapped("claude --resume s1"),
+		},
+		{
+			name:   "AStoredPathPrefixIsNotStacked",
+			on:     true,
+			tenter: tenter,
+			line:   `'/elsewhere/lym' tenter run -- 'env' 'PATH=/old/shim':"$PATH" 'sh' -c 'claude --resume s1'`,
 			want:   rewrapped("claude --resume s1"),
 		},
 		{
@@ -620,6 +627,7 @@ func TestRevivalLine(t *testing.T) {
 // Under a policy that declares account_dir its config directory fills the placeholder,
 // and the program gets the account's variables and the engine's own inside tenter.
 // Each tented start also names its worktree and that worktree's code store.
+// A session and a revival get the git shim directory first on PATH, and a code run gets a PATH without it.
 func TestTentAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -657,6 +665,9 @@ func TestTentAccount(t *testing.T) {
 		damagedReed bool
 		// strand is the guid a revival names, or the name of the session a code run starts from.
 		strand string
+		// shimOnPath opens the starting process's PATH with a shim directory.
+		// A code run strips it, and a revival never reads that PATH.
+		shimOnPath bool
 		// wantSet is the value of account_dir; empty wants no --set.
 		wantSet string
 		// wantEnv is the words that set the program's environment inside tenter; empty wants the line itself.
@@ -673,6 +684,16 @@ func TestTentAccount(t *testing.T) {
 			name: "ASessionOnTheDefaultAccountPassesItsDirectoryAndRemovesItsVariable", start: session, grants: declares,
 			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"": onDefault}},
 			wantSet:  onDefault.Dir, wantEnv: `'env' '-u' 'ACCOUNT_HOME' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
+		},
+		{
+			name: "ACodeRunStartedWithTheShimDirectoryOnPathGetsAPathWithoutIt", start: codeRun, grants: "grants: {}\n",
+			shimOnPath: true, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
+			accounts: &scriptedTentAccounts{next: onDefault},
+		},
+		{
+			name: "ARevivalTakesNothingFromTheStartingProcesssPath", start: revival, grants: "grants: {}\n",
+			shimOnPath: true, wantEnv: `'env' 'ENGINE_QUIET=1'`,
+			accounts: &scriptedTentAccounts{next: onDefault},
 		},
 		{
 			name: "AnUntentedSessionKeepsItsLine", start: session, grants: declares, off: true,
@@ -698,7 +719,7 @@ func TestTentAccount(t *testing.T) {
 			},
 			strands: []reedengine.Strand{{GUID: "g1", Name: "ly:writer"}},
 			strand:  "ly:writer",
-			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet: numbered.Dir, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ACodeRunWhoseStrandsCannotBeReadRefuses", start: codeRun, grants: declares,
@@ -708,7 +729,7 @@ func TestTentAccount(t *testing.T) {
 		{
 			name: "ACodeRunOutsideEverySessionOnTheDefaultAccountRemovesItsVariable", start: codeRun, grants: declares,
 			accounts: &scriptedTentAccounts{next: onDefault},
-			wantSet:  onDefault.Dir, wantEnv: `'env' '-u' 'ACCOUNT_HOME' 'ENGINE_QUIET=1'`,
+			wantSet:  onDefault.Dir, wantEnv: `'env' '-u' 'ACCOUNT_HOME' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ARevivalRunsOnTheAccountOfTheRunItsStrandsGUIDFinds", start: revival, grants: declares,
@@ -752,7 +773,7 @@ func TestTentAccount(t *testing.T) {
 			opened:  map[string]openRecord{"tok-a": {StrandGUID: "g-dead"}, "tok-b": {StrandGUID: "g2"}},
 			strands: []reedengine.Strand{{GUID: "g2", Name: "ly:explore"}},
 			strand:  "ly:explore",
-			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet: numbered.Dir, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 	}
 	for _, tt := range tests {
@@ -808,6 +829,13 @@ func TestTentAccount(t *testing.T) {
 					return tenting.Check{}, nil
 				},
 			})
+			if tt.shimOnPath {
+				shimDir, err := tenting.EnsureGitShimDir(tenter)
+				if err != nil {
+					t.Fatalf("EnsureGitShimDir() error = %v", err)
+				}
+				seams.path = func() string { return shimDir + ":/usr/bin:/bin" }
+			}
 
 			worktree := t.TempDir()
 			if err := os.Mkdir(filepath.Join(worktree, ".git"), 0o755); err != nil {
@@ -846,7 +874,11 @@ func TestTentAccount(t *testing.T) {
 				if tt.wantSet != "" {
 					set = " --set 'account_dir=" + tt.wantSet + "'"
 				}
-				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " -- " + tt.wantEnv + " " + tentVars(worktree, true) + "'sh' -c '" + inner[tt.start] + "'"
+				vars := tentVars(worktree, true)
+				if tt.start == codeRun {
+					vars = codeRunVars(worktree)
+				}
+				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " -- " + tt.wantEnv + " " + vars + "'sh' -c '" + inner[tt.start] + "'"
 			}
 			if got != want {
 				t.Errorf("%s start line = %q; want %q", tt.start, got, want)
@@ -855,14 +887,19 @@ func TestTentAccount(t *testing.T) {
 	}
 }
 
-// tentVars returns the words that tell a tented program its worktree, each followed by a space.
+// tentVars returns the words a tented session gets for its worktree, shim directory and PATH, each followed by a space.
 // With store set, the worktree has a git directory and the words name that code store too.
 func tentVars(worktree string, store bool) string {
-	words := "'LYM_WORKTREE=" + worktree + "' "
+	words := "'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=" + worktree + "' 'PATH=/shim/x':\"$PATH\" "
 	if store {
 		words = "'LYM_CODE_STORE=" + filepath.Join(worktree, ".git") + "' " + words
 	}
 	return words
+}
+
+// codeRunVars returns the words a tented code run gets for its worktree, code store and PATH, each followed by a space.
+func codeRunVars(worktree string) string {
+	return "'LYM_CODE_STORE=" + filepath.Join(worktree, ".git") + "' 'LYM_WORKTREE=" + worktree + "' 'PATH=/usr/bin:/bin' "
 }
 
 // startTentSession starts a session through a Runner under cfg, in a worktree that has a git directory.

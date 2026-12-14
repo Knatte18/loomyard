@@ -59,9 +59,8 @@ func (c *Client) Broker(verb string, request json.RawMessage, retryCap time.Dura
 				if errors.Is(exchangeErr, os.ErrDeadlineExceeded) {
 					ended = fmt.Sprintf("went unanswered for %s", retryCap)
 				}
-				return nil, fmt.Errorf("creel: the connection to %s %s after the %s was written, so the daemon may have served it: %w;"+
-					" take the run's id from a list of the runs, or call lym shuttle join <id>",
-					c.geom.SocketPath, ended, verb, exchangeErr)
+				return nil, fmt.Errorf("creel: the connection to %s %s after the %s was written, so the daemon may have served it: %w; %s",
+					c.geom.SocketPath, ended, verb, exchangeErr, afterAcceptWayForward(verb))
 			case errors.Is(exchangeErr, ErrDaemonRefusal) && strings.HasPrefix(exchangeErr.Error(), unknownVerbText):
 				reason = fmt.Sprintf("%v; the daemon on %s runs an older lym binary, it exits at its binary check,"+
 					" and the dobby's next tick starts the new one, so call again once it has;"+
@@ -77,4 +76,12 @@ func (c *Client) Broker(verb string, request json.RawMessage, retryCap time.Dura
 		<-c.clock.After(min(wait, remaining))
 		wait = min(wait*2, connectWaitCeiling)
 	}
+}
+
+// afterAcceptWayForward answers what to do when a broker verb's exchange is lost after the daemon may have acted on it.
+func afterAcceptWayForward(verb string) string {
+	if verb == VerbBrokerGit {
+		return "the operation may have landed, so check with git log and git status before a retry"
+	}
+	return "take the run's id from a list of the runs, or call lym shuttle join <id>"
 }

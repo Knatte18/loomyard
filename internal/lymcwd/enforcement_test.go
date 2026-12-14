@@ -112,6 +112,10 @@ var enforcementAllowlist = []scankit.Entry{
 		Why: "the read-only classifier lists the flag a session's own git read may pass; it resolves no root",
 	},
 	{
+		Key: "internal/gitshim/run.go",
+		Why: "the shim reads the toplevel of the repository a call names, in the same read as its common dir, to compare it with LYM_WORKTREE; it resolves no lym root",
+	},
+	{
 		Key: "internal/testkit/scankit/scankit.go",
 		Why: "the test-only scan kit imports the standard library only and finds the module root from the test binary's starting directory, since -trimpath hides its source path",
 	},

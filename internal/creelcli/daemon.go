@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -93,6 +94,9 @@ func serveDaemon(ctx context.Context, hubPath string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// git follows a symlink when it appends a reflog, and a confined session can plant one where a new log would go,
+	// so no git the daemon starts creates a reflog; one that exists is still appended to.
+	defer gitexec.StopReflogs()()
 	return creelengine.Run(ctx, daemonOptions(geometry, hubPath, tempRoot))
 }
 

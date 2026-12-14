@@ -55,6 +55,7 @@
 // `worktree`, `records` (the records worktree paired with it) and `bolt`;
 // `git_dir` and `records_git_dir`, the git directories of the worktree and the records worktree;
 // `git_common_dir` and `bolt_git_common_dir`; `lym_bin_dir` and `tenter_bin_dir`, both the lym binary's directory;
+// `git_shim_dir`, the directory holding the lym binary's `git` script;
 // `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
 // `tmpdir`, the session's own directory under it, which the session takes as `TMPDIR`;
 // and `account_dir`, the config directory of the account the start runs on.
@@ -174,6 +175,11 @@
 // A strand or code run shuttle neither ran nor opened runs on the account a fresh launch takes now.
 // A start that needs the account and names none, or names one the machine does not register, refuses.
 // The program inside tenter gets the variables the engine gives every start there, and the account's own.
+//
+// A session's program also gets the lym binary's git shim directory ahead of its pane's own PATH.
+// `tenting.GitShimDirEnv` names that directory.
+// So the `git` that the program and those its shells start find is the shim.
+// Code lym runs gets a PATH with every shim directory removed, and no such variable.
 //
 // CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
 // That code is an LLM's even when a program outside every tent starts it.

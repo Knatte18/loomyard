@@ -11,11 +11,13 @@
 //   - start runs one shuttle run, from a typed Spec or from a named GatedKind and its target;
 //   - list answers the strands and brokered runs in the caller's scope;
 //   - end removes one strand, or, for an orchestrator, every strand of a run it parents;
-//   - relaunch starts one strand again, in one of the RelaunchKind values.
+//   - relaunch starts one strand again, in one of the RelaunchKind values;
+//   - git runs one typed stage, commit or reset in the caller's own worktree.
 //
 // No request carries a command line, an argv, an environment or a key.
-// The only caller text is what a kind states: fabric-merge's step and merge-stage's paths.
-// Both are checked against facts read on the host.
+// The only caller text is what a kind states:
+// fabric-merge's step, merge-stage's paths, and the git request's commit message and pathspecs.
+// All are checked against facts read on the host.
 // A fabric-merge start is admitted only from a merge task's writer,
 // and a webster-reset start only from the worktree's Master strand, each by the name of the caller's identity record.
 // A Spec holds the fields of a shuttle run a request may set, and also the fields it may not,
@@ -40,12 +42,20 @@
 // No caller starts a strand in the orchestrator or driver role through a typed spec.
 // A request that names a strand, worktree or run outside the scope is refused with the rule it breaks.
 //
+// A git request acts in the caller's own worktree alone, and every one from the prime is refused.
+// A commit moves the own branch forward, and a reset moves it back only to a commit of its own history.
+// No reset goes below what origin holds of it or, with no tracking ref, its merge base with its parent branch.
+//
 // # Handler
 //
 // Handler is the shell that serves creel's broker verbs.
 // It gathers the facts from the hub's reed server, identity records, worktrees and run directories.
 // It places the caller, polls that the peer still runs, and hands everything to Decide.
 // It then carries out the Action.
+// For a git request it first runs the caller and request checks, so a refusal there reads nothing of a worktree.
+// It then opens the host git of the caller's own worktree and reads the git facts Decide takes.
+// It runs an admitted operation itself and answers git's exit status, stdout and stderr.
+// Every git request served, refused or run, leaves one Warn line in the daemon's log.
 // A list answers the strands in scope.
 // An end stops and removes strands through reed and shuttle.
 // A start or relaunch writes a run directory and spawns a detached host runner registered under its owner.
@@ -71,4 +81,5 @@
 // It sends each call as a request of creel's broker verbs and maps the answer of a list onto shuttle's listing:
 // a run whose runner is gone with no result reads as ended, and a recorded gate verdict reads as a gate outcome.
 // It carries every field of a typed spec, the ones the broker refuses included, so the broker refuses them with its rule.
+// Client.Git sends one git operation and answers what git answered.
 package strandbroker

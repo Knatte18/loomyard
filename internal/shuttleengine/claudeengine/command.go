@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // maxLaunchPromptBytes is the largest launch argument, in bytes, that a launch accepts without failing.
@@ -345,14 +346,17 @@ const envFileName = "bash-env.sh"
 // so the tool's shell resolves `lym` to the spawning binary after the operator's rc has reordered PATH.
 // reed's pane prelude exports LYM_BIN as that binary's absolute path.
 // It adds nothing when LYM_BIN is unset or empty.
-// The file runs those two statements and nothing else.
+// Its third statement prepends LYM_GIT_SHIM_DIR to PATH when that is set and not empty,
+// so a tented session's git shim stays ahead of lym's install directory.
+// The file runs those three statements and nothing else.
 // Every expansion is double-quoted, so a path with spaces holds.
 // It changes only the default stdin and PATH of the tool's own shell.
 // A heredoc, pipe or redirect attached to a command still supplies that command's stdin.
 // A child `bash` the agent starts does not re-run the file.
 // It grants or denies nothing, so the agents' permission rules are untouched.
 const envFileContentPosix = "exec </dev/null\n" +
-	"if [ -n \"${" + agentname.LymBinEnv + ":-}\" ]; then PATH=\"${" + agentname.LymBinEnv + "%/*}:$PATH\"; fi\n"
+	"if [ -n \"${" + agentname.LymBinEnv + ":-}\" ]; then PATH=\"${" + agentname.LymBinEnv + "%/*}:$PATH\"; fi\n" +
+	"if [ -n \"${" + tenting.GitShimDirEnv + ":-}\" ]; then PATH=\"${" + tenting.GitShimDirEnv + "}:$PATH\"; fi\n"
 
 // envFileContentWindows is the env file's content on a Windows host, where LYM_BIN holds a native path.
 // The Bash tool's shell must convert that path first, so the content runs `cygpath -u` on LYM_BIN.

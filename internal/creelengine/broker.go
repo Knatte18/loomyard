@@ -33,7 +33,7 @@ type BrokerPeer struct {
 // IsBrokerVerb reports whether verb is one of the strand broker's verbs.
 func IsBrokerVerb(verb string) bool {
 	switch verb {
-	case VerbBrokerStart, VerbBrokerList, VerbBrokerEnd, VerbBrokerRelaunch:
+	case VerbBrokerStart, VerbBrokerList, VerbBrokerEnd, VerbBrokerRelaunch, VerbBrokerGit:
 		return true
 	}
 	return false

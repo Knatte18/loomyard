@@ -87,6 +87,10 @@ var excludedModules = []scankit.Entry{
 		Key: "slack",
 		Why: "its relay calls the live Slack Web API with the machine's bot token, which no sandbox scenario may reach; exercised by internal/slackcli's and internal/slackengine's own tests instead",
 	},
+	{
+		Key: "gitshim",
+		Why: "a tented session's shim script is its one caller and a forwarded call needs a tent and a creel daemon, which no sandbox scenario builds; exercised by internal/gitshim's and internal/creelcli's own tests instead",
+	},
 }
 
 // TestSandboxCoverage_AllModulesCoveredOrExcluded asserts every module is covered or excluded.

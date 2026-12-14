@@ -26,14 +26,17 @@ type callerScope struct {
 // It refuses any strand, worktree or run outside the caller's scope.
 // A start also refuses a role, spec or gated kind the typed request set does not admit.
 // A start or relaunch is refused while tenting is off or no tenter is found.
+// A git request is refused in the prime, and where it would reach past what the caller's own branch admits.
 func Decide(verb string, caller Record, req Request, facts Facts) (Action, error) {
-	if facts.GOOS != "linux" {
-		return Action{}, refuse(RulePlatform, fmt.Sprintf("the broker places callers on linux only and this daemon runs on %s", facts.GOOS),
-			"run the verb outside a tent, where it reaches reed in-process")
+	if verb == VerbGit {
+		scope, err := gitCallerScope(caller, facts)
+		if err != nil {
+			return Action{}, err
+		}
+		return scope.decideGit(req)
 	}
-	if facts.Program {
-		return Action{}, refuse(RuleProgram, "a program sender may not use the broker, which acts for strands only",
-			"send the request from a strand's pane")
+	if err := checkBrokerPeer(facts); err != nil {
+		return Action{}, err
 	}
 	scope, err := newCallerScope(caller, facts)
 	if err != nil {
@@ -49,7 +52,20 @@ func Decide(verb string, caller Record, req Request, facts Facts) (Action, error
 	case VerbRelaunch:
 		return scope.decideRelaunch(req)
 	}
-	return Action{}, refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end or relaunch")
+	return Action{}, refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end, relaunch or git")
+}
+
+// checkBrokerPeer refuses a platform that cannot place callers and a program sender.
+func checkBrokerPeer(facts Facts) error {
+	if facts.GOOS != "linux" {
+		return refuse(RulePlatform, fmt.Sprintf("the broker places callers on linux only and this daemon runs on %s", facts.GOOS),
+			"run the verb outside a tent, where it reaches reed in-process")
+	}
+	if facts.Program {
+		return refuse(RuleProgram, "a program sender may not use the broker, which acts for strands only",
+			"send the request from a strand's pane")
+	}
+	return nil
 }
 
 // newCallerScope parses the caller's name and finds its own worktree.

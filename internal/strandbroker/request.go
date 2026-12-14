@@ -19,7 +19,34 @@ const (
 	VerbEnd = "end"
 	// VerbRelaunch starts a strand in the caller's scope again.
 	VerbRelaunch = "relaunch"
+	// VerbGit runs one typed git operation in the caller's own worktree.
+	VerbGit = "git"
 )
+
+// GitRequest is the git operation a request asks for.
+// It carries no argv, environment, config, directory or file name; a field its Op does not take stays empty.
+type GitRequest struct {
+	// Op is stage, commit or reset.
+	Op string `json:"op,omitempty"`
+	// Pathspecs are a stage's pathspecs, relative to the worktree root.
+	Pathspecs []string `json:"pathspecs,omitempty"`
+	// All stages the whole worktree, and Update the changes of tracked files alone.
+	All    bool `json:"all,omitempty"`
+	Update bool `json:"update,omitempty"`
+	// Message is a commit's message, and AllowEmpty admits a commit that changes no file.
+	Message    string `json:"message,omitempty"`
+	AllowEmpty bool   `json:"allowEmpty,omitempty"`
+	// Mode is a reset's soft, mixed or hard, and Target the full id of the commit it goes to.
+	Mode   string `json:"mode,omitempty"`
+	Target string `json:"target,omitempty"`
+}
+
+// GitAnswer is what a run git operation answers, as a git command would.
+type GitAnswer struct {
+	ExitCode int    `json:"exitCode,omitempty"`
+	Stdout   string `json:"stdout,omitempty"`
+	Stderr   string `json:"stderr,omitempty"`
+}
 
 // GatedKind names one of the closed set of runs whose lym code the host runner runs whole, gate included.
 type GatedKind string
@@ -90,6 +117,8 @@ type Request struct {
 	Relaunch RelaunchKind `json:"relaunch,omitempty"`
 	// Prompt is the prompt text of an ungated start.
 	Prompt string `json:"prompt,omitempty"`
+	// Git is the operation of a git request.
+	Git *GitRequest `json:"git,omitempty"`
 }
 
 // Spec is the spec a request carries for an ungated start.
@@ -153,6 +182,8 @@ type Answer struct {
 	ShuttleRunDir string `json:"shuttleRunDir,omitempty"`
 	// Ended is the full name of every strand an end removed.
 	Ended []string `json:"ended,omitempty"`
+	// Git is what a git request answers.
+	Git *GitAnswer `json:"git,omitempty"`
 	// Listing is what a list answers.
 	Listing
 }

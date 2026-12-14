@@ -1,5 +1,6 @@
 // tentaccount.go resolves the account a start inside tenter runs on, which fills the policy's account placeholder.
-// It also resolves the variables the started program gets inside tenter for its engine and that account.
+// It also resolves the variables the started program gets inside tenter for its engine and that account,
+// and the PATH it gets there, with the git shim directory ahead of it for a session and absent for a code run.
 
 package shuttleengine
 
@@ -7,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
@@ -150,13 +152,51 @@ func codeRunTentAccount(reader TentAccountReader, root, anchorPath, strandName s
 	}
 }
 
+// tentPath is how a program inside tenter gets its PATH.
+type tentPath struct {
+	// Path is the literal PATH of a program with no shim directory; empty removes the variable.
+	Path string
+	// ShimDir is the git shim directory that goes ahead of the pane shell's own PATH, empty for a program that gets none.
+	ShimDir string
+}
+
+// sessionPath names the git shim directory that a session started in the tenter at tenterPath gets first on PATH.
+// The rest of that PATH is the pane shell's own.
+// It fails when no shim directory can be named for the binary.
+func sessionPath(seams tenterSeams, tenterPath string) (tentPath, error) {
+	shimDirOf := seams.gitShimDir
+	if shimDirOf == nil {
+		shimDirOf = tenting.GitShimDir
+	}
+	shimDir, err := shimDirOf(tenterPath)
+	if err != nil {
+		return tentPath{}, err
+	}
+	return tentPath{ShimDir: shimDir}, nil
+}
+
+// codeRunPath returns the PATH of code lym runs: this process's PATH without any git shim directory.
+func codeRunPath(seams tenterSeams) tentPath {
+	processPath := os.Getenv("PATH")
+	if seams.path != nil {
+		processPath = seams.path()
+	}
+	root, err := tenting.GitShimRoot()
+	if err != nil {
+		// With no root, a shim directory is still known by its script.
+		root = ""
+	}
+	return tentPath{Path: tenting.StripGitShimDirs(processPath, root)}
+}
+
 // tentConfinement returns AgentConfinement's answer under tenterPath for a start from worktreeRoot in cfg's hub.
 // The start runs on the account resolve names, nil for none; resolve is called only when the policy declares the account.
 // The program inside tenter gets the variables reader's engine gives every start, then those of the account resolved;
 // a nil reader adds none of the engine's.
 // It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
+// Its PATH and shim variable are those of path.
 // Its temp directory lasts as long as sessionOwner.
-func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error)) (tenting.Confinement, error) {
+func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath) (tenting.Confinement, error) {
 	var account TentAccount
 	var accountDir func() (string, error)
 	if resolve != nil {
@@ -176,6 +216,11 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner s
 	}
 	maps.Copy(env, account.Env)
 	env[tenting.WorktreeEnv] = worktreeRoot
+	if path.ShimDir == "" {
+		env["PATH"] = path.Path
+	}
+	confinement.PathPrefix = path.ShimDir
+	env[tenting.GitShimDirEnv] = path.ShimDir
 	if geometry, err := dotgit.Read(worktreeRoot); err == nil {
 		env[tenting.CodeStoreEnv] = filepath.Clean(geometry.CommonDir)
 	}

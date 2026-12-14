@@ -150,6 +150,8 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"ReadTreeReset",
 	"ReadTreeMove",
 	"StageIntoIndex",
+	"StageUpdateIntoIndex",
+	"HasUnmergedEntries",
 	"IndexGitlinks",
 	"MergeTreeStages",
 	"UpdateIndexInfo",

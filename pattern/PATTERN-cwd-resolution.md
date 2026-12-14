@@ -10,6 +10,8 @@
 - It exposes only `RepoName`, `HubPath`, `WorktreeName`, `AnchorRel`, `WorktreePath()` and `AnchorPath()`.
 - Every cwd or worktree-root query goes through `lymcwd.Getwd()` or `Resolve()`;
   raw `os.Getwd` and `git rev-parse --show-toplevel` are banned elsewhere.
+  The one exception is the tent's git shim, which reads with that flag the toplevel of the repository a call names,
+  to compare it with `LYM_WORKTREE`, and resolves no lym root.
 - A module's own durable subdirectory is its own constant joined onto `AnchorPath()`, never a `lymcwd` call.
 - A worktree's anchor comes from its own `.lym-anchor` at the root of its weft branch.
   With none recorded, the anchor is `"."`.

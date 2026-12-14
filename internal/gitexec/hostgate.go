@@ -100,7 +100,11 @@ func configuredURL(name, cwd string, push bool) string {
 	if push {
 		getURL = append(getURL, "--push")
 	}
-	cmd := exec.Command("git", append(getURL, name)...)
+	git, err := RealGit()
+	if err != nil {
+		return ""
+	}
+	cmd := exec.Command(git, append(getURL, name)...)
 	cmd.Dir = cwd
 	cmd.Env = childEnv(nil)
 	proc.HideWindow(cmd)

@@ -2,6 +2,8 @@
 
 package strandbroker
 
+import "github.com/Knatte18/loomyard/internal/fabricengine"
+
 // Record is a strand's identity as the broker reads it from the identity records of the daemon's own server.
 type Record struct {
 	GUID string
@@ -82,6 +84,8 @@ type Facts struct {
 	Records   []Record
 	Worktrees []Worktree
 	Runs      []BrokeredRun
+	// Git is what was read of the caller's own worktree, filled for a git request alone.
+	Git fabricengine.HostGitFacts
 }
 
 // StrandTarget is a strand an Action acts on, with the pane its record binds when that pane is live on the server.
@@ -144,4 +148,6 @@ type Action struct {
 	// Strands are the strands of a run-wide end.
 	Strands []StrandTarget
 	Listing Listing
+	// Git is the operation of an admitted git request.
+	Git *GitRequest
 }

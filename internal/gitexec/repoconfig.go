@@ -202,13 +202,17 @@ func includeTarget(origin, value string) string {
 // a git that could not run returns the exec error.
 func listConfig(cwd string) ([]configEntry, error) {
 	logger.Debug("gitexec: spawn", "subcommand", unconfinedSubcommand, "dir", cwd)
-	cmd := exec.Command("git", configListArgs...)
+	git, err := RealGit()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(git, configListArgs...)
 	cmd.Dir = cwd
 	cmd.Env = childEnv(nil)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	proc.HideWindow(cmd)
-	err := cmd.Run()
+	err = cmd.Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		return nil, &GitError{Args: configListArgs, Dir: cwd, ExitCode: exitErr.ExitCode(), Stderr: stderr.String()}

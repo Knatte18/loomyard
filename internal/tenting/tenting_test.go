@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -468,6 +469,97 @@ func TestForAgent(t *testing.T) {
 			})
 			if err != nil || !slices.Equal(homeDirs, tt.wantHomeDirs) {
 				t.Errorf("ForAgent() left under the home %q, walk error %v; want the directories %q", homeDirs, err, tt.wantHomeDirs)
+			}
+		})
+	}
+}
+
+// TestForAgent_FillsTheGitShimDir is not parallel.
+// It sets environment variables, and its subtests share one state directory in order.
+func TestForAgent_FillsTheGitShimDir(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("LYM_STATE_HOME", "")
+	t.Setenv(tenting.InsideEnv, "")
+	t.Setenv(tenting.GitShimDirEnv, "")
+	root, err := tenting.GitShimRoot()
+	if err != nil {
+		t.Fatalf("GitShimRoot() error = %v", err)
+	}
+	worktree := t.TempDir()
+	bolt := t.TempDir()
+	configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
+	if err := os.Mkdir(configDir, 0o755); err != nil {
+		t.Fatalf("create the config directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  git_shim_dir: {kind: dir}\n"), 0o644); err != nil {
+		t.Fatalf("write the grants file: %v", err)
+	}
+	fill := func(t *testing.T, lymBinary string) string {
+		t.Helper()
+		got, err := tenting.ForAgentUnder(lymBinary, bolt, worktree, "", worktree, nil, t.TempDir(), t.TempDir())
+		if err != nil {
+			t.Fatalf("ForAgent() error = %v", err)
+		}
+		return got.Values["git_shim_dir"]
+	}
+
+	const binary = "/opt/lym/a/lym"
+	const wantScript = "#!/bin/sh\n# lym git shim\nexec '/opt/lym/a/lym' gitshim \"$@\"\n"
+	// The directory's name is the hash of the literal binary path.
+	shimDir := filepath.Join(root, "eedba050")
+	script := filepath.Join(shimDir, "git")
+	wantTheScript := func(t *testing.T) {
+		t.Helper()
+		content, err := os.ReadFile(script)
+		if err != nil || string(content) != wantScript {
+			t.Errorf("the shim script = %q, %v; want %q", content, err, wantScript)
+		}
+		if info, err := os.Stat(script); err != nil || info.Mode().Perm() != 0o755 {
+			t.Errorf("stat of the shim script = %v, %v; want mode 0755", info, err)
+		}
+	}
+
+	t.Run("WritesTheScriptOfTheStartsBinary", func(t *testing.T) {
+		if got := fill(t, binary); got != shimDir {
+			t.Errorf("git_shim_dir = %q; want %q", got, shimDir)
+		}
+		wantTheScript(t)
+	})
+	t.Run("LeavesAnEqualScript", func(t *testing.T) {
+		written := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+		if err := os.Chtimes(script, written, written); err != nil {
+			t.Fatalf("date the script: %v", err)
+		}
+		fill(t, binary)
+		if info, err := os.Stat(script); err != nil || !info.ModTime().Equal(written) {
+			t.Errorf("stat of the shim script = %v, %v; want the modification time %v", info, err, written)
+		}
+	})
+	t.Run("RestoresADifferingScript", func(t *testing.T) {
+		if err := os.WriteFile(script, []byte("#!/bin/sh\nexec git\n"), 0o755); err != nil {
+			t.Fatalf("rewrite the script: %v", err)
+		}
+		fill(t, binary)
+		wantTheScript(t)
+	})
+
+	sessionDir := t.TempDir()
+	tented := []struct {
+		name, shimDirEnv, want string
+	}{
+		{name: "ATentedStartTakesTheSessionsOwnDirectory", shimDirEnv: sessionDir, want: sessionDir},
+		{name: "ATentedStartWithNoDirectoryTakesTheRoot", want: root},
+	}
+	for _, tt := range tented {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(tenting.InsideEnv, "1")
+			t.Setenv(tenting.GitShimDirEnv, tt.shimDirEnv)
+			if got := fill(t, "/opt/lym/b/lym"); got != tt.want {
+				t.Errorf("git_shim_dir = %q; want %q", got, tt.want)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 {
+				t.Errorf("the shim root holds %v, %v; want the first binary's directory alone", entries, err)
 			}
 		})
 	}

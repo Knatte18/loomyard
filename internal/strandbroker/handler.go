@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -45,12 +47,17 @@ func New(deps Deps) *Handler {
 // It places the caller from the peer's process tree and the identity records of the hub's reed server alone.
 // It decides the request against the caller's scope and carries out the admitted action.
 // An error is a refusal that names its rule and a way forward, or the failure of an effect.
-func (h *Handler) Serve(verb string, peer creelengine.BrokerPeer, request json.RawMessage) (json.RawMessage, error) {
+func (h *Handler) Serve(verb string, peer creelengine.BrokerPeer, request json.RawMessage) (encoded json.RawMessage, err error) {
 	brokerVerb, err := brokerVerbOf(verb)
 	if err != nil {
 		return nil, err
 	}
 	var req Request
+	var caller Record
+	var answer Answer
+	if brokerVerb == VerbGit {
+		defer func() { logGitServed(caller, req.Git, answer.Git, err) }()
+	}
 	if err := json.Unmarshal(request, &req); err != nil {
 		return nil, refuse(RuleRequest, fmt.Sprintf("the request does not decode: %v", err), "send a JSON body of the shape the verb takes")
 	}
@@ -60,7 +67,7 @@ func (h *Handler) Serve(verb string, peer creelengine.BrokerPeer, request json.R
 	}
 	facts.GOOS = peer.GOOS
 	facts.Program = peer.Program != ""
-	caller, err := h.placeCaller(peer, facts)
+	caller, err = h.placeCaller(peer, facts)
 	if err != nil {
 		return nil, err
 	}
@@ -71,15 +78,35 @@ func (h *Handler) Serve(verb string, peer creelengine.BrokerPeer, request json.R
 	if gone {
 		return nil, refuse(RulePlacement, "the connecting process exited before the broker placed it", "send the request again from the strand's pane")
 	}
+	var host *fabricengine.HostGit
+	var location *lymcwd.Location
+	if brokerVerb == VerbGit {
+		// Decide runs both checks again; running them first keeps a refused caller or request from any host read.
+		if _, err := gitCallerScope(caller, facts); err != nil {
+			return nil, err
+		}
+		if err := checkGitRequest(req); err != nil {
+			return nil, err
+		}
+		host, location, err = h.gitFacts(caller, &facts, req)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if err := host.Close(); err != nil {
+				logger.Warn("strand broker: a git operation's private directory could not be removed", "error", err)
+			}
+		}()
+	}
 	action, err := Decide(brokerVerb, caller, req, facts)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := h.carryOut(action)
+	answer, err = h.carryOut(action, host, location, facts)
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := json.Marshal(answer)
+	encoded, err = json.Marshal(answer)
 	if err != nil {
 		return nil, fmt.Errorf("strand broker: encode the answer: %w", err)
 	}
@@ -97,8 +124,65 @@ func brokerVerbOf(verb string) (string, error) {
 		return VerbEnd, nil
 	case creelengine.VerbBrokerRelaunch:
 		return VerbRelaunch, nil
+	case creelengine.VerbBrokerGit:
+		return VerbGit, nil
 	}
-	return "", refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end or relaunch")
+	return "", refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end, relaunch or git")
+}
+
+// gitFacts opens the host git of the caller's own worktree and fills facts.Git with what judging req takes.
+// The caller's worktree is one of the facts' worktrees, and req holds a well-formed git body.
+// The caller of gitFacts closes the returned HostGit; on an error nothing is left open.
+func (h *Handler) gitFacts(caller Record, facts *Facts, req Request) (*fabricengine.HostGit, *lymcwd.Location, error) {
+	own := slices.IndexFunc(facts.Worktrees, func(worktree Worktree) bool { return worktree.Path == caller.Worktree })
+	location, err := lymcwd.NamedWorktree(h.deps.HubPath, facts.Worktrees[own].Name)
+	if err != nil {
+		return nil, nil, err
+	}
+	host, err := fabricengine.OpenHostGit(location)
+	if err != nil {
+		return nil, nil, err
+	}
+	facts.Git, err = fabricengine.ReadHostGitFacts(host, location, hostGitOpOf(req.Git))
+	if err != nil {
+		return nil, nil, errors.Join(err, host.Close())
+	}
+	return host, location, nil
+}
+
+// hostGitOpOf maps the git body of a request onto the operation the host runs.
+func hostGitOpOf(req *GitRequest) fabricengine.HostGitOp {
+	return fabricengine.HostGitOp{
+		Kind:       fabricengine.HostGitOpKind(req.Op),
+		Pathspecs:  req.Pathspecs,
+		All:        req.All,
+		Update:     req.Update,
+		Message:    req.Message,
+		AllowEmpty: req.AllowEmpty,
+		Mode:       fabricengine.ResetMode(req.Mode),
+		Target:     req.Target,
+	}
+}
+
+// logGitServed records one git verb served, refused or run, with its caller, operation and outcome.
+// The outcome is the exit status of a run operation, the rule of a broker refusal, or the text of any other failure.
+// It logs at Warn because the daemon's log threshold drops every Info line.
+func logGitServed(caller Record, req *GitRequest, answer *GitAnswer, err error) {
+	var operation string
+	if req != nil {
+		operation = req.Op
+	}
+	var outcome any
+	var refusal *Refusal
+	switch {
+	case errors.As(err, &refusal):
+		outcome = refusal.Rule
+	case err != nil:
+		outcome = err
+	default:
+		outcome = answer.ExitCode
+	}
+	logger.Warn("strand broker: served a git operation", "caller", caller.Name, "operation", operation, "outcome", outcome)
 }
 
 // placeCaller finds the strand whose pane holds the peer, from the peer's ancestry and the gathered facts.
@@ -111,8 +195,11 @@ func (h *Handler) placeCaller(peer creelengine.BrokerPeer, facts Facts) (Record,
 }
 
 // carryOut runs the effects of an admitted action and answers what the verb answers.
-func (h *Handler) carryOut(action Action) (Answer, error) {
+// host, location and facts are read for a git action alone.
+func (h *Handler) carryOut(action Action, host *fabricengine.HostGit, location *lymcwd.Location, facts Facts) (Answer, error) {
 	switch action.Verb {
+	case VerbGit:
+		return h.runGit(action, host, location, facts), nil
 	case VerbList:
 		return h.list(action)
 	case VerbEnd:
@@ -127,6 +214,12 @@ func (h *Handler) carryOut(action Action) (Answer, error) {
 		return h.spawnRunner(action, action.Prompt)
 	}
 	return h.spawnRunner(action, "")
+}
+
+// runGit runs the admitted git operation over the facts it was admitted on and answers as git would.
+func (h *Handler) runGit(action Action, host *fabricengine.HostGit, location *lymcwd.Location, facts Facts) Answer {
+	result := fabricengine.RunHostGitOperation(host, location, hostGitOpOf(action.Git), facts.Git)
+	return Answer{Git: &GitAnswer{ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr}}
 }
 
 // joinAnswer answers the run a gated start joins, and starts nothing.
