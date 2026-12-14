@@ -534,6 +534,12 @@ User-facing modules each get one `lym <module>` namespace:
   and marks `outsider_text` on an entry holding text from an issue an outsider wrote to.
   While the prime's `beam.autonomy` is full, the prime's dobby lists the open issues every `beam.intake_interval_min`
   and starts the agent over the issues written wholly by the hub's own token; at every level it concludes the agent.
+  A note whose `recur` names a period, `daily`, `weekly` or `monthly`, is a recurring note.
+  At every level the prime's dobby has the board file one released task from it for each UTC period,
+  a week being an ISO week, and the task's slug is the note's with the period's key appended, such as `upkeep-2026w51`.
+  A parked or done note files none, a period the dobby was down for gets none, and the triage leaves a recurring note out.
+  Only the operator or an orch sets `recur`, reopens a done recurring note or changes what one files.
+  Any session clears `recur`.
   The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer.
   The entries of one dependency layer can run in parallel.
   It then renders one section per note type label, Operator steps and then Sketches first,
@@ -2588,6 +2594,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `darn-from-triage` | hand triaged notes to the triage agent, to bundle into a darn task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
 | `darn-from-note` | hand a note triage did not take to the triage agent, to bundle into a darn task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
 | `release-draft` | release a draft task the autonomy module offers or a triage line asks to release, when its body records no operator hold and it carries no `feature` label | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
+| `file-recurring` | file and release the task a recurring note owes its period | lym | lym | lym | code |
 | `queue-move` | move a task in the start queue | operator | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |
 | `promote-sketch` | promote a motif run's Sketch to its raddle run | operator | orch | orch | text: contracts/orchrole/orch-role.md |
 | `discussion` | run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym | code |

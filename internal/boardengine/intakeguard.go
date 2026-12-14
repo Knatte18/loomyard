@@ -127,8 +127,8 @@ func (b *Board) judgeIntakeAdd(task Task, listing IntakeListing) error {
 			"way forward: name the issue of the listing the note comes from", b.strandName, task.Slug, listing.numbers())
 	}
 	if task.Status != nil || len(task.RunSettings) > 0 || len(task.DependsOn) > 0 ||
-		task.Project != "" || task.Lane != "" || len(task.Order) > 0 || task.Recipe != "" || task.Priority != "" || task.Front || task.Discussed {
-		return fmt.Errorf("the intake strand %s's new note %q may carry no status, run_settings, depends_on, project, lane, order, recipe, priority, front or discussed; %s",
+		task.Project != "" || task.Lane != "" || len(task.Order) > 0 || task.Recipe != "" || task.Priority != "" || task.Front || task.Discussed || task.Recur != "" {
+		return fmt.Errorf("the intake strand %s's new note %q may carry no status, run_settings, depends_on, project, lane, order, recipe, priority, front, discussed or recur; %s",
 			b.strandName, task.Slug, intakeOutcomes)
 	}
 	return nil
@@ -136,6 +136,7 @@ func (b *Board) judgeIntakeAdd(task Task, listing IntakeListing) error {
 
 // judgeIntakeChange refuses a change the intake strand makes to an existing entry.
 // It passes one that adds module labels to a note or is the import of importedIssue folded into a note.
+// Passing here does not let such a change through to a recurring note, whose filed fields the strand may not change.
 func (b *Board) judgeIntakeChange(prior, task Task, importedIssue int) error {
 	if task.Kind == KindTask && prior.Kind != KindTask {
 		return b.intakeTaskRefusal(task.Slug)

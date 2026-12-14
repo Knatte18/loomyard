@@ -118,7 +118,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It takes the write lock and loads the store.
 // A board made by Expecting then checks its entry's revision and refuses a stale one before anything is written.
 // It then calls fn to mutate the store,
-// and it gives a new task the draft status except a promoted raddle task and a task a raddle filing releases.
+// and it gives a new task the draft status bar a promoted raddle task and a task a raddle or recurring filing releases.
 // It releases each never-released draft task the raddle store lists as filed whose park the write lifts.
 // A part held for a beam stays draft while its project is no beam.
 // It refuses a write that lifts a park over a never-released draft task while that store is unreadable.
@@ -128,6 +128,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It refuses a new wait on a raddle task, and a new wait on another hub's entry of a hub `lym creel hubs` does not list.
 // It records what that hub's board holds of each new wait it passes.
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
+// From any such session it also refuses making a note recur, reopening a done recurring note and changing what one files.
 // It refuses an intake strand's net change its listing does not allow.
 // It marks what that strand writes when its listing holds outsider text.
 // It refuses a triage strand's net change its record does not allow.
@@ -208,7 +209,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		}
 		result = p.task
 	}
-	if r, ok := result.(raddleFiled); ok {
+	if r, ok := result.(releasedFiling); ok {
 		released = r.released
 		result = nil
 	}
@@ -277,6 +278,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	if err := checkParkChanges(b.strandName, loaded, store.Tasks()); err != nil {
+		return nil, "", err
+	}
+	if err := checkRecurChanges(b.strandName, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
 	if err := checkParkedReleases(loaded, store.Tasks()); err != nil {

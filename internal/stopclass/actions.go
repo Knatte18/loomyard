@@ -49,6 +49,8 @@ const (
 	// A triage line there also asks the orch to release each task it makes in the same step.
 	// A line of several notes asks so only where the orch takes it for the project bundled fixes go to as well.
 	ActionReleaseDraft Action = "release-draft"
+	// ActionFileRecurring is filing and releasing the task a recurring note owes its period.
+	ActionFileRecurring Action = "file-recurring"
 	// ActionQueueMove is moving a task in the start queue.
 	ActionQueueMove Action = "queue-move"
 	// ActionPromoteSketch is promoting a motif run's Sketch to its raddle run.
@@ -242,7 +244,7 @@ var actionOrder = []Action{
 	ActionResume, ActionDecisionAdd, ActionDesignQuestion, ActionAcceptClean, ActionAcceptHeld, ActionBudgetAccept,
 	ActionBlockingEscalate,
 	ActionScopeNote, ActionCancel, ActionHold, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
-	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal,
+	ActionFileRecurring, ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal,
 	ActionMotifFromNote, ActionTaskFromNote, ActionFeatureNote, ActionResearchNote, ActionNoteRemoveMerge, ActionProjectOrWide,
 	ActionProfileOrProject,
 	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionHeddleRule,
@@ -321,6 +323,11 @@ var actionTable = map[Action]actionRow{
 			"when its body records no operator hold and it carries no `feature` label",
 		off: VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByBoardPolicy,
+	},
+	ActionFileRecurring: {
+		text: "file and release the task a recurring note owes its period",
+		off:  VerdictLym, halts: VerdictLym, full: VerdictLym, unread: VerdictLym,
+		enforcedBy: enforcedByCode,
 	},
 	ActionQueueMove: {
 		text: "move a task in the start queue",

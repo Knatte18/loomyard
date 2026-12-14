@@ -349,8 +349,7 @@
 //     has no envelope and recorded no strand or is past its deadline,
 //     while no driver holds the stop's driver lock
 //     and no arbiter strand of the run reads live through KnockOff.ArbiterLive.
-//     It is chased once it has stood the driver-dead notice's start grace of awake time,
-//     with no `beam.halt_chase_min` wait.
+//     It is chased once it has stood the driver-dead notice's start grace of awake time, with no `beam.halt_chase_min` wait.
 //   - An unsettled-halt stall is a halted stop with no settle stamp, no driver holding its lock and no live arbiter strand.
 //     It is chased once it has stood `beam.halt_chase_min` of awake time; no declared wait holds a halt off.
 //   - Under full autonomy either is posted as a knock-off once its chase has stood `beam.halt_chase_min` of awake time.
@@ -459,8 +458,7 @@
 //   - LookupAutonomy answers an AutonomyLevel: off, halts or full.
 //     An earlier binary wrote off as false and halts as true, which are refused with the level written in their place.
 //     A binary before full called that level unattended; ReinterpretAutonomyFull, ReinterpretProfileAutonomyFull,
-//     RenameRunSettingsValues and CarryAutonomyFull carry a hub's files, board entries and local layers
-//     across that rename.
+//     RenameRunSettingsValues and CarryAutonomyFull carry a hub's files, board entries and local layers across that rename.
 //     ReinterpretAutonomyLevels, ReinterpretProfileAutonomyLevels, RenameRunSettingsValues and CarryAutonomyLevels
 //     carry them across the rename of false and true to off and halts the same way, and match a YAML or JSON boolean
 //     as they match text.
@@ -518,8 +516,7 @@
 //     an event whose class it lists is batched, and every other wakes the orch.
 //   - A batched event is recorded in the hub's event record and no line goes;
 //     every event records its class, the dobby's worktree as its beam, and its delivery, batched or wake.
-//   - Every dobby runs the flush on its scheduling ticks, whatever its own level,
-//     at most once per `beam.report_batch_min`.
+//   - Every dobby runs the flush on its scheduling ticks, whatever its own level, at most once per `beam.report_batch_min`.
 //     It sends nothing while no batched event of its scope is unreported,
 //     so an event batched before the level changed, or by a run at full under a dobby at another level, still goes.
 //   - The scope is the events of the runs whose nearest open parent beam on the board is the dobby's worktree,
@@ -608,8 +605,7 @@
 //   - Each tick records every Land Done that names this machine as counted in the state record,
 //     so a restart counts none twice and a record read for the first time counts every earlier landing as seen.
 //     While a tidy agent is in flight nothing is counted.
-//   - At every `beam.board_tidy_every` landings, 0 meaning never,
-//     dobby spawns the board-tidy agent unless one is in flight.
+//   - At every `beam.board_tidy_every` landings, 0 meaning never, dobby spawns the board-tidy agent unless one is in flight.
 //     The agent's one output is the report `.lym/beam/tidy/<UTC timestamp>.md`, which dobby posts to the nearest live orch.
 //     Past `beam.board_tidy_timeout_min` dobby ends the agent and posts a no-report line.
 //     The time the agent waited at usage limits counts toward neither that bound nor the describer's.
@@ -697,8 +693,7 @@
 //   - A due attempt starts only with the origin retention on, which Deps.ArchiveTagExpiry.Enabled reads,
 //     the root not read as owned by another machine through Deps.Owner, and no hub pause.
 //   - An attempt that listed origin's tags and branches ends the day whatever the outcomes of its deletes.
-//     One that could not list them, or a pause or a shutdown stopped before its deletes,
-//     is tried again at most hourly.
+//     One that could not list them, or a pause or a shutdown stopped before its deletes, is tried again at most hourly.
 //   - The verb runs on its own goroutine, one attempt at a time, and its outcome is finished at a later tick.
 //     The binary check waits for an attempt in flight, so a re-exec never cuts one short.
 //   - A finished attempt writes one dobby log line naming its outcome.
@@ -862,10 +857,15 @@
 //     An issue an agent reported failed is left out until a listing no longer shows it open.
 //   - A conclusion, and a listing that started no agent, owes the triage a line, at every level.
 //
+// The recurring filing:
+//
+//   - Only the dobby wired with Deps.FileRecurring, the prime's, runs it, before the start step of a scheduling tick.
+//     At most once a minute, where the file-recurring row answers lym, the board files each due note's task and logs it.
+//
 // The triage:
 //
 //   - Every dobby runs it, through Deps.Triage, once at the end of each tick and only while no adopt hold stands.
-//     Triage.Notes reads every open board note with its board chain's reading,
+//     Triage.Notes reads every open board note but a recurring one, with its board chain's reading,
 //     Triage.Level the dobby's own `beam.autonomy`,
 //     and the hub wiring hands the line Triage.Post carries to the autonomy module,
 //     which sends it to the dobby's own worktree's orch alone.
@@ -880,7 +880,7 @@
 //     nor is a feature note while the feature-note row answers operator at the note's level,
 //     nor a research note while the research-note row, under the note's cell overrides, answers orch.
 //   - State.Triage keeps the seen and held sets, the first triage's stamp, and every tick's start, end, level,
-//     covered notes and read notes, the read notes being every open note under the beam whose chain read.
+//     covered notes and read notes, the read notes being every open non-recurring note under the beam whose chain read.
 //     A note whose chain did not read at a tick is recorded as the last recorded tick recorded it,
 //     is not listed at that tick, and changes no set.
 //     A record written before the first-triage key counts as no triage yet, and its first tick holds every covered note.

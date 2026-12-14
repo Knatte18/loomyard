@@ -85,8 +85,9 @@ type RaddleFiling struct {
 	ReleaseParts bool
 }
 
-// raddleFiled is the result of a raddle filing that releases the tasks it files; released lists their slugs.
-type raddleFiled struct {
+// releasedFiling is the result of a write that files tasks and releases them in the same write;
+// released lists their slugs.
+type releasedFiling struct {
 	released []string
 }
 
@@ -156,7 +157,7 @@ func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 		}
 		stepsWarning = b.filedStepsWarning(store, filed)
 		if f.ReleaseParts {
-			return raddleFiled{released: unparkedParts(store, f.Parts)}, nil
+			return releasedFiling{released: unparkedParts(store, f.Parts)}, nil
 		}
 		return nil, nil
 	}, func() error {

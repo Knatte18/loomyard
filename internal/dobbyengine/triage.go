@@ -32,7 +32,7 @@ func triageGapBound(probe time.Duration) time.Duration {
 // TriageDeps are the seams of a dobby's triage, which the hub wiring gives to every dobby.
 // A nil Notes runs no triage.
 type TriageDeps struct {
-	// Notes reads every open board note, each with the triage reading of its board chain.
+	// Notes reads every open board note but a recurring one, each with the triage reading of its board chain.
 	Notes func() ([]NoteView, error)
 	// Level reads the beam.autonomy the dobby's own worktree resolves to; a failed read is an error, never a level.
 	Level func() (AutonomyLevel, error)
@@ -161,7 +161,7 @@ type TriageTick struct {
 	Level AutonomyLevel `json:"level"`
 	// Covered holds the notes covered at the tick.
 	Covered []string `json:"covered,omitempty"`
-	// Read holds every open note under the dobby's beam whose chain read at the tick, whatever its labels.
+	// Read holds each open, non-recurring note under the dobby's beam whose chain read at the tick, whatever its labels.
 	// A note whose chain did not read is recorded in Covered and Read as the previous recorded tick recorded it.
 	Read []string `json:"read,omitempty"`
 }

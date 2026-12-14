@@ -29,6 +29,7 @@
 // and a feature note is not covered while the feature-note row keeps it for the operator.
 // Nor is a research note the research-note row gives the orch.
 // A note with a `triage_skip` reason is not covered.
+// A recurring note, one carrying `recur`, is not listed.
 // The post fails while that orch is not live and never walks up to an ancestor orch.
 // The notes then stay fresh for a later tick.
 // The triage seams also start the triage agent, which takes a line at `full` in place of the orch.

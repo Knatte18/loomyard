@@ -327,9 +327,12 @@ func nextIDIn(tasks []Task) int {
 }
 
 // validateWrite checks incoming against snapshot for dangling dependencies and isolated constraints,
-// and it checks cycles, the kind rules and, when the store has a vocabulary, the labels.
+// and it checks cycles, the kind rules, the recur rule and, when the store has a vocabulary, the labels.
 // snapshot is the projected state after any pending removals.
 func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
+	if err := checkRecur(incoming); err != nil {
+		return err
+	}
 	snapshotIndex := make(map[string]*Task)
 	for i := range snapshot {
 		snapshotIndex[snapshot[i].Slug] = &snapshot[i]
@@ -399,18 +402,6 @@ func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
 	return nil
 }
 
-// StatusDone is the status of an entry whose work landed, or that was marked done by hand.
-const StatusDone = "done"
-
-// IsDoneStatus reports whether status is StatusDone.
-func IsDoneStatus(status *string) bool {
-	return status != nil && *status == StatusDone
-}
-
-func isDone(t Task) bool {
-	return IsDoneStatus(t.Status)
-}
-
 // MergeStatusUpdate carries the resolved set_status step for a MergeTasks call.
 // Selector identifies the task: a Go string for a slug, a float64 for a numeric id, or a Handle for a handle.
 // JSON numbers decode as float64, so a numeric id arrives in that type.
@@ -430,12 +421,14 @@ type MergeStatusUpdate struct {
 // "record_body_sha256" is output only in the same way: a write that stores the entry's decision record stamps it.
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
-// "outsider_text" is output only too: an intake import, an intake strand's write and a merge set it.
+// "outsider_text" is output only too: an intake import, an intake strand's write, a merge and a recurring filing set it.
 // "filed_by" is output only as well: the write that adds a note from one of the hub's own run agents stamps it.
 // "parked" is accepted; the write critical section lets only the operator's or an orch's session change it.
 // "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
+// "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
+// "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, recurKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.
@@ -779,7 +772,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			ParentBeam:   parentBeam,
 		}
 		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
-		brief.TriageSkip, brief.Driven = t.TriageSkip, DrivenText(t)
+		brief.TriageSkip, brief.Driven, brief.Recur = t.TriageSkip, DrivenText(t), t.Recur
 		result = append(result, brief)
 	}
 	return result

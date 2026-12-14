@@ -167,6 +167,7 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionDarnFromTriage, operator, operator, lym, operator, closedCells, false},
 		{stopclass.ActionDarnFromNote, operator, operator, lym, operator, closedCells, false},
 		{stopclass.ActionReleaseDraft, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionFileRecurring, lym, lym, lym, lym, closedCells, false},
 		{stopclass.ActionQueueMove, operator, orch, orch, operator, openCells, true},
 		{stopclass.ActionPromoteSketch, operator, orch, orch, operator, openCells, false},
 		{stopclass.ActionDiscussion, setting, lym, lym, setting, closedCells, false},

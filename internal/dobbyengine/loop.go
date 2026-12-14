@@ -265,6 +265,12 @@ type Deps struct {
 	// Intake are the seams of the issue intake, which the hub wiring gives to the prime's dobby alone.
 	// A nil Intake.Level runs none.
 	Intake IntakeDeps
+	// FileRecurring has the board file the task each recurring note owes the period at now, and returns the tasks filed.
+	// The hub wiring gives it to the prime's dobby alone; a nil FileRecurring files none.
+	FileRecurring func(now time.Time) (filed []string, err error)
+	// FileRecurringLevel reads the beam.autonomy the prime's own chain resolves to.
+	// It is wired with FileRecurring, and a failed read is an error, never a level.
+	FileRecurringLevel func() (AutonomyLevel, error)
 	// Triage are the seams of the covered-note triage, which the hub wiring gives to every dobby.
 	// A nil Triage.Notes runs none.
 	Triage TriageDeps
@@ -633,6 +639,9 @@ type daemon struct {
 	// lastLoginKeep is when the hub's logins were last kept, and loginKeepFailures guards that step.
 	lastLoginKeep     time.Time
 	loginKeepFailures logger.Episode
+	// lastRecurCheck is when the recurring filing last ran, and recurFailures guards that step.
+	lastRecurCheck time.Time
+	recurFailures  logger.Episode
 	// boltSquash delivers the outcome of the board squash in flight, nil when none is; boltSquashFailures guards its step.
 	boltSquash         <-chan boltSquashOutcome
 	boltSquashFailures logger.Episode
@@ -810,6 +819,7 @@ func (d *daemon) standingMove() string {
 // An error of the description, tidy or friction reflection step is logged once per episode.
 // It holds none of the steps after it.
 // The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
+// So is the recurring filing's, which runs right before the start step on a tick that schedules.
 // So is the build cache trim's, which runs after the landing count on every tick whatever hold stands,
 // and a tick an earlier step failed skips it.
 // The triage step runs at every dobby as a deferred call, so the tick it read is recorded at the tick's end.
@@ -880,6 +890,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		if err := d.resumeParkedRuns(ctx, now); err != nil {
 			return err
 		}
+		stepFailed(&d.recurFailures, d.geom.WorktreeName, "file the recurring tasks", d.fileRecurring(now))
 		if err := d.startReady(ctx, now); err != nil {
 			return err
 		}

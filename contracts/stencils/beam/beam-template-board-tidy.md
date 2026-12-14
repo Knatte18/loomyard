@@ -35,6 +35,7 @@ These tasks landed since the last tidy:
    Remove a note whose whole work a landed task's commit already did:
    `lym board remove '{"slug":"<slug>","why":"<why>"}'`, the why naming the commit.
    Remove only an entry of kind `note`: never a task, a project, a Sketch, a parked entry or one carrying `outsider_text`.
+   Never remove a recurring note, one carrying `recur`, either: no landing finishes its work, since it files a task each period.
    A note whose work is only partly done stays, and the report lists it.
 {{- end}}
 {{.upkeep}}

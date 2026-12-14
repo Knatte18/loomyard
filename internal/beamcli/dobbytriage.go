@@ -58,6 +58,7 @@ func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs
 }
 
 // triageNotes reads every open note on the board at boardDir, whatever its labels.
+// It leaves out a recurring note, whose work is the tasks it files.
 // Each note carries the beam it belongs to and its labels, its module labels being those vocabulary reports as no type.
 // It carries the open tasks that share a module label with it, run or stand released and do not wait on it.
 // It also carries the beam.autonomy, cell overrides and triage settings its board chain resolves to.
@@ -77,7 +78,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 	waitsOn := boardengine.NewDependencies(tasks).WaitEdges()
 	var notes []dobbyengine.NoteView
 	for _, task := range tasks {
-		if task.Kind != boardengine.KindNote || boardengine.IsDoneStatus(task.Status) {
+		if task.Kind != boardengine.KindNote || boardengine.IsDoneStatus(task.Status) || task.Recur != "" {
 			continue
 		}
 		level := dobbyengine.AutonomyOff

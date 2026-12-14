@@ -1,4 +1,4 @@
-// dobbyintake.go fills the seams of the prime's dobby's issue intake over a hub.
+// dobbyintake.go fills the seams of the prime's dobby's issue intake and recurring filing over a hub.
 // It also holds the read of a worktree's autonomy level that the intake and every dobby's triage take.
 
 package beamcli
@@ -51,6 +51,18 @@ func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeD
 		Shuttle: shuttle,
 		Model:   model,
 	}, nil
+}
+
+// hubFileRecurring returns the recurring filing of the prime's dobby over the hub of prime:
+// each call opens the hub's board and files the tasks its recurring notes owe the period at now.
+func hubFileRecurring(prime *lymcwd.Location) func(now time.Time) ([]string, error) {
+	return func(now time.Time) ([]string, error) {
+		board, err := boardengine.OpenHub(prime.HubPath)
+		if err != nil {
+			return nil, err
+		}
+		return board.FileRecurring(now)
+	}
 }
 
 // autonomyReader returns a read of the beam.autonomy the worktree of slug resolves to over the hub of prime.

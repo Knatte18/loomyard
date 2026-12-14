@@ -705,7 +705,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, recur?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update the task its slug names.
@@ -728,17 +728,15 @@ Optional fields:
   "short_name" string — display label; default the slug
   "issues"     array  — hub issue numbers
   "created", "revised" string — RFC 3339 creation and scope change
-  "run_settings" object — module name to config keys; {} clears it;
-    beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch,
-    beam.window_placement, beam.plan_ahead and beam.gate_host are per task
+  "run_settings" object — module name to config keys; {} clears it; beam.pull_request, beam.land_notice,
+    beam.autonomy, beam.run_watch, beam.window_placement, beam.plan_ahead and beam.gate_host are per task
   "profile"    string — a "lym board profiles" name; "" clears
   "account"    string — "auto" or a letter of claude.account_letters; "" clears
-  "owner_machine" string — the effective owner only; "lym adopt" moves it
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs, in order
   "lane"       string — a project's lane, "fast" to start its tasks first; "" clears
-  "beam"       bool   — a project's beam flag, set only by "lym beam"
   "parked", "triage_skip" string — park and triage-skip reasons; "" clears
+  "recur"      string — a note's "daily", "weekly" or "monthly": a task filed each period; "" clears
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),

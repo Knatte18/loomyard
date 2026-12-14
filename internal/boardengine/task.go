@@ -94,7 +94,7 @@ type Task struct {
 	// Only a write that stores the record sets it, and a payload naming it is refused as an unknown field.
 	RecordBodySHA256 string `json:"record_body_sha256,omitempty"`
 	// OutsiderText marks an entry holding text from a GitHub issue whose author, or a commenter, is not the hub's own token.
-	// Only an intake import, an intake strand's write and a merge set it; no write clears it,
+	// Only an intake import, an intake strand's write, a merge and a recurring filing set it; no write clears it,
 	// and a payload naming it is refused as an unknown field.
 	OutsiderText bool `json:"outsider_text,omitempty"`
 	// Parked is the operator's reason for parking the entry, empty when it is not parked.
@@ -104,6 +104,12 @@ type Task struct {
 	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
 	// Only a note carries it, and any session may set or clear it.
 	TriageSkip string `json:"triage_skip,omitempty"`
+	// Recur is the period a recurring note files a task for: RecurDaily, RecurWeekly or RecurMonthly; empty for none.
+	// Only a note carries it.
+	Recur string `json:"recur,omitempty"`
+	// RecurFiled is the key of the last period a task was filed for from the recurring note, empty before the first.
+	// Only the write that files that task stamps it, and a payload naming it is refused as an unknown field.
+	RecurFiled string `json:"recur_filed,omitempty"`
 	// FiledBy is the slug in the session name of the agent, of a run of the board's hub, that added the note.
 	// It is empty for a note any other session added.
 	// Only the write that adds the note stamps it, and no write changes it.
@@ -328,6 +334,18 @@ const (
 	KindProject = "project"
 )
 
+// StatusDone is the status of an entry whose work landed, or that was marked done by hand.
+const StatusDone = "done"
+
+// IsDoneStatus reports whether status is StatusDone.
+func IsDoneStatus(status *string) bool {
+	return status != nil && *status == StatusDone
+}
+
+func isDone(t Task) bool {
+	return IsDoneStatus(t.Status)
+}
+
 // The priority values a note accepts; a task carries none.
 // A normal priority is stored as the empty value, so a write of PriorityNormal stores no key.
 const (
@@ -363,7 +381,7 @@ func CheckAccount(value string) error {
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
 // A park's reason and a note's triage skip reason are stored trimmed.
-// An entry that is not a note holds no triage skip.
+// An entry that is not a note holds no triage skip, and one that does not recur holds no recur_filed.
 // The owner and beam color are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
@@ -386,6 +404,9 @@ func normalizeTask(t *Task) error {
 	t.TriageSkip = strings.TrimSpace(t.TriageSkip)
 	if t.Kind != KindNote {
 		t.TriageSkip = ""
+	}
+	if t.Recur == "" {
+		t.RecurFiled = ""
 	}
 	if t.Kind != KindProject || !t.Beam {
 		t.OwnerMachine = ""

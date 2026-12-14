@@ -356,6 +356,24 @@
 // Any session sets or clears it, and a write that makes the entry a task or a project drops it.
 // The replay merges it as a field.
 //
+// # Recurring notes
+//
+// A note whose recur field names a period, daily, weekly or monthly, is a recurring note.
+// Board.FileRecurring files one task from it for the period that holds when it is called, read in UTC.
+// A week is an ISO week, and a period no call fell in gets no task.
+// The task's slug is the note's with the period's key appended, such as `-20261214`, `-2026w51` or `-202612`.
+// It takes the note's title, brief, body, labels, recipe, run_settings, profile, account, project and outsider mark,
+// and the one write that files it releases it and stamps the period's key on the note as recur_filed.
+// A note that is done or under a park files nothing,
+// and a period whose slug the board already holds is stamped with no task filed.
+// A write refuses recur on any entry but a note, on a Sketch, a period of another name,
+// and a note whose slug leaves no room within MaxSlugLength for the longest key, a rename to such a slug included.
+// A recurring note releases tasks with no further act.
+// Only the operator or an orch therefore sets recur or reopens a done recurring note.
+// The same holds for a change to its period or a filed field.
+// Any session clears recur.
+// recur_filed is output only and cleared with recur, and the replay merges both fields.
+//
 // # Release queue
 //
 // The released tasks of one parent, a beam or the prime, form its release queue, and its dobby starts them in that order.
@@ -421,6 +439,7 @@
 // An import sets it from the read that fetched the text, the caller passing the verdict in.
 // Every entry an intake strand writes takes it while the strand's listing holds an untrusted issue.
 // A merge sets it on the kept entry when any merged entry carries it.
+// A recurring filing sets it on the task when its note carries it.
 // No write clears it, and a payload naming it is refused as an unknown field.
 // The replay merges it as sticky: a side that set it wins.
 //

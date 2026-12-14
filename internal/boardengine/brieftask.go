@@ -47,6 +47,8 @@ type BriefTask struct {
 	ParkedBy string `json:"parked_by,omitempty"`
 	// TriageSkip is the reason full autonomy's triage leaves the note out; empty when the note is not skipped.
 	TriageSkip string `json:"triage_skip,omitempty"`
+	// Recur is the period a recurring note files a task for; empty for every other entry.
+	Recur string `json:"recur,omitempty"`
 }
 
 // IsDone reports whether the entry is done, the state that sorts it after every open entry.
