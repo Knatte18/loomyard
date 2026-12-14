@@ -73,7 +73,7 @@ func TestCSharpFixtures_CompileWithDotnet(t *testing.T) {
 			if err := os.WriteFile(project, fmt.Appendf(nil, csharpFixtureProject, targetFramework, include), 0o644); err != nil {
 				t.Fatalf("write %s: %v", project, err)
 			}
-			output, err := runDotnet(dotnet, filepath.Dir(project), "build", project, "--disable-build-servers", "-nologo", "-v:q")
+			output, err := runDotnet(dotnet, filepath.Dir(project), "build", project, "--disable-build-servers", "-maxcpucount:1", "-nologo", "-v:q")
 			if err != nil {
 				t.Errorf("dotnet build of the C# fixtures in %s failed: %v\n%s", dir, err, output)
 			}
@@ -134,6 +134,9 @@ func dotnetTargetFramework(t *testing.T, dotnet string) string {
 
 // runDotnet runs dotnet with args in dir, with telemetry, the banner and the first-run setup off.
 // It turns off the background workload update check too, whose switch the SDK ignores unless it is `true`.
+// The SDK's csc runtimeconfig asks for the server garbage collector.
+// The memory of every process the test starts counts toward the test binary's limit.
+// DOTNET_gcServer=0 therefore runs each .NET one under the leaner workstation collector.
 // It returns the combined output.
 func runDotnet(dotnet, dir string, args ...string) ([]byte, error) {
 	cmd := exec.Command(dotnet, args...)
@@ -143,6 +146,7 @@ func runDotnet(dotnet, dir string, args ...string) ([]byte, error) {
 		"DOTNET_NOLOGO=1",
 		"DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
 		"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true",
+		"DOTNET_gcServer=0",
 	)
 	logger.Info("cmd/lym test: spawning dotnet for the C# fixture compile", "args", args, "dir", dir)
 	output, err := cmd.CombinedOutput()
